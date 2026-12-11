@@ -87,56 +87,140 @@ pub enum NodeCmd {
     Interfaces,
 }
 
-/// `pai node set`'s args: the setting, and one of the two shapes of its
-/// value: the literal `ip:port` line, or the bind choice with its port
-/// (BL5, ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"),
-/// the two one choice.
+/// `pai node set`'s args: the setting to write, with the value its own shape
+/// takes (NS4b, GQ4).
+#[derive(Args, Debug)]
+pub struct NodeSet {
+    /// The setting to write.
+    #[command(subcommand)]
+    pub setting: NodeSetting,
+}
+
+/// A setting `pai node set` writes (NS4b, GQ4): the closed list, the command
+/// line's spelling of the manager's names (`web.listen`, `gateway.listen`,
+/// `gateway`, `node.engine-ports`, `node.models-dir`). Each variant is the
+/// setting's own value shape: a listen setting takes the literal `ip:port`
+/// line or the bind choice with its port (BL5, ARCHITECTURE.md "Bind
+/// addresses as a choice, and a dynamic port"), the two one choice; `gateway`
+/// takes its address and its four figures (GQ4); the two plain settings take
+/// a line.
+#[derive(Subcommand, Debug)]
+pub enum NodeSetting {
+    /// The web UI's address (`bff.ini`, `[Bff] Bind` and `Port`; an earlier
+    /// `Listen` when there is no `Bind`).
+    WebListen(ListenValue),
+    /// The gateway's address (`gateway.ini`, `[Gateway] Bind` and `Port`; an
+    /// earlier `Listen` when there is no `Bind`).
+    GatewayListen(ListenValue),
+    // GQ4, ARCHITECTURE.md "Waiting for a place": the slice id and the design
+    // file stay out of the help (GQ4b 2).
+    /// The gateway's address and its four figures in one save: the flags given
+    /// are the value, the file's lines the flags left out.
+    Gateway(GatewayValue),
+    /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
+    EnginePorts {
+        /// The value to write: the range; empty removes the line.
+        value: String,
+    },
+    /// The node's models folder (`manager.ini`, `[Node] ModelsDir`; NS6).
+    ModelsDir {
+        /// The value to write: the folder; empty removes the line.
+        value: String,
+    },
+}
+
+/// The address a listen setting takes: the literal `ip:port` line, or the
+/// bind choice with its port (BL5), the two one choice; an empty value
+/// removes the line.
 #[derive(Args, Debug)]
 #[command(group(
     clap::ArgGroup::new("form").required(true).args(["value", "bind"])
 ))]
-pub struct NodeSet {
-    /// The setting to write.
-    pub setting: NodeSetting,
-    /// The value to write: an `ip:port` literal for `web.listen` and
-    /// `gateway.listen`; empty removes the line.
+pub struct ListenValue {
+    /// The value to write: an `ip:port` literal; empty removes the line.
     pub value: Option<String>,
     /// The bind choice: `all`, `localhost`, or interface names separated by
     /// commas. With `--port`, it writes the setting as the choice.
     #[arg(long, conflicts_with = "value", requires = "port")]
     pub bind: Option<String>,
-    /// The port the bind choice listens on.
-    #[arg(long, requires = "bind")]
+    /// The port the bind choice listens on: 1 to 65535, the fixed listen port
+    /// (only an instance's port is drawn).
+    #[arg(
+        long,
+        requires = "bind",
+        value_parser = clap::value_parser!(u16).range(1..=65535)
+    )]
     pub port: Option<u16>,
 }
 
-/// A setting `pai node set` writes (NS4b): the closed list, the command line's
-/// spelling of the manager's names (`web.listen`, `gateway.listen`,
-/// `node.engine-ports`, `node.models-dir`).
-#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NodeSetting {
-    /// The web UI's address (`bff.ini`, `[Bff] Bind` and `Port`; an earlier
-    /// `Listen` when there is no `Bind`).
-    WebListen,
-    /// The gateway's address (`gateway.ini`, `[Gateway] Bind` and `Port`; an
-    /// earlier `Listen` when there is no `Bind`).
-    GatewayListen,
-    /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
-    EnginePorts,
-    /// The node's models folder (`manager.ini`, `[Node] ModelsDir`; NS6).
-    ModelsDir,
+/// `pai node set gateway`'s value (GQ4): the gateway's address and its four
+/// figures. Each flag is one member of the value the write sends; the flags
+/// left out are left out of the value, so the file's lines stay.
+#[derive(Args, Debug)]
+#[command(group(
+    clap::ArgGroup::new("form")
+        .required(true)
+        .multiple(true)
+        .args([
+            "bind",
+            "port",
+            "in_flight",
+            "queue_length",
+            "queue_wait",
+            "body_size",
+        ])
+))]
+pub struct GatewayValue {
+    /// The bind choice: `all`, `localhost`, or interface names separated by
+    /// commas. With `--port`, the gateway listens on the choice at the port.
+    #[arg(long, requires = "port")]
+    pub bind: Option<String>,
+    /// The port the bind choice listens on: 1 to 65535, the fixed listen port
+    /// (only an instance's port is drawn).
+    #[arg(
+        long,
+        requires = "bind",
+        value_parser = clap::value_parser!(u16).range(1..=65535)
+    )]
+    pub port: Option<u16>,
+    /// Requests the gateway runs at once: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub in_flight: Option<FigureFlag>,
+    /// Requests waiting for a place: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub queue_length: Option<FigureFlag>,
+    /// Seconds a request waits for a place: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub queue_wait: Option<FigureFlag>,
+    /// The request body's size in MiB: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub body_size: Option<FigureFlag>,
 }
 
-impl NodeSetting {
-    /// The manager's name of the setting, the `key` `SetNodeSetting` takes.
-    fn key(self) -> &'static str {
-        match self {
-            NodeSetting::WebListen => "web.listen",
-            NodeSetting::GatewayListen => "gateway.listen",
-            NodeSetting::EnginePorts => "node.engine-ports",
-            NodeSetting::ModelsDir => "node.models-dir",
-        }
+/// One of the gateway's figures as `pai node set gateway` takes it (GQ4): a
+/// whole number, or [`FIGURE_DEFAULT`], which sends `null`, the file's line
+/// removed and the default then applying.
+#[derive(Clone, Copy, Debug)]
+pub enum FigureFlag {
+    /// A whole number; the manager judges it against the figure's bounds.
+    Number(u32),
+    /// `default`: the file's line removed.
+    Default,
+}
+
+/// The figure flag's word for the file's line removed.
+const FIGURE_DEFAULT: &str = "default";
+
+/// A figure flag's text: a whole number, or `default`.
+fn figure_flag(text: &str) -> Result<FigureFlag, String> {
+    if text == FIGURE_DEFAULT {
+        return Ok(FigureFlag::Default);
     }
+    text.parse::<u32>().map(FigureFlag::Number).map_err(|_| {
+        let value = text.to_string();
+        let alternative = FIGURE_DEFAULT.to_string();
+        strings::fill("not-whole-number-or", &[&value, &alternative])
+    })
 }
 
 #[derive(Subcommand, Debug)]
@@ -995,7 +1079,8 @@ fn run_node(c: NodeCmd) -> Result<()> {
 /// file's value where no effective one is, `-` where there is none, and the
 /// file's refusal when the file's value is refused), a listen row holding a
 /// bind printing its bind, its port and its urls instead (BL5n), then the
-/// gateway's installed, enabled and state, one line.
+/// gateway's installed, enabled and state, one line, then the gateway's four
+/// figures in use, one line each, only while the gateway row is there (GQ4).
 fn run_node_show(b: &server_control::Backend) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     for row in &reply.settings {
@@ -1040,25 +1125,301 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
             &[installed, enabled, g.state.clone(), g.open.clone()]
         )
     );
+    // GQ4: the gateway's four figures in use, one line each, only while the
+    // gateway row is there (a node without the gateway has no figures).
+    if let Some(figures) = &reply.gateway_row {
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-in-flight",
+                &[&figures.in_flight.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-queue-length",
+                &[&figures.queue_length.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-queue-wait",
+                &[&figures.queue_wait.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-body-size",
+                &[&figures.body_size.effective]
+            )
+        );
+    }
     Ok(())
 }
 
-/// `pai node set`: the setting's row is read first; a listen setting's save
-/// that writes a value (the bind form or the literal form with one) sends the
-/// row's revision as `expected` (BL5s), the removal and the settings outside
-/// the two listen ones the line the node holds, so the manager refuses
-/// (`Changed`) a file that moved under the read; an unset line is the empty
-/// text. An empty value removes the line. The write is the command's only
-/// answer: no line on success, a refusal of the value as its `cli.toml` text;
-/// except a `web.listen` that moved, which prints the restart notice and the
-/// new address's url (NS5c): the literal's, or the bind choice's first address
-/// on this machine (BL5), the notice only when the choice or the port moved
-/// (BL5s).
+/// `pai node set`: the setting's own runner, each reading the row it writes
+/// first. A listen setting's save that writes a value (the bind form or the
+/// literal form with one) sends the row's revision as `expected` (BL5s), the
+/// removal and the plain settings the line the node holds, so the manager
+/// refuses (`Changed`) a file that moved under the read; an unset line is the
+/// empty text. An empty value removes the line. The write is the command's
+/// only answer: no line on success, a refusal of the value as its `cli.toml`
+/// text; except a `web.listen` that moved, which prints the restart notice and
+/// the new address's url (NS5c): the literal's, or the bind choice's first
+/// address on this machine (BL5), the notice only when the choice or the port
+/// moved (BL5s); and a `gateway` write (GQ4), which prints the restart line
+/// when the gateway was active and the flags change something the CLI can see
+/// (GQ4b), and NK3's warning read back as `gateway-listen` does.
 fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
-    let setting = a.setting;
-    let key = setting.key();
+    match a.setting {
+        NodeSetting::Gateway(v) => run_node_set_gateway(b, v),
+        NodeSetting::GatewayListen(v) => run_node_set_gateway_listen(b, v),
+        NodeSetting::WebListen(v) => run_node_set_web_listen(b, v),
+        NodeSetting::EnginePorts { value } => run_node_set_line(b, "node.engine-ports", &value),
+        NodeSetting::ModelsDir { value } => run_node_set_line(b, "node.models-dir", &value),
+    }
+}
+
+/// `pai node set engine-ports | models-dir` (NS4b, NS6b): the line as written,
+/// the line the node holds as `expected`, so the manager refuses (`Changed`) a
+/// file that moved under the read; an unset line is the empty text.
+fn run_node_set_line(b: &server_control::Backend, key: &str, value: &str) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     let row = reply.settings.into_iter().find(|row| row.name == key);
+    let current = row.and_then(|row| row.value).unwrap_or_default();
+    b.set_node_setting(key, value, &current).map_err(refused)?;
+    Ok(())
+}
+
+/// `pai node set gateway` (GQ4, ARCHITECTURE.md "Today's `gateway.listen`
+/// writers"): one `gateway` write, the flags given as the value's members and
+/// the `gateway` row's section revision as `expected`, then [`write_gateway`]'s
+/// lines.
+fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<()> {
+    let reply = b.node_settings().map_err(refused)?;
+    let value = gateway_value(
+        a.bind.as_deref(),
+        a.port,
+        a.in_flight,
+        a.queue_length,
+        a.queue_wait,
+        a.body_size,
+    );
+    let changed = gateway_flags_change_something(
+        &reply,
+        a.bind.as_deref(),
+        a.port,
+        a.in_flight,
+        a.queue_length,
+        a.queue_wait,
+        a.body_size,
+    );
+    write_gateway(b, &reply, &value, changed)
+}
+
+/// `pai node set gateway-listen` (NS4b, GQ4): the bind form is the same
+/// `gateway` write `pai node set gateway` sends, with the two address fields
+/// and the `gateway` row's revision; the literal form stays as it is (BL2):
+/// `gateway.listen`, the value as written, the row's revision as `expected`
+/// for a written value and the line the node holds for the removal.
+fn run_node_set_gateway_listen(b: &server_control::Backend, a: ListenValue) -> Result<()> {
+    let reply = b.node_settings().map_err(refused)?;
+    if let (Some(bind), Some(port)) = (&a.bind, a.port) {
+        let value = gateway_value(Some(bind), Some(port), None, None, None, None);
+        let changed = gateway_flags_change_something(
+            &reply,
+            Some(bind.as_str()),
+            Some(port),
+            None,
+            None,
+            None,
+            None,
+        );
+        return write_gateway(b, &reply, &value, changed);
+    }
+    let row = reply
+        .settings
+        .into_iter()
+        .find(|row| row.name == "gateway.listen");
+    // The line the node holds: the `expected` of the removal.
+    let current = row
+        .as_ref()
+        .and_then(|row| row.value.clone())
+        .unwrap_or_default();
+    let value = a.value.unwrap_or_default();
+    // The `expected` the save sends (BL5s, brief 66 section 0 P1): a written
+    // value sends the row's revision, the text the manager's `setting_revision`
+    // answers; the removal (the empty value) keeps the line the node holds
+    // (NS4b), and a row without a revision keeps the line too.
+    let expected = if !value.is_empty() {
+        row.as_ref()
+            .and_then(|row| row.revision.clone())
+            .unwrap_or(current.clone())
+    } else {
+        current.clone()
+    };
+    b.set_node_setting("gateway.listen", &value, &expected)
+        .map_err(refused)?;
+    // NK3: the warning follows the state the command leaves, not what it
+    // changed: the reply read at the start says whether a read-back can warn;
+    // a read that fails prints nothing and never fails the write.
+    if reply.gateway.enabled {
+        if let Ok(read) = b.node_settings() {
+            warn_gateway_open(&read.gateway);
+        }
+    }
+    Ok(())
+}
+
+/// The one `gateway` write (GQ2b, GQ4) and what follows it: the value as
+/// written, the `gateway` row's section revision as `expected` (no row, no
+/// revision, is the empty text, and the manager answers the gateway's absence
+/// before it judges the revision); then the restart line when the gateway was
+/// active AND the flags change something the CLI can see (GQ4b: an unchanged
+/// write restarts nothing, the value sent in every case, the manager judging
+/// it), and NK3's warning read back, as `gateway-listen` does. The reply read
+/// at the start says whether the gateway was active and whether a read-back
+/// can warn; a read that fails prints nothing and never fails the write.
+fn write_gateway(
+    b: &server_control::Backend,
+    reply: &pai_core::client::NodeSettingsReply,
+    value: &str,
+    changed: bool,
+) -> Result<()> {
+    let expected = reply
+        .gateway_row
+        .as_ref()
+        .map(|row| row.revision.clone())
+        .unwrap_or_default();
+    b.set_node_setting(pai_core::node_settings::GATEWAY, value, &expected)
+        .map_err(refused)?;
+    if reply.gateway.state == "active" && changed {
+        println!("{}", strings::t("node-set-gateway-restarted"));
+    }
+    if reply.gateway.enabled {
+        if let Ok(read) = b.node_settings() {
+            warn_gateway_open(&read.gateway);
+        }
+    }
+    Ok(())
+}
+
+/// The `gateway` value the write sends (GQ4): one JSON text, the members in
+/// the order bind, port, inFlight, queueLength, queueWait, bodySize, only the
+/// flags given, a figure's `default` as `null` (no serde_json in this crate:
+/// the text is built by hand as the bind form builds it, the bind text
+/// escaped). The address comes as one choice (BL2), so its two members go
+/// together.
+fn gateway_value(
+    bind: Option<&str>,
+    port: Option<u16>,
+    in_flight: Option<FigureFlag>,
+    queue_length: Option<FigureFlag>,
+    queue_wait: Option<FigureFlag>,
+    body_size: Option<FigureFlag>,
+) -> String {
+    let mut members: Vec<String> = Vec::new();
+    if let (Some(bind), Some(port)) = (bind, port) {
+        members.push(format!("\"bind\":\"{}\"", json_escape(bind)));
+        members.push(format!("\"port\":{port}"));
+    }
+    for (name, figure) in [
+        ("inFlight", in_flight),
+        ("queueLength", queue_length),
+        ("queueWait", queue_wait),
+        ("bodySize", body_size),
+    ] {
+        let value = match figure {
+            Some(FigureFlag::Number(n)) => n.to_string(),
+            Some(FigureFlag::Default) => "null".to_string(),
+            None => continue,
+        };
+        members.push(format!("\"{name}\":{value}"));
+    }
+    format!("{{{}}}", members.join(","))
+}
+
+/// Whether the flags given change anything the CLI can see (GQ4b), so the
+/// write restarts an active gateway: each figure against the `gateway` row's
+/// saved `value` ([`figure_changed`]), the address against the
+/// `gateway.listen` row's saved `bind` and `port`, a row with none counting as
+/// a change (as the BL5s web.listen moved check reads it). The value is sent
+/// in every case; the manager judges it.
+fn gateway_flags_change_something(
+    reply: &pai_core::client::NodeSettingsReply,
+    bind: Option<&str>,
+    port: Option<u16>,
+    in_flight: Option<FigureFlag>,
+    queue_length: Option<FigureFlag>,
+    queue_wait: Option<FigureFlag>,
+    body_size: Option<FigureFlag>,
+) -> bool {
+    if let (Some(bind), Some(port)) = (bind, port) {
+        // The address: the `gateway.listen` row holds the saved choice as its
+        // canonical text and the saved port; a choice the manager would refuse
+        // counts as a change.
+        match reply
+            .settings
+            .iter()
+            .find(|row| row.name == "gateway.listen")
+        {
+            Some(row) => {
+                let moved = match pai_core::bind::parse(bind) {
+                    Ok(choice) => {
+                        pai_core::bind::canonical(&choice) != row.bind.as_deref().unwrap_or("")
+                            || row.port != Some(port)
+                    }
+                    Err(_) => true,
+                };
+                if moved {
+                    return true;
+                }
+            }
+            None => return true,
+        }
+    }
+    let figures = match &reply.gateway_row {
+        Some(figures) => figures,
+        // No row, no saved figure to compare with: a figure given is a change.
+        None => {
+            return in_flight.is_some()
+                || queue_length.is_some()
+                || queue_wait.is_some()
+                || body_size.is_some()
+        }
+    };
+    figure_changed(in_flight, &figures.in_flight)
+        || figure_changed(queue_length, &figures.queue_length)
+        || figure_changed(queue_wait, &figures.queue_wait)
+        || figure_changed(body_size, &figures.body_size)
+}
+
+/// Whether one figure flag changes the figure's saved `value` (GQ4b):
+/// `default` equals no saved line, a number equals the same saved text.
+fn figure_changed(given: Option<FigureFlag>, saved: &pai_core::node_settings::Figure) -> bool {
+    match given {
+        Some(FigureFlag::Number(n)) => match &saved.value {
+            Some(text) => *text != n.to_string(),
+            None => true,
+        },
+        Some(FigureFlag::Default) => saved.value.is_some(),
+        None => false,
+    }
+}
+
+/// `pai node set web-listen` (NS5c, BL5s): the value as the bind form builds
+/// it or the literal as written, the row's revision as `expected` for a
+/// written value and the line the node holds for the removal, then the restart
+/// notice and the new address's url when the address moved.
+fn run_node_set_web_listen(b: &server_control::Backend, a: ListenValue) -> Result<()> {
+    let reply = b.node_settings().map_err(refused)?;
+    let row = reply
+        .settings
+        .into_iter()
+        .find(|row| row.name == "web.listen");
     // The line the node holds: what a written value is compared with for the
     // restart notice, and the `expected` of the removal.
     let current = row
@@ -1074,73 +1435,57 @@ fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
         }
         _ => a.value.unwrap_or_default(),
     };
-    // The `expected` the save sends (BL5s, brief 66 section 0 P1): a listen
-    // setting's save that writes a value, the bind form or the literal form
-    // with one, sends the row's revision, the text the manager's
-    // `setting_revision` answers; the removal (the empty value) and the
-    // settings outside the two listen ones keep the line the node holds
-    // (NS4b, NS6b), and a row without a revision keeps the line too.
-    let listen = matches!(setting, NodeSetting::WebListen | NodeSetting::GatewayListen);
-    let expected = if listen && !value.is_empty() {
+    // The `expected` the save sends (BL5s, brief 66 section 0 P1): a save
+    // that writes a value sends the row's revision, the text the manager's
+    // `setting_revision` answers; the removal (the empty value) keeps the line
+    // the node holds (NS4b), and a row without a revision keeps the line too.
+    let expected = if !value.is_empty() {
         row.as_ref()
             .and_then(|row| row.revision.clone())
             .unwrap_or(current.clone())
     } else {
         current.clone()
     };
-    b.set_node_setting(key, &value, &expected)
+    b.set_node_setting("web.listen", &value, &expected)
         .map_err(refused)?;
-    if setting == NodeSetting::WebListen {
-        match (a.bind, a.port) {
-            (Some(bind), Some(port)) => {
-                // The restart notice only when the choice or the port moved
-                // (BL5s): the row read before the write holds the saved
-                // choice, in the canonical text; a choice the manager refused
-                // never reaches here.
-                let moved = row
-                    .as_ref()
-                    .is_none_or(|row| match pai_core::bind::parse(&bind) {
-                        Ok(choice) => {
-                            pai_core::bind::canonical(&choice) != row.bind.as_deref().unwrap_or("")
-                                || row.port != Some(port)
-                        }
-                        Err(_) => true,
-                    });
-                if moved {
-                    // The choice moved the address: the restart notice, then
-                    // the choice's first address on this machine.
-                    println!("{}", strings::t("node-set-restart"));
-                    println!("{}", bind_url(&bind, port));
-                }
-            }
-            _ => {
-                // The value as the manager writes it: an empty one is the
-                // install's address, so the comparison with the line already
-                // there reads that address, not the empty text.
-                let written = if value.is_empty() {
-                    pai_core::bff_cfg::INSTALL_LISTEN.to_string()
-                } else {
-                    value
-                };
-                if written != current {
-                    // A written value is the address the manager judged, so it
-                    // parses.
-                    let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
-                    println!("{}", strings::t("node-set-restart"));
-                    println!("{}", crate::web::web_url(moved));
-                }
+    match (a.bind, a.port) {
+        (Some(bind), Some(port)) => {
+            // The restart notice only when the choice or the port moved
+            // (BL5s): the row read before the write holds the saved
+            // choice, in the canonical text; a choice the manager refused
+            // never reaches here.
+            let moved = row
+                .as_ref()
+                .is_none_or(|row| match pai_core::bind::parse(&bind) {
+                    Ok(choice) => {
+                        pai_core::bind::canonical(&choice) != row.bind.as_deref().unwrap_or("")
+                            || row.port != Some(port)
+                    }
+                    Err(_) => true,
+                });
+            if moved {
+                // The choice moved the address: the restart notice, then
+                // the choice's first address on this machine.
+                println!("{}", strings::t("node-set-restart"));
+                println!("{}", bind_url(&bind, port));
             }
         }
-    }
-    // NK3: the warning follows the state the command leaves, not what it
-    // changed: only `gateway-listen` moves the gateway's address, so only its
-    // save reads the gateway back. The warning needs the unit enabled and this
-    // command changes no enabled state, so the reply read at the start says
-    // whether a read-back can warn; a read that fails prints nothing and never
-    // fails the write.
-    if setting == NodeSetting::GatewayListen && reply.gateway.enabled {
-        if let Ok(read) = b.node_settings() {
-            warn_gateway_open(&read.gateway);
+        _ => {
+            // The value as the manager writes it: an empty one is the
+            // install's address, so the comparison with the line already
+            // there reads that address, not the empty text.
+            let written = if value.is_empty() {
+                pai_core::bff_cfg::INSTALL_LISTEN.to_string()
+            } else {
+                value
+            };
+            if written != current {
+                // A written value is the address the manager judged, so it
+                // parses.
+                let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
+                println!("{}", strings::t("node-set-restart"));
+                println!("{}", crate::web::web_url(moved));
+            }
         }
     }
     Ok(())

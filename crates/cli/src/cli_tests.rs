@@ -7164,3 +7164,502 @@ fn nk3_node_show_prints_open_on_the_gateway_line() {
         }
     }
 }
+
+// ── GQ4: `pai node set gateway` and the four figures (ARCHITECTURE.md "Today's
+// `gateway.listen` writers"). The value is one JSON text, the members in the
+// order bind, port, inFlight, queueLength, queueWait, bodySize (assumed: the
+// crate has no serde_json, so the text is pinned whole), only the flags given;
+// `default` is `null`; `expected` is the `gateway` row's section revision.
+// A "usage error" is a parse refusal or a failed run with no write sent.
+
+/// The reply with a `gateway` row whose revision is `gq4-rev`; the figures
+/// are numbers no default produces (17, 257, 31, 65), the queue length with no
+/// line in the file.
+fn gq4_reply() -> pai_core::client::NodeSettingsReply {
+    use pai_core::node_settings::{Figure, GatewayFigures};
+    let mut reply = ns4b_reply();
+    reply.gateway_row = Some(GatewayFigures {
+        in_flight: Figure {
+            value: Some("17".into()),
+            effective: 17,
+        },
+        queue_length: Figure {
+            value: None,
+            effective: 257,
+        },
+        queue_wait: Figure {
+            value: Some("31".into()),
+            effective: 31,
+        },
+        body_size: Figure {
+            value: Some("65".into()),
+            effective: 65,
+        },
+        revision: "gq4-rev".into(),
+        reason: None,
+    });
+    reply
+}
+
+/// The calls the fake took for `args` run on `gq4_reply()`, with the run's
+/// result.
+fn gq4_calls(args: &[&str]) -> (Vec<String>, anyhow::Result<()>) {
+    let fake = NodeSettingsFake::new(gq4_reply());
+    let calls = fake.calls.clone();
+    let result = ns4b_run(fake, args);
+    let taken = calls.lock().unwrap().clone();
+    (taken, result)
+}
+
+/// The one write `args` sends, `key|value|expected`, after the read.
+fn gq4_write(args: &[&str]) -> String {
+    let (calls, result) = gq4_calls(args);
+    result.unwrap_or_else(|e| panic!("GQ4: {args:?} answers ok: {e:#}"));
+    assert_eq!(calls.len(), 2, "GQ4: one read and one write: {calls:?}");
+    assert_eq!(calls[0], "node_settings");
+    calls[1]
+        .strip_prefix("set_node_setting|")
+        .unwrap_or_else(|| panic!("GQ4: the second call is the write: {calls:?}"))
+        .to_string()
+}
+
+/// GQ4 1: one flag sends a value with that one field and the row's revision
+/// as `expected`, under the manager's name `gateway`.
+#[test]
+fn gq4_one_flag_sends_that_one_field_and_the_rows_revision() {
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--in-flight", "8"]),
+        "gateway|{\"inFlight\":8}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--body-size", "100"]),
+        "gateway|{\"bodySize\":100}|gq4-rev"
+    );
+}
+
+/// GQ4 2: several flags are one write, one value.
+#[test]
+fn gq4_several_flags_are_one_value() {
+    assert_eq!(
+        gq4_write(&[
+            "node", "set", "gateway", "--bind", "localhost", "--port", "23605", "--in-flight",
+            "8", "--queue-length", "0", "--queue-wait", "5", "--body-size", "100",
+        ]),
+        "gateway|{\"bind\":\"localhost\",\"port\":23605,\"inFlight\":8,\"queueLength\":0,\"queueWait\":5,\"bodySize\":100}|gq4-rev"
+    );
+}
+
+/// GQ4 3: `--bind` and `--port` go together, in a value of the address alone.
+#[test]
+fn gq4_the_address_flags_alone_are_one_value() {
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--bind", "all", "--port", "23605"]),
+        "gateway|{\"bind\":\"all\",\"port\":23605}|gq4-rev"
+    );
+}
+
+/// GQ4 4: `default` sends `null` for that figure, the others as given.
+#[test]
+fn gq4_default_sends_null() {
+    assert_eq!(
+        gq4_write(&[
+            "node", "set", "gateway", "--in-flight", "default", "--queue-wait", "9",
+            "--queue-length", "default", "--body-size", "default",
+        ]),
+        "gateway|{\"inFlight\":null,\"queueLength\":null,\"queueWait\":9,\"bodySize\":null}|gq4-rev"
+    );
+}
+
+/// GQ4 5: usage errors send nothing: no flag at all, `--bind` without
+/// `--port`, `--port` without `--bind`, a figure that is neither a number nor
+/// `default`, a literal value after `gateway`.
+#[test]
+fn gq4_usage_errors_write_nothing() {
+    for args in [
+        vec!["node", "set", "gateway"],
+        vec!["node", "set", "gateway", "--bind", "all"],
+        vec!["node", "set", "gateway", "--port", "23605"],
+        vec!["node", "set", "gateway", "--in-flight", "many"],
+        vec!["node", "set", "gateway", "--queue-wait", ""],
+        vec!["node", "set", "gateway", "127.0.0.1:23605"],
+    ] {
+        let wrote = match Cli::try_parse_from(std::iter::once("pai").chain(args.iter().copied())) {
+            Err(_) => false,
+            Ok(_) => {
+                let (calls, result) = gq4_calls(&args);
+                assert!(result.is_err(), "GQ4: {args:?} is refused");
+                calls.iter().any(|c| c.starts_with("set_node_setting"))
+            }
+        };
+        assert!(!wrote, "GQ4: {args:?} writes nothing");
+    }
+    // The flags are the gateway's: a setting that takes none refuses them.
+    assert!(
+        Cli::try_parse_from(["pai", "node", "set", "engine-ports", "--in-flight", "8"]).is_err(),
+        "GQ4: --in-flight belongs to `gateway`"
+    );
+}
+
+/// GQ4 6: `gateway-listen --bind --port` is the same `gateway` write with the
+/// two fields; its literal form keeps writing `gateway.listen`.
+#[test]
+fn gq4_gateway_listen_bind_is_the_gateway_write() {
+    assert_eq!(
+        gq4_write(&[
+            "node",
+            "set",
+            "gateway-listen",
+            "--bind",
+            "localhost",
+            "--port",
+            "23605"
+        ]),
+        "gateway|{\"bind\":\"localhost\",\"port\":23605}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway-listen", "127.0.0.1:23605"]),
+        "gateway.listen|127.0.0.1:23605|rev-gateway.listen"
+    );
+}
+
+/// GQ4 7: a refusal of a figure prints its `cli.toml` text, naming the value.
+#[test]
+fn gq4_a_refused_figure_prints_its_text() {
+    let mut fake = NodeSettingsFake::new(gq4_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "gateway-in-flight-invalid",
+            values: vec!["5000".into()],
+        },
+    ));
+    let err = ns4b_run(fake, &["node", "set", "gateway", "--in-flight", "5000"])
+        .expect_err("GQ4: a refused figure fails the command");
+    let text = format!("{err:#}");
+    assert!(text.contains("5000"), "GQ4: names the value: {text:?}");
+    assert!(
+        !text.contains("gateway-in-flight-invalid"),
+        "GQ4: not the bare key: {text:?}"
+    );
+}
+
+/// The words the restart line carries (proposed key `node-set-gateway-restarted`).
+const GQ4_RESTARTED: &str = "gateway was restarted";
+
+/// GQ4 8: the restart line prints once for an active gateway, after the write,
+/// for both spellings of the write, and never for an inactive one.
+#[test]
+fn gq4_the_restart_line_prints_only_when_the_gateway_was_active() {
+    const PATH: &str = "cli::tests::gq4_the_restart_line_prints_only_when_the_gateway_was_active";
+    let spellings: [&[&str]; 2] = [
+        &["node", "set", "gateway", "--in-flight", "8"],
+        &[
+            "node",
+            "set",
+            "gateway-listen",
+            "--bind",
+            "localhost",
+            "--port",
+            "23605",
+        ],
+    ];
+    for args in spellings {
+        let run = |g| {
+            let mut reply = gq4_reply();
+            reply.gateway = g;
+            ns4b_run(NodeSettingsFake::new(reply), args).expect("GQ4: the write answers ok");
+        };
+        if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+            // The child runs both spellings of the case: either printing it is enough.
+            assert!(out.contains(GQ4_RESTARTED), "GQ4: active restarts: {out}");
+        }
+        let run = |g| {
+            let mut reply = gq4_reply();
+            reply.gateway = g;
+            ns4b_run(NodeSettingsFake::new(reply), args).expect("GQ4: the write answers ok");
+        };
+        if let Some(out) = nk3_stdout(PATH, "loopback", false, run) {
+            assert!(
+                !out.contains(GQ4_RESTARTED),
+                "GQ4: an inactive gateway prints no restart line: {out}"
+            );
+        }
+    }
+}
+
+/// GQ4 9: NK3's warning follows `node set gateway` and the bind form of
+/// `gateway-listen` when the gateway is enabled and open to the network, once.
+#[test]
+fn gq4_the_network_warning_follows_the_gateway_write() {
+    const PATH: &str = "cli::tests::gq4_the_network_warning_follows_the_gateway_write";
+    let run = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--in-flight", "8"],
+        )
+        .expect("GQ4: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert_eq!(out.matches(NK3_WARNING).count(), 1, "GQ4: once: {out}");
+    }
+    let run = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--in-flight", "8"],
+        )
+        .expect("GQ4: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(!out.contains(NK3_WARNING), "GQ4: loopback is quiet: {out}");
+    }
+}
+
+/// GQ4 10: `node show` prints the four figures in use, each under the web
+/// UI's label (brief 68 section 6); a node with no `gateway` row prints none.
+#[test]
+fn gq4_node_show_prints_the_four_figures() {
+    const PATH: &str = "cli::tests::gq4_node_show_prints_the_four_figures";
+    let with_row = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("GQ4: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, with_row) {
+        for (label, figure) in [
+            ("Requests in flight", "17"),
+            ("Queue length", "257"),
+            ("Queue wait", "31"),
+            ("Body size limit", "65"),
+        ] {
+            let line = out
+                .lines()
+                .find(|l| l.contains(label))
+                .unwrap_or_else(|| panic!("GQ4: a line labelled {label:?}: {out}"));
+            assert!(
+                line.contains(figure),
+                "GQ4: {label:?} shows {figure}: {line:?}"
+            );
+        }
+    }
+}
+
+/// GQ4 11: no `gateway` row (not installed), no figure lines; the show still
+/// answers. A day-one guard.
+#[test]
+fn gq4_node_show_without_a_gateway_row_prints_no_figures() {
+    const PATH: &str = "cli::tests::gq4_node_show_without_a_gateway_row_prints_no_figures";
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("GQ4: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, run) {
+        for label in [
+            "Requests in flight",
+            "Queue length",
+            "Queue wait",
+            "Body size limit",
+        ] {
+            assert!(!out.contains(label), "GQ4: no {label:?} line: {out}");
+        }
+    }
+}
+
+// ── GQ4b: the review's follow-up. The restart line follows a change the CLI
+// can see (the figures against the `gateway` row's saved `value`s, the address
+// against the `gateway.listen` row's saved `bind` and `port`, the fields the
+// reply carries for the address), the help names no slice, and the gaps.
+
+/// The reply with the gateway saved at `localhost` :23605 (the `gateway.listen`
+/// row's `bind` and `port`) and the figures of `gq4_reply()`: the in-flight
+/// line 17, no queue length line, the wait line 31, the body size line 65.
+fn gq4b_reply() -> pai_core::client::NodeSettingsReply {
+    let mut reply = gq4_reply();
+    let listen = &mut reply.settings[1];
+    listen.bind = Some("localhost".into());
+    listen.port = Some(23605);
+    reply.gateway.state = "active".into();
+    reply.gateway.enabled = true;
+    reply
+}
+
+/// The cases: the args after `node set gateway`, and whether the restart line
+/// prints. The fixture's active gateway means only a seen change restarts.
+const GQ4B_CASES: [(&[&str], bool); 11] = [
+    (&["--in-flight", "17"], false),
+    (&["--queue-length", "default"], false),
+    (&["--in-flight", "17", "--queue-wait", "31"], false),
+    (
+        &[
+            "--bind",
+            "localhost",
+            "--port",
+            "23605",
+            "--in-flight",
+            "17",
+        ],
+        false,
+    ),
+    (&["--in-flight", "18"], true),
+    (&["--in-flight", "default"], true),
+    (&["--queue-length", "257"], true),
+    (&["--in-flight", "17", "--body-size", "66"], true),
+    (&["--bind", "localhost", "--port", "23606"], true),
+    (&["--bind", "all", "--port", "23605"], true),
+    (
+        &[
+            "--bind",
+            "localhost",
+            "--port",
+            "23605",
+            "--queue-wait",
+            "default",
+        ],
+        true,
+    ),
+];
+
+/// GQ4b D1: the restart line prints exactly when something the CLI can see
+/// changes. One child per case; the child runs only its case.
+#[test]
+fn gq4b_the_restart_line_follows_a_visible_change() {
+    const PATH: &str = "cli::tests::gq4b_the_restart_line_follows_a_visible_change";
+    const MARKER: &str = "PAI_GQ4B_CHILD";
+    const CASE: &str = "PAI_GQ4B_CASE";
+    if std::env::var(MARKER).is_ok_and(|m| m == PATH) {
+        let n: usize = std::env::var(CASE).unwrap().parse().unwrap();
+        let mut args = vec!["node", "set", "gateway"];
+        args.extend_from_slice(GQ4B_CASES[n].0);
+        ns4b_run(NodeSettingsFake::new(gq4b_reply()), &args).expect("GQ4b: the write answers ok");
+        return;
+    }
+    for (n, (flags, restarts)) in GQ4B_CASES.iter().enumerate() {
+        let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args(["--exact", PATH, "--nocapture"])
+            .env(MARKER, PATH)
+            .env(CASE, n.to_string())
+            .output()
+            .expect("spawn the child");
+        let out = String::from_utf8_lossy(&run.stdout).to_string();
+        assert!(
+            run.status.success() && out.contains("1 passed"),
+            "GQ4b: the child for {flags:?} did not pass:\n{out}{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(
+            out.contains(GQ4_RESTARTED),
+            *restarts,
+            "GQ4b: {flags:?} restart line expected {restarts}: {out}"
+        );
+    }
+}
+
+/// GQ4b D1 (the value is still sent): a write equal to the file is sent as
+/// before, the manager being the one that judges it unchanged.
+#[test]
+fn gq4b_an_unchanged_value_is_still_sent() {
+    let fake = NodeSettingsFake::new(gq4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(fake, &["node", "set", "gateway", "--in-flight", "17"]).expect("GQ4b: ok");
+    let taken = calls.lock().unwrap().clone();
+    let writes: Vec<_> = taken
+        .iter()
+        .filter(|c| c.starts_with("set_node_setting"))
+        .collect();
+    assert_eq!(
+        writes,
+        vec!["set_node_setting|gateway|{\"inFlight\":17}|gq4-rev"]
+    );
+}
+
+/// GQ4b 2: `pai node set --help` carries no slice id and no file name.
+#[test]
+fn gq4b_the_help_names_no_slice_or_design_file() {
+    for args in [
+        vec!["pai", "node", "set", "--help"],
+        vec!["pai", "node", "set", "gateway", "--help"],
+    ] {
+        let text = Cli::try_parse_from(&args)
+            .expect_err("GQ4b: --help stops the parse")
+            .to_string();
+        assert!(
+            text.contains("gateway"),
+            "GQ4b: the help is the node set's: {text}"
+        );
+        for banned in ["GQ4", "ARCHITECTURE.md"] {
+            assert!(
+                !text.contains(banned),
+                "GQ4b: {args:?} help carries {banned}: {text}"
+            );
+        }
+    }
+}
+
+/// GQ4b 3a: with no `gateway` row (not installed) the write is sent with an
+/// empty `expected` and the manager's refusal text is the command's error.
+#[test]
+fn gq4b_no_gateway_row_sends_an_empty_expected_and_passes_the_refusal() {
+    let mut fake = NodeSettingsFake::new(ns4b_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "gateway-not-installed",
+            values: Vec::new(),
+        },
+    ));
+    let calls = fake.calls.clone();
+    let err = ns4b_run(fake, &["node", "set", "gateway", "--in-flight", "8"])
+        .expect_err("GQ4b: the refusal fails the command");
+    assert_eq!(
+        calls.lock().unwrap().last().unwrap(),
+        "set_node_setting|gateway|{\"inFlight\":8}|"
+    );
+    let text = format!("{err:#}");
+    assert!(text.contains("not installed"), "GQ4b: the text: {text:?}");
+    assert!(
+        !text.contains("gateway-not-installed"),
+        "GQ4b: not the key: {text:?}"
+    );
+}
+
+/// GQ4b 3b: a port outside 1 to 65535 is a usage error with no write (the
+/// design names no port rule for the gateway beyond the instances' 1 to
+/// 65535, assumed; clap's `u16` alone accepts 0).
+#[test]
+fn gq4b_a_port_outside_1_to_65535_writes_nothing() {
+    for port in ["0", "65536"] {
+        for setting in ["gateway", "gateway-listen"] {
+            let args = ["node", "set", setting, "--bind", "all", "--port", port];
+            let wrote = match Cli::try_parse_from(std::iter::once("pai").chain(args)) {
+                Err(_) => false,
+                Ok(_) => {
+                    let (calls, result) = gq4_calls(&args);
+                    assert!(result.is_err(), "GQ4b: {args:?} is refused");
+                    calls.iter().any(|c| c.starts_with("set_node_setting"))
+                }
+            };
+            assert!(!wrote, "GQ4b: {args:?} writes nothing");
+        }
+    }
+}
+
+/// GQ4b 3c: the literal form of `gateway-listen` prints no restart line, the
+/// gateway active or not.
+#[test]
+fn gq4b_the_literal_gateway_listen_prints_no_restart_line() {
+    const PATH: &str = "cli::tests::gq4b_the_literal_gateway_listen_prints_no_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway-listen", "127.0.0.1:23606"],
+        )
+        .expect("GQ4b: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(!out.contains(GQ4_RESTARTED), "GQ4b: no restart line: {out}");
+    }
+}
