@@ -23431,6 +23431,23 @@ fn bl3b_a_bind_section_with_no_port_is_no_owner_of_the_profiles_address() {
     );
 }
 
+/// BL3e: a holder with a `Bind` and a `Port` owns an address (the `Port` and the
+/// `Bind` both make it one), and so does not count as a profile's owner only
+/// when it carries no address of its own: the `Port` keeps it out of the owner.
+#[test]
+fn bl3e_a_bind_with_a_port_owns_an_address() {
+    let text = "[lab]\nServerProfile = big\nBind = localhost\nPort = 8590\n";
+    assert!(
+        record_owns_address(text, "lab"),
+        "BL3e: a Bind and a Port are the section's own address"
+    );
+    assert_eq!(
+        record_profile_owner(text, "big"),
+        None,
+        "BL3e: a section with its own Port is not at the profile's address"
+    );
+}
+
 /// BL3b guard: a section that runs the profile with no address of its own is the
 /// owner, and one with its own `Port` is not.
 #[test]

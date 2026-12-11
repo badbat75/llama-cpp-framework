@@ -4370,3 +4370,20 @@ fn bl3c_3_a_save_colliding_with_another_instances_own_port() {
         crate::tests::bl3b_readers::bl3c_3_a_save_colliding_with_another_instances_own_port_phase,
     );
 }
+
+// BL3e (the readers' edges: an unparseable Bind reads empty, a save with no instances.ini succeeds): one isolated phase per test in `bl3b_readers.rs`.
+#[test]
+fn bl3e_1_an_unparseable_bind_reads_empty() {
+    isolated(
+        "tests::bl3e_1_an_unparseable_bind_reads_empty",
+        crate::tests::bl3b_readers::bl3e_1_an_unparseable_bind_reads_empty_phase,
+    );
+}
+
+#[test]
+fn bl3e_2_a_server_profile_save_without_an_instances_file_succeeds() {
+    isolated(
+        "tests::bl3e_2_a_server_profile_save_without_an_instances_file_succeeds",
+        crate::tests::bl3b_readers::bl3e_2_a_server_profile_save_without_an_instances_file_succeeds_phase,
+    );
+}

@@ -492,3 +492,56 @@ pub(crate) fn bl3c_3_a_save_colliding_with_another_instances_own_port_phase() {
         "BL3c 3: the holder's own Port is its address, so the save on it is in use by the holder"
     );
 }
+
+// ── BL3e: the readers' edges (a bind that does not parse, a missing record) ─
+
+/// 1 (BL3e): a section whose `Bind` the grammar refuses answers `""` on its row,
+/// never an invented bind. The section itself is still listed.
+pub(crate) fn bl3e_1_an_unparseable_bind_reads_empty_phase() {
+    let _root = fresh_root();
+    seed_row(&format!(
+        "[{HOLDER}]\nInstanceProfile = {POOL}\nPort = {PORT}\nBind = lo\n"
+    ));
+    let rows = mgr(FakeService::new(), FakeAuthority::new(true)).instances();
+    let row = rows
+        .iter()
+        .find(|row| row.id == HOLDER)
+        .unwrap_or_else(|| panic!("BL3e 1: the row of {HOLDER}: {rows:?}"));
+    assert_eq!(
+        row.bind, "",
+        "BL3e 1: a Bind the grammar refuses reads as no bind, not an invented one"
+    );
+}
+
+/// 2 (BL3e): with no `instances.ini` at all (a node that has never had an
+/// instance), a server profile save goes through: a missing record is not an
+/// unreadable one.
+pub(crate) fn bl3e_2_a_server_profile_save_without_an_instances_file_succeeds_phase() {
+    let _root = fresh_root();
+    write_engine(
+        &format!("server@{SERVER}.ini"),
+        &format!("[Server]\nHostname = 127.0.0.1\nPort = {PORT}\n"),
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("instances.ini")
+            .exists(),
+        "BL3e 2: the fixture has no instances.ini"
+    );
+    let result = mgr(FakeService::new(), FakeAuthority::new(true)).write_file(
+        &requester(DESKTOP),
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8596\n",
+        false,
+    );
+    assert_eq!(
+        result,
+        Ok(()),
+        "BL3e 2: a missing instances.ini is no record, so the save is not refused"
+    );
+    assert_eq!(
+        read_engine(&format!("server@{SERVER}.ini")),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8596\n",
+        "BL3e 2: the save wrote the new profile"
+    );
+}
