@@ -150,6 +150,7 @@ fn four_rows() -> NodeSettingsReply {
             })
             .collect(),
         gateway: GatewayUnit {
+            open: "no".into(),
             installed: true,
             enabled: true,
             state: "active".into(),

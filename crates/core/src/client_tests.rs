@@ -881,6 +881,7 @@ fn bl5s_reply(row: NodeSettingRow) -> NodeSettingsReply {
     NodeSettingsReply {
         settings: vec![row],
         gateway: GatewayUnit {
+            open: "no".into(),
             installed: false,
             enabled: false,
             state: "inactive".into(),
@@ -1004,5 +1005,68 @@ fn nk1_a_null_keyless_field_is_no_answer() {
         gateway_config_of(&nk1_answer(Some(json!(null)))),
         None,
         "NK1: a keyless that is null is no answer"
+    );
+}
+
+// ── NK2: `open` in the `NodeSettings` answer ────────────────────────
+
+/// A `NodeSettings` reply with the four rows, each empty, and the gateway's
+/// `open` as given (the reader needs every row the design names).
+fn nk2_reply(open: &str) -> NodeSettingsReply {
+    NodeSettingsReply {
+        settings: NODE_SETTING_NAMES
+            .iter()
+            .map(|name| NodeSettingRow {
+                name: (*name).into(),
+                value: None,
+                effective: None,
+                reason: None,
+                bind: None,
+                port: None,
+                legacy: None,
+                revision: None,
+                urls: Vec::new(),
+            })
+            .collect(),
+        gateway: GatewayUnit {
+            installed: true,
+            enabled: true,
+            state: "running".into(),
+            open: open.into(),
+        },
+        gateway_source: "manager".into(),
+    }
+}
+
+/// NK2: each of the three words crosses the settings JSON and reads back as it
+/// was (over the pipe and D-Bus both: the JSON is the one the transports carry).
+#[test]
+fn nk2_the_open_word_reads_back_for_each_value() {
+    for open in ["no", "loopback", "network"] {
+        let reply = nk2_reply(open);
+        assert_eq!(
+            node_settings_of(&node_settings_json(&reply)),
+            Some(reply),
+            "NK2: open={open} reads back"
+        );
+    }
+}
+
+/// NK2: an `open` that is absent, or a word that is none of the three, makes the
+/// whole reply no answer (assumed: the bff fails closed on a word it does not know).
+#[test]
+fn nk2_an_absent_or_unknown_open_is_no_answer() {
+    let mut absent = node_settings_json(&nk2_reply("no"));
+    absent["gateway"]
+        .as_object_mut()
+        .expect("the gateway object")
+        .remove("open");
+    assert_eq!(node_settings_of(&absent), None, "NK2: no open field");
+    let mut unknown = node_settings_json(&nk2_reply("no"));
+    unknown["gateway"]["open"] = json!("maybe");
+    assert_eq!(
+        node_settings_of(&unknown),
+        None,
+        "NK2: an open that is no word"
     );
 }

@@ -82,7 +82,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// record reads with no record in it (the file absent, or parsed with no
     /// section). A record that does not parse is no keys and not keyless
     /// either, logged once when it begins; one that cannot be read is an error.
-    fn gateway_keys(&self) -> Result<(Vec<GatewayKey>, bool), ManagerError> {
+    /// NK2: the `open` word of `NodeSettings` reads the same function, so the
+    /// settings and the answer never disagree on whether the node has keys.
+    pub(super) fn gateway_keys(&self) -> Result<(Vec<GatewayKey>, bool), ManagerError> {
         match read_records(&record_path()) {
             Ok(records) => {
                 self.note_corrupt(false);

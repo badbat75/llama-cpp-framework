@@ -2803,6 +2803,94 @@ fn ns2_a_caller_with_no_right_is_answered() {
     )
 }
 
+#[test]
+fn nk2_a_key_gives_no() {
+    isolated(
+        "tests::nk2_a_key_gives_no",
+        crate::tests::ns2_node_settings::nk2_a_key_gives_no_phase,
+    )
+}
+
+#[test]
+fn nk2_no_key_on_all_addresses_gives_network() {
+    isolated(
+        "tests::nk2_no_key_on_all_addresses_gives_network",
+        crate::tests::ns2_node_settings::nk2_no_key_on_all_addresses_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_no_key_on_loopback_gives_loopback() {
+    isolated(
+        "tests::nk2_no_key_on_loopback_gives_loopback",
+        crate::tests::ns2_node_settings::nk2_no_key_on_loopback_gives_loopback_phase,
+    )
+}
+
+#[test]
+fn nk2_a_gateway_not_installed_gives_no() {
+    isolated(
+        "tests::nk2_a_gateway_not_installed_gives_no",
+        crate::tests::ns2_node_settings::nk2_a_gateway_not_installed_gives_no_phase,
+    )
+}
+
+#[test]
+fn nk2_an_unresolvable_listen_with_no_key_gives_network() {
+    isolated(
+        "tests::nk2_an_unresolvable_listen_with_no_key_gives_network",
+        crate::tests::ns2_node_settings::nk2_an_unresolvable_listen_with_no_key_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_an_unparsable_record_gives_no() {
+    isolated(
+        "tests::nk2_an_unparsable_record_gives_no",
+        crate::tests::ns2_node_settings::nk2_an_unparsable_record_gives_no_phase,
+    )
+}
+
+#[test]
+fn nk2_an_unreadable_key_record_gives_network() {
+    isolated(
+        "tests::nk2_an_unreadable_key_record_gives_network",
+        crate::tests::ns2_node_settings::nk2_an_unreadable_key_record_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_a_bind_resolving_to_no_address_gives_network() {
+    isolated(
+        "tests::nk2_a_bind_resolving_to_no_address_gives_network",
+        crate::tests::ns2_node_settings::nk2_a_bind_resolving_to_no_address_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_a_mixed_loopback_and_lan_bind_gives_network() {
+    isolated(
+        "tests::nk2_a_mixed_loopback_and_lan_bind_gives_network",
+        crate::tests::ns2_node_settings::nk2_a_mixed_loopback_and_lan_bind_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_a_wildcard_listen_gives_network() {
+    isolated(
+        "tests::nk2_a_wildcard_listen_gives_network",
+        crate::tests::ns2_node_settings::nk2_a_wildcard_listen_gives_network_phase,
+    )
+}
+
+#[test]
+fn nk2_an_unreadable_gateway_ini_gives_network() {
+    isolated(
+        "tests::nk2_an_unreadable_gateway_ini_gives_network",
+        crate::tests::ns2_node_settings::nk2_an_unreadable_gateway_ini_gives_network_phase,
+    )
+}
+
 #[cfg(unix)]
 #[test]
 fn ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal() {

@@ -782,12 +782,12 @@ fn settings_failure(
 /// `GET /api/settings` answers its `gateway` object from. A poll: the session is
 /// read without moving its idle deadline ([`Sessions::peeked`]), so a page that
 /// only polls this signs itself out on time. 200 `{"installed", "enabled",
-/// "state"}`, every field the manager's, passed through unchanged: a gateway the
-/// manager says is not installed answers `installed: false`, not an error. Its
-/// failures are the reads' ([`crate::model_profiles::read_answer`]): 403
-/// `session-not-administrator` and the session ended when the manager refused
-/// the signed-in user, 503 `client-unavailable` when there is no manager or it
-/// answers past the bound, 502 `client-other` for anything else.
+/// "state", "open"}`, every field the manager's, passed through unchanged: a
+/// gateway the manager says is not installed answers `installed: false`, not an
+/// error. Its failures are the reads' ([`crate::model_profiles::read_answer`]):
+/// 403 `session-not-administrator` and the session ended when the manager
+/// refused the signed-in user, 503 `client-unavailable` when there is no
+/// manager or it answers past the bound, 502 `client-other` for anything else.
 async fn gateway_enabled_read(
     connect: Connect,
     sessions: Arc<Sessions>,
@@ -811,6 +811,7 @@ async fn gateway_enabled_read(
                 "installed": gateway.installed,
                 "enabled": gateway.enabled,
                 "state": gateway.state,
+                "open": gateway.open,
             }))
             .into_response()
         },
@@ -821,12 +822,12 @@ async fn gateway_enabled_read(
 /// `fe/briefs/58-gateway-switch.md` section 4): the gateway's unit switched on
 /// and off as the signed-in user, through the manager's `SetGatewayEnabledAs`,
 /// and the gateway answered as the manager holds it after the call: 200
-/// `{"installed", "enabled", "state"}`, the read-back of the write through the
-/// same connect, so a start that failed answers 200 with the unit's `failed`,
-/// not an error. The session gates the write and is its principal
-/// (`connect(Some(user))`); a body that is not `{"enabled": <bool>}` is 400
-/// `settings-malformed` and the manager is not asked; the session check runs
-/// first, so with no session such a body is 401. The write runs under the
+/// `{"installed", "enabled", "state", "open"}`, the read-back of the write
+/// through the same connect, so a start that failed answers 200 with the
+/// unit's `failed`, not an error. The session gates the write and is its
+/// principal (`connect(Some(user))`); a body that is not `{"enabled": <bool>}`
+/// is 400 `settings-malformed` and the manager is not asked; the session check
+/// runs first, so with no session such a body is 401. The write runs under the
 /// write's limit, as [`settings_write`]'s does ([`gateway_failure`]).
 async fn gateway_enabled_write(
     connect: Connect,
@@ -856,6 +857,9 @@ async fn gateway_enabled_write(
             // never read, as [`crate::server::save`]'s is not.
             if !mine.may_write() {
                 return Ok(pai_core::client::GatewayUnit {
+                    // The value is never read (the answer is already out), and
+                    // a gateway the bff cannot read answers no word of its own.
+                    open: "no".into(),
                     installed: false,
                     enabled: false,
                     state: String::new(),
@@ -874,6 +878,7 @@ async fn gateway_enabled_write(
             "installed": gateway.installed,
             "enabled": gateway.enabled,
             "state": gateway.state,
+            "open": gateway.open,
         }))
         .into_response(),
         Ok(Ok(Err(failure))) => gateway_failure(&sessions, &session, failure, state.sent()),

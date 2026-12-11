@@ -114,6 +114,7 @@ impl ManagerClient for FakeManager {
         Ok(NodeSettingsReply {
             settings: vec![],
             gateway: GatewayUnit {
+                open: "no".into(),
                 installed: false,
                 enabled: false,
                 state: "inactive".into(),

@@ -1835,12 +1835,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ),
             _ => (false, state_name(UnitState::Inactive)),
         };
+        // NK2: the `open` word, with the answer's own keyless rule (the one
+        // function, `gateway_keys`), so the warning never disagrees with what
+        // the gateway enforces. A record that exists but cannot be read is
+        // unknown: it answers the warning, never failing the read.
+        let open = if installed {
+            match self.gateway_keys() {
+                Ok((_, keyless)) => gateway_open(keyless, &gateway_file, &interfaces),
+                Err(_) => "network",
+            }
+        } else {
+            "no"
+        };
         Ok(NodeSettingsReply {
             settings,
             gateway: GatewayUnit {
                 installed,
                 enabled,
                 state: state.to_string(),
+                open: open.to_string(),
             },
             gateway_source: "manager".into(),
         })
@@ -7498,6 +7511,38 @@ fn listen_row(
                 ..base
             }
         }
+    }
+}
+
+/// NK2: the `open` word of the gateway unit (ARCHITECTURE.md "No key, no
+/// header", point 3): `"no"` when the node is not keyless (a key exists, or
+/// the record does not parse), `"loopback"` when it is keyless and every
+/// address the gateway would open is a loopback one, `"network"` otherwise.
+/// Unknown errs toward the warning: a file that cannot be read or does not
+/// parse, a choice that resolves to no address, and any non-loopback address
+/// answer `"network"`. The keyless rule is the answer's own
+/// ([`Manager::gateway_keys`]); the addresses are the ones the gateway opens
+/// ([`pai_core::gateway_cfg::listen_set_over`]), not the single-socket
+/// reading the rows show.
+fn gateway_open(
+    keyless: bool,
+    gateway_file: &SettingFile,
+    interfaces: &[pai_core::bind::Interface],
+) -> &'static str {
+    if !keyless {
+        return "no";
+    }
+    let text = match gateway_file {
+        Some(Ok(text)) => text.as_str(),
+        _ => return "network",
+    };
+    match pai_core::gateway_cfg::listen_set_over(text, interfaces) {
+        Ok(addresses)
+            if !addresses.is_empty() && addresses.iter().all(|a| a.ip().is_loopback()) =>
+        {
+            "loopback"
+        }
+        _ => "network",
     }
 }
 

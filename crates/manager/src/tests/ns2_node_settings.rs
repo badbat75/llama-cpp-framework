@@ -428,3 +428,196 @@ pub(crate) fn ns2_a_caller_with_no_right_is_answered_phase() {
         .expect("NS2: a read with no right asked");
     assert_eq!(reply.settings.len(), 4);
 }
+
+// ── NK2: the gateway's `open` word, computed from the same keyless rule ──
+
+/// A record with one key, in the shape `api_keys` writes (a valid hash, its id).
+const NK2_KEY_RECORD: &str = "[1a2b3c4d]\nName = ci\nSha256 = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\nCreated = 1800000000\nCreatedBy = admin\n";
+
+/// NK2: a key on the node gives `no`, whatever the gateway listens on.
+pub(crate) fn nk2_a_key_gives_no_phase() {
+    let _dir = fresh_root();
+    write_system("gateway-keys.ini", NK2_KEY_RECORD);
+    for gateway in [
+        "[Gateway]\nBind = all\n",
+        "[Gateway]\nListen = 127.0.0.1:23600\n",
+    ] {
+        write_system("gateway.ini", gateway);
+        let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+        assert_eq!(reply.gateway.open, "no", "NK2: a key, with {gateway:?}");
+    }
+}
+
+/// NK2: no key and the gateway on the wildcard address: `network`.
+pub(crate) fn nk2_no_key_on_all_addresses_gives_network_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", "[Gateway]\nBind = all\n");
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+    assert_eq!(
+        row(&reply, "gateway.listen").effective.as_deref(),
+        Some("0.0.0.0:23600"),
+        "NK2: the premise, the wildcard is the listen address"
+    );
+    assert_eq!(reply.gateway.open, "network", "NK2: no key, Bind = all");
+}
+
+/// NK2: no key and every listen address loopback, IPv4 or IPv6: `loopback`.
+pub(crate) fn nk2_no_key_on_loopback_gives_loopback_phase() {
+    let _dir = fresh_root();
+    for listen in ["127.0.0.1:23600", "[::1]:23600"] {
+        write_system("gateway.ini", &format!("[Gateway]\nListen = {listen}\n"));
+        let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+        assert_eq!(
+            row(&reply, "gateway.listen").effective.as_deref(),
+            Some(listen),
+            "NK2: the premise, the listen address"
+        );
+        assert_eq!(reply.gateway.open, "loopback", "NK2: no key on {listen}");
+    }
+}
+
+/// NK2: a gateway not installed (no `gateway.ini`, or no unit) is `no`, with no
+/// key and a wildcard listen that would otherwise say `network`.
+pub(crate) fn nk2_a_gateway_not_installed_gives_no_phase() {
+    let _dir = fresh_root();
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+    assert!(!reply.gateway.installed, "NK2: the premise, no gateway.ini");
+    assert_eq!(reply.gateway.open, "no", "NK2: no gateway.ini, no key");
+    write_system("gateway.ini", "[Gateway]\nBind = all\n");
+    let components = FakeComponents {
+        state: Ok(None),
+        enabled: false,
+        asked: Arc::default(),
+    };
+    let reply = read(DESKTOP, components).expect("answered");
+    assert!(!reply.gateway.installed, "NK2: the premise, no unit");
+    assert_eq!(reply.gateway.open, "no", "NK2: no unit, Bind = all, no key");
+}
+
+/// NK2: no key and a listen the manager cannot resolve is `network` (unknown
+/// errs toward the warning).
+pub(crate) fn nk2_an_unresolvable_listen_with_no_key_gives_network_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", "[Gateway]\nListen = nowhere:23600\n");
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+    assert!(
+        reply.gateway.installed,
+        "NK2: the premise, the file is there"
+    );
+    assert_eq!(
+        row(&reply, "gateway.listen").effective,
+        None,
+        "NK2: the premise, the listen resolves to no address"
+    );
+    assert_eq!(reply.gateway.open, "network", "NK2: unresolvable, no key");
+}
+
+/// NK2: a record that does not parse is `no`, even with the gateway on the
+/// wildcard: the closed reading, as the gateway itself reads it.
+pub(crate) fn nk2_an_unparsable_record_gives_no_phase() {
+    let _dir = fresh_root();
+    write_system(
+        "gateway-keys.ini",
+        "[1a2b3c4d]\nName = ci\nSha256 = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\nCreated = yesterday\nCreatedBy = admin\n",
+    );
+    write_system("gateway.ini", "[Gateway]\nBind = all\n");
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+    assert_eq!(
+        reply.gateway.open, "no",
+        "NK2: a record that does not parse"
+    );
+}
+
+/// A raw interface with one address, for the bind judgements of NK2.
+fn nk2_iface(name: &str, addr: &str) -> pai_core::bind::Raw {
+    pai_core::bind::Raw {
+        name: name.into(),
+        up: true,
+        loopback: false,
+        addrs: vec![addr.parse().expect("an address")],
+    }
+}
+
+/// NK2: a key record that exists but cannot be read answers `network` and the
+/// NodeSettings call still succeeds (the read does not fail on the key).
+pub(crate) fn nk2_an_unreadable_key_record_gives_network_phase() {
+    let _dir = fresh_root();
+    // A directory where the record file is: it exists and cannot be read as one.
+    std::fs::create_dir_all(crate::paths::system_config_dir().join("gateway-keys.ini"))
+        .expect("a directory at the key record");
+    write_system("gateway.ini", "[Gateway]\nBind = all\n");
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true))
+        .expect("NK2: an unreadable key record must not fail the read");
+    assert_eq!(
+        reply.gateway.open, "network",
+        "NK2: an unreadable key record"
+    );
+}
+
+/// NK2: a `Bind` that resolves to no address (its interface is not present)
+/// is `network`: nothing is known to be loopback.
+pub(crate) fn nk2_a_bind_resolving_to_no_address_gives_network_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", "[Gateway]\nBind = eth9\n");
+    let reply = mgr(
+        FakeAuthority::new(true),
+        FakeComponents::unit(UnitState::Active, true),
+    )
+    .with_interfaces(|| vec![nk2_iface("eth0", "192.168.1.5")])
+    .node_settings(&Caller(DESKTOP.into()))
+    .expect("NK2: a read with a Bind that resolves to nothing");
+    assert!(
+        reply.gateway.installed,
+        "NK2: the premise, the file is there"
+    );
+    assert_eq!(
+        reply.gateway.open, "network",
+        "NK2: a Bind resolving to no address"
+    );
+}
+
+/// NK2: a `Bind` of loopback and a LAN interface opens a LAN address too, so
+/// `network` (every address must be loopback for `loopback`, not any one).
+pub(crate) fn nk2_a_mixed_loopback_and_lan_bind_gives_network_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", "[Gateway]\nBind = localhost, eth0\n");
+    let reply = mgr(
+        FakeAuthority::new(true),
+        FakeComponents::unit(UnitState::Active, true),
+    )
+    .with_interfaces(|| vec![nk2_iface("eth0", "192.168.1.5")])
+    .node_settings(&Caller(DESKTOP.into()))
+    .expect("NK2: a read with a mixed Bind");
+    assert_eq!(
+        reply.gateway.open, "network",
+        "NK2: a loopback and a LAN address together"
+    );
+}
+
+/// NK2: a wildcard `Listen`, IPv6 `[::]` or IPv4 `0.0.0.0`, is `network`.
+pub(crate) fn nk2_a_wildcard_listen_gives_network_phase() {
+    let _dir = fresh_root();
+    for listen in ["[::]:23600", "0.0.0.0:23600"] {
+        write_system("gateway.ini", &format!("[Gateway]\nListen = {listen}\n"));
+        let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true)).expect("answered");
+        assert_eq!(reply.gateway.open, "network", "NK2: Listen {listen}");
+    }
+}
+
+/// NK2: a `gateway.ini` that exists but cannot be read is `network` (unknown
+/// errs toward the warning), and the read still answers the gateway as installed.
+pub(crate) fn nk2_an_unreadable_gateway_ini_gives_network_phase() {
+    let _dir = fresh_root();
+    std::fs::create_dir_all(crate::paths::system_config_dir().join("gateway.ini"))
+        .expect("a directory at the gateway file");
+    let reply = read(DESKTOP, FakeComponents::unit(UnitState::Active, true))
+        .expect("NK2: an unreadable gateway.ini must not fail the read");
+    assert!(
+        reply.gateway.installed,
+        "NK2: the premise, the file is there"
+    );
+    assert_eq!(
+        reply.gateway.open, "network",
+        "NK2: an unreadable gateway.ini"
+    );
+}

@@ -3053,6 +3053,43 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
     );
 }
 
+// ── NK2: the gateway's `open` word over the pipe ────────────────────
+
+/// NK2: the pipe's `NodeSettings` carries the gateway's `open` word in the
+/// route's shape: an installed gateway on the wildcard with no key is `network`.
+#[test]
+fn nk2_the_open_word_is_answered_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::nk2_the_open_word_is_answered_over_the_pipe",
+        nk2_the_open_word_is_answered_over_the_pipe_phase,
+    );
+}
+
+fn nk2_the_open_word_is_answered_over_the_pipe_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::system_config_dir().join("gateway.ini"),
+        "[Gateway]\nBind = all\n",
+    )
+    .expect("seed gateway.ini");
+    let request = requests(&[json!({"method": "NodeSettings"})]);
+    let (result, replies) = serve(&gateway_core(), bff(), request);
+    assert!(result.is_ok(), "{result:?}");
+    let answer = replies[0]["ok"].clone();
+    assert_eq!(
+        answer["gateway"]["installed"],
+        json!(true),
+        "NK2: the premise"
+    );
+    assert_eq!(
+        answer["gateway"]["open"],
+        json!("network"),
+        "NK2: no key, Bind = all, over the pipe"
+    );
+}
+
 /// CM8 1: the row the pipe answers carries no `warning` key, an instance with no
 /// warning or with one alike (ARCHITECTURE.md "DW1 to DW7 and the dedup key",
 /// point 10).

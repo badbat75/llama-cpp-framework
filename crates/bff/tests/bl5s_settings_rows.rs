@@ -87,6 +87,7 @@ impl ManagerClient for FakeManager {
         Ok(NodeSettingsReply {
             settings: self.settings.clone(),
             gateway: GatewayUnit {
+                open: "no".into(),
                 installed: false,
                 enabled: false,
                 state: "inactive".into(),

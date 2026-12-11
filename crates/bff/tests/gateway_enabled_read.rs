@@ -63,6 +63,7 @@ fn wait_on(slot: &Hold) {
 
 fn unit(installed: bool, enabled: bool, state: &str) -> GatewayUnit {
     GatewayUnit {
+        open: "no".into(),
         installed,
         enabled,
         state: state.into(),
@@ -423,10 +424,28 @@ async fn gateway_read_answers_200_with_the_manager_state_as_the_user() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!({"installed": true, "enabled": true, "state": "active"})
+        json!({"installed": true, "enabled": true, "state": "active", "open": "no"})
     );
     assert_eq!(app.principals(), vec![Some("alice".to_string())]);
     assert_eq!(app.calls(), vec!["node_settings".to_string()]);
+}
+
+/// NK2: the read relays the gateway's `open` word beside the three fields, so
+/// the page can tell an open node without reading `/api/settings` (which renews
+/// the session).
+#[tokio::test]
+async fn nk2_gateway_read_relays_the_open_word() {
+    let app = app();
+    app.seed_gateway(true, true, "active");
+    app.gateway.lock().unwrap_or_else(|e| e.into_inner()).open = "network".into();
+    let cookie = app.sign_in().await;
+    let r = app.read_gateway(Some(&cookie)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json()["open"],
+        "network",
+        "NK2: the read carries the open word"
+    );
 }
 
 /// A gateway the manager says is not installed: 200 with `installed: false`,

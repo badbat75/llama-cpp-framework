@@ -5286,6 +5286,7 @@ fn ns4b_reply() -> pai_core::client::NodeSettingsReply {
             row("node.models-dir", None, None),
         ],
         gateway: GatewayUnit {
+            open: "no".into(),
             installed: true,
             enabled: false,
             state: "failed".into(),
@@ -5772,6 +5773,7 @@ fn ns7b_pai_gateway_on_prints_the_state_after_the_switch() {
             installed: true,
             enabled: true,
             state: "active".into(),
+            open: "no".into(),
         };
         ns4b_run(NodeSettingsFake::new(reply), &["gateway", "on"])
             .expect("NS7b: the switch answers");

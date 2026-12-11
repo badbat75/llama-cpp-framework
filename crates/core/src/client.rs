@@ -1679,6 +1679,8 @@ pub struct GatewayUnit {
     pub installed: bool,
     pub enabled: bool,
     pub state: String,
+    /// NK2: `no`, `loopback` or `network`, computed by the manager.
+    pub open: String,
 }
 
 /// NS2: the manager's `NodeSettings` answer, the four settings in order.
@@ -1732,6 +1734,7 @@ pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
             "installed": reply.gateway.installed,
             "enabled": reply.gateway.enabled,
             "state": reply.gateway.state,
+            "open": reply.gateway.open,
         },
         "gatewaySource": reply.gateway_source,
     })
@@ -1807,12 +1810,20 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
         })
         .collect::<Option<Vec<_>>>()?;
     let gateway = v.get("gateway")?;
+    // NK2: `open` is the manager's word, one of the three; absent, or a value
+    // that is no word, makes the reply no answer, as a field of another
+    // shape does.
+    let open = gateway.get("open")?.as_str()?;
+    if !matches!(open, "no" | "loopback" | "network") {
+        return None;
+    }
     Some(NodeSettingsReply {
         settings: rows,
         gateway: GatewayUnit {
             installed: gateway.get("installed")?.as_bool()?,
             enabled: gateway.get("enabled")?.as_bool()?,
             state: gateway.get("state")?.as_str()?.to_string(),
+            open: open.to_string(),
         },
         gateway_source: v.get("gatewaySource")?.as_str()?.to_string(),
     })

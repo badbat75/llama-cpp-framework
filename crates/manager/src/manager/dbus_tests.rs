@@ -5736,6 +5736,61 @@ fn ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway_phase(
     );
 }
 
+/// NK2 over D-Bus: the JSON text of `NodeSettings()` carries the gateway's
+/// `open` word; an installed gateway on the wildcard with no key is `network`.
+#[test]
+fn nk2_the_open_word_is_answered_over_dbus() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::nk2_the_open_word_is_answered_over_dbus",
+        nk2_the_open_word_is_answered_over_dbus_phase,
+    );
+}
+
+fn nk2_the_open_word_is_answered_over_dbus_phase() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::system_config_dir().join("gateway.ini"),
+        "[Gateway]\nBind = all\n",
+    )
+    .expect("seed gateway.ini");
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+    let (_server, client) = auth_connect(&core, Some(":1.42"));
+    let reply = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "NodeSettings",
+            &(),
+        )
+        .expect("NK2: any local caller is answered");
+    let text: String = reply.body().deserialize().expect("a JSON text");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("the text is JSON");
+    assert_eq!(
+        parsed["gateway"]["installed"],
+        serde_json::json!(true),
+        "NK2: the premise"
+    );
+    assert_eq!(
+        parsed["gateway"]["open"],
+        serde_json::json!("network"),
+        "NK2: no key, Bind = all, over D-Bus"
+    );
+}
+
 /// BL3b: `SetInstanceBind` on the bus is `(sssbs)` (the instance, the choice,
 /// the port as text, the dynamic flag, the revision) and its `As` form takes the
 /// principal first. A stale revision and an unknown instance are refused, the

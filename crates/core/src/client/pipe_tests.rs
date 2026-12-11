@@ -2833,7 +2833,7 @@ fn node_settings_reply() -> Value {
             },
             "node.models-dir": {"value": null, "effective": "/var/lib/private-ai/models", "reason": null}
         },
-        "gateway": {"installed": false, "enabled": false, "state": "inactive"},
+        "gateway": {"installed": false, "enabled": false, "state": "inactive", "open": "no"},
         "gatewaySource": "manager"
     })
 }
@@ -2883,6 +2883,7 @@ fn ns2_the_node_settings_request_is_a_plain_frame_and_decodes_every_field() {
                 ),
             ],
             gateway: GatewayUnit {
+                open: "no".into(),
                 installed: false,
                 enabled: false,
                 state: "inactive".into()

@@ -61,6 +61,7 @@ fn wait_on(slot: &Hold) {
 
 fn unit(installed: bool, enabled: bool, state: &str) -> GatewayUnit {
     GatewayUnit {
+        open: "no".into(),
         installed,
         enabled,
         state: state.into(),
@@ -140,7 +141,16 @@ impl ManagerClient for FakeManager {
         } else {
             "inactive".to_string()
         };
-        *self.gateway.lock().unwrap_or_else(|e| e.into_inner()) = unit(true, on, &state);
+        let open = self
+            .gateway
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open
+            .clone();
+        *self.gateway.lock().unwrap_or_else(|e| e.into_inner()) = GatewayUnit {
+            open,
+            ..unit(true, on, &state)
+        };
         Ok(())
     }
 }
@@ -470,10 +480,28 @@ async fn gateway_switch_on_answers_200_with_the_state_read_back() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!({"installed": true, "enabled": true, "state": "active"})
+        json!({"installed": true, "enabled": true, "state": "active", "open": "no"})
     );
     assert_eq!(app.principals(), vec![Some("alice".to_string())]);
     assert_eq!(app.calls(), vec!["set_gateway_enabled|true".to_string()]);
+}
+
+/// NK2: the switch's 200 relays the gateway's `open` word beside the three
+/// fields, as the manager holds it after the call (the page need not read
+/// `/api/settings`, which renews the session).
+#[tokio::test]
+async fn nk2_gateway_switch_answer_relays_the_open_word() {
+    let app = app();
+    app.seed_gateway(false, "inactive");
+    app.gateway.lock().unwrap_or_else(|e| e.into_inner()).open = "network".into();
+    let cookie = app.sign_in().await;
+    let r = app.put(Some(&cookie), ON).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json()["open"],
+        "network",
+        "NK2: the 200 carries the open word"
+    );
 }
 
 /// A start that failed answers 200 with `state` `failed`, not an error: the state
@@ -487,7 +515,7 @@ async fn gateway_switch_on_a_failed_start_answers_200_with_failed() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!({"installed": true, "enabled": true, "state": "failed"})
+        json!({"installed": true, "enabled": true, "state": "failed", "open": "no"})
     );
 }
 
@@ -502,7 +530,7 @@ async fn gateway_switch_off_answers_200_with_the_state_read_back() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!({"installed": true, "enabled": false, "state": "inactive"})
+        json!({"installed": true, "enabled": false, "state": "inactive", "open": "no"})
     );
     assert_eq!(app.calls(), vec!["set_gateway_enabled|false".to_string()]);
 }

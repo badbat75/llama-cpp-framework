@@ -101,6 +101,7 @@ fn reply() -> NodeSettingsReply {
             installed: true,
             enabled: true,
             state: "failed".into(),
+            open: "network".into(),
         },
         gateway_source: "manager".into(),
     }
@@ -357,6 +358,21 @@ async fn settings_passes_the_managers_answer_through_as_the_bff() {
         *app.principals.lock().unwrap_or_else(|e| e.into_inner()),
         vec![None::<String>],
         "asked as the bff's own account, not as the user"
+    );
+}
+
+/// NK2: `GET /api/settings` relays the gateway's `open` word as the manager
+/// answered it (the fixture's `network`), with no word of the bff's own.
+#[tokio::test]
+async fn nk2_settings_relays_the_gateway_open_word() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        rep.json()["gateway"]["open"],
+        "network",
+        "NK2: the manager's word, relayed"
     );
 }
 
