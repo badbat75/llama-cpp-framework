@@ -117,6 +117,10 @@
 //! {"ok":"pai_0a1b2c3d_<64 hex>"}            CreateApiKey (the key text, once)
 //! {"ok":[{"id":"0a1b2c3d","name":"laptop","created":1700000000,
 //!         "createdBy":"alice"}]}            ListApiKeys (never the hash)
+//! {"ok":[{"name":"lo","up":true,"loopback":true,
+//!         "addresses":[{"ip":"127.0.0.1","scope":"loopback"}]}]}
+//!                                           NodeInterfaces (every interface,
+//!                                           each address classed)
 //! {"ok":null}                               Start, Stop, Restart, WriteFile,
 //!                                           SetBootEnabled, SetInstanceTags,
 //!                                           CreateServerProfile,
@@ -147,13 +151,13 @@
 //! ```
 
 use super::{
-    download_state_of_word, gateway_config_of, gateway_reply_refused, node_settings_of,
-    node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
-    DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
-    InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
-    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices,
-    NodeInfoReply, NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason,
-    ServerProfileInfo, TensorRow,
+    download_state_of_word, gateway_config_of, gateway_reply_refused, node_interfaces_of,
+    node_interfaces_refused, node_settings_of, node_settings_refused, role_of_word, role_word,
+    Affected, ApiKeyInfo, ClientError, DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig,
+    InstanceInfo, InstanceProfileInfo, InstanceState, LinkedFileRow, ManagerClient, ManagerFile,
+    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin,
+    ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply, NotConverged,
+    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::{LiveMemory, OsInfo};
@@ -1200,6 +1204,13 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .call(json!({"method": "NodeSettings"}))
             .map_err(|e| key_call_error(e, node_settings_refused))?;
         node_settings_of(&reply).ok_or_else(node_settings_refused)
+    }
+    fn node_interfaces(&self) -> Result<Vec<crate::bind::NodeInterface>, ClientError> {
+        // BL2: a plain frame, no right asked, as NodeSettings.
+        let reply = self
+            .call(json!({"method": "NodeInterfaces"}))
+            .map_err(|e| key_call_error(e, node_interfaces_refused))?;
+        node_interfaces_of(&reply).ok_or_else(node_interfaces_refused)
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
         // NS4: one frame, the ok read leniently: the manager answers the unit,

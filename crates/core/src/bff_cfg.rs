@@ -51,22 +51,52 @@ pub fn config_path() -> std::path::PathBuf {
 }
 
 /// The address an INI text sets: the `Listen` of its `[Bff]` section, an
-/// `ip:port`, never a host name. No section, no key: the default, what the
-/// service listens at when the file is silent. A key with nothing after the
-/// `=` is a value, and a value that is not an address is refused.
+/// `ip:port`, never a host name, or, when the section holds a `Bind`, the one
+/// address the choice resolves to on the file's `Port` (BL2b D1, interim:
+/// ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"; BL4 opens
+/// every resolved address, until then the single-address readers take
+/// [`crate::bind::single_socket_ip`]'s one socket's reading, over the
+/// machine's interfaces). No section, no key: the default, what the service
+/// listens at when the file is silent. A key with nothing after the `=` is a
+/// value, and a value that is not an address is refused.
 ///
 /// The error is the value as written, which is not a socket address: the
 /// caller puts it in a message of its own, the service naming its key.
 pub fn parse_listen(text: &str) -> Result<SocketAddr, String> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let value = crate::ini::parse_sections(text)
-        .into_iter()
-        .filter(|s| s.id.eq_ignore_ascii_case("Bff"))
-        .find_map(|s| s.keys.get("Listen").cloned());
-    let Some(value) = value else {
-        return Ok(DEFAULT_LISTEN);
-    };
-    value.parse().map_err(|_| value)
+    parse_listen_given(text, None)
+}
+
+/// The address an INI text sets, the bind form resolved over `interfaces` (the
+/// machine's list, as the judgement reads it) (BL2b D1).
+pub fn parse_listen_over(
+    text: &str,
+    interfaces: &[crate::bind::Interface],
+) -> Result<SocketAddr, String> {
+    parse_listen_given(text, Some(interfaces))
+}
+
+/// The body of [`parse_listen`] and [`parse_listen_over`]: no list given, the
+/// bind form's interface members resolve over the machine's own interfaces.
+fn parse_listen_given(
+    text: &str,
+    given: Option<&[crate::bind::Interface]>,
+) -> Result<SocketAddr, String> {
+    match parse_bind(text)? {
+        Setting::Listen(addr) => Ok(addr),
+        Setting::Bind { bind, port } => {
+            let interfaces: std::borrow::Cow<'_, [crate::bind::Interface]> = match given {
+                Some(list) => std::borrow::Cow::Borrowed(list),
+                None if crate::bind::names_interface(&bind) => {
+                    std::borrow::Cow::Owned(crate::bind::machine_interfaces())
+                }
+                None => std::borrow::Cow::Borrowed(&[]),
+            };
+            Ok(SocketAddr::new(
+                crate::bind::single_socket_ip(&bind, &interfaces),
+                port,
+            ))
+        }
+    }
 }
 
 /// The address the service listens at, read from `path`: the value's, the
@@ -418,6 +448,96 @@ mod tests {
         assert_eq!(
             parse_bind("[Gateway]\nListen = 127.0.0.1:8591\nBind = all\n"),
             Ok(Setting::Listen(DEFAULT_LISTEN)),
+        );
+    }
+
+    /// The interface list of the reader tests: `eno1` with an IPv6 global and
+    /// link-local beside its IPv4, `wlan0` with an IPv4 only.
+    fn machine() -> Vec<crate::bind::Interface> {
+        vec![
+            crate::bind::Interface {
+                name: "eno1".into(),
+                addrs: vec![
+                    "fe80::1".parse().expect("v6"),
+                    "192.168.1.10".parse().expect("v4"),
+                    "2001:db8::10".parse().expect("v6"),
+                ],
+            },
+            crate::bind::Interface {
+                name: "wlan0".into(),
+                addrs: vec!["192.168.2.5".parse().expect("v4")],
+            },
+        ]
+    }
+
+    /// BL2b D1: a bind-form file with no `Listen` gives its port as `Port`, the
+    /// IP the choice resolves to: `localhost` the loopback IPv4.
+    #[test]
+    fn bl2b_d1_parse_listen_reads_localhost_on_the_port() {
+        assert_eq!(
+            parse_listen("[Bff]\nBind = localhost\nPort = 23601\n"),
+            Ok("127.0.0.1:23601".parse().expect("address")),
+            "BL2b D1: localhost is 127.0.0.1 on Port"
+        );
+    }
+
+    /// BL2b D1: `all` reads as the IPv4 wildcard on `Port`.
+    #[test]
+    fn bl2b_d1_parse_listen_reads_all_as_the_wildcard_on_the_port() {
+        assert_eq!(
+            parse_listen("[Bff]\nBind = all\nPort = 23601\n"),
+            Ok("0.0.0.0:23601".parse().expect("address")),
+            "BL2b D1: all is 0.0.0.0 on Port"
+        );
+    }
+
+    /// BL2b D1: an interface reads as its first IPv4 address, the first named
+    /// interface that holds one, on `Port`; the IPv6 addresses are not the IP.
+    #[test]
+    fn bl2b_d1_parse_listen_over_reads_the_first_ipv4_of_the_first_named_interface() {
+        assert_eq!(
+            parse_listen_over("[Bff]\nBind = wlan0, eno1\nPort = 23601\n", &machine()),
+            Ok("192.168.2.5:23601".parse().expect("address")),
+            "BL2b D1: wlan0 is named first, its IPv4 is the address"
+        );
+    }
+
+    /// BL2b D1: an interface that holds no IPv4 address reads as 127.0.0.1 on
+    /// `Port` (the pinned choice: the port is what a bind-form file's reader
+    /// must not lose, and the loopback is the one address it may claim).
+    #[test]
+    fn bl2b_d1_parse_listen_over_an_interface_with_no_ipv4_reads_loopback_on_the_port() {
+        let v6_only = vec![crate::bind::Interface {
+            name: "eno1".into(),
+            addrs: vec!["2001:db8::10".parse().expect("v6")],
+        }];
+        assert_eq!(
+            parse_listen_over("[Bff]\nBind = eno1\nPort = 23601\n", &v6_only),
+            Ok("127.0.0.1:23601".parse().expect("address")),
+            "BL2b D1: no IPv4 resolves: loopback on Port"
+        );
+    }
+
+    /// BL2b D1: `listen_at` reads the bind form of a file on disk the same way.
+    #[test]
+    fn bl2b_d1_listen_at_reads_a_bind_form_file_on_its_port() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("bff.ini");
+        std::fs::write(&path, "[Bff]\nBind = localhost\nPort = 23601\n").expect("seed");
+        assert_eq!(
+            listen_at(&path),
+            Some("127.0.0.1:23601".parse().expect("address")),
+            "BL2b D1: the file's Port, not the default port"
+        );
+    }
+
+    /// BL2b D1 (guard, green today): a file with only `Listen` reads as it did.
+    #[test]
+    fn bl2b_d1_a_file_with_only_listen_reads_as_before() {
+        assert_eq!(
+            parse_listen("[Bff]\nListen = 10.0.0.5:9000\n"),
+            Ok("10.0.0.5:9000".parse().expect("address")),
+            "BL2b D1: the literal form is unchanged"
         );
     }
 }

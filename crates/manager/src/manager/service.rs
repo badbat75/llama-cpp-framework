@@ -1360,6 +1360,10 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// [`Self::with_bind_probe`].
     bind_probe:
         Box<dyn Fn(std::net::SocketAddr, Option<std::net::SocketAddr>) -> bool + Send + Sync>,
+    /// BL2: the machine's interfaces, the list every bind judgement and the
+    /// `NodeInterfaces` read answers from ([`Self::with_interfaces`]); the
+    /// daemon keeps the system's ([`pai_core::bind::system_interfaces`]).
+    interfaces: Box<dyn Fn() -> Vec<pai_core::bind::Raw> + Send + Sync>,
     /// NS6a: the probe a `node.models-dir` save judges its folder with: asked
     /// the folder, it answers whether the instance account can list and write
     /// it ([`super::models_dir_probe::ModelsDirProbe`]). The default runs the
@@ -1459,6 +1463,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             action_log: std::sync::Arc::new(NoActionLog),
             component_grace: COMPONENT_GRACE,
             bind_probe: Box::new(real_bind_probe),
+            // BL2: the machine's own interfaces.
+            interfaces: Box::new(pai_core::bind::system_interfaces),
             // NS6a: the models-folder probe runs the hidden child as the
             // instance account, the manager's own executable.
             models_dir_probe: Box::new(super::models_dir_probe::ModelsDirProbeSpawner::new(
@@ -1555,6 +1561,110 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Self {
         self.bind_probe = Box::new(probe);
         self
+    }
+
+    /// BL2: this manager reading the machine's interfaces from `list`, in place
+    /// of the system's ([`pai_core::bind::system_interfaces`]): `list` is asked
+    /// at every bind judgement and every `NodeInterfaces` read.
+    pub fn with_interfaces(
+        mut self,
+        list: impl Fn() -> Vec<pai_core::bind::Raw> + Send + Sync + 'static,
+    ) -> Self {
+        self.interfaces = Box::new(list);
+        self
+    }
+
+    /// BL2: `NodeInterfaces`, the machine's interfaces with their classed
+    /// addresses, in the order the interface list gives them. No right is
+    /// asked: the list names the machine's own interfaces, nothing a caller
+    /// may not read, so every caller is answered, the gateway's account among
+    /// them (unlike [`Self::node_settings`], which refuses it).
+    pub fn node_interfaces(
+        &self,
+        _who: &Caller,
+    ) -> Result<Vec<pai_core::bind::NodeInterface>, ManagerError> {
+        Ok(pai_core::bind::node_interfaces(&(self.interfaces)()))
+    }
+
+    /// BL2: the `expected` a caller sends with a `web.listen` or
+    /// `gateway.listen` save: the revision of the file the save writes, a
+    /// SHA-256 (lowercase hex) of the section's `Bind`, `Port` and `Listen`
+    /// lines and nothing else ([`listen_revision`], BL2b D3), so a line
+    /// outside those three (a comment, another key) moves no save; `""` when
+    /// the file is missing. Every other setting's revision is the `""` its
+    /// save judges against its own line.
+    pub fn setting_revision(&self, name: &str) -> Result<String, ManagerError> {
+        let (path, section) = match pai_core::node_settings::Setting::from_name(name) {
+            Some(pai_core::node_settings::Setting::WebListen) => {
+                (pai_core::bff_cfg::config_path(), "Bff")
+            }
+            Some(pai_core::node_settings::Setting::GatewayListen) => (
+                crate::paths::system_config_dir().join("gateway.ini"),
+                "Gateway",
+            ),
+            _ => return Ok(String::new()),
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Ok(listen_revision(&text, section)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(ManagerError::Io(e.kind())),
+        }
+    }
+
+    /// BL2: the conversion of the earlier single listen addresses the
+    /// manager's first start runs (decision 1 (b)): in `bff.ini` and
+    /// `gateway.ini`, a `Listen` line of a file holding no `Bind` yet becomes
+    /// the choice its address converts to (`127.0.0.1` to `localhost`, the
+    /// wildcards to `all`, another literal to the interface holding it) with
+    /// the same port. A file with no `Listen`, one already holding `Bind`, one
+    /// whose address no interface holds, and a missing file are left alone, and
+    /// a missing file is never created; a write that fails leaves the line, and
+    /// the next start runs the conversion again.
+    pub fn convert_listen_at_start(&self) {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let interfaces = bind_interfaces(&(self.interfaces)());
+        self.convert_listen_file(&pai_core::bff_cfg::config_path(), "Bff", &interfaces);
+        self.convert_listen_file(
+            &crate::paths::system_config_dir().join("gateway.ini"),
+            "Gateway",
+            &interfaces,
+        );
+    }
+
+    /// One file of [`Self::convert_listen_at_start`]: the `Listen` line of a
+    /// file holding no `Bind` yet, converted to the choice its address converts
+    /// to over `interfaces`; anything else leaves the file as it is.
+    fn convert_listen_file(
+        &self,
+        path: &std::path::Path,
+        section: &str,
+        interfaces: &[pai_core::bind::Interface],
+    ) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            // Missing: never created.
+            return;
+        };
+        if record_key(&text, section, "Bind").is_some() {
+            // Converted already, by an earlier start or by a save.
+            return;
+        }
+        let Some(listen) = record_key(&text, section, "Listen") else {
+            return;
+        };
+        let Ok(addr) = listen.parse::<std::net::SocketAddr>() else {
+            // A line the service itself refuses: nothing to convert.
+            return;
+        };
+        let Some(bind) = pai_core::bind::from_listen(addr, interfaces) else {
+            // No interface holds the address: the line stays.
+            return;
+        };
+        let written = bind_form(&text, section, &bind, addr.port());
+        if section == "Bff" {
+            let _ = write_web_ini(path, &written);
+        } else {
+            let _ = super::rekey::write_whole(path, &written, None, super::rekey::POOL_MODE);
+        }
     }
 
     /// NS6a: this manager judging a `node.models-dir` save's folder with
@@ -2152,7 +2262,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the file's own line, the probe on the new address just before the one
     /// line is written over the file's text, and an active gateway
     /// try-restarted after it. No `gateway.ini` is `gateway-not-installed`, and
-    /// no file is created for it.
+    /// no file is created for it. A value of the `{"bind", "port"}` form (BL2)
+    /// runs [`Self::set_gateway_listen_choice`] instead.
     fn set_gateway_listen(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
         let path = crate::paths::system_config_dir().join("gateway.ini");
         let text = match std::fs::read_to_string(&path) {
@@ -2165,6 +2276,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             Err(e) => return Err(ManagerError::Io(e.kind())),
         };
+        if value.starts_with('{') {
+            return self.set_gateway_listen_choice(&text, &path, value, expected);
+        }
         let current = listen_line(&text, "Gateway").unwrap_or_default();
         // The value's address is judged first, whatever the file now holds: a
         // value the node gives elsewhere is the refusal, not a stale comparison.
@@ -2184,7 +2298,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         } else {
             Some(judge_component_listen(Component::Gateway, value)?)
         };
-        if current != expected {
+        // The revision (BL2, BL2b D3): the current `expected` is the section's
+        // revision or one of the older forms (the file's text, its own `Listen`
+        // line while it holds no `Bind`). Another value is `Changed`.
+        if !listen_expected_current(&text, "Gateway", &current, expected) {
             return Err(ManagerError::Changed);
         }
         // The probe, before the write: bind the new address and close it at
@@ -2201,11 +2318,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 return Err(one_value_refusal("node-listen-unavailable", value));
             }
         }
-        let written = pai_core::node_settings::apply(
+        let mut written = pai_core::node_settings::apply(
             &text,
             pai_core::node_settings::Setting::GatewayListen,
             value,
         );
+        // The literal form is the way back to an earlier single address (BL2):
+        // the bind form's `Bind` and `Port` go with the `Listen` line, so the
+        // file holds one address again and its reader reads it.
+        written = pai_core::ini::text::remove_key(&written, "Gateway", "Bind");
+        let written = pai_core::ini::text::remove_key(&written, "Gateway", "Port");
         super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
             .map_err(|e| ManagerError::Io(e.kind()))?;
         if let Ok(Some(UnitState::Active)) = self.components.state(Component::Gateway) {
@@ -2228,7 +2350,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// An empty value writes the install's address
     /// ([`pai_core::bff_cfg::INSTALL_LISTEN`]), judged and probed as that
     /// value; a value equal to the file's line writes and restarts nothing (the
-    /// component holds that address itself).
+    /// component holds that address itself). A value of the `{"bind", "port"}`
+    /// form (BL2) runs [`Self::set_web_listen_choice`] instead.
     fn set_web_listen(
         &self,
         who: &Requester,
@@ -2241,6 +2364,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(ManagerError::Io(e.kind())),
         };
+        if value.starts_with('{') {
+            return self.set_web_listen_choice(who, &text, &path, value, expected);
+        }
         let current = listen_line(&text, "Bff").unwrap_or_default();
         // The value's address is judged first, whatever the file now holds: a
         // value the node gives elsewhere is the refusal, not a stale
@@ -2253,7 +2379,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             value.to_string()
         };
         let new_addr = judge_component_listen(Component::Bff, &write_value)?;
-        if current != expected {
+        // The revision (BL2, BL2b D3): the current `expected` is the section's
+        // revision or one of the older forms (the file's text, its own `Listen`
+        // line while it holds no `Bind`). Another value is `Changed`.
+        if !listen_expected_current(&text, "Bff", &current, expected) {
             return Err(ManagerError::Changed);
         }
         if write_value == current {
@@ -2269,15 +2398,142 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !(self.bind_probe)(probe, held) {
             return Err(one_value_refusal("node-listen-unavailable", &write_value));
         }
-        let written = pai_core::node_settings::apply(
+        let mut written = pai_core::node_settings::apply(
             &text,
             pai_core::node_settings::Setting::WebListen,
             &write_value,
         );
+        // The literal form is the way back to an earlier single address (BL2):
+        // the bind form's `Bind` and `Port` go with the `Listen` line, so the
+        // file holds one address again and its reader reads it.
+        written = pai_core::ini::text::remove_key(&written, "Bff", "Bind");
+        let written = pai_core::ini::text::remove_key(&written, "Bff", "Port");
         std::fs::create_dir_all(crate::paths::system_config_dir())
             .map_err(|e| ManagerError::Io(e.kind()))?;
         write_web_ini(&path, &written).map_err(|e| ManagerError::Io(e.kind()))?;
         self.schedule_component_restart(who.clone(), Component::Bff);
+        Ok(())
+    }
+
+    /// BL2: the `gateway.listen` save of a `{"bind", "port"}` choice, under
+    /// the `writing` lock: [`Self::judge_listen_choice`] judges the value,
+    /// [`Self::probe_bind_choice`] every address the choice resolves to, and
+    /// the write removes `Listen` and sets `Bind` and `Port` over the file's
+    /// text ([`bind_form`]); an active gateway is try-restarted after it, as
+    /// the literal form's save is.
+    fn set_gateway_listen_choice(
+        &self,
+        text: &str,
+        path: &std::path::Path,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), ManagerError> {
+        let current = listen_line(text, "Gateway").unwrap_or_default();
+        let (bind, port) = self.judge_listen_choice(Component::Gateway, "Gateway", value, text)?;
+        // The revision (BL2, BL2b D3): the current `expected` is the section's
+        // revision or one of the older forms (the file's text, its own `Listen`
+        // line while it holds no `Bind`). Another value is `Changed`.
+        if !listen_expected_current(text, "Gateway", &current, expected) {
+            return Err(ManagerError::Changed);
+        }
+        self.probe_bind_choice(&bind, port, pai_core::gateway_cfg::listen_at(path), value)?;
+        let written = bind_form(text, "Gateway", &bind, port);
+        super::rekey::write_whole(path, &written, None, super::rekey::POOL_MODE)
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        if let Ok(Some(UnitState::Active)) = self.components.state(Component::Gateway) {
+            self.components
+                .try_restart(Component::Gateway)
+                .map_err(ManagerError::Service)?;
+        }
+        Ok(())
+    }
+
+    /// BL2: the `web.listen` save of a `{"bind", "port"}` choice, under the
+    /// `writing` lock: as [`Self::set_gateway_listen_choice`], the web service
+    /// restarted after a grace on a thread of its own, as the literal form's
+    /// save is ([`Self::schedule_component_restart`]), the save answering
+    /// before it.
+    fn set_web_listen_choice(
+        &self,
+        who: &Requester,
+        text: &str,
+        path: &std::path::Path,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), ManagerError> {
+        let current = listen_line(text, "Bff").unwrap_or_default();
+        let (bind, port) = self.judge_listen_choice(Component::Bff, "Bff", value, text)?;
+        // The revision (BL2, BL2b D3): the current `expected` is the section's
+        // revision or one of the older forms (the file's text, its own `Listen`
+        // line while it holds no `Bind`). Another value is `Changed`.
+        if !listen_expected_current(text, "Bff", &current, expected) {
+            return Err(ManagerError::Changed);
+        }
+        self.probe_bind_choice(&bind, port, pai_core::bff_cfg::listen_at(path), value)?;
+        let written = bind_form(text, "Bff", &bind, port);
+        std::fs::create_dir_all(crate::paths::system_config_dir())
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        write_web_ini(path, &written).map_err(|e| ManagerError::Io(e.kind()))?;
+        self.schedule_component_restart(who.clone(), Component::Bff);
+        Ok(())
+    }
+
+    /// BL2: the choice a `{"bind", "port"}` listen value holds, judged: the
+    /// value parsed (a value that is no object of a string `bind` and a number
+    /// `port` is `node-listen-invalid`, the key of a listen save whose value is
+    /// no address), the port through [`judge_component_listen`] as a synthetic
+    /// literal `0.0.0.0:<port>` (the same rules as any listen save's port: 1024
+    /// up, not in the engines' range, held by no other component or instance)
+    /// and the bind through [`pai_core::checks::bind_value`] (its grammar, the
+    /// machine's interfaces, and the names the file's stored `Bind` already
+    /// holds: an unplugged NIC blocks no port change).
+    fn judge_listen_choice(
+        &self,
+        component: Component,
+        section: &str,
+        value: &str,
+        text: &str,
+    ) -> Result<(pai_core::bind::Bind, u16), ManagerError> {
+        let invalid = || one_value_refusal("node-listen-invalid", value);
+        let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| invalid())?;
+        let bind_text = parsed
+            .get("bind")
+            .and_then(|bind| bind.as_str())
+            .ok_or_else(invalid)?;
+        let port = parsed
+            .get("port")
+            .and_then(|port| port.as_u64())
+            .ok_or_else(invalid)?;
+        // The port, judged as any listen save's port: the synthetic literal
+        // carries it through the same rules.
+        judge_component_listen(component, &format!("0.0.0.0:{port}"))?;
+        // The bind choice, against the machine's interfaces and the names the
+        // file's stored `Bind` already holds.
+        let stored = record_key(text, section, "Bind").unwrap_or_default();
+        pai_core::checks::bind_value(bind_text, &stored, &bind_interfaces(&(self.interfaces)()))
+            .map_err(ManagerError::Invalid)?;
+        let bind = pai_core::bind::parse(bind_text).map_err(ManagerError::Invalid)?;
+        Ok((bind, u16::try_from(port).map_err(|_| invalid())?))
+    }
+
+    /// BL2: the probe of a `{"bind", "port"}` choice: every address the choice
+    /// resolves to over the machine's interfaces, probed on the new port (as
+    /// the literal form probes, the new IP on port 0 when the component holds
+    /// the port itself, [`probe_address`]); one busy address refuses the whole
+    /// choice, `node-listen-unavailable`, and nothing is written.
+    fn probe_bind_choice(
+        &self,
+        bind: &pai_core::bind::Bind,
+        port: u16,
+        held: Option<std::net::SocketAddr>,
+        value: &str,
+    ) -> Result<(), ManagerError> {
+        for addr in pai_core::bind::resolve(bind, &bind_interfaces(&(self.interfaces)())) {
+            let probe = probe_address(std::net::SocketAddr::new(addr, port), held);
+            if !(self.bind_probe)(probe, held) {
+                return Err(one_value_refusal("node-listen-unavailable", value));
+            }
+        }
         Ok(())
     }
 
@@ -5220,7 +5476,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
     }
 
-    /// The manager's start, before any service answers: migrate the model
+    /// The manager's start, before any service answers: convert the earlier
+    /// single listen addresses of the framework's own two services (BL2,
+    /// [`Self::convert_listen_at_start`]), then migrate the model
     /// data model of an install of the old files (`pai_core::migrate_model`,
     /// with its `<name>.2.99.0` backups, the writes in the crash-safe order
     /// and the stray `assignments.ini` rule), reporting what did not land, then
@@ -5228,6 +5486,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// land, for the caller to report as it logs (Linux `dbus::serve`, Windows
     /// `windows::entry`).
     pub fn start_up(&self) -> Vec<(String, ManagerError)> {
+        // BL2: the one-time conversion of the earlier single listen addresses,
+        // before any service answers with the file's address.
+        self.convert_listen_at_start();
         let migrated = self.migrate_model();
         self.report_migrations(&migrated);
         let renders = if migrated.is_empty() {
@@ -6646,6 +6907,75 @@ fn listen_line(text: &str, section: &str) -> Option<String> {
         .into_iter()
         .filter(|s| s.id.eq_ignore_ascii_case(section))
         .find_map(|s| s.keys.get("Listen").cloned())
+}
+
+/// The revision of a component file's listen setting (BL2b D3): the SHA-256,
+/// lowercase hex, of the section's `Bind`, `Port` and `Listen` lines and
+/// nothing else, in that order, as `key=value` lines. A line outside the three
+/// (a comment, another key) moves no revision; one of the three does.
+fn listen_revision(text: &str, section: &str) -> String {
+    let mut lines = String::new();
+    for key in ["Bind", "Port", "Listen"] {
+        if let Some(value) = record_key(text, section, key) {
+            lines.push_str(key);
+            lines.push('=');
+            lines.push_str(&value);
+            lines.push('\n');
+        }
+    }
+    Sha256::digest(lines.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Whether a listen save's `expected` is current for the file `text` (BL2b
+/// D3): the revision [`Manager::setting_revision`] answers
+/// ([`listen_revision`]), or the file's whole text (the older form a caller
+/// that read the file itself sends), or, while the file holds no `Bind`, the
+/// section's own `Listen` line (the NS4 form). Anything else is stale.
+fn listen_expected_current(text: &str, section: &str, current: &str, expected: &str) -> bool {
+    expected == listen_revision(text, section)
+        || expected == text
+        || (record_key(text, section, "Bind").is_none() && expected == current)
+}
+
+/// The machine's interfaces as the judgement's list (BL2): every interface of
+/// the read, the down ones included (a down interface still holds its name: a
+/// choice naming it is refused `bind-no-address`, not `bind-interface-unknown`).
+fn bind_interfaces(raw: &[pai_core::bind::Raw]) -> Vec<pai_core::bind::Interface> {
+    raw.iter()
+        .map(|iface| pai_core::bind::Interface {
+            name: iface.name.clone(),
+            addrs: iface.addrs.clone(),
+        })
+        .collect()
+}
+
+/// The bind form of a component's file (BL2): `Listen` removed, `Bind` and
+/// `Port` set to the choice and its port, every other line kept; a file with no
+/// section gets the section appended, as [`pai_core::node_settings::apply`]
+/// does.
+fn bind_form(text: &str, section: &str, bind: &pai_core::bind::Bind, port: u16) -> String {
+    let mut out = pai_core::ini::text::remove_key(text, section, "Listen");
+    if pai_core::ini::text::section_text(&out, section).is_none() {
+        let eol = if out.is_empty() {
+            "\n"
+        } else {
+            pai_core::ini::detect_eol(&out)
+        };
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push_str(eol);
+        }
+        out.push_str(eol);
+        out.push_str(&format!(
+            "[{section}]{eol}Bind = {bind}{eol}Port = {port}{eol}",
+            bind = pai_core::bind::canonical(bind)
+        ));
+        return out;
+    }
+    out = pai_core::ini::text::set_key(&out, section, "Bind", &pai_core::bind::canonical(bind));
+    pai_core::ini::text::set_key(&out, section, "Port", &port.to_string())
 }
 
 /// The row of a component's `Listen`: the file's line, the address its reader

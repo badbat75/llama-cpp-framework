@@ -1161,6 +1161,17 @@ where
         Ok(pai_core::client::node_settings_json(&reply).to_string())
     }
 
+    /// `NodeInterfaces`: the machine's interfaces with their classed addresses,
+    /// `s`: the JSON text of the list (BL2); no right asked, no `As` form.
+    async fn node_interfaces(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<String, Error> {
+        let caller = sender_of(&header)?;
+        let reply = self.core(move |m| m.node_interfaces(&caller)).await?;
+        Ok(pai_core::client::node_interfaces_json(&reply).to_string())
+    }
+
     /// `SetNodeSetting`: writes one of the framework's own settings, `(sss)`:
     /// the key, the value and the value the caller read (NS4).
     async fn set_node_setting(

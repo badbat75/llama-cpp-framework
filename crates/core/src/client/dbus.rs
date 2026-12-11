@@ -96,13 +96,13 @@
 //! ```
 
 use super::{
-    download_state_of_word, gateway_config_of, gateway_reply_refused, node_settings_of,
-    node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
-    DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
-    InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
-    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices,
-    NodeInfoReply, NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason,
-    ServerProfileInfo, TensorRow,
+    download_state_of_word, gateway_config_of, gateway_reply_refused, node_interfaces_of,
+    node_interfaces_refused, node_settings_of, node_settings_refused, role_of_word, role_word,
+    Affected, ApiKeyInfo, ClientError, DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig,
+    InstanceInfo, InstanceProfileInfo, InstanceState, LinkedFileRow, ManagerClient, ManagerFile,
+    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin,
+    ModelProfileSource, NodeDevices, NodeInfoReply, NodeSettingsReply, NotConverged,
+    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::{LiveMemory, OsInfo};
@@ -1278,6 +1278,16 @@ impl ManagerClient for DbusClient {
         let v: serde_json::Value =
             serde_json::from_str(&text).map_err(|_| node_settings_refused())?;
         node_settings_of(&v).ok_or_else(node_settings_refused)
+    }
+    fn node_interfaces(&self) -> Result<Vec<crate::bind::NodeInterface>, ClientError> {
+        // BL2: the reply is the JSON text of the answer, as `GatewayConfig` and
+        // `NodeSettings` carry theirs: a text that is no interface list is
+        // refused with a fixed text, never with the body.
+        let text: String =
+            body(self.call("NodeInterfaces", &())?).map_err(|_| node_interfaces_refused())?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|_| node_interfaces_refused())?;
+        node_interfaces_of(&v).ok_or_else(node_interfaces_refused)
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
         // NS4: `(sss)`, and the `As` form (NS4b) when this client acts for a

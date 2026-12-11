@@ -304,3 +304,50 @@ fn bl1_gateway_port_keeps_listens_ip() {
         "the IP is Listen's, the port is Port's"
     );
 }
+
+/// The interface list of the bind-form tests: `eno1` with an IPv4 address.
+fn machine() -> Vec<crate::bind::Interface> {
+    vec![crate::bind::Interface {
+        name: "eno1".into(),
+        addrs: vec![
+            "fe80::1".parse().expect("v6"),
+            "192.168.1.5".parse().expect("v4"),
+        ],
+    }]
+}
+
+/// BL2b D1: a bind-form `gateway.ini` with no `Listen` listens on `Port` at the
+/// IP the choice resolves to: `all` is the IPv4 wildcard.
+#[test]
+fn bl2b_d1_gateway_all_listens_on_the_wildcard_at_port() {
+    let config = parse("[Gateway]\nBind = all\nPort = 23601\n").expect("parses");
+    assert_eq!(
+        config.listen,
+        "0.0.0.0:23601".parse::<SocketAddr>().expect("address"),
+        "BL2b D1: all is 0.0.0.0 on Port"
+    );
+}
+
+/// BL2b D1: an interface listens on its first IPv4 address on `Port`.
+#[test]
+fn bl2b_d1_gateway_interface_listens_on_its_first_ipv4_at_port() {
+    let config = parse_over("[Gateway]\nBind = eno1\nPort = 23601\n", &machine()).expect("parses");
+    assert_eq!(
+        config.listen,
+        "192.168.1.5:23601".parse::<SocketAddr>().expect("address"),
+        "BL2b D1: eno1's IPv4 on Port"
+    );
+}
+
+/// BL2b D1: `listen_at` reads a bind-form `gateway.ini` on disk the same way.
+#[test]
+fn bl2b_d1_gateway_listen_at_reads_a_bind_form_file_on_its_port() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("gateway.ini");
+    std::fs::write(&path, "[Gateway]\nBind = all\nPort = 23601\n").expect("seed");
+    assert_eq!(
+        listen_at(&path),
+        Some("0.0.0.0:23601".parse::<SocketAddr>().expect("address")),
+        "BL2b D1: the file's address for the choice"
+    );
+}

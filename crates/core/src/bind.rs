@@ -1,11 +1,12 @@
 //! The bind choice of a listening service (ARCHITECTURE.md, "Bind addresses as a
-//! choice, and a dynamic port", BL1): `all`, `localhost` or interface names, read
-//! and written in one canonical form, resolved to IP literals over an interface
-//! list the caller gives (the machine's, or a fake's in tests), and opened as
-//! sockets. Only [`open_listeners`] touches the system.
+//! choice, and a dynamic port", BL1 and BL2): `all`, `localhost` or interface
+//! names, read and written in one canonical form, resolved to IP literals over
+//! an interface list the caller gives (the machine's, or a fake's in tests), and
+//! opened as sockets. Only [`open_listeners`] and [`system_interfaces`] touch
+//! the system.
 
 use crate::checks::Refusal;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 
 #[cfg(test)]
 #[path = "bind_tests.rs"]
@@ -181,6 +182,60 @@ pub fn resolve(bind: &Bind, interfaces: &[Interface]) -> Vec<IpAddr> {
     }
 }
 
+/// The one IP a single-socket reading of a choice takes, over `interfaces`
+/// (BL2b D1, interim): `all` the IPv4 wildcard, `localhost` 127.0.0.1, an
+/// interface the first IPv4 of the first named interface that holds one,
+/// 127.0.0.1 when no named interface holds one. The members are judged in the
+/// order written. ARCHITECTURE.md "Bind addresses as a choice, and a dynamic
+/// port": the single-address readers take this one socket's reading until BL4
+/// opens every resolved address.
+pub fn single_socket_ip(bind: &Bind, interfaces: &[Interface]) -> IpAddr {
+    match bind {
+        Bind::All => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        Bind::Members(members) => {
+            for member in members {
+                let ip = match member {
+                    Member::Localhost => IpAddr::V4(Ipv4Addr::LOCALHOST),
+                    Member::Interface(name) => match interfaces.iter().find(|i| &i.name == name) {
+                        Some(iface) => match iface.addrs.iter().find(|a| a.is_ipv4()) {
+                            Some(ip) => *ip,
+                            None => continue,
+                        },
+                        None => continue,
+                    },
+                };
+                return ip;
+            }
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        }
+    }
+}
+
+/// Whether the choice names any interface (BL2b D1): the readers with no
+/// interface list of their own read the machine's interfaces only for a
+/// choice that names one.
+pub fn names_interface(bind: &Bind) -> bool {
+    match bind {
+        Bind::All => false,
+        Bind::Members(members) => members
+            .iter()
+            .any(|member| matches!(member, Member::Interface(_))),
+    }
+}
+
+/// The machine's interfaces as a resolution list (BL2b D1): what the readers
+/// with no interface list of their own (`bff_cfg::parse_listen`,
+/// `gateway_cfg::parse`) resolve interface members over.
+pub fn machine_interfaces() -> Vec<Interface> {
+    system_interfaces()
+        .iter()
+        .map(|raw| Interface {
+            name: raw.name.clone(),
+            addrs: raw.addrs.clone(),
+        })
+        .collect()
+}
+
 /// One listening socket per address, on `port`: the IPv6 wildcard is dual
 /// stack (`IPV6_V6ONLY` 0, set explicitly, whatever the OS default says),
 /// every other IPv6 address an IPv6-only socket. On unix the sockets set
@@ -212,4 +267,188 @@ pub fn open_listeners(addrs: &[IpAddr], port: u16) -> std::io::Result<Vec<TcpLis
         listeners.push(socket.into());
     }
     Ok(listeners)
+}
+
+/// The class of an address, the `scope` of a [`NodeAddress`] (BL2): loopback,
+/// link-local, private (RFC 1918 and `fc00::/7`) or public (any other unicast).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Loopback,
+    LinkLocal,
+    Private,
+    Public,
+}
+
+impl Scope {
+    /// The wire text of the class, the one `NodeInterfaces` answers.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Loopback => "loopback",
+            Scope::LinkLocal => "link-local",
+            Scope::Private => "private",
+            Scope::Public => "public",
+        }
+    }
+
+    /// The class of a wire text; `None` when it is none of the four.
+    pub fn from_text(text: &str) -> Option<Scope> {
+        match text {
+            "loopback" => Some(Scope::Loopback),
+            "link-local" => Some(Scope::LinkLocal),
+            "private" => Some(Scope::Private),
+            "public" => Some(Scope::Public),
+            _ => None,
+        }
+    }
+}
+
+/// One interface as the system reports it, before classing (BL2): the list
+/// [`system_interfaces`] reads and every bind judgement is made against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raw {
+    pub name: String,
+    pub up: bool,
+    pub loopback: bool,
+    pub addrs: Vec<IpAddr>,
+}
+
+/// One address of an interface and its class (BL2), a row of `NodeInterfaces`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeAddress {
+    pub ip: IpAddr,
+    pub scope: Scope,
+}
+
+/// One interface of `NodeInterfaces` (BL2): every interface of the machine,
+/// the loopback, the IPv6 one and the address-less one kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeInterface {
+    pub name: String,
+    pub up: bool,
+    pub loopback: bool,
+    pub addresses: Vec<NodeAddress>,
+}
+
+/// The class of one address (BL2): loopback, link-local, private (the RFC 1918
+/// ranges and `fc00::/7`) or public, any other unicast.
+pub fn scope(ip: IpAddr) -> Scope {
+    match ip {
+        IpAddr::V4(v4) if v4.is_loopback() => Scope::Loopback,
+        IpAddr::V6(v6) if v6.is_loopback() => Scope::Loopback,
+        IpAddr::V4(v4) if v4.is_link_local() => Scope::LinkLocal,
+        IpAddr::V6(v6) if v6.is_unicast_link_local() => Scope::LinkLocal,
+        IpAddr::V4(v4)
+            if v4.octets()[0] == 10
+                || (v4.octets()[0] == 172 && (16..=31).contains(&v4.octets()[1]))
+                || (v4.octets()[0] == 192 && v4.octets()[1] == 168) =>
+        {
+            Scope::Private
+        }
+        IpAddr::V6(v6) if v6.is_unique_local() => Scope::Private,
+        _ => Scope::Public,
+    }
+}
+
+/// The interfaces of `raw` classed, every interface kept (loopback, IPv6,
+/// address-less), in the order given (BL2).
+pub fn node_interfaces(raw: &[Raw]) -> Vec<NodeInterface> {
+    raw.iter()
+        .map(|iface| NodeInterface {
+            name: iface.name.clone(),
+            up: iface.up,
+            loopback: iface.loopback,
+            addresses: iface
+                .addrs
+                .iter()
+                .map(|ip| NodeAddress {
+                    ip: *ip,
+                    scope: scope(*ip),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The choice an earlier single `Listen` address converts to at the manager's
+/// first start (BL2, decision 1 (b)), over `interfaces`: a loopback literal
+/// becomes `localhost` (which adds the other loopback), a wildcard
+/// (`0.0.0.0` or `[::]`) becomes `all`, another literal becomes the one
+/// interface holding it; `None` when no interface holds it, so the caller
+/// keeps the line it has.
+pub fn from_listen(listen: SocketAddr, interfaces: &[Interface]) -> Option<Bind> {
+    let ip = listen.ip();
+    if ip.is_loopback() {
+        return Some(Bind::Members(vec![Member::Localhost]));
+    }
+    if ip.is_unspecified() {
+        return Some(Bind::All);
+    }
+    interfaces
+        .iter()
+        .find(|iface| iface.addrs.contains(&ip))
+        .map(|iface| Bind::Members(vec![Member::Interface(iface.name.clone())]))
+}
+
+/// The rows of `names`, each with the addresses of `addrs` it holds, its up
+/// state and its loopback flag: an address-less interface is down and not
+/// loopback, the two flags the name lists do not carry.
+fn raw_rows(names: &[String], addrs: &[if_addrs::Interface]) -> Vec<Raw> {
+    names
+        .iter()
+        .map(|name| {
+            let mut row = Raw {
+                name: name.clone(),
+                up: false,
+                loopback: false,
+                addrs: Vec::new(),
+            };
+            for entry in addrs.iter().filter(|entry| &entry.name == name) {
+                row.up |= entry.is_oper_up();
+                row.loopback |= entry.is_loopback();
+                row.addrs.push(entry.ip());
+            }
+            row
+        })
+        .collect()
+}
+
+/// The machine's interfaces as [`Raw`], every one of them (BL2): the list
+/// [`node_interfaces`] classes and every bind judgement reads. The names come
+/// from `if_nameindex`, so an interface with no address is listed too, and the
+/// addresses from `if-addrs`; a failed read of either is no answer for it, and
+/// a failed read of both is an empty list: the choice then resolves to no
+/// address and listens on nothing.
+#[cfg(not(windows))]
+pub fn system_interfaces() -> Vec<Raw> {
+    let addrs = if_addrs::get_if_addrs().unwrap_or_default();
+    let mut names: Vec<String> = match nix::net::if_::if_nameindex() {
+        Ok(list) => list
+            .iter()
+            .map(|iface| iface.name().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if names.is_empty() {
+        // `if_nameindex` failed: the addresses' own names, in their order.
+        for entry in &addrs {
+            if !names.contains(&entry.name) {
+                names.push(entry.name.clone());
+            }
+        }
+    }
+    raw_rows(&names, &addrs)
+}
+
+/// The machine's interfaces as [`Raw`] (BL2): `if-addrs` alone, an adapter
+/// with no address not listed, accepted (the design's Windows answer).
+#[cfg(windows)]
+pub fn system_interfaces() -> Vec<Raw> {
+    let addrs = if_addrs::get_if_addrs().unwrap_or_default();
+    let mut names: Vec<String> = Vec::new();
+    for entry in &addrs {
+        if !names.contains(&entry.name) {
+            names.push(entry.name.clone());
+        }
+    }
+    raw_rows(&names, &addrs)
 }

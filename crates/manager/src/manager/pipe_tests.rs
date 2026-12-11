@@ -3199,3 +3199,61 @@ fn ns7b_set_gateway_enabled_plain_for_a_configure_right_answers_ok() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(replies, vec![json!({"ok": null})], "{replies:?}");
 }
+
+// ── BL2: NodeInterfaces over the pipe ───────────────────────────────
+
+/// BL2 b: `NodeInterfaces` is the plain frame `{"method": "NodeInterfaces"}`
+/// and answers the list of interfaces the manager reads, each a row of exactly
+/// `name`, `up`, `loopback` and `addresses`, each address a row of `ip` and
+/// `scope`; an address-less interface is a row too, with no addresses.
+#[test]
+fn bl2_node_interfaces_are_answered_over_the_pipe_in_the_shape() {
+    use pai_core::bind::Raw;
+    let machine = || {
+        vec![
+            Raw {
+                name: "lo".into(),
+                up: true,
+                loopback: true,
+                addrs: vec!["127.0.0.1".parse().expect("ip"), "::1".parse().expect("ip")],
+            },
+            Raw {
+                name: "enp20s0".into(),
+                up: false,
+                loopback: false,
+                addrs: vec![],
+            },
+        ]
+    };
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_interfaces(machine),
+    );
+    let (result, replies) = serve(
+        &core,
+        alice(),
+        requests(&[json!({"method": "NodeInterfaces"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies[0]["ok"],
+        json!([
+            {
+                "name": "lo",
+                "up": true,
+                "loopback": true,
+                "addresses": [
+                    {"ip": "127.0.0.1", "scope": "loopback"},
+                    {"ip": "::1", "scope": "loopback"}
+                ]
+            },
+            {"name": "enp20s0", "up": false, "loopback": false, "addresses": []}
+        ]),
+        "BL2: {replies:?}"
+    );
+}

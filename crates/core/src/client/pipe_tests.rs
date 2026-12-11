@@ -3031,3 +3031,61 @@ fn ns7b_a_refused_gateway_switch_is_not_authorized() {
         Err(ClientError::NotAuthorized)
     );
 }
+
+// ── BL2: NodeInterfaces over the pipe client ───────────────────────────
+
+/// BL2 b: `NodeInterfaces` is the plain frame `{"method": "NodeInterfaces"}`,
+/// and its reply, a list of interfaces with `name`, `up`, `loopback` and
+/// `addresses` (each `ip` and `scope`), decodes into the same values.
+#[test]
+fn bl2_the_node_interfaces_request_is_a_plain_frame_and_decodes_every_field() {
+    use crate::bind::{NodeAddress, NodeInterface, Scope};
+    let reply = json!([
+        {
+            "name": "lo",
+            "up": true,
+            "loopback": true,
+            "addresses": [
+                {"ip": "127.0.0.1", "scope": "loopback"},
+                {"ip": "::1", "scope": "loopback"}
+            ]
+        },
+        {
+            "name": "enp20s0",
+            "up": false,
+            "loopback": false,
+            "addresses": []
+        }
+    ]);
+    let (client, sent) = client_on(input(&[json!({"ok": reply})]));
+    assert_eq!(
+        client.node_interfaces(),
+        Ok(vec![
+            NodeInterface {
+                name: "lo".into(),
+                up: true,
+                loopback: true,
+                addresses: vec![
+                    NodeAddress {
+                        ip: "127.0.0.1".parse().expect("ip"),
+                        scope: Scope::Loopback,
+                    },
+                    NodeAddress {
+                        ip: "::1".parse().expect("ip"),
+                        scope: Scope::Loopback,
+                    },
+                ],
+            },
+            NodeInterface {
+                name: "enp20s0".into(),
+                up: false,
+                loopback: false,
+                addresses: vec![],
+            },
+        ])
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "NodeInterfaces"})]
+    );
+}

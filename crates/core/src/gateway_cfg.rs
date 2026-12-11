@@ -37,8 +37,9 @@ pub struct Config {
     pub listen: SocketAddr,
     pub source: Source,
     /// The bind choice of the file's `Bind` key (BL1); `None` when it has none.
-    /// `listen` is the literal address only when `bind` is `None`: with a
-    /// choice the addresses are the choice's, and `listen` keeps only its port.
+    /// With a choice `listen` is the one address a single-socket reading takes
+    /// (BL2b D1, interim until BL4 opens every resolved address), not the
+    /// choice's whole list.
     pub bind: Option<crate::bind::Bind>,
 }
 
@@ -59,8 +60,31 @@ fn refused(section: &str, key: &str) -> ConfigError {
 }
 
 /// Parses the text of `gateway.ini`. A bad section or key is an error, never
-/// skipped: a leftover must not look applied.
+/// skipped: a leftover must not look applied. A file with a `Bind` reads as
+/// the one address the choice resolves to on the file's `Port` (BL2b D1,
+/// interim: ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port";
+/// BL4 opens every resolved address, until then the single-address readers
+/// take [`crate::bind::single_socket_ip`]'s one socket's reading, over the
+/// machine's interfaces).
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    parse_given(text, None)
+}
+
+/// [`parse`] with the bind form resolved over `interfaces` (the machine's
+/// list, as the judgement reads it) (BL2b D1).
+pub fn parse_over(
+    text: &str,
+    interfaces: &[crate::bind::Interface],
+) -> Result<Config, ConfigError> {
+    parse_given(text, Some(interfaces))
+}
+
+/// The body of [`parse`] and [`parse_over`]: no list given, the bind form's
+/// interface members resolve over the machine's own interfaces.
+fn parse_given(
+    text: &str,
+    given: Option<&[crate::bind::Interface]>,
+) -> Result<Config, ConfigError> {
     let sections = ini::strict_sections(text).map_err(|e| refused(&e.section, &e.key))?;
     let mut listen = DEFAULT_LISTEN;
     let mut source = Source::Manager;
@@ -93,8 +117,22 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
             }
         }
     }
-    // A `Bind` without a `Port` keeps the port `Listen` gave, or the default.
-    if let Some(port) = port {
+    // A `Bind` reads as the choice's one address on its `Port`, the port
+    // `Listen` gave, or the default (BL2b D1).
+    if let Some(ref bind) = bind {
+        let interfaces: std::borrow::Cow<'_, [crate::bind::Interface]> = match given {
+            Some(list) => std::borrow::Cow::Borrowed(list),
+            None if crate::bind::names_interface(bind) => {
+                std::borrow::Cow::Owned(crate::bind::machine_interfaces())
+            }
+            None => std::borrow::Cow::Borrowed(&[]),
+        };
+        listen = SocketAddr::new(
+            crate::bind::single_socket_ip(bind, &interfaces),
+            port.unwrap_or_else(|| listen.port()),
+        );
+    } else if let Some(port) = port {
+        // Without a `Bind`, a `Port` keeps the IP `Listen` gave.
         listen = SocketAddr::new(listen.ip(), port);
     }
     Ok(Config {

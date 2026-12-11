@@ -416,3 +416,126 @@ fn bl1_open_listeners_returns_non_blocking_listeners() {
         "a non-blocking listener answers WouldBlock with no client"
     );
 }
+
+// ── BL2: scope classes, the interface list, the conversion of a listen ──
+
+/// BL2 a: each address is classed loopback, link-local, private (RFC 1918 and
+/// fc00::/7) or public (any other unicast), the edges of the private ranges
+/// included.
+#[test]
+fn bl2_scope_classes_each_address() {
+    use super::Scope::{LinkLocal, Loopback, Private, Public};
+    let cases: [(IpAddr, Scope); 11] = [
+        (v4(127, 0, 0, 1), Loopback),
+        (v6("::1"), Loopback),
+        (v4(169, 254, 3, 4), LinkLocal),
+        (v6("fe80::1"), LinkLocal),
+        (v4(10, 0, 0, 1), Private),
+        (v4(172, 16, 0, 1), Private),
+        (v4(192, 168, 50, 210), Private),
+        (v6("fd00::5"), Private),
+        (v4(172, 15, 255, 255), Public),
+        (v4(172, 32, 0, 1), Public),
+        (v6("2001:db8::5"), Public),
+    ];
+    for (ip, want) in cases {
+        assert_eq!(super::scope(ip), want, "BL2 scope of {ip}");
+    }
+}
+
+/// BL2 a: the node's interfaces keep the loopback, the IPv6-only and the
+/// address-less ones (the list `if-addrs` alone drops), each with its up state,
+/// its loopback flag and its classed addresses, in the order given.
+#[test]
+fn bl2_node_interfaces_keeps_loopback_ipv6_and_address_less_interfaces() {
+    let raw = vec![
+        super::Raw {
+            name: "lo".into(),
+            up: true,
+            loopback: true,
+            addrs: vec![v4(127, 0, 0, 1), v6("::1")],
+        },
+        super::Raw {
+            name: "eno1".into(),
+            up: true,
+            loopback: false,
+            addrs: vec![v4(192, 168, 1, 5), v6("fe80::9")],
+        },
+        super::Raw {
+            name: "enp20s0".into(),
+            up: false,
+            loopback: false,
+            addrs: vec![],
+        },
+        super::Raw {
+            name: "wg0".into(),
+            up: true,
+            loopback: false,
+            addrs: vec![v6("2001:db8::5")],
+        },
+    ];
+    let got = super::node_interfaces(&raw);
+    let names: Vec<&str> = got.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["lo", "eno1", "enp20s0", "wg0"],
+        "BL2 interface order"
+    );
+    let flags: Vec<(bool, bool)> = got.iter().map(|i| (i.up, i.loopback)).collect();
+    assert_eq!(
+        flags,
+        [(true, true), (true, false), (false, false), (true, false)],
+        "BL2 up and loopback flags"
+    );
+    assert!(
+        got[2].addresses.is_empty(),
+        "BL2 an address-less interface has none"
+    );
+    let scopes: Vec<super::Scope> = got[1].addresses.iter().map(|a| a.scope).collect();
+    assert_eq!(
+        scopes,
+        [super::Scope::Private, super::Scope::LinkLocal],
+        "BL2 the addresses of eno1 classed"
+    );
+}
+
+/// BL2 d: an earlier `127.0.0.1` converts to localhost, which adds `::1`.
+#[test]
+fn bl2_from_listen_converts_the_loopback_literal_to_localhost() {
+    let listen: SocketAddr = "127.0.0.1:8590".parse().expect("a socket address");
+    assert_eq!(
+        super::from_listen(listen, &dual_stack()),
+        Some(Bind::Members(vec![Member::Localhost]))
+    );
+}
+
+/// BL2 d: an earlier `0.0.0.0` or `[::]` converts to `all`.
+#[test]
+fn bl2_from_listen_converts_both_wildcards_to_all() {
+    for text in ["0.0.0.0:23601", "[::]:23601"] {
+        let listen: SocketAddr = text.parse().expect("a socket address");
+        assert_eq!(
+            super::from_listen(listen, &dual_stack()),
+            Some(Bind::All),
+            "BL2 {text} converts to all"
+        );
+    }
+}
+
+/// BL2 d: an earlier literal held by an interface converts to that interface.
+#[test]
+fn bl2_from_listen_converts_a_held_address_to_its_interface() {
+    let listen: SocketAddr = "192.168.1.10:23601".parse().expect("a socket address");
+    assert_eq!(
+        super::from_listen(listen, &dual_stack()),
+        Some(Bind::Members(vec![Member::Interface("eno1".into())]))
+    );
+}
+
+/// BL2 d (assumed, not in the design's text): an earlier literal no interface
+/// holds converts to nothing, so the caller keeps the line it has.
+#[test]
+fn bl2_from_listen_gives_nothing_for_an_address_no_interface_holds() {
+    let listen: SocketAddr = "203.0.113.9:23601".parse().expect("a socket address");
+    assert_eq!(super::from_listen(listen, &dual_stack()), None);
+}

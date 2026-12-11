@@ -100,6 +100,7 @@ mod ia2_profile_server_address;
 // NS2: the manager's `NodeSettings` read and the `ComponentControl` seam.
 mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
+mod bl2_bind;
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
@@ -3916,5 +3917,223 @@ fn ns6a_11_on_windows_the_save_answers_not_on_this_os() {
     isolated(
         "tests::ns6a_11_on_windows_the_save_answers_not_on_this_os",
         crate::tests::ns6a_models_dir::ns6a_11_on_windows_the_save_answers_not_on_this_os_phase,
+    );
+}
+
+// BL2 (ARCHITECTURE.md step 13f, "Bind addresses as a choice, and a dynamic port"): one isolated phase per test in `bl2_bind.rs`.
+#[test]
+fn bl2_a_node_interfaces_lists_the_machine_with_no_right_asked() {
+    isolated(
+        "tests::bl2_a_node_interfaces_lists_the_machine_with_no_right_asked",
+        crate::tests::bl2_bind::bl2_a_node_interfaces_lists_the_machine_with_no_right_asked_phase,
+    );
+}
+
+#[test]
+fn bl2_a_an_unreadable_interface_list_is_an_empty_answer() {
+    isolated(
+        "tests::bl2_a_an_unreadable_interface_list_is_an_empty_answer",
+        crate::tests::bl2_bind::bl2_a_an_unreadable_interface_list_is_an_empty_answer_phase,
+    );
+}
+
+#[test]
+fn bl2_b_a_choice_save_writes_bind_and_port_and_removes_listen() {
+    isolated(
+        "tests::bl2_b_a_choice_save_writes_bind_and_port_and_removes_listen",
+        crate::tests::bl2_bind::bl2_b_a_choice_save_writes_bind_and_port_and_removes_listen_phase,
+    );
+}
+
+#[test]
+fn bl2_b_a_choice_save_restarts_the_bff_once_after_the_grace() {
+    isolated(
+        "tests::bl2_b_a_choice_save_restarts_the_bff_once_after_the_grace",
+        crate::tests::bl2_bind::bl2_b_a_choice_save_restarts_the_bff_once_after_the_grace_phase,
+    );
+}
+
+#[test]
+fn bl2_b_a_gateway_choice_save_writes_bind_and_port() {
+    isolated(
+        "tests::bl2_b_a_gateway_choice_save_writes_bind_and_port",
+        crate::tests::bl2_bind::bl2_b_a_gateway_choice_save_writes_bind_and_port_phase,
+    );
+}
+
+#[test]
+fn bl2_c_an_unknown_interface_is_refused_and_writes_nothing() {
+    isolated(
+        "tests::bl2_c_an_unknown_interface_is_refused_and_writes_nothing",
+        crate::tests::bl2_bind::bl2_c_an_unknown_interface_is_refused_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn bl2_c_a_loopback_interface_name_is_refused() {
+    isolated(
+        "tests::bl2_c_a_loopback_interface_name_is_refused",
+        crate::tests::bl2_bind::bl2_c_a_loopback_interface_name_is_refused_phase,
+    );
+}
+
+#[test]
+fn bl2_c_all_with_an_interface_is_refused() {
+    isolated(
+        "tests::bl2_c_all_with_an_interface_is_refused",
+        crate::tests::bl2_bind::bl2_c_all_with_an_interface_is_refused_phase,
+    );
+}
+
+#[test]
+fn bl2_c_a_choice_with_no_address_is_refused() {
+    isolated(
+        "tests::bl2_c_a_choice_with_no_address_is_refused",
+        crate::tests::bl2_bind::bl2_c_a_choice_with_no_address_is_refused_phase,
+    );
+}
+
+#[test]
+fn bl2_c_a_port_of_zero_or_plus_eighty_is_refused() {
+    isolated(
+        "tests::bl2_c_a_port_of_zero_or_plus_eighty_is_refused",
+        crate::tests::bl2_bind::bl2_c_a_port_of_zero_or_plus_eighty_is_refused_phase,
+    );
+}
+
+#[test]
+fn bl2_d_an_unknown_name_the_file_holds_passes() {
+    isolated(
+        "tests::bl2_d_an_unknown_name_the_file_holds_passes",
+        crate::tests::bl2_bind::bl2_d_an_unknown_name_the_file_holds_passes_phase,
+    );
+}
+
+#[test]
+fn bl2_d_a_stale_revision_is_changed_and_writes_nothing() {
+    isolated(
+        "tests::bl2_d_a_stale_revision_is_changed_and_writes_nothing",
+        crate::tests::bl2_bind::bl2_d_a_stale_revision_is_changed_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn bl2_e_the_literal_form_writes_listen_and_removes_bind_and_port() {
+    isolated(
+        "tests::bl2_e_the_literal_form_writes_listen_and_removes_bind_and_port",
+        crate::tests::bl2_bind::bl2_e_the_literal_form_writes_listen_and_removes_bind_and_port_phase,
+    );
+}
+
+#[test]
+fn bl2_f_the_probe_is_asked_every_resolved_address() {
+    isolated(
+        "tests::bl2_f_the_probe_is_asked_every_resolved_address",
+        crate::tests::bl2_bind::bl2_f_the_probe_is_asked_every_resolved_address_phase,
+    );
+}
+
+#[test]
+fn bl2_f_one_busy_address_refuses_the_whole_choice() {
+    isolated(
+        "tests::bl2_f_one_busy_address_refuses_the_whole_choice",
+        crate::tests::bl2_bind::bl2_f_one_busy_address_refuses_the_whole_choice_phase,
+    );
+}
+
+#[test]
+fn bl2_g_a_non_member_is_refused_and_writes_nothing() {
+    isolated(
+        "tests::bl2_g_a_non_member_is_refused_and_writes_nothing",
+        crate::tests::bl2_bind::bl2_g_a_non_member_is_refused_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn bl2_h_the_first_start_converts_a_loopback_listen_in_both_files() {
+    isolated(
+        "tests::bl2_h_the_first_start_converts_a_loopback_listen_in_both_files",
+        crate::tests::bl2_bind::bl2_h_the_first_start_converts_a_loopback_listen_in_both_files_phase,
+    );
+}
+
+#[test]
+fn bl2_h_the_first_start_converts_both_wildcards_to_all() {
+    isolated(
+        "tests::bl2_h_the_first_start_converts_both_wildcards_to_all",
+        crate::tests::bl2_bind::bl2_h_the_first_start_converts_both_wildcards_to_all_phase,
+    );
+}
+
+#[test]
+fn bl2_h_the_first_start_converts_a_held_address_to_its_interface() {
+    isolated(
+        "tests::bl2_h_the_first_start_converts_a_held_address_to_its_interface",
+        crate::tests::bl2_bind::bl2_h_the_first_start_converts_a_held_address_to_its_interface_phase,
+    );
+}
+
+#[test]
+fn bl2_h_a_converted_or_missing_file_is_left_alone() {
+    isolated(
+        "tests::bl2_h_a_converted_or_missing_file_is_left_alone",
+        crate::tests::bl2_bind::bl2_h_a_converted_or_missing_file_is_left_alone_phase,
+    );
+}
+
+// BL2b (review defects D2 to D4): one isolated phase per test in `bl2_bind.rs`.
+#[test]
+fn bl2b_d2_a_bff_choice_keeping_its_port_probes_with_the_port_held() {
+    isolated(
+        "tests::bl2b_d2_a_bff_choice_keeping_its_port_probes_with_the_port_held",
+        crate::tests::bl2_bind::bl2b_d2_a_bff_choice_keeping_its_port_probes_with_the_port_held_phase,
+    );
+}
+
+#[test]
+fn bl2b_d2_a_gateway_save_onto_the_bff_port_is_address_in_use() {
+    isolated(
+        "tests::bl2b_d2_a_gateway_save_onto_the_bff_port_is_address_in_use",
+        crate::tests::bl2_bind::bl2b_d2_a_gateway_save_onto_the_bff_port_is_address_in_use_phase,
+    );
+}
+
+#[test]
+fn bl2b_d3_an_empty_expected_on_a_bind_form_file_is_changed() {
+    isolated(
+        "tests::bl2b_d3_an_empty_expected_on_a_bind_form_file_is_changed",
+        crate::tests::bl2_bind::bl2b_d3_an_empty_expected_on_a_bind_form_file_is_changed_phase,
+    );
+}
+
+#[test]
+fn bl2b_d3_a_stale_digest_on_a_bind_form_file_is_changed() {
+    isolated(
+        "tests::bl2b_d3_a_stale_digest_on_a_bind_form_file_is_changed",
+        crate::tests::bl2_bind::bl2b_d3_a_stale_digest_on_a_bind_form_file_is_changed_phase,
+    );
+}
+
+#[test]
+fn bl2b_d3_the_revision_is_an_opaque_sha256_of_the_choice_lines() {
+    isolated(
+        "tests::bl2b_d3_the_revision_is_an_opaque_sha256_of_the_choice_lines",
+        crate::tests::bl2_bind::bl2b_d3_the_revision_is_an_opaque_sha256_of_the_choice_lines_phase,
+    );
+}
+
+#[test]
+fn bl2b_d4_an_unheld_listen_stays_byte_identical() {
+    isolated(
+        "tests::bl2b_d4_an_unheld_listen_stays_byte_identical",
+        crate::tests::bl2_bind::bl2b_d4_an_unheld_listen_stays_byte_identical_phase,
+    );
+}
+
+#[test]
+fn bl2b_d4_an_unparsable_listen_stays_byte_identical() {
+    isolated(
+        "tests::bl2b_d4_an_unparsable_listen_stays_byte_identical",
+        crate::tests::bl2_bind::bl2b_d4_an_unparsable_listen_stays_byte_identical_phase,
     );
 }

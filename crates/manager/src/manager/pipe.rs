@@ -57,7 +57,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// node page"); 9 carries the NS4 change, `SetNodeSetting`, the write of one
 /// of the framework's own settings (ARCHITECTURE.md "Settings for PAI's own
 /// components"); 10 carries the NS7b change, `SetGatewayEnabled`, the
-/// gateway's unit switched on and off, each with its `As` form.
+/// gateway's unit switched on and off, each with its `As` form, and the BL2
+/// change, `NodeInterfaces`, the machine's interfaces with their classed
+/// addresses, and the `SetNodeSetting` values of `web.listen` and
+/// `gateway.listen` as a JSON choice, `bind` and `port`.
 pub const PROTOCOL: u32 = 10;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
@@ -210,6 +213,9 @@ enum Request {
     GatewayConfig,
     /// The framework's own settings (NS2): no right asked, the gateway refused.
     NodeSettings,
+    /// The machine's interfaces with their classed addresses (BL2): no right
+    /// asked, no `As` form.
+    NodeInterfaces,
     /// `key`, `value`, `expected`: writes one of the framework's own settings
     /// (NS4), `expected` the value the caller read. The `As` form (NS4b)
     /// carries the principal the bff vouches for.
@@ -672,6 +678,9 @@ impl Request {
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
             "GatewayConfig" => Request::GatewayConfig,
             "NodeSettings" => Request::NodeSettings,
+            // The machine's interfaces (BL2): a plain read, as `NodeSettings`
+            // is, so no `As` form and no principal.
+            "NodeInterfaces" => Request::NodeInterfaces,
             // The setting's write (NS4): the key, the new value and the value
             // the caller read.
             "SetNodeSetting" => {
@@ -1340,6 +1349,10 @@ where
         Request::NodeSettings => manager
             .node_settings(caller)
             .map(|reply| pai_core::client::node_settings_json(&reply)),
+        // The machine's interfaces (BL2): the JSON of the list, no right asked.
+        Request::NodeInterfaces => manager
+            .node_interfaces(caller)
+            .map(|rows| pai_core::client::node_interfaces_json(&rows)),
         // The setting's write (NS4): the caller's own call, or the `As` form
         // (NS4b) the bff sends for a signed-in user.
         Request::SetNodeSetting(key, value, expected, principal) => requester(caller, principal)

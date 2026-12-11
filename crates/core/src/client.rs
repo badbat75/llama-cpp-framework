@@ -1561,6 +1561,13 @@ pub trait ManagerClient {
             "this transport of the manager has no DeleteApiKey".into(),
         ))
     }
+    /// BL2: `NodeInterfaces`, the machine's interfaces with their classed
+    /// addresses, no right asked. The default answers [`ClientError::Other`].
+    fn node_interfaces(&self) -> Result<Vec<crate::bind::NodeInterface>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no NodeInterfaces".into(),
+        ))
+    }
     /// NS2: the framework's own settings, no right asked.
     fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
         Err(ClientError::Other(
@@ -1711,6 +1718,58 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
 /// The error of a `NodeSettings` reply that is no settings document.
 pub(crate) fn node_settings_refused() -> ClientError {
     ClientError::Other("the manager's NodeSettings reply is not a settings document".into())
+}
+
+/// The JSON of a `NodeInterfaces` answer (BL2): the list, each interface a row
+/// of `name`, `up`, `loopback` and `addresses`, each address `ip` and `scope`.
+pub fn node_interfaces_json(interfaces: &[crate::bind::NodeInterface]) -> serde_json::Value {
+    serde_json::Value::Array(
+        interfaces
+            .iter()
+            .map(|iface| {
+                serde_json::json!({
+                    "name": iface.name,
+                    "up": iface.up,
+                    "loopback": iface.loopback,
+                    "addresses": iface.addresses.iter().map(|addr| serde_json::json!({
+                        "ip": addr.ip.to_string(),
+                        "scope": addr.scope.as_str(),
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The interface list a reply's JSON holds; `None` when a part is missing or of
+/// another shape, every field read strictly.
+pub fn node_interfaces_of(v: &serde_json::Value) -> Option<Vec<crate::bind::NodeInterface>> {
+    v.as_array()?
+        .iter()
+        .map(|iface| {
+            Some(crate::bind::NodeInterface {
+                name: iface.get("name")?.as_str()?.to_string(),
+                up: iface.get("up")?.as_bool()?,
+                loopback: iface.get("loopback")?.as_bool()?,
+                addresses: iface
+                    .get("addresses")?
+                    .as_array()?
+                    .iter()
+                    .map(|addr| {
+                        Some(crate::bind::NodeAddress {
+                            ip: addr.get("ip")?.as_str()?.parse().ok()?,
+                            scope: crate::bind::Scope::from_text(addr.get("scope")?.as_str()?)?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+            })
+        })
+        .collect()
+}
+
+/// The error of a `NodeInterfaces` reply that is no interface list.
+pub(crate) fn node_interfaces_refused() -> ClientError {
+    ClientError::Other("the manager's NodeInterfaces reply is not an interface list".into())
 }
 
 /// The error of a `GatewayConfig` reply that is no configuration: a fixed text,
