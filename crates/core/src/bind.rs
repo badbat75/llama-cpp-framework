@@ -249,12 +249,13 @@ pub fn llama_host(bind: &Bind, interfaces: &[Interface]) -> String {
 }
 
 /// The one IP a single-socket reading of a choice takes, over `interfaces`
-/// (BL2b D1, interim): `all` the IPv4 wildcard, `localhost` 127.0.0.1, an
+/// (BL2b D1): `all` the IPv4 wildcard, `localhost` 127.0.0.1, an
 /// interface the first IPv4 of the first named interface that holds one,
 /// 127.0.0.1 when no named interface holds one. The members are judged in the
 /// order written. ARCHITECTURE.md "Bind addresses as a choice, and a dynamic
-/// port": the single-address readers take this one socket's reading until BL4
-/// opens every resolved address.
+/// port": the single-address readers, `pai web` and the manager's port and
+/// address judgments, take this one socket's reading; a service opens the
+/// choice's whole list through [`resolve`].
 pub fn single_socket_ip(bind: &Bind, interfaces: &[Interface]) -> IpAddr {
     match bind {
         Bind::All => IpAddr::V4(Ipv4Addr::UNSPECIFIED),

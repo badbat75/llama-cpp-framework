@@ -60,7 +60,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// gateway's unit switched on and off, each with its `As` form, and the BL2
 /// change, `NodeInterfaces`, the machine's interfaces with their classed
 /// addresses, and the `SetNodeSetting` values of `web.listen` and
-/// `gateway.listen` as a JSON choice, `bind` and `port`.
+/// `gateway.listen` as a JSON choice, `bind` and `port`; 10 also carries the
+/// BL3b change, `SetInstanceBind` with its `As` form, an instance's bind
+/// choice, its port and its dynamic-port flag, and BL5u appends `bind`,
+/// `dynamicPort` and `urls` to the rows of `ListInstances` and `Instances`.
 pub const PROTOCOL: u32 = 10;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a

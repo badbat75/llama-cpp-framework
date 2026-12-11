@@ -115,9 +115,11 @@ pub struct NodeSet {
 /// `node.engine-ports`, `node.models-dir`).
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeSetting {
-    /// The web UI's address (`bff.ini`, `[Bff] Listen`).
+    /// The web UI's address (`bff.ini`, `[Bff] Bind` and `Port`; an earlier
+    /// `Listen` when there is no `Bind`).
     WebListen,
-    /// The gateway's address (`gateway.ini`, `[Gateway] Listen`).
+    /// The gateway's address (`gateway.ini`, `[Gateway] Bind` and `Port`; an
+    /// earlier `Listen` when there is no `Bind`).
     GatewayListen,
     /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
     EnginePorts,

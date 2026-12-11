@@ -37,9 +37,9 @@ pub struct Config {
     pub listen: SocketAddr,
     pub source: Source,
     /// The bind choice of the file's `Bind` key (BL1); `None` when it has none.
-    /// With a choice `listen` is the one address a single-socket reading takes
-    /// (BL2b D1, interim until BL4 opens every resolved address), not the
-    /// choice's whole list.
+    /// With a choice `listen` is the one address the single-socket reading takes
+    /// (BL2b D1: the address the manager's port and address judgments read),
+    /// not the choice's whole list, which [`listen_set_over`] answers.
     pub bind: Option<crate::bind::Bind>,
 }
 
@@ -61,11 +61,9 @@ fn refused(section: &str, key: &str) -> ConfigError {
 
 /// Parses the text of `gateway.ini`. A bad section or key is an error, never
 /// skipped: a leftover must not look applied. A file with a `Bind` reads as
-/// the one address the choice resolves to on the file's `Port` (BL2b D1,
-/// interim: ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port";
-/// BL4 opens every resolved address, until then the single-address readers
-/// take [`crate::bind::single_socket_ip`]'s one socket's reading, over the
-/// machine's interfaces).
+/// the one address the choice resolves to on the file's `Port` (BL2b D1: the
+/// single-address reading the manager's port and address judgments take; the
+/// gateway itself opens the choice's whole list through [`listen_set_over`]).
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
     parse_given(text, None)
 }

@@ -93,7 +93,8 @@ fn login_entries_e2e() {
 
 #[test]
 fn web_open_e2e() {
-    // ── `pai web` opens `[Bff] Listen` of the framework's bff.ini (web.rs) ─
+    // ── `pai web` opens the address of the framework's bff.ini (this phase
+    // writes the `Listen` form) (web.rs)
     isolated("tests::web_open_e2e", crate::web::web_open_e2e);
 }
 

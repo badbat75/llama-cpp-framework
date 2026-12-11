@@ -52,13 +52,13 @@ pub fn config_path() -> std::path::PathBuf {
 
 /// The address an INI text sets: the `Listen` of its `[Bff]` section, an
 /// `ip:port`, never a host name, or, when the section holds a `Bind`, the one
-/// address the choice resolves to on the file's `Port` (BL2b D1, interim:
-/// ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"; BL4 opens
-/// every resolved address, until then the single-address readers take
-/// [`crate::bind::single_socket_ip`]'s one socket's reading, over the
-/// machine's interfaces). No section, no key: the default, what the service
-/// listens at when the file is silent. A key with nothing after the `=` is a
-/// value, and a value that is not an address is refused.
+/// address the choice resolves to on the file's `Port` (BL2b D1: the
+/// single-address reading `pai web` and the manager's port and address
+/// judgments take; the service opens the choice's whole list ([`parse_bind`]
+/// and [`crate::bind::resolve`]; [`listen_set_over`] gives the same list in
+/// one call). No section, no key: the default, what the service listens at
+/// when the file is silent. A key with nothing after the `=` is a value, and
+/// a value that is not an address is refused.
 ///
 /// The error is the value as written, which is not a socket address: the
 /// caller puts it in a message of its own, the service naming its key.

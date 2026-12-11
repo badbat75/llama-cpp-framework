@@ -3,11 +3,13 @@
 //! section, the decision "The Start Menu shortcut").
 //!
 //! The Start Menu shortcut and the user on a headless box both run this
-//! command: it reads `[Bff] Listen` from the framework's `bff.ini` at each
-//! click, so an administrator who moves the service moves the shortcut with
-//! it. A wildcard host (`0.0.0.0`, `[::]`) says which address the service
-//! answers on, not which one to open, so it becomes loopback; any other host
-//! is opened as it is written, the administrator having chosen it.
+//! command: it reads the service's address from the framework's `bff.ini` at
+//! each click (`[Bff] Bind` and `Port` through `bff_cfg::parse_listen`, an
+//! earlier `[Bff] Listen` when there is no `Bind`), so an administrator who
+//! moves the service moves the shortcut with it. A wildcard host (`0.0.0.0`,
+//! `[::]`) says which address the service answers on, not which one to open,
+//! so it becomes loopback; any other host is opened as it is written, the
+//! administrator having chosen it.
 //!
 //! The opener is the system's own handler (`xdg-open` on Linux,
 //! `ShellExecuteW` on Windows), behind the [`Opener`] seam: no test starts a
@@ -178,8 +180,10 @@ mod system {
     }
 }
 
-/// E2E phase (an isolated test of `src/tests/mod.rs`): the URL `pai web` opens
-/// is `[Bff] Listen` of the framework's `bff.ini`, the default with no file,
+/// E2E phase (an isolated test of `src/tests/mod.rs`): the URL `pai web`
+/// opens is the address the framework's `bff.ini` names (`[Bff] Bind` and
+/// `Port` through `bff_cfg::parse_listen`, an earlier `Listen` when there is
+/// no `Bind`; this phase pins the `Listen` form), the default with no file,
 /// and a wildcard host loopback with its own port.
 #[cfg(test)]
 pub(crate) fn web_open_e2e() {
