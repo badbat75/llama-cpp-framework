@@ -2422,7 +2422,8 @@ impl SystemdService {
             .map_err(service_error)
     }
 
-    /// The `ActiveState` of `unit`, `None` when its `LoadState` is "not-found".
+    /// The state of `unit` from its `ActiveState` and its queued job, `None`
+    /// when its `LoadState` is "not-found".
     fn unit_state(&self, unit: &str) -> Result<Option<UnitState>, ServiceError> {
         let path: OwnedObjectPath = self
             .manager()?
@@ -2440,13 +2441,28 @@ impl SystemdService {
             return Ok(None);
         }
         let state: String = proxy.get_property("ActiveState").map_err(service_error)?;
-        Ok(Some(match state.as_str() {
-            "active" => UnitState::Active,
-            "failed" => UnitState::Failed,
-            "activating" => UnitState::Activating,
-            "deactivating" => UnitState::Deactivating,
-            _ => UnitState::Inactive,
-        }))
+        let job = self.queued_job(&proxy);
+        Ok(Some(unit_state_of(&state, job.as_deref())))
+    }
+
+    /// BLs2: the type of the job queued on `unit` (the unit's `Job` property
+    /// gives the job's id and the path of its object, a job id of 0 meaning
+    /// none; the `JobType` of the object at the path is the type,
+    /// org.freedesktop.systemd1(5)). `None` when no job is queued or the read
+    /// fails: the state then answers the `ActiveState` alone.
+    fn queued_job(&self, unit: &Proxy<'_>) -> Option<String> {
+        let (id, path): (u32, OwnedObjectPath) = unit.get_property("Job").ok()?;
+        if id == 0 {
+            return None;
+        }
+        let job = Proxy::new(
+            &self.conn,
+            "org.freedesktop.systemd1",
+            path,
+            "org.freedesktop.systemd1.Job",
+        )
+        .ok()?;
+        job.get_property("JobType").ok()
     }
 
     fn unit_enabled(&self, unit: &str) -> Result<bool, ServiceError> {
@@ -2508,21 +2524,51 @@ impl SystemdService {
     }
 }
 
+/// The state of a unit from its `ActiveState` and the type of its queued job
+/// (`Job`, read through the job's `JobType`): a queued `start` or `restart`
+/// over an `inactive` or `failed` unit reads `Activating`, the job already
+/// queued while the unit still shows the state before it; with no job, or a
+/// job of another type, the `ActiveState` is the state.
+pub(crate) fn unit_state_of(active: &str, job: Option<&str>) -> UnitState {
+    if matches!(active, "inactive" | "failed") && matches!(job, Some("start") | Some("restart")) {
+        return UnitState::Activating;
+    }
+    match active {
+        "active" => UnitState::Active,
+        "failed" => UnitState::Failed,
+        "activating" => UnitState::Activating,
+        "deactivating" => UnitState::Deactivating,
+        _ => UnitState::Inactive,
+    }
+}
+
 fn service_error(e: zbus::Error) -> ServiceError {
     ServiceError(e.to_string())
 }
 
 impl ServiceControl for SystemdService {
+    /// BLs2: the failed state cleared first (`ResetFailedUnit`, as the
+    /// gateway's switch does, NS7a), so the read after the start does not
+    /// show the old failure and the next start is not refused by
+    /// `start-limit-hit`. A reset systemd refuses does not stop the start (a
+    /// unit systemd never saw has nothing to reset). The call answers once
+    /// systemd has queued the job, never waiting for it to end.
     fn start(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("StartUnit", &format!("llama.cpp@{id}.service"))
+        let unit = format!("llama.cpp@{id}.service");
+        let _ = self.reset_failed(&unit);
+        self.unit_job("StartUnit", &unit)
     }
 
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
         self.unit_job("StopUnit", &format!("llama.cpp@{id}.service"))
     }
 
+    /// BLs2: the reset [`ServiceControl::start`] makes before `StartUnit`,
+    /// before the `RestartUnit`.
     fn restart(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("RestartUnit", &format!("llama.cpp@{id}.service"))
+        let unit = format!("llama.cpp@{id}.service");
+        let _ = self.reset_failed(&unit);
+        self.unit_job("RestartUnit", &unit)
     }
 
     fn status(&self, id: &str) -> Result<UnitState, ServiceError> {

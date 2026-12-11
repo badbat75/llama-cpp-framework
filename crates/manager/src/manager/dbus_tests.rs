@@ -3975,8 +3975,57 @@ struct FakeSystemd {
     refuse_reset: Option<String>,
 }
 
+/// BLs2: the unit object of the stand-in, at [`UNIT_PATH`] whatever the unit
+/// is named: its `ActiveState`, and a `Job` when one is queued (the job at
+/// [`JOB_PATH`], its `JobType` the type given).
+const UNIT_PATH: &str = "/org/freedesktop/systemd1/unit/llama_2ecpp_40e3c2f44b_2eservice";
+const JOB_PATH: &str = "/org/freedesktop/systemd1/job/1";
+
+struct FakeUnit {
+    active: String,
+    job: Option<String>,
+}
+
+#[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
+impl FakeUnit {
+    #[zbus(property)]
+    fn load_state(&self) -> String {
+        "loaded".into()
+    }
+
+    #[zbus(property)]
+    fn active_state(&self) -> String {
+        self.active.clone()
+    }
+
+    #[zbus(property)]
+    fn job(&self) -> (u32, OwnedObjectPath) {
+        match self.job {
+            Some(_) => (1, OwnedObjectPath::try_from(JOB_PATH).unwrap()),
+            None => (0, OwnedObjectPath::try_from("/").unwrap()),
+        }
+    }
+}
+
+struct FakeJob {
+    kind: String,
+}
+
+#[zbus::interface(name = "org.freedesktop.systemd1.Job")]
+impl FakeJob {
+    #[zbus(property)]
+    fn job_type(&self) -> String {
+        self.kind.clone()
+    }
+}
+
 #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
 impl FakeSystemd {
+    /// BLs2: every name loads to the stand-in's one unit.
+    fn load_unit(&self, _name: String) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(UNIT_PATH).unwrap()
+    }
+
     fn get_unit_file_state(&self, file: String) -> String {
         self.log
             .lock()
@@ -4077,6 +4126,22 @@ fn systemds(
     refuse: Option<&str>,
     refuse_reset: Option<&str>,
 ) -> (Connection, SystemdService, Log) {
+    systemd_facts(state, refuse, refuse_reset, "inactive", None)
+}
+
+/// BLs2: a stand-in whose one unit reads `active` as its `ActiveState`, with
+/// a queued job of type `job` when given (`start`, `restart`).
+fn unit_on(active: &str, job: Option<&str>) -> (Connection, SystemdService, Log) {
+    systemd_facts("disabled", None, None, active, job)
+}
+
+fn systemd_facts(
+    state: &str,
+    refuse: Option<&str>,
+    refuse_reset: Option<&str>,
+    active: &str,
+    job: Option<&str>,
+) -> (Connection, SystemdService, Log) {
     use std::os::unix::net::UnixStream;
     use zbus::blocking::connection::Builder;
     let log = Log::default();
@@ -4086,6 +4151,13 @@ fn systemds(
         refuse: refuse.map(str::to_string),
         refuse_reset: refuse_reset.map(str::to_string),
     };
+    let unit = FakeUnit {
+        active: active.to_string(),
+        job: job.map(str::to_string),
+    };
+    let queued = FakeJob {
+        kind: job.unwrap_or_default().to_string(),
+    };
     let (s0, s1) = UnixStream::pair().expect("socket pair");
     let server = std::thread::spawn(move || {
         Builder::async_io_unix_stream(s0)
@@ -4094,6 +4166,10 @@ fn systemds(
             .p2p()
             .serve_at("/org/freedesktop/systemd1", fake)
             .expect("serve_at")
+            .serve_at(UNIT_PATH, unit)
+            .expect("serve unit")
+            .serve_at(JOB_PATH, queued)
+            .expect("serve job")
             .build()
             .expect("server connection")
     });
@@ -5644,4 +5720,114 @@ pub(crate) fn bl3b_dbus_instance_bind_e2e() {
     assert_eq!(e.0, err_name("NotAuthorized"), "BL3b: {e:?}");
 
     assert_eq!(record(), rec, "BL3b: every refused call wrote nothing");
+}
+
+// ── BLs2: a start resets a failed unit, a queued job reads as starting ──
+
+/// The unit the stand-in answers for id `e3c2f44b`.
+const UNIT: &str = "llama.cpp@e3c2f44b.service";
+
+/// BLs2: a unit with a queued start job reads as starting, over `inactive`
+/// and `failed`, and so does a queued restart (the page's "Starting").
+#[test]
+fn bls2_a_queued_start_or_restart_reads_activating_over_inactive_and_failed() {
+    for active in ["inactive", "failed"] {
+        for job in ["start", "restart"] {
+            assert_eq!(
+                super::unit_state_of(active, Some(job)),
+                UnitState::Activating,
+                "{active} with a queued {job}"
+            );
+        }
+    }
+}
+
+/// BLs2: with no queued job the `ActiveState` is the state, as before.
+#[test]
+fn bls2_without_a_job_the_active_state_is_the_state() {
+    for (active, want) in [
+        ("active", UnitState::Active),
+        ("failed", UnitState::Failed),
+        ("inactive", UnitState::Inactive),
+        ("activating", UnitState::Activating),
+        ("deactivating", UnitState::Deactivating),
+    ] {
+        assert_eq!(super::unit_state_of(active, None), want, "{active}");
+    }
+}
+
+/// BLs2: a unit active and ready, its job ended, reads running on the bus.
+#[test]
+fn bls2_a_unit_active_and_ready_reads_running() {
+    let (_conn, service, _log) = unit_on("active", None);
+    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Active));
+}
+
+/// BLs2: a queued start job reads as starting on the bus, read through the
+/// unit's `Job` property (systemd's `Job`, org.freedesktop.systemd1(5)).
+#[test]
+fn bls2_a_queued_start_job_reads_starting_on_the_bus() {
+    let (_conn, service, _log) = unit_on("inactive", Some("start"));
+    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+}
+
+/// BLs2: a start of a unit in the failed state clears the failure first
+/// (`ResetFailedUnit`), so the next read does not show the old failure and
+/// the next start is not refused by `start-limit-hit`.
+#[test]
+fn bls2_a_start_of_a_failed_unit_resets_it_before_the_job() {
+    let (_conn, service, log) = unit_on("failed", None);
+    assert_eq!(service.start("e3c2f44b"), Ok(()));
+    assert_eq!(
+        logged(&log),
+        vec![
+            format!("ResetFailedUnit {UNIT}"),
+            format!("StartUnit {UNIT} replace"),
+        ]
+    );
+}
+
+/// BLs2: the same for a restart of a failed unit.
+#[test]
+fn bls2_a_restart_of_a_failed_unit_resets_it_before_the_job() {
+    let (_conn, service, log) = unit_on("failed", None);
+    assert_eq!(service.restart("e3c2f44b"), Ok(()));
+    assert_eq!(
+        logged(&log),
+        vec![
+            format!("ResetFailedUnit {UNIT}"),
+            format!("RestartUnit {UNIT} replace"),
+        ]
+    );
+}
+
+/// BLs2 (assumed, not in the design): a reset systemd refuses does not stop
+/// the start, which is queued as before and answers what systemd answers.
+#[test]
+fn bls2_a_refused_reset_does_not_stop_the_start() {
+    let (_conn, service, log) =
+        systemd_facts("disabled", None, Some("no such unit"), "failed", None);
+    assert_eq!(service.start("e3c2f44b"), Ok(()));
+    assert!(
+        logged(&log).contains(&format!("StartUnit {UNIT} replace")),
+        "{:?}",
+        logged(&log)
+    );
+}
+
+/// BLs2: a start answers as soon as systemd queues the job, not when the job
+/// ends: the unit stays `activating` with its start job queued, and the call
+/// still answers within 5 s (a bounded wait, so a waiting start fails, not hangs).
+#[test]
+fn bls2_a_start_answers_before_the_job_ends() {
+    let (conn, service, _log) = unit_on("activating", Some("start"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _keep = conn;
+        let _ = tx.send(service.start("e3c2f44b"));
+    });
+    let answer = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the start answered within 5 s, not after its job");
+    assert_eq!(answer, Ok(()));
 }
