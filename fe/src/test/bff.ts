@@ -1590,9 +1590,9 @@ export const EN: Record<string, string> = {
   // Brief 65 (NS6c): the models folder's save, its note and its texts.
   'settings-models-dir-save': 'Save folder',
   'settings-models-dir-note':
-    'Saving moves no file. Model files in the current folder stay there: the model profiles that name them keep loading them, but the file picker no longer lists them, their download origin is no longer shown, and deleting such a profile leaves its files in place. To move them, move the files on the server, then pick the new path in each profile.',
+    'Saving moves no file. Profiles keep loading their files from the old folder, but the file picker stops listing them, and deleting such a profile leaves its files in place.',
   'settings-models-dir-saved':
-    'Saved: new downloads go to {0}, and the file picker lists that folder. Nothing restarted and no file moved.',
+    "Saved: new downloads go to {0}, and the file picker lists that folder. Nothing restarted. To move the old folder's files, move them on the server, then pick each file's new path in its profile.",
   'settings-models-dir-invalid':
     "{0} is not a full path, or it holds a semicolon or a number sign (#). Write the folder's full path from the root, such as /srv/models, without either.",
   'api-node-models-dir-missing':

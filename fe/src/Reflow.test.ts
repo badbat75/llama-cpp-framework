@@ -1952,3 +1952,41 @@ test('32 L3.5: .field > .check-list-actions declares margin-top: var(--space-2),
     'var(--space-2)',
   )
 })
+
+// ── 65 NS6c.3: the mono path text breaks at its edge only ───────────────
+
+test('65 NS6c.3: the Windows value of a value list, a whole path with no words around it, declares word-break: break-all and keeps overflow-wrap anywhere or inherits it', () => {
+  const flat = '.assets dd .mono'
+  const rule = single(
+    RULES.filter((r) => r.flat === flat),
+    `the rule of ${flat}`,
+  )
+  expect(norm(prop(rule.body, 'word-break')), `${flat}: word-break`).toBe(
+    'break-all',
+  )
+  const wrap = norm(prop(rule.body, 'overflow-wrap'))
+  expect(
+    wrap === '' || wrap === 'anywhere',
+    `${flat}: overflow-wrap is anywhere, or none`,
+  ).toBe(true)
+})
+
+test('65 NS6c.3: a path inside a sentence keeps the browser breaks: no rule sets word-break: break-all on the mono path of the field error, the status line or the refusal alert', () => {
+  // break-all cuts a short path at the line end ("/srv/m | odels"), so only a
+  // value list's whole value may carry it; a path in a sentence keeps the
+  // line breaker's own breaks.
+  for (const flat of [
+    '.field-error .mono',
+    '[role="status"] .mono',
+    '.save-alert .mono',
+  ]) {
+    const hits = RULES.filter(
+      (r) =>
+        r.flat
+          .split(',')
+          .map((part) => part.trim())
+          .includes(flat) && norm(prop(r.body, 'word-break')) === 'break-all',
+    ).map((r) => r.flat)
+    expect(hits, `${flat}: no rule sets word-break: break-all`).toEqual([])
+  }
+})

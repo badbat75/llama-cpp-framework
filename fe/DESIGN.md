@@ -849,6 +849,13 @@ Each is one React component, reused by every page.
   its `<dd>` value, laid out as Forms in section 4 (label column from 45em). Values from the file
   unchanged, in monospace for paths, flags and values, wrapping anywhere (`overflow-wrap: anywhere`,
   `min-width: 0`); an empty value is the page's "(none)" text in the body font and `--muted`.
+  A path that is a value list's whole value breaks at the box's edge only (`.assets dd .mono`,
+  `word-break: break-all`): it starts its line, so a path that fits is never cut. A path inside a
+  sentence (a saved status, a field's refusal, an alert) is a `span.mono` too but keeps the line
+  breaker's own breaks (after a `/` or a `-` of the path, then anywhere as the last resort): there
+  `break-all` cuts a short path that would fit on the next line ("/srv/m" + "odels" at 320 px), and
+  an `inline-block` path pushes the comma after it to the start of a line (NS6d re-review, measured
+  in three browsers).
   Several things of one kind (the node page's GPUs, brief 18) are one `h3` and one `dl` each, every
   row always present (a missing fact is a muted word), the `h3` numbered ("GPU 1: <name>") so
   identical names stay distinct headings.
@@ -923,6 +930,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   A Notice may also follow a Value list, saying why a value read from a file is refused (Settings,
   brief 36): it starts `--space-3` below the list (`.assets + .notice`, 36 NS3b.10), never touching its
   last row.
+  A Notice inside a section's field (`fieldset.field > .notice`, a refused value read from a file)
+  sits the field's row gap (`--space-1`) under the control it qualifies and keeps `--space-2` to a
+  line of text after it; the section's Save button keeps `--space-3` (12 px) above it whatever comes
+  before it, a Notice included: a box has no half-leading, so less reads as the button touching it
+  (NS6d review, Network's port range).
   An instance carries one Notice at most, `triangle-alert`: the reason its latest settings are not
   applied (what runs now). On the instance page it keeps the header's `--space-3` rhythm; in a tile
   (a flex column with gap `--space-2`) it has no margin of its own (`.tile > .notice`), so the gap

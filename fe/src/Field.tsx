@@ -22,7 +22,7 @@ type Common = {
   label: string
   hint: string
   /** The error shown under the control, when there is one. */
-  error?: string
+  error?: ReactNode
   /** A value longer than the control shows, repeated in full under it, after
    * the control and its unit and before the hint (the full-value line). Only a
    * read-only page passes it: an editable control can be scrolled. */
@@ -52,7 +52,7 @@ type Common = {
 function describes(
   id: string,
   parts: {
-    error?: string
+    error?: ReactNode
     unit?: string
     written?: string
     note?: string
@@ -831,7 +831,7 @@ export function FieldError({
   alert,
 }: {
   id: string
-  text: string
+  text: ReactNode
   alert?: boolean
 }) {
   return (

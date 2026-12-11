@@ -7,7 +7,7 @@
 // session (65 NS6c.3). On Windows the read's row carries `readOnly: true`
 // (65 decision 6) and the page is the read-only value of NS3b plus the
 // by-hand sentence, with no control.
-import { useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { isRecord } from './api.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { SaveSection } from './SaveSection.tsx'
@@ -31,17 +31,62 @@ function systemIn(body: unknown): System | null {
   return modelsDir === null ? null : { modelsDir }
 }
 
+/** A sentence of the strings file with one or more of its placeholders shown
+ * in the monospace of Value lists (65 NS6d): `template` is the key's text with
+ * its `{N}` placeholders left in, recovered as Field.tsx's ElsewhereValue does
+ * by filling the key with its own placeholders (`t(key, '{0}', '{1}')`), `args`
+ * the values by position, `mono` the placeholder numbers that sit in a
+ * `span.mono`. The copy and what a screen reader says are the template filled,
+ * as `t` fills it: a span adds no characters. */
+function Filled({
+  template,
+  args,
+  mono,
+}: {
+  /** The key's text with its `{N}` placeholders, as the strings file holds it. */
+  template: string
+  /** The values, filled by position as `t` fills them. */
+  args: string[]
+  /** The placeholder numbers that sit in a `span.mono`. */
+  mono: number[]
+}) {
+  const parts = template.split(/(\{\d+\})/)
+  return (
+    <>
+      {parts.map((part, i) => {
+        const ph = /^\{(\d+)\}$/.exec(part)
+        if (ph === null) return <Fragment key={i}>{part}</Fragment>
+        const n = Number(ph[1])
+        return mono.includes(n) ? (
+          <span className="mono" key={i}>
+            {args[n] ?? ''}
+          </span>
+        ) : (
+          <Fragment key={i}>{args[n] ?? ''}</Fragment>
+        )
+      })}
+    </>
+  )
+}
+
 /** The 422 refusal texts of the models folder save (65 NS6c.5): the refused
  * path is the value the user is replacing, so it reads the save's text and not
- * the file's; any other key shows api-other with the key. */
-function modelsDirRefusal(key: string, args: string[]): string {
+ * the file's; any other key shows api-other with the key. The no-access refusal
+ * holds the refused folder in a `span.mono` (65 NS6d). */
+function modelsDirRefusal(key: string, args: string[]): ReactNode {
   switch (key) {
     case 'node-models-dir-refused':
       return t('settings-models-dir-invalid', ...args)
     case 'node-models-dir-missing':
       return t('api-node-models-dir-missing', ...args)
     case 'node-models-dir-no-access':
-      return t('api-node-models-dir-no-access', ...args)
+      return (
+        <Filled
+          template={t('api-node-models-dir-no-access', '{0}', '{1}')}
+          args={args}
+          mono={[0]}
+        />
+      )
     case 'not-on-this-os':
       return t('settings-models-dir-by-hand')
     default:
@@ -105,7 +150,13 @@ export default function SettingsSystem({
             name="node.models-dir"
             gateway={false}
             note={t('settings-models-dir-note')}
-            saved={(effective) => t('settings-models-dir-saved', effective)}
+            saved={(effective) => (
+              <Filled
+                template={t('settings-models-dir-saved', '{0}')}
+                args={[effective]}
+                mono={[0]}
+              />
+            )}
             refusals={modelsDirRefusal}
             busy409={{
               key: 'node-models-dir-busy',

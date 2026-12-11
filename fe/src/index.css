@@ -1924,6 +1924,21 @@ fieldset.field > .notice {
   margin-block: 0;
 }
 
+/* 65 NS6d.5: a Notice inside a section's field keeps --space-2 (8 px: the
+   field grid's --space-1 row gap plus --space-1 here) between its box and the
+   item after it, where the gap alone left it --space-1. A Save button right
+   after the Notice keeps --space-1 of its own, so the space above it stays
+   --space-3 (12 px, the designer measured it: the 4 px row gap, the 4 px
+   Notice margin and the 4 px here) as it is without the Notice, where the
+   --space-2 `fieldset.field > .section-save` keeps alone gives it. */
+fieldset.field > .notice {
+  margin-block-end: var(--space-1);
+}
+
+fieldset.field > .notice + .section-save {
+  margin-top: var(--space-1);
+}
+
 /* The instance page's address link (23 A4.1, 24 A4b R5): a URL has no break
    point, so the link breaks inside the row at 320 px (1.4.10), and the row
    centers it on the 40 px Copy button beside it. */
@@ -2267,6 +2282,7 @@ input[type='radio'] {
 .assets dd .mono {
   min-width: 0;
   overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 /* The copy status of the Client base URL row (brief 60 CU.9): the `p` rule's

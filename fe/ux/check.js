@@ -2898,9 +2898,11 @@ const STATES = [
   {
     name: 'settings-system-saved',
     // 65 NS6c.4: the saved models folder: the status says new downloads go to
-    // the fresh folder, that nothing restarted and that no file moved.
+    // the fresh folder, that nothing restarted and where the old folder's files go.
+    // 65 NS6d.3: the short path in that sentence stays whole (path-whole).
     set: 'session=admin&settings=ok&settingsput=ok',
     hash: '#/settings/system',
+    probe: 'path-whole',
     expect: [{ selector: 'main fieldset', count: 1 }],
     opens: [
       { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
@@ -2912,7 +2914,7 @@ const STATES = [
     name: 'settings-system-no-access',
     // 65 NS6c.5: the folder the instance account cannot list and write: the
     // refusal under the field, the focus on the input, a path of no space
-    // wrapping inside the control column at 320 px.
+    // wrapping inside the control column at 320 px. 65 NS6d.3: the refused
     set: 'session=admin&settings=ok&settingsput=dirnoaccess',
     hash: '#/settings/system',
     expect: [{ selector: 'main fieldset', count: 1 }],
@@ -2955,9 +2957,11 @@ const STATES = [
   {
     name: 'settings-system-windows',
     // 65 NS6c.9: Windows, the folder read-only: the value row and the by-hand
-    // sentence, no field, no button, nothing focusable.
+    // sentence, no field, no button, nothing focusable. 65 NS6d.3: the value's
+    // span.mono breaks at its edge only (path-breaks).
     set: 'session=admin&settings=windows',
     hash: '#/settings/system',
+    probe: 'path-breaks',
     expect: [
       { selector: '#page-heading', text: S['settings-system-title'] },
       { selector: 'main dl.assets', count: 1 },
@@ -4606,6 +4610,18 @@ async function noticeSpacing(page) {
           found.push(
             `notice spacing: ${gap.toFixed(1)} px under the field's last row, wanted the field's ${rowGap} px row gap (65 NS6c.12)`,
           )
+        // 65 NS6d.5: the Notice and the next item of its section field are
+        // 8 px apart (--space-2). 12 px before the section's Save (its
+        // --space-1 margin on top of the same 8 px), per the NS6d designer review.
+        const next = notice.nextElementSibling
+        if (next !== null) {
+          const below = next.getBoundingClientRect().top - notice.getBoundingClientRect().bottom
+          const wanted = next.classList.contains('section-save') ? 12 : 8
+          if (Math.abs(below - wanted) > 1)
+            found.push(
+              `notice spacing: ${below.toFixed(1)} px between the notice and the next item, wanted ${wanted} px (${wanted === 12 ? 'before the section Save' : '--space-2, 65 NS6d.5'})`,
+            )
+        }
         continue
       }
       if (prev.tagName !== 'DL' || !prev.classList.contains('assets')) continue
@@ -4613,6 +4629,85 @@ async function noticeSpacing(page) {
       if (Math.abs(gap - 12) > 1)
         found.push(`notice spacing: ${gap.toFixed(1)} px under its value list, wanted 12 (36 NS3b.10)`)
     }
+    return found
+  })
+}
+
+/** 65 NS6d.3: the mono path of the Windows value breaks at its edge only. At 320 px, no line of it ends with a hyphen that has room for
+ *  more than itself before the box's edge: a hyphen break with room is the
+ *  line breaker's, not the edge's. Fragile by nature (the line breaker is
+ *  browser-specific): the CSS pin is in Reflow.test.ts too. */
+async function pathBreaks(page, width) {
+  if (width !== 320) return []
+  return page.evaluate(() => {
+    const found = []
+    // The Windows value sits in the value list. A path in a sentence (the
+    // saved status, the refusal) keeps the browser's breaks: pathWhole checks it.
+    const paths = [...document.querySelectorAll('main dl.assets .mono')]
+    if (paths.length === 0) return ['path breaks: no span.mono path on the page (65 NS6d.3)']
+    for (const el of paths) {
+      const box = el.closest('dd, p')
+      const edge = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).paddingRight)
+      const lines = new Map()
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        for (let i = 0; i < node.data.length; i++) {
+          const range = document.createRange()
+          range.setStart(node, i)
+          range.setEnd(node, i + 1)
+          const rect = range.getClientRects()[0]
+          if (!rect || rect.width === 0) continue
+          const key = Math.round(rect.top)
+          const last = lines.get(key)
+          if (!last || rect.right >= last.rect.right) lines.set(key, { rect, ch: node.data[i] })
+        }
+      }
+      for (const { rect, ch } of lines.values()) {
+        const room = edge - rect.right
+        if (ch === '-' && room > rect.width)
+          found.push(
+            `path breaks: a line ends with "-" with ${room.toFixed(1)} px to the edge, wanted a break at the edge only (65 NS6d.3)`,
+          )
+      }
+    }
+    return found
+  })
+}
+
+/** 65 NS6d.3, the sentence case: the short path of the saved status
+ *  (/srv/models in p[role="status"]) may break only where the browser breaks
+ *  after a "/" or a "-" (Firefox: "/srv/" then "models"), never mid-segment.
+ *  Each character of the span is read through its own Range; the characters
+ *  are grouped by rendered line top, in document order. Every line but the
+ *  last must end with "/" or "-", else the path was cut. */
+async function pathWhole(page, width) {
+  if (width !== 320) return []
+  return page.evaluate(() => {
+    const el = document.querySelector('main p[role="status"] .mono')
+    if (!el) return ['path whole: no span.mono path in the saved status (65 NS6d.3)']
+    const text = el.textContent.trim()
+    if (text !== '/srv/models')
+      return [`path whole: the saved path is "${text}", wanted "/srv/models" (65 NS6d.3)`]
+    const lines = new Map()
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      for (let i = 0; i < node.data.length; i++) {
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const rect = range.getClientRects()[0]
+        if (!rect || rect.width === 0) continue
+        const key = Math.round(rect.top)
+        lines.set(key, (lines.get(key) ?? '') + node.data[i])
+      }
+    }
+    const rendered = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s)
+    if (rendered.join('') !== text)
+      return [`path whole: the characters of "${text}" are not all rendered (65 NS6d.3)`]
+    const found = []
+    for (const line of rendered.slice(0, -1))
+      if (!line.endsWith('/') && !line.endsWith('-'))
+        found.push(`path whole: "/srv/models" is cut after "${line}", wanted a cut only after "/" or "-" (65 NS6d.3)`)
     return found
   })
 }
@@ -5328,6 +5423,8 @@ const PROBES = {
   'download-paint': downloadPaint,
   'held-geometry': heldGeometry,
   'notice-spacing': noticeSpacing,
+  'path-breaks': pathBreaks,
+  'path-whole': pathWhole,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,

@@ -9,7 +9,7 @@
 // decision 5). The Web UI's section asks first (brief 57): its button opens
 // the confirm group instead of writing, and Move on the group sends (WA.2,
 // WA.5).
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked, type Reply } from './api.ts'
 import { CommandText } from './CommandText.tsx'
@@ -327,11 +327,11 @@ export function SaveSection({
   note?: string
   /** The saved sentence of a section that restarts nothing (65 NS6c.4): the
    * fresh row's effective. Absent: the range's saved sentence. */
-  saved?: (effective: string) => string
+  saved?: (effective: string) => ReactNode
   /** The section's own 422 refusal texts (65 NS6c.5), a key it has no text
    * for shown with api-other. Absent: the shared table of the address and
    * port sections. */
-  refusals?: (key: string, args: string[]) => string
+  refusals?: (key: string, args: string[]) => ReactNode
   /** The 409 that is not the clash (65 decision 5): the section's alert with
    * its text, the value kept and no read. Every other 409 key is the clash
    * (55 NS4c.9). */
@@ -357,14 +357,14 @@ export function SaveSection({
   const [held, setHeld] = useState(setting.value ?? setting.default ?? '')
   // The page's one check (55 NS4c.4) and the 422 refusal (NS4c.7): the text
   // under the field, the input marked, or the box while the box is ticked.
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ReactNode | null>(null)
   // The section's alert after a failure with no field (NS4c.8) or a 409
   // (NS4c.9).
   const [alert, setAlert] = useState<SectionAlert | null>(null)
   // The fresh line of a 409 (NS4c.9), shown while the section is dirty.
   const [clash, setClash] = useState<{ value: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState<ReactNode>('')
   // The Web UI's confirm group is open (brief 57 WA.2): the question asks
   // before the write, and an edit of the field closes it while no write runs.
   const [askOpen, setAskOpen] = useState(false)
@@ -431,7 +431,7 @@ export function SaveSection({
       // no field: the section's alert with its text, the value kept, no read
       // and no clash line. Every other 409 key is the clash (55 NS4c.9).
       if (busy409 !== undefined && apiError(reply.body)?.key === busy409.key) {
-        setAlert({ text: busy409.text, signIn: false, error: false })
+        setAlert({ text: busy409.text, signIn: false, error: true })
         setBusy(false)
         return
       }

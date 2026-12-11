@@ -18,6 +18,7 @@ import {
   before,
   en,
   fakeBff,
+  findText,
   held,
   navigate,
   quiet,
@@ -277,6 +278,13 @@ test('65 NS6c.2: the note id is in the describedby of the box and of the input',
   )
 })
 
+test('65 NS6c.2: the note is the two-line text: saving moves no file, and what the profiles of the old folder keep', async () => {
+  await loaded()
+  expect(note().textContent?.trim()).toBe(
+    'Saving moves no file. Profiles keep loading their files from the old folder, but the file picker stops listing them, and deleting such a profile leaves its files in place.',
+  )
+})
+
 // ── NS6c.3: clean, dirty, the one check, the request ────────────────────
 
 test('65 NS6c.3: clean, Save is aria-disabled and a click sends nothing; an edit enables it', async () => {
@@ -428,11 +436,34 @@ test('65 NS6c.4: on 204 the page reads again once and the status says the saved 
   })
   type(input(), '/srv/models')
   save(main)
-  await within(fieldOf(main)).findByText(
-    en('settings-models-dir-saved', '/srv/models'),
-  )
+  await findText(fieldOf(main), en('settings-models-dir-saved', '/srv/models'))
   expect(bff.to('GET', GET), 'one read after the save').toHaveLength(2)
   expect(input().value).toBe('/srv/models')
+})
+
+test('65 NS6c.4: the saved sentence carries the move instruction, and the folder is in a span.mono of it', async () => {
+  let n = 0
+  const { main } = await loaded({
+    settingsPut: () => reply(204),
+    settings: () => {
+      n += 1
+      return reply(
+        200,
+        withRow(
+          n === 1 ? {} : { value: '/srv/models', effective: '/srv/models' },
+        ),
+      )
+    },
+  })
+  type(input(), '/srv/models')
+  save(main)
+  await findText(fieldOf(main), en('settings-models-dir-saved', '/srv/models'))
+  const status = statusOf(main)
+  expect(status.textContent?.trim()).toBe(
+    "Saved: new downloads go to /srv/models, and the file picker lists that folder. Nothing restarted. To move the old folder's files, move them on the server, then pick each file's new path in its profile.",
+  )
+  expect(status.querySelectorAll('.mono'), 'one span.mono').toHaveLength(1)
+  expect(status.querySelector('.mono')?.textContent).toBe('/srv/models')
 })
 
 test('65 NS6c.4: a ticked save says the saved sentence with the default path, the fresh effective', async () => {
@@ -453,9 +484,7 @@ test('65 NS6c.4: a ticked save says the saved sentence with the default path, th
   })
   fireEvent.click(box())
   save(main)
-  await within(fieldOf(main)).findByText(
-    en('settings-models-dir-saved', DEFAULT),
-  )
+  await findText(fieldOf(main), en('settings-models-dir-saved', DEFAULT))
 })
 
 test('65 NS6c.4: a read after the save that fails says save-saved, and the focus stays on Save', async () => {
@@ -491,9 +520,7 @@ test('65 NS6c.4: after the save no restart is offered and no instance is named',
   })
   type(input(), '/srv/models')
   save(main)
-  await within(fieldOf(main)).findByText(
-    en('settings-models-dir-saved', '/srv/models'),
-  )
+  await findText(fieldOf(main), en('settings-models-dir-saved', '/srv/models'))
   expect(
     within(main).queryByRole('button', { name: /restart/i }),
     'no restart button',
@@ -555,6 +582,27 @@ test('65 NS6c.5: a refusal marks the input aria-invalid, its error id in the des
   )
   await waitFor(() => expect(document.activeElement).toBe(input()))
   expect(statusOf(main).textContent, 'status emptied').toBe('')
+})
+
+test('65 NS6c.5: the no-access refusal holds the refused folder in a span.mono of its alert', async () => {
+  const { main } = await loaded({
+    settingsPut: () =>
+      reply(422, {
+        key: 'node-models-dir-no-access',
+        args: ['/mnt/shared/models', 'private-ai'],
+        field: 'node.models-dir',
+      }),
+  })
+  type(input(), '/mnt/shared/models')
+  save(main)
+  const alert = await within(fieldOf(main)).findByRole('alert')
+  expect(
+    alert.querySelector('.mono')?.textContent,
+    'the folder in a span.mono',
+  ).toBe('/mnt/shared/models')
+  expect(alert.textContent?.trim()).toBe(
+    en('api-node-models-dir-no-access', '/mnt/shared/models', 'private-ai'),
+  )
 })
 
 test('65 NS6c.5: a refusal while the default box is ticked puts aria-invalid and the error id on the box, before the note, and focuses the box', async () => {
@@ -625,6 +673,14 @@ test('65 NS6c.6: a busy 409 says api-node-models-dir-busy in the section alert, 
   expect(alert.textContent?.trim()).toBe(en('api-node-models-dir-busy'))
   expect(statusOf(main).textContent).toBe('')
   expect(bff.to('GET', GET), 'no read').toHaveLength(1)
+})
+
+test('65 NS6c.6: the busy alert has the refusal style (save-alert) and holds text only', async () => {
+  const { main } = await busy()
+  const alert = within(fieldOf(main)).getByRole('alert')
+  expect(alert.classList.contains('save-alert'), 'the refusal style').toBe(true)
+  expect(alert.children.length, 'no element inside the text').toBe(0)
+  expect(alert.textContent?.trim()).toBe(en('api-node-models-dir-busy'))
 })
 
 test('65 NS6c.6: a busy 409 marks no field: no error line, no aria-invalid, no clash line', async () => {
