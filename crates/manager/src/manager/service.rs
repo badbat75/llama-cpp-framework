@@ -5358,6 +5358,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 })
                 .unwrap_or_default()
         };
+        // BL5u: the machine's interfaces, the list the rows' choices resolve
+        // over, read once for the whole list.
+        let interfaces = bind_interfaces(&(self.interfaces)());
         let mut rows: Vec<InstanceInfo> = pai_core::ini::parse_sections(&record)
             .iter()
             .map(|section| {
@@ -5367,6 +5370,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 };
                 let (converged, reason) = self.convergence(&section.id);
                 InstanceInfo {
+                    // BL5u: the urls the section's choice (or its earlier
+                    // `Hostname` literal) gives on the row's port.
+                    urls: instance_urls(section, port, &interfaces),
                     // The section's bind choice, canonical, `""` when the
                     // section names none or names one the grammar refuses.
                     bind: section
@@ -7268,6 +7274,42 @@ fn host_ip(host: &str) -> Option<IpAddr> {
     match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
         Some(inner) => inner.parse().ok(),
         None => host.parse().ok(),
+    }
+}
+
+/// The urls an instance row gives (BL5u, brief 66 section 0 P2): the section's
+/// `Bind` over today's interfaces on the row's port, or, holding none, the url
+/// of its earlier `Hostname` literal: a wildcard (`::` or `0.0.0.0`) reads as
+/// the choice `all`, another address its own url, the IPv6 one in brackets. A
+/// section with no address gives no url.
+fn instance_urls(
+    section: &pai_core::ini::Section,
+    port: u16,
+    interfaces: &[pai_core::bind::Interface],
+) -> Vec<String> {
+    if let Some(bind) = section
+        .keys
+        .get("Bind")
+        .and_then(|bind| pai_core::bind::parse(bind).ok())
+    {
+        return pai_core::bind::urls(&bind, port, interfaces);
+    }
+    let Some(ip) = section.keys.get("Hostname").and_then(|host| host_ip(host)) else {
+        return Vec::new();
+    };
+    if ip.is_unspecified() {
+        return pai_core::bind::urls(&pai_core::bind::Bind::All, port, interfaces);
+    }
+    vec![host_url(ip, port)]
+}
+
+/// The url of one address on a port, the IPv6 one in brackets: the spelling
+/// [`pai_core::bind::urls`] gives an interface's address, for a row's own
+/// `Hostname` literal (BL5u).
+fn host_url(ip: IpAddr, port: u16) -> String {
+    match ip {
+        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/"),
+        IpAddr::V4(v4) => format!("http://{v4}:{port}/"),
     }
 }
 

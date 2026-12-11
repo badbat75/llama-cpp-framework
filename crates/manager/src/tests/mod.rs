@@ -105,6 +105,8 @@ mod bl2_bind;
 mod bl3_instance_bind;
 mod bl3b_readers;
 mod bl5s_settings_rows;
+// BL5u (brief 66 section 0, P2): each instance row carries its urls; one isolated phase per test.
+mod bl5u_instance_urls;
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
@@ -4453,5 +4455,47 @@ fn bl5s_3b_a_refused_port_names_no_wildcard_and_no_json() {
     isolated(
         "tests::bl5s_3b_a_refused_port_names_no_wildcard_and_no_json",
         crate::tests::bl5s_settings_rows::bl5s_3b_a_refused_port_names_no_wildcard_and_no_json_phase,
+    );
+}
+
+// BL5u (ARCHITECTURE.md step 13f): the instance rows carry their urls.
+
+#[test]
+fn bl5u_1a_a_row_with_no_address_has_no_urls() {
+    isolated(
+        "tests::bl5u_1a_a_row_with_no_address_has_no_urls",
+        crate::tests::bl5u_instance_urls::bl5u_1a_a_row_with_no_address_has_no_urls_phase,
+    );
+}
+
+#[test]
+fn bl5u_1b_bind_all_gives_the_loopback_url_first() {
+    isolated(
+        "tests::bl5u_1b_bind_all_gives_the_loopback_url_first",
+        crate::tests::bl5u_instance_urls::bl5u_1b_bind_all_gives_the_loopback_url_first_phase,
+    );
+}
+
+#[test]
+fn bl5u_1c_bind_localhost_gives_the_ipv4_loopback_first() {
+    isolated(
+        "tests::bl5u_1c_bind_localhost_gives_the_ipv4_loopback_first",
+        crate::tests::bl5u_instance_urls::bl5u_1c_bind_localhost_gives_the_ipv4_loopback_first_phase,
+    );
+}
+
+#[test]
+fn bl5u_1d_an_interface_choice_gives_its_ipv4_url() {
+    isolated(
+        "tests::bl5u_1d_an_interface_choice_gives_its_ipv4_url",
+        crate::tests::bl5u_instance_urls::bl5u_1d_an_interface_choice_gives_its_ipv4_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1e_an_earlier_hostname_literal_gives_its_url() {
+    isolated(
+        "tests::bl5u_1e_an_earlier_hostname_literal_gives_its_url",
+        crate::tests::bl5u_instance_urls::bl5u_1e_an_earlier_hostname_literal_gives_its_url_phase,
     );
 }

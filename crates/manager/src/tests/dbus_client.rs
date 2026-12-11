@@ -4518,7 +4518,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         .expect("IP4b: the bus answers `Instances`");
     assert_eq!(
         reply.body().signature().to_string(),
-        "a(sssqasassssssb)",
+        "a(sssqasassssssbas)",
         "IP4b: the row is `(s id, s engine, s server profile, q port, as profile tags, \
          as instance tags, s label, s instance profile, s hostname, s display, s bind, b \
          dynamicPort)`: the fields are appended, and the bus's empty string is no host (the \
@@ -4537,6 +4537,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         String,
         String,
         bool,
+        Vec<String>,
     );
     let wire: Vec<Wire> = reply
         .body()
@@ -4545,7 +4546,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     let at = |id: &str| {
         wire.iter()
             .find(|row| row.0 == id)
-            .unwrap_or_else(|| panic!("IP4b: the rows carry {id}: {wire:?}"))
+            .unwrap_or_else(|| panic!("IP4b: the rows carry {id}"))
     };
     // BL3 decision 1 (b): `desk`'s `Hostname = 127.0.0.1` converted to
     // `Bind = localhost` at the start, so the section sets no host. The row's
@@ -4555,13 +4556,12 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         (at("desk").7.as_str(), at("desk").8.as_str()),
         ("1a5c0004", ""),
         "IP4b: `desk`'s row names the instance profile its section runs, and no host: its \
-         section sets Bind, not Hostname: {wire:?}"
+         section sets Bind, not Hostname"
     );
     assert_eq!(
         (at("lab").7.as_str(), at("lab").8.as_str()),
         ("1a5c0003", ""),
-        "IP4b: `lab`'s row names its own profile, and no host is the bus's empty string: \
-         {wire:?}"
+        "IP4b: `lab`'s row names its own profile, and no host is the bus's empty string"
     );
     // UL1b: the display name rides at the end of the row, so the web UI shows
     // one row out of one read. Both seeded sections have no label, so each
@@ -4569,7 +4569,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     assert_eq!(
         (at("desk").9.as_str(), at("lab").9.as_str()),
         ("llama.cpp :8581", "llama.cpp :8681"),
-        "UL1b: a section with no label is displayed by `<engine> :<port>`: {wire:?}"
+        "UL1b: a section with no label is displayed by `<engine> :<port>`"
     );
 
     // ── IP4b 1: the states stay the sibling method's, beside the new row ───

@@ -127,15 +127,16 @@ const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 
 /// One row of `Instances`, as the bus answers it: `(s id, s engine,
 /// s server_profile, q port, as profile_tags, as instance_tags, s label,
-/// s instance_profile, s hostname, s display, s bind, b dynamicPort)`, the
-/// whole list an array of that struct. A section naming no server profile is
+/// s instance_profile, s hostname, s display, s bind, b dynamicPort,
+/// as urls)`, the whole list an array of that struct. A section naming no
+/// server profile is
 /// the empty string, which the client reads as none; so is a section with no
-/// label, no instance profile or no host (the bus has no null). The last five
+/// label, no instance profile or no host (the bus has no null). The last six
 /// fields are appended to the row: the instance profile and the host (IP4b),
 /// the display name of UL1b (the label, else `<engine> :<port>`), then the
 /// bind choice and the dynamic port flag of BL3b, the choice the empty string
-/// when the section sets none, so a client of an older row reads the fields
-/// it knows and never moves.
+/// when the section sets none, and the urls of BL5u, so a client of an older
+/// row reads the fields it knows and never moves.
 type InstanceRow = (
     String,
     String,
@@ -149,6 +150,7 @@ type InstanceRow = (
     String,
     String,
     bool,
+    Vec<String>,
 );
 
 /// One row of `InstanceStates`, as the bus answers it: `(s id, b converged,
@@ -877,12 +879,17 @@ impl ManagerClient for DbusClient {
                     display,
                     bind,
                     dynamic_port,
+                    urls,
                 )| {
                     // The states of the apply ride the sibling method, keyed by
                     // the id (IP3c review 6). A row the states do not name
                     // reads converged, with no reason and no drift.
                     let state = states.iter().find(|state| state.0 == id);
                     InstanceInfo {
+                        // The urls appended to the row (BL5u): the list the
+                        // choice gives on the row's port, empty when the
+                        // section names no address.
+                        urls,
                         // The bind choice and the dynamic flag appended to the
                         // row (BL3b): the bus has no null, so the empty string
                         // is the choice the section sets none.

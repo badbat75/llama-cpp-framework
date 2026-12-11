@@ -482,6 +482,7 @@ fn app_pool(assignments: &str) -> App {
 /// and no tags.
 fn info(id: &str) -> InstanceInfo {
     InstanceInfo {
+        urls: Vec::new(),
         bind: String::new(),
         dynamic_port: false,
         id: id.to_string(),

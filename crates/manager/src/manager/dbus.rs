@@ -550,12 +550,13 @@ where
 
     /// `Instances`: one row per instance, the struct `(s id, s engine,
     /// s server_profile, q port, as profile_tags, as instance_tags, s label,
-    /// s instance_profile, s hostname, s display, s bind, b dynamicPort)`, the
-    /// third field the name of the server profile its section names (the empty
-    /// string when it names none), the two arrays the tags of that profile and
-    /// the tags of its own section, then the label of its section, the instance
-    /// profile it runs, the `Hostname` its section sets (IP4b) and the display
-    /// name, then the bind choice and the dynamic port flag (BL3b): all
+    /// s instance_profile, s hostname, s display, s bind, b dynamicPort,
+    /// as urls)`, the third field the name of the server profile its section
+    /// names (the empty string when it names none), the two arrays the tags of
+    /// that profile and the tags of its own section, then the label of its
+    /// section, the instance profile it runs, the `Hostname` its section sets
+    /// (IP4b) and the display name, then the bind choice and the dynamic port
+    /// flag (BL3b) and the urls the choice gives on the row's port (BL5u): all
     /// appended to the row and each text the empty string when the section
     /// names none, the display never empty: the label, else
     /// `<engine> :<port>` (UL1b), the bind the empty string when the section
@@ -578,6 +579,7 @@ where
         String,
         String,
         bool,
+        Vec<String>,
     )> {
         self.core(|m| {
             m.instances()
@@ -605,6 +607,10 @@ where
                         // the section sets none, the flag false when unset.
                         i.bind,
                         i.dynamic_port,
+                        // The urls appended to the row (BL5u): the list the
+                        // choice gives on the row's port, empty when the
+                        // section names no address.
+                        i.urls,
                     )
                 })
                 .collect()

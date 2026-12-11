@@ -925,6 +925,10 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         }
                     };
                     out.push(InstanceInfo {
+                        // The urls appended to the row (BL5u): the list the
+                        // choice gives on the row's port; a row of an older
+                        // manager that answers none carries none.
+                        urls: tags(row, "urls").unwrap_or_default(),
                         // The bind choice and the dynamic flag appended to the
                         // row (BL3b): `bind` the empty string and `dynamicPort`
                         // false when a row of an older manager answers neither,

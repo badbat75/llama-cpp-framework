@@ -222,6 +222,7 @@ fn interfaces() -> Vec<NodeInterface> {
 
 fn row() -> InstanceInfo {
     InstanceInfo {
+        urls: Vec::new(),
         id: "default".into(),
         engine: "llama.cpp".into(),
         server_profile: Some("default".into()),

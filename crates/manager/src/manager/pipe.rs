@@ -770,7 +770,9 @@ fn requester(caller: &Caller, principal: Option<Principal>) -> Result<Requester,
 /// `<engine> :<port>`, as the manager drew it. The bind choice and the dynamic
 /// port flag follow (BL3b): `bind` the canonical choice, the empty string when
 /// the section sets none (never `null`, as the D-Bus row has no null), and
-/// `dynamicPort` the flag, `false` when unset.
+/// `dynamicPort` the flag, `false` when unset. The urls follow (BL5u): `urls`
+/// the list the section's choice gives on the row's port, empty when the
+/// section names no address.
 fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
     json!({
         "id": i.id,
@@ -791,6 +793,7 @@ fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
         "display": i.display,
         "bind": i.bind,
         "dynamicPort": i.dynamic_port,
+        "urls": i.urls,
     })
 }
 

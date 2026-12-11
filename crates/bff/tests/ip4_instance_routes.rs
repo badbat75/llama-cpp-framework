@@ -127,6 +127,7 @@ fn full_row(
     pending_restart: bool,
 ) -> InstanceInfo {
     InstanceInfo {
+        urls: Vec::new(),
         bind: String::new(),
         dynamic_port: false,
         id: id.to_string(),
@@ -1085,6 +1086,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": "127.0.0.1",
                 "bind": "",
                 "dynamicPort": false,
+                "urls": [],
                 "converged": true,
                 "reason": null,
                 "pendingRestart": false
@@ -1104,6 +1106,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": null,
                 "bind": "",
                 "dynamicPort": false,
+                "urls": [],
                 "converged": true,
                 "reason": null,
                 "pendingRestart": true
@@ -1123,6 +1126,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": null,
                 "bind": "",
                 "dynamicPort": false,
+                "urls": [],
                 "converged": false,
                 "reason": { "key": "over-memory", "args": ["alpha1", "2"] },
                 "pendingRestart": false

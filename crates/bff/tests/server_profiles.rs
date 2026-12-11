@@ -146,6 +146,7 @@ fn profile(
 /// One row of `instances`: the instance `id`, on the profile `profile`.
 fn row(id: &str, profile: &str, port: u16) -> InstanceInfo {
     InstanceInfo {
+        urls: Vec::new(),
         bind: String::new(),
         dynamic_port: false,
         id: id.to_string(),

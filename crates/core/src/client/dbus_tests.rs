@@ -18,7 +18,7 @@ use zbus::zvariant::Type;
 fn the_instances_row_is_the_struct_with_the_server_profile() {
     assert_eq!(
         <InstanceRow as Type>::SIGNATURE.to_string(),
-        "(sssqasassssssb)",
+        "(sssqasassssssbas)",
         "the row is a struct of two strings, the profile, a uint16, two arrays of \
          strings, the label, the instance profile, the host, the display name, the bind \
          choice and the dynamic port flag (BL3b)"
@@ -91,7 +91,7 @@ fn bl3b_the_instances_row_appends_the_bind_and_the_dynamic_port() {
     let today = "sssqasasssss";
     assert_eq!(
         <InstanceRow as Type>::SIGNATURE.to_string(),
-        format!("({today}sb)"),
+        format!("({today}sbas)"),
         "BL3b: the row is today's fields, then the bind (s) and the dynamic port (b)"
     );
 }

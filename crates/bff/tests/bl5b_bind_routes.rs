@@ -281,6 +281,7 @@ fn interfaces() -> Vec<NodeInterface> {
 
 fn row(id: &str, bind: &str, port: u16, dynamic: bool) -> InstanceInfo {
     InstanceInfo {
+        urls: Vec::new(),
         id: id.into(),
         engine: "llama.cpp".into(),
         server_profile: Some("default".into()),

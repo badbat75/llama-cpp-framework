@@ -548,6 +548,7 @@ impl ManagerClient for FakeManager {
         Ok(ids
             .iter()
             .map(|id| pai_core::client::InstanceInfo {
+                urls: Vec::new(),
                 bind: String::new(),
                 dynamic_port: false,
                 id: id.clone(),

@@ -3047,6 +3047,7 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
 #[test]
 fn cm8_1_instance_row_carries_no_warning_key() {
     let info = pai_core::client::InstanceInfo {
+        urls: Vec::new(),
         bind: String::new(),
         dynamic_port: false,
         id: "lab".into(),
@@ -3353,6 +3354,7 @@ fn the_instance_bind_as_form_acts_for_the_principal() {
 fn bl3b_the_instance_row_carries_bind_and_dynamic_port() {
     let row = |bind: &str, dynamic_port: bool| {
         instance_row(&pai_core::client::InstanceInfo {
+            urls: Vec::new(),
             id: "lab".into(),
             engine: "llama.cpp".into(),
             server_profile: Some("big".into()),

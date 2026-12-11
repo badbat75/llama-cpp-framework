@@ -325,6 +325,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
         client.instances().expect("the list"),
         vec![
             InstanceInfo {
+                urls: Vec::new(),
                 bind: String::new(),
                 dynamic_port: false,
                 id: "default".into(),
@@ -346,6 +347,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 display: "Coding box".into(),
             },
             InstanceInfo {
+                urls: Vec::new(),
                 bind: String::new(),
                 dynamic_port: false,
                 id: "lan-2".into(),
@@ -3148,5 +3150,40 @@ fn bl3b_an_instances_row_carries_its_bind_and_dynamic_port() {
         (rows[1].bind.as_str(), rows[1].dynamic_port),
         ("", false),
         "BL3b: a row with no bind fields reads as no choice and no dynamic port"
+    );
+}
+
+/// BL5u: a row carries `urls`, the list its choice gives on its port, read back
+/// in the order the manager wrote it.
+#[test]
+fn bl5u_an_instances_row_carries_its_urls() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"id": "lab", "engine": "llama.cpp", "server_profile": "big", "port": 23630,
+         "profile_tags": [], "instance_tags": [], "bind": "localhost, eno1", "dynamicPort": true,
+         "urls": ["http://127.0.0.1:23630/", "http://192.168.1.5:23630/"]},
+    ]})]));
+    let rows = client.instances().expect("the list");
+    assert_eq!(
+        rows[0].urls,
+        vec![
+            "http://127.0.0.1:23630/".to_string(),
+            "http://192.168.1.5:23630/".to_string(),
+        ],
+        "bl5u: the row's urls are read in order"
+    );
+}
+
+/// BL5u: a row with no `urls` key reads as no urls (an older manager's row).
+#[test]
+fn bl5u_an_instances_row_without_urls_reads_as_none() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"id": "solo", "engine": "llama.cpp", "server_profile": "big", "port": 8080,
+         "profile_tags": [], "instance_tags": []},
+    ]})]));
+    let rows = client.instances().expect("the list");
+    assert!(
+        rows[0].urls.is_empty(),
+        "bl5u: a row with no urls key, got {:?}",
+        rows[0].urls
     );
 }

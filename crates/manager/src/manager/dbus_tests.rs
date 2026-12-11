@@ -480,28 +480,43 @@ pub(crate) fn manager_dbus_e2e() {
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasassssssb)",
+            "a(sssqasassssssbas)",
             "an array of a struct of two strings, the server profile, a uint16, two \
              arrays of strings, the label, the instance profile, the host, the display \
              name, the bind choice and the dynamic port flag: {r:?}"
         );
+        // Rust compares tuples of at most 12 fields: the row's first 12 are
+        // compared as before, its `urls` (BL5u) on their own below.
+        let (rows12, urls): (Vec<_>, Vec<_>) = body::<
+            Vec<(
+                String,
+                String,
+                String,
+                u16,
+                Vec<String>,
+                Vec<String>,
+                String,
+                String,
+                String,
+                String,
+                String,
+                bool,
+                Vec<String>,
+            )>,
+        >(&r)
+        .into_iter()
+        .map(|row| {
+            (
+                (
+                    row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9, row.10,
+                    row.11,
+                ),
+                row.12,
+            )
+        })
+        .unzip();
         assert_eq!(
-            body::<
-                Vec<(
-                    String,
-                    String,
-                    String,
-                    u16,
-                    Vec<String>,
-                    Vec<String>,
-                    String,
-                    String,
-                    String,
-                    String,
-                    String,
-                    bool,
-                )>,
-            >(&r),
+            rows12,
             vec![(
                 "default".to_string(),
                 "llama.cpp".to_string(),
@@ -523,6 +538,8 @@ pub(crate) fn manager_dbus_e2e() {
              and the section's own trimmed, and no label, instance profile or host: the \
              bus has no null"
         );
+        // BL5u: no bind, so no urls.
+        assert_eq!(urls, vec![Vec::<String>::new()], "BL5u: the row's urls");
         assert_eq!(
             *c.authority().asked.lock().unwrap(),
             vec![],
@@ -643,6 +660,7 @@ pub(crate) fn manager_dbus_e2e() {
             String,
             String,
             bool,
+            Vec<String>,
         );
         type RowList = Vec<Rows>;
         let row = |id: &str, profile: &str, port: u16, label: &str, display: &str| {
@@ -665,18 +683,38 @@ pub(crate) fn manager_dbus_e2e() {
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasassssssb)",
+            "a(sssqasassssssbas)",
             "the row grows by the label, the instance profile, the host, the display \
              name, the bind choice and the dynamic port flag at its end"
         );
+        // Rust compares tuples of at most 12 fields: the first 12 are compared
+        // here, the row's `urls` (BL5u) on their own below.
+        let (rows12, urls): (Vec<_>, Vec<_>) = body::<RowList>(&r)
+            .into_iter()
+            .map(|row| {
+                (
+                    (
+                        row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9,
+                        row.10, row.11,
+                    ),
+                    row.12,
+                )
+            })
+            .unzip();
         assert_eq!(
-            body::<RowList>(&r),
+            rows12,
             vec![
                 row("default", "default", 8080, "", "llama.cpp :8080"),
                 row("gpu-1", "gpu-1", 0, "GPU box", "GPU box"),
             ],
             "a section with no Label is the empty string, and its display is the engine \
              and the port of the same row; a labelled section's display is its label"
+        );
+        // BL5u: no bind, so no urls on either row.
+        assert_eq!(
+            urls,
+            vec![Vec::<String>::new(), Vec::<String>::new()],
+            "BL5u: the rows' urls"
         );
 
         let r = call(&client, "SetInstanceLabel", &("default", "  Coding box "))

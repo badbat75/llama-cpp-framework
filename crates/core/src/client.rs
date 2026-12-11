@@ -259,6 +259,9 @@ pub struct InstanceInfo {
     pub bind: String,
     /// The section's dynamic port flag (the row's `dynamicPort`).
     pub dynamic_port: bool,
+    /// The urls the row's choice gives on its port (BL5u,
+    /// `pai_core::bind::urls`), empty when the section names no address.
+    pub urls: Vec<String>,
 }
 
 /// One instance's not-converged reason: the keyed check that refused to write

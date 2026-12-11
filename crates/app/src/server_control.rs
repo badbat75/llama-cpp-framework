@@ -1356,6 +1356,7 @@ pub mod fake {
                 fail_actions: None,
                 fail_status: None,
                 instances: vec![InstanceInfo {
+                    urls: Vec::new(),
                     bind: String::new(),
                     dynamic_port: false,
                     id: "default".into(),
@@ -1466,6 +1467,7 @@ pub mod fake {
         /// server profile `server_profile` on `port`.
         pub fn with_instance(mut self, id: &str, server_profile: &str, port: u16) -> FakeClient {
             self.instances = vec![InstanceInfo {
+                urls: Vec::new(),
                 bind: String::new(),
                 dynamic_port: false,
                 id: id.into(),
@@ -1851,6 +1853,7 @@ pub mod fake {
         /// the server file keeps the name `path` maps.
         fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
             Ok(vec![InstanceInfo {
+                urls: Vec::new(),
                 bind: String::new(),
                 dynamic_port: false,
                 id: super::INSTANCE.to_string(),
