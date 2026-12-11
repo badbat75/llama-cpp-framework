@@ -6712,3 +6712,139 @@ fn au5_bench_run_db_flag_needs_a_path() {
     let bare = Cli::try_parse_from(["pai", "bench", "run", "--model-profile", "P", "--db"]);
     assert!(bare.is_err(), "a bare --db must be refused");
 }
+
+// ── BLs4: `pai instance list` prints the reason of a failed instance ──
+
+/// The variable that makes the child test run its command (the parent sets it).
+const BLS4_CHILD: &str = "PAI_BLS4_LIST_CHILD";
+/// The reason the fake's instance failed with.
+const BLS4_REASON: &str = "bind: address already in use";
+
+/// One instance, failed, whose journal names [`BLS4_REASON`].
+struct Bls4Failed;
+
+impl pai_core::client::ManagerClient for Bls4Failed {
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Ok(vec!["1a2b3c4d".into()])
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Ok(pai_core::client::InstanceState::Failed)
+    }
+    fn instances(
+        &self,
+    ) -> Result<Vec<pai_core::client::InstanceInfo>, pai_core::client::ClientError> {
+        Ok(vec![pai_core::client::InstanceInfo {
+            id: "1a2b3c4d".into(),
+            engine: "llama.cpp".into(),
+            server_profile: Some("default".into()),
+            port: 8600,
+            profile_tags: vec![],
+            instance_tags: vec![],
+            label: None,
+            converged: true,
+            reason: None,
+            pending_restart: false,
+            instance_profile: None,
+            hostname: None,
+            display: "llama.cpp :8600".into(),
+            bind: String::new(),
+            dynamic_port: false,
+            urls: vec![],
+        }])
+    }
+    fn instance_failure(
+        &self,
+        _id: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureReason>, pai_core::client::ClientError> {
+        Ok(Some(pai_core::unit_failure::FailureReason::Line(
+            BLS4_REASON.into(),
+        )))
+    }
+    fn profile_names(
+        &self,
+    ) -> Result<Vec<pai_core::client::ProfileName>, pai_core::client::ClientError> {
+        Ok(Vec::new())
+    }
+    fn read_file(
+        &self,
+        _name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Ok(None)
+    }
+    fn write_file(
+        &self,
+        _name: &str,
+        _contents: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+}
+
+/// BLs4 (the child): runs `pai instance list` against the failed fake and prints to
+/// its own stdout. It does nothing unless the parent sets [`BLS4_CHILD`].
+#[test]
+fn bls4_child_runs_instance_list_on_a_failed_instance() {
+    if std::env::var_os(BLS4_CHILD).is_none() {
+        return;
+    }
+    let b = crate::server_control::Backend::Manager(crate::server_control::ManagerBackend::new(
+        Box::new(|| Ok(Box::new(Bls4Failed) as crate::server_control::Client)),
+    ));
+    gw2c_run_on(b, &["instance", "list"]).expect("BLs4: instance list answers");
+}
+
+/// BLs4: `pai instance list` prints the reason of a failed instance on an indented
+/// line after its row. The output is read from a child test process (libtest
+/// captures a test's own stdout), so this runs the child with [`BLS4_CHILD`] set.
+#[test]
+fn bls4_pai_instance_list_prints_the_failure_reason() {
+    let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
+    let child = format!("{module}::bls4_child_runs_instance_list_on_a_failed_instance");
+    let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args([child.as_str(), "--exact", "--nocapture", "--test-threads=1"])
+        .env(BLS4_CHILD, "1")
+        .output()
+        .expect("spawn the test binary");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "BLs4: the child failed: {stdout} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.starts_with(char::is_whitespace) && line.contains(BLS4_REASON)),
+        "BLs4: the reason is printed on an indented line after the row, got: {stdout}"
+    );
+}

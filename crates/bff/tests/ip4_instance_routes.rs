@@ -1089,7 +1089,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "urls": [],
                 "converged": true,
                 "reason": null,
-                "pendingRestart": false
+                "pendingRestart": false,
+                "failure": null
             },
             {
                 "id": "two",
@@ -1109,7 +1110,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "urls": [],
                 "converged": true,
                 "reason": null,
-                "pendingRestart": true
+                "pendingRestart": true,
+                "failure": null
             },
             {
                 "id": "three",
@@ -1129,7 +1131,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "urls": [],
                 "converged": false,
                 "reason": { "key": "over-memory", "args": ["alpha1", "2"] },
-                "pendingRestart": false
+                "pendingRestart": false,
+                "failure": null
             }
         ]),
         "{}",

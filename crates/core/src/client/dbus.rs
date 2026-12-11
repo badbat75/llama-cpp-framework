@@ -107,6 +107,7 @@ use super::{
 use crate::api_keys::{self, Key};
 use crate::host::{LiveMemory, OsInfo};
 use crate::linked_files::{LinkedFile, Outcome};
+use crate::unit_failure::wire_reason;
 use crate::vulkan::{status_of, Driver, NodeGpu, Status};
 use std::path::PathBuf;
 use zbus::blocking::Connection;
@@ -925,6 +926,25 @@ impl ManagerClient for DbusClient {
                 },
             )
             .collect())
+    }
+    fn instance_failure(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureReason>, ClientError> {
+        // `(s key, as args)`, the empty key for a unit that is not failed or
+        // whose journal gives no reason, the bus's none (the way `ModelInfo`
+        // carries its reason). The `As` form is the bff's, vouching for a
+        // current member of `pai`; the plain form is the caller's own.
+        let (key, args): (String, Vec<String>) = match self.acting() {
+            Some(principal) => body(self.call("InstanceFailureAs", &(principal, id))?)?,
+            None => body(self.call("InstanceFailure", &(id,))?)?,
+        };
+        if key.is_empty() {
+            return Ok(None);
+        }
+        wire_reason(&key, args).map(Some).ok_or_else(|| {
+            ClientError::Other("the manager's InstanceFailure reply names no known key".into())
+        })
     }
     fn server_profiles(&self) -> Result<Vec<ServerProfileInfo>, ClientError> {
         let rows: Vec<ServerProfileRow> = body(self.call("ServerProfiles", &())?)?;

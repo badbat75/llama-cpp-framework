@@ -868,7 +868,7 @@ async fn version(
 /// `GET /api/instances`: `[{"id", "label", "engine", "serverProfile", "state",
 /// "port", "tags", "instanceTags", "boot", "removable", "instanceProfile",
 /// "hostname", "bind", "dynamicPort", "urls", "converged", "reason",
-/// "pendingRestart"}]` in the manager's order, to a
+/// "pendingRestart", "failure"}]` in the manager's order, to a
 /// signed-in reader, or
 /// `{"key": <strings key>, "args": []}`, never the manager's detail. The
 /// manager's row of the instance carries the server profile it runs, named as
@@ -894,11 +894,18 @@ async fn version(
 /// section carries no address (BL5u). `converged`, `reason` and `pendingRestart`
 /// are the manager's states of the row: `converged` false goes with a `reason`
 /// of `{"key", "args"}` naming the check the row fails, and `pendingRestart` is
-/// true when the running instance is not what the render says. With no live
+/// true when the running instance is not what the render says. `failure` is
+/// the reason of the row's failed run (BLs4): the flat `{key, args}` pair the
+/// manager's `InstanceFailure` answers for a `failed` row whose reason it
+/// reads, `null` for every other row and for a reason that cannot be read.
+/// The failed rows' reasons are read as the signed-in user (the `As` form,
+/// never as the bff's own account), all at once, under the same bound as the
+/// list. With no live
 /// session the answer is 401 `session-required`, the manager is not connected
-/// to, and no `Set-Cookie` goes out. The session gates the read and is not its
-/// principal: the list, the rows and the states are what the manager answers
-/// of the bff's own account, so `connect` is handed `None`, and the idle
+/// to, and no `Set-Cookie` goes out. The session gates the read and is the
+/// principal of the reason reads only: the list, the rows, the states and the
+/// boot flags are what the manager answers of the bff's own account, so
+/// `connect` is handed `None` for them, and the idle
 /// deadline stays where it was (the page polls this read). A manager with no
 /// rows to answer (an install of an older protocol) leaves every row with
 /// port 0, no label and no tags: the rows are extra, not a part of the read that can
@@ -912,60 +919,122 @@ async fn instances(
 ) -> axum::response::Response {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
-    if sessions.peek(&headers).is_none() {
+    let Some(identity) = sessions.peek(&headers) else {
         return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    }
-    let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
-        let client = connect(None)?;
-        let ids = client.list_instances()?;
-        let rows = client.instances().unwrap_or_default();
-        let mut list = Vec::new();
-        for id in ids {
-            let row = rows.iter().find(|row| row.id == id);
-            match client.status(&id) {
-                Ok(state) => list.push(serde_json::json!({
-                    "id": id,
-                    "label": row.and_then(|row| row.label.clone()),
-                    "engine": ENGINE_LLAMA_CPP,
-                    "serverProfile": row.and_then(|row| row.server_profile.clone()),
-                    "state": state.name(),
-                    "port": row.map_or(0, |row| row.port),
-                    "tags": tags_of_row(row),
-                    "instanceTags": row.map_or_else(Vec::new, |row| row.instance_tags.clone()),
-                    "boot": client.boot_enabled(&id).ok(),
-                    "removable": true,
-                    "instanceProfile": row.and_then(|row| row.instance_profile.clone()),
-                    "hostname": row.and_then(|row| row.hostname.clone()),
-                    "bind": row.map_or_else(String::new, |row| row.bind.clone()),
-                    "dynamicPort": row.is_some_and(|row| row.dynamic_port),
-                    "urls": row.map_or_else(Vec::new, |row| row.urls.clone()),
-                    "converged": row.is_none_or(|row| row.converged),
-                    "reason": row
-                        .and_then(|row| row.reason.clone())
-                        .map(|reason| serde_json::json!({ "key": reason.key, "args": reason.args })),
-                    "pendingRestart": row.is_some_and(|row| row.pending_restart),
-                })),
-                Err(ClientError::NoInstance) => {}
-                Err(e) => return Err(e),
+    };
+    // One bound for the whole read, the list and the failed rows' reasons
+    // alike: whatever is left of it after the list is all the reasons get.
+    let deadline = tokio::time::Instant::now() + timeout;
+    let list_connect = connect.clone();
+    let ask = tokio::task::spawn_blocking(
+        move || -> Result<(Vec<serde_json::Value>, Vec<String>), ClientError> {
+            let client = list_connect(None)?;
+            let ids = client.list_instances()?;
+            let rows = client.instances().unwrap_or_default();
+            let mut list = Vec::new();
+            // BLs4: the ids whose state is `failed`, collected for the reason
+            // reads; their rows carry `failure: null` until the reads answer.
+            let mut failed = Vec::new();
+            for id in ids {
+                let row = rows.iter().find(|row| row.id == id);
+                match client.status(&id) {
+                    Ok(state) => {
+                        if state == pai_core::client::InstanceState::Failed {
+                            failed.push(id.clone());
+                        }
+                        list.push(serde_json::json!({
+                        "id": id,
+                        "label": row.and_then(|row| row.label.clone()),
+                        "engine": ENGINE_LLAMA_CPP,
+                        "serverProfile": row.and_then(|row| row.server_profile.clone()),
+                        "state": state.name(),
+                        "port": row.map_or(0, |row| row.port),
+                        "tags": tags_of_row(row),
+                        "instanceTags": row.map_or_else(Vec::new, |row| row.instance_tags.clone()),
+                        "boot": client.boot_enabled(&id).ok(),
+                        "removable": true,
+                        "instanceProfile": row.and_then(|row| row.instance_profile.clone()),
+                        "hostname": row.and_then(|row| row.hostname.clone()),
+                        "bind": row.map_or_else(String::new, |row| row.bind.clone()),
+                        "dynamicPort": row.is_some_and(|row| row.dynamic_port),
+                        "urls": row.map_or_else(Vec::new, |row| row.urls.clone()),
+                        "converged": row.is_none_or(|row| row.converged),
+                        "reason": row
+                            .and_then(|row| row.reason.clone())
+                            .map(|reason| serde_json::json!({ "key": reason.key, "args": reason.args })),
+                        "pendingRestart": row.is_some_and(|row| row.pending_restart),
+                        "failure": serde_json::Value::Null,
+                    }));
+                    }
+                    Err(ClientError::NoInstance) => {}
+                    Err(e) => return Err(e),
+                }
             }
-        }
-        Ok(list)
-    });
-    let (status, key) = match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok(list))) => return axum::Json(list).into_response(),
+            Ok((list, failed))
+        },
+    );
+    let (mut list, failed) = match tokio::time::timeout_at(deadline, ask).await {
+        Ok(Ok(Ok(pair))) => pair,
         Ok(Ok(Err(ClientError::Unavailable))) | Err(_) => {
-            (StatusCode::SERVICE_UNAVAILABLE, "client-unavailable")
+            return session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
         }
         Ok(Ok(Err(ClientError::NotAuthorized))) => {
-            (StatusCode::BAD_GATEWAY, "client-not-authorized")
+            return session::error(StatusCode::BAD_GATEWAY, "client-not-authorized", &[]);
         }
-        Ok(Ok(Err(_))) | Ok(Err(_)) => (StatusCode::BAD_GATEWAY, "client-other"),
+        Ok(Ok(Err(_))) | Ok(Err(_)) => {
+            return session::error(StatusCode::BAD_GATEWAY, "client-other", &[]);
+        }
     };
-    (
-        status,
-        axum::Json(serde_json::json!({ "key": key, "args": [] })),
-    )
-        .into_response()
+    // BLs4 (ARCHITECTURE.md, the BLs design, step 5): the reason of a failed
+    // run, asked only for the rows whose state is `failed`, as the flat
+    // `{key, args}` or `null`. The read goes as the signed-in user, the `As`
+    // form, never as the bff's own account, and the failed rows are read at
+    // once, under the same bound as the list; a reason that cannot be read is
+    // `null` on its row without failing the list.
+    if !failed.is_empty() {
+        let mut set = tokio::task::JoinSet::new();
+        for id in failed {
+            let connect = connect.clone();
+            let user = identity.user.clone();
+            set.spawn_blocking(move || {
+                let read =
+                    connect(Some(user.as_str())).and_then(|client| client.instance_failure(&id));
+                (id, failure_value(read))
+            });
+        }
+        let reasons = tokio::time::timeout_at(deadline, async {
+            let mut reasons = Vec::new();
+            while let Some(answer) = set.join_next().await {
+                if let Ok(pair) = answer {
+                    reasons.push(pair);
+                }
+            }
+            reasons
+        })
+        .await
+        .unwrap_or_default();
+        for (id, failure) in reasons {
+            if let Some(row) = list.iter_mut().find(|row| row["id"] == id.as_str()) {
+                row["failure"] = failure;
+            }
+        }
+    }
+    axum::Json(list).into_response()
+}
+
+/// BLs4: one failed row's `failure`, as the reason read answered it: the flat
+/// `{key, args}` pair of the reason, `null` for no reason and for a read that
+/// cannot be read.
+fn failure_value(
+    read: Result<Option<pai_core::unit_failure::FailureReason>, ClientError>,
+) -> serde_json::Value {
+    read.ok()
+        .flatten()
+        .map(|reason| {
+            let (key, args) = pai_core::unit_failure::wire_parts(&reason);
+            serde_json::json!({ "key": key, "args": args })
+        })
+        .unwrap_or(serde_json::Value::Null)
 }
 
 /// The tags of one row of `Instances`, as the list carries them: the server

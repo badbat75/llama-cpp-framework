@@ -162,6 +162,7 @@ use super::{
 use crate::api_keys::{self, Key};
 use crate::host::{LiveMemory, OsInfo};
 use crate::linked_files::{LinkedFile, Outcome};
+use crate::unit_failure::wire_reason;
 use crate::vulkan::{status_of, Driver, NodeGpu};
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
@@ -506,6 +507,33 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         match self.call(json!({"method": "Status", "id": id}))? {
             Value::String(name) => Ok(InstanceState::from_name(&name)),
             v => Err(ClientError::Other(v.to_string())),
+        }
+    }
+    fn instance_failure(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureReason>, ClientError> {
+        // `{"ok": null}` for a unit that is not failed or whose journal gives
+        // no reason, `{"ok": {"key", "args"}}` for a reason: the flat pair the
+        // manager's reply carries. The `As` form is the bff's, vouching for a
+        // current member of `pai`; the plain form is the caller's own. An
+        // argument that is no text is a shape, like every other one: the pair
+        // is refused whole, never a reason with that argument dropped.
+        let ok = self.call(self.guarded("InstanceFailure", &[("id", json!(id))]))?;
+        if ok.is_null() {
+            return Ok(None);
+        }
+        let key = ok.get("key").and_then(Value::as_str);
+        let args = ok.get("args").and_then(Value::as_array).map(|list| {
+            list.iter()
+                .map(|a| a.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        });
+        match (key, args) {
+            (Some(key), Some(Some(args))) => wire_reason(key, args)
+                .map(Some)
+                .ok_or_else(|| ClientError::Other(ok.to_string())),
+            _ => Err(ClientError::Other(ok.to_string())),
         }
     }
     fn start(&self, id: &str) -> Result<(), ClientError> {

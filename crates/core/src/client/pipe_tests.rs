@@ -3043,6 +3043,77 @@ fn ns7b_a_refused_gateway_switch_is_not_authorized() {
     );
 }
 
+// ── BLs4: InstanceFailure over the pipe client ─────────────────────────
+
+/// BLs4: `instance_failure` is one plain frame naming the instance, and the manager's
+/// `null` is no reason (`Ok(None)`, not an error).
+#[test]
+fn bls4_the_pipe_client_asks_the_failure_as_one_plain_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(client.instance_failure("1a2b3c4d"), Ok(None));
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "InstanceFailure", "id": "1a2b3c4d"})]
+    );
+}
+
+/// BLs4: an acting client asks the failure as the `As` frame, the principal beside `id`.
+#[test]
+fn bls4_the_acting_client_asks_the_failure_as_the_as_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(
+        client.acting_for("alice").instance_failure("1a2b3c4d"),
+        Ok(None)
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "InstanceFailureAs", "principal": "alice", "id": "1a2b3c4d"})]
+    );
+}
+
+/// BLs4: a reason whose arguments hold a non-string is a shape the client refuses,
+/// never a reason with that argument dropped.
+#[test]
+fn bls4_a_reason_with_a_non_string_argument_is_other() {
+    let (client, _) = client_on(input(&[
+        json!({"ok": {"key": "instance-failed-line", "args": ["bind", 5]}}),
+    ]));
+    assert!(
+        matches!(
+            client.instance_failure("1a2b3c4d"),
+            Err(ClientError::Other(_))
+        ),
+        "BLs4: a non-string argument is refused"
+    );
+}
+
+/// BLs4: a row of an older manager that still carries `failure` is read as no
+/// reason: the reason travels only through `InstanceFailure`.
+#[test]
+fn bls4_a_row_that_carries_a_failure_reads_no_failure() {
+    let (client, _) = client_on(input(&[json!({"ok": [{
+        "id": "default", "engine": "llama.cpp", "server_profile": "big", "port": 8080,
+        "profile_tags": [], "instance_tags": [],
+        "failure": {"key": "instance-failed-line", "args": ["bind: address already in use"]},
+    }]})]));
+    let rows = client.instances().expect("the list");
+    assert_eq!(
+        rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+        vec!["default"],
+        "BLs4: the row is read as it is, its failure key ignored"
+    );
+}
+
+/// BLs4: a refused read is the client's error, never a silent "no reason".
+#[test]
+fn bls4_a_refused_failure_read_is_an_error_not_no_reason() {
+    let (client, _) = client_on(input(&[error_reply("NotAuthorized", "NotAuthorized")]));
+    assert_eq!(
+        client.instance_failure("1a2b3c4d"),
+        Err(ClientError::NotAuthorized)
+    );
+}
+
 // ── BL2: NodeInterfaces over the pipe client ───────────────────────────
 
 /// BL2 b: `NodeInterfaces` is the plain frame `{"method": "NodeInterfaces"}`,

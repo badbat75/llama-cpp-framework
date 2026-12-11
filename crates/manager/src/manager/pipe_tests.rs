@@ -306,7 +306,7 @@ fn a_refused_caller_is_asked_with_its_own_identity_and_nothing_is_done() {
             (alice(), Action::Control),
             (alice(), Action::Control),
             (alice(), Action::Control),
-            (alice(), Action::Configure),
+            (alice(), Action::Tune),
             (alice(), Action::Configure),
         ]
     );
@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 10}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 11}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1869,7 +1869,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 10}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 11}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1945,7 +1945,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 10,
+            protocol: 11,
         })),
         "the version this manager answers"
     );
@@ -1979,7 +1979,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
 /// core refuses before it resolves a path, so nothing reaches `paths::`
 /// (this unit test does not redirect the data root).
 #[test]
-fn the_model_profile_create_and_delete_ask_configure_and_a_refused_caller_changes_nothing() {
+fn the_model_profile_create_and_delete_ask_tune_and_a_refused_caller_changes_nothing() {
     let c = core(false);
     let (result, replies) = serve(
         &c,
@@ -1997,7 +1997,7 @@ fn the_model_profile_create_and_delete_ask_configure_and_a_refused_caller_change
             error("NotAuthorized", "NotAuthorized")
         ]
     );
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 2]);
+    assert_eq!(asked(&c), vec![(alice(), Action::Tune); 2]);
     assert_eq!(calls(&c), vec![]);
 
     // The `As` forms, from a caller that is not the bff: the principal gate
@@ -2115,7 +2115,7 @@ fn the_model_profile_verbs_answer_the_rules_refusals() {
         "the shape and the values first, then the id, then the pool: every key of \
              the design, encoded as every refusal is"
     );
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 25]);
+    assert_eq!(asked(&c), vec![(alice(), Action::Tune); 25]);
     assert_eq!(
         calls(&c),
         vec![],
@@ -2333,7 +2333,7 @@ fn n5t_a_named_server_create_reaches_the_core() {
 /// The three named creates ask configure as the connection's caller, and a
 /// refused caller changes nothing.
 #[test]
-fn n5t_the_named_creates_ask_configure_and_a_refused_caller_changes_nothing() {
+fn n5t_the_named_creates_ask_their_rights_and_a_refused_caller_changes_nothing() {
     let c = core(false);
     let (result, replies) = serve(
         &c,
@@ -2350,7 +2350,14 @@ fn n5t_the_named_creates_ask_configure_and_a_refused_caller_changes_nothing() {
         vec![error("NotAuthorized", "NotAuthorized"); 3],
         "each named create is refused"
     );
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 3]);
+    assert_eq!(
+        asked(&c),
+        vec![
+            (alice(), Action::Configure),
+            (alice(), Action::Configure),
+            (alice(), Action::Tune),
+        ]
+    );
     assert_eq!(calls(&c), vec![]);
 }
 
@@ -3074,12 +3081,51 @@ fn cm8_1_instance_row_carries_no_warning_key() {
 /// LM3: the wire of the node read changed (the memory fields of the GPU rows
 /// and the reply's read moment), so the protocol was 8. NS4 adds
 /// `SetNodeSetting`, so the protocol was 9. NS7b adds `SetGatewayEnabled` and
-/// `SetGatewayEnabledAs`, so the protocol is 10: a client of 9 reads this manager
+/// `SetGatewayEnabledAs`, so the protocol was 10: a client of 9 reads this manager
 /// as one of another protocol, the `Version` answer and the D-Bus `Version` both
-/// carry this constant.
+/// carry this constant. BLs4 adds `InstanceFailure` and its `As` form, so the
+/// protocol is 11.
 #[test]
 fn the_protocol_is_ten_with_the_gateway_switch() {
-    assert_eq!(super::PROTOCOL, 10);
+    assert_eq!(super::PROTOCOL, 11);
+}
+
+/// BLs4: the failure read is a new verb on both transports, so the protocol is
+/// eleven. (The pin above moves with it: the coder amends it in the same commit.)
+#[test]
+fn bls4_the_protocol_is_eleven_with_the_failure_read() {
+    assert_eq!(super::PROTOCOL, 11);
+}
+
+/// BLs4: `InstanceFailure` answers a controller, `null` for a unit that is not
+/// failed; a caller without control is refused and no journal is read.
+#[test]
+fn bls4_the_pipe_answers_the_failure_read_to_control_only() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "InstanceFailure", "id": "1a2b3c4d"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![json!({"ok": null})],
+        "BLs4: an active unit has no reason"
+    );
+
+    let c = core(false);
+    let (_, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "InstanceFailure", "id": "1a2b3c4d"})]),
+    );
+    assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized")]);
+    assert_eq!(
+        c.service().failure_asks.lock().unwrap().clone(),
+        Vec::<String>::new(),
+        "BLs4: a refused caller reads no journal"
+    );
 }
 
 /// NS4b: `SetNodeSettingAs` is answered only to the bff's account: from any other
@@ -3346,6 +3392,34 @@ fn the_instance_bind_as_form_acts_for_the_principal() {
         "BL3b: asked as the bff's account"
     );
     assert_eq!(calls(&c), vec![]);
+}
+
+/// BLs4: a row of `Instances` on the pipe carries no `failure` key, even for a
+/// failed unit: the reason travels only through the gated `InstanceFailure`.
+#[test]
+fn bls4_the_instance_row_carries_no_failure_key() {
+    let row = instance_row(&pai_core::client::InstanceInfo {
+        urls: Vec::new(),
+        id: "lab".into(),
+        engine: "llama.cpp".into(),
+        server_profile: Some("big".into()),
+        port: 23630,
+        profile_tags: vec![],
+        instance_tags: vec![],
+        label: None,
+        converged: true,
+        reason: None,
+        pending_restart: false,
+        instance_profile: None,
+        hostname: None,
+        display: "llama.cpp :23630".into(),
+        bind: String::new(),
+        dynamic_port: false,
+    });
+    assert!(
+        row.get("failure").is_none(),
+        "BLs4: the row names no reason, got {row}"
+    );
 }
 
 /// BL3b: the row of `Instances` on the pipe carries `bind` (the choice, `""`

@@ -29,6 +29,16 @@ pub(crate) mod fakes {
         pub failing: Vec<String>,
         pub failing_remove: Vec<String>,
         pub enabled: Mutex<std::collections::BTreeSet<String>>,
+        /// BLs4: the reason `failure` answers, `None` for no reason; `reason_unreadable` makes
+        /// reading the journal fail instead.
+        pub reason: Option<pai_core::unit_failure::FailureReason>,
+        pub reason_unreadable: bool,
+        /// BLs4: the run's `InvocationID`, which a test changes between two reads.
+        pub invocation: Mutex<Option<String>>,
+        /// BLs4: the ids `failure` was asked for, in order.
+        pub failure_asks: Mutex<Vec<String>>,
+        /// BLs4: the ids the run's `InvocationID` was asked for, in order.
+        pub invocation_asks: Mutex<Vec<String>>,
     }
 
     impl FakeService {
@@ -40,6 +50,11 @@ pub(crate) mod fakes {
                 failing: Vec::new(),
                 failing_remove: Vec::new(),
                 enabled: Mutex::new(Default::default()),
+                reason: None,
+                reason_unreadable: false,
+                invocation: Mutex::new(None),
+                failure_asks: Mutex::new(Vec::new()),
+                invocation_asks: Mutex::new(Vec::new()),
             }
         }
 
@@ -104,6 +119,20 @@ pub(crate) mod fakes {
                 set.remove(id);
             }
             Ok(())
+        }
+        fn failure(
+            &self,
+            id: &str,
+        ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
+            self.failure_asks.lock().unwrap().push(id.to_string());
+            if self.reason_unreadable {
+                return Err(ServiceError("the journal cannot be read".into()));
+            }
+            Ok(self.reason.clone())
+        }
+        fn invocation(&self, id: &str) -> Result<Option<String>, ServiceError> {
+            self.invocation_asks.lock().unwrap().push(id.to_string());
+            Ok(self.invocation.lock().unwrap().clone())
         }
         fn remove(&self, id: &str) -> Result<(), ServiceError> {
             self.record(Call::Remove(id.into()), id)?;
@@ -1010,9 +1039,9 @@ pub(crate) fn manager_e2e() {
             *m.authority().asked.lock().unwrap(),
             vec![
                 (alice.clone(), Action::Configure),
-                (alice.clone(), Action::Configure)
+                (alice.clone(), Action::Tune)
             ],
-            "writes ask for the configure action, for this caller"
+            "writes ask for configure (the instance file) and tune (models.ini), for this caller"
         );
     }
 
@@ -1146,7 +1175,7 @@ pub(crate) fn manager_e2e() {
             *m.authority().asked.lock().unwrap(),
             vec![
                 (alice.clone(), Action::Configure),
-                (alice.clone(), Action::Configure),
+                (alice.clone(), Action::Tune),
                 (alice.clone(), Action::Configure),
                 (alice.clone(), Action::Control),
             ],
@@ -1791,7 +1820,7 @@ pub(crate) fn manager_instance_files_e2e() {
             *m.authority().asked.lock().unwrap(),
             vec![
                 (alice.clone(), Action::Configure),
-                (alice.clone(), Action::Configure),
+                (alice.clone(), Action::Tune),
                 (alice.clone(), Action::Control),
                 (alice.clone(), Action::Control),
             ],
@@ -2556,8 +2585,8 @@ pub(crate) fn manager_waits_e2e() {
             vec![
                 (alice.clone(), Action::Control),
                 (bob.clone(), Action::Control),
-                (carol.clone(), Action::Configure),
-                (bob.clone(), Action::Configure)
+                (carol.clone(), Action::Tune),
+                (bob.clone(), Action::Tune)
             ]
         );
         assert_eq!(
@@ -11209,8 +11238,12 @@ pub(crate) fn manager_write_file_if_e2e() {
         }
         assert_eq!(
             *m.authority().asked.lock().unwrap(),
-            vec![(desktop.clone(), Action::Configure); 2],
-            "configure is asked once per call, before anything is read"
+            vec![
+                (desktop.clone(), Action::Tune),
+                (desktop.clone(), Action::Configure),
+            ],
+            "the right is asked once per call, before anything is read: tune for \
+             models.ini, configure for an instance file"
         );
         assert!(
             m.authority().asked_quietly.lock().unwrap().is_empty(),
@@ -11408,7 +11441,7 @@ pub(crate) fn manager_write_file_if_e2e() {
         assert_eq!(listing(&sys), before, "nothing added, no temp file");
         assert_eq!(
             *m.authority().asked.lock().unwrap(),
-            vec![(desktop.clone(), Action::Configure); stale.len()],
+            vec![(desktop.clone(), Action::Tune); stale.len()],
             "the gate is asked for every call, before the read"
         );
         let recs = records(&lines);
@@ -13167,11 +13200,11 @@ fn a_read_of_a_bad_name_asks_nobody() {
 // These resolve no path: every refusal lands before a path is built,
 // as write_file's do, so these unit tests never reach `paths::`.
 
-/// A caller without the configure right gets write_file's own refusal,
-/// asked once for configure, never the question made without a prompt,
+/// A caller without the tune right gets write_file's own refusal,
+/// asked once for tune, never the question made without a prompt,
 /// and the call reaches nothing past the gate.
 #[test]
-fn a_compare_and_swap_write_without_configure_is_the_same_refusal() {
+fn a_compare_and_swap_write_without_tune_is_the_same_refusal() {
     let alice = Caller(":1.42".into());
     let m = core(false);
     assert_eq!(
@@ -13181,8 +13214,8 @@ fn a_compare_and_swap_write_without_configure_is_the_same_refusal() {
     );
     assert_eq!(
         asked(&m),
-        vec![(alice.clone(), Action::Configure)],
-        "configure is asked once, before the expected text is read"
+        vec![(alice.clone(), Action::Tune)],
+        "tune is asked once, before the expected text is read"
     );
     assert_eq!(
         *m.authority().asked_quietly.lock().unwrap(),
@@ -23969,4 +24002,274 @@ fn dv1b_render_fails_closed_on_a_malformed_legacy_pin() {
             "DV1b: the malformed pin {pin} renders as Devices, never as itself: {text}"
         );
     }
+}
+
+// ── AU1: the right `tune` (ARCHITECTURE.md "Unattended clients") ─────────
+
+/// An authority that grants exactly `allow`, whatever the caller, and refuses
+/// the rest; it records every action it is asked about.
+#[cfg(test)]
+struct AllowActions {
+    allow: Vec<Action>,
+    asked: std::sync::Mutex<Vec<Action>>,
+}
+
+#[cfg(test)]
+impl Authority for AllowActions {
+    fn is_authorized(&self, _caller: &Caller, action: Action) -> bool {
+        self.asked.lock().unwrap().push(action);
+        self.allow.contains(&action)
+    }
+    fn is_authorized_quietly(&self, _caller: &Caller, action: Action) -> bool {
+        self.allow.contains(&action)
+    }
+    fn is_bff(&self, _caller: &Caller) -> bool {
+        false
+    }
+    fn is_gateway(&self, _caller: &Caller) -> bool {
+        false
+    }
+    fn account_name(&self, _caller: &Caller) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(test)]
+fn au1_manager(allow: &[Action]) -> Manager<fakes::FakeService, AllowActions, FakeResolver> {
+    Manager::new(
+        fakes::FakeService::new(),
+        AllowActions {
+            allow: allow.to_vec(),
+            asked: std::sync::Mutex::new(Vec::new()),
+        },
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+}
+
+/// Runs `call` as `:1.42` against a manager granting `allow`: its answer and
+/// the actions the authority was asked, in order.
+#[cfg(test)]
+fn au1_ask(
+    allow: &[Action],
+    call: impl FnOnce(
+        &Manager<fakes::FakeService, AllowActions, FakeResolver>,
+        &Caller,
+    ) -> Result<(), ManagerError>,
+) -> (Result<(), ManagerError>, Vec<Action>) {
+    let alice = Caller(":1.42".into());
+    let m = au1_manager(allow);
+    let answer = call(&m, &alice);
+    let asked = m.authority().asked.lock().unwrap().clone();
+    (answer, asked)
+}
+
+#[test]
+fn au1_tune_action_id_is_the_polkit_id() {
+    assert_eq!(Action::Tune.id(), "org.privateai.manager.tune");
+}
+
+#[test]
+fn au1_models_ini_writes_ask_tune() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m.write_file(
+            who,
+            "models.ini",
+            "[m]\nmodel = /m/a.gguf\n",
+            false
+        )),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "write_file of models.ini"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .write_file_if(who, "models.ini", "[m]\n", "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "write_file_if of models.ini"
+    );
+}
+
+#[test]
+fn au1_model_profile_create_copy_and_delete_ask_tune() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m.create_model_profile(who, "new", "", &[])),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "create_model_profile"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .create_model_profile_named(who, "copy", "qwen", &[])
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "create_model_profile_named with a source (a copy)"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .create_model_profile_named(who, "new", "", &[])
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "create_model_profile_named without a source"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .delete_model_profile(who, "qwen")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "delete_model_profile"
+    );
+}
+
+#[test]
+fn au1_instance_profile_entries_ask_tune() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .add_instance_profile_model(who, "p", "qwen")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "add_instance_profile_model"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .set_instance_profile_model(who, "p", "qwen", &[], "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "set_instance_profile_model"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .remove_instance_profile_model(who, "p", "qwen")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "remove_instance_profile_model"
+    );
+}
+
+#[test]
+fn au1_instance_profile_reads_ask_tune() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m.instance_profiles(who).map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "instance_profiles"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m.instance_profile(who, "p").map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "instance_profile"
+    );
+}
+
+#[test]
+fn au1_other_verbs_still_ask_configure() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m.write_file(
+            who,
+            "server@default.ini",
+            "[Server]\n",
+            false
+        )),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a server profile save"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m.set_boot_enabled(who, "default", true)),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "start at boot"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .set_instance_address(who, "default", "127.0.0.1", "8080", "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "an instance's address"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .set_model_profile_name(who, "qwen", "Qwen")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a model profile's name"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .create_instance_profile_named(who, "p", "default", "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "an instance profile's create"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m.delete_instance_profile(who, "p")),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "an instance profile's delete"
+    );
+}
+
+#[test]
+fn au1_tune_alone_is_refused_the_configure_verbs() {
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m.write_file(
+            who,
+            "server@default.ini",
+            "[Server]\n",
+            false
+        )),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller writes no server profile"
+    );
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m
+            .set_boot_enabled(who, "default", true)),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller changes no boot setting"
+    );
+}
+
+/// AU1 e2e: a caller granted only `tune` writes `models.ini`, creates, copies
+/// and deletes model profiles, and is refused a server profile write with
+/// nothing written. Runs through `isolated` (`src/tests/mod.rs`).
+pub(crate) fn au1_tune_grant_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    let alice = Caller(":1.42".into());
+    let m = au1_manager(&[Action::Tune]);
+
+    let model_profiles = real_model_files(
+        dir.path(),
+        "[qwen]\nmodel = /m/Qwen3.8-27B-Q8_0.gguf\n[gone]\nmodel = /m/Qwen3.8-27B-Q8_0.gguf\n",
+    );
+    assert_eq!(
+        m.write_file(&alice, "models.ini", &model_profiles, false),
+        Ok(()),
+        "tune grants the models.ini write"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sys.join("models.ini")).expect("models.ini"),
+        model_profiles,
+        "the granted write lands"
+    );
+    assert_eq!(
+        m.create_model_profile(&alice, "copy", "qwen", &[]),
+        Ok(()),
+        "tune grants a model profile copy"
+    );
+    assert_eq!(
+        m.delete_model_profile(&alice, "gone").map(|_| ()),
+        Ok(()),
+        "tune grants a model profile delete"
+    );
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "server@default.ini",
+            "[Server]\nPort = 8081\n",
+            false
+        ),
+        Err(ManagerError::NotAuthorized),
+        "tune does not grant a server profile write"
+    );
+    assert!(
+        !sys.join("server@default.ini").exists(),
+        "the refused server profile write writes nothing"
+    );
 }

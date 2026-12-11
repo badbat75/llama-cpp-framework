@@ -31,6 +31,9 @@ pub enum Action {
     Control,
     /// Write a config file.
     Configure,
+    /// Write a model profile or an instance profile's model entries
+    /// (ARCHITECTURE.md "Unattended clients").
+    Tune,
 }
 
 impl Action {
@@ -39,6 +42,7 @@ impl Action {
         match self {
             Action::Control => "org.privateai.manager.control",
             Action::Configure => "org.privateai.manager.configure",
+            Action::Tune => "org.privateai.manager.tune",
         }
     }
 }
@@ -297,6 +301,11 @@ pub trait ServiceControl {
         Err(ServiceError(
             "this service manager has no failure read".into(),
         ))
+    }
+    /// The `InvocationID` of the unit's last run, so the reason of one run is
+    /// read once. `None`: not known, nothing is cached.
+    fn invocation(&self, _id: &str) -> Result<Option<String>, ServiceError> {
+        Ok(None)
     }
 }
 
@@ -1418,6 +1427,18 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// against no card (IP3c review 8). Written by the pass, under the `writing`
     /// lock, and read by [`Self::convergence`].
     not_converged: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
+    /// BLs4 (ARCHITECTURE.md, the BLs design, decision 4): the reason of a
+    /// failed run, one entry per instance id, the last `(InvocationID, reason)`
+    /// pair read for it, so a polled page costs one journal read per failed run
+    /// and a new run reads its own journal. The map holds one entry per id and
+    /// no more, an entry leaving with the instance (`remove_instance`). Memory
+    /// only: the read is derived from the unit and its journal, a file would
+    /// add a second truth. An entry is the journal's answer, `None` for a run
+    /// whose journal gives no reason; a read that failed is not kept, so the
+    /// next poll tries again.
+    failure_cache: std::sync::Mutex<
+        std::collections::HashMap<String, (String, Option<pai_core::unit_failure::FailureReason>)>,
+    >,
     /// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"):
     /// the download child this manager runs its jobs with
     /// ([`super::download::DownloadChild`]); `None` until a daemon wires one
@@ -1492,6 +1513,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             writing: std::sync::Mutex::new(()),
             rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
+            failure_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
             #[cfg(not(windows))]
             download_child: None,
@@ -2073,7 +2095,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// checks and write, a file that is missing or holds other bytes is
     /// [`ManagerError::Changed`] with nothing written. No `keep_api_key`: the
     /// caller sent the file as it read it, key line included. The principal and
-    /// `configure` gates run first, as `write_file`'s, and the compare runs
+    /// right gates run first, as `write_file`'s, and the compare runs
     /// under the same `writing` lock as the write. The write answers the states
     /// it left ([`Affected`], IP3c): the page that saved a model, a server or an
     /// instance profile reads them to offer the restart.
@@ -2110,11 +2132,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// The shape every write of a served file has, the one `write_file` and
-    /// `write_file_if` share: the `configure` gate of `who` (its principal
-    /// first, polkit only for a call of the caller's own), the name, `body`
-    /// with that file under the `writing` lock, and one action record under
-    /// `action` for the whole call, done or refused. A refused gate or name
-    /// reads nothing, so it writes nothing.
+    /// `write_file_if` share: the gate of `who` (its principal first, polkit
+    /// only for a call of the caller's own), asking `tune` for `models.ini`
+    /// and `configure` for every other served file (ARCHITECTURE.md
+    /// "Unattended clients"), the name, `body` with that file under the
+    /// `writing` lock, and one action record under `action` for the whole
+    /// call, done or refused. A refused gate or name reads nothing, so it
+    /// writes nothing: the name is parsed, never read from disk, before the
+    /// gate.
     fn write_guarded<W: AsRequester, F, T>(
         &self,
         who: &W,
@@ -2127,8 +2152,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     {
         let who = who.as_requester();
         let run = || -> Result<T, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
-            let file = config_file(name).ok_or(ManagerError::BadFileName)?;
+            let kind = config_file(name);
+            let right = match &kind {
+                Some(ConfigFile::Models) => Action::Tune,
+                _ => Action::Configure,
+            };
+            self.authorize_as(&who, right)?;
+            let file = kind.ok_or(ManagerError::BadFileName)?;
             // The two files the model data model retires (`ARCHITECTURE.md`,
             // "Instance profiles"): the instance profiles and their entry
             // sections are the model list, and the record is the address, so
@@ -2855,7 +2885,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// write changes no render. The new section
     /// takes the line ending of the file it lands in, the CRLF of a file the
     /// install never wrote. Guarded as a write of a
-    /// served file is: `configure` first, the `As` form answered only to the
+    /// served file is: `tune` first, the `As` form answered only to the
     /// bff's account for a current member of `pai`, one record of the action log
     /// per call.
     pub fn create_model_profile<W: AsRequester>(
@@ -2867,7 +2897,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<(), ManagerError> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.write_model_profile(profile, None, from, values)
@@ -3062,7 +3092,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// case, out of the pool, through the content checks of a save: a file whose
     /// last section is removed stands empty. Nothing else moves, and the renders
     /// that move are those of the instances running a profile that lists the
-    /// model. Guarded as a write of a served file is: `configure` first, the
+    /// model. Guarded as a write of a served file is: `tune` first, the
     /// `As` form answered only to the bff's account for a current member of
     /// `pai`, one record of the action log per call.
     pub fn delete_model_profile<W: AsRequester>(
@@ -3072,7 +3102,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<Affected, ManagerError> {
         let who = who.as_requester();
         let run = || -> Result<Affected, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let dir = crate::paths::engine_config_dir();
@@ -3885,7 +3915,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let mut drawn = String::new();
         let mut run = || -> Result<(), ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             // The name arrives as `name`, once: a `display-name` among the values
             // would name the profile twice. Refused before an id is drawn.
             let name_key = pai_core::profile_ids::name_key(pai_core::profile_ids::Kind::Model);
@@ -3982,7 +4012,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     // The pool of instance profiles, its entries, the instance's profile and
     // its address (`ARCHITECTURE.md` "Instance profiles", slice IP3). A write
     // of the pool or of the record is a write of a served file: the principal
-    // gate and `configure`, the `writing` lock, one action record for the
+    // gate and the right (`configure`, `tune` for a model entry), the
+    // `writing` lock, one action record for the
     // whole call, and the render of every instance from what is on disk. The
     // two reads take the same lock, so the text a read hands back as its
     // revision is one no write is changing.
@@ -3997,7 +4028,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: &W,
     ) -> Result<Vec<pai_core::client::InstanceProfileInfo>, ManagerError> {
         let who = who.as_requester();
-        self.authorize_as(&who, Action::Configure)?;
+        self.authorize_as(&who, Action::Tune)?;
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         Ok(profile_rows(&self.pool_text()?))
     }
@@ -4014,7 +4045,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         profile: &str,
     ) -> Result<pai_core::client::InstanceProfileInfo, ManagerError> {
         let who = who.as_requester();
-        self.authorize_as(&who, Action::Configure)?;
+        self.authorize_as(&who, Action::Tune)?;
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let text = self.pool_text()?;
         let row = profile_rows(&text)
@@ -4168,7 +4199,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<Vec<String>, ManagerError> {
         let who = who.as_requester();
         let run = || -> Result<Vec<String>, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let text = self.pool_text()?;
             if !profile_rows(&text).iter().any(|row| row.id == profile) {
@@ -4223,7 +4254,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<Vec<String>, ManagerError> {
         let who = who.as_requester();
         let run = || -> Result<Vec<String>, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let text = self.pool_text()?;
             if !profile_rows(&text).iter().any(|row| row.id == profile) {
@@ -4277,7 +4308,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `model-profile-device-outside` naming it (DV1b), and the value rules of
     /// the keys (`not-whole-number-in-range`, `tensor-split-format`,
     /// `override-no-device`, the enums and the numbers, [`pai_core::checks`]'s
-    /// own). Guarded as every write of a served file is: `configure` first, the
+    /// own). Guarded as every write of a served file is: `tune` first, the
     /// `As` form answered only to the bff's account for a current member of
     /// `pai`, one record of the action log per call.
     /// Answers [`Affected`], as every save that re-renders does: the running
@@ -4295,7 +4326,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<Affected, ManagerError> {
         let who = who.as_requester();
         let run = || -> Result<Affected, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
+            self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let text = self.pool_text()?;
@@ -5343,11 +5374,66 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }?;
             }
             pai_core::ini::delete_section(&dir.join(INSTANCES_FILE), id).map_err(io)?;
+            // BLs4: the instance is gone, so the reason cached for it goes
+            // with it: the map holds one entry per instance the record lists.
+            self.failure_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(id);
             Ok(())
         };
         let answer = run();
         self.record_action("remove_instance", id, Some(&who), &answer);
         answer
+    }
+
+    /// BLs4 (ARCHITECTURE.md, the BLs design, decision 4): the reason of
+    /// instance `id`'s failed run, for a caller with `control`. The gate is
+    /// asked before anything is read, an id the grammar refuses is refused
+    /// before the service manager is asked, and only a unit whose state is
+    /// `Failed` reads the journal: any other state answers no reason. A
+    /// journal that cannot be read answers no reason, not an error of the
+    /// read.
+    pub fn instance_failure<W: AsRequester>(
+        &self,
+        who: &W,
+        id: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureReason>, ManagerError> {
+        let who = who.as_requester();
+        self.authorize_as(&who, Action::Control)?;
+        valid_id(id)?;
+        match self.service.status(id).map_err(ManagerError::Service)? {
+            UnitState::Failed => Ok(self.failure_read(id)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The reason of instance `id`'s failed run, read once per run: the
+    /// service manager's `failure`, cached per instance id while the unit's run
+    /// carries an `InvocationID`, so two polls of one run read the journal once
+    /// and a new run reads its own. An `Err` of the read answers no reason and
+    /// is not kept, so the next read tries again.
+    fn failure_read(&self, id: &str) -> Option<pai_core::unit_failure::FailureReason> {
+        let invocation = self.service.invocation(id).ok().flatten();
+        if let Some(invocation) = &invocation {
+            let cache = self.failure_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((seen, reason)) = cache.get(id) {
+                if seen == invocation {
+                    return reason.clone();
+                }
+            }
+        }
+        let reason = match self.service.failure(id) {
+            Ok(reason) => reason,
+            Err(_) => return None,
+        };
+        if let Some(invocation) = invocation {
+            self.failure_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.to_string(), (invocation, reason.clone()));
+        }
+        reason
     }
 
     /// Every instance the record lists, in id order as `list_instances`
@@ -5360,7 +5446,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// UI shows 0 as "no port", and a read of a missing file is not a failure
     /// that drops the list. Answered to any caller, as `list_instances`
     /// is: the tags are what the web UI shows, and the manager passes none of
-    /// them to the engine.
+    /// them to the engine. BLs4 (ARCHITECTURE.md, the BLs design, decision 4):
+    /// the row carries no reason of a failed run: the list is answered to any
+    /// caller, so it reads no unit, no run identity and no journal, and the
+    /// reason travels only through the gated [`Self::instance_failure`].
     pub fn instances(&self) -> Vec<pai_core::client::InstanceInfo> {
         use pai_core::client::InstanceInfo;
         let dir = crate::paths::engine_config_dir();

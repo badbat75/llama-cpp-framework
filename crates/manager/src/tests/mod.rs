@@ -104,6 +104,34 @@ mod bl2_bind;
 // BL5s (brief 66 section 0, P1 and P3): the settings rows carry the choice; one isolated phase per test.
 mod bl3_instance_bind;
 mod bl3b_readers;
+mod bls4_failure;
+
+// BLs4 (ARCHITECTURE.md, the BLs4 entry): the list reads no reason, one isolated phase in `bls4_failure.rs`.
+#[test]
+fn bls4_the_list_reads_no_unit_no_run_and_no_reason() {
+    isolated(
+        "tests::bls4_the_list_reads_no_unit_no_run_and_no_reason",
+        crate::tests::bls4_failure::bls4_the_list_reads_no_unit_no_run_and_no_reason,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bls4_the_dbus_failure_as_form_answers_a_member() {
+    isolated(
+        "tests::bls4_the_dbus_failure_as_form_answers_a_member",
+        dbus_client::bls4_the_dbus_failure_as_form_answers_a_member,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bls4_the_dbus_failure_from_a_desktop_is_not_authorized() {
+    isolated(
+        "tests::bls4_the_dbus_failure_from_a_desktop_is_not_authorized",
+        dbus_client::bls4_the_dbus_failure_from_a_desktop_is_not_authorized,
+    );
+}
 mod bl5s_settings_rows;
 // BL5u (brief 66 section 0, P2): each instance row carries its urls; one isolated phase per test.
 mod bl5u_instance_urls;
@@ -125,6 +153,15 @@ mod convergence;
 mod rekey_instance_e2e;
 // M7 (ARCHITECTURE.md "M7, the wire of the profiles"): the re-key wired into start_up.
 mod rekey_wire_e2e;
+
+#[test]
+fn au1_tune_grant_e2e() {
+    // AU1: the right `tune` is granted to its verbs only (service_tests.rs).
+    isolated(
+        "tests::au1_tune_grant_e2e",
+        crate::manager::service::au1_tune_grant_e2e,
+    );
+}
 
 #[test]
 fn manager_e2e() {

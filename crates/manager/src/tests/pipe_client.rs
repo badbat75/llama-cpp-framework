@@ -314,7 +314,7 @@ pub(crate) fn manager_pipe_client_e2e() {
             asked(&c),
             vec![
                 (alice.clone(), Action::Control),
-                (alice.clone(), Action::Configure),
+                (alice.clone(), Action::Tune),
                 (alice.clone(), Action::Control)
             ]
         );
@@ -645,7 +645,11 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             asked(&c),
-            vec![(alice.clone(), Action::Configure); 3],
+            vec![
+                (alice.clone(), Action::Tune),
+                (alice.clone(), Action::Tune),
+                (alice.clone(), Action::Configure),
+            ],
             "the guarded call the plain write is, at every call"
         );
         assert_eq!(
@@ -2436,8 +2440,8 @@ pub(crate) fn manager_pipe_client_model_profiles_e2e() {
     );
     assert_eq!(
         asked(&c),
-        vec![(alice.clone(), Action::Configure); 15],
-        "every verb asked configure of the connection's caller, once per call"
+        vec![(alice.clone(), Action::Tune); 15],
+        "every verb asked tune of the connection's caller, once per call"
     );
     assert_eq!(
         calls(&c),
@@ -2972,11 +2976,23 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
         "the second create is given the next free port, not 23620 again"
     );
 
+    let (tune, configure) = (
+        (alice.clone(), Action::Tune),
+        (alice.clone(), Action::Configure),
+    );
     assert_eq!(
         asked(&c),
-        vec![(alice.clone(), Action::Configure); 32],
-        "every verb asked configure of the connection's caller, once per call, the \
-         reads too: the pool's read is a `configure` read"
+        [
+            vec![tune.clone(); 3],
+            vec![configure.clone(); 4],
+            vec![tune.clone(); 5],
+            vec![configure.clone(); 17],
+            vec![tune.clone()],
+            vec![configure.clone(); 2],
+        ]
+        .concat(),
+        "the reads and the entry adds and removes ask tune, the pool's read after \
+         the deletes too; every other verb asks configure, once per call, in order"
     );
     let states: Vec<String> = calls(&c)
         .into_iter()
@@ -3809,7 +3825,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
             asked(&plain_core),
             [
                 (alice.clone(), Action::Configure),
-                (alice.clone(), Action::Configure),
+                (alice.clone(), Action::Tune),
             ],
             "IP4a review: each plain call asks polkit of the caller"
         );
@@ -3866,7 +3882,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 10,
+            protocol: 11,
         })),
         "the protocol the pipe client reads"
     );

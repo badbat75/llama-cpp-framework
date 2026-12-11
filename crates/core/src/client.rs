@@ -858,6 +858,17 @@ pub trait ManagerClient {
             "this transport of the manager has no Instances".into(),
         ))
     }
+    /// The reason of instance `id`'s failed run (`InstanceFailure`, or its
+    /// `As` form on an acting client). A transport that speaks the method
+    /// overrides it.
+    fn instance_failure(
+        &self,
+        _id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureReason>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no InstanceFailure".into(),
+        ))
+    }
     /// Creates an instance of the engine `engine`, pointing it at the instance
     /// profile `instance_profile` and naming it `label` and `hostname`, on
     /// `port` (`0` for none, the manager then proposes the lowest free one of

@@ -141,6 +141,9 @@ pub fn allowed(facts: &TokenFacts, action: Action) -> bool {
     match action {
         Action::Control => facts.interactive || facts.admin_member || facts.pai_member,
         Action::Configure => facts.pai_member || facts.sid == SID_LOCAL_SYSTEM,
+        // The Windows arm of the tune right: AU4 gives it its group
+        // (ARCHITECTURE.md "Unattended clients").
+        Action::Tune => false,
     }
 }
 

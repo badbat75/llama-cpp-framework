@@ -2581,6 +2581,20 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                     cells.push(reason_text(&r.key, &r.args));
                 }
                 println!("{}", cells.join("  "));
+                // BLs4 (ARCHITECTURE.md, the BLs design, step 5): the reason of
+                // a failed run, on an indented line under its row. The reason is
+                // asked per instance (the bus's row carries none), and the
+                // manager answers it only for a unit that is failed; a reason
+                // that cannot be read is no line, and the list is answered.
+                if let Ok(Some(reason)) = b.instance_failure(&i.id) {
+                    let text = match &reason {
+                        pai_core::unit_failure::FailureReason::Line(text) => text.clone(),
+                        pai_core::unit_failure::FailureReason::Keyed { key, args } => {
+                            reason_text(key, args)
+                        }
+                    };
+                    println!("  {text}");
+                }
             }
             Ok(())
         }

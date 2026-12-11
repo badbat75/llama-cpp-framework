@@ -15,6 +15,7 @@ use super::service::{
 use pai_core::client::pipe::{read_frame, write_frame, FrameError};
 use pai_core::client::{role_of_word, role_word};
 use pai_core::linked_files::Role;
+use pai_core::unit_failure::wire_parts;
 use serde_json::{json, Value};
 use std::io::{Error, ErrorKind, Read, Write};
 use std::sync::Arc;
@@ -64,7 +65,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// BL3b change, `SetInstanceBind` with its `As` form, an instance's bind
 /// choice, its port and its dynamic-port flag, and BL5u appends `bind`,
 /// `dynamicPort` and `urls` to the rows of `ListInstances` and `Instances`.
-pub const PROTOCOL: u32 = 10;
+/// 11 carries the BLs4 change, `InstanceFailure` guarded as `control` is with
+/// its `As` form, the reason of an instance's failed run; the rows of
+/// `ListInstances` and `Instances` carry no reason, the reason travelling
+/// only through that method.
+pub const PROTOCOL: u32 = 11;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -78,6 +83,10 @@ enum Request {
     /// Every instance with the tags of its server profile and its own.
     Instances,
     Status(String),
+    /// `id`: the reason of instance `id`'s failed run, for a caller with
+    /// `control` (BLs4). The `As` form carries the principal the caller
+    /// vouches for.
+    InstanceFailure(String, Option<Principal>),
     Version,
     Start(String, Option<Principal>),
     Stop(String, Option<Principal>),
@@ -331,6 +340,8 @@ impl Request {
             "ListInstances" => Request::ListInstances,
             "Instances" => Request::Instances,
             "Status" => Request::Status(arg("id")?),
+            "InstanceFailure" => Request::InstanceFailure(arg("id")?, None),
+            "InstanceFailureAs" => Request::InstanceFailure(arg("id")?, principal().map(Some)?),
             "Version" => Request::Version,
             "Start" => Request::Start(arg("id")?, None),
             "StartAs" => Request::Start(arg("id")?, principal().map(Some)?),
@@ -878,6 +889,20 @@ where
             .map(instance_row)
             .collect::<Vec<_>>())),
         Request::Status(id) => manager.status(&id).map(|s| json!(state_name(s))),
+        // BLs4: the reason of a failed run, for a caller with `control`. The
+        // reply is `null` for a unit that is not failed or whose journal gives
+        // no reason, the flat `{key, args}` pair for a reason. The rows carry
+        // no reason: the ungated list reads no unit and no journal, and the
+        // reason travels only through this method.
+        Request::InstanceFailure(id, principal) => requester(caller, principal)
+            .and_then(|who| manager.instance_failure(&who, &id))
+            .map(|reason| match reason {
+                Some(reason) => {
+                    let (key, args) = wire_parts(&reason);
+                    json!({"key": key, "args": args})
+                }
+                None => Value::Null,
+            }),
         // The setting's folder asks nothing of anybody, as the version does: a
         // text, the empty one when the setting is absent.
         Request::ModelsDir => Ok(json!(manager.models_dir())),

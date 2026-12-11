@@ -31,6 +31,43 @@ pub enum FailureReason {
     },
 }
 
+/// BLs4: the wire key of [`FailureReason::Line`]: a line is the engine's own
+/// text, so it crosses the wire as data under a key that says what it is, the
+/// line its one argument. A reader that fills a text for the key translates
+/// it with the line (`fe/src/strings`, BLs5); no strings file key is asked
+/// for it, which is why it is a plain constant and not a [`crate::strings`]
+/// key.
+pub const LINE_KEY: &str = "instance-failed-line";
+
+/// A reason as it crosses the wire: its key and its arguments, the flat
+/// `{key, args}` shape the stream, the bus and the bff's rows carry.
+pub fn wire_parts(reason: &FailureReason) -> (&'static str, Vec<String>) {
+    match reason {
+        FailureReason::Line(text) => (LINE_KEY, vec![text.clone()]),
+        FailureReason::Keyed { key, args } => (key, args.clone()),
+    }
+}
+
+/// The reason a wire pair of key and arguments stands for, `None` for a key
+/// this protocol does not know: the reader turns it into the error a reply
+/// that cannot be read is. The keyed keys are interned against the strings
+/// file, so a key from the wire is never trusted as one of its own.
+pub fn wire_reason(key: &str, args: Vec<String>) -> Option<FailureReason> {
+    if key == LINE_KEY {
+        let mut args = args.into_iter();
+        let text = args.next()?;
+        return args.next().is_none().then_some(FailureReason::Line(text));
+    }
+    let keyed = match key {
+        "instance-failed-exit-code" => crate::strings::key("instance-failed-exit-code"),
+        "instance-failed-signal" => crate::strings::key("instance-failed-signal"),
+        "instance-failed-timeout" => crate::strings::key("instance-failed-timeout"),
+        "instance-failed-other" => crate::strings::key("instance-failed-other"),
+        _ => return None,
+    };
+    Some(FailureReason::Keyed { key: keyed, args })
+}
+
 /// How many characters of an error line the answer keeps, so a long one
 /// cannot flood it (ARCHITECTURE.md, BLs decision 4).
 const ERROR_LINE_CAP: usize = 300;

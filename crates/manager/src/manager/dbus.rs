@@ -17,7 +17,7 @@ use super::service::{
     Action, Affected, Authority, Caller, HostNodeFacts, Manager, ManagerError, Principal,
     ProbedGpus, Requester, Resolver, ServiceControl, ServiceError, SystemResolver, UnitState,
 };
-use pai_core::unit_failure::{failure_reason, FailureReason, UnitFailure};
+use pai_core::unit_failure::{failure_reason, wire_parts, FailureReason, UnitFailure};
 use std::sync::Arc;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::OwnedObjectPath;
@@ -277,6 +277,19 @@ fn model_info_row(reply: pai_core::client::ModelInfoReply) -> ModelInfoRow {
         .unwrap_or((false, 0, false, 0, 0, Vec::new(), false));
     let reason = reply.reason.map(|r| (r.key, r.args)).unwrap_or_default();
     (reply.model.unwrap_or_default(), facts, reason)
+}
+
+/// BLs4: a reason as the bus carries it, `(s key, as args)`: the pair
+/// [`wire_parts`] gives, the empty key for no reason, the bus having no null
+/// (the way `ModelInfoRow` carries its reason).
+fn failure_row(reason: Option<FailureReason>) -> (String, Vec<String>) {
+    match reason {
+        Some(reason) => {
+            let (key, args) = wire_parts(&reason);
+            (key.to_string(), args)
+        }
+        None => (String::new(), Vec::new()),
+    }
 }
 
 /// One row of `NodeInfo`'s GPU list, as the bus answers it: `(s pci, s vendor,
@@ -987,6 +1000,40 @@ where
     async fn status(&self, id: String) -> Result<String, Error> {
         let state = self.core(move |m| m.status(&id)).await?;
         Ok(state_name(state).to_string())
+    }
+
+    /// `InstanceFailure`: the reason of instance `id`'s failed run,
+    /// `(s key, as args)`, the flat pair [`failure_row`] answers, the empty
+    /// key for a unit that is not failed or whose journal gives no reason.
+    /// Guarded as `control` is, the right that starts the instance: the answer
+    /// carries a line of a journal the caller may not read itself
+    /// (ARCHITECTURE.md, the BLs design, decision 2). An id the grammar
+    /// refuses and a unit that is not failed are answered, the reason the
+    /// read gives.
+    async fn instance_failure(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        id: String,
+    ) -> Result<(String, Vec<String>), Error> {
+        let who = requester_of(&header)?;
+        Ok(failure_row(
+            self.core(move |m| m.instance_failure(&who, &id)).await?,
+        ))
+    }
+
+    /// `InstanceFailureAs`: the same reason, asked as a principal the caller
+    /// vouches for: the bff's account, and a current member of `pai`. No
+    /// polkit question at all: the pair is the right.
+    async fn instance_failure_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        id: String,
+    ) -> Result<(String, Vec<String>), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(failure_row(
+            self.core(move |m| m.instance_failure(&who, &id)).await?,
+        ))
     }
 
     async fn start(
@@ -2770,6 +2817,32 @@ impl ServiceControl for SystemdService {
             code,
             line,
         })))
+    }
+
+    /// BLs4: the `InvocationID` of the unit's last run, the identity the
+    /// reason of that run is cached under, as lowercase hex: `None` when the
+    /// unit has never run (the property is empty), so the manager caches
+    /// nothing for it and reads the journal once per run that has one.
+    fn invocation(&self, id: &str) -> Result<Option<String>, ServiceError> {
+        let unit = format!("llama.cpp@{id}.service");
+        let path: OwnedObjectPath = self
+            .manager()?
+            .call("LoadUnit", &(unit.as_str(),))
+            .map_err(service_error)?;
+        let proxy = Proxy::new(
+            &self.conn,
+            "org.freedesktop.systemd1",
+            path,
+            "org.freedesktop.systemd1.Unit",
+        )
+        .map_err(service_error)?;
+        let invocation: Vec<u8> = proxy.get_property("InvocationID").map_err(service_error)?;
+        Ok((!invocation.is_empty()).then(|| {
+            invocation
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        }))
     }
 }
 

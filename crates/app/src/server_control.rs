@@ -681,6 +681,20 @@ impl Backend {
         }
     }
 
+    /// BLs4: the reason of instance `id`'s failed run, for a caller with
+    /// `control`. `Direct` has no manager, so there is nothing to ask; the
+    /// manager answers no reason for a unit that is not failed, so the caller
+    /// reads the reason of one row at a time without asking the state first.
+    pub fn instance_failure(
+        &self,
+        id: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureReason>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.instance_failure(id),
+        }
+    }
+
     /// The whole text of `instances.ini`, as the manager answers it: the
     /// revision [`Self::set_instance_address`] of this moment sends, and the
     /// text the address verb takes the host or the port the caller left out

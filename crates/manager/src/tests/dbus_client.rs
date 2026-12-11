@@ -354,7 +354,7 @@ pub(crate) fn manager_dbus_client_e2e() {
             asked(&c),
             vec![
                 (alice.clone(), Action::Control),
-                (alice.clone(), Action::Configure),
+                (alice.clone(), Action::Tune),
                 (alice.clone(), Action::Control)
             ]
         );
@@ -630,7 +630,11 @@ pub(crate) fn manager_dbus_client_e2e() {
         );
         assert_eq!(
             asked(&c),
-            vec![(alice.clone(), Action::Configure); 3],
+            vec![
+                (alice.clone(), Action::Tune),
+                (alice.clone(), Action::Tune),
+                (alice.clone(), Action::Configure),
+            ],
             "the guarded call the plain write is, at every call"
         );
         assert_eq!(
@@ -1281,7 +1285,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 10,
+            protocol: 11,
         })),
         "the version this manager answers"
     );
@@ -2700,8 +2704,8 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
     );
     assert_eq!(
         asked(&c),
-        vec![(alice.clone(), Action::Configure); 17],
-        "every verb asked configure of the sender, once per call"
+        vec![(alice.clone(), Action::Tune); 17],
+        "every verb asked tune of the sender, once per call"
     );
     assert_eq!(
         calls(&c),
@@ -3193,10 +3197,22 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
         "the list no longer answers the removed profile"
     );
 
+    let (tune, configure) = (
+        (alice.clone(), Action::Tune),
+        (alice.clone(), Action::Configure),
+    );
     assert_eq!(
         asked(&c),
-        vec![(alice.clone(), Action::Configure); 21],
-        "every verb asked configure of the sender, once per call, the reads too"
+        [
+            vec![tune.clone(); 3],
+            vec![configure.clone(); 4],
+            vec![tune.clone(); 3],
+            vec![configure.clone(); 10],
+            vec![tune.clone()],
+        ]
+        .concat(),
+        "the reads and the entry adds and removes ask tune, every other verb configure, \
+         once per call"
     );
     // IP3c: every verb of this phase answers the apply, whose drift compare asks the
     // state of the instances whose pair the write moved. The number of probes is the
@@ -3464,7 +3480,7 @@ pub(crate) fn manager_dbus_client_instance_profiles_as_e2e() {
 
     assert_eq!(
         polkit(&c),
-        vec![(Caller(BFF.into()), Action::Configure); 2],
+        vec![(Caller(BFF.into()), Action::Tune); 2],
         "only the two reads ask polkit, of the bff: an `As` call asks nothing"
     );
     assert_eq!(
@@ -4436,7 +4452,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
             asked(&guarded),
             [
                 (Caller(OUTSIDER.into()), Action::Configure),
-                (Caller(OUTSIDER.into()), Action::Configure),
+                (Caller(OUTSIDER.into()), Action::Tune),
             ],
             "IP4a review: the plain calls ask polkit of the caller; the `As` calls ask it nothing"
         );
@@ -6013,5 +6029,58 @@ pub(crate) fn ns7b_the_dbus_gateway_switch_from_a_desktop_is_not_authorized() {
         answer,
         Err(pai_core::client::ClientError::NotAuthorized),
         "NS7b: a caller that is not the bff vouches for nobody"
+    );
+}
+
+/// BLs4: a `pai` member's bff reads the reason of its failed instance as the `As`
+/// form, over the bus, and gets the reason the journal gave.
+#[cfg(target_os = "linux")]
+pub(crate) fn bls4_the_dbus_failure_as_form_answers_a_member() {
+    use pai_core::unit_failure::FailureReason;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let mut service = FakeService::new();
+    service.state = UnitState::Failed;
+    service.reason = Some(FailureReason::Line("bind: address already in use".into()));
+    let c = Arc::new(
+        Manager::new(
+            service,
+            FakeAuthority::new(false).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let answer = on("read the failure as a member", &client, move |c| {
+        c.acting_for("alice").instance_failure("1a2b3c4d")
+    });
+    assert_eq!(
+        answer,
+        Ok(Some(FailureReason::Line(
+            "bind: address already in use".into()
+        ))),
+        "BLs4: the bus answers the bff's read with the journal's reason"
+    );
+}
+
+/// BLs4: the same `As` read from a bus name that is not the bff's is
+/// `NotAuthorized` on the bus, and no reason leaves the manager.
+#[cfg(target_os = "linux")]
+pub(crate) fn bls4_the_dbus_failure_from_a_desktop_is_not_authorized() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(":1.9", crate::manager::service::fakes::FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let answer = on("read the failure from a desktop", &client, move |c| {
+        c.acting_for("alice").instance_failure("1a2b3c4d")
+    });
+    assert_eq!(
+        answer,
+        Err(pai_core::client::ClientError::NotAuthorized),
+        "BLs4: a caller that is not the bff vouches for nobody"
     );
 }
