@@ -2324,7 +2324,8 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
             record(),
             format!(
                 "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n\
-                 [{id}]\nInstanceProfile = free\nPort = {port}\nEngine = llama.cpp\n"
+                 [{id}]\nInstanceProfile = free\nPort = {port}\nEngine = llama.cpp\n\
+                 Bind = localhost\nDynamicPort = true\n"
             ),
             "the record gained the section naming the instance profile the create was \
              given (IP4b), the port the create proposed (IP3A: the first free one at or \

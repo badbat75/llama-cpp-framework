@@ -539,3 +539,45 @@ fn bl2_from_listen_gives_nothing_for_an_address_no_interface_holds() {
     let listen: SocketAddr = "203.0.113.9:23601".parse().expect("a socket address");
     assert_eq!(super::from_listen(listen, &dual_stack()), None);
 }
+
+// BL3 (ARCHITECTURE.md, "Bind addresses as a choice, and a dynamic port", the
+// instances part): the launch turns an instance's `Bind` into llama-server's
+// `--host` list at start.
+
+/// BL3: `all` is the one dual-stack wildcard, `localhost` both loopbacks in
+/// order, an interface its IPv4 and global IPv6 (never its link-local), and a
+/// list joins them in the order written.
+#[test]
+fn bl3_the_launch_host_list_is_the_resolved_literals() {
+    let machine = dual_stack();
+    let host = |text: &str| llama_host(&parse(text).expect("a bind value"), &machine);
+    assert_eq!(host("all"), "::", "BL3: all is the dual-stack wildcard");
+    assert_eq!(
+        host("localhost"),
+        "127.0.0.1,::1",
+        "BL3: localhost is both loopbacks"
+    );
+    assert_eq!(
+        host("eno1"),
+        "192.168.1.10,2001:db8::10",
+        "BL3: an interface is its IPv4 and global IPv6, never its link-local"
+    );
+    assert_eq!(
+        host("localhost, eno1"),
+        "127.0.0.1,::1,192.168.1.10,2001:db8::10",
+        "BL3: a list joins its members in the order written"
+    );
+}
+
+/// BL3: a name the machine does not have resolves to nothing, so the launch
+/// passes no host: fail closed, never the wildcard. (Green by the stub, which
+/// answers nothing for every value: a day-one guard.)
+#[test]
+fn bl3_an_unknown_interface_launches_on_no_host() {
+    let machine = dual_stack();
+    let got = llama_host(&parse("wlan9").expect("a bind value"), &machine);
+    assert_eq!(
+        got, "",
+        "BL3: an unknown name gives no host, not a wildcard"
+    );
+}

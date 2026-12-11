@@ -182,6 +182,20 @@ pub fn resolve(bind: &Bind, interfaces: &[Interface]) -> Vec<IpAddr> {
     }
 }
 
+/// The `--host` list the launch passes for a choice (BL3): the literals
+/// [`resolve`] gives, joined by `,` and never a name. `all` is the one
+/// dual-stack wildcard (`::`), `localhost` both loopbacks, an interface its
+/// addresses, and an unknown name gives nothing, so the launch passes no host
+/// of the choice rather than the wildcard (ARCHITECTURE.md "Bind addresses as
+/// a choice, and a dynamic port", the instances part).
+pub fn llama_host(bind: &Bind, interfaces: &[Interface]) -> String {
+    resolve(bind, interfaces)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// The one IP a single-socket reading of a choice takes, over `interfaces`
 /// (BL2b D1, interim): `all` the IPv4 wildcard, `localhost` 127.0.0.1, an
 /// interface the first IPv4 of the first named interface that holds one,

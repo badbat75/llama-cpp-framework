@@ -6,8 +6,8 @@
 
 use super::api_keys::{read_records, record_path};
 use super::service::{
-    instance_cfg, read_record, AsRequester, Authority, Manager, ManagerError, Resolver,
-    ServiceControl, UnitState,
+    bind_interfaces, instance_cfg, read_record, record_key, AsRequester, Authority, Manager,
+    ManagerError, Resolver, ServiceControl, UnitState,
 };
 use pai_core::api_keys::hash;
 use pai_core::assign::served_name;
@@ -103,7 +103,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// One row per instance whose address resolves and whose state the service
     /// manager gives. The record and the pool are read whole, once: an I/O error on
     /// one fails the call, while one instance's render or address never does. The
-    /// address is the first `Hostname` entry's, as the launch binds it.
+    /// address of a section carrying `Bind` is that choice resolved over the
+    /// machine's interfaces, never the profile's `Hostname` behind it (BL3b); a
+    /// section with no `Bind` keeps the first `Hostname` entry's, as the launch
+    /// binds it.
     fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
@@ -121,7 +124,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let Some(cfg) = instance_cfg(&id) else {
                 continue;
             };
-            let Some(ip) = self.first_host_address(&cfg) else {
+            let ip = match record_key(&record, &id, "Bind") {
+                Some(text) => self.bind_backend_ip(&text),
+                None => self.first_host_address(&cfg),
+            };
+            let Some(ip) = ip else {
                 continue;
             };
             let Ok(port) = u16::try_from(cfg.port_or_default()) else {
@@ -158,6 +165,26 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             Ok(ip) => Some(ip),
             Err(_) => self.resolver.resolve(&first).ok()?.first().copied(),
         }
+    }
+
+    /// The address the gateway reaches the instance on when its record section
+    /// carries `Bind`: the first address the choice resolves to over the
+    /// machine's interfaces, an unspecified one the IPv4 loopback (the
+    /// dual-stack `::` socket accepts IPv4, ARCHITECTURE.md "Bind addresses as
+    /// a choice, and a dynamic port", what the links and the gateway's backends
+    /// use). A choice the grammar refuses, and one that resolves to no address,
+    /// are `None`: the row is left out, as an address that does not resolve
+    /// already is.
+    fn bind_backend_ip(&self, text: &str) -> Option<IpAddr> {
+        let bind = pai_core::bind::parse(text).ok()?;
+        let ip = pai_core::bind::resolve(&bind, &bind_interfaces(&(self.interfaces)()))
+            .into_iter()
+            .next()?;
+        Some(if ip.is_unspecified() {
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        } else {
+            ip
+        })
     }
 
     /// Logs once when the record stops parsing, and again only after it parses.

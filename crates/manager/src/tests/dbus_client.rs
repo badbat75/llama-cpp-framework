@@ -4544,11 +4544,15 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             .find(|row| row.0 == id)
             .unwrap_or_else(|| panic!("IP4b: the rows carry {id}: {wire:?}"))
     };
+    // BL3 decision 1 (b): `desk`'s `Hostname = 127.0.0.1` converted to
+    // `Bind = localhost` at the start, so the section sets no host. The row's
+    // host reads the `Hostname` key only (ARCHITECTURE.md, BL3: `hostname` as
+    // today; the bind's canonical text is the row's `bind`, not yet on the wire).
     assert_eq!(
         (at("desk").7.as_str(), at("desk").8.as_str()),
-        ("1a5c0004", "127.0.0.1"),
-        "IP4b: `desk`'s row names the instance profile its section runs and the host its \
-         section sets: {wire:?}"
+        ("1a5c0004", ""),
+        "IP4b: `desk`'s row names the instance profile its section runs, and no host: its \
+         section sets Bind, not Hostname: {wire:?}"
     );
     assert_eq!(
         (at("lab").7.as_str(), at("lab").8.as_str()),
@@ -4619,7 +4623,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         ),
         (
             Some("1a5c0004"),
-            Some("127.0.0.1"),
+            None,
             Some("5e4f0001"),
             8581,
             "llama.cpp :8581"

@@ -812,6 +812,9 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
                 LaunchError::StateDir(p, kind) => {
                     strings::fill("manager-state-dir", &[&p.display(), &kind])
                 }
+                LaunchError::BindNoAddress(bind) => {
+                    strings::fill("manager-bind-no-address", &[&bind, &id])
+                }
             })?;
             Ok((exe, cmd))
         });

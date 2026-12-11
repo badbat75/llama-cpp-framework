@@ -8411,7 +8411,7 @@ pub(crate) fn manager_instance_crud_e2e() {
         let record = text_of(INSTANCES_FILE);
         assert_eq!(
             &record[SEEDED.len()..],
-            "[newone]\nInstanceProfile = free\nPort = 23620\n",
+            "[newone]\nInstanceProfile = free\nPort = 23620\nBind = localhost\nDynamicPort = true\n",
             "the section is appended, naming the instance profile the create was given \
              and carrying the port the \
              create proposed (IP3a: the first free one of the range, from 23620 on, this node's \
@@ -9064,7 +9064,7 @@ pub(crate) fn manager_instance_crud_e2e() {
         );
         assert_eq!(
             text_of(INSTANCES_FILE),
-            "[spared]\nInstanceProfile = free\nPort = 23620\n",
+            "[spared]\nInstanceProfile = free\nPort = 23620\nBind = localhost\nDynamicPort = true\n",
             "a record written from nothing holds the one section, its proposed \
              port included (IP3a), naming the instance profile the create was given (IP4b)"
         );
@@ -17014,10 +17014,17 @@ pub(crate) fn manager_ip2_migration_e2e() {
         Some(IP2_PROFILE_DEFAULT),
         "the record names the instance profile"
     );
+    // BL3 decision 1 (b): the first start converts the record's `Hostname =
+    // 127.0.0.1` (moved there by IP2) into `Bind = localhost`, `Hostname` gone.
     assert_eq!(
-        rec("default").get("Hostname").map(String::as_str),
-        Some("127.0.0.1"),
-        "the address moved into the record"
+        rec("default").get("Bind").map(String::as_str),
+        Some("localhost"),
+        "the first start converts the loopback address to the bind choice localhost"
+    );
+    assert!(
+        !rec("default").contains_key("Hostname"),
+        "the converted address leaves no Hostname: {:?}",
+        rec("default")
     );
     assert_eq!(
         rec("default").get("Port").map(String::as_str),
@@ -17205,10 +17212,24 @@ pub(crate) fn manager_ip2_resolution_e2e() {
             pre_shapes[i],
             "the render of {id} keeps its sections, its key and value sets and the order"
         );
+        // BL3 decision 1 (b): the converted choice rides `--host` as its
+        // literals (localhost: both loopbacks; all: the dual-stack wildcard).
+        // Every other argument is unchanged.
+        let mut expected = pre_args[i].clone();
+        let host = expected
+            .iter()
+            .position(|arg| arg == "--host")
+            .expect("the pre-migration argv names --host");
+        expected[host + 1] = if *id == "default" {
+            "127.0.0.1,::1"
+        } else {
+            "::"
+        }
+        .into();
         assert_eq!(
             args_of(id),
-            pre_args[i],
-            "the launch argv of {id} is unchanged (--host, --port, --models-preset)"
+            expected,
+            "the launch argv of {id}: --host carries the converted bind, the rest unchanged"
         );
     }
 

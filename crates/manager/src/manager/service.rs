@@ -1363,7 +1363,7 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// BL2: the machine's interfaces, the list every bind judgement and the
     /// `NodeInterfaces` read answers from ([`Self::with_interfaces`]); the
     /// daemon keeps the system's ([`pai_core::bind::system_interfaces`]).
-    interfaces: Box<dyn Fn() -> Vec<pai_core::bind::Raw> + Send + Sync>,
+    pub(super) interfaces: Box<dyn Fn() -> Vec<pai_core::bind::Raw> + Send + Sync>,
     /// NS6a: the probe a `node.models-dir` save judges its folder with: asked
     /// the folder, it answers whether the instance account can list and write
     /// it ([`super::models_dir_probe::ModelsDirProbe`]). The default runs the
@@ -1619,7 +1619,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the same port. A file with no `Listen`, one already holding `Bind`, one
     /// whose address no interface holds, and a missing file are left alone, and
     /// a missing file is never created; a write that fails leaves the line, and
-    /// the next start runs the conversion again.
+    /// the next start runs the conversion again. BL3: the instance record is
+    /// converted the same way, section by section
+    /// ([`Self::convert_instance_hosts_at_start`]).
     pub fn convert_listen_at_start(&self) {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let interfaces = bind_interfaces(&(self.interfaces)());
@@ -1629,6 +1631,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             "Gateway",
             &interfaces,
         );
+        self.convert_instance_hosts_at_start(&interfaces);
     }
 
     /// One file of [`Self::convert_listen_at_start`]: the `Listen` line of a
@@ -1665,6 +1668,58 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         } else {
             let _ = super::rekey::write_whole(path, &written, None, super::rekey::POOL_MODE);
         }
+    }
+
+    /// BL3: the conversion of the earlier single addresses an instance record
+    /// holds (decision 1 (b), the instances part): the `Hostname` of every
+    /// section that holds no `Bind` yet becomes the choice its address converts
+    /// to over `interfaces` (the same rule as the components' `Listen`:
+    /// `127.0.0.1` to `localhost`, `0.0.0.0` and `[::]` to `all`, another
+    /// literal to the interface holding it), the section's `Bind` set to it and
+    /// its `Hostname` removed; the `Port` is kept. A section that already holds
+    /// `Bind`, one whose `Hostname` is no single address literal, and one no
+    /// interface holds are left as they are, and a record that cannot be read,
+    /// that is missing, or that changes nothing is left alone: the next start
+    /// runs the conversion again.
+    fn convert_instance_hosts_at_start(&self, interfaces: &[pai_core::bind::Interface]) {
+        let path = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            // Missing: never created.
+            return;
+        };
+        let mut out = text.clone();
+        for section in pai_core::ini::parse_sections(&text) {
+            if record_key(&out, &section.id, "Bind").is_some() {
+                // A bind choice already: converted by an earlier start or by a
+                // write.
+                continue;
+            }
+            let Some(host) = record_key(&out, &section.id, "Hostname") else {
+                continue;
+            };
+            let Some(ip) = host_ip(&host) else {
+                // A list of hosts or a name: no single address to convert.
+                continue;
+            };
+            let Some(bind) =
+                pai_core::bind::from_listen(std::net::SocketAddr::new(ip, 0), interfaces)
+            else {
+                // No interface holds the address: the line stays.
+                continue;
+            };
+            out = pai_core::ini::text::set_key(
+                &out,
+                &section.id,
+                "Bind",
+                &pai_core::bind::canonical(&bind),
+            );
+            out = pai_core::ini::text::remove_key(&out, &section.id, "Hostname");
+        }
+        if out == text {
+            // Nothing to convert: no byte and no mtime moves.
+            return;
+        }
+        let _ = write_served_file(&path, &ConfigFile::Models, &out, &*self.group);
     }
 
     /// NS6a: this manager judging a `node.models-dir` save's folder with
@@ -4482,6 +4537,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 pai_core::ini::text::set_key(&text, instance, "Hostname", host)
             };
+            // BL3: the explicit address is the way back to a single address
+            // (kept for scripts), so the section's bind choice and dynamic
+            // flag go with it (ARCHITECTURE.md "Bind addresses as a choice,
+            // and a dynamic port": `SetInstanceAddress` removes `Bind` and
+            // `DynamicPort`).
+            let text = pai_core::ini::text::remove_key(&text, instance, "Bind");
+            let text = pai_core::ini::text::remove_key(&text, instance, "DynamicPort");
             // The record carries the instance profile and the address of every
             // instance, so the write re-renders them all: the answer is the
             // states it left (IP3c), read from the pass it ran.
@@ -4490,6 +4552,135 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         let answer = run();
         self.record_action("set_instance_address", instance, Some(&who), &answer);
+        answer
+    }
+
+    /// BL3: `SetInstanceBind`, an instance's bind choice and dynamic port
+    /// (ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"): the
+    /// address default's checks and write path with the bind check in place of
+    /// the host. The same rights, revision (the record's text) and affected
+    /// answer as [`Self::set_instance_address`]. The checks answer in this
+    /// order: an instance the record has no section for is
+    /// [`ManagerError::NoInstance`], a record no longer holding `revision` is
+    /// [`ManagerError::Changed`], the bind through
+    /// [`pai_core::checks::bind_value`] (its grammar, the machine's
+    /// interfaces, the names the section's stored `Bind` already holds), the
+    /// port by the dynamic rule ([`dynamic_draw`]) when `dynamic`, else as
+    /// typed (`not-whole-number-in-range`), a port the web service or the
+    /// gateway holds [`ManagerError::AddressInUse`] ([`component_port_taken`]),
+    /// an address another instance or a component holds on the resolved
+    /// addresses [`ManagerError::AddressInUse`] ([`Self::check_binding`], the
+    /// instance itself out: it moves its own address), and the port another
+    /// engine of the node holds [`ManagerError::AddressInUse`] naming the
+    /// holder ([`Self::port_taken_by_engine`], UL1b). The write sets `Bind`
+    /// (canonical), `Port` and `DynamicPort` (true when dynamic, removed
+    /// otherwise) and removes the section's `Hostname`; every other byte of
+    /// the record stays, and the render pass every write runs gives the
+    /// instance the launch file carrying the choice.
+    pub fn set_instance_bind<W: AsRequester>(
+        &self,
+        who: &W,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        revision: &str,
+    ) -> Result<Affected, ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<Affected, ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
+            let record = self.read_record_locked()?;
+            if !pai_core::ini::parse_sections(&record)
+                .iter()
+                .any(|section| section.id == instance)
+            {
+                return Err(ManagerError::NoInstance);
+            }
+            if record != revision {
+                return Err(ManagerError::Changed);
+            }
+            // The bind choice, against the machine's interfaces and the names
+            // the section's stored `Bind` already holds (an unplugged NIC
+            // blocks no port change).
+            let stored = record_key(&record, instance, "Bind").unwrap_or_default();
+            pai_core::checks::bind_value(bind, &stored, &bind_interfaces(&(self.interfaces)()))
+                .map_err(ManagerError::Invalid)?;
+            let bind = pai_core::bind::parse(bind).map_err(ManagerError::Invalid)?;
+            // The port: drawn by the dynamic rule when the flag is ticked (the
+            // typed one is then no answer), else as typed; an explicit choice
+            // with no typed port keeps the section's own port, a port the
+            // caller never names moving no address.
+            let (port, given) = if dynamic {
+                let drawn = dynamic_draw(&record, instance, current_port(&record, instance))?;
+                (i32::from(drawn), Some(drawn))
+            } else if port.trim().is_empty() {
+                let kept = current_port(&record, instance).ok_or_else(|| {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "not-whole-number-in-range",
+                        values: vec![
+                            "Port".to_string(),
+                            String::new(),
+                            pai_core::checks::PORT.start().to_string(),
+                            pai_core::checks::PORT.end().to_string(),
+                        ],
+                    })
+                })?;
+                (i32::from(kept), Some(kept))
+            } else {
+                let port = pai_core::ini::parse_int_in(port, &pai_core::checks::PORT).ok_or_else(
+                    || {
+                        ManagerError::Invalid(pai_core::checks::Refusal {
+                            key: "not-whole-number-in-range",
+                            values: vec![
+                                "Port".to_string(),
+                                port.trim().to_string(),
+                                pai_core::checks::PORT.start().to_string(),
+                                pai_core::checks::PORT.end().to_string(),
+                            ],
+                        })
+                    },
+                )?;
+                (port, u16::try_from(port).ok())
+            };
+            // The binding the instance would have after the write: the
+            // choice resolved over the machine's interfaces, on the port.
+            let mine = Binding {
+                port,
+                ips: pai_core::bind::resolve(&bind, &bind_interfaces(&(self.interfaces)())),
+            };
+            component_port_taken(given)?;
+            self.check_binding(&mine, |id| id == instance)?;
+            // The port of an engine belongs to one instance of the node,
+            // whatever the host (UL1b): as `set_instance_address` judges it.
+            if let Some(given) = given {
+                let engine = engine_of(&record, instance);
+                self.port_taken_by_engine(&record, instance, &engine, given)?;
+            }
+            let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
+            let text = pai_core::ini::text::set_key(
+                &text,
+                instance,
+                "Bind",
+                &pai_core::bind::canonical(&bind),
+            );
+            // The dynamic flag: `true` when ticked, no line otherwise (the
+            // row reads the flag only with the port in the range, so an
+            // absent line and a `false` read the same).
+            let text = if dynamic {
+                pai_core::ini::text::set_key(&text, instance, "DynamicPort", "true")
+            } else {
+                pai_core::ini::text::remove_key(&text, instance, "DynamicPort")
+            };
+            // A bind write removes the section's `Hostname`: the choice is
+            // the address now.
+            let text = pai_core::ini::text::remove_key(&text, instance, "Hostname");
+            self.write_record(&text)
+                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
+        };
+        let answer = run();
+        self.record_action("set_instance_bind", instance, Some(&who), &answer);
         answer
     }
 
@@ -4885,6 +5076,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 if !label.is_empty() {
                     extras.push(("Label", label.to_string()));
                 }
+            }
+            // BL3: a create naming no address starts on the pair a new
+            // instance is created with (decision 6 of ARCHITECTURE.md "Bind
+            // addresses as a choice, and a dynamic port"): `Bind = localhost`
+            // and `DynamicPort = true` beside the drawn `Port`, and no
+            // `Hostname`. A create naming a host or a port stays explicit.
+            if host.is_empty() && port_text.is_empty() {
+                extras.push(("Bind", "localhost".to_string()));
+                extras.push(("DynamicPort", "true".to_string()));
             }
             append_record(
                 &dir.join(INSTANCES_FILE),
@@ -5476,21 +5676,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
     }
 
-    /// The manager's start, before any service answers: convert the earlier
-    /// single listen addresses of the framework's own two services (BL2,
-    /// [`Self::convert_listen_at_start`]), then migrate the model
+    /// The manager's start, before any service answers: migrate the model
     /// data model of an install of the old files (`pai_core::migrate_model`,
     /// with its `<name>.2.99.0` backups, the writes in the crash-safe order
-    /// and the stray `assignments.ini` rule), reporting what did not land, then
-    /// write the render of every instance and answer with the ones that did not
-    /// land, for the caller to report as it logs (Linux `dbus::serve`, Windows
-    /// `windows::entry`).
+    /// and the stray `assignments.ini` rule), reporting what did not land,
+    /// then convert the earlier single listen addresses of the framework's own
+    /// two services and of the instance record (BL2, BL3,
+    /// [`Self::convert_listen_at_start`]), then write the render of every
+    /// instance and answer with the ones that did not land, for the caller to
+    /// report as it logs (Linux `dbus::serve`, Windows `windows::entry`).
     pub fn start_up(&self) -> Vec<(String, ManagerError)> {
-        // BL2: the one-time conversion of the earlier single listen addresses,
-        // before any service answers with the file's address.
-        self.convert_listen_at_start();
         let migrated = self.migrate_model();
         self.report_migrations(&migrated);
+        // BL2, BL3: the one-time conversion of the earlier single listen
+        // addresses, before any service answers with the file's address, and
+        // after the migration: the migration moves the address into the
+        // record (IP2), and the conversion converts what the record then
+        // holds, so a first start of an old install converts it in the same
+        // start and a second start of a converted install moves no byte.
+        self.convert_listen_at_start();
         let renders = if migrated.is_empty() {
             self.rekey_profiles()
         } else {
@@ -6676,6 +6880,29 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         })
     }
 
+    /// The address the instance `other` listens on, judged from its section of
+    /// the record `record`: a `Bind` choice resolved over the machine's
+    /// interfaces, on the port the section's `Port` (else the profile's) gives,
+    /// because the choice IS the address (BL3b, "Bind addresses as a choice,
+    /// and a dynamic port"): a section carrying a `Bind` is never judged on the
+    /// profile's `Hostname` behind it. A `Bind` the grammar refuses falls back
+    /// to the `Hostname` walk, as a section with no `Bind` does. `None` when
+    /// the instance names no readable profile: its launch refuses it, and the
+    /// check skips it, as it always has.
+    fn instance_binding(&self, record: &str, other: &str) -> Option<Binding> {
+        if let Some(text) = record_key(record, other, "Bind") {
+            if let Ok(bind) = pai_core::bind::parse(&text) {
+                let port = instance_cfg(other)?.port_or_default();
+                return Some(Binding {
+                    port,
+                    ips: pai_core::bind::resolve(&bind, &bind_interfaces(&(self.interfaces)())),
+                });
+            }
+        }
+        let cfg = instance_cfg(other)?;
+        binding(&cfg, &self.resolver).ok()
+    }
+
     /// Refuse when the binding `mine` collides with the address of another
     /// instance: the walk every check of an address shares, the save of a
     /// server profile, the switch of an instance to another one, the write of
@@ -6703,14 +6930,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if skip(&other) {
                 continue;
             }
-            // The address the instance listens on: its server profile's, with
-            // the record's `Hostname` and `Port` over it, the way the launch
-            // binds (`ARCHITECTURE.md`, "Instance profiles").
-            let Some(cfg) = instance_cfg(&other) else {
+            // The address the instance listens on: its `Bind` choice resolved
+            // over the machine's interfaces when its section carries one, else
+            // its server profile's with the record's `Hostname` and `Port` over
+            // it, the way the launch binds (`ARCHITECTURE.md`, "Instance
+            // profiles").
+            let Some(theirs) = self.instance_binding(&record, &other) else {
                 continue;
             };
-            let theirs = binding(&cfg, &self.resolver);
-            if theirs.is_ok_and(|b| addresses_collide(mine, &b)) {
+            if addresses_collide(mine, &theirs) {
                 return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
                     &record, &other,
                 )));
@@ -6943,13 +7171,24 @@ fn listen_expected_current(text: &str, section: &str, current: &str, expected: &
 /// The machine's interfaces as the judgement's list (BL2): every interface of
 /// the read, the down ones included (a down interface still holds its name: a
 /// choice naming it is refused `bind-no-address`, not `bind-interface-unknown`).
-fn bind_interfaces(raw: &[pai_core::bind::Raw]) -> Vec<pai_core::bind::Interface> {
+pub(super) fn bind_interfaces(raw: &[pai_core::bind::Raw]) -> Vec<pai_core::bind::Interface> {
     raw.iter()
         .map(|iface| pai_core::bind::Interface {
             name: iface.name.clone(),
             addrs: iface.addrs.clone(),
         })
         .collect()
+}
+
+/// The single IP a `Hostname` line holds (BL3): a literal, the IPv6 wildcard
+/// in brackets (`[::]`, the way the record spells it) included. A list of
+/// hosts, a name, or anything else is `None`: no single address to convert.
+fn host_ip(host: &str) -> Option<IpAddr> {
+    let host = host.trim();
+    match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        Some(inner) => inner.parse().ok(),
+        None => host.parse().ok(),
+    }
 }
 
 /// The bind form of a component's file (BL2): `Listen` removed, `Bind` and
@@ -7248,6 +7487,72 @@ fn proposed_port(
     if let Some(addr) = pai_core::gateway_cfg::listen() {
         held.push(addr.port());
     }
+    range.find(|port| !held.contains(port)).ok_or_else(|| {
+        ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "no-free-port",
+            values: vec![first.to_string(), last.to_string()],
+        })
+    })
+}
+
+/// The port the section `instance` of `record` holds now, as a socket's port:
+/// `None` when it names none, or a value no port carries (a hand edit).
+fn current_port(record: &str, instance: &str) -> Option<u16> {
+    record_key(record, instance, "Port")
+        .and_then(|text| pai_core::ini::parse_int_in(&text, &pai_core::checks::PORT))
+        .and_then(|port| u16::try_from(port).ok())
+}
+
+/// The port a dynamic write draws (BL3, ARCHITECTURE.md "Bind addresses as a
+/// choice, and a dynamic port", the dynamic rule of the address default,
+/// unchanged): the instance's own port `current` when it lies in the engines'
+/// range (`[Node] EnginePorts`, the default when `manager.ini` names none) and
+/// no other section of `record` nor a component holds it, else the lowest free
+/// port of the range, the instance's own section left out of the walk. The
+/// ports the node holds are read as [`proposed_port`] reads them: every other
+/// section's `Port` key and its config's port, and the web service's and the
+/// gateway's. A range that moves leaves kept ports alone (the range is read at
+/// the draw, never at a start); a node holding every port of it is refused
+/// `no-free-port`, naming the two ends of the range it walked, and the caller
+/// writes nothing.
+fn dynamic_draw(record: &str, instance: &str, current: Option<u16>) -> Result<u16, ManagerError> {
+    let node = match std::fs::read_to_string(crate::paths::manager_ini()) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(ManagerError::Io(e.kind())),
+    };
+    let mut range = pai_core::node_config::engine_ports(&node).map_err(ManagerError::Invalid)?;
+    let mut held: Vec<u16> = Vec::new();
+    for section in pai_core::ini::parse_sections(record) {
+        // The instance's own section is left out: it moves its own port.
+        if section.id == instance {
+            continue;
+        }
+        if let Some(held_port) = record_key(record, &section.id, "Port") {
+            if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT) {
+                if let Ok(port) = u16::try_from(port) {
+                    held.push(port);
+                }
+            }
+        }
+        if let Some(cfg) = instance_cfg(&section.id) {
+            if let Ok(port) = u16::try_from(cfg.port_or_default()) {
+                held.push(port);
+            }
+        }
+    }
+    if let Some(addr) = pai_core::bff_cfg::listen() {
+        held.push(addr.port());
+    }
+    if let Some(addr) = pai_core::gateway_cfg::listen() {
+        held.push(addr.port());
+    }
+    if let Some(port) = current {
+        if range.contains(&port) && !held.contains(&port) {
+            return Ok(port);
+        }
+    }
+    let (first, last) = (*range.start(), *range.end());
     range.find(|port| !held.contains(port)).ok_or_else(|| {
         ManagerError::Invalid(pai_core::checks::Refusal {
             key: "no-free-port",
@@ -8139,7 +8444,7 @@ fn renamed_section(body: &str, name: &str) -> String {
 
 /// The key `key` of the section `section` of the text `text`, trimmed, `None`
 /// when the section is absent, the key is absent, or its value is blank.
-fn record_key(text: &str, section: &str, key: &str) -> Option<String> {
+pub(super) fn record_key(text: &str, section: &str, key: &str) -> Option<String> {
     pai_core::ini::section_keys(text, section)
         .into_iter()
         .find(|(name, _)| name == key)
@@ -8577,11 +8882,35 @@ fn rekey_copy(group: &dyn FileGroup, old: &str, new: &str) -> std::io::Result<()
 /// The text of `launch@<id>.ini`: the server config instance `id` launches
 /// with, the profile its record resolves with the record's host and port over it
 /// (`instance_cfg`, the same `launch::with_record_address` the launch reads, L1:
-/// the launch and the render name the same address). `None` when the record
-/// names no profile, or names one the engine has no readable file for: the pass
-/// writes no launch for that instance.
+/// the launch and the render name the same address). BL3: the record's bind
+/// choice rides the launch file as its `Bind` line, canonical, the one place
+/// the choice is written outside the record (ARCHITECTURE.md "Bind addresses
+/// as a choice, and a dynamic port": rendered only into the launch, never
+/// into a server profile), so the launch resolves it into its `--host`
+/// literals ([`pai_core::bind::llama_host`]) and the pair digest moves when
+/// the choice or the port moves, never for the dynamic flag, which is no
+/// launch byte. A record that cannot be read reads as an empty one, and a
+/// section with no `Bind` renders as it always did. `None` when the record
+/// names no profile, or names one the engine has no readable file for: the
+/// pass writes no launch for that instance.
 fn launch_render(id: &str) -> Option<String> {
-    Some(crate::server_cfg::render_for(&instance_cfg(id)?, true))
+    let text = crate::server_cfg::render_for(&instance_cfg(id)?, true);
+    let record =
+        read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE)).unwrap_or_default();
+    match record_key(&record, id, "Bind") {
+        Some(bind) => {
+            // The canonical spelling of the choice; a value the grammar
+            // refuses (a hand edit) rides as it stands, and the launch
+            // resolves nothing from it.
+            let canonical = pai_core::bind::parse(&bind)
+                .map(|bind| pai_core::bind::canonical(&bind))
+                .unwrap_or(bind);
+            Some(pai_core::ini::text::set_key(
+                &text, "Server", "Bind", &canonical,
+            ))
+        }
+        None => Some(text),
+    }
 }
 
 /// Whether the pair files of instance `id` already hold `pair` (the render and

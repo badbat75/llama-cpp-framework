@@ -101,6 +101,8 @@ mod ia2_profile_server_address;
 mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
 mod bl2_bind;
+mod bl3_instance_bind;
+mod bl3b_readers;
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
@@ -4135,5 +4137,168 @@ fn bl2b_d4_an_unparsable_listen_stays_byte_identical() {
     isolated(
         "tests::bl2b_d4_an_unparsable_listen_stays_byte_identical",
         crate::tests::bl2_bind::bl2b_d4_an_unparsable_listen_stays_byte_identical_phase,
+    );
+}
+
+// BL3 (ARCHITECTURE.md step 13f, "Bind addresses as a choice, and a dynamic port", the instances part): one isolated phase per test in `bl3_instance_bind.rs`.
+#[test]
+fn bl3_a_an_unknown_instance_is_no_instance() {
+    isolated(
+        "tests::bl3_a_an_unknown_instance_is_no_instance",
+        crate::tests::bl3_instance_bind::bl3_a_an_unknown_instance_is_no_instance_phase,
+    );
+}
+
+#[test]
+fn bl3_a_a_stale_revision_is_changed_and_writes_nothing() {
+    isolated(
+        "tests::bl3_a_a_stale_revision_is_changed_and_writes_nothing",
+        crate::tests::bl3_instance_bind::bl3_a_a_stale_revision_is_changed_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn bl3_a_a_malformed_choice_is_refused_and_writes_nothing() {
+    isolated(
+        "tests::bl3_a_a_malformed_choice_is_refused_and_writes_nothing",
+        crate::tests::bl3_instance_bind::bl3_a_a_malformed_choice_is_refused_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn bl3_a_an_unknown_interface_is_refused() {
+    isolated(
+        "tests::bl3_a_an_unknown_interface_is_refused",
+        crate::tests::bl3_instance_bind::bl3_a_an_unknown_interface_is_refused_phase,
+    );
+}
+
+#[test]
+fn bl3_a_a_dynamic_port_with_a_full_pool_is_no_free_port() {
+    isolated(
+        "tests::bl3_a_a_dynamic_port_with_a_full_pool_is_no_free_port",
+        crate::tests::bl3_instance_bind::bl3_a_a_dynamic_port_with_a_full_pool_is_no_free_port_phase,
+    );
+}
+
+#[test]
+fn bl3_b_an_explicit_bind_writes_bind_and_port_and_removes_hostname() {
+    isolated(
+        "tests::bl3_b_an_explicit_bind_writes_bind_and_port_and_removes_hostname",
+        crate::tests::bl3_instance_bind::bl3_b_an_explicit_bind_writes_bind_and_port_and_removes_hostname_phase,
+    );
+}
+
+#[test]
+fn bl3_b_the_launch_file_carries_the_bind_line() {
+    isolated(
+        "tests::bl3_b_the_launch_file_carries_the_bind_line",
+        crate::tests::bl3_instance_bind::bl3_b_the_launch_file_carries_the_bind_line_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_dynamic_port_keeps_a_pool_port() {
+    isolated(
+        "tests::bl3_b_a_dynamic_port_keeps_a_pool_port",
+        crate::tests::bl3_instance_bind::bl3_b_a_dynamic_port_keeps_a_pool_port_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_dynamic_port_redraws_outside_the_pool() {
+    isolated(
+        "tests::bl3_b_a_dynamic_port_redraws_outside_the_pool",
+        crate::tests::bl3_instance_bind::bl3_b_a_dynamic_port_redraws_outside_the_pool_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_create_with_no_address_is_localhost_and_dynamic() {
+    isolated(
+        "tests::bl3_b_a_create_with_no_address_is_localhost_and_dynamic",
+        crate::tests::bl3_instance_bind::bl3_b_a_create_with_no_address_is_localhost_and_dynamic_phase,
+    );
+}
+
+#[test]
+fn bl3_b_the_pair_digest_moves_for_a_port_and_not_for_the_flag() {
+    isolated(
+        "tests::bl3_b_the_pair_digest_moves_for_a_port_and_not_for_the_flag",
+        crate::tests::bl3_instance_bind::bl3_b_the_pair_digest_moves_for_a_port_and_not_for_the_flag_phase,
+    );
+}
+
+#[test]
+fn bl3_b_set_instance_address_clears_bind_and_dynamic_port() {
+    isolated(
+        "tests::bl3_b_set_instance_address_clears_bind_and_dynamic_port",
+        crate::tests::bl3_instance_bind::bl3_b_set_instance_address_clears_bind_and_dynamic_port_phase,
+    );
+}
+
+#[test]
+fn bl3_c_the_first_start_converts_loopback_and_wildcard_hosts() {
+    isolated(
+        "tests::bl3_c_the_first_start_converts_loopback_and_wildcard_hosts",
+        crate::tests::bl3_instance_bind::bl3_c_the_first_start_converts_loopback_and_wildcard_hosts_phase,
+    );
+}
+
+#[test]
+fn bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one() {
+    isolated(
+        "tests::bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one",
+        crate::tests::bl3_instance_bind::bl3_c_the_first_start_converts_a_held_host_and_keeps_an_unheld_one_phase,
+    );
+}
+
+// BL3b (ARCHITECTURE.md step 13f): the readers of an instance's address read its Bind; one isolated phase per test in `bl3b_readers.rs`.
+
+#[test]
+fn bl3_b_a_clash_with_another_instances_bind_is_address_in_use() {
+    isolated(
+        "tests::bl3_b_a_clash_with_another_instances_bind_is_address_in_use",
+        crate::tests::bl3b_readers::bl3_b_a_clash_with_another_instances_bind_is_address_in_use_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_clash_with_another_instances_bind_is_address_in_use_by_address() {
+    isolated(
+        "tests::bl3_b_a_clash_with_another_instances_bind_is_address_in_use_by_address",
+        crate::tests::bl3b_readers::bl3_b_a_clash_with_another_instances_bind_is_address_in_use_by_address_phase,
+    );
+}
+
+#[test]
+fn bl3_d2_localhost_backend_is_127_0_0_1() {
+    isolated(
+        "tests::bl3_d2_localhost_backend_is_127_0_0_1",
+        crate::tests::bl3b_readers::bl3_d2_localhost_backend_is_127_0_0_1_phase,
+    );
+}
+
+#[test]
+fn bl3_d2_all_backend_is_127_0_0_1() {
+    isolated(
+        "tests::bl3_d2_all_backend_is_127_0_0_1",
+        crate::tests::bl3b_readers::bl3_d2_all_backend_is_127_0_0_1_phase,
+    );
+}
+
+#[test]
+fn bl3_d2_interface_backend_is_its_first_address() {
+    isolated(
+        "tests::bl3_d2_interface_backend_is_its_first_address",
+        crate::tests::bl3b_readers::bl3_d2_interface_backend_is_its_first_address_phase,
+    );
+}
+
+#[test]
+fn bl3_second_start_moves_no_byte_or_mtime() {
+    isolated(
+        "tests::bl3_second_start_moves_no_byte_or_mtime",
+        crate::tests::bl3b_readers::bl3_second_start_moves_no_byte_or_mtime_phase,
     );
 }

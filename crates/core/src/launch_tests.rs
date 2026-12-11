@@ -1022,3 +1022,121 @@ fn hf_token_is_absent_when_an_own_token_or_a_mirror_is_inherited() {
         );
     }
 }
+
+// ── BL3b: the launch's `--host` is the bind choice, never a host it does not hold ──
+
+/// The instance the BL3b launch tests start: a valid id, its launch file the
+/// manager wrote (`host` is its `[Server]` section), and one model profile so the
+/// launch has a models folder to read. Isolated data-root phase.
+fn bl3b_launch_seed(record: &str, launch: &str) {
+    const ID: &str = "1a2b3c4d";
+    let engine = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&engine).expect("engine config dir");
+    std::fs::write(crate::paths::instances_ini(), record).expect("instances.ini");
+    std::fs::write(
+        crate::launch::instance_launch_ini(ID).expect("a valid id"),
+        launch,
+    )
+    .expect("launch file");
+    std::fs::write(
+        crate::paths::instance_models(ID).expect("a valid id"),
+        "[qwen]\nmodel = /models/qwen.gguf\n",
+    )
+    .expect("models render");
+}
+
+/// The `--host` value of the launch of `ID`, `Err` when the launch is refused.
+fn bl3b_host_of_launch() -> Result<String, LaunchError> {
+    let cmd = instance_command("1a2b3c4d", Path::new("/bin/true"))?;
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let at = args
+        .iter()
+        .position(|arg| arg == "--host")
+        .expect("the launch names --host");
+    Ok(args[at + 1].clone())
+}
+
+/// D3: an interface with no address on this machine (`eno1` is not one) gives
+/// the launch no literal, so the profile's `Hostname = 0.0.0.0` must not stand in
+/// for it: the wildcard would bind every address the choice does not name. The
+/// launch fails closed (a refusal) or names no wildcard.
+#[test]
+fn bl3_d3_unresolved_interface_never_passes_the_wildcard() {
+    crate::isolated::isolated(
+        "launch::tests::bl3_d3_unresolved_interface_never_passes_the_wildcard",
+        || {
+            bl3b_launch_seed(
+                "[1a2b3c4d]\nInstanceProfile = 3c4d5e6f\nPort = 23630\n",
+                "[Server]\nHostname = 0.0.0.0\nPort = 23630\nBind = eno1\n",
+            );
+            if let Ok(host) = bl3b_host_of_launch() {
+                assert_ne!(
+                    host, "0.0.0.0",
+                    "D3: Bind = eno1 with no such interface must not pass the profile's 0.0.0.0"
+                );
+            }
+        },
+    );
+}
+
+/// D3: `localhost` is both loopbacks, whatever `Hostname` the launch file carries.
+#[test]
+fn bl3_d3_localhost_passes_both_loopbacks() {
+    crate::isolated::isolated(
+        "launch::tests::bl3_d3_localhost_passes_both_loopbacks",
+        || {
+            bl3b_launch_seed(
+                "[1a2b3c4d]\nInstanceProfile = 3c4d5e6f\nPort = 23630\n",
+                "[Server]\nHostname = 0.0.0.0\nPort = 23630\nBind = localhost\n",
+            );
+            assert_eq!(
+                bl3b_host_of_launch().as_deref(),
+                Ok("127.0.0.1,::1"),
+                "D3: Bind = localhost is --host 127.0.0.1,::1"
+            );
+        },
+    );
+}
+
+/// D3: `all` is the one dual-stack wildcard.
+#[test]
+fn bl3_d3_all_passes_the_dual_stack_wildcard() {
+    crate::isolated::isolated(
+        "launch::tests::bl3_d3_all_passes_the_dual_stack_wildcard",
+        || {
+            bl3b_launch_seed(
+                "[1a2b3c4d]\nInstanceProfile = 3c4d5e6f\nPort = 23630\n",
+                "[Server]\nHostname = 10.9.8.7\nPort = 23630\nBind = all\n",
+            );
+            assert_eq!(
+                bl3b_host_of_launch().as_deref(),
+                Ok("::"),
+                "D3: Bind = all is --host ::"
+            );
+        },
+    );
+}
+
+/// D3: `Bind` is read only from the launch file: the record's own `Bind` (the
+/// choice written beside the section) does not reach the launch, which runs the
+/// host its launch file names.
+#[test]
+fn bl3_d3_bind_is_read_only_from_the_launch_file() {
+    crate::isolated::isolated(
+        "launch::tests::bl3_d3_bind_is_read_only_from_the_launch_file",
+        || {
+            bl3b_launch_seed(
+                "[1a2b3c4d]\nInstanceProfile = 3c4d5e6f\nPort = 23630\nBind = all\n",
+                "[Server]\nHostname = 10.9.8.7\nPort = 23630\n",
+            );
+            assert_eq!(
+                bl3b_host_of_launch().as_deref(),
+                Ok("10.9.8.7"),
+                "D3: the record's Bind is not read by the launch; the launch file's host stands"
+            );
+        },
+    );
+}

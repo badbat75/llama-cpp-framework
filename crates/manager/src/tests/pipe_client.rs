@@ -1165,7 +1165,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             &text_of("instances.ini")[seed.len()..],
-            format!("[{id}]\nInstanceProfile = pipe-i\nPort = 23620\nEngine = llama.cpp\n"),
+            format!("[{id}]\nInstanceProfile = pipe-i\nPort = 23620\nEngine = llama.cpp\nBind = localhost\nDynamicPort = true\n"),
             "the section is appended, naming the instance profile and carrying the port the \
              create proposed (the first free one of the range, from 23620 on: no section of this \
              seed's record holds a `Port`), every byte before it the seed's"
@@ -3923,9 +3923,9 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
                 field(&desk, &profile_keys).as_deref(),
                 field(&desk, &["hostname"]).as_deref()
             ),
-            (Some("1a5c0004"), Some("127.0.0.1")),
-            "IP4b: {method} carries the instance profile `desk` runs and the host its \
-             section sets: {rows:?}"
+            (Some("1a5c0004"), None),
+            "IP4b: {method} carries the instance profile `desk` runs, and no host: its \
+             section sets Bind = localhost after the first start: {rows:?}"
         );
         assert_eq!(
             field(&lab, &profile_keys).as_deref(),
@@ -3990,9 +3990,9 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             desk.server_profile.as_deref(),
             desk.port
         ),
-        (Some("1a5c0004"), Some("127.0.0.1"), Some("5e4f0001"), 8581),
-        "IP4b: the client's row carries the instance profile it runs and the host its \
-         record names, beside the fields it carried"
+        (Some("1a5c0004"), None, Some("5e4f0001"), 8581),
+        "IP4b: the client's row carries the instance profile it runs, and no host: the \
+         section sets Bind = localhost after the first start (BL3), beside the fields it carried"
     );
     assert_eq!(
         (desk.converged, desk.pending_restart, desk.reason.is_none()),

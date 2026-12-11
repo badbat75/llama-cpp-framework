@@ -259,6 +259,11 @@ pub enum LaunchError {
     /// SaveStateOnShutdown is on and this slot-state directory could not be
     /// created, for this reason.
     StateDir(std::path::PathBuf, std::io::ErrorKind),
+    /// The launch file's `Bind` line names a choice this node resolves to no
+    /// address right now: a value the grammar refuses, or an interface with no
+    /// address. The launch fails closed rather than pass a host the choice
+    /// does not name. The value is the `Bind` line as written.
+    BindNoAddress(String),
 }
 
 /// The prefix of the launch render: `launch@<id>.ini`, the server config
@@ -334,6 +339,24 @@ pub fn instance_command(
         ),
         instance,
     );
+    // BL3: the instance's bind choice, the `Bind` line the manager wrote into
+    // the launch file, resolved to the literals llama-server binds at this
+    // moment (`bind::llama_host`, over the machine's interfaces): they ride
+    // `--host` in place of any `Hostname` (ARCHITECTURE.md "Bind addresses as
+    // a choice, and a dynamic port", the instances part). The choice IS the
+    // address, so a `Bind` line never falls back to the file's `Hostname`: a
+    // choice the grammar refuses, and one that resolves to no address (an
+    // interface with no address), fail the launch closed rather than bind an
+    // address the choice does not name.
+    if let Some(text) = crate::ini::read_section(&ini, "Server").get("Bind") {
+        let bind =
+            crate::bind::parse(text).map_err(|_| LaunchError::BindNoAddress(text.clone()))?;
+        let host = crate::bind::llama_host(&bind, &crate::bind::machine_interfaces());
+        if host.is_empty() {
+            return Err(LaunchError::BindNoAddress(text.clone()));
+        }
+        cfg.hostname = Some(host);
+    }
     // The node's `[Node] ModelsDir` in `manager.ini`, when it has the key, over
     // the default folder (`ARCHITECTURE.md`, "The rule until UL0"; the profile's
     // ModelsDir is not used under the manager, F5). A refused value answers the

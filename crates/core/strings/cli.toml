@@ -189,6 +189,7 @@ log-journal-denied = "This account may not read the system journal, where the ll
 log-journal-failed = "Could not read the service's log: {0}"
 manager-service-sync-failed = "cannot set up the service of instance `{0}`: {1}"
 manager-applied-failed = "cannot write the record of the pair instance {0} applies: {1}"
+manager-bind-no-address = "instance `{1}` will not start: its bind choice `{0}` names no address this node holds right now"
 manager-extra-argument = "unexpected argument `{0}`: usage: pai-manager run-instance <id>"
 manager-invalid-id = "invalid instance id `{0}`: use 1 to 32 lowercase letters, digits and '-', starting with a letter or digit"
 manager-launch-failed = "cannot launch {0}: {1}"
