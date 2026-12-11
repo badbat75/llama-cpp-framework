@@ -618,12 +618,15 @@ export function GpuFieldset({
   const cpu = serverGpus.kind === 'cpu'
   const outsideIds =
     set !== null ? checked.filter((id) => !gpuHas(set, id)) : cpu ? checked : []
-  // Brief 67 (Part C, DB.3): the outside suffix follows the id, not the
-  // check: a row whose id is outside the server profile's GPUs reads the
-  // outside words checked or not, and "(not detected)" stays for an inside id
-  // the probe does not list. The note counts checked rows only (outsideIds).
+  // Brief 67 (Part C, DB.3), as brief 69 (DV.4) narrows it: under a server
+  // profile that names a set, a row whose id is outside the set reads the
+  // outside words checked or not, and "(not detected)" stays for an id the
+  // probe answered without. Under the CPU no row carries the outside words:
+  // every row is outside there, so the words tell no row from another, and
+  // the Notice or the default line above the list says the CPU once already.
+  // The note counts checked rows only (outsideIds).
   const outsideId = (id: string): boolean =>
-    set !== null ? !gpuHas(set, id) : cpu
+    set !== null ? !gpuHas(set, id) : false
   // Brief 67 (Part C, point 6): a set id the node's probe does not list is
   // marked "(not detected)" in the default line's {0} and the note's {1},
   // once the probe answered; a probe that failed or gave no moment marks
@@ -670,8 +673,10 @@ export function GpuFieldset({
   // The read's own lines: while it runs, that it is running; when it answered
   // nothing, that it failed; when it answered, the empty list, the moment the
   // probe ran, and the absence of one (GD1.6, GD1.7). Under the CPU server
-  // profile none of them shows (Part C, point 1): the list is the entry's own
-  // ids and reads no probe, so they would describe nothing on the screen.
+  // profile they stay hidden (Part C, point 1): the list is the entry's own
+  // ids, so they would describe nothing on the screen. The rows read the
+  // node's probe in every case, though, so the as-of line shows under the
+  // CPU too, whenever a row shows a memory line (69 DV.1, DV.2).
   const read = probe !== null && probe !== undefined
   // The empty list is the answer of a probe that RAN and found no GPU: a probe
   // that never answered says `no-probe` alone, never both (GD1.7). Brief 67
@@ -683,7 +688,6 @@ export function GpuFieldset({
     nodeProbe !== undefined &&
     nodeProbe.probedAt !== null &&
     nodeProbe.devices.length === 0
-  const asOf = read && probe.asOfShown ? probe.probedAt : null
   const noProbe = read && probe.probedAt === null
   // The list's ids are the file's own, in its order, and the probe's GPUs the
   // file does not name, in probe order; the checked rows come first, in the
@@ -700,6 +704,25 @@ export function GpuFieldset({
   // as every row's does; the limited probe above decides only which unchecked
   // GPUs take a row (the set's, Part C point 1), and nothing else.
   const list = gpuRows(ids, nodeProbe)
+  // The as-of line dates the memory figures (69 DV.2): whenever a row shows a
+  // memory line the fieldset shows it, with the moment of the probe the rows
+  // read. Under `set`, `all` and `unknown` the list's probe answers it, as
+  // today; under the CPU the read's own lines stay hidden (Part C, point 1),
+  // so the line shows then only when a row shows a memory line: with no row
+  // showing a figure there is no figure to date (67 DB.2).
+  const anyMemory = list.some(
+    (row) => row.device !== null && memoryOf(row.device) !== null,
+  )
+  const asOf = cpu
+    ? nodeProbe !== null &&
+      nodeProbe !== undefined &&
+      nodeProbe.asOfShown &&
+      anyMemory
+      ? nodeProbe.probedAt
+      : null
+    : read && probe.asOfShown
+      ? probe.probedAt
+      : null
   const on = checked
     .map((id) => list.find((row) => gpuHas([row.id], id)))
     .filter((row) => row !== undefined)
@@ -800,12 +823,17 @@ export function GpuFieldset({
           ) : emptyList ? (
             <p className="muted">{t('model-profile-gpu-none-found')}</p>
           ) : null}
-          {asOf !== null ? <AsOfLine probedAt={asOf} /> : null}
           {noProbe ? (
             <p className="muted">{t('model-profile-gpu-no-probe')}</p>
           ) : null}
         </>
       )}
+      {/* The as-of line dates the memory figures (69 DV.1, DV.2): after the
+          Notice and the default line, before the rows, in every case; under
+          the CPU only when a row shows a memory line (67 DB.2). A plain
+          paragraph, not live and not in the group's description, as under a
+          set today. */}
+      {asOf !== null ? <AsOfLine probedAt={asOf} /> : null}
       {checked.length === 0 && (tensorSplit ?? '') !== '' ? (
         <p className="muted">
           {t('model-profile-gpu-split-without-device', tensorSplit!)}
@@ -975,8 +1003,9 @@ function GpuRowItem({
    * shows for an id it does not list, once it answered. */
   probe: GpuProbe | null | undefined
   checked: boolean
-  /** Brief 67 (Part C, DB.3): the row's id is outside the server profile's
-   * GPUs; its label says so in place of "(not detected)", checked or not. */
+  /** Brief 67 (Part C, DB.3), under a server profile that names a set only
+   * (brief 69 DV.4): the row's id is outside the set; its label says so in
+   * place of "(not detected)", checked or not. */
   outside: boolean
   /** Brief 67 (Part C, DB.5): the Move buttons show only while no checked row
    * is outside: a Move changes `device` and the manager refuses it while an

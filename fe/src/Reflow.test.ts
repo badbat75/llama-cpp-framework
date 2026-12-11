@@ -844,7 +844,7 @@ test('15 C2 review D2: .tag-options declares min-width: 0 and .tag-options li de
 
 // ── 19 LS1 review (the designer, 2026-11-22): D1, the GPU fieldset's grid ───
 
-test('19 LS1 review D1 as 32 L1.5 amends it: in the 45em block that makes .field the 15.5rem + 1fr grid, one rule puts every child of a field that is not its label in grid-column: 2, so the GPU list, its budget, Auto and Even lines sit in the control column, with no grid-row', () => {
+test('19 LS1 review D1 as 32 L1.5 amends it and 69 FG.1: in the 45em block that makes .field the 15.5rem + 1fr grid, one rule puts every child of a field that is not its label in grid-column: 2, so the GPU list, its budget, Auto and Even lines sit in the control column, with no grid-row', () => {
   // The GPU list's fieldset is a `.field`, so from 45em its children place
   // themselves in the two-column grid. Without a rule the budget line takes the
   // label column's second cell and the list drops under the label. The one
@@ -872,8 +872,8 @@ test('19 LS1 review D1 as 32 L1.5 amends it: in the 45em block that makes .field
     norm(
       prop(single(field, 'the 45em .field rule').body, 'grid-template-columns'),
     ),
-    'the label column is 15.5rem (32 L1.4)',
-  ).toBe('15.5rem minmax(0, 1fr)')
+    'the label column is 15.5rem unless that is over 45 % of the field (32 L1.4, 69 FG.1)',
+  ).toBe('minmax(0, min(15.5rem, 45%)) minmax(0, 1fr)')
   const rule = single(
     RULES.filter(
       (r) =>
@@ -1731,7 +1731,7 @@ test('17 U17e.8: .card-changed is the count in --muted at --fs-sm, weight 400, a
   )
 })
 
-test('17 U17e.9 as 32 L1.4 amends it: from 45em the .assets label column is 15.5rem, as the .field one is', () => {
+test('17 U17e.9 as 32 L1.4 amends it and 69 FG.2: from 45em the .assets label column is min(15.5rem, 45%), as the .field one is', () => {
   const rules = atRanges('@media (min-width: 45em)').flatMap(([open, end]) =>
     RULES.filter(
       (r) =>
@@ -1745,8 +1745,8 @@ test('17 U17e.9 as 32 L1.4 amends it: from 45em the .assets label column is 15.5
         'grid-template-columns',
       ),
     ),
-    '17 U17e.9: the label column of the assets list',
-  ).toBe('15.5rem minmax(0, 1fr)')
+    '17 U17e.9, 69 FG.2: the label column of the assets list',
+  ).toBe('minmax(0, min(15.5rem, 45%)) minmax(0, 1fr)')
 })
 
 test('17 U17e.17: the count takes one line: one top-level .card-changed rule declares white-space: nowrap', () => {

@@ -2394,7 +2394,30 @@ const STATES = [
           'the cpu note of the entry, its `{0}` filled twice with the two checked' +
           ' GPUs (67 DB.4, DB.12); reads "undefined" until the key lands.',
       },
+      {
+        selector: '#model-profile-gpu-devices time',
+        message: 'the as-of line under the CPU server profile (69 DV.1, DV.10).',
+      },
+      {
+        selector: 'ul.gpu-rows span.gpu-label',
+        text: S['instance-profile-entry-gpu-outside'],
+        absent: true,
+        message: 'no row carries the outside words under the CPU (69 DV.4, DV.10).',
+      },
     ],
+    probe: 'gpu-memory-indent',
+  },
+  {
+    // Brief 69 (FG1, FG.4): the entry page with the page's text at 200 % in a
+    // window of 720 px or more: the GPU list keeps at least 45 % of its field.
+    name: 'instance-profile-entry-gpus-200',
+    set: 'session=admin',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: '#model-profile-gpu-devices ul.gpu-rows' },
+    ],
+    probe: 'field-control-room',
   },
   {
     // Brief 67 (DV2b, DB.12): the CPU server profile and an entry with no GPU
@@ -5659,6 +5682,56 @@ async function gatewayKeyPanel(page, width) {
   }, width)
 }
 
+/** Brief 69 DV.7, DV.10: every GPU row's memory line starts under its label's
+ *  words: the line's content left (left plus padding-left) within 1 px of the
+ *  row's span.gpu-label left, at every width. */
+async function gpuMemoryIndent(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    let seen = 0
+    for (const li of document.querySelectorAll('ul.gpu-rows > li')) {
+      const p = li.querySelector("p[id^='model-profile-gpu-memory-']")
+      const span = li.querySelector('span.gpu-label')
+      if (!p || !span) continue
+      seen++
+      const content = p.getBoundingClientRect().left + parseFloat(getComputedStyle(p).paddingLeft)
+      const off = content - span.getBoundingClientRect().left
+      if (Math.abs(off) > 1)
+        found.push(`gpu-memory-indent: ${li.id || span.textContent} memory line starts ${off.toFixed(1)} px from its label's left at ${w} px (69 DV.7)`)
+    }
+    if (seen === 0) return ['gpu-memory-indent: no GPU memory line on the page (69 DV.10)']
+    return found
+  }, width)
+}
+
+/** Brief 69 FG.4: from 720 px, with the page's text at 200 %, the GPU list is at
+ *  least 45 % of its fieldset and nothing scrolls sideways. Below 720 px the
+ *  grid is one column and it says nothing. */
+async function fieldControlRoom(page, width) {
+  if (width < 720) return []
+  // The main pass keeps the stub's CSP (style-src 'self'): the size goes through
+  // the CSSOM, which the policy does not refuse, never an inline <style>.
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
+  try {
+    await sleep(TEXT_SETTLE_MS)
+    return await page.evaluate((w) => {
+      const out = []
+      const field = document.querySelector('#model-profile-gpu-devices')
+      const list = field?.querySelector('ul.gpu-rows')
+      if (!field || !list) return ['field-control-room: the GPU list is missing (69 FG.4)']
+      const fw = field.getBoundingClientRect().width
+      const lw = list.getBoundingClientRect().width
+      if (lw < fw * 0.45)
+        out.push(`field-control-room: the GPU list is ${Math.round(lw)} px in a ${Math.round(fw)} px field at 200 % text, ${w} px window (69 FG.1)`)
+      const sw = document.documentElement.scrollWidth
+      if (sw > w) out.push(`field-control-room: the page scrolls sideways, ${sw} px in a ${w} px window at 200 % text (69 FG.1)`)
+      return out
+    }, width)
+  } finally {
+    await page.evaluate(() => document.documentElement.style.removeProperty('font-size'))
+  }
+}
+
 /** Brief 67 DC.8: every GPU list box's centre within 1 px of its label span's
  *  first line centre (the span's top plus half its line height), at every width. */
 async function gpuLabelCentres(page, width) {
@@ -5739,6 +5812,8 @@ const PROBES = {
   'tile-failure-whole': tileFailureWhole,
   'instance-failure-gap': instanceFailureGap,
   'gpu-label-centres': gpuLabelCentres,
+  'gpu-memory-indent': gpuMemoryIndent,
+  'field-control-room': fieldControlRoom,
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
   'draft-rows': draftRows,

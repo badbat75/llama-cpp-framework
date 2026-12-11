@@ -2112,7 +2112,7 @@ fieldset.field > .notice + .section-save {
 
 @media (min-width: 45em) {
   .field {
-    grid-template-columns: 15.5rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, min(15.5rem, 45%)) minmax(0, 1fr);
   }
 
   .field-label {
@@ -2391,7 +2391,7 @@ input[type='radio'] {
 
 @media (min-width: 45em) {
   .assets {
-    grid-template-columns: 15.5rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, min(15.5rem, 45%)) minmax(0, 1fr);
   }
 
   .assets dd + dd {
@@ -2897,6 +2897,21 @@ fieldset.delete-files label.check > span + span {
 .gpu-label {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* The memory line of a GPU row starts under the label's words, not at the
+   checkbox's edge (brief 69, DV.7): it describes the checkbox (it sits in the
+   box's aria-describedby) and belongs to the label, so it hangs under the
+   words like the label's own second lines do. 1.25rem is the checkbox (20 px
+   at 16 px text, 40 px at 200 % text) and --space-2 the label's gap. Only the
+   memory line moves: the Weight or Blocks group, the slider, the share and
+   the Move buttons keep the row's left edge, the row's own controls. Measured
+   by injection in Chromium, Firefox and WebKit at 1280 and 320 px, 100 % and
+   200 % text, under devices=cpu and devices=pick (build/ux-review/69/dv2d.js).
+   No new class: the id prefix is the memory line's own (Reflow R1.8's class
+   freeze). */
+.check-list.gpu-rows > li > p[id^='model-profile-gpu-memory-'] {
+  padding-inline-start: calc(1.25rem + var(--space-2));
 }
 
 /* The layer slider of a number field (brief 19, 19 G.13, 19 G.14): an item of

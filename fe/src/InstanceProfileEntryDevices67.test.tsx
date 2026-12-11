@@ -415,12 +415,12 @@ test('67 DV.4 (amended by 67 DB.1): the cpu answer lists only the GPUs the entry
   ).toBeNull()
 })
 
-test('67 DV.4: the cpu answer marks a checked GPU with the outside words on its row', async () => {
+test('67 DV.4 (amended by 69 DV.4): the cpu answer leaves the outside words off a checked GPU row', async () => {
   await entryPage('ROCm0', 'none')
   expect(
-    labelText('ROCm0').endsWith(en('instance-profile-entry-gpu-outside')),
-    'ROCm0 ends with the outside words',
-  ).toBe(true)
+    labelText('ROCm0').includes(en('instance-profile-entry-gpu-outside')),
+    'ROCm0 has no outside words',
+  ).toBe(false)
 })
 
 // ── 67 DB.1 to DB.4: what runs, under cpu and under a set (brief Part C, C1, C2)
@@ -437,7 +437,7 @@ function rowIds(gpus: HTMLElement): string[] {
 /** The words a GPU outside the server profile's set ends its label with. */
 const OUTSIDE = en('instance-profile-entry-gpu-outside')
 
-test('67 DB.1: cpu (Devices none), entry device CUDA0,ROCm0: the list holds exactly those two rows, each labelled outside; unchecking one keeps its row', async () => {
+test('67 DB.1 (amended by 69 DV.4): cpu (Devices none), entry device CUDA0,ROCm0: the list holds exactly those two rows, none labelled outside; unchecking one keeps its row', async () => {
   const { gpus } = await entryPage('CUDA0,ROCm0', 'none')
   expect(rowIds(gpus), "the entry's ids, in its order").toEqual([
     'CUDA0',
@@ -446,8 +446,8 @@ test('67 DB.1: cpu (Devices none), entry device CUDA0,ROCm0: the list holds exac
   expect(labelText('CUDA0'), "the probe's name is on the row").toContain(
     'NVIDIA GeForce RTX 5080',
   )
-  expect(labelText('CUDA0').endsWith(OUTSIDE)).toBe(true)
-  expect(labelText('ROCm0').endsWith(OUTSIDE)).toBe(true)
+  expect(labelText('CUDA0').endsWith(OUTSIDE)).toBe(false)
+  expect(labelText('ROCm0').endsWith(OUTSIDE)).toBe(false)
 
   fireEvent.click(box('ROCm0'))
   expect(box('ROCm0').checked, 'unchecked').toBe(false)
@@ -455,7 +455,7 @@ test('67 DB.1: cpu (Devices none), entry device CUDA0,ROCm0: the list holds exac
     'CUDA0',
     'ROCm0',
   ])
-  expect(labelText('ROCm0').endsWith(OUTSIDE), 'still outside').toBe(true)
+  expect(labelText('ROCm0').endsWith(OUTSIDE), 'still none').toBe(false)
 })
 
 test('67 DB.1: Devices NONE in capitals is the cpu answer too: the same two rows', async () => {
