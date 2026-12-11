@@ -24224,6 +24224,95 @@ fn au1_tune_alone_is_refused_the_configure_verbs() {
     );
 }
 
+#[test]
+fn au1_tune_alone_is_refused_the_instance_lifecycle() {
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m
+            .create_instance(who, "llama.cpp", "", "p")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller creates no instance"
+    );
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m.remove_instance(who, "default")),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller removes no instance"
+    );
+}
+
+#[test]
+fn au1_tune_alone_is_refused_the_hf_token() {
+    // `set_hf_token` takes a principal, not an action: a caller naming none
+    // is refused before any action is asked, tune or not.
+    let (answer, asked) = au1_ask(&[Action::Tune], |m, who| {
+        m.set_hf_token(
+            &super::super::service::Requester {
+                caller: who.clone(),
+                principal: None,
+            },
+            "",
+        )
+    });
+    assert_eq!(
+        (answer, asked),
+        (Err(ManagerError::NotAuthorized), vec![]),
+        "a tune-only caller writes no Hugging Face token"
+    );
+}
+
+#[test]
+fn au1_tune_alone_is_refused_the_server_profile_create_and_delete() {
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m
+            .create_server_profile_named(who, "llama.cpp", "new", "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller creates no server profile"
+    );
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m.delete_server_profile(
+            who,
+            "llama.cpp",
+            "default"
+        )),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller deletes no server profile"
+    );
+}
+
+#[test]
+fn au1_tune_alone_is_refused_the_instance_profile_set_and_model_tags() {
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m
+            .set_instance_profile(who, "default", "p", "")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller points no instance at a profile"
+    );
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m.set_model_profile_tags(
+            who,
+            "qwen",
+            &[]
+        )),
+        (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
+        "a tune-only caller sets no model profile's tags"
+    );
+}
+
+#[test]
+fn au1_tune_alone_withholds_a_server_profile_read() {
+    // The read of a server profile is gated by `control` first: a caller
+    // without it is refused, and `configure` is never asked.
+    assert_eq!(
+        au1_ask(&[Action::Tune], |m, who| m
+            .read_file(Some(who), "server@default.ini")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Control]),
+        "a tune-only caller reads no server profile"
+    );
+}
+
 /// AU1 e2e: a caller granted only `tune` writes `models.ini`, creates, copies
 /// and deletes model profiles, and is refused a server profile write with
 /// nothing written. Runs through `isolated` (`src/tests/mod.rs`).
@@ -24271,5 +24360,56 @@ pub(crate) fn au1_tune_grant_e2e() {
     assert!(
         !sys.join("server@default.ini").exists(),
         "the refused server profile write writes nothing"
+    );
+
+    // The pool reads and the entry verbs, on a pool seeded by hand (the
+    // verbs that write the pool need `configure`, which this caller lacks).
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[p]\nServerProfile = default\n",
+    )
+    .expect("instance-profiles.ini");
+    assert_eq!(
+        m.instance_profiles(&alice)
+            .map(|rows| rows.into_iter().map(|row| row.id).collect::<Vec<_>>()),
+        Ok(vec!["p".to_string()]),
+        "tune grants the instance profile pool read"
+    );
+    assert_eq!(
+        m.instance_profile(&alice, "p").map(|row| row.id),
+        Ok("p".to_string()),
+        "tune grants one instance profile's read"
+    );
+    assert_eq!(
+        m.add_instance_profile_model(&alice, "p", "qwen")
+            .map(|_| ()),
+        Ok(()),
+        "tune grants an entry add"
+    );
+    let pool_now = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    assert_eq!(
+        m.set_instance_profile_model(&alice, "p", "qwen", &[], &pool_now)
+            .map(|_| ()),
+        Ok(()),
+        "tune grants an entry save, at the pool's revision"
+    );
+    assert_eq!(
+        m.remove_instance_profile_model(&alice, "p", "qwen")
+            .map(|_| ()),
+        Ok(()),
+        "tune grants an entry remove"
+    );
+    let models_now = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    assert_eq!(
+        m.write_file_if(&alice, "models.ini", &models_now, &models_now)
+            .map(|_| ()),
+        Ok(()),
+        "tune grants the compare-and-swap write of models.ini"
+    );
+    assert_eq!(
+        m.create_model_profile_named(&alice, "named", "qwen", &[])
+            .map(|_| ()),
+        Ok(()),
+        "tune grants a model profile create from a source"
     );
 }
