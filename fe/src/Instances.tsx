@@ -773,7 +773,8 @@ function Tile({
             // 67 SF.5 and SF.8, in the tile: the failed run answers in the
             // alert, its reason riding in it for a screen reader, the status
             // line empties, and the line under the head row shows the reason
-            // the settling read gave. The reads end with it.
+            // the settling read gave. The outcome words say what the action
+            // was (67 SC.5), as on the page. The reads end with it.
             stop()
             setBusy(null)
             setGate(null)
@@ -782,7 +783,10 @@ function Tile({
               found.failure === null
                 ? { text: t('run-ended-failed'), link: false }
                 : {
-                    text: t('run-failed'),
+                    text:
+                      action === 'stop'
+                        ? t('run-stop-failed')
+                        : t('run-failed'),
                     link: false,
                     reason: found.failure,
                   },

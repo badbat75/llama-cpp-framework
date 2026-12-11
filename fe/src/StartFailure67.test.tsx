@@ -214,7 +214,7 @@ function tileStatus(tile: HTMLElement): HTMLElement {
 function expectOutcomeAlert(alert: HTMLElement, line: string) {
   const text = alert.textContent ?? ''
   expect(
-    text.startsWith('llama-server failed.'),
+    text.startsWith('llama-server did not start.'),
     'the outcome comes first',
   ).toBe(true)
   expect(text.endsWith(`Reason: ${line}`), 'the reason comes after it').toBe(
@@ -397,7 +397,7 @@ test('67 SF.4: Restart: reads deactivating, deactivating, active keep the status
 
 // ── 67 SF.5: a start that fails: the alert carries the reason ────────────
 
-test('67 SF.5: Start, activating then failed with a line: the status line is empty; one role=alert reads llama-server failed. with a visually hidden Reason line, the alert text is both in that order', async () => {
+test('67 SF.5: Start, activating then failed with a line: the status line is empty; one role=alert reads llama-server did not start. with a visually hidden Reason line, the alert text is both in that order', async () => {
   const { bff, main } = await openClock(
     { instances: [row('inactive')] },
     '#/instances/default',
@@ -615,7 +615,7 @@ test('67 SF.10: en_US.json holds the six keys of brief A3 with their English', (
   expect(s['api-instance-failed-other']).toBe(
     'The service ended the run with result {0}.',
   )
-  expect(s['run-failed']).toBe('llama-server failed.')
+  expect(s['run-failed']).toBe('llama-server did not start.')
 })
 
 // ── 67 SF.11: the reason lines wrap ──────────────────────────────────────

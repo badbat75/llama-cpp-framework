@@ -683,7 +683,8 @@ export const EN: Record<string, string> = {
   'api-instance-failed-signal': 'llama-server was ended by signal {0}.',
   'api-instance-failed-timeout': 'llama-server did not become ready in time.',
   'api-instance-failed-other': 'The service ended the run with result {0}.',
-  'run-failed': 'llama-server failed.',
+  'run-failed': 'llama-server did not start.',
+  'run-stop-failed': 'llama-server stopped with an error.',
   'run-timeout':
     'llama-server did not reach the expected state within a minute. The state above keeps updating.',
   // Slice S2 (section 4d): a Stop or Restart that saves snapshots for minutes.

@@ -1325,10 +1325,10 @@ def failure_fields():
     if mode == "none":
         return {"failure": None}
     if mode == "line":
-        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LINE]}}
+        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LINE], "run": "r1"}}
     if mode == "long":
-        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LONG]}}
-    return {"failure": {"key": "instance-failed-exit-code", "args": ["1"]}}
+        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LONG], "run": "r1"}}
+    return {"failure": {"key": "instance-failed-exit-code", "args": ["1"], "run": "r1"}}
 
 
 NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG, "live": NODE_LIVE, "mixed": NODE_MIXED, "readfailed": NODE_READFAILED}

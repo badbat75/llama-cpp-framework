@@ -278,13 +278,18 @@ export default function InstancePage({
           if (found !== undefined && found.state === 'failed') {
             // 67 SF.5: a failed run answers in the alert, its reason riding in
             // it for a screen reader, and the status line empties; the line
-            // under the state shows the reason the settling read gave.
+            // under the state shows the reason the settling read gave. The
+            // outcome words say what the action was (67 SC.5): a Stop ends in
+            // an error of its own, a Start or Restart never started.
             setStatus('')
             setAlert(
               found.failure === null
                 ? { text: t('run-ended-failed'), signIn: false }
                 : {
-                    text: t('run-failed'),
+                    text:
+                      run.action === 'stop'
+                        ? t('run-stop-failed')
+                        : t('run-failed'),
                     reason: found.failure,
                     signIn: false,
                   },
@@ -532,7 +537,7 @@ export default function InstancePage({
             <div className="instance-header">
               <p className="engine">{t('instance-engine', instance.engine)}</p>
               <AddressLine hostname={instance.hostname} port={instance.port} />
-              <p>
+              <p className="instance-state">
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
               </p>

@@ -708,6 +708,7 @@ const STATES = [
     name: 'instance-failed',
     set: 'session=admin&inst=failed&failure=line',
     hash: '#/instances/default',
+    probe: 'instance-failure-gap',
     expect: [
       { selector: '#page-heading', text: DEFAULT_NAME },
       {
@@ -745,6 +746,22 @@ const STATES = [
         selector: 'li.tile p.tile-failure',
         text: FAILURE_CODE,
         message: 'the tile reason line, the keyed text (67 SF.3)',
+      },
+    ],
+  },
+  {
+    // Brief 67 SC.9: the Overview tile of a failed instance whose reason is the
+    // 300-character line: the tile cuts it after three lines, with the text
+    // whole in the DOM (the probe reads the height and the scroll height).
+    name: 'overview-failed-long',
+    set: 'session=admin&inst=failed&failure=long',
+    hash: '#/',
+    probe: 'tile-failure-clamp',
+    expect: [
+      { selector: '#page-heading', text: S['overview-title'] },
+      {
+        selector: 'li.tile p.tile-failure',
+        message: 'the tile reason line, the 300-character line (67 SC.7)',
       },
     ],
   },
@@ -5650,7 +5667,47 @@ async function gpuLabelCentres(page, width) {
   }, width)
 }
 
+/** Brief 67 SC.9: the tile's reason is cut after three lines: its height at most
+ *  three line heights plus 1 px, and more text than it paints (scrollHeight
+ *  over clientHeight). */
+async function tileFailureClamp(page, width) {
+  return page.evaluate((w) => {
+    const p = document.querySelector('li.tile p.tile-failure')
+    if (!p) return ['tile-failure-clamp: the tile reason is missing (67 SC.9)']
+    const found = []
+    const lh = parseFloat(getComputedStyle(p).lineHeight)
+    const line = Number.isNaN(lh) ? parseFloat(getComputedStyle(p).fontSize) * 1.2 : lh
+    const h = p.getBoundingClientRect().height
+    if (h > 3 * line + 1)
+      found.push(`tile-failure-clamp: the reason is ${h.toFixed(1)} px tall, over 3 lines of ${line.toFixed(1)} px at ${w} px (67 SC.7, SC.9)`)
+    if (p.scrollHeight <= p.clientHeight)
+      found.push(`tile-failure-clamp: nothing is cut (scrollHeight ${p.scrollHeight} not over clientHeight ${p.clientHeight}) at ${w} px (67 SC.9)`)
+    return found
+  }, width)
+}
+
+/** Brief 67 SC.9: the instance page's reason sits at most 4 px under the state
+ *  paragraph and at least 12 px above the element that follows it. */
+async function instanceFailureGap(page, width) {
+  return page.evaluate((w) => {
+    const reason = document.querySelector('main p.instance-failure')
+    const state = reason?.previousElementSibling
+    const next = reason?.nextElementSibling
+    if (!reason || !state || !next) return ['instance-failure-gap: the reason or its neighbours are missing (67 SC.9)']
+    const found = []
+    const above = reason.getBoundingClientRect().top - state.getBoundingClientRect().bottom
+    const below = next.getBoundingClientRect().top - reason.getBoundingClientRect().bottom
+    if (above > 4.5)
+      found.push(`instance-failure-gap: the reason sits ${above.toFixed(1)} px under the state, over 4 px, at ${w} px (67 SC.6, SC.9)`)
+    if (below < 11.5)
+      found.push(`instance-failure-gap: the next element is ${below.toFixed(1)} px under the reason, under 12 px, at ${w} px (67 SC.6, SC.9)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'tile-failure-clamp': tileFailureClamp,
+  'instance-failure-gap': instanceFailureGap,
   'gpu-label-centres': gpuLabelCentres,
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
