@@ -2957,8 +2957,13 @@ fn gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe_phase() {
     top.sort_unstable();
     assert_eq!(
         top,
-        vec!["backends", "keys", "options", "revision"],
-        "GW2b2: the answer's keys are the design's, and no more: {answer}"
+        vec!["backends", "keyless", "keys", "options", "revision"],
+        "GW2b2 and NK1: the answer's keys are the design's, and no more: {answer}"
+    );
+    assert_eq!(
+        answer["keyless"],
+        json!(false),
+        "NK1: a node with a key is not keyless over the pipe"
     );
     assert_eq!(
         answer["keys"],

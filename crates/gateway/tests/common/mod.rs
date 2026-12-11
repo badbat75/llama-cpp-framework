@@ -54,6 +54,7 @@ pub fn config(keys: &[&Drawn], backends: Vec<GatewayBackend>) -> GatewayConfig {
             .collect(),
         options: json!({}),
         backends,
+        keyless: false,
     }
 }
 

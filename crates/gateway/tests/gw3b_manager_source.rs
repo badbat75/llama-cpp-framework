@@ -61,6 +61,7 @@ fn gw3b_manager_source_passes_the_answer_on() {
         keys: vec![],
         options: json!({}),
         backends: vec![],
+        keyless: false,
     };
     let source = ManagerSource::new(Box::new(Fake {
         answer: Ok(answer.clone()),
@@ -85,6 +86,7 @@ fn gw3b_manager_source_connects_when_the_manager_comes_later() {
         keys: vec![],
         options: json!({}),
         backends: vec![],
+        keyless: false,
     };
     let up = Arc::new(AtomicBool::new(false));
     let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -125,6 +127,7 @@ fn gw3b_manager_source_reuses_its_connection() {
         keys: vec![],
         options: json!({}),
         backends: vec![],
+        keyless: false,
     };
     let attempts = Arc::new(AtomicUsize::new(0));
     let source = {

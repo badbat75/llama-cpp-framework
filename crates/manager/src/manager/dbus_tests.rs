@@ -5658,6 +5658,11 @@ fn gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only_phase() {
         serde_json::json!([]),
         "GW2b2: a node with no instances answers no backends"
     );
+    assert_eq!(
+        parsed["keyless"],
+        serde_json::json!(true),
+        "NK1: a node with no record is keyless over D-Bus"
+    );
     drop(client);
     let (_server, other) = auth_connect(&core, Some(":1.42"));
     assert_eq!(

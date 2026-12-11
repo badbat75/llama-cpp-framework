@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 const PREFIX: &str = "org.privateai.Manager1.Error.";
 
@@ -946,4 +947,62 @@ fn bl5s_the_settings_document_reads_back_to_the_same_reply() {
     ]);
     let back = node_settings_of(&node_settings_json(&reply));
     assert_eq!(back, Some(reply), "bl5s: the document reads back whole");
+}
+
+// ── NK1: `keyless` in the `GatewayConfig` answer ────────────────────
+
+/// A complete answer's JSON with `keyless` set as given (`None`: the field absent).
+fn nk1_answer(keyless: Option<serde_json::Value>) -> serde_json::Value {
+    let mut v = json!({"revision": "r1", "keys": [], "options": {}, "backends": []});
+    if let Some(keyless) = keyless {
+        v["keyless"] = keyless;
+    }
+    v
+}
+
+/// NK1: a reply with no `keyless` field reads as `false`: the node is not keyless.
+#[test]
+fn nk1_an_absent_keyless_field_reads_as_false() {
+    let cfg = gateway_config_of(&nk1_answer(None)).expect("a complete answer is answered");
+    assert!(
+        !cfg.keyless,
+        "NK1: an absent keyless reads as false: {cfg:?}"
+    );
+}
+
+/// NK1: a `keyless` that is not a bool makes the whole reply no answer.
+#[test]
+fn nk1_a_non_bool_keyless_field_is_no_answer() {
+    assert_eq!(
+        gateway_config_of(&nk1_answer(Some(json!("yes")))),
+        None,
+        "NK1: a keyless that is a string is no answer"
+    );
+}
+
+/// NK1: `keyless` crosses the JSON the transports carry, both values.
+#[test]
+fn nk1_keyless_survives_the_json_round_trip() {
+    for keyless in [true, false] {
+        let cfg = GatewayConfig {
+            revision: "r1".into(),
+            keys: vec![],
+            options: json!({}),
+            backends: vec![],
+            keyless,
+        };
+        let back = gateway_config_of(&gateway_config_json(&cfg)).expect("the answer decodes");
+        assert_eq!(back.keyless, keyless, "NK1: keyless={keyless} round-trips");
+    }
+}
+
+/// NK1: a `keyless` that is null (present, not a bool) makes the reply no answer,
+/// never an absent field read as `false`.
+#[test]
+fn nk1_a_null_keyless_field_is_no_answer() {
+    assert_eq!(
+        gateway_config_of(&nk1_answer(Some(json!(null)))),
+        None,
+        "NK1: a keyless that is null is no answer"
+    );
 }

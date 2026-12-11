@@ -2675,7 +2675,8 @@ fn config_reply() -> Value {
                 "startable": false,
                 "models": []
             }
-        ]
+        ],
+        "keyless": false
     })
 }
 
@@ -2714,6 +2715,7 @@ fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
                     models: vec![],
                 },
             ],
+            keyless: false,
         })
     );
     assert_eq!(sent_frames(&sent), vec![json!({"method": "GatewayConfig"})]);

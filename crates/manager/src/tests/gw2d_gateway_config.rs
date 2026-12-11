@@ -967,3 +967,128 @@ pub(crate) fn gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_questi
         "GW2b2: the gateway's refusal asks the quiet list nothing"
     );
 }
+
+// ── NK1: `keyless` in the answer ────────────────────────────────────
+
+/// No record file is keyless: a node with no key needs none from the gateway.
+pub(crate) fn nk1_a_missing_record_is_keyless_phase() {
+    let _root = fresh_root();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("a node with no record is answered");
+    assert!(cfg.keyless, "NK1: no record is keyless: {cfg:?}");
+}
+
+/// A record that parses with no section is keyless too.
+pub(crate) fn nk1_an_empty_record_is_keyless_phase() {
+    let _root = fresh_root();
+    write_system("gateway-keys.ini", "");
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("an empty record is answered");
+    assert!(cfg.keyless, "NK1: an empty record is keyless: {cfg:?}");
+}
+
+/// The control of the rest: a record holding a key is not keyless.
+pub(crate) fn nk1_a_record_with_a_key_is_not_keyless_phase() {
+    let _root = fresh_root();
+    seed_keys(std::slice::from_ref(&key_record("0a1b2c3d")));
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the record with a key is answered");
+    assert!(
+        !cfg.keyless,
+        "NK1: a node with a key is not keyless: {cfg:?}"
+    );
+}
+
+/// A record that does not parse is closed: no keys, and not keyless either.
+pub(crate) fn nk1_a_corrupt_record_is_not_keyless_phase() {
+    let _root = fresh_root();
+    write_system("gateway-keys.ini", "this is not a record\n[[[\n");
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("a corrupt record is answered, not refused");
+    assert!(
+        !cfg.keyless,
+        "NK1: a record that does not parse is not keyless: {cfg:?}"
+    );
+}
+
+/// A record that is not UTF-8 is closed the same way: not keyless.
+pub(crate) fn nk1_a_non_utf8_record_is_not_keyless_phase() {
+    let _root = fresh_root();
+    std::fs::create_dir_all(record_path().parent().expect("a parent")).expect("the folder");
+    std::fs::write(record_path(), [0xff, 0xfe, 0x00, b'k', 0x80]).expect("a non-UTF-8 record");
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("a non-UTF-8 record is answered, not refused");
+    assert!(
+        !cfg.keyless,
+        "NK1: a record that is not UTF-8 is not keyless: {cfg:?}"
+    );
+}
+
+/// A record that cannot be read whole fails the call, never a keyless answer. The
+/// control: the same node answers while its record is readable.
+pub(crate) fn nk1_an_unreadable_record_fails_the_call_phase() {
+    let _root = fresh_root();
+    seed_keys(std::slice::from_ref(&key_record("0a1b2c3d")));
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    assert!(
+        m.gateway_config(&requester(GATEWAY)).is_ok(),
+        "NK1 control: the readable record is answered"
+    );
+    unreadable_record();
+    let answer = m.gateway_config(&requester(GATEWAY));
+    assert!(
+        answer.is_err(),
+        "NK1: an unreadable record is an error, not a keyless answer: {answer:?}"
+    );
+}
+
+/// `keyless` is in the revision: a corrupt record (not keyless) and no record
+/// (keyless) with the same keys and rows answer different revisions.
+pub(crate) fn nk1_the_keyless_field_changes_the_revision_phase() {
+    let _root = fresh_root();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let keyless = m.gateway_config(&requester(GATEWAY)).expect("answered");
+    assert!(keyless.keyless, "NK1 control: no record is keyless");
+    write_system("gateway-keys.ini", "this is not a record\n[[[\n");
+    let closed = m.gateway_config(&requester(GATEWAY)).expect("answered");
+    assert!(
+        !closed.keyless,
+        "NK1 control: a corrupt record is not keyless"
+    );
+    assert_eq!(keyless.keys, closed.keys, "NK1 control: the same keys");
+    assert_ne!(
+        keyless.revision, closed.revision,
+        "NK1: keyless changes the revision"
+    );
+}
+
+/// A record over the size bound is closed, never keyless: padded with comment
+/// lines it parses as no section at all, so only the bound keeps it from keyless.
+pub(crate) fn nk1_a_record_over_the_size_bound_is_not_keyless_phase() {
+    let _root = fresh_root();
+    let padding = "# pad\n".repeat(256 * 1024 / 6 + 1);
+    write_system("gateway-keys.ini", &padding);
+    assert!(
+        std::fs::metadata(record_path()).expect("the record").len() > 256 * 1024,
+        "NK1: the fixture is over the bound"
+    );
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("an oversized record is answered, not refused");
+    assert!(
+        !cfg.keyless,
+        "NK1: a record over the size bound is not keyless: {cfg:?}"
+    );
+    assert!(cfg.keys.is_empty(), "NK1: and it answers no keys: {cfg:?}");
+}

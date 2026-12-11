@@ -679,6 +679,8 @@ pub struct GatewayConfig {
     /// Empty at first (GW9's trusted proxies land here).
     pub options: serde_json::Value,
     pub backends: Vec<GatewayBackend>,
+    /// True while the node has no key: the gateway answers without one (NK1, ARCHITECTURE.md "No key, no header").
+    pub keyless: bool,
 }
 
 /// One key of a `GatewayConfig`: its id and the SHA-256 of its text, never the text.
@@ -714,6 +716,7 @@ pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
                 .map(|m| json!({"name": m.name, "profile": m.profile}))
                 .collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "keyless": cfg.keyless,
     })
 }
 
@@ -764,11 +767,18 @@ pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    // NK1: `keyless` is optional, an earlier manager leaves it out: absent is
+    // false, a value that is not a bool is no answer.
+    let keyless = match v.get("keyless") {
+        None => false,
+        Some(value) => value.as_bool()?,
+    };
     Some(GatewayConfig {
         revision: text(v, "revision")?,
         keys,
         options: v.get("options")?.clone(),
         backends,
+        keyless,
     })
 }
 

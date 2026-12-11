@@ -61,13 +61,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if who.principal.is_some() || !self.authority.is_gateway(&who.caller) {
             return Err(ManagerError::NotAuthorized);
         }
-        let keys = self.gateway_keys()?;
+        let (keys, keyless) = self.gateway_keys()?;
         let backends = self.gateway_backends()?;
         let cfg = GatewayConfig {
             revision: REVISION_PLACEHOLDER.to_string(),
             keys,
             options: serde_json::json!({}),
             backends,
+            keyless,
         };
         let rows = cfg.backends.len();
         let mut answer = bound_gateway_answer(gateway_config_json(&cfg), GATEWAY_ANSWER_MAX_BYTES);
@@ -77,24 +78,30 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         gateway_config_of(&answer).ok_or(ManagerError::Io(std::io::ErrorKind::InvalidData))
     }
 
-    /// The key hashes. No record is no keys; a record that does not parse is no
-    /// keys too, logged once when it begins; one that cannot be read is an error.
-    fn gateway_keys(&self) -> Result<Vec<GatewayKey>, ManagerError> {
+    /// The key hashes, and whether the node is keyless: `true` only when the
+    /// record reads with no record in it (the file absent, or parsed with no
+    /// section). A record that does not parse is no keys and not keyless
+    /// either, logged once when it begins; one that cannot be read is an error.
+    fn gateway_keys(&self) -> Result<(Vec<GatewayKey>, bool), ManagerError> {
         match read_records(&record_path()) {
             Ok(records) => {
                 self.note_corrupt(false);
-                Ok(records
-                    .into_iter()
-                    .map(|record| GatewayKey {
-                        id: record.id,
-                        sha256: record.sha256,
-                    })
-                    .collect())
+                let keyless = records.is_empty();
+                Ok((
+                    records
+                        .into_iter()
+                        .map(|record| GatewayKey {
+                            id: record.id,
+                            sha256: record.sha256,
+                        })
+                        .collect(),
+                    keyless,
+                ))
             }
             // A record that is not UTF-8 is unparsable too (its read says so).
             Err(ManagerError::Invalid(_) | ManagerError::Io(std::io::ErrorKind::InvalidData)) => {
                 self.note_corrupt(true);
-                Ok(Vec::new())
+                Ok((Vec::new(), false))
             }
             Err(e) => Err(e),
         }

@@ -2464,6 +2464,72 @@ fn gw2d_the_revision_names_the_answer() {
     );
 }
 
+// NK1 (ARCHITECTURE.md "No key, no header"): `keyless` in the answer, one phase per test in `gw2d_gateway_config.rs`.
+
+#[test]
+fn nk1_a_missing_record_is_keyless() {
+    isolated(
+        "tests::nk1_a_missing_record_is_keyless",
+        crate::tests::gw2d_gateway_config::nk1_a_missing_record_is_keyless_phase,
+    );
+}
+
+#[test]
+fn nk1_an_empty_record_is_keyless() {
+    isolated(
+        "tests::nk1_an_empty_record_is_keyless",
+        crate::tests::gw2d_gateway_config::nk1_an_empty_record_is_keyless_phase,
+    );
+}
+
+#[test]
+fn nk1_a_record_with_a_key_is_not_keyless() {
+    isolated(
+        "tests::nk1_a_record_with_a_key_is_not_keyless",
+        crate::tests::gw2d_gateway_config::nk1_a_record_with_a_key_is_not_keyless_phase,
+    );
+}
+
+#[test]
+fn nk1_a_corrupt_record_is_not_keyless() {
+    isolated(
+        "tests::nk1_a_corrupt_record_is_not_keyless",
+        crate::tests::gw2d_gateway_config::nk1_a_corrupt_record_is_not_keyless_phase,
+    );
+}
+
+#[test]
+fn nk1_a_non_utf8_record_is_not_keyless() {
+    isolated(
+        "tests::nk1_a_non_utf8_record_is_not_keyless",
+        crate::tests::gw2d_gateway_config::nk1_a_non_utf8_record_is_not_keyless_phase,
+    );
+}
+
+#[test]
+fn nk1_an_unreadable_record_fails_the_call() {
+    isolated(
+        "tests::nk1_an_unreadable_record_fails_the_call",
+        crate::tests::gw2d_gateway_config::nk1_an_unreadable_record_fails_the_call_phase,
+    );
+}
+
+#[test]
+fn nk1_the_keyless_field_changes_the_revision() {
+    isolated(
+        "tests::nk1_the_keyless_field_changes_the_revision",
+        crate::tests::gw2d_gateway_config::nk1_the_keyless_field_changes_the_revision_phase,
+    );
+}
+
+#[test]
+fn nk1_a_record_over_the_size_bound_is_not_keyless() {
+    isolated(
+        "tests::nk1_a_record_over_the_size_bound_is_not_keyless",
+        crate::tests::gw2d_gateway_config::nk1_a_record_over_the_size_bound_is_not_keyless_phase,
+    );
+}
+
 #[test]
 fn gw2d_a_root_caller_and_a_pai_member_are_refused_the_configuration() {
     isolated(

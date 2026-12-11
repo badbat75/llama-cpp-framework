@@ -68,7 +68,9 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 11 carries the BLs4 change, `InstanceFailure` guarded as `control` is with
 /// its `As` form, the reason of an instance's failed run; the rows of
 /// `ListInstances` and `Instances` carry no reason, the reason travelling
-/// only through that method.
+/// only through that method. 11 also carries the NK1 change, the top-level
+/// `keyless` of the `GatewayConfig` answer (ARCHITECTURE.md "No key, no
+/// header"): an additive reply field, the number unchanged.
 pub const PROTOCOL: u32 = 11;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a

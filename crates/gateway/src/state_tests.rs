@@ -16,6 +16,7 @@ fn gw3_debug_of_the_answer_holds_no_hash() {
         }],
         options: json!({}),
         backends: vec![],
+        keyless: false,
     };
     let answer = Answer::from_config(&config).expect("a good answer");
     let debug = format!("{answer:?}");
