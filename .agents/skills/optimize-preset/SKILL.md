@@ -234,6 +234,9 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   --campaign <model>-<key>-<yyyymmdd> --question "<what this answers>"
 ```
 
+- `--db <path>` records this run in that database instead of `settings.ini` `BenchDb` (on this
+  machine the public `benchmarks/bench.db`): use it for a test or unattended run; blank is
+  refused; `bench query`, `answer` and `publish` keep `BenchDb` (AU5).
 - `--values` with commas inside a value (`device`, `tensor-split`): separate with `;`,
   and end a single such value with one (`'16,50;'`): without a `;` the spec splits on
   `,` and sweeps `16` and `50`. `unset` removes the key for a leg. Ranges: `2..8`.

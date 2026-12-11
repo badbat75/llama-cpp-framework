@@ -35,7 +35,7 @@ pai bench publish sweep-20261016-181500 --to benchmarks/bench.db
 by a fingerprint over its description, not by id), the engine's logs and the report
 included, and refuses a campaign already here. To record straight into this file instead,
 point the configurator at it: `BenchDb = <clone>/benchmarks/bench.db` in its
-`settings.ini`. Before committing, check the file for credentials (`strings bench.db`).
+`settings.ini`. An unattended or test run goes elsewhere with `pai bench run --db <path>`: that run's campaign is recorded in the named database instead of `BenchDb` (a blank path is refused, a path is kept as given, `settings.ini` is never written; `bench query`, `answer` and `publish` still use `BenchDb`: `crates/app/src/bench/db.rs` `run_path`, AU5 aacf82ff). Before committing, check the file for credentials (`strings bench.db`).
 
 ## Specs: the method, versioned
 
