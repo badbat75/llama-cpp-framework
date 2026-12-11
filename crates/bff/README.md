@@ -1203,6 +1203,18 @@ model profile, the instance, the key and the device; through the model profile s
 key (`field_of` in `model_profiles.rs`), and the entry's save answers the key with no `field`, the fe
 naming it in the section's alert (`fe/src/InstanceProfilePage.tsx`).
 
+A model's own `device` is bounded apart (DV1 ce78ccec, DV1b 947149db): the render writes it as the
+model's pin while `checks::devices_outside` leaves it inside `Devices`, else as `Devices` (an unset
+`Devices` bounds nothing: [crates/README.md](../README.md#through-the-manager-linux-windows), the
+Running bullet), so the check above does not judge it. The instance profile's entry save
+(`PUT /api/profiles/instance/{id}/models/{model}`) does, before writing anything: a `device` the
+entry does not already hold that names a GPU outside the `Devices` of that instance profile's server
+profile is 422 `model-profile-device-outside`, args the model profile, the instance profile (its
+name, else its id), the key and the device, with no `field` (`service.rs` `check_entry_device_bound`;
+`instance_pool.rs` `refused_of`). A value the entry already holds is never refused, so a pin saved
+outside before DV1 stays until it is changed; a body with no `device`, and a server profile with no
+`Devices` or whose file cannot be read, judge nothing.
+
 ### The model info
 
 `GET /api/profiles/model/{id}/model-info` (`model_profiles.rs` `model_info`, e1de6be slice L2, the
