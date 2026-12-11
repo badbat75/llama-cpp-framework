@@ -549,6 +549,31 @@ fn gq2a_6_a_non_integer_figure_is_refused_naming_its_key() {
     }
 }
 
+/// GQ2a (review leftover): a figure past the integer range is refused naming its
+/// key, never read as a wrapped number.
+#[test]
+fn gq2a_9_an_overflowing_figure_is_refused_naming_its_key() {
+    for key in ["InFlight", "QueueLength", "QueueWait", "BodySize"] {
+        assert_eq!(
+            parse(&format!("[Gateway]\n{key} = 99999999999999999999\n")),
+            Err(refused("Gateway", key)),
+            "{key} past the range is refused"
+        );
+    }
+}
+
+/// GQ2a (review leftover): a figure key with no value is refused naming its key.
+#[test]
+fn gq2a_10_an_empty_figure_is_refused_naming_its_key() {
+    for key in ["InFlight", "QueueLength", "QueueWait", "BodySize"] {
+        assert_eq!(
+            parse(&format!("[Gateway]\n{key} =\n")),
+            Err(refused("Gateway", key)),
+            "{key} with no value is refused"
+        );
+    }
+}
+
 /// GQ2a: the judges the manager's save and the gateway's start share each
 /// refuse with their own key, and pass the value they are given.
 #[test]
@@ -568,4 +593,24 @@ fn gq2a_7_each_figure_judge_refuses_with_its_own_key() {
     assert_eq!(judge_body_size(32), Ok(32));
     assert_eq!(judge_body_size(0), Err("gateway-body-size-invalid"));
     assert_eq!(judge_body_size(1025), Err("gateway-body-size-invalid"));
+}
+
+/// GQ2b: every refusal key the gateway's figures and the `gateway` save answer
+/// has a text in `cli.toml` (`strings_lint` checks the keys the code asks, not these).
+#[test]
+fn gq2b_each_figure_refusal_key_has_a_text_in_cli_toml() {
+    let cli = include_str!("../strings/cli.toml");
+    for key in [
+        "gateway-in-flight-invalid",
+        "gateway-queue-length-invalid",
+        "gateway-queue-wait-invalid",
+        "gateway-body-size-invalid",
+        "gateway-setting-invalid",
+    ] {
+        let line = format!("{key} = ");
+        assert!(
+            cli.lines().any(|l| l.starts_with(&line)),
+            "GQ2b: {key} has no text in cli.toml"
+        );
+    }
 }

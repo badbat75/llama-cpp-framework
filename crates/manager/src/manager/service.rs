@@ -1624,9 +1624,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// SHA-256 (lowercase hex) of the section's `Bind`, `Port` and `Listen`
     /// lines and nothing else ([`listen_revision`], BL2b D3), so a line
     /// outside those three (a comment, another key) moves no save; `""` when
-    /// the file is missing. Every other setting's revision is the `""` its
-    /// save judges against its own line.
+    /// the file is missing. GQ2b: the one setting `gateway` answers the
+    /// revision of its seven lines
+    /// ([`pai_core::gateway_cfg::setting_revision`]). Every other setting's
+    /// revision is the `""` its save judges against its own line.
     pub fn setting_revision(&self, name: &str) -> Result<String, ManagerError> {
+        if name == pai_core::node_settings::GATEWAY {
+            let path = crate::paths::system_config_dir().join("gateway.ini");
+            return match std::fs::read_to_string(&path) {
+                Ok(text) => Ok(pai_core::gateway_cfg::setting_revision(&text)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+                Err(e) => Err(ManagerError::Io(e.kind())),
+            };
+        }
         let (path, section) = match pai_core::node_settings::Setting::from_name(name) {
             Some(pai_core::node_settings::Setting::WebListen) => {
                 (pai_core::bff_cfg::config_path(), "Bff")
@@ -1765,6 +1775,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Self {
         self.models_dir_probe = Box::new(probe);
         self
+    }
+
+    /// GQ2b: the gateway's figures (ARCHITECTURE.md "Waiting for a place"):
+    /// each figure's line in `gateway.ini`, the figure in use, the first
+    /// refused line's reason and the section revision the `gateway` save
+    /// judges ([`pai_core::gateway_cfg::figures`]). `None` while there is no
+    /// `gateway.ini`. The gateway's own account is refused `NotAuthorized`
+    /// before any file is read, as [`node_settings`] refuses it.
+    pub fn gateway_figures(
+        &self,
+        who: &Caller,
+    ) -> Result<Option<pai_core::node_settings::GatewayFigures>, ManagerError> {
+        if self.authority.is_gateway(who) {
+            return Err(ManagerError::NotAuthorized);
+        }
+        let path = crate::paths::system_config_dir().join("gateway.ini");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        Ok(Some(pai_core::gateway_cfg::figures(&text)))
     }
 
     /// NS2: `NodeSettings`, no right asked, the gateway's account refused
@@ -2332,7 +2364,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// own line, `""` for none): another value now is [`ManagerError::Changed`]
     /// with nothing written. `web.listen`, `gateway.listen`,
     /// `node.engine-ports` and `node.models-dir` are the settings this manager
-    /// writes; a `gateway.listen` save try-restarts an active gateway, an
+    /// writes, and GQ2b's one setting `gateway` ([`pai_core::node_settings::GATEWAY`],
+    /// not in the closed list until its row joins `NodeSettings`): a
+    /// `gateway.listen` save try-restarts an active gateway, an
     /// inactive one stays stopped, a `node.models-dir` save probes the folder
     /// as the instance account (NS6a), and a save whose value is the file's own
     /// line probes nothing (the component holds that address itself). Every
@@ -2348,6 +2382,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            // GQ2b: the one setting `gateway`, the address and the four figures
+            // of `gateway.ini` in one save ([`Self::set_gateway`]).
+            if key == pai_core::node_settings::GATEWAY {
+                return self.set_gateway(value, expected);
+            }
             match pai_core::node_settings::Setting::from_name(key) {
                 Some(pai_core::node_settings::Setting::GatewayListen) => {
                     self.set_gateway_listen(value, expected)
@@ -2565,6 +2604,121 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(())
     }
 
+    /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, ARCHITECTURE.md
+    /// "Waiting for a place"), under the `writing` lock: the gateway's address
+    /// and its four figures in one save of `gateway.ini`. The value is a JSON
+    /// object of `bind`, `port`, `inFlight`, `queueLength`, `queueWait` and
+    /// `bodySize`, every member optional: absent keeps the file's line, `null`
+    /// removes it, a value sets it; `bind` and `port` come together or not at
+    /// all. In order, nothing written before the last step: no `gateway.ini`
+    /// is `gateway-not-installed`; the value's shape
+    /// ([`parse_gateway_value`]); the address, when present and not the file's
+    /// own choice, judged as [`Self::judge_listen_choice`] judges a choice;
+    /// the four figures present, in the table's order, each with its own judge
+    /// ([`pai_core::gateway_cfg::judge_in_flight`] and its twins), the first
+    /// refusal answering; `expected` against the section revision
+    /// ([`pai_core::gateway_cfg::setting_revision`]); the address probe
+    /// ([`Self::probe_bind_choice`]), only when the address changes; the
+    /// edited text written whole, every other byte kept ([`bind_form`] for the
+    /// address, [`pai_core::ini::text`] for the figure lines); and one
+    /// try-restart of an active gateway, an inactive one staying stopped to run
+    /// the new settings at its next start. A value equal to the file's lines
+    /// writes nothing and restarts nothing.
+    fn set_gateway(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
+        let path = crate::paths::system_config_dir().join("gateway.ini");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "gateway-not-installed",
+                    values: vec![],
+                }))
+            }
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let value = parse_gateway_value(value)?;
+        // The address, when present and not the file's own choice: the file's
+        // own choice judges nothing, as the literal form's own line is
+        // ([`Self::set_gateway_listen`]).
+        let address = match &value.address {
+            Some(Some((bind, port))) if !file_holds_choice(&text, bind, *port) => Some(
+                self.judge_listen_pair(Component::Gateway, "Gateway", &text, bind, *port, || {
+                    one_value_refusal("node-listen-invalid", &port.to_string())
+                })?,
+            ),
+            _ => None,
+        };
+        // The four figures, in the table's order: the first refusal answers,
+        // its value the argument.
+        let judges: [FigureEntry; 4] = [
+            (value.in_flight, pai_core::gateway_cfg::judge_in_flight),
+            (
+                value.queue_length,
+                pai_core::gateway_cfg::judge_queue_length,
+            ),
+            (value.queue_wait, pai_core::gateway_cfg::judge_queue_wait),
+            (value.body_size, pai_core::gateway_cfg::judge_body_size),
+        ];
+        for (figure, judge) in judges {
+            if let Some(Some(number)) = figure {
+                judge(number).map_err(|key| {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key,
+                        values: vec![number.to_string()],
+                    })
+                })?;
+            }
+        }
+        // The revision: the section's seven lines as they are.
+        if expected != pai_core::gateway_cfg::setting_revision(&text) {
+            return Err(ManagerError::Changed);
+        }
+        // The probe, before the write, only when the address changes.
+        if let Some((bind, port)) = &address {
+            self.probe_bind_choice(bind, *port, pai_core::gateway_cfg::listen_at(&path))?;
+        }
+        // The write: `bind_form` for the address, the figure lines set or
+        // removed, every other byte kept.
+        let mut written = text.clone();
+        if let Some((bind, port)) = &address {
+            written = bind_form(&written, "Gateway", bind, *port);
+        }
+        if value.address == Some(None) {
+            written = pai_core::ini::text::remove_key(&written, "Gateway", "Bind");
+            written = pai_core::ini::text::remove_key(&written, "Gateway", "Port");
+        }
+        for (key, figure) in [
+            ("InFlight", value.in_flight),
+            ("QueueLength", value.queue_length),
+            ("QueueWait", value.queue_wait),
+            ("BodySize", value.body_size),
+        ] {
+            match figure {
+                Some(Some(number)) => {
+                    written =
+                        pai_core::ini::text::set_key(&written, "Gateway", key, &number.to_string());
+                }
+                Some(None) => {
+                    written = pai_core::ini::text::remove_key(&written, "Gateway", key);
+                }
+                None => {}
+            }
+        }
+        if written == text {
+            // A value equal to the file's lines: nothing written, nothing
+            // restarted.
+            return Ok(());
+        }
+        super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        if let Ok(Some(UnitState::Active)) = self.components.state(Component::Gateway) {
+            self.components
+                .try_restart(Component::Gateway)
+                .map_err(ManagerError::Service)?;
+        }
+        Ok(())
+    }
+
     /// BL2: the `web.listen` save of a `{"bind", "port"}` choice, under the
     /// `writing` lock: as [`Self::set_gateway_listen_choice`], the web service
     /// restarted after a grace on a thread of its own, as the literal form's
@@ -2598,12 +2752,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// BL2: the choice a `{"bind", "port"}` listen value holds, judged: the
     /// value parsed (a value that is no object of a string `bind` and a number
     /// `port` is `node-listen-invalid`, the key of a listen save whose value is
-    /// no address), the port through [`judge_component_listen`] as a synthetic
-    /// literal `0.0.0.0:<port>` (the same rules as any listen save's port: 1024
-    /// up, not in the engines' range, held by no other component or instance)
-    /// and the bind through [`pai_core::checks::bind_value`] (its grammar, the
-    /// machine's interfaces, and the names the file's stored `Bind` already
-    /// holds: an unplugged NIC blocks no port change).
+    /// no address) and the pair judged by [`Self::judge_listen_pair`].
     fn judge_listen_choice(
         &self,
         component: Component,
@@ -2613,7 +2762,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<(pai_core::bind::Bind, u16), ManagerError> {
         let invalid = || one_value_refusal("node-listen-invalid", value);
         let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| invalid())?;
-        let bind_text = parsed
+        let bind = parsed
             .get("bind")
             .and_then(|bind| bind.as_str())
             .ok_or_else(invalid)?;
@@ -2621,6 +2770,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .get("port")
             .and_then(|port| port.as_u64())
             .ok_or_else(invalid)?;
+        self.judge_listen_pair(component, section, text, bind, port, invalid)
+    }
+
+    /// BL2: the pair a listen choice names, judged (GQ2b's `gateway` save
+    /// calls it with the address its value names): the port through
+    /// [`judge_component_listen`] as a synthetic literal `0.0.0.0:<port>` (the
+    /// same rules as any listen save's port: 1024 up, not in the engines'
+    /// range, held by no other component or instance) and the bind through
+    /// [`pai_core::checks::bind_value`] (its grammar, the machine's
+    /// interfaces, and the names the file's stored `Bind` already holds: an
+    /// unplugged NIC blocks no port change). `invalid` is the refusal of a
+    /// port that is no port (one outside u16), the caller's own argument for
+    /// it: BL5s (brief 66 P3) names the port, not the JSON value.
+    fn judge_listen_pair(
+        &self,
+        component: Component,
+        section: &str,
+        text: &str,
+        bind: &str,
+        port: u64,
+        invalid: impl FnOnce() -> ManagerError,
+    ) -> Result<(pai_core::bind::Bind, u16), ManagerError> {
         // The port, judged as any listen save's port: the synthetic literal
         // carries it through the same rules. The refusal that is no address
         // (a port below 1024, one outside u16) names the port, not the
@@ -2641,10 +2812,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // The bind choice, against the machine's interfaces and the names the
         // file's stored `Bind` already holds.
         let stored = record_key(text, section, "Bind").unwrap_or_default();
-        pai_core::checks::bind_value(bind_text, &stored, &bind_interfaces(&(self.interfaces)()))
+        pai_core::checks::bind_value(bind, &stored, &bind_interfaces(&(self.interfaces)()))
             .map_err(ManagerError::Invalid)?;
-        let bind = pai_core::bind::parse(bind_text).map_err(ManagerError::Invalid)?;
-        Ok((bind, u16::try_from(port).map_err(|_| invalid())?))
+        let choice = pai_core::bind::parse(bind).map_err(ManagerError::Invalid)?;
+        Ok((choice, u16::try_from(port).map_err(|_| invalid())?))
     }
 
     /// BL2: the probe of a `{"bind", "port"}` choice: every address the choice
@@ -7457,6 +7628,99 @@ fn bind_form(text: &str, section: &str, bind: &pai_core::bind::Bind, port: u16) 
     }
     out = pai_core::ini::text::set_key(&out, section, "Bind", &pai_core::bind::canonical(bind));
     pai_core::ini::text::set_key(&out, section, "Port", &port.to_string())
+}
+
+/// The one `gateway` setting's value as [`parse_gateway_value`] read it
+/// (GQ2b): the address as a pair and the four figures, each member in one of
+/// three states: absent (the file's line stays), `null` (the line goes) or a
+/// value. `address` is `Some(Some(..))` when the value sets the pair,
+/// `Some(None)` when both members are `null` (the pair's removal) and `None`
+/// when neither is in the value.
+struct GatewayValue {
+    address: Option<Option<(String, u64)>>,
+    in_flight: Option<Option<i64>>,
+    queue_length: Option<Option<i64>>,
+    queue_wait: Option<Option<i64>>,
+    body_size: Option<Option<i64>>,
+}
+
+/// One figure of a [`GatewayValue`] beside the judge of its bounds
+/// ([`pai_core::gateway_cfg::judge_in_flight`] and its twins, GQ2a): the
+/// figure's member in its three states, and the judge the `gateway` save runs
+/// against it.
+type FigureEntry = (Option<Option<i64>>, fn(i64) -> Result<u32, &'static str>);
+
+/// The `gateway` save's value read (GQ2b): a JSON object of `bind`, `port`,
+/// `inFlight`, `queueLength`, `queueWait` and `bodySize`, every member
+/// optional and no other member: `bind` and `port` together or not at all (a
+/// string `bind` and a whole `port` set them, both `null` remove them), each
+/// figure a whole number setting its line or `null` removing it. A non-object,
+/// a member outside the six, `bind` without its `port` or the other way round,
+/// a figure that is no whole number and no field at all are
+/// `gateway-setting-invalid`, nothing written; a figure inside i64 but past
+/// its bounds is judged by the save, not here.
+fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
+    let invalid = || one_value_refusal("gateway-setting-invalid", value);
+    let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| invalid())?;
+    let members = parsed.as_object().ok_or_else(invalid)?;
+    let figure = |member: &serde_json::Value| -> Result<Option<i64>, ManagerError> {
+        match member {
+            serde_json::Value::Null => Ok(None),
+            other => other.as_i64().map(Some).ok_or_else(invalid),
+        }
+    };
+    let mut out = GatewayValue {
+        address: None,
+        in_flight: None,
+        queue_length: None,
+        queue_wait: None,
+        body_size: None,
+    };
+    let mut fields = 0;
+    for (name, member) in members {
+        fields += 1;
+        match name.as_str() {
+            "bind" | "port" => {}
+            "inFlight" => out.in_flight = Some(figure(member)?),
+            "queueLength" => out.queue_length = Some(figure(member)?),
+            "queueWait" => out.queue_wait = Some(figure(member)?),
+            "bodySize" => out.body_size = Some(figure(member)?),
+            _ => return Err(invalid()),
+        }
+    }
+    // `bind` and `port` come together or not at all: the address is one
+    // choice, as BL2 judges it.
+    match (members.get("bind"), members.get("port")) {
+        (None, None) => {}
+        (Some(bind), Some(port)) if bind.is_null() && port.is_null() => {
+            out.address = Some(None);
+        }
+        (Some(bind), Some(port)) => {
+            let (Some(bind), Some(port)) = (bind.as_str(), port.as_u64()) else {
+                return Err(invalid());
+            };
+            out.address = Some(Some((bind.to_string(), port)));
+        }
+        _ => return Err(invalid()),
+    }
+    if fields == 0 {
+        return Err(invalid());
+    }
+    Ok(out)
+}
+
+/// Whether the file already holds the choice `bind` on `port` (GQ2b): its
+/// `Bind` parses to the same choice and its `Port` is the same port. The
+/// file's own choice judges nothing and is not probed, as the literal form's
+/// own line is ([`Manager::set_gateway_listen`]).
+fn file_holds_choice(text: &str, bind: &str, port: u64) -> bool {
+    let held = record_key(text, "Gateway", "Bind")
+        .and_then(|value| pai_core::bind::parse(&value).ok())
+        .zip(record_key(text, "Gateway", "Port").and_then(|value| value.parse::<u64>().ok()));
+    match (held, pai_core::bind::parse(bind).ok()) {
+        (Some((held_bind, held_port)), Some(bind)) => held_bind == bind && held_port == port,
+        _ => false,
+    }
 }
 
 /// The row of a component's `Listen`: the file's line, the address its reader

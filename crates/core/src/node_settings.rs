@@ -80,6 +80,39 @@ pub fn apply(text: &str, setting: Setting, value: &str) -> String {
     out
 }
 
+/// The one setting that writes the gateway's address and its four figures in
+/// one save (GQ2b, ARCHITECTURE.md "Waiting for a place"): `gateway.ini`'s
+/// `[Gateway]` section, the seven lines [`gateway_cfg::setting_revision`]
+/// covers. Its name is not in [`Setting`]'s closed list until the `gateway`
+/// row joins `NodeSettings` (GQ2c and GQ3); until then the manager routes the
+/// name to its own write and the read is [`gateway_cfg::figures`].
+pub const GATEWAY: &str = "gateway";
+
+/// One figure of the gateway's limits as the read answers it (GQ2b): the
+/// file's line, absent when the section holds none, and the figure in use
+/// (the design's default when there is no line, and when a line the bounds
+/// refuse).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Figure {
+    pub value: Option<String>,
+    pub effective: u32,
+}
+
+/// The gateway's figures as the read answers them (GQ2b): the four figures,
+/// the section revision the one save judges ([`gateway_cfg::setting_revision`])
+/// and the first refused line's reason. [`gateway_cfg::figures`] builds it
+/// from the file's text; the `gateway` row of `NodeSettings` (GQ2c) will carry
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayFigures {
+    pub in_flight: Figure,
+    pub queue_length: Figure,
+    pub queue_wait: Figure,
+    pub body_size: Figure,
+    pub revision: String,
+    pub reason: Option<crate::client::Reason>,
+}
+
 #[cfg(test)]
 #[path = "node_settings_tests.rs"]
 mod tests;

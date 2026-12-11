@@ -136,6 +136,8 @@ mod bl5s_settings_rows;
 // BL5u (brief 66 section 0, P2): each instance row carries its urls; one isolated phase per test.
 mod bl5u_instance_urls;
 mod ns4_set_node_setting;
+// GQ2b: the gateway's one setting `gateway` (one isolated phase per test in `gq2b_gateway_setting.rs`).
+mod gq2b_gateway_setting;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
 mod ns6a_models_dir;
@@ -4688,5 +4690,230 @@ fn bl5u_1e_an_earlier_hostname_literal_gives_its_url() {
     isolated(
         "tests::bl5u_1e_an_earlier_hostname_literal_gives_its_url",
         crate::tests::bl5u_instance_urls::bl5u_1e_an_earlier_hostname_literal_gives_its_url_phase,
+    );
+}
+
+// GQ2b: `SetNodeSetting("gateway")` and the figures' reading (one isolated phase per test in `gq2b_gateway_setting.rs`).
+#[test]
+fn gq2b_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created() {
+    isolated(
+        "tests::gq2b_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created",
+        crate::tests::gq2b_gateway_setting::gq2b_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_refused_address_with_valid_figures_writes_nothing() {
+    isolated(
+        "tests::gq2b_a_refused_address_with_valid_figures_writes_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_refused_address_with_valid_figures_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_valid_address_with_an_out_of_bounds_figure_writes_nothing() {
+    isolated(
+        "tests::gq2b_a_valid_address_with_an_out_of_bounds_figure_writes_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_valid_address_with_an_out_of_bounds_figure_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_two_refused_figures_answer_the_first_in_table_order() {
+    isolated(
+        "tests::gq2b_two_refused_figures_answer_the_first_in_table_order",
+        crate::tests::gq2b_gateway_setting::gq2b_two_refused_figures_answer_the_first_in_table_order_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_malformed_value_is_gateway_setting_invalid_and_writes_nothing() {
+    isolated(
+        "tests::gq2b_a_malformed_value_is_gateway_setting_invalid_and_writes_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_malformed_value_is_gateway_setting_invalid_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_stale_revision_is_changed_and_writes_nothing() {
+    isolated(
+        "tests::gq2b_a_stale_revision_is_changed_and_writes_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_stale_revision_is_changed_and_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_change_to_any_of_the_seven_lines_makes_the_revision_stale() {
+    isolated(
+        "tests::gq2b_a_change_to_any_of_the_seven_lines_makes_the_revision_stale",
+        crate::tests::gq2b_gateway_setting::gq2b_a_change_to_any_of_the_seven_lines_makes_the_revision_stale_phase,
+    );
+}
+
+#[test]
+fn gq2b_each_figure_refuses_past_its_bounds_and_takes_them() {
+    isolated(
+        "tests::gq2b_each_figure_refuses_past_its_bounds_and_takes_them",
+        crate::tests::gq2b_gateway_setting::gq2b_each_figure_refuses_past_its_bounds_and_takes_them_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_save_writes_the_address_and_the_figures_keeping_every_other_byte() {
+    isolated(
+        "tests::gq2b_a_save_writes_the_address_and_the_figures_keeping_every_other_byte",
+        crate::tests::gq2b_gateway_setting::gq2b_a_save_writes_the_address_and_the_figures_keeping_every_other_byte_phase,
+    );
+}
+
+#[test]
+fn gq2b_an_absent_figure_keeps_its_line() {
+    isolated(
+        "tests::gq2b_an_absent_figure_keeps_its_line",
+        crate::tests::gq2b_gateway_setting::gq2b_an_absent_figure_keeps_its_line_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_null_figure_removes_its_line() {
+    isolated(
+        "tests::gq2b_a_null_figure_removes_its_line",
+        crate::tests::gq2b_gateway_setting::gq2b_a_null_figure_removes_its_line_phase,
+    );
+}
+
+#[test]
+fn gq2b_an_active_gateway_is_try_restarted_once_after_the_save() {
+    isolated(
+        "tests::gq2b_an_active_gateway_is_try_restarted_once_after_the_save",
+        crate::tests::gq2b_gateway_setting::gq2b_an_active_gateway_is_try_restarted_once_after_the_save_phase,
+    );
+}
+
+#[test]
+fn gq2b_an_inactive_gateway_is_not_restarted_after_the_save() {
+    isolated(
+        "tests::gq2b_an_inactive_gateway_is_not_restarted_after_the_save",
+        crate::tests::gq2b_gateway_setting::gq2b_an_inactive_gateway_is_not_restarted_after_the_save_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_value_equal_to_the_file_restarts_nothing() {
+    isolated(
+        "tests::gq2b_a_value_equal_to_the_file_restarts_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_value_equal_to_the_file_restarts_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_bind_probe_runs_only_when_the_address_changes() {
+    isolated(
+        "tests::gq2b_the_bind_probe_runs_only_when_the_address_changes",
+        crate::tests::gq2b_gateway_setting::gq2b_the_bind_probe_runs_only_when_the_address_changes_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_gateway_listen_forms_keep_the_figure_lines() {
+    isolated(
+        "tests::gq2b_the_gateway_listen_forms_keep_the_figure_lines",
+        crate::tests::gq2b_gateway_setting::gq2b_the_gateway_listen_forms_keep_the_figure_lines_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_save_is_one_action_record_without_the_value() {
+    isolated(
+        "tests::gq2b_the_save_is_one_action_record_without_the_value",
+        crate::tests::gq2b_gateway_setting::gq2b_the_save_is_one_action_record_without_the_value_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_read_answers_each_figure_its_line_and_its_effective_value() {
+    isolated(
+        "tests::gq2b_the_read_answers_each_figure_its_line_and_its_effective_value",
+        crate::tests::gq2b_gateway_setting::gq2b_the_read_answers_each_figure_its_line_and_its_effective_value_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_read_revision_is_the_one_the_save_judges() {
+    isolated(
+        "tests::gq2b_the_read_revision_is_the_one_the_save_judges",
+        crate::tests::gq2b_gateway_setting::gq2b_the_read_revision_is_the_one_the_save_judges_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_refused_figure_line_carries_its_reason() {
+    isolated(
+        "tests::gq2b_a_refused_figure_line_carries_its_reason",
+        crate::tests::gq2b_gateway_setting::gq2b_a_refused_figure_line_carries_its_reason_phase,
+    );
+}
+
+#[test]
+fn gq2b_no_gateway_ini_reads_no_figures() {
+    isolated(
+        "tests::gq2b_no_gateway_ini_reads_no_figures",
+        crate::tests::gq2b_gateway_setting::gq2b_no_gateway_ini_reads_no_figures_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_gateway_account_is_refused_the_figures_read() {
+    isolated(
+        "tests::gq2b_the_gateway_account_is_refused_the_figures_read",
+        crate::tests::gq2b_gateway_setting::gq2b_the_gateway_account_is_refused_the_figures_read_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_bind_probe_that_refuses_the_address_writes_nothing() {
+    isolated(
+        "tests::gq2b_a_bind_probe_that_refuses_the_address_writes_nothing",
+        crate::tests::gq2b_gateway_setting::gq2b_a_bind_probe_that_refuses_the_address_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_stale_revision_with_an_invalid_figure_answers_the_figure() {
+    isolated(
+        "tests::gq2b_a_stale_revision_with_an_invalid_figure_answers_the_figure",
+        crate::tests::gq2b_gateway_setting::gq2b_a_stale_revision_with_an_invalid_figure_answers_the_figure_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_refused_address_with_a_refused_figure_answers_the_address() {
+    isolated(
+        "tests::gq2b_a_refused_address_with_a_refused_figure_answers_the_address",
+        crate::tests::gq2b_gateway_setting::gq2b_a_refused_address_with_a_refused_figure_answers_the_address_phase,
+    );
+}
+
+#[test]
+fn gq2b_the_shape_refusals_are_gateway_setting_invalid() {
+    isolated(
+        "tests::gq2b_the_shape_refusals_are_gateway_setting_invalid",
+        crate::tests::gq2b_gateway_setting::gq2b_the_shape_refusals_are_gateway_setting_invalid_phase,
+    );
+}
+
+#[test]
+fn gq2b_a_null_bind_and_port_remove_their_lines() {
+    isolated(
+        "tests::gq2b_a_null_bind_and_port_remove_their_lines",
+        crate::tests::gq2b_gateway_setting::gq2b_a_null_bind_and_port_remove_their_lines_phase,
+    );
+}
+
+#[test]
+fn gq2b_an_address_save_onto_a_listen_file_removes_listen() {
+    isolated(
+        "tests::gq2b_an_address_save_onto_a_listen_file_removes_listen",
+        crate::tests::gq2b_gateway_setting::gq2b_an_address_save_onto_a_listen_file_removes_listen_phase,
     );
 }

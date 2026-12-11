@@ -1,0 +1,43 @@
+//! GQ2b (ARCHITECTURE.md, "Waiting for a place"): the limits a parsed `gateway.ini`
+//! sets, read without a socket through `run::limits_from`.
+
+use std::time::Duration;
+
+use pai_core::gateway_cfg::parse;
+use pai_gateway::run::limits_from;
+use pai_gateway::Limits;
+
+/// A file with no figure keys takes the design's figures: each field of the
+/// limits, then the whole struct.
+#[test]
+fn gq2b_the_file_defaults_are_the_design_limits() {
+    let limits = limits_from(&parse("").expect("an empty file parses"));
+    let design = Limits::DESIGN;
+    assert_eq!(limits.in_flight, design.in_flight, "InFlight default");
+    assert_eq!(
+        limits.queue_length, design.queue_length,
+        "QueueLength default"
+    );
+    assert_eq!(limits.queue_wait, design.queue_wait, "QueueWait default");
+    assert_eq!(limits.body_bytes, design.body_bytes, "BodySize default");
+    assert_eq!(
+        limits.connections, design.connections,
+        "connections default"
+    );
+    assert_eq!(limits, design, "every other field");
+}
+
+/// `QueueWait` is whole seconds: 7 is a wait of 7 s, not 7 ms.
+#[test]
+fn gq2b_queue_wait_is_read_in_seconds() {
+    let limits = limits_from(&parse("[Gateway]\nQueueWait = 7\n").expect("the file parses"));
+    assert_eq!(limits.queue_wait, Duration::from_secs(7));
+}
+
+/// The connections cap is in_flight + queue_length + 32 (GQ1, GQ2a): 5 + 9 + 32.
+#[test]
+fn gq2b_connections_are_in_flight_plus_queue_length_plus_32() {
+    let limits =
+        limits_from(&parse("[Gateway]\nInFlight = 5\nQueueLength = 9\n").expect("the file parses"));
+    assert_eq!(limits.connections, 5 + 9 + 32);
+}

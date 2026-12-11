@@ -6,6 +6,7 @@
 //! Pure: the caller reads the file and passes its text.
 
 use crate::ini;
+use sha2::{Digest as _, Sha256};
 use std::net::SocketAddr;
 
 #[cfg(test)]
@@ -23,6 +24,14 @@ pub const SERVICE_NAME: &str = "private-ai-gateway";
 
 /// The one section the file may hold.
 const GATEWAY: &str = "Gateway";
+
+/// The four figures' defaults (GQ2a): the design's figures, the ones
+/// `Limits::DESIGN` holds (GQ1a). A file without a key takes its default, and
+/// so does the read of a line the bounds refuse ([`figures`]).
+const DEFAULT_IN_FLIGHT: u32 = 32;
+const DEFAULT_QUEUE_LENGTH: u32 = 256;
+const DEFAULT_QUEUE_WAIT: u32 = 30;
+const DEFAULT_BODY_SIZE: u32 = 32;
 
 /// Where the gateway takes its backends from. `Manager` alone until step 14
 /// adds `director`, which is refused until then.
@@ -95,6 +104,111 @@ fn figure_key(
     judge(number).map_err(|_| refused(GATEWAY, key))
 }
 
+/// The seven key lines the one setting `gateway` covers (GQ2b,
+/// ARCHITECTURE.md "Waiting for a place"): the address and the four figures,
+/// in this order. The section revision runs over them and nothing else.
+const SETTING_KEYS: [&str; 7] = [
+    "Bind",
+    "Port",
+    "Listen",
+    "InFlight",
+    "QueueLength",
+    "QueueWait",
+    "BodySize",
+];
+
+/// The revision of the one setting `gateway` (GQ2b): the SHA-256, lowercase
+/// hex, of the seven lines of [`SETTING_KEYS`] as the section holds them, in
+/// this order, as `key=value` lines; a line the section does not hold is left
+/// out, and a line outside the seven (a comment, another key) moves no
+/// revision. The `gateway` save judges its `expected` against this and the
+/// figures' read ([`figures`]) answers it.
+pub fn setting_revision(text: &str) -> String {
+    let mut lines = String::new();
+    for key in SETTING_KEYS {
+        if let Some(value) = section_key(text, key) {
+            lines.push_str(key);
+            lines.push('=');
+            lines.push_str(&value);
+            lines.push('\n');
+        }
+    }
+    Sha256::digest(lines.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The gateway's figures as the read answers them (GQ2b): each figure's line
+/// in the file and the figure in use (the design's default when the line is
+/// absent, and when a line the bounds refuse, which the gateway would not
+/// start on), the first refused line's reason keyed as its field, and the
+/// section revision the `gateway` save judges ([`setting_revision`]).
+pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
+    let read = |key: &str, default: u32, judge: fn(i64) -> Result<u32, &'static str>| {
+        let (figure, reason) = match section_key(text, key) {
+            None => (
+                crate::node_settings::Figure {
+                    value: None,
+                    effective: default,
+                },
+                None,
+            ),
+            Some(value) => {
+                // A line that is no whole number refuses as its figure's key,
+                // as the parse refuses it at the key's name: the least integer
+                // is past every figure's bounds, so the judge answers the key.
+                let number = value.parse::<i64>().unwrap_or(i64::MIN);
+                match judge(number) {
+                    Ok(effective) => (
+                        crate::node_settings::Figure {
+                            value: Some(value),
+                            effective,
+                        },
+                        None,
+                    ),
+                    Err(refused) => (
+                        crate::node_settings::Figure {
+                            value: Some(value.clone()),
+                            effective: default,
+                        },
+                        Some(crate::client::Reason {
+                            key: refused.to_string(),
+                            args: vec![value],
+                        }),
+                    ),
+                }
+            }
+        };
+        (figure, reason)
+    };
+    let (in_flight, mut reason) = read("InFlight", DEFAULT_IN_FLIGHT, judge_in_flight);
+    let (queue_length, next) = read("QueueLength", DEFAULT_QUEUE_LENGTH, judge_queue_length);
+    reason = reason.or(next);
+    let (queue_wait, next) = read("QueueWait", DEFAULT_QUEUE_WAIT, judge_queue_wait);
+    reason = reason.or(next);
+    let (body_size, next) = read("BodySize", DEFAULT_BODY_SIZE, judge_body_size);
+    reason = reason.or(next);
+    crate::node_settings::GatewayFigures {
+        in_flight,
+        queue_length,
+        queue_wait,
+        body_size,
+        revision: setting_revision(text),
+        reason,
+    }
+}
+
+/// The key `key` of the `[Gateway]` section as the file writes it, trimmed,
+/// `None` when the section or the key is absent or the value is blank.
+fn section_key(text: &str, key: &str) -> Option<String> {
+    ini::section_keys(text, GATEWAY)
+        .into_iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
 /// A section or key that fails a rule. It names the section and the key,
 /// never a value a secret could sit in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,10 +266,10 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
         bind: None,
         port: None,
         // The design's figures (GQ2a), the ones `Limits::DESIGN` holds.
-        in_flight: 32,
-        queue_length: 256,
-        queue_wait: 30,
-        body_size: 32,
+        in_flight: DEFAULT_IN_FLIGHT,
+        queue_length: DEFAULT_QUEUE_LENGTH,
+        queue_wait: DEFAULT_QUEUE_WAIT,
+        body_size: DEFAULT_BODY_SIZE,
     };
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {

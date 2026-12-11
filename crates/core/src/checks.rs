@@ -81,6 +81,11 @@ pub const KEYS: &[&str] = &[
     "node-models-dir-busy",
     "node-file-unreadable",
     "gateway-not-installed",
+    "gateway-setting-invalid",
+    "gateway-in-flight-invalid",
+    "gateway-queue-length-invalid",
+    "gateway-queue-wait-invalid",
+    "gateway-body-size-invalid",
     "node-listen-unavailable",
     "node-setting-unknown",
     "profile-bad-name",
@@ -237,6 +242,13 @@ impl Refusal {
             "node-models-dir-busy" => strings::t("node-models-dir-busy"),
             "node-file-unreadable" => strings::fill("node-file-unreadable", &[&v(0)]),
             "gateway-not-installed" => strings::t("gateway-not-installed"),
+            "gateway-setting-invalid" => strings::t("gateway-setting-invalid"),
+            "gateway-in-flight-invalid" => strings::fill("gateway-in-flight-invalid", &[&v(0)]),
+            "gateway-queue-length-invalid" => {
+                strings::fill("gateway-queue-length-invalid", &[&v(0)])
+            }
+            "gateway-queue-wait-invalid" => strings::fill("gateway-queue-wait-invalid", &[&v(0)]),
+            "gateway-body-size-invalid" => strings::fill("gateway-body-size-invalid", &[&v(0)]),
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),
             "node-setting-unknown" => strings::fill("node-setting-unknown", &[&v(0)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),

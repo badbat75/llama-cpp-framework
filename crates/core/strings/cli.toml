@@ -824,3 +824,12 @@ instance-failed-exit-code = "the instance exited with status {0}"
 instance-failed-signal = "the instance was killed by signal {0}"
 instance-failed-timeout = "the instance did not answer within its start timeout"
 instance-failed-other = "the instance failed with result {0}"
+
+# The one setting `gateway` (GQ2b, ARCHITECTURE.md "Waiting for a place"): the
+# gateway's address and its four figures in one save. Each figure's refusal
+# names its bounds; {0} is the figure the value or the file holds.
+gateway-in-flight-invalid = "the gateway's in-flight cap is a whole number of places from 1 to 1024: {0} is not"
+gateway-queue-length-invalid = "the gateway's queue length is a whole number from 0 to 4096: {0} is not (0 refuses at once every request past the cap)"
+gateway-queue-wait-invalid = "the gateway's queue wait is a whole number of seconds from 1 to 3600: {0} is not"
+gateway-body-size-invalid = "the gateway's body size is a whole number of MiB from 1 to 1024: {0} is not"
+gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait and bodySize: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
