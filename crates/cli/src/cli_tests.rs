@@ -5266,6 +5266,11 @@ fn ns4b_reply() -> pai_core::client::NodeSettingsReply {
         value: value.map(str::to_string),
         effective: effective.map(str::to_string),
         reason: None,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: Some(format!("rev-{name}")),
+        urls: Vec::new(),
     };
     NodeSettingsReply {
         settings: vec![
@@ -5436,7 +5441,7 @@ fn ns4b_pai_node_set_writes_with_the_line_it_read_as_expected() {
         *calls.lock().unwrap(),
         vec![
             "node_settings".to_string(),
-            "set_node_setting|gateway.listen|127.0.0.1:23605|127.0.0.1:23600".to_string(),
+            "set_node_setting|gateway.listen|127.0.0.1:23605|rev-gateway.listen".to_string(),
         ]
     );
 }
@@ -5575,7 +5580,7 @@ fn ns5c_pai_node_set_web_listen_prints_the_restart_notice_and_the_url() {
             *calls.lock().unwrap(),
             vec![
                 "node_settings".to_string(),
-                "set_node_setting|web.listen|127.0.0.1:23611|0.0.0.0:24601".to_string(),
+                "set_node_setting|web.listen|127.0.0.1:23611|rev-web.listen".to_string(),
             ]
         );
         return;
@@ -6195,4 +6200,302 @@ fn bl5_2_instance_address_bind_refusal_is_text_not_key() {
     .expect_err("BL5: a refused choice fails the command");
     let text = format!("{err:#}");
     assert!(!text.contains("bind-no-address"), "BL5: bare key: {text:?}");
+}
+
+// ── BL5b: `pai node interfaces` and the interface list's failure ──────────
+
+/// A manager whose only answer is the interface list (`answer`); every other
+/// call is refused, as an unreachable manager refuses it.
+struct Bl5bIfaces {
+    answer: Result<Vec<pai_core::bind::NodeInterface>, pai_core::client::ClientError>,
+}
+
+impl pai_core::client::ManagerClient for Bl5bIfaces {
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn read_file(
+        &self,
+        _name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn write_file(
+        &self,
+        _name: &str,
+        _text: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn node_interfaces(
+        &self,
+    ) -> Result<Vec<pai_core::bind::NodeInterface>, pai_core::client::ClientError> {
+        self.answer.clone()
+    }
+}
+
+/// `args` run on a manager that answers the interface list `answer`, on this thread.
+fn bl5b_run(
+    answer: Result<Vec<pai_core::bind::NodeInterface>, pai_core::client::ClientError>,
+    args: &[&str],
+) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(Bl5bIfaces { answer }));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    crate::server_control::fake::scoped(b, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        let cli = Cli::try_parse_from(argv).expect("BL5b: the command parses");
+        crate::cli::run(cli)
+    })
+}
+
+/// The stdout of `pai node interfaces` on a manager that lists `interfaces`,
+/// captured by a child process (`--nocapture`), as the other output pins do.
+fn bl5b_interfaces_out(test_path: &str, interfaces: Vec<pai_core::bind::NodeInterface>) -> String {
+    const MARKER: &str = "PAI_BL5B_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        bl5b_run(Ok(interfaces), &["node", "interfaces"]).expect("BL5b: the list prints");
+        return String::new();
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path, "--nocapture"])
+        .env(MARKER, test_path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child for {test_path} did not run exactly one passing test (exit {:?}):\n{stdout}{stderr}",
+        run.status.code()
+    );
+    stdout
+}
+
+/// `eno1` up with a private IPv4 and a global IPv6, `wlan0` down with none.
+fn bl5b_machine() -> Vec<pai_core::bind::NodeInterface> {
+    use pai_core::bind::{NodeAddress, NodeInterface, Scope};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    vec![
+        NodeInterface {
+            name: "eno1".into(),
+            up: true,
+            loopback: false,
+            addresses: vec![
+                NodeAddress {
+                    ip: IpAddr::V4(Ipv4Addr::new(192, 168, 50, 210)),
+                    scope: Scope::Private,
+                },
+                NodeAddress {
+                    ip: IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 7)),
+                    scope: Scope::Public,
+                },
+            ],
+        },
+        NodeInterface {
+            name: "wlan0".into(),
+            up: false,
+            loopback: false,
+            addresses: vec![],
+        },
+    ]
+}
+
+/// `pai node interfaces` prints one line per interface: its name, its state
+/// and its addresses.
+#[test]
+fn bl5b_1_node_interfaces_prints_one_line_per_interface() {
+    const PATH: &str = "cli::tests::bl5b_1_node_interfaces_prints_one_line_per_interface";
+    let out = bl5b_interfaces_out(PATH, bl5b_machine());
+    if out.is_empty() {
+        return;
+    }
+    let up = strings::t("node-interfaces-up");
+    let down = strings::t("node-interfaces-down");
+    assert!(up != "node-interfaces-up" && down != "node-interfaces-down");
+    let lines: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("eno1") || l.starts_with("wlan0"))
+        .collect();
+    assert_eq!(lines.len(), 2, "one line per interface: {out}");
+    let eno1 = lines.iter().find(|l| l.starts_with("eno1")).unwrap();
+    assert!(eno1.contains(&up), "eno1 is up: {eno1:?}");
+    assert!(eno1.contains("192.168.50.210"), "{eno1:?}");
+    assert!(eno1.contains("2001:db8::7"), "{eno1:?}");
+    let wlan0 = lines.iter().find(|l| l.starts_with("wlan0")).unwrap();
+    assert!(wlan0.contains(&down), "wlan0 is down: {wlan0:?}");
+}
+
+/// An interface with no address prints no address (a `-` in the line, the
+/// assumed mark: the design names the three fields, not the mark).
+#[test]
+fn bl5b_2_node_interfaces_prints_no_address_for_an_addressless_interface() {
+    const PATH: &str =
+        "cli::tests::bl5b_2_node_interfaces_prints_no_address_for_an_addressless_interface";
+    let out = bl5b_interfaces_out(PATH, bl5b_machine());
+    if out.is_empty() {
+        return;
+    }
+    let wlan0 = out
+        .lines()
+        .find(|l| l.starts_with("wlan0"))
+        .unwrap_or_else(|| panic!("no line for wlan0: {out}"));
+    assert!(
+        !wlan0.contains('.') && !wlan0.contains(':'),
+        "wlan0 holds no address: {wlan0:?}"
+    );
+}
+
+/// A manager that does not answer the list fails `pai node interfaces` with
+/// its text, and prints no interface line.
+#[test]
+fn bl5b_3_node_interfaces_with_the_manager_down_fails_with_its_text() {
+    let err = bl5b_run(
+        Err(pai_core::client::ClientError::Unavailable),
+        &["node", "interfaces"],
+    )
+    .expect_err("BL5b: a manager that does not answer fails the command");
+    let text = format!("{err:#}");
+    assert!(!text.is_empty(), "BL5b: the failure has a text");
+}
+
+// ── BL5s: `pai node set --bind` sends the row's revision and prints the restart
+// notice only when the choice or the port moved (brief 66 section 0, P1; the
+// rows of `NodeSettings` carry `bind`, `port` and `revision`).
+
+/// The node's settings with the web UI on `localhost, 23611`, its revision `r1`.
+fn bl5s_reply() -> pai_core::client::NodeSettingsReply {
+    let mut reply = ns4b_reply();
+    let web = &mut reply.settings[0];
+    web.bind = Some("localhost".into());
+    web.port = Some(23611);
+    web.revision = Some("r1".into());
+    reply
+}
+
+/// The restart notice's text as `cli.toml` writes it (`node-set-restart`).
+const BL5S_NOTICE: &str = "The web UI restarts to listen there; open it at:";
+
+/// bl5s 3: the bind form sends the row's `revision` as `expected`, not the
+/// row's value, and the value as the JSON object of `bind` and `port`.
+#[test]
+fn bl5s_3_the_bind_form_sends_the_rows_revision_as_expected() {
+    let fake = NodeSettingsFake::new(bl5s_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(
+        fake,
+        &[
+            "node",
+            "set",
+            "web-listen",
+            "--bind",
+            "localhost",
+            "--port",
+            "23611",
+        ],
+    )
+    .expect("bl5s 3: the write answers ok");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            "node_settings".to_string(),
+            "set_node_setting|web.listen|{\"bind\":\"localhost\",\"port\":23611}|r1".to_string(),
+        ]
+    );
+}
+
+/// bl5s 4a: a choice the node already holds (same bind, same port) prints no
+/// restart notice. Run in a child process, as the NS5c pins do, since the
+/// notice goes to stdout.
+#[test]
+fn bl5s_4a_an_unchanged_bind_choice_prints_no_restart_notice() {
+    const PATH: &str = "cli::tests::bl5s_4a_an_unchanged_bind_choice_prints_no_restart_notice";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(bl5s_reply());
+        ns4b_run(
+            fake,
+            &[
+                "node",
+                "set",
+                "web-listen",
+                "--bind",
+                "localhost",
+                "--port",
+                "23611",
+            ],
+        )
+        .expect("bl5s 4a: the write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        !stdout.contains(BL5S_NOTICE),
+        "bl5s 4a: an unchanged choice prints no notice: {stdout}"
+    );
+}
+
+/// bl5s 4b (guard, green on the code as it is): a moved port prints the restart
+/// notice and the url of the choice's first address.
+#[test]
+fn bl5s_4b_a_moved_port_prints_the_restart_notice() {
+    const PATH: &str = "cli::tests::bl5s_4b_a_moved_port_prints_the_restart_notice";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(bl5s_reply());
+        ns4b_run(
+            fake,
+            &[
+                "node",
+                "set",
+                "web-listen",
+                "--bind",
+                "localhost",
+                "--port",
+                "23612",
+            ],
+        )
+        .expect("bl5s 4b: the write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains(BL5S_NOTICE),
+        "bl5s 4b: a moved port prints the notice: {stdout}"
+    );
 }

@@ -779,3 +779,91 @@ fn bl4_4_follow_an_empty_set_closes_everything() {
         },
     );
 }
+
+// ── BL5s: the urls a choice gives (ARCHITECTURE.md "(4) What the links and the
+// gateway's backends use"). Link-local addresses are left out, as a URL of one
+// would need a zone; the 127.0.0.1 url leads every choice that holds localhost.
+
+fn bl5s_choice(text: &str) -> Bind {
+    parse(text).expect("a valid bind choice")
+}
+
+/// bl5s: `all` gives the loopback url first: the page's own host is the web
+/// UI's business, the manager only knows the machine.
+#[test]
+fn bl5s_all_gives_the_loopback_url_first() {
+    let got = urls(&bl5s_choice("all"), 23611, &dual_stack());
+    assert_eq!(
+        got.first().map(String::as_str),
+        Some("http://127.0.0.1:23611/"),
+        "bl5s: all leads with the loopback url, got {got:?}"
+    );
+}
+
+/// bl5s: `localhost` gives the 127.0.0.1 url first.
+#[test]
+fn bl5s_localhost_gives_the_loopback_url_first() {
+    let got = urls(&bl5s_choice("localhost"), 23611, &dual_stack());
+    assert_eq!(
+        got.first().map(String::as_str),
+        Some("http://127.0.0.1:23611/"),
+        "bl5s: localhost leads with 127.0.0.1, got {got:?}"
+    );
+}
+
+/// bl5s: an interface's urls are its IPv4 first, then its IPv6 bracketed, in
+/// that order whatever order the kernel lists them in (here IPv6 comes first).
+#[test]
+fn bl5s_an_interface_gives_ipv4_first_then_bracketed_ipv6() {
+    let machine = vec![iface(
+        "eno1",
+        vec![v6("2001:db8::10"), v4(192, 168, 1, 10), v6("fe80::1")],
+    )];
+    let got = urls(&bl5s_choice("eno1"), 23611, &machine);
+    assert_eq!(
+        got,
+        vec![
+            "http://192.168.1.10:23611/".to_string(),
+            "http://[2001:db8::10]:23611/".to_string(),
+        ],
+        "bl5s: IPv4 first, IPv6 bracketed, link-local left out"
+    );
+}
+
+/// bl5s: an interface whose only IPv6 address is link-local gives no url.
+#[test]
+fn bl5s_a_link_local_only_interface_gives_no_url() {
+    let machine = vec![iface("eno1", vec![v6("fe80::1")])];
+    let got = urls(&bl5s_choice("eno1"), 23611, &machine);
+    assert!(
+        got.is_empty(),
+        "bl5s: a link-local address is no url, got {got:?}"
+    );
+}
+
+/// bl5s: a name the machine does not hold gives no url (the choice resolves to
+/// nothing, so there is no address to link to).
+#[test]
+fn bl5s_an_unknown_name_gives_no_url() {
+    let got = urls(&bl5s_choice("wlan9"), 23611, &dual_stack());
+    assert!(
+        got.is_empty(),
+        "bl5s: an unknown name gives no url, got {got:?}"
+    );
+}
+
+/// bl5s: `localhost, eno1` keeps the loopback url first and lists the
+/// interface's IPv4 url after it.
+#[test]
+fn bl5s_localhost_with_an_interface_keeps_the_loopback_url_first() {
+    let got = urls(&bl5s_choice("localhost, eno1"), 23611, &dual_stack());
+    assert_eq!(
+        got.first().map(String::as_str),
+        Some("http://127.0.0.1:23611/"),
+        "bl5s: loopback first, got {got:?}"
+    );
+    assert!(
+        got.iter().any(|u| u == "http://192.168.1.10:23611/"),
+        "bl5s: the interface's url is listed, got {got:?}"
+    );
+}

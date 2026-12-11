@@ -1638,6 +1638,15 @@ pub struct NodeSettingRow {
     pub value: Option<String>,
     pub effective: Option<String>,
     pub reason: Option<Reason>,
+    // The listen rows' choice (BL5s, ARCHITECTURE.md "(3)"): the saved `Bind`
+    // as its canonical text, its `Port`, the earlier `Listen` literal while the
+    // file holds no `Bind`, the revision a save sends back as `expected`, and
+    // the urls the choice gives; the empty readings on the other rows.
+    pub bind: Option<String>,
+    pub port: Option<u16>,
+    pub legacy: Option<String>,
+    pub revision: Option<String>,
+    pub urls: Vec<String>,
 }
 
 /// NS2: the gateway unit's facts in `NodeSettings`.
@@ -1666,7 +1675,9 @@ const NODE_SETTING_NAMES: [&str; 4] = [
 
 /// The JSON of a `NodeSettings` answer, the shape of the web route: `settings`
 /// keyed by name, each `{value, effective, reason}`, then `gateway` and
-/// `gatewaySource`.
+/// `gatewaySource`. The two listen settings' rows carry the choice of BL5s
+/// (`bind`, `port`, `legacy`, `revision`, `urls`) beside them; the other rows
+/// keep the shape they had.
 pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
     let settings: serde_json::Map<String, serde_json::Value> = reply
         .settings
@@ -1676,14 +1687,19 @@ pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
                 serde_json::Value::Null,
                 |r| serde_json::json!({"key": r.key, "args": r.args}),
             );
-            (
-                row.name.clone(),
-                serde_json::json!({
-                    "value": row.value,
-                    "effective": row.effective,
-                    "reason": reason,
-                }),
-            )
+            let mut value = serde_json::json!({
+                "value": row.value,
+                "effective": row.effective,
+                "reason": reason,
+            });
+            if listen_setting(&row.name) {
+                value["bind"] = serde_json::json!(row.bind);
+                value["port"] = serde_json::json!(row.port);
+                value["legacy"] = serde_json::json!(row.legacy);
+                value["revision"] = serde_json::json!(row.revision);
+                value["urls"] = serde_json::json!(row.urls);
+            }
+            (row.name.clone(), value)
         })
         .collect();
     serde_json::json!({
@@ -1697,6 +1713,17 @@ pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
     })
 }
 
+/// Whether the setting is one of the two listen ones, whose rows carry the
+/// choice fields of BL5s.
+fn listen_setting(name: &str) -> bool {
+    matches!(
+        crate::node_settings::Setting::from_name(name),
+        Some(
+            crate::node_settings::Setting::WebListen | crate::node_settings::Setting::GatewayListen
+        )
+    )
+}
+
 /// The `NodeSettingsReply` a reply's JSON holds, the four rows in the design's
 /// order; `None` when a part is missing or of another shape.
 pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
@@ -1705,6 +1732,13 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
         Value::Null => Some(None),
         Value::String(s) => Some(Some(s.clone())),
         _ => None,
+    };
+    // The BL5s choice fields read back when the document holds them: a
+    // document from before the fields answers their empty readings.
+    let maybe_text = |v: &Value, key: &str| match v.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(_) => None,
     };
     let settings = v.get("settings")?;
     let rows = NODE_SETTING_NAMES
@@ -1723,11 +1757,28 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                         .collect::<Option<Vec<_>>>()?,
                 }),
             };
+            let port = match row.get("port") {
+                None | Some(Value::Null) => None,
+                Some(p) => Some(u16::try_from(p.as_u64()?).ok()?),
+            };
+            let urls = match row.get("urls") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(list)) => list
+                    .iter()
+                    .map(|u| u.as_str().map(str::to_string))
+                    .collect::<Option<Vec<_>>>()?,
+                Some(_) => return None,
+            };
             Some(NodeSettingRow {
                 name: (*name).to_string(),
                 value: text(row, "value")?,
                 effective: text(row, "effective")?,
                 reason,
+                bind: maybe_text(row, "bind")?,
+                port,
+                legacy: maybe_text(row, "legacy")?,
+                revision: maybe_text(row, "revision")?,
+                urls,
             })
         })
         .collect::<Option<Vec<_>>>()?;

@@ -124,6 +124,58 @@ fn has_ipv6(interfaces: &[Interface]) -> bool {
         .any(|i| i.addrs.iter().any(|a| a.is_ipv6()))
 }
 
+/// The urls a choice gives (ARCHITECTURE.md "(4) What the links and the
+/// gateway's backends use"): `all` is the loopback url (the page's own host is
+/// the web UI's business, the manager only knows the machine); a choice holding
+/// `localhost` leads with the loopback url, then the interfaces' urls in the
+/// order named; an interface gives each of its addresses, its IPv4 first and
+/// then its IPv6 in brackets, link-local left out (a url of one would need a
+/// zone); a name the machine does not hold gives nothing.
+pub fn urls(bind: &Bind, port: u16, interfaces: &[Interface]) -> Vec<String> {
+    let url = |ip: IpAddr| match ip {
+        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/"),
+        IpAddr::V4(v4) => format!("http://{v4}:{port}/"),
+    };
+    match bind {
+        Bind::All => vec![url(IpAddr::V4(Ipv4Addr::LOCALHOST))],
+        Bind::Members(members) => {
+            let mut out = Vec::new();
+            if members
+                .iter()
+                .any(|member| matches!(member, Member::Localhost))
+            {
+                out.push(url(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+            }
+            for member in members {
+                let Member::Interface(name) = member else {
+                    continue;
+                };
+                let Some(iface) = interfaces.iter().find(|i| &i.name == name) else {
+                    continue;
+                };
+                let v4: Vec<IpAddr> = iface
+                    .addrs
+                    .iter()
+                    .copied()
+                    .filter(|a| a.is_ipv4())
+                    .collect();
+                let v6: Vec<IpAddr> = iface
+                    .addrs
+                    .iter()
+                    .copied()
+                    .filter(|a| match a {
+                        IpAddr::V6(v6) => !v6.is_unicast_link_local(),
+                        IpAddr::V4(_) => false,
+                    })
+                    .collect();
+                out.extend(v4.iter().map(|a| url(*a)));
+                out.extend(v6.iter().map(|a| url(*a)));
+            }
+            out
+        }
+    }
+}
+
 /// The IP literals a choice listens on, over `interfaces`: `all` is the IPv6
 /// wildcard, or `0.0.0.0` when the list has no IPv6; `localhost` is both
 /// loopback addresses, `::1` left out when the interface holding 127.0.0.1

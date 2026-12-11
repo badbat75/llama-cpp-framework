@@ -101,8 +101,10 @@ mod ia2_profile_server_address;
 mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
 mod bl2_bind;
+// BL5s (brief 66 section 0, P1 and P3): the settings rows carry the choice; one isolated phase per test.
 mod bl3_instance_bind;
 mod bl3b_readers;
+mod bl5s_settings_rows;
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
@@ -4385,5 +4387,71 @@ fn bl3e_2_a_server_profile_save_without_an_instances_file_succeeds() {
     isolated(
         "tests::bl3e_2_a_server_profile_save_without_an_instances_file_succeeds",
         crate::tests::bl3b_readers::bl3e_2_a_server_profile_save_without_an_instances_file_succeeds_phase,
+    );
+}
+
+// BL5s (ARCHITECTURE.md step 13f): the settings rows carry the choice, and the port judged and named.
+
+#[test]
+fn bl5s_1a_the_web_row_carries_the_saved_bind_port_and_urls() {
+    isolated(
+        "tests::bl5s_1a_the_web_row_carries_the_saved_bind_port_and_urls",
+        crate::tests::bl5s_settings_rows::bl5s_1a_the_web_row_carries_the_saved_bind_port_and_urls_phase,
+    );
+}
+
+#[test]
+fn bl5s_1b_the_gateway_row_carries_the_saved_bind_port_and_urls() {
+    isolated(
+        "tests::bl5s_1b_the_gateway_row_carries_the_saved_bind_port_and_urls",
+        crate::tests::bl5s_settings_rows::bl5s_1b_the_gateway_row_carries_the_saved_bind_port_and_urls_phase,
+    );
+}
+
+#[test]
+fn bl5s_1c_the_row_bind_is_the_canonical_text() {
+    isolated(
+        "tests::bl5s_1c_the_row_bind_is_the_canonical_text",
+        crate::tests::bl5s_settings_rows::bl5s_1c_the_row_bind_is_the_canonical_text_phase,
+    );
+}
+
+#[test]
+fn bl5s_1d_an_earlier_listen_answers_bind_null_and_legacy() {
+    isolated(
+        "tests::bl5s_1d_an_earlier_listen_answers_bind_null_and_legacy",
+        crate::tests::bl5s_settings_rows::bl5s_1d_an_earlier_listen_answers_bind_null_and_legacy_phase,
+    );
+}
+
+#[test]
+fn bl5s_1e_the_row_revision_is_the_setting_revision() {
+    isolated(
+        "tests::bl5s_1e_the_row_revision_is_the_setting_revision",
+        crate::tests::bl5s_settings_rows::bl5s_1e_the_row_revision_is_the_setting_revision_phase,
+    );
+}
+
+#[test]
+fn bl5s_2a_a_save_with_the_rows_revision_is_accepted() {
+    isolated(
+        "tests::bl5s_2a_a_save_with_the_rows_revision_is_accepted",
+        crate::tests::bl5s_settings_rows::bl5s_2a_a_save_with_the_rows_revision_is_accepted_phase,
+    );
+}
+
+#[test]
+fn bl5s_3a_a_busy_address_names_the_port_not_the_choice() {
+    isolated(
+        "tests::bl5s_3a_a_busy_address_names_the_port_not_the_choice",
+        crate::tests::bl5s_settings_rows::bl5s_3a_a_busy_address_names_the_port_not_the_choice_phase,
+    );
+}
+
+#[test]
+fn bl5s_3b_a_refused_port_names_no_wildcard_and_no_json() {
+    isolated(
+        "tests::bl5s_3b_a_refused_port_names_no_wildcard_and_no_json",
+        crate::tests::bl5s_settings_rows::bl5s_3b_a_refused_port_names_no_wildcard_and_no_json_phase,
     );
 }

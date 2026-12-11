@@ -2845,6 +2845,11 @@ fn ns2_the_node_settings_request_is_a_plain_frame_and_decodes_every_field() {
         value: value.map(str::to_string),
         effective: effective.map(str::to_string),
         reason,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
     };
     assert_eq!(
         client.node_settings(),

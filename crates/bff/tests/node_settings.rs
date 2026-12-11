@@ -66,6 +66,11 @@ fn reply() -> NodeSettingsReply {
         value: value.map(str::to_string),
         effective: effective.map(str::to_string),
         reason,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
     };
     NodeSettingsReply {
         settings: vec![

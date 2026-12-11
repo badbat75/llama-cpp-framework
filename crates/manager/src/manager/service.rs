@@ -1755,6 +1755,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let gateway_file = read_setting_file(&system.join("gateway.ini"));
         let node = read_setting_file(&crate::paths::manager_ini());
         let installed = unit.is_some() && gateway_file.is_some();
+        let interfaces = bind_interfaces(&(self.interfaces)());
         let mut settings = vec![listen_row(
             "web.listen",
             "Bff",
@@ -1762,6 +1763,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &bff,
             |text| pai_core::bff_cfg::parse_listen(text).map_err(|_| ()),
             pai_core::bff_cfg::DEFAULT_LISTEN,
+            &interfaces,
         )];
         settings.push(if installed {
             listen_row(
@@ -1775,6 +1777,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         .map_err(|_| ())
                 },
                 pai_core::gateway_cfg::DEFAULT_LISTEN,
+                &interfaces,
             )
         } else {
             NodeSettingRow {
@@ -1782,6 +1785,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 value: None,
                 effective: None,
                 reason: None,
+                bind: None,
+                port: None,
+                legacy: None,
+                revision: None,
+                urls: Vec::new(),
             }
         });
         settings.extend(node_rows(&node));
@@ -2491,7 +2499,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !listen_expected_current(text, "Gateway", &current, expected) {
             return Err(ManagerError::Changed);
         }
-        self.probe_bind_choice(&bind, port, pai_core::gateway_cfg::listen_at(path), value)?;
+        self.probe_bind_choice(&bind, port, pai_core::gateway_cfg::listen_at(path))?;
         let written = bind_form(text, "Gateway", &bind, port);
         super::rekey::write_whole(path, &written, None, super::rekey::POOL_MODE)
             .map_err(|e| ManagerError::Io(e.kind()))?;
@@ -2524,7 +2532,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !listen_expected_current(text, "Bff", &current, expected) {
             return Err(ManagerError::Changed);
         }
-        self.probe_bind_choice(&bind, port, pai_core::bff_cfg::listen_at(path), value)?;
+        self.probe_bind_choice(&bind, port, pai_core::bff_cfg::listen_at(path))?;
         let written = bind_form(text, "Bff", &bind, port);
         std::fs::create_dir_all(crate::paths::system_config_dir())
             .map_err(|e| ManagerError::Io(e.kind()))?;
@@ -2560,8 +2568,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .and_then(|port| port.as_u64())
             .ok_or_else(invalid)?;
         // The port, judged as any listen save's port: the synthetic literal
-        // carries it through the same rules.
-        judge_component_listen(component, &format!("0.0.0.0:{port}"))?;
+        // carries it through the same rules. The refusal that is no address
+        // (a port below 1024, one outside u16) names the port, not the
+        // synthetic literal and not the JSON value (BL5s, brief 66 P3): the
+        // page and the CLI show the arguments, and the address the synthetic
+        // literal names is one the user never chose.
+        judge_component_listen(component, &format!("0.0.0.0:{port}")).map_err(
+            |error| match error {
+                ManagerError::Invalid(refusal) if refusal.key == "node-listen-invalid" => {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: refusal.key,
+                        values: vec![port.to_string()],
+                    })
+                }
+                other => other,
+            },
+        )?;
         // The bind choice, against the machine's interfaces and the names the
         // file's stored `Bind` already holds.
         let stored = record_key(text, section, "Bind").unwrap_or_default();
@@ -2575,18 +2597,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// resolves to over the machine's interfaces, probed on the new port (as
     /// the literal form probes, the new IP on port 0 when the component holds
     /// the port itself, [`probe_address`]); one busy address refuses the whole
-    /// choice, `node-listen-unavailable`, and nothing is written.
+    /// choice, `node-listen-unavailable` naming the port and not the JSON value
+    /// (BL5s, brief 66 P3), and nothing is written.
     fn probe_bind_choice(
         &self,
         bind: &pai_core::bind::Bind,
         port: u16,
         held: Option<std::net::SocketAddr>,
-        value: &str,
     ) -> Result<(), ManagerError> {
         for addr in pai_core::bind::resolve(bind, &bind_interfaces(&(self.interfaces)())) {
             let probe = probe_address(std::net::SocketAddr::new(addr, port), held);
             if !(self.bind_probe)(probe, held) {
-                return Err(one_value_refusal("node-listen-unavailable", value));
+                return Err(one_value_refusal(
+                    "node-listen-unavailable",
+                    &port.to_string(),
+                ));
             }
         }
         Ok(())
@@ -7274,7 +7299,8 @@ fn bind_form(text: &str, section: &str, bind: &pai_core::bind::Bind, port: u16) 
 
 /// The row of a component's `Listen`: the file's line, the address its reader
 /// uses (the default when the file is silent or absent) and the reason when the
-/// file's value or the file itself is refused.
+/// file's value or the file itself is refused, plus the choice fields of BL5s
+/// ([`listen_choice`]) over the machine's interfaces `interfaces`.
 fn listen_row(
     name: &str,
     section: &str,
@@ -7282,6 +7308,7 @@ fn listen_row(
     text: &SettingFile,
     parse: impl Fn(&str) -> Result<std::net::SocketAddr, ()>,
     default: std::net::SocketAddr,
+    interfaces: &[pai_core::bind::Interface],
 ) -> pai_core::client::NodeSettingRow {
     use pai_core::client::NodeSettingRow;
     let row = |value, effective: Option<std::net::SocketAddr>, reason| NodeSettingRow {
@@ -7289,13 +7316,18 @@ fn listen_row(
         value,
         effective: effective.map(|a| a.to_string()),
         reason,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
     };
     match text {
         None => row(None, Some(default), None),
         Some(Err(())) => row(None, None, Some(unreadable_reason(file))),
         Some(Ok(text)) => {
             let value = listen_line(text, section);
-            match (parse(text), &value) {
+            let base = match (parse(text), &value) {
                 (Ok(addr), _) => row(value, Some(addr), None),
                 (Err(()), Some(v)) if v.parse::<std::net::SocketAddr>().is_err() => row(
                     value.clone(),
@@ -7306,9 +7338,74 @@ fn listen_row(
                     }),
                 ),
                 (Err(()), _) => row(None, None, Some(unreadable_reason(file))),
+            };
+            let (bind, port, legacy, revision, urls) = listen_choice(text, section, interfaces);
+            NodeSettingRow {
+                bind,
+                port,
+                legacy,
+                revision,
+                urls,
+                ..base
             }
         }
     }
+}
+
+/// The choice fields of a listen row (BL5s): the canonical `bind` text, the
+/// `port`, the earlier `Listen` literal as `legacy`, the section's `revision`
+/// and the urls the choice gives. Named: the bare tuple trips
+/// clippy::type_complexity.
+type ListenChoice = (
+    Option<String>,
+    Option<u16>,
+    Option<String>,
+    Option<String>,
+    Vec<String>,
+);
+
+/// The choice fields of a component's listen row (BL5s, ARCHITECTURE.md "(3)":
+/// the `NodeSettings()` rows gain `bind`, `port`, `legacy`, `revision` and
+/// `urls`): the file's `Bind` as its canonical text (when it parses), its
+/// `Port` and, holding none, the `Listen` literal's port, the `Listen` literal
+/// as `legacy` while the file holds no `Bind`, the section's revision when the
+/// file holds a listen setting and `None` when it holds none (a file that holds
+/// no listen setting carries no choice to send back), and the urls the choice
+/// gives over `interfaces` (empty when the file holds no `Bind` or no port).
+fn listen_choice(
+    text: &str,
+    section: &str,
+    interfaces: &[pai_core::bind::Interface],
+) -> ListenChoice {
+    let bind_text = record_key(text, section, "Bind");
+    let port_text = record_key(text, section, "Port");
+    let listen_text = record_key(text, section, "Listen");
+    let choice = bind_text
+        .as_deref()
+        .and_then(|bind| pai_core::bind::parse(bind).ok());
+    let bind = choice.as_ref().map(pai_core::bind::canonical);
+    let port = port_text
+        .as_deref()
+        .and_then(|port| port.parse().ok())
+        .or_else(|| {
+            listen_text
+                .as_deref()
+                .and_then(|listen| listen.parse::<std::net::SocketAddr>().ok())
+                .map(|addr| addr.port())
+        });
+    let has_listen = listen_text.is_some();
+    let legacy = if bind_text.is_none() {
+        listen_text
+    } else {
+        None
+    };
+    let revision = (bind_text.is_some() || port_text.is_some() || has_listen)
+        .then(|| listen_revision(text, section));
+    let urls = match (&choice, port) {
+        (Some(choice), Some(port)) => pai_core::bind::urls(choice, port, interfaces),
+        _ => Vec::new(),
+    };
+    (bind, port, legacy, revision, urls)
 }
 
 /// The rows of `manager.ini`'s `EnginePorts` and `ModelsDir`.
@@ -7326,6 +7423,11 @@ fn node_rows(text: &SettingFile) -> [pai_core::client::NodeSettingRow; 2] {
             value: None,
             effective: None,
             reason: Some(unreadable_reason("manager.ini")),
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         };
         return [unreadable(ports), unreadable(dir)];
     };
@@ -7336,6 +7438,11 @@ fn node_rows(text: &SettingFile) -> [pai_core::client::NodeSettingRow; 2] {
             value: line("EnginePorts"),
             effective: Some(format!("{}-{}", range.start(), range.end())),
             reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
         Err(refusal) => NodeSettingRow {
             name: ports.into(),
@@ -7345,6 +7452,11 @@ fn node_rows(text: &SettingFile) -> [pai_core::client::NodeSettingRow; 2] {
                 key: refusal.key.into(),
                 args: refusal.values,
             }),
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
     };
     let resolved = pai_core::node_config::parse_models_dir(text);
@@ -7356,6 +7468,11 @@ fn node_rows(text: &SettingFile) -> [pai_core::client::NodeSettingRow; 2] {
             key: r.key.into(),
             args: vec![r.value],
         }),
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
     };
     [ports_row, dir_row]
 }

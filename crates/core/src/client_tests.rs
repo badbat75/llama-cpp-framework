@@ -857,3 +857,93 @@ fn no_system_bus_is_unavailable() {
         Ok(_) => panic!("connected to a bus that does not exist"),
     }
 }
+
+// ── BL5s: the listen rows carry the choice (ARCHITECTURE.md "(3) How the setting
+// is stored and written": `NodeSettings()` rows gain `bind`, `port`, `legacy`,
+// `revision` and `urls`). The JSON is the bff's `GET /api/settings` document.
+
+fn bl5s_listen_row() -> NodeSettingRow {
+    NodeSettingRow {
+        name: "web.listen".into(),
+        value: None,
+        effective: Some("127.0.0.1:23611".into()),
+        reason: None,
+        bind: Some("localhost".into()),
+        port: Some(23611),
+        legacy: None,
+        revision: Some("rev-1".into()),
+        urls: vec!["http://127.0.0.1:23611/".into()],
+    }
+}
+
+fn bl5s_reply(row: NodeSettingRow) -> NodeSettingsReply {
+    NodeSettingsReply {
+        settings: vec![row],
+        gateway: GatewayUnit {
+            installed: false,
+            enabled: false,
+            state: "inactive".into(),
+        },
+        gateway_source: "manager".into(),
+    }
+}
+
+/// bl5s: the JSON of a listen row carries the choice under the names the design
+/// gives: `bind`, `port`, `legacy`, `revision` and `urls`, with their values.
+#[test]
+fn bl5s_the_settings_json_carries_the_listen_choice_fields() {
+    let doc = node_settings_json(&bl5s_reply(bl5s_listen_row()));
+    let row = &doc["settings"]["web.listen"];
+    assert_eq!(row["bind"], "localhost", "bl5s: bind, got {row}");
+    assert_eq!(row["port"], 23611, "bl5s: port, got {row}");
+    assert!(row["legacy"].is_null(), "bl5s: legacy is null, got {row}");
+    assert_eq!(row["revision"], "rev-1", "bl5s: revision, got {row}");
+    assert_eq!(
+        row["urls"],
+        serde_json::json!(["http://127.0.0.1:23611/"]),
+        "bl5s: urls, got {row}"
+    );
+}
+
+/// bl5s: an earlier `Listen` row answers `bind` null and the literal as `legacy`.
+#[test]
+fn bl5s_an_earlier_listen_row_answers_bind_null_and_its_literal_as_legacy() {
+    let row = NodeSettingRow {
+        value: Some("127.0.0.1:23601".into()),
+        bind: None,
+        port: None,
+        legacy: Some("127.0.0.1:23601".into()),
+        revision: Some("rev-2".into()),
+        urls: Vec::new(),
+        ..bl5s_listen_row()
+    };
+    let doc = node_settings_json(&bl5s_reply(row));
+    let web = &doc["settings"]["web.listen"];
+    assert!(web["bind"].is_null(), "bl5s: bind is null, got {web}");
+    assert_eq!(web["legacy"], "127.0.0.1:23601", "bl5s: legacy, got {web}");
+}
+
+/// bl5s: the reader takes the same fields back from the JSON (the pipe and the
+/// bus carry the reply as JSON), so a reply read from its document is the reply.
+#[test]
+fn bl5s_the_settings_document_reads_back_to_the_same_reply() {
+    let other = |name: &str| NodeSettingRow {
+        name: name.into(),
+        value: None,
+        effective: None,
+        reason: None,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
+    };
+    let mut reply = bl5s_reply(bl5s_listen_row());
+    reply.settings.extend([
+        other("gateway.listen"),
+        other("node.engine-ports"),
+        other("node.models-dir"),
+    ]);
+    let back = node_settings_of(&node_settings_json(&reply));
+    assert_eq!(back, Some(reply), "bl5s: the document reads back whole");
+}

@@ -142,6 +142,11 @@ fn four_rows() -> NodeSettingsReply {
                 value: Some("/srv/models".into()),
                 effective: Some("/srv/models".into()),
                 reason: None,
+                bind: None,
+                port: None,
+                legacy: None,
+                revision: None,
+                urls: Vec::new(),
             })
             .collect(),
         gateway: GatewayUnit {

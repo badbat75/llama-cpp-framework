@@ -147,7 +147,19 @@ pub(crate) fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_v
         value: text(value),
         effective: text(effective),
         reason: None,
+        bind: None,
+        port: None,
+        legacy: None,
+        revision: None,
+        urls: Vec::new(),
     };
+    // BL5s: an earlier single address is no choice (`bind` and `urls` stay
+    // empty); its row answers the port it listens on, the literal as `legacy`
+    // and the setting's revision, the value `expected` of a save sends back.
+    let m = mgr(
+        FakeAuthority::new(true),
+        FakeComponents::unit(UnitState::Active, true),
+    );
     for (name, value, effective) in [
         ("web.listen", "0.0.0.0:23601", "0.0.0.0:23601"),
         ("gateway.listen", "127.0.0.1:23650", "127.0.0.1:23650"),
@@ -155,10 +167,18 @@ pub(crate) fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_v
         ("node.models-dir", "/srv/models", "/srv/models"),
     ] {
         let got = row(&reply, name);
-        let expected = NodeSettingRow {
+        let mut expected = NodeSettingRow {
             name: name.into(),
             ..want(value, effective)
         };
+        if name.ends_with(".listen") {
+            expected.port = effective
+                .parse::<std::net::SocketAddr>()
+                .ok()
+                .map(|a| a.port());
+            expected.legacy = text(value);
+            expected.revision = Some(m.setting_revision(name).expect("the revision"));
+        }
         assert_eq!(got, &expected, "NS2: {name}");
     }
     assert_eq!(reply.gateway_source, "manager");
@@ -174,7 +194,12 @@ pub(crate) fn ns2_a_node_with_no_files_answers_the_defaults_phase() {
             name: "web.listen".into(),
             value: None,
             effective: text("127.0.0.1:8590"),
-            reason: None
+            reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
         "NS2: no bff.ini, the bff's default (DEFAULT_LISTEN) applies"
     );
@@ -184,7 +209,12 @@ pub(crate) fn ns2_a_node_with_no_files_answers_the_defaults_phase() {
             name: "node.engine-ports".into(),
             value: None,
             effective: text("23620-23699"),
-            reason: None
+            reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         }
     );
     assert_eq!(
@@ -193,7 +223,12 @@ pub(crate) fn ns2_a_node_with_no_files_answers_the_defaults_phase() {
             name: "node.models-dir".into(),
             value: None,
             effective: Some(crate::paths::default_models_dir().display().to_string()),
-            reason: None
+            reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         }
     );
 }
@@ -213,6 +248,11 @@ pub(crate) fn ns2_a_refused_range_and_a_refused_folder_carry_their_reasons_phase
             value: text("23710-23700"),
             effective: None,
             reason: reason("engine-ports-invalid", &["23710-23700"]),
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
         "NS2: no create can pick a port from a refused range: nothing applies"
     );
@@ -223,6 +263,11 @@ pub(crate) fn ns2_a_refused_range_and_a_refused_folder_carry_their_reasons_phase
             value: text("relative/models"),
             effective: Some(crate::paths::default_models_dir().display().to_string()),
             reason: reason("node-models-dir-refused", &["relative/models"]),
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
         "NS2: the reader falls back to the default folder"
     );
@@ -284,7 +329,12 @@ pub(crate) fn ns2_a_gateway_ini_with_no_unit_is_not_installed_phase() {
             name: "gateway.listen".into(),
             value: None,
             effective: None,
-            reason: None
+            reason: None,
+            bind: None,
+            port: None,
+            legacy: None,
+            revision: None,
+            urls: Vec::new(),
         },
         "NS2: not installed, the listen row is {{null, null, null}}"
     );
@@ -318,7 +368,12 @@ pub(crate) fn ns2_an_installed_gateway_answers_enabled_and_state_phase() {
                 name: "gateway.listen".into(),
                 value: None,
                 effective: text("127.0.0.1:23600"),
-                reason: None
+                reason: None,
+                bind: None,
+                port: None,
+                legacy: None,
+                revision: None,
+                urls: Vec::new(),
             },
             "NS2: no Listen line, the gateway's default"
         );

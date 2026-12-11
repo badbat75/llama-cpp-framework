@@ -1004,23 +1004,31 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
     Ok(())
 }
 
-/// `pai node set`: the setting's line is read first and sent as `expected`, so
-/// the manager refuses (`Changed`) a file that moved under the read; an unset
-/// line is the empty text. An empty value removes the line. The write is the
-/// command's only answer: no line on success, a refusal of the value as its
-/// `cli.toml` text; except a `web.listen` that moved, which prints the restart
-/// notice and the new address's url (NS5c): the literal's, or the bind
-/// choice's first address on this machine (BL5).
+/// `pai node set`: the setting's row is read first; a listen setting's save
+/// that writes a value (the bind form or the literal form with one) sends the
+/// row's revision as `expected` (BL5s), the removal and the settings outside
+/// the two listen ones the line the node holds, so the manager refuses
+/// (`Changed`) a file that moved under the read; an unset line is the empty
+/// text. An empty value removes the line. The write is the command's only
+/// answer: no line on success, a refusal of the value as its `cli.toml` text;
+/// except a `web.listen` that moved, which prints the restart notice and the
+/// new address's url (NS5c): the literal's, or the bind choice's first address
+/// on this machine (BL5), the notice only when the choice or the port moved
+/// (BL5s).
 fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
     let setting = a.setting;
     let key = setting.key();
-    let expected = b
+    let row = b
         .node_settings()
         .map_err(refused)?
         .settings
         .into_iter()
-        .find(|row| row.name == key)
-        .and_then(|row| row.value)
+        .find(|row| row.name == key);
+    // The line the node holds: what a written value is compared with for the
+    // restart notice, and the `expected` of the removal.
+    let current = row
+        .as_ref()
+        .and_then(|row| row.value.clone())
         .unwrap_or_default();
     // The value the manager takes: the literal as written, or the bind choice
     // with its port as the JSON object text (no serde_json in this crate): the
@@ -1031,15 +1039,44 @@ fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
         }
         _ => a.value.unwrap_or_default(),
     };
+    // The `expected` the save sends (BL5s, brief 66 section 0 P1): a listen
+    // setting's save that writes a value, the bind form or the literal form
+    // with one, sends the row's revision, the text the manager's
+    // `setting_revision` answers; the removal (the empty value) and the
+    // settings outside the two listen ones keep the line the node holds
+    // (NS4b, NS6b), and a row without a revision keeps the line too.
+    let listen = matches!(setting, NodeSetting::WebListen | NodeSetting::GatewayListen);
+    let expected = if listen && !value.is_empty() {
+        row.as_ref()
+            .and_then(|row| row.revision.clone())
+            .unwrap_or(current.clone())
+    } else {
+        current.clone()
+    };
     b.set_node_setting(key, &value, &expected)
         .map_err(refused)?;
     if setting == NodeSetting::WebListen {
         match (a.bind, a.port) {
             (Some(bind), Some(port)) => {
-                // The choice moved the address: the restart notice, then the
-                // choice's first address on this machine.
-                println!("{}", strings::t("node-set-restart"));
-                println!("{}", bind_url(&bind, port));
+                // The restart notice only when the choice or the port moved
+                // (BL5s): the row read before the write holds the saved
+                // choice, in the canonical text; a choice the manager refused
+                // never reaches here.
+                let moved = row
+                    .as_ref()
+                    .is_none_or(|row| match pai_core::bind::parse(&bind) {
+                        Ok(choice) => {
+                            pai_core::bind::canonical(&choice) != row.bind.as_deref().unwrap_or("")
+                                || row.port != Some(port)
+                        }
+                        Err(_) => true,
+                    });
+                if moved {
+                    // The choice moved the address: the restart notice, then
+                    // the choice's first address on this machine.
+                    println!("{}", strings::t("node-set-restart"));
+                    println!("{}", bind_url(&bind, port));
+                }
             }
             _ => {
                 // The value as the manager writes it: an empty one is the
@@ -1050,7 +1087,7 @@ fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
                 } else {
                     value
                 };
-                if written != expected {
+                if written != current {
                     // A written value is the address the manager judged, so it
                     // parses.
                     let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
