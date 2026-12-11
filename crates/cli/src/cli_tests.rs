@@ -6664,3 +6664,19 @@ fn bl5n_5_missing_file_prints_its_address_as_today() {
         "BL5n: a missing file prints its address as today"
     );
 }
+
+/// BL5n 6: a bind whose interfaces hold no address (empty urls) prints `-` in
+/// the urls place, as the other rows print `-` for no value.
+#[test]
+fn bl5n_6_bind_without_urls_prints_a_dash_in_the_urls_place() {
+    const PATH: &str = "cli::tests::bl5n_6_bind_without_urls_prints_a_dash_in_the_urls_place";
+    let reply = bl5n_reply(Some("eno1"), Some(23601), None, Some("0.0.0.0:24601"), &[]);
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  eno1 :23601  -",
+        "BL5n: a bind with no url prints - in the urls place"
+    );
+}

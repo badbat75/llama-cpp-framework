@@ -1355,9 +1355,9 @@ fn p4_the_repair_keeps_another_port_set_before_it() {
     let (install_to_repair, repair, _) = p4_regions(&text);
     assert!(
         install_to_repair.contains("bff.ini")
-            && install_to_repair.lines().any(|l| {
-                l.contains("Bind = localhost") && l.contains("Port = 23611")
-            }),
+            && install_to_repair
+                .lines()
+                .any(|l| { l.contains("Bind = localhost") && l.contains("Port = 23611") }),
         "{WORKFLOW}: no Bind = localhost and Port = 23611 are written to bff.ini before the repair"
     );
     assert!(
@@ -1373,14 +1373,48 @@ fn p4_the_repair_keeps_another_port_set_before_it() {
     );
 }
 
-/// P4: after the last uninstall the run reads `bff.ini` back and its
-/// `Listen` line is still there.
+/// P4: the pins the uninstall region owes `bff.ini`: the whole file compared
+/// with the copy taken before the first uninstall, and the address
+/// 127.0.0.1:23601 in its Listen form or its Bind + Port form.
+fn p4_bff_uninstall_gaps(region: &str) -> Vec<&'static str> {
+    let mut gaps = Vec::new();
+    if !region.contains("(Get-Content -LiteralPath $bffIni -Raw) -ne $bffBefore") {
+        gaps.push("the whole-file compare with $bffBefore");
+    }
+    let listen = region.contains("Listen = 127.0.0.1:23601");
+    let bind_port = region.contains("Bind = localhost") && region.contains("Port = 23601");
+    if !listen && !bind_port {
+        gaps.push("the address 127.0.0.1:23601 in either form");
+    }
+    gaps
+}
+
+/// P4: after the last uninstall the run compares the whole `bff.ini` with the
+/// copy taken before the uninstalls, and the address 127.0.0.1:23601 is still
+/// there in either form.
 #[test]
 fn p4_the_uninstall_keeps_the_bff_ini_content() {
     let text = workflow();
     let (_, _, after_last) = p4_regions(&text);
     assert!(
-        after_last.contains("bff.ini") && after_last.contains("Listen"),
-        "{WORKFLOW}: nothing reads bff.ini's content after the last uninstall"
+        text.contains("$bffBefore = Get-Content -LiteralPath $bffIni -Raw"),
+        "{WORKFLOW}: the copy of bff.ini is not taken before the uninstalls"
+    );
+    let gaps = p4_bff_uninstall_gaps(after_last);
+    assert!(
+        gaps.is_empty(),
+        "{WORKFLOW}: the uninstall region does not pin bff.ini: {gaps:?}"
+    );
+}
+
+/// P4: the check this test replaced (a `bff.ini` mention and the word
+/// `Listen`) is not enough: a literal copy of it is refused.
+#[test]
+fn p4_the_uninstall_keeps_the_bff_ini_content_rejects_the_old_check() {
+    let old = "if (-not (Test-Path -LiteralPath $bffIni)) { throw 'bff.ini is gone' }\n\
+               if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen' -Quiet)) { throw 'bff.ini lost its Listen line' }";
+    assert!(
+        !p4_bff_uninstall_gaps(old).is_empty(),
+        "P4: the old Listen-only check passes the uninstall pins"
     );
 }

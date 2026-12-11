@@ -977,9 +977,15 @@ fn run_node(c: NodeCmd) -> Result<()> {
 fn run_node_show(b: &server_control::Backend) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     for row in &reply.settings {
-        // BL5n: the choice of a listen row, literal data, no strings key.
+        // BL5n: the choice of a listen row, literal data, no strings key;
+        // a bind with no url prints `-`, as the other rows print it for no value.
         if let (Some(bind), Some(port)) = (row.bind.as_deref(), row.port) {
-            println!("{}  {} :{}  {}", row.name, bind, port, row.urls.join(", "));
+            let urls = if row.urls.is_empty() {
+                "-".to_string()
+            } else {
+                row.urls.join(", ")
+            };
+            println!("{}  {} :{}  {}", row.name, bind, port, urls);
             continue;
         }
         let in_use = row
