@@ -46,6 +46,16 @@ fn config_seam_e2e() {
     );
 }
 
+/// AU5: the recorder's database is the one `bench run --db` set for the process.
+#[test]
+fn au5_work_path_follows_set_run_db() {
+    // ── The run's database is the flag's path (bench/db.rs) ──────────────
+    isolated(
+        "tests::au5_work_path_follows_set_run_db",
+        crate::bench::db::au5_tests::au5_work_path_follows_set_run_db,
+    );
+}
+
 #[test]
 fn model_profile_checks_every_backend_e2e() {
     // ── The model profile checks on every backend (model_profiles.rs) ──────────────────

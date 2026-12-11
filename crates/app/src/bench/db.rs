@@ -40,16 +40,46 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub const SCHEMA: &str = include_str!("../../../../benchmarks/schema.sql");
 
-/// The database runs are written to and read from: settings.ini `BenchDb`,
-/// or `default_path` when that is unset.
+/// The database `bench run --db` set for this process, once set.
+static RUN_DB: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The database runs are written to and read from: the one `set_run_db`
+/// stored for the process when the run named one, else settings.ini
+/// `BenchDb`, or `default_path` when that is unset.
 pub fn work_path() -> PathBuf {
-    crate::settings::load().bench_db_path()
+    RUN_DB
+        .get()
+        .cloned()
+        .unwrap_or_else(|| crate::settings::load().bench_db_path())
 }
 
 /// The working database under the data root.
 pub fn default_path() -> PathBuf {
     super::bench_dir().join("bench.db")
 }
+
+/// The database `bench run --db` names: the flag's path as given, refused
+/// when blank (a fall-back would land an unattended run in BenchDb); without
+/// the flag, settings.ini's `BenchDb`. It never saves settings.
+pub fn run_path(over: Option<&Path>, cfg: &crate::settings::Settings) -> Result<PathBuf, String> {
+    match over {
+        Some(p) if p.as_os_str().is_empty() || p.to_string_lossy().trim().is_empty() => {
+            Err(crate::strings::fill("bench-run-db-blank", &[]))
+        }
+        Some(p) => Ok(p.to_path_buf()),
+        None => Ok(cfg.bench_db_path()),
+    }
+}
+
+/// Store the run's database for this process: once set it wins over
+/// settings.ini's `BenchDb` in [`work_path`].
+pub fn set_run_db(path: PathBuf) {
+    let _ = RUN_DB.set(path);
+}
+
+#[cfg(test)]
+#[path = "db_au5_tests.rs"]
+pub(crate) mod au5_tests;
 
 fn err(path: &Path, e: impl std::fmt::Display) -> String {
     format!("{}: {e}", path.display())

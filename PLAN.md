@@ -161,7 +161,7 @@ run stays the agents' rule.
 - AU3 (manager): `account=<name>` in every manager record.
 - AU4 (Windows): the MSI group, `allowed`, the pipe ACE from the looked-up SID (type-checked, a CI
   install).
-- AU5 (pai-cli): `pai bench run --db`, so an unattended run never lands in the public bench.db.
+- AU5 built (left: a `debug_assert!` on a second `set_run_db`, and a lint test failing on a `bench_db_path()` call outside `bench/db.rs`, the reviewer's two regression guards).
 - Deploy check, with the user's go-ahead to add the member: from an SSH session `pai instance list`
   answers, `pai server set --port` is refused, the journal shows `account=`.
 

@@ -367,6 +367,12 @@ pub struct BenchRun {
     /// spelled from the key, the model profile and the values.
     #[arg(long)]
     pub question: Option<String>,
+    /// The bench.db this run's legs are recorded in (created when new,
+    /// added to when it exists). Default: settings.ini's BenchDb, else the
+    /// working one under the data root. A blank path is refused, not read as
+    /// the default.
+    #[arg(long)]
+    pub db: Option<std::path::PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1204,6 +1210,11 @@ fn run_bench(c: BenchCmd) -> Result<()> {
             return Ok(());
         }
     };
+    // The run's database, resolved before anything starts: a blank --db is
+    // refused here, not after a run lands in settings.ini's BenchDb.
+    let run_db = bench::db::run_path(a.db.as_deref(), &crate::settings::load())
+        .map_err(|e| anyhow::anyhow!(e))?;
+    bench::db::set_run_db(run_db);
     let values = match a.values.as_deref() {
         Some(v) => bench::sweep::parse_values(v).map_err(|e| anyhow::anyhow!(e))?,
         None => Vec::new(),

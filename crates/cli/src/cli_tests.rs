@@ -6680,3 +6680,35 @@ fn bl5n_6_bind_without_urls_prints_a_dash_in_the_urls_place() {
         "BL5n: a bind with no url prints - in the urls place"
     );
 }
+
+/// AU5: `pai bench run --db <path>` parses and carries the path, so an
+/// unattended run can name a database other than settings.ini's BenchDb.
+#[test]
+fn au5_bench_run_parses_the_db_flag() {
+    let cli = Cli::try_parse_from([
+        "pai",
+        "bench",
+        "run",
+        "--model-profile",
+        "P",
+        "--db",
+        "/nonexistent-au5/flag.db",
+    ])
+    .expect("--db must parse on bench run");
+    let got = match cli.command {
+        Command::Bench(BenchCmd::Run(a)) => a.db,
+        _ => panic!("not a bench run"),
+    };
+    assert_eq!(
+        got.as_deref(),
+        Some(std::path::Path::new("/nonexistent-au5/flag.db"))
+    );
+}
+
+/// AU5: the flag takes a value; a bare `--db` is refused by clap rather than
+/// read as "the default database".
+#[test]
+fn au5_bench_run_db_flag_needs_a_path() {
+    let bare = Cli::try_parse_from(["pai", "bench", "run", "--model-profile", "P", "--db"]);
+    assert!(bare.is_err(), "a bare --db must be refused");
+}
