@@ -688,6 +688,138 @@ fn bl3b_wait_gives_up_at_the_bound_and_names_the_interface() {
     );
 }
 
+// ── BL3d: the Windows launcher's wait reports each poll ───────────────────
+
+/// A `wait_reporting` run's answer, its pauses and its reports.
+type Reported = (
+    Result<Vec<IpAddr>, Vec<String>>,
+    Vec<std::time::Duration>,
+    Vec<StartPending>,
+);
+
+/// Runs `await_addresses_reporting` for `bind` over the scripted reads (the
+/// last one repeats) and returns its answer, every pause and every report.
+fn wait_reporting(bind: &str, script: Vec<Vec<Interface>>, bound: std::time::Duration) -> Reported {
+    let bind = parse(bind).expect("a choice of the grammar");
+    let mut reads = script.into_iter();
+    let mut last = Vec::new();
+    let mut pauses = Vec::new();
+    let mut reports = Vec::new();
+    let answer = await_addresses_reporting(
+        &bind,
+        || {
+            if let Some(next) = reads.next() {
+                last = next;
+            }
+            last.clone()
+        },
+        bound,
+        |pause| pauses.push(pause),
+        |report| reports.push(report),
+    );
+    (answer, pauses, reports)
+}
+
+/// BL3d: each poll that finds the interface without an address reports
+/// `SERVICE_START_PENDING` once, the checkpoint rising by one each time, and
+/// its wait hint is at least the one-second poll.
+#[test]
+fn bl3d_one_pending_report_per_poll_with_a_rising_checkpoint() {
+    let (_, pauses, reports) = wait_reporting(
+        "eno1",
+        vec![eno1(false), eno1(false), eno1(false), eno1(true)],
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(
+        reports.len(),
+        pauses.len(),
+        "BL3d: one report for each poll that waited: {reports:?}"
+    );
+    assert_eq!(reports.len(), 3, "BL3d: three polls found no address");
+    let checkpoints: Vec<u32> = reports.iter().map(|r| r.checkpoint).collect();
+    assert_eq!(
+        checkpoints,
+        vec![1, 2, 3],
+        "BL3d: the checkpoint rises by one per report"
+    );
+    for (report, pause) in reports.iter().zip(&pauses) {
+        assert!(
+            report.wait_hint >= *pause * 3,
+            "BL3d: the wait hint is at least three polls ({pause:?} each) so the SCM keeps its margin: {report:?}"
+        );
+    }
+}
+
+/// BL3d: the command is built on the first read that finds the interface
+/// with an address, and no report goes out for that read.
+#[test]
+fn bl3d_the_command_is_built_on_the_first_address_that_appears() {
+    let (answer, pauses, reports) = wait_reporting(
+        "eno1",
+        vec![eno1(false), eno1(false), eno1(true)],
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(
+        answer,
+        Ok(vec![v4(192, 168, 1, 5)]),
+        "BL3d: the address that appeared is the one the launch binds"
+    );
+    assert_eq!(pauses.len(), 2, "BL3d: two polls before the address");
+    assert_eq!(
+        reports.len(),
+        2,
+        "BL3d: no pending report for the read that found the address"
+    );
+}
+
+/// BL3d: when the bound passes with the interface still without an address,
+/// the wait ends after the last report, naming the interface, and the
+/// launch then builds over what exists.
+#[test]
+fn bl3d_after_the_bound_the_wait_ends_and_names_the_interface() {
+    let (answer, pauses, reports) =
+        wait_reporting("eno1", vec![eno1(false)], std::time::Duration::from_secs(3));
+    assert_eq!(
+        answer,
+        Err(vec!["eno1".to_string()]),
+        "BL3d: at the bound the interface with no address is named"
+    );
+    assert_eq!(pauses.len(), 3, "BL3d: the wait runs the whole bound");
+    assert_eq!(
+        reports.iter().map(|r| r.checkpoint).collect::<Vec<_>>(),
+        vec![1, 2, 3],
+        "BL3d: one pending report per second of the bound"
+    );
+}
+
+/// BL3d: `all` and `localhost` name no interface, so no report goes out.
+#[test]
+fn bl3d_no_pending_report_when_bind_names_no_interface() {
+    for text in ["all", "localhost"] {
+        let (_, pauses, reports) =
+            wait_reporting(text, vec![vec![]], std::time::Duration::from_secs(3));
+        assert!(pauses.is_empty(), "BL3d: `{text}` never pauses");
+        assert!(
+            reports.is_empty(),
+            "BL3d: `{text}` never reports: {reports:?}"
+        );
+    }
+}
+
+/// BL3d: a named interface that holds an address already ends the wait at
+/// once, with no report.
+#[test]
+fn bl3d_no_pending_report_when_the_named_interface_has_an_address() {
+    let (answer, pauses, reports) = wait_reporting(
+        "eno1, wlan0",
+        vec![eno1(true)],
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(answer, Ok(vec![v4(192, 168, 1, 5)]));
+    assert!(pauses.is_empty(), "BL3d: no wait");
+    assert!(reports.is_empty(), "BL3d: no report: {reports:?}");
+}
+
 // BL4: the listener set follows the interfaces, and `[::]` falls back to `0.0.0.0`.
 
 /// BL4 3: `[::]` that cannot be bound (no IPv6 on the machine) falls back to

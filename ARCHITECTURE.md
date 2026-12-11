@@ -6662,7 +6662,7 @@ Where BL1 to BL5u differ from the text below, this list says which one is the de
    on Windows the launch command is built before the SCM dispatcher runs, and a process must call `StartServiceCtrlDispatcher`
    "within 30 seconds" of starting (https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-startservicectrldispatchera).
    The wait therefore moves inside `instance_main`, after the service registers, reporting `SERVICE_START_PENDING` while it
-   waits: slice **BL3d** (planned).
+   waits: slice **BL3d** (built 2026-12-11, type-checked; the wait hint is three polls).
 4. **Design is the decision: the first-install `bff.ini`.** Built by **BL8b** (2026-12-11): the packages
    write `Bind = localhost` and `Port = 23601` (`xtask/src/linux/system_files.rs` 661 and 986, `xtask/src/windows/package.rs`
    674), so a fresh node no longer waits on the conversion, which restarted nothing (`convert_listen_at_start`) while the bff unit

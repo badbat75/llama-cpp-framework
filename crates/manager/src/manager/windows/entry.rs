@@ -218,6 +218,30 @@ fn instance_main(_arguments: Vec<OsString>) {
             controls_accepted,
         );
     };
+    // BL3d: the launcher's wait for the instance's bind (ARCHITECTURE.md
+    // "Bind addresses as a choice, and a dynamic port", the launcher's wait):
+    // the same 30 s the Linux launcher waits before its build, inside the
+    // service, because a wait this long before the SCM dispatcher would trip
+    // the service-start bound. The service has registered, so every poll
+    // that finds no address reports SERVICE_START_PENDING with its
+    // checkpoint and its wait hint, and the wait ends at the bound.
+    wait_for_bind(&id, &status);
+    // The build ahead of the dispatcher resolved the bind over the
+    // interfaces of that moment: when it found no address for an interface
+    // the bind names, build again over what the wait above left, as the
+    // Linux launcher builds over what exists after its wait; any other
+    // failure refuses the same way. The rebuild's exe is kept: the eager
+    // build failed ahead of the dispatcher, where `launch_failed` was
+    // built with no path, so the spawn's failure message takes the path
+    // from the rebuild.
+    let mut shown: Option<String> = None;
+    let cmd = match cmd {
+        Ok(cmd) => Ok(cmd),
+        Err(_) => crate::manager::instance_launch(&id).map(|(exe, cmd)| {
+            shown = Some(exe.display().to_string());
+            cmd
+        }),
+    };
     // The log first, so a launch that fails says why in it.
     let opened = pai_core::paths::instance_log(&id)
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))
@@ -225,6 +249,34 @@ fn instance_main(_arguments: Vec<OsString>) {
     let Ok(mut log) = opened else {
         return failed(&status);
     };
+    // The record of the pair this launch applies, written before the
+    // engine starts, as `run` writes it on the eager path: the drift read
+    // compares what runs with the pair on disk (IP3c). A failure is one
+    // line in the instance's log, never a reason to refuse the launch.
+    if shown.is_some() {
+        if let Err(e) = crate::manager::service::write_applied(&id) {
+            write_line(
+                &mut log,
+                &crate::strings::fill("manager-applied-failed", &[&id, &e.to_string()]),
+            );
+        }
+        // The keyed line `run` gives when the instance starts with no
+        // token, over the rebuilt command, here a line in the
+        // instance's log.
+        if let Ok(cmd) = cmd.as_ref() {
+            let token_file = crate::paths::system_config_dir()
+                .join("hf-token")
+                .try_exists()
+                .unwrap_or(true);
+            let guarded = pai_core::launch::HF_GUARD_VARS
+                .iter()
+                .any(|name| std::env::var_os(name).is_some());
+            let no_token = !cmd.get_envs().any(|(k, _)| k.to_str() == Some("HF_TOKEN"));
+            if no_token && (token_file || guarded) {
+                write_line(&mut log, &crate::strings::t("hf-token-not-set"));
+            }
+        }
+    }
     // The snapshot target is read from the arguments this run spawns
     // llama-server with: the port and the folder of the engine that
     // runs, never a `server.ini` that may be ahead of it.
@@ -234,7 +286,11 @@ fn instance_main(_arguments: Vec<OsString>) {
     let spawned = cmd.and_then(|mut cmd| {
         let (out, err) = (log.try_clone(), log.try_clone());
         out.and_then(|out| cmd.stdout(out).stderr(err?).spawn())
-            .map_err(|e| launch_failed(&e))
+            .map_err(|e| match &shown {
+                // The rebuild's exe names the real path in the message.
+                Some(shown) => crate::strings::fill("manager-launch-failed", &[shown, &e]),
+                None => launch_failed(&e),
+            })
     });
     let mut child = match spawned {
         Ok(child) => child,
@@ -360,6 +416,35 @@ fn instance_main(_arguments: Vec<OsString>) {
     );
 }
 
+/// The launcher's wait of BL3d: the launch's `Bind`, when it names an
+/// interface, is waited for up to 30 s, the Linux launcher's bound, polled
+/// each second, for the interface to hold an address, so an instance started
+/// at boot does not fail while the network is still coming up. Every poll
+/// that finds no address reports [`set_start_pending`] to the SCM. The
+/// answer is dropped: the command is built over what exists once the wait
+/// ends, failing closed when there is still nothing, the launch's own
+/// refusal. A bind naming no interface, and one the grammar refuses, wait
+/// for nothing.
+fn wait_for_bind(id: &str, status: &ServiceStatusHandle) {
+    let Some(ini) = pai_core::launch::instance_launch_ini(id).filter(|path| path.is_file()) else {
+        return;
+    };
+    let section = pai_core::ini::read_section(&ini, "Server");
+    let Some(text) = section.get("Bind") else {
+        return;
+    };
+    let Ok(bind) = pai_core::bind::parse(text) else {
+        return;
+    };
+    let _ = pai_core::bind::await_addresses_reporting(
+        &bind,
+        pai_core::bind::machine_interfaces,
+        std::time::Duration::from_secs(30),
+        std::thread::sleep,
+        |report| set_start_pending(status, report),
+    );
+}
+
 /// The SCM's exit code for [`exit_report`].
 fn exit_code(requested: bool, child: Option<i32>) -> ServiceExitCode {
     match exit_report(requested, child) {
@@ -421,6 +506,22 @@ fn set(
         } else {
             Duration::ZERO
         },
+        process_id: None,
+    });
+}
+
+/// Report `SERVICE_START_PENDING` to the SCM (BL3d, the launcher's wait):
+/// the checkpoint and the wait hint come from the report, and the service,
+/// not running yet, accepts no control, as [`controls_accepted`] answers
+/// for a service that is not running.
+fn set_start_pending(status: &ServiceStatusHandle, report: pai_core::bind::StartPending) {
+    let _ = status.set_service_status(ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: ServiceState::StartPending,
+        controls_accepted: ServiceControlAccept::from_bits_truncate(controls_accepted(false)),
+        exit_code: ServiceExitCode::NO_ERROR,
+        checkpoint: report.checkpoint,
+        wait_hint: report.wait_hint,
         process_id: None,
     });
 }

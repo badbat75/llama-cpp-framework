@@ -299,11 +299,40 @@ pub fn names_interface(bind: &Bind) -> bool {
 /// the named interfaces that still hold no address at the bound.
 pub fn await_addresses(
     bind: &Bind,
+    read: impl FnMut() -> Vec<Interface>,
+    bound: std::time::Duration,
+    pause: impl FnMut(std::time::Duration),
+) -> Result<Vec<IpAddr>, Vec<String>> {
+    await_addresses_reporting(bind, read, bound, pause, |_| {})
+}
+
+/// One `SERVICE_START_PENDING` report of the Windows launcher's wait (BL3d):
+/// the checkpoint rises by one each poll, the wait hint is how long the
+/// service manager should allow before the next report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartPending {
+    pub checkpoint: u32,
+    pub wait_hint: std::time::Duration,
+}
+
+/// The same wait, reporting each poll that found no address (BL3d, the
+/// Windows launcher's): before every pause, `report` is told of a
+/// [`StartPending`] whose checkpoint rises by one from the first poll and
+/// whose wait hint is three polls, so the service manager keeps a margin
+/// between the reports. A wait that never pauses, a choice that names no
+/// interface and one whose interfaces hold an address already, reports
+/// nothing.
+pub fn await_addresses_reporting(
+    bind: &Bind,
     mut read: impl FnMut() -> Vec<Interface>,
     bound: std::time::Duration,
     mut pause: impl FnMut(std::time::Duration),
+    mut report: impl FnMut(StartPending),
 ) -> Result<Vec<IpAddr>, Vec<String>> {
     let second = std::time::Duration::from_secs(1);
+    // The hint the SCM is told of: three polls, so a report does not ask
+    // for the very next one.
+    let hint = second * 3;
     // The interfaces the choice names, in the order written: `all` and a
     // `localhost`-only choice name none, so they never wait.
     let named: Vec<String> = match bind {
@@ -326,6 +355,7 @@ pub fn await_addresses(
             .any(|iface| iface.name == name && !iface.addrs.is_empty())
     };
     let mut waited = std::time::Duration::ZERO;
+    let mut checkpoint = 0u32;
     loop {
         let interfaces = read();
         if named.iter().any(|name| holds(&interfaces, name)) {
@@ -338,6 +368,11 @@ pub fn await_addresses(
                 .cloned()
                 .collect());
         }
+        checkpoint += 1;
+        report(StartPending {
+            checkpoint,
+            wait_hint: hint,
+        });
         pause(second);
         waited += second;
     }

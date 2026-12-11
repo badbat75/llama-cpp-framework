@@ -572,6 +572,53 @@ where
     }
 }
 
+/// The llama-server launch of instance `id`: the engine's exe and its
+/// command, or the message of why there is none, the one line the journal
+/// keeps on Linux and the instance's log on Windows. The bind resolves over
+/// this moment's interfaces, with no wait, so a bind naming an interface
+/// with no address fails closed here: the Linux launcher waits before this
+/// call, the Windows service waits and calls it again after the wait
+/// (`instance_main`, BL3d).
+pub(crate) fn instance_launch(
+    id: &str,
+) -> Result<(std::path::PathBuf, std::process::Command), String> {
+    use crate::launch::LaunchError;
+    crate::paths::llama_server_exe()
+        .ok_or_else(|| {
+            let name = crate::paths::binary_name("llama-server");
+            crate::strings::fill("binary-not-found", &[&name])
+        })
+        .and_then(|exe| {
+            crate::launch::instance_command(id, &exe)
+                .map_err(|e| match e {
+                    LaunchError::InvalidId => crate::strings::fill("manager-invalid-id", &[&id]),
+                    LaunchError::NoConfig(p) => {
+                        crate::strings::fill("manager-no-config", &[&p.display(), &id])
+                    }
+                    LaunchError::NoModelProfiles => {
+                        // The instance reads its render, never the pool: the
+                        // message names the file that has no model profile
+                        // section.
+                        let model_profiles =
+                            crate::paths::instance_models(id).unwrap_or_else(|| {
+                                crate::paths::engine_config_dir().join("models.ini")
+                            });
+                        crate::strings::fill(
+                            "manager-no-model-profiles",
+                            &[&model_profiles.display()],
+                        )
+                    }
+                    LaunchError::StateDir(p, kind) => {
+                        crate::strings::fill("manager-state-dir", &[&p.display(), &kind])
+                    }
+                    LaunchError::BindNoAddress(bind) => {
+                        crate::strings::fill("manager-bind-no-address", &[&bind, &id])
+                    }
+                })
+                .map(|cmd| (exe, cmd))
+        })
+}
+
 /// The `pai-manager` entry point, returning the exit code: on Unix
 /// the process becomes llama-server and returns only on failure; on Windows
 /// it waits for llama-server and returns its code. A failure prints one
@@ -589,7 +636,6 @@ pub fn main() -> i32 {
 
 /// What `main` does, its failure as an exit code and a message.
 fn run(args: &[String]) -> Result<i32, (i32, String)> {
-    use crate::launch::LaunchError;
     #[cfg(target_os = "linux")]
     use crate::slot_save;
     use crate::strings;
@@ -814,7 +860,9 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
     // bind naming no interface, and one the grammar refuses, wait for nothing.
     // The Linux launcher's: on Windows `instance_command` runs ahead of the SCM
     // service dispatcher, and a wait this long before it would trip the SCM's
-    // service-start bound, so the Windows launcher does not wait here.
+    // service-start bound, so the Windows launcher does not wait here: its
+    // wait is `instance_main`'s (BL3d), inside the service, which reports
+    // `SERVICE_START_PENDING` while it waits.
     #[cfg(unix)]
     {
         if let Some(ini) = crate::launch::instance_launch_ini(&id).filter(|path| path.is_file()) {
@@ -832,33 +880,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
     }
     // A launch error is its message: on Windows the service writes it into
     // the instance's log.
-    let launch = crate::paths::llama_server_exe()
-        .ok_or_else(|| {
-            let name = crate::paths::binary_name("llama-server");
-            strings::fill("binary-not-found", &[&name])
-        })
-        .and_then(|exe| {
-            let cmd = crate::launch::instance_command(&id, &exe).map_err(|e| match e {
-                LaunchError::InvalidId => strings::fill("manager-invalid-id", &[&id]),
-                LaunchError::NoConfig(p) => {
-                    strings::fill("manager-no-config", &[&p.display(), &id])
-                }
-                LaunchError::NoModelProfiles => {
-                    // The instance reads its render, never the pool: the
-                    // message names the file that has no model profile section.
-                    let model_profiles = crate::paths::instance_models(&id)
-                        .unwrap_or_else(|| crate::paths::engine_config_dir().join("models.ini"));
-                    strings::fill("manager-no-model-profiles", &[&model_profiles.display()])
-                }
-                LaunchError::StateDir(p, kind) => {
-                    strings::fill("manager-state-dir", &[&p.display(), &kind])
-                }
-                LaunchError::BindNoAddress(bind) => {
-                    strings::fill("manager-bind-no-address", &[&bind, &id])
-                }
-            })?;
-            Ok((exe, cmd))
-        });
+    let launch = instance_launch(&id);
     // The record of the pair this launch applies, written before the engine
     // starts: the drift read compares what runs with the pair on disk (IP3c).
     // A failure is one line in the instance's log, never a reason to refuse
