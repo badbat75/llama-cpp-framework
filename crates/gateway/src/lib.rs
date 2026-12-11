@@ -289,10 +289,16 @@ impl Shared {
     }
 
     /// Stores `answer` under the health lock, and forgets the health of every row
-    /// it no longer has as running at the same address. Nothing is logged here: a
-    /// row that stopped or moved is not a backend gone down.
+    /// it no longer has as running at the same address. Logs the auth mode when
+    /// it changes, the first answer included. A health row that stopped or moved
+    /// is not a backend gone down, and logs nothing.
     fn install(&self, answer: Answer) {
+        let open = answer.keyless;
         let mut table = self.lock();
+        let mode_changed = table
+            .answer
+            .as_ref()
+            .is_none_or(|previous| previous.keyless != open);
         table.health.retain(|name, health| {
             answer.backends.iter().any(|backend| {
                 backend.name == *name
@@ -303,6 +309,9 @@ impl Shared {
         table.answer = Some(Arc::new(answer));
         drop(table);
         *self.source_note.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if mode_changed {
+            self.log.line(&log::auth_mode(open));
+        }
     }
 
     /// Notes a failed pull, and logs the note when it changes.

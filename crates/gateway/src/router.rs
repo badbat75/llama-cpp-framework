@@ -62,20 +62,24 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
             message,
         ));
     };
-    let Some(key) = auth::authenticate(&answer, &parts.headers) else {
-        let message = pai_core::strings::t("gateway-key-invalid");
-        let mut response = refusal(
-            StatusCode::UNAUTHORIZED,
-            "authentication_error",
-            "invalid_api_key",
-            message,
-        );
-        response
-            .headers_mut()
-            .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-        return line.send(response);
-    };
-    line.key = Some(key);
+    // No key, no header (ARCHITECTURE.md, "No key, no header"): a keyless answer
+    // reads no credential at all, and the line's key stays None.
+    if !answer.keyless {
+        let Some(key) = auth::authenticate(&answer, &parts.headers) else {
+            let message = pai_core::strings::t("gateway-key-invalid");
+            let mut response = refusal(
+                StatusCode::UNAUTHORIZED,
+                "authentication_error",
+                "invalid_api_key",
+                message,
+            );
+            response
+                .headers_mut()
+                .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            return line.send(response);
+        };
+        line.key = Some(key);
+    }
     if parts.headers.contains_key(LOOP_HEADER) {
         let message = pai_core::strings::t("gateway-loop");
         return line.send(refusal(

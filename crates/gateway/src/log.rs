@@ -196,3 +196,13 @@ pub fn source(outcome: &str) -> String {
     fields.insert("outcome".into(), json!(outcome));
     line(fields)
 }
+
+/// The line of the auth mode of the installed answer, written when the mode
+/// changes, the first answer included (ARCHITECTURE.md, "No key, no header"):
+/// `open` when the node holds no key, `keys` when it does.
+pub fn auth_mode(open: bool) -> String {
+    let mut fields = Map::new();
+    fields.insert("event".into(), json!("auth"));
+    fields.insert("mode".into(), json!(if open { "open" } else { "keys" }));
+    line(fields)
+}

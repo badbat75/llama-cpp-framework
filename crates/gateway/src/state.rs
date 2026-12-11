@@ -68,12 +68,19 @@ pub struct Backend {
 pub struct Answer {
     pub keys: Vec<Key>,
     pub backends: Vec<Backend>,
+    /// The node holds no key (ARCHITECTURE.md, "No key, no header"): a keyless
+    /// answer carries no keys, and its requests pass without a credential.
+    pub keyless: bool,
 }
 
 impl Answer {
     /// The answer the source gave, when every field passes its rule; `None` when
-    /// one does not, or when a key id or a backend name is given twice.
+    /// one does not, when `keyless` is set with a key, or when a key id or a
+    /// backend name is given twice.
     pub fn from_config(config: &GatewayConfig) -> Option<Answer> {
+        if config.keyless && !config.keys.is_empty() {
+            return None;
+        }
         let keys = config
             .keys
             .iter()
@@ -116,7 +123,11 @@ impl Answer {
         if key_ids.len() != keys.len() || backend_names.len() != backends.len() {
             return None;
         }
-        Some(Answer { keys, backends })
+        Some(Answer {
+            keys,
+            backends,
+            keyless: config.keyless,
+        })
     }
 }
 
@@ -124,3 +135,7 @@ impl Answer {
 fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
