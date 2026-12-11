@@ -37,7 +37,9 @@
 //! against the record of the instances the same connect answers. The address
 //! write hands the `instances.ini` text it read. Both answer the affected
 //! answer, `{"running": [ids], "notConverged": [{instance, key, args}]}`, read
-//! off the manager's `Affected` ([`crate::instance_pool::affected_of`]).
+//! off the manager's `Affected` ([`crate::instance_pool::affected_of`]); the
+//! bind write answers the row's `bind` and `port` beside it, read back after
+//! the write so a dynamic write answers the drawn port.
 
 use crate::instance_pool::affected_of;
 use crate::origin::body_refusal;
@@ -312,6 +314,7 @@ async fn set_profile(
         &session,
         identity.user,
         id,
+        false,
         move |client| Ok(client.instance_profile(&text_profile)?.revision),
         move |client, id, text| client.set_instance_profile(id, &profile, text),
     )
@@ -328,7 +331,10 @@ async fn set_profile(
 /// and the revision is the `instances.ini` text read here, handed over so the
 /// manager's compare covers the record it is about to change. The port's range,
 /// a host that resolves and the bind choice are the manager's: its refusals are
-/// 422 `invalid-port`, 422 `invalid-hostname` and the `bind-*` keys.
+/// 422 `invalid-port`, 422 `invalid-hostname` and the `bind-*` keys. The bind
+/// write answers the affected answer with the `bind` and the `port` the manager
+/// holds after the write, read back from the instance row, so the page shows a
+/// drawn port at once.
 async fn set_address(
     connect: Connect,
     write_timeout: Duration,
@@ -361,6 +367,7 @@ async fn set_address(
                 &session,
                 identity.user,
                 id,
+                false,
                 record,
                 move |client, id, text| client.set_instance_address(id, &host, &port, text),
             )
@@ -378,6 +385,7 @@ async fn set_address(
                 &session,
                 identity.user,
                 id,
+                true,
                 record,
                 move |client, id, text| client.set_instance_bind(id, &bind, &port, dynamic, text),
             )
@@ -392,7 +400,10 @@ async fn set_address(
 /// with nothing written, and the record's own spelling of the id is what the
 /// manager is handed; then `text` reads the text the manager compares, and
 /// `write` hands it over with the write, the manager's compare closing the
-/// window between this read and the write. The answer is the affected answer.
+/// window between this read and the write. The answer is the affected answer;
+/// with `readback` the row's `bind` and `port` sit beside it, read back from
+/// the instance row after the write so a dynamic write answers the drawn port
+/// (`ARCHITECTURE.md` "Bind addresses as a choice, and a dynamic port").
 /// The shared [`WriteState`] settles with the task whether the call was ever
 /// sent: a limit that runs out
 /// first leaves the task sending nothing and answers 503, and a limit that runs
@@ -405,6 +416,7 @@ async fn write_affected(
     session: &str,
     user: String,
     id: String,
+    readback: bool,
     text: impl FnOnce(&dyn ManagerClient) -> Result<String, ClientError> + Send + 'static,
     write: impl FnOnce(&dyn ManagerClient, &str, &str) -> Result<Affected, ClientError> + Send + 'static,
 ) -> Response {
@@ -430,7 +442,23 @@ async fn write_affected(
         }
         let touched = write(client.as_ref(), &known, &text)?;
         mine.landed();
-        Ok(affected_of(&touched))
+        let mut doc = affected_of(&touched);
+        if readback {
+            // The bind and the port the manager holds after the write, read
+            // back from the instance row, so a dynamic write answers the
+            // port it drew. Best-effort: a failed read leaves the plain
+            // affected answer, the write having landed either way.
+            if let Ok(rows) = client.instances() {
+                if let Some(row) = rows
+                    .into_iter()
+                    .find(|row| row.id.eq_ignore_ascii_case(&known))
+                {
+                    doc["bind"] = json!(row.bind);
+                    doc["port"] = json!(row.port);
+                }
+            }
+        }
+        Ok(doc)
     });
     match tokio::time::timeout(write_timeout, ask).await {
         Ok(Ok(Ok(doc))) => json_response(&doc),

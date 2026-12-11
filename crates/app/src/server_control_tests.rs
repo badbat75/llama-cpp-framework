@@ -1623,3 +1623,25 @@ fn v4a_2_create_instance_profile_named_from_a_source_sends_the_source_id() {
         ["create_instance_profile_named name=Copy server= from=ip-src"]
     );
 }
+
+// ── BL5b: the bind choice's passthroughs of `Backend::Direct` ───────────
+
+/// `Direct` has no manager, so the interface list is unavailable, never an
+/// empty list that would make every choice look unresolvable.
+#[test]
+fn bl5b_1_direct_node_interfaces_is_unavailable() {
+    assert!(matches!(
+        Backend::Direct.node_interfaces(),
+        Err(ClientError::Unavailable)
+    ));
+}
+
+/// `Direct` cannot set an instance's bind choice: the write answers unavailable
+/// and writes nothing (there is no record of its own to write).
+#[test]
+fn bl5b_2_direct_set_instance_bind_is_unavailable() {
+    assert!(matches!(
+        Backend::Direct.set_instance_bind("default", "localhost", "8601", false, ""),
+        Err(ClientError::Unavailable)
+    ));
+}
