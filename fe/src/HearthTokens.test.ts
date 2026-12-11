@@ -800,6 +800,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.model-profiles-switch: min-width: 24px',
     '.model-profiles-filter-row input: min-height: var(--control-h)',
     '.model-profiles-filter-row input: min-width: 0',
+    // Brief 67 (SF.3, SF.11): the failure line shrinks inside its page and tile.
+    '.instance-failure: min-width: 0',
     // 22 D4.33 as its D2 review (2026-11-27) amends it: the filter's status
     // line reserves a line while empty, which is the gap the review measures
     // (35 px under the hint), so it keeps no height of its own. The status line
@@ -809,6 +811,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // carries no size of its own.
     // H6a.7: the id shrinks inside its tile; H6a.8: the pill is 28 px.
     '.tile-id: min-width: 0',
+    '.tile-failure: min-width: 0',
     // 17b.5 (brief 17 U17b): the fact row and its value cell are flex/grid
     // children, so min-width 0 lets them go below their content: the chips
     // list of the Tags cell wraps inside the tile instead of pushing the tile

@@ -1,8 +1,9 @@
 // The run verbs of an instance, shared by the instance page and the Overview's
 // tile (fe/briefs/24-ux-audit.md, 23 A1.1): the same three actions, the same
 // words, icons and state rules, and the same text for a failed one. The page
-// owns its polls; the tile settles on one fresh read of the shared store
-// (23 A1.2, and 1c.41 leaves the Overview unpolluted).
+// owns its polls; the tile follows its own run with the same action poll since
+// brief 67 SF.8 (a Start answers at once, so one fresh read always found it
+// starting), on the same waits and the same deadlines below.
 import { apiError, call, sessionRevoked } from './api.ts'
 import { type IconName } from './Icon.tsx'
 import { t } from './strings.ts'
@@ -11,6 +12,19 @@ import { t } from './strings.ts'
 export type Action = 'start' | 'stop' | 'restart'
 
 export const ACTIONS: Action[] = ['start', 'stop', 'restart']
+
+/** The action poll's wait after an answer, and the limit of each action: a
+ * Start, and a Stop or Restart under the service, which can save slot
+ * snapshots for minutes before it stops (41b, 41c, 4d S2.1). */
+export const ACTION_MS = 1000
+const ACTION_LIMIT_MS = 60_000
+const ACTION_LIMIT_STOP_MS = 360_000
+
+/** When an action's poll ends, counted from its 2xx answer (now). */
+export function actionDeadline(action: Action): number {
+  const limit = action === 'start' ? ACTION_LIMIT_MS : ACTION_LIMIT_STOP_MS
+  return Date.now() + limit
+}
 
 /** The counters of the instance page's head run buttons (56 RO.14,
  * fe/briefs/56-restart-offer-clears.md): `started` at each click of Start,

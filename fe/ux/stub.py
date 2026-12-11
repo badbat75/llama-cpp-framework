@@ -241,6 +241,12 @@ STATE = {
     # `edevice=none` drops the entry's `device`, `split-mode` and `tensor-split`, so
     # no GPU is checked and the default line reads the server profile's set.
     "edevice": "keep",
+    # Brief 67 SF.12 (the states `instance-failed`, `instance-failed-long` and
+    # `overview-failed` of check.js): `failure=line` gives the failed `default`
+    # row the engine's bind line as its reason, `long` the 300-character line
+    # of SF.11 and `code` the keyed exit-code reason; `none` (the default)
+    # leaves the row without a reason, as the bff answers one.
+    "failure": "none",
     # Brief 47 (the states `server-profile-nccl*` of check.js): `allreduce=nccl`
     # sets the default profile's CudaAllreduce to nccl, so the Bootstrap
     # interface field shows; `default` leaves it unset.
@@ -1306,6 +1312,25 @@ def unfit_fields():
     }
 
 
+# The engine's first error line of the bind failure brief 67 A2 quotes, as the
+# manager sends it (the line as data, the reason of `failure=line`).
+FAILURE_LINE = "srv start: couldn't bind HTTP server socket, hostname: ::, port: 8580"
+# SF.11's line: 300 characters holding a 120-character run with no break
+# point (the digits), so the reason line has to break it at 320 px.
+FAILURE_LONG = "0123456789" * 12 + " " + "ab " * 59 + "ab"
+
+
+def failure_fields():
+    mode = STATE["failure"]
+    if mode == "none":
+        return {"failure": None}
+    if mode == "line":
+        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LINE]}}
+    if mode == "long":
+        return {"failure": {"key": "instance-failed-line", "args": [FAILURE_LONG]}}
+    return {"failure": {"key": "instance-failed-exit-code", "args": ["1"]}}
+
+
 NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG, "live": NODE_LIVE, "mixed": NODE_MIXED, "readfailed": NODE_READFAILED}
 
 # GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the body of
@@ -1493,7 +1518,8 @@ class Handler(SimpleHTTPRequestHandler):
             tags, profile = OWN_TAGS[STATE["tags"]]
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields()}])
+            # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.

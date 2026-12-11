@@ -1068,7 +1068,10 @@ test('1c.42a: failed settles any action with run-ended-failed', async () => {
     await flush()
     bff.setInstances(list('failed'))
     await advance(1000)
-    expect(runStatus(main).textContent, key).toBe(en('run-ended-failed'))
+    // 67 SF.5 (amends this pin): a failed start with no reason answers the
+    // run alert, and the status line is empty.
+    expect(runStatus(main).textContent, key).toBe('')
+    expect(runAlerts(main), key).toEqual([en('run-ended-failed')])
     expect(inactiveSet(main), key).toEqual([false, true, true])
     expect(document.activeElement, key).toBe(button(main, key))
     cleanup()

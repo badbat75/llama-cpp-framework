@@ -30,6 +30,7 @@ import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import {
   ACTIONS,
+  actionDeadline,
   failureText,
   inactiveIn,
   runIcon,
@@ -37,6 +38,7 @@ import {
   runningText,
   sendAction,
   settledText,
+  ACTION_MS,
   type Action,
 } from './run.ts'
 import { addressOf } from './instanceAddress.ts'
@@ -44,6 +46,13 @@ import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { t } from './strings.ts'
+import {
+  FailureText,
+  failureIn,
+  sameFailure,
+  type Failure,
+  type RunGate,
+} from './InstanceFailure.tsx'
 
 /**
  * An instance (fe/briefs/12-instance-tags.md): the id, the engine and the
@@ -82,6 +91,10 @@ export type Instance = {
   unfit: boolean
   /** The reason the settings did not apply, null when the list names none. */
   reason: Reason | null
+  /** The reason the instance failed (brief 67, BLs4's flat pair), null unless
+   * the row is failed and the list gives a reason the page knows: the
+   * engine's line or a keyed result. */
+  failure: Failure | null
 }
 
 /**
@@ -219,6 +232,9 @@ function instanceOf(item: Item): Instance {
     removable: removableIn(item),
     unfit: item.converged === false,
     reason: reasonOf(item.reason),
+    // 67 SF.1: the reason only a failed row can hold, and only as one of the
+    // five keys with args an array of strings.
+    failure: item.state === 'failed' ? failureIn(item.failure) : null,
   }
 }
 
@@ -579,10 +595,11 @@ function Body({
 }
 
 /**
- * One line of a write's answer: its words, and the link to the instance page
- * when the answer sends the user there (23 A1.4, 24 A1.2 D2).
+ * One line of a write's answer: its words, the link to the instance page when
+ * the answer sends the user there (23 A1.4, 24 A1.2 D2), and the reason a
+ * failed run's answer carries for a screen reader (67 SF.5).
  */
-type WriteLine = { text: string; link: boolean }
+type WriteLine = { text: string; link: boolean; reason?: Failure }
 
 /**
  * One line of a write's answer, in the row under the verbs (23 A1.2): its
@@ -608,6 +625,17 @@ function WriteAnswer({
   return (
     <p role={role} className={className}>
       {line?.text ?? ''}
+      {/* The reason of a failed run, for a screen reader (67 SF.5): the eye
+          reads it once on the tile, under the head row; the alert carries it
+          so the outcome and the reason are heard together. */}
+      {line?.reason !== undefined && (
+        <>
+          {' '}
+          <span className="visually-hidden">
+            <FailureText failure={line.reason} />
+          </span>
+        </>
+      )}
       {line?.link && (
         <>
           {' '}
@@ -627,7 +655,10 @@ function WriteAnswer({
  * chips of brief 17 U17b, in the order of `tags`, the instance's own and the
  * profile's alike: the tile does not tell them apart, as it did not before.
  * The tile ends with the instance page's run verbs (23 A1.1), and the verbs
- * carry the write's answer in their own row (23 A1.2).
+ * carry the write's answer in their own row (23 A1.2). A Start answers at
+ * once (brief 67), so the tile follows its own run with reads of the shared
+ * list, as the instance page does (67 SF.8), and shows a failed instance's
+ * reason under its head row (67 SF.3).
  */
 function Tile({
   instance,
@@ -637,7 +668,8 @@ function Tile({
   instance: Instance
   /** The engine line is there: the engines tell the instances apart. */
   engines: boolean
-  /** The app's list: the write settles on one fresh read of it (23 A1.2). */
+  /** The app's list: the tile follows its own run on fresh reads of it
+   * (67 SF.8), and its answers redraw every tile through the watcher. */
   store: InstancesStore
 }) {
   const { id, engine, state, port, tags, boot, unfit } = instance
@@ -646,35 +678,157 @@ function Tile({
   const [busy, setBusy] = useState<Action | null>(null)
   const [status, setStatus] = useState<WriteLine | null>(null)
   const [alert, setAlert] = useState<WriteLine | null>(null)
+  // 67 SF.7, as on the page: the reason the row held at the click, so the
+  // reads that still answer with it are the old state, not the new run's. The
+  // state only serves the render (hiding the reason line); the follow loop
+  // carries its own copy as a closure variable, the two changed together.
+  const [gate, setGate] = useState<RunGate>(null)
+  // The follow of the tile's own run (67 SF.8), held outside React's render
+  // cycle: the loop schedules its own next read from the answer's
+  // continuation, so a second of the follow is one read even inside one
+  // timer step (67 SF.9), and the unmount ends it.
+  const follow = useRef<{ stop: () => void } | null>(null)
+  // Whether the tile is still mounted (67 SF.9b): a write's answer that lands
+  // after the unmount starts no follow and sets no state. Re-armed on every
+  // mount, StrictMode's double effect included.
+  const mounted = useRef(true)
+
+  // The Overview's leaving ends the follow (67 SF.9): the loop's timers and
+  // its live flag go with the unmount, and no read is sent after it; the flag
+  // goes false with them, so a late answer sets nothing (67 SF.9b).
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      follow.current?.stop()
+    }
+  }, [])
+
+  // 67 SF.7: the reason line is hidden while the gate holds the reason the
+  // row shows, so the old reason never reads as the new run's; it shows again
+  // with the read that settled the run (the gate is then cleared).
+  const gated = gate !== null && sameFailure(instance.failure, gate.failure)
+
+  /** Follows the tile's own run (67 SF.8), called at the 2xx: the first fresh
+   * read goes out at it, then one read per second while the answers say the
+   * instance is moving, on the instance page's waits and deadlines (run.ts).
+   * The loop ends at an outcome, at the deadline, or at the unmount. */
+  function followRun(action: Action, gateNow: RunGate) {
+    const deadline = actionDeadline(action)
+    // 67 SF.7, as on the page: the reason the row held at the click is the
+    // old state's until a read says another state or another reason. A read
+    // still answering failed with it settles nothing and shows no reason; any
+    // other read ends the gate, and the outcome below reads the reason the
+    // row holds now.
+    let gate: RunGate = gateNow
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      live = false
+      clearTimeout(timer)
+      clearTimeout(ending)
+      follow.current = null
+    }
+    const ending = setTimeout(
+      () => {
+        if (!live) return
+        // The deadline ends the follow (67 SF.9): the line says the write went
+        // and links the page that follows the state (24 A1.2 D2), and the
+        // reason the row holds is the list's answer again (67 SF.7).
+        stop()
+        setBusy(null)
+        setGate(null)
+        setStatus({ text: t('run-requested'), link: true })
+      },
+      Math.max(0, deadline - Date.now()),
+    )
+    follow.current = { stop }
+    const read = () => {
+      store
+        .fresh(() => live)
+        .then((a) => {
+          if (!live) return
+          const found = findInstance(a, id)
+          if (found !== undefined && gate !== null) {
+            if (
+              found.state === 'failed' &&
+              sameFailure(found.failure, gate.failure)
+            ) {
+              timer = setTimeout(read, ACTION_MS)
+              return
+            }
+            gate = null
+            setGate(null)
+          }
+          if (found === undefined) {
+            // The list no longer names the instance: the follow ends with the
+            // line emptied, as the one fresh read of 23 A1.2 left it.
+            stop()
+            setBusy(null)
+            setGate(null)
+            setStatus(null)
+            return
+          }
+          if (found.state === 'failed') {
+            // 67 SF.5 and SF.8, in the tile: the failed run answers in the
+            // alert, its reason riding in it for a screen reader, the status
+            // line empties, and the line under the head row shows the reason
+            // the settling read gave. The reads end with it.
+            stop()
+            setBusy(null)
+            setGate(null)
+            setStatus(null)
+            setAlert(
+              found.failure === null
+                ? { text: t('run-ended-failed'), link: false }
+                : {
+                    text: t('run-failed'),
+                    link: false,
+                    reason: found.failure,
+                  },
+            )
+            return
+          }
+          const settled = settledText(action, found.state)
+          if (settled !== null) {
+            stop()
+            setBusy(null)
+            setGate(null)
+            setStatus({ text: settled, link: false })
+            return
+          }
+          timer = setTimeout(read, ACTION_MS)
+        })
+    }
+    read()
+  }
 
   async function run(action: Action) {
     if (busy !== null || inactiveIn(state, action)) return
     setBusy(action)
     setAlert(null)
     setStatus({ text: runningText(action), link: false })
+    // 67 SF.7, as on the page: the reason the row holds at the click is the
+    // old state's until the run's outcome, hidden from the click on.
+    const gateNow: RunGate =
+      instance.failure !== null ? { failure: instance.failure } : null
+    setGate(gateNow)
     const result = await sendAction(id, action)
+    // 67 SF.9b: the tile unmounted while the POST was pending: a dead tile's
+    // answer starts no follow and sets no state.
+    if (!mounted.current) return
     if (result === 'ok') {
-      // The Overview is not polled (1c.41): the write settles on one fresh
-      // read of the shared list, whose answer redraws every tile.
-      const answer = await store.fresh()
-      const found = findInstance(answer, id)
-      setBusy(null)
-      if (found === undefined) {
-        setStatus(null)
-      } else {
-        // The one fresh read usually finds the instance still moving, so the
-        // line says the write went and links to the page that follows the
-        // state (24 A1.2 D2).
-        const settled = settledText(action, found.state)
-        setStatus(
-          settled === null
-            ? { text: t('run-requested'), link: true }
-            : { text: settled, link: false },
-        )
-      }
+      // 67 SF.8: the tile follows its own run. The Overview has no idle poll
+      // (1c.41): this is the action poll of the instance page (fe/DESIGN.md
+      // 6 Live state), and each read redraws every tile through the store's
+      // watcher.
+      followRun(action, gateNow)
       return
     }
     setBusy(null)
+    // The write never went: the row's reason is the old state's no longer a
+    // question, and the line shows what the list says (67 SF.7).
+    setGate(null)
     setStatus(null)
     setAlert({
       text: failureText(name, result),
@@ -697,6 +851,14 @@ function Tile({
           {stateLabel(state)}
         </span>
       </div>
+      {/* The reason a failed instance gives (brief 67 SF.3): right under the
+          head row, hidden while the gate holds the reason the row shows, so
+          the old reason never reads as the new run's. */}
+      {instance.failure !== null && !gated && (
+        <p className="tile-failure">
+          <FailureText failure={instance.failure} />
+        </p>
+      )}
       {engines && <p className="tile-engine">{t('instance-engine', engine)}</p>}
       {unfit && (
         <p className="notice">

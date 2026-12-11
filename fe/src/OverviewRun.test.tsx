@@ -438,7 +438,13 @@ test('24 A1.2 D2: a Start the manager accepted, with the fresh read still saying
     badgeText(tile),
     'the badge shows the state the fresh read gave',
   ).toContain(en('instance-state-activating'))
-  const status = tileStatus(tile)
+  // 67 SF.8 and SF.9 (amend this pin): the tile follows its run, so the line
+  // reads run-starting until the 60 s deadline, then says run-requested.
+  expect(tileStatus(tile).textContent, 'the tile follows its run').toBe(
+    en('run-starting'),
+  )
+  await advance(60_000)
+  const status = tileStatus(tileOf(main, 'default'))
   expect(
     status.textContent,
     'the line says the write went: the state shown is as of now',

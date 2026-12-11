@@ -677,6 +677,13 @@ export const EN: Record<string, string> = {
   'run-restarted': 'llama-server restarted.',
   'run-ended-failed':
     'llama-server is in the Failed state. Its log on the server says why.',
+  // Brief 67 A3 (BLs5a): the reason of a failed start.
+  'instance-failure': 'Reason: {0}',
+  'api-instance-failed-exit-code': 'llama-server exited with code {0}.',
+  'api-instance-failed-signal': 'llama-server was ended by signal {0}.',
+  'api-instance-failed-timeout': 'llama-server did not become ready in time.',
+  'api-instance-failed-other': 'The service ended the run with result {0}.',
+  'run-failed': 'llama-server failed.',
   'run-timeout':
     'llama-server did not reach the expected state within a minute. The state above keeps updating.',
   // Slice S2 (section 4d): a Stop or Restart that saves snapshots for minutes.

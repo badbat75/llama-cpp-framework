@@ -45,13 +45,21 @@ import {
 import { useNameEdit } from './NameEdit.tsx'
 import PageHeading from './PageHeading.tsx'
 import {
+  actionDeadline,
   failureText,
   inactiveIn,
   runningText,
   sendAction,
   settledText,
+  ACTION_MS,
   type Action,
 } from './run.ts'
+import {
+  FailureText,
+  sameFailure,
+  type Failure,
+  type RunGate,
+} from './InstanceFailure.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import { alertText, TagsField } from './TagsField.tsx'
 import type { Runs } from './ServerForm.tsx'
@@ -61,19 +69,10 @@ import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 
-/** The idle poll's wait after an answer, the action poll's, and the limit of
- * each action: a Start, and a Stop or Restart under the service, which can
- * save slot snapshots for minutes before it stops (41b, 41c, 4d S2.1). */
+/** The idle poll's wait after an answer; the action poll's wait and the
+ * limits of the actions live in `run.ts`, shared with the tile's follow of
+ * its own run (67 SF.8). */
 const IDLE_MS = 5000
-const ACTION_MS = 1000
-const ACTION_LIMIT_MS = 60_000
-const ACTION_LIMIT_STOP_MS = 360_000
-
-/** When an action's poll ends, counted from its 2xx answer (now). */
-function actionDeadline(action: Action): number {
-  const limit = action === 'start' ? ACTION_LIMIT_MS : ACTION_LIMIT_STOP_MS
-  return Date.now() + limit
-}
 
 /** The status an action's deadline shows (41c, 4d S2.6). */
 function timeoutText(action: Action): string {
@@ -130,9 +129,17 @@ export default function InstancePage({
   const [next, setNext] = useState<Next | null>(null)
   const [busy, setBusy] = useState<Action | null>(null)
   const [status, setStatus] = useState('')
-  const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
-    null,
-  )
+  const [alert, setAlert] = useState<{
+    text: string
+    /** The reason the settling read gave, for the alert's hidden copy
+     * (67 SF.5), undefined when the run failed with no reason. */
+    reason?: Failure
+    signIn: boolean
+  } | null>(null)
+  // 67 SF.7: the reason the row held at a click, so the reads that still
+  // answer with it are the old state, not the new run's. Null while no run is
+  // followed.
+  const [gate, setGate] = useState<RunGate>(null)
   // The record's removal (16 17c.6a, 17c.7a): the confirm open, and the page
   // past the 204, where everything after the heading is the one paragraph.
   const [removing, setRemoving] = useState(false)
@@ -216,6 +223,9 @@ export default function InstancePage({
             () => {
               live = false
               setBusy(null)
+              // The deadline ends the follow: the reason the row holds is the
+              // list's answer again, shown as any read shows it (67 SF.7).
+              setGate(null)
               setStatus(timeoutText(run.action))
               setNext({ delay: IDLE_MS, run: null })
             },
@@ -241,11 +251,47 @@ export default function InstancePage({
           setNext({ delay: IDLE_MS, run: null })
           return
         }
+        // 67 SF.7: the reason the row held before the click is the old state's
+        // until a read says another state or another reason. A read still
+        // answering failed with it settles nothing, and the line stays hidden;
+        // any other read ends the gate, and the settle below reads the reason
+        // the row holds now.
+        if (found !== undefined && gate !== null) {
+          if (
+            found.state === 'failed' &&
+            sameFailure(found.failure, gate.failure)
+          ) {
+            const left = run.deadline - Date.now()
+            setNext({ delay: Math.max(0, Math.min(ACTION_MS, left)), run })
+            return
+          }
+          setGate(null)
+        }
         const outcome =
           found === undefined ? null : settledText(run.action, found.state)
         if (outcome !== null) {
           setBusy(null)
-          setStatus(outcome)
+          // The run has its outcome: the gate is done with, whatever the
+          // outcome was, so a later read of the list shows the reason the row
+          // holds as any read shows it (67 SF.7).
+          setGate(null)
+          if (found !== undefined && found.state === 'failed') {
+            // 67 SF.5: a failed run answers in the alert, its reason riding in
+            // it for a screen reader, and the status line empties; the line
+            // under the state shows the reason the settling read gave.
+            setStatus('')
+            setAlert(
+              found.failure === null
+                ? { text: t('run-ended-failed'), signIn: false }
+                : {
+                    text: t('run-failed'),
+                    reason: found.failure,
+                    signIn: false,
+                  },
+            )
+          } else {
+            setStatus(outcome)
+          }
           setRuns((r) => ({ ...r, settled: run.n }))
           setNext({ delay: IDLE_MS, run: null })
           return
@@ -259,7 +305,7 @@ export default function InstancePage({
       clearTimeout(timer)
       clearTimeout(ending)
     }
-  }, [next, store, id, goodAnswer, failedRead])
+  }, [next, store, id, goodAnswer, failedRead, gate])
 
   /** The page is dirty while its tags (12 T1.13) or its address (30 N1.8) are,
    * and the app hears about it only when that changes. Each field arms the
@@ -309,6 +355,13 @@ export default function InstancePage({
     const n = runs.started + 1
     setNext(null)
     setBusy(action)
+    // 67 SF.7: the reason the row holds at the click is the old state's until
+    // the run's outcome, hidden from the first paint of the click on.
+    setGate(
+      instance !== undefined && instance.failure !== null
+        ? { failure: instance.failure }
+        : null,
+    )
     setAlert(null)
     setStatus(runningText(action))
     setRuns((r) => ({ ...r, started: n }))
@@ -323,6 +376,9 @@ export default function InstancePage({
       return
     }
     setBusy(null)
+    // The write never went: the row's reason is the old state's no longer a
+    // question, and the line shows what the list says (67 SF.7).
+    setGate(null)
     setStatus('')
     setAlert({
       text: failureText(shownName, result),
@@ -429,6 +485,14 @@ export default function InstancePage({
     instance !== undefined &&
     (instance.state === 'inactive' || instance.state === 'failed')
 
+  // 67 SF.7: the reason line is hidden while the gate holds the reason the row
+  // shows, so the old reason never reads as the new run's; it shows again with
+  // the read that settled the run (the gate is then cleared).
+  const gated =
+    gate !== null &&
+    instance !== undefined &&
+    sameFailure(instance.failure, gate.failure)
+
   if (removed) {
     // Past the 204: everything after the heading is gone, the pencil and the
     // run row included, and the page says so and leads home (16 17c.7a). The
@@ -472,6 +536,17 @@ export default function InstancePage({
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
               </p>
+              {/* The reason a failed instance gives (brief 67 SF.2): right
+                  after the state it qualifies, before the stale-state region,
+                  in the body colour and with no icon of its own (the badge's
+                  cross already marks the state). Not a live region: a failure
+                  nobody asked for is shown, not announced; the outcome of the
+                  user's own click is announced by the run alert below. */}
+              {instance.failure !== null && !gated && (
+                <p className="instance-failure">
+                  <FailureText failure={instance.failure} />
+                </p>
+              )}
               {/* The stale-state region (brief 63 SL2): always in the page,
                   empty while the state is fresh (4.1.3), right after the
                   state it qualifies (decision 4). */}
@@ -536,6 +611,18 @@ export default function InstancePage({
               {alert !== null && (
                 <p role="alert" className="run-alert">
                   {alert.text}
+                  {/* The reason of a failed run, for a screen reader (67 SF.5):
+                      the eye reads it once, under the state; the alert carries
+                      it so the outcome and the reason are heard together. The
+                      space before it is the alert's, not the hidden copy's. */}
+                  {alert.reason !== undefined && (
+                    <>
+                      {' '}
+                      <span className="visually-hidden">
+                        <FailureText failure={alert.reason} />
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
               {alert?.signIn && (

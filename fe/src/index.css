@@ -1291,6 +1291,17 @@ tr:last-child td {
   margin-bottom: var(--space-1);
 }
 
+/* The reason a failed instance gives (brief 67 SF.2, SF.11): right after the
+   state it qualifies, in the body colour and with no icon of its own (the
+   badge's cross already marks the state). The engine's line is data with no
+   break point, so it breaks anywhere and keeps the tile's and the page's
+   width at 0, with no sideways scroll at 320 px. */
+.instance-failure {
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 /* The instance page's title row (16 17f2.1): the heading and the pencil that
    opens its display name form, on one line while the name fits and on two when
    it wraps (17f2.9). The room between them is the one token the brief gives,
@@ -1427,6 +1438,16 @@ tr:last-child td {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-md);
+}
+
+/* The reason a failed instance gives (brief 67 SF.3, SF.11): right under the
+   head row, in the body colour. The engine's line is data with no break
+   point, so it breaks anywhere and keeps the tile's width at 0, with no
+   sideways scroll at 320 px. */
+.tile-failure {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 /* The facts of a tile (08-hearth-h6-overview.md H6b.6): a column of rows, one

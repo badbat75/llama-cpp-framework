@@ -91,6 +91,16 @@ const OWNED_LABEL = 'Coding assistant'
 // port 9931, no label): `instance-name-auto` with the engine and the port,
 // which 16 17f.1 puts in the page's heading, the nav and the tile.
 const DEFAULT_NAME = 'llama.cpp :9931'
+// The engine's bind line stub.py `failure=line` answers with (the reason
+// brief 67 A2 quotes: the engine's first error line, as data).
+const FAILURE_LINE =
+  "srv start: couldn't bind HTTP server socket, hostname: ::, port: 8580"
+// The reason the `overview-failed` tile reads (67 SF.12): the keyed exit
+// code filled with the stub's 1, with the reason's own prefix.
+const FAILURE_CODE = S['instance-failure']?.replace(
+  '{0}',
+  S['api-instance-failed-exit-code']?.replace('{0}', '1'),
+)
 // The instance profile of brief 26 whose model `Qwen3-27B` is the entry
 // (stub.py's `INSTANCE_PROFILES`: `default` lists it, on the server profile
 // `default`), and the entry page's route: the page the placement cards moved to
@@ -689,6 +699,54 @@ const STATES = [
       click: 'main button:has(svg path[d="M12 5v14"])',
       then: 'main form',
     },
+  },
+  {
+    // Brief 67 SF.12: the instance page of a failed instance whose reason is
+    // the engine's bind line: `p.instance-failure` right after the state, the
+    // line itself in a span.mono. The sideways scroll at 320 px (SF.11) is
+    // the check's own read of this state: the line wraps, the page does not.
+    name: 'instance-failed',
+    set: 'session=admin&inst=failed&failure=line',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: 'main p.instance-failure span.mono',
+        text: FAILURE_LINE,
+        message: 'the reason line, the engine line in span.mono (67 SF.2)',
+      },
+    ],
+  },
+  {
+    // Brief 67 SF.11 and SF.12: the same line 300 characters long, with a
+    // 120-character run with no break point. The marker proves the line is
+    // there; the check's sideways-scroll read at 320 px (and at 200 % text)
+    // is the assertion: the line breaks anywhere, the page does not scroll.
+    name: 'instance-failed-long',
+    set: 'session=admin&inst=failed&failure=long',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: 'main p.instance-failure span.mono',
+        message: 'the 300-character reason line (67 SF.11)',
+      },
+    ],
+  },
+  {
+    // Brief 67 SF.12: the Overview tile of a failed instance whose reason is
+    // the keyed exit code, filled with the stub's 1.
+    name: 'overview-failed',
+    set: 'session=admin&inst=failed&failure=code',
+    hash: '#/',
+    expect: [
+      { selector: '#page-heading', text: S['overview-title'] },
+      {
+        selector: 'li.tile p.tile-failure',
+        text: FAILURE_CODE,
+        message: 'the tile reason line, the keyed text (67 SF.3)',
+      },
+    ],
   },
   {
     // Brief 16, slice 17c (17c.6a and 17c.7a, as the 17c check amends them):
@@ -5621,7 +5679,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
