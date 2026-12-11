@@ -52,3 +52,19 @@ pub(crate) fn au5_work_path_follows_set_run_db() {
     super::set_run_db(want.clone());
     assert_eq!(super::work_path(), want);
 }
+
+/// The body of `tests::au5g_set_run_db_twice_panics`, run in an isolated
+/// child: a second `set_run_db` is a programming error and panics in debug
+/// builds, and the first database stays the one `work_path` answers.
+pub(crate) fn au5g_set_run_db_twice_panics() {
+    let first = PathBuf::from("/nonexistent-au5g/first.db");
+    super::set_run_db(first.clone());
+    let second = std::panic::catch_unwind(|| {
+        super::set_run_db(PathBuf::from("/nonexistent-au5g/second.db"))
+    });
+    assert!(
+        second.is_err(),
+        "a second set_run_db must panic in debug builds"
+    );
+    assert_eq!(super::work_path(), first);
+}

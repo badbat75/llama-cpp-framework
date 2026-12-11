@@ -74,7 +74,8 @@ pub fn run_path(over: Option<&Path>, cfg: &crate::settings::Settings) -> Result<
 /// Store the run's database for this process: once set it wins over
 /// settings.ini's `BenchDb` in [`work_path`].
 pub fn set_run_db(path: PathBuf) {
-    let _ = RUN_DB.set(path);
+    let first = RUN_DB.set(path);
+    debug_assert!(first.is_ok(), "a second set_run_db is a programming error");
 }
 
 #[cfg(test)]

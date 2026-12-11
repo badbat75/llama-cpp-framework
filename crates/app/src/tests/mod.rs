@@ -15,6 +15,7 @@
 //! process-wide.
 use pai_core::isolated::isolated;
 
+mod au5g_lint;
 mod deps_lint;
 mod lock_walk;
 mod mod_readers;
@@ -53,6 +54,15 @@ fn au5_work_path_follows_set_run_db() {
     isolated(
         "tests::au5_work_path_follows_set_run_db",
         crate::bench::db::au5_tests::au5_work_path_follows_set_run_db,
+    );
+}
+
+/// AU5 guard: `set_run_db` is set once per process; a second call panics in debug.
+#[test]
+fn au5g_set_run_db_twice_panics() {
+    isolated(
+        "tests::au5g_set_run_db_twice_panics",
+        crate::bench::db::au5_tests::au5g_set_run_db_twice_panics,
     );
 }
 
