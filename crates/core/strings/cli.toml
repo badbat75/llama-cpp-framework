@@ -666,6 +666,7 @@ gateway-method-not-allowed = "this route does not take this method"
 # each error body. No address, path, key or body text is in one.
 gateway-header-too-large = "the request head is larger than the gateway takes"
 gateway-too-many-requests = "the gateway has too many requests in flight: try again in a moment"
+gateway-queue-timeout = "the request waited too long for a place on the gateway: try again in a moment"
 gateway-invalid-body = "the request body is not a JSON object with one string model"
 gateway-request-timeout = "the request body took too long to arrive"
 gateway-request-too-large = "the request body is larger than the gateway takes"

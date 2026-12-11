@@ -17,13 +17,14 @@ mod state;
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pai_core::client::{ClientError, GatewayConfig};
 
 use balance::Load;
+use line::RequestLine;
 use probe::{Health, Outcome};
 use state::{Answer, Backend, BackendState};
 
@@ -38,6 +39,10 @@ pub struct Limits {
     pub body_bytes: usize,
     pub body_time: Duration,
     pub in_flight: usize,
+    /// How many requests may wait for a place (GQ1a); 0 answers 429 at once.
+    pub queue_length: usize,
+    /// The longest a request waits for a place before it is answered 429 (GQ1a).
+    pub queue_wait: Duration,
     pub connect: Duration,
     pub first_byte: Duration,
     pub header_timeout: Duration,
@@ -53,11 +58,15 @@ impl Limits {
         body_bytes: 32 * 1024 * 1024,
         body_time: Duration::from_secs(60),
         in_flight: 32,
+        queue_length: 256,
+        queue_wait: Duration::from_secs(30),
         connect: Duration::from_secs(2),
         first_byte: Duration::from_secs(3600),
         header_timeout: Duration::from_secs(30),
         max_head: 64 * 1024,
-        connections: 256,
+        // in_flight + queue_length + 32: the routes that take no place, like
+        // GET /v1/models and /health, get the 32 (GQ1).
+        connections: 32 + 256 + 32,
         stop_grace: Duration::from_secs(5),
         stall: Duration::from_secs(30),
     };
@@ -87,6 +96,11 @@ pub(crate) struct Shared {
     limits: Limits,
     /// The places of in-flight relayed requests, one permit each.
     places: Arc<tokio::sync::Semaphore>,
+    /// The tickets of the queue over the places (GQ1a): one permit per request
+    /// that waits for a place, `queue_length` of them.
+    queue: Arc<tokio::sync::Semaphore>,
+    /// The requests waiting for a place now.
+    waiting: AtomicUsize,
     /// Set by the listener once the grace of a stop has passed: a request that ends
     /// while it is up is logged as `shutdown`.
     shutting_down: AtomicBool,
@@ -117,6 +131,8 @@ impl Gateway {
                 log,
                 limits: Limits::DESIGN,
                 places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
+                queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
+                waiting: AtomicUsize::new(0),
                 shutting_down: AtomicBool::new(false),
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
@@ -129,6 +145,7 @@ impl Gateway {
         let shared = Arc::get_mut(&mut self.shared).expect("the limits are set before sharing");
         shared.limits = limits;
         shared.places = Arc::new(tokio::sync::Semaphore::new(limits.in_flight));
+        shared.queue = Arc::new(tokio::sync::Semaphore::new(limits.queue_length));
         self
     }
 
@@ -138,6 +155,13 @@ impl Gateway {
         self.shared
             .shutting_down
             .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The requests waiting for a place now (GQ1a's seam for the tests).
+    pub fn queued(&self) -> usize {
+        self.shared
+            .waiting
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The bound one probe of a backend may take.
@@ -221,6 +245,37 @@ impl Gateway {
     /// The HTTP router: the key check, `GET /v1/models` and the relay.
     pub fn router(&self) -> axum::Router {
         router::router(self.shared.clone())
+    }
+}
+
+/// A request waiting for a place (GQ1a): it counts in [`Gateway::queued`] from
+/// the wait's start to its end, however the wait ends (the place comes, the wait
+/// ends, the request is cut), and its line gains the time waited.
+pub(crate) struct Waiter<'a> {
+    shared: Arc<Shared>,
+    line: &'a mut RequestLine,
+    started: Instant,
+}
+
+impl<'a> Waiter<'a> {
+    pub(crate) fn new(shared: Arc<Shared>, line: &'a mut RequestLine) -> Waiter<'a> {
+        shared
+            .waiting
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Waiter {
+            shared,
+            line,
+            started: Instant::now(),
+        }
+    }
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        self.shared
+            .waiting
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        self.line.queued_ms = Some(self.started.elapsed().as_millis());
     }
 }
 

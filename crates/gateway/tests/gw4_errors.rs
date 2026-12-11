@@ -219,7 +219,11 @@ async fn gw4_a_request_past_the_in_flight_limit_is_429_with_retry_after_1() {
     .await;
     let rig = rig(
         &[("llm", &up, &[("alpha", "p1")][..])],
-        Some(limits(|l| l.in_flight = 1)),
+        // GQ1a: with no queue this is the immediate 429 the test names (queue_length = 0).
+        Some(limits(|l| {
+            l.in_flight = 1;
+            l.queue_length = 0;
+        })),
     )
     .await;
     let auth = rig.bearer();
@@ -274,6 +278,8 @@ async fn gw4_the_in_flight_check_comes_before_the_body_check() {
         &[("llm", &up, &[("alpha", "p1")][..])],
         Some(limits(|l| {
             l.in_flight = 1;
+            // GQ1a: no queue, so a full gateway answers 429 at once (queue_length = 0).
+            l.queue_length = 0;
             l.body_bytes = 1024;
         })),
     )

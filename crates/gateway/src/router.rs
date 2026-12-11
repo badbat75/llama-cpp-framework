@@ -16,7 +16,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use crate::line::RequestLine;
-use crate::{auth, relay, Shared};
+use crate::{auth, relay, Shared, Waiter};
 
 /// The route `GET /v1/models` answers itself; the relay routes are below. The
 /// rest are 404.
@@ -115,18 +115,53 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
     if method == Method::GET {
         return line.send(models(&shared));
     }
-    let Ok(permit) = shared.places.clone().try_acquire_owned() else {
-        let message = pai_core::strings::t("gateway-too-many-requests");
-        let mut response = refusal(
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limit_error",
-            "too_many_requests",
-            message,
-        );
-        response
-            .headers_mut()
-            .insert(RETRY_AFTER, HeaderValue::from_static("1"));
-        return line.send(response);
+    let permit = match shared.places.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        // Over the cap: a ticket from the queue, then a bounded wait for a place
+        // (GQ1, ARCHITECTURE.md "Waiting for a place"); tokio serves the waiters
+        // in order, and a client that leaves drops the future, freeing its ticket.
+        // The queue full is the 429 of today, before any body is read.
+        Err(_) => {
+            let Ok(_ticket) = shared.queue.clone().try_acquire_owned() else {
+                let message = pai_core::strings::t("gateway-too-many-requests");
+                let mut response = refusal(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "rate_limit_error",
+                    "too_many_requests",
+                    message,
+                );
+                response
+                    .headers_mut()
+                    .insert(RETRY_AFTER, HeaderValue::from_static("1"));
+                return line.send(response);
+            };
+            let waiter = Waiter::new(shared.clone(), &mut line);
+            let place = tokio::time::timeout(
+                shared.limits.queue_wait,
+                shared.places.clone().acquire_owned(),
+            )
+            .await;
+            // The wait ends here, however it ends: the count drops and the line
+            // carries the time waited.
+            drop(waiter);
+            match place {
+                Ok(Ok(permit)) => permit,
+                _ => {
+                    line.outcome = Some("wait-timeout");
+                    let message = pai_core::strings::t("gateway-queue-timeout");
+                    let mut response = refusal(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        "rate_limit_error",
+                        "queue_timeout",
+                        message,
+                    );
+                    response
+                        .headers_mut()
+                        .insert(RETRY_AFTER, HeaderValue::from_static("1"));
+                    return line.send(response);
+                }
+            }
+        }
     };
     relay::forward(&shared, line, permit, &parts, body).await
 }
