@@ -3016,54 +3016,71 @@ const STATES = [
   },
   {
     name: 'settings-network-web-confirm',
-    // 57 WA.2, WA.4, WA.12: the web UI at its loopback default moved to an
-    // IPv6 address while the gateway's section is dirty: the confirm group in
-    // the control column with the network and the unsaved Notices, the focus
-    // on Cancel.
-    set: 'session=admin&settings=weblocal',
+    // 57 WA.2, WA.4, WA.12 (66b BW.2, BW.3): the web UI saved on localhost
+    // moved to localhost and eno1 while the gateway's section is dirty: the
+    // confirm group in the control column with the network and the unsaved
+    // Notices, the focus on Cancel.
+    set: 'session=admin&settings=webpinned',
     hash: '#/settings/network',
     probe: 'web-confirm-geometry',
-    // 64 LO.7: the loopback note is in the web section before the edit (its
-    // saved value is loopback), and absent while the confirm shows.
     expect: [
       { selector: 'main fieldset', count: 4 },
-      { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
+      { selector: '#settings-web-mode-only:checked', count: 1 },
+      { selector: '#settings-web-box-0:checked', count: 1 },
     ],
     opens: [
       { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-web-box', then: '#settings-web-control:enabled' },
-      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-box-1', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
       { wait: '#settings-web-confirm #settings-web-confirm-network' },
       { wait: '#settings-web-confirm #settings-web-confirm-unsaved' },
-      { wait: '#settings-web-cancel:focus' },
-      { gone: `fieldset:has(#settings-web-save) p.intro:has-text("${S['instance-address-local']}")` },
+      { wait: '#settings-web-confirm-cancel:focus' },
+    ],
+  },
+  {
+    name: 'settings-network-web-public-confirm',
+    // 66 section 8, 66b BW.3: the web UI saved on localhost, the long interface
+    // (its public IPv6 address, its 31-character name) ticked: the confirm
+    // group with the public Notice naming the address (the network Notice
+    // gives way to it), the focus on Cancel; no sideways scroll at 320 px.
+    set: 'session=admin&settings=webpinned',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main fieldset', count: 4 },
+      { selector: '#settings-web-mode-only:checked', count: 1 },
+    ],
+    opens: [
+      { click: '#settings-web-box-2', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { wait: '#settings-web-confirm-public:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
+      { gone: '#settings-web-confirm-network' },
+      { wait: '#settings-web-confirm-cancel:focus' },
     ],
   },
   {
     name: 'settings-network-web-confirm-local',
-    // 64 LO2b review: the confirm with the local Notice shown (a loopback
-    // target, the page not loopback). Opened under pai.test (`host`): check
+    // 64 LO2b review (66b BW.3): the confirm with the local Notice shown (a
+    // localhost-only target, the page not loopback), the web UI saved on All
+    // and moved to Only localhost. Opened under pai.test (`host`): check
     // serves on 127.0.0.1, where the Notice is hidden. The icon must sit beside
     // the sentence, not above it, at both widths and in the text modes.
-    set: 'session=admin&settings=weblocal',
+    set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     host: true,
     probe: 'local-notice-geometry',
     textProbe: 'local-notice-text',
     expect: [
       { selector: 'main fieldset', count: 4 },
-      { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
+      { selector: '#settings-web-mode-all:checked', count: 1 },
     ],
     opens: [
       { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-web-box', then: '#settings-web-control:enabled' },
-      { fill: '#settings-web-control', value: '127.0.0.1:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-mode-only', then: '#settings-web-mode-only:checked' },
+      { click: '#settings-web-box-0', then: '#settings-web-box-0:checked' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
       { wait: '#settings-web-confirm #settings-web-confirm-local' },
       { wait: '#settings-web-confirm #settings-web-confirm-unsaved' },
-      { wait: '#settings-web-cancel:focus' },
-      { gone: `fieldset:has(#settings-web-save) p.intro:has-text("${S['instance-address-local']}")` },
+      { wait: '#settings-web-confirm-cancel:focus' },
     ],
   },
   {
@@ -3077,7 +3094,7 @@ const STATES = [
     probe: 'moved-panel-geometry',
     expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { fill: '#settings-web-port-control', value: '23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
       { click: '#settings-web-move', then: '#moved-heading:focus' },
       { gone: '#nav' },
@@ -3104,7 +3121,7 @@ const STATES = [
     probe: 'moved-panel-geometry',
     expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { fill: '#settings-web-port-control', value: '23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
       { click: '#settings-web-move', then: '#moved-heading:focus' },
       { wait: '#moved-link[href="http://[fd12:3456:789a:1::abcd]:23611/"]' },
@@ -3116,17 +3133,16 @@ const STATES = [
   },
   {
     name: 'settings-network-web-unchanged',
-    // 57 WA.6: a 204: the group closes, the status says nothing restarts, no
-    // panel.
-    // 64 LO.10: the web UI pinned at its default by an explicit line, so the
-    // Default tick is a 204 (no move), and the stub stores the line sent.
+    // 57 WA.6 (66b BW.4): a 204: the group closes, the status says nothing
+    // restarts, no panel. The web UI pinned on localhost by an explicit line;
+    // the stub answers the 204 to any write and stores the choice sent.
     set: 'session=admin&settings=webpinned&settingsput=same',
     hash: '#/settings/network',
     expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
-      { click: '#settings-web-box', then: '#settings-web-save:not([aria-disabled])' },
+      { fill: '#settings-web-port-control', value: '23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
-      { click: '#settings-web-move', then: `fieldset:has(#settings-web-save) [role="status"]:has-text("${S['settings-web-unchanged'].split('{0}')[0]}")` },
+      { click: '#settings-web-move', then: `fieldset:has(#settings-web-save) [role="status"]:has-text("${S['settings-web-bind-unchanged'].split('{0}')[0]}")` },
       { gone: '#settings-web-confirm' },
       { gone: '#moved' },
     ],
@@ -5301,7 +5317,7 @@ async function webConfirmGeometry(page, width) {
   return page.evaluate((w) => {
     const found = []
     const g = document.getElementById('settings-web-confirm')
-    const box = document.getElementById('settings-web-box')
+    const box = document.getElementById('settings-web-port-control')
     const save = document.getElementById('settings-web-save')
     if (!g || !box || !save) return [`web confirm: group, box or button missing at ${w} px`]
     const r = (n) => Math.round(n * 10) / 10
@@ -5315,7 +5331,7 @@ async function webConfirmGeometry(page, width) {
     const kids = [...g.children]
     // Move and Cancel on one row, apart (they touched before the review).
     const mv = document.getElementById('settings-web-move')
-    const cn = document.getElementById('settings-web-cancel')
+    const cn = document.getElementById('settings-web-confirm-cancel')
     if (mv && cn) {
       const a = mv.getBoundingClientRect()
       const b = cn.getBoundingClientRect()

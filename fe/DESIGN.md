@@ -1115,6 +1115,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   The page writes localhost first, then the list's order. One `p.intro` under the list says what the
   selection reaches (only the server machine, or other machines over plain HTTP); it follows the
   selection live, in the radios' description, not a live region. The Port is a field of its own.
+  A row the manager did not convert (an earlier literal, brief 66 2.4) opens the column with its
+  Notice, first child of the column wrapper, above All interfaces and with no radio chosen; it keeps
+  the paragraph margin, so it sits 20 px (the column's `--space-2` gap plus `--space-3`) above All
+  interfaces, the same distance as between the All block (radio and hint) and Only these (66b
+  review 3, measured in three engines).
 - **Model source picker** (`ModelSource`, brief 22): on the New model profile form, a `fieldset` of
   radios, "A model file", "A Hugging Face repo" and "A copy of another model profile", then only the
   checked choice's controls; switching keeps each choice's text and moves no focus

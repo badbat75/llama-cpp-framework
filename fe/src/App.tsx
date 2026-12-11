@@ -53,6 +53,7 @@ import {
 import SignIn from './SignIn.tsx'
 import { Box, Line, Loading } from './Skeleton.tsx'
 import ServerProfilePage from './ServerProfilePage.tsx'
+import { type MovedCommand } from './WebBindSection.tsx'
 import ServerProfiles from './ServerProfiles.tsx'
 import { ThemeSwitch } from './ThemeSwitch.tsx'
 import { t } from './strings.ts'
@@ -160,16 +161,16 @@ export default function App() {
     href?: string
     opener: HTMLElement
   } | null>(null)
-  // The web UI moved to a new address (brief 57 WA.7, NS5d): the app's
-  // terminal state, owned by the app and not the page, nothing brings the
-  // app back but a reload (ARCHITECTURE.md 13f decision 4). `url` is the
-  // answer's (the question's when the answer has none, null when neither),
-  // `back` the address the web UI listened on before the move, the way back
-  // the panel names. From the 200 on the app sends no request and listens to
-  // no sign-out (WA.8).
+  // The web UI moved to a new address (brief 57 WA.7, NS5d; 66b BW.4): the
+  // app's terminal state, owned by the app and not the page, nothing brings
+  // the app back but a reload (ARCHITECTURE.md 13f decision 4). `url` is the
+  // answer's (null when the answer has none), `command` the way back the
+  // panel names: the saved bind and port as a command's template and its
+  // arguments, null when the saved row holds no command. From the 200 on the
+  // app sends no request and listens to no sign-out (WA.8).
   const [moved, setMoved] = useState<{
     url: string | null
-    back: string | null
+    command: MovedCommand | null
   } | null>(null)
   // The moved state as it stands right now, for the stable `signedOut` below.
   const movedNow = useRef(false)
@@ -525,13 +526,16 @@ export default function App() {
    * the nav, the Menu button and the session bar go, and from now on the app
    * sends no request and hears no sign-out (WA.8). The unsaved changes go
    * with the page: the leave guard is off (WA.8). */
-  const onMoved = useCallback((url: string | null, back: string | null) => {
-    movedNow.current = true
-    setMoved({ url, back })
-    setDirty(false)
-    setLeaving(null)
-    setMenuOpen(false)
-  }, [])
+  const onMoved = useCallback(
+    (url: string | null, command: MovedCommand | null) => {
+      movedNow.current = true
+      setMoved({ url, command })
+      setDirty(false)
+      setLeaving(null)
+      setMenuOpen(false)
+    },
+    [],
+  )
 
   // Escape on the Menu button or in the open nav closes it, focus on the button.
   const closeOnEscape = (e: KeyboardEvent) => {
@@ -796,7 +800,7 @@ export default function App() {
           {moved !== null ? (
             // The web UI moved (brief 57 WA.7): the panel is main's only
             // content, and nothing brings the app back but a reload.
-            <MovedPanel url={moved.url} back={moved.back} />
+            <MovedPanel url={moved.url} command={moved.command} />
           ) : session === null ? (
             // Signed out, the sign-in page is the whole of main at every hash
             // (09 S1a.1), and it is ONE page: the hash moving keeps the form
@@ -861,29 +865,28 @@ function SessionBar({
   )
 }
 
-/** The moved panel (brief 57 WA.7, NS5d): the web UI's address moved, the
- * service restarts at a new one and this page stops answering. The app owns
+/** The moved panel (brief 57 WA.7, NS5d; 66b BW.4): the web UI's address moved,
+ * the service restarts at a new one and this page stops answering. The app owns
  * it and nothing brings it back but a reload (ARCHITECTURE.md 13f decision
  * 4); from here on the app sends no request (WA.8). The heading takes the
  * focus once on arrival; the link is the answer's url, in the same tab, and
- * the command is the way back: the address the web UI listened on before the
- * move, the row's effective as the page last read it. The panel is the
- * sign-in panel's surface, capped and centred as the sign-in page is
+ * the command is the way back: the saved bind and port as a command. The panel
+ * is the sign-in panel's surface, capped and centred as the sign-in page is
  * (WA.12 review D2). */
 function MovedPanel({
   url,
-  back,
+  command,
 }: {
-  /** The new address, the answer's url or the one the question named, null
-   * when the page has neither: the link is left out then, the rest shows.
-   * The link is drawn only for an http or an https url (WA.7 review S1): a
-   * url of another scheme is no link, and the question's url does not take
-   * its place. */
+  /** The new address, the answer's url, null when the answer has none: the
+   * link is left out then, the rest shows. The link is drawn only for an http
+   * or an https url (WA.7 review S1): a url of another scheme is no link, and
+   * the question's url does not take its place. */
   url: string | null
-  /** The address the web UI listened on before the move, the command's value.
-   * Null when the page never read one: the way-back line and the command
-   * are then not rendered at all (WA.7 review S2). */
-  back: string | null
+  /** The way back the panel names: the saved bind and port as a command's
+   * template and its arguments. Null when the saved row holds no command: the
+   * way-back line and the command are then not rendered at all (WA.7 review
+   * S2). */
+  command: MovedCommand | null
 }) {
   useEffect(() => {
     document.getElementById('moved-heading')?.focus()
@@ -912,14 +915,11 @@ function MovedPanel({
           </a>
         </p>
       )}
-      {back !== null && (
+      {command !== null && (
         <>
           <p>{t('settings-web-moved-back')}</p>
           <code id="moved-command" className="mono moved-wrap">
-            <CommandText
-              template={t('settings-web-moved-command')}
-              arg={back}
-            />
+            <CommandText template={command.template} arg={command.args} />
           </code>
         </>
       )}
@@ -1032,9 +1032,9 @@ function Page({
   onSignedOut: (reason: SignedOut) => void
   onRenewed: (session: Session) => boolean
   onDirty: (dirty: boolean) => void
-  /** The web UI's address moved (brief 57 WA.7): the app shows the moved
-   * panel and takes the page. */
-  onMoved: (url: string | null, back: string | null) => void
+  /** The web UI's address moved (brief 57 WA.7, 66b BW.4): the app shows the
+   * moved panel with the answer's url and the way back, and takes the page. */
+  onMoved: (url: string | null, command: MovedCommand | null) => void
 }) {
   if (session === undefined) {
     // The boot skeleton (17a.4): the heading line and two cards, the shape of

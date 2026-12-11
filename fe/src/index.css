@@ -2764,11 +2764,24 @@ ul.check-list {
 }
 
 /* The GPUs field's rows (27 R5.11): indented under "Only these GPUs", and the
-   as-of line sits on the list with no gap. */
+   as-of line sits on the list with no gap. The bind list (brief 66) reuses this
+   class: the list is a flex column whose rows sit --space-2 apart (66b
+   spacing). */
 .check-list.devices-rows {
+  display: flex;
   flex-basis: 100%;
   margin-inline-start: var(--space-4);
   gap: var(--space-2);
+}
+
+/* The bind row's address line (brief 66, 66b spacing): a bind row holds the
+   name and the address line of its own, and the address line wraps under the
+   name, so this row gap sets it at most --space-1 under it; the rows themselves
+   stay --space-2 apart (the list's gap above). The server profile's device rows
+   hold a single label each, one line per row, so the row gap does not reach
+   them. */
+.check-list.devices-rows > li {
+  row-gap: var(--space-1);
 }
 
 .check-list.devices-rows > li > .check {

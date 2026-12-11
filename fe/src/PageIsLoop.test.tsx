@@ -3,18 +3,18 @@
 // IPv4-mapped loopback address, so a loopback target saved from such a page
 // shows no "not on the server machine" warning (SaveSection.tsx `pageIsLoop`).
 // The seam is the Web UI group of the Network page, as SettingsWebMove57 pins
-// it: the question's local Notice (`settings-web-confirm-local`).
+// it: the question's local Notice (its sentence, 66b: the Bind choice's localhost alone).
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { en, fakeBff, navigate, SETTINGS, startAt } from './test/bff.ts'
+import { en, fakeBff, navigate, settingsWith, startAt } from './test/bff.ts'
+import { section } from './test/bindSection.ts'
 
 const HASH = '#/settings/network'
 
@@ -38,19 +38,24 @@ function fromHost(hostname: string) {
   )
 }
 
-/** The Web UI row unticked at 0.0.0.0:23601, so a loopback target is a move
- * from a network address and the network Notice stays out of the way. */
+/** The Web UI row saved as localhost and eno1 (66b): choosing localhost alone
+ * from a remote page is the move the local warning is for. */
 function webSettings() {
-  const settings: Record<string, Record<string, unknown>> = {}
-  for (const [id, row] of Object.entries(SETTINGS.settings))
-    settings[id] = { ...row }
-  settings['web.listen'] = {
-    ...settings['web.listen'],
-    value: '0.0.0.0:23601',
-    effective: '0.0.0.0:23601',
-  }
-  return { ...SETTINGS, settings }
+  return settingsWith({
+    'web.listen': {
+      value: null,
+      effective: '0.0.0.0:23601',
+      bind: 'localhost, eno1',
+      port: 23601,
+      legacy: null,
+      revision: 'w1',
+      urls: [],
+    },
+  })
 }
+
+const LOCAL_SENTENCE =
+  'This browser is not on the server machine, and on localhost the web UI answers only there. Only a shell on the server can move it back:'
 
 beforeEach(() => {
   fromHost('aorus.lan')
@@ -63,39 +68,40 @@ afterEach(() => {
   startAt('')
 })
 
-/** The app signed in, the Network page read, and the Web UI address typed
- * and its question opened for `target`. Returns the local Notice element. */
-async function askLocal(target: string) {
+/** The app signed in, the Network page read, eno1 unticked (localhost alone)
+ * and the question opened. Returns the local Notice (the deepest element of
+ * the question holding its sentence and a code element), or null. */
+async function askLocal() {
   fakeBff({ settings: webSettings() })
   render(<App />)
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate(HASH)
-  const main = screen.getByRole('main')
-  await within(main).findByRole('heading', {
-    level: 2,
-    name: en('settings-web-title'),
-  })
-  const input = document.getElementById(
-    'settings-web-control',
-  ) as HTMLInputElement
-  fireEvent.change(input, { target: { value: target } })
-  const save = document.getElementById('settings-web-save') as HTMLButtonElement
+  const web = section(en('settings-web-title'))
+  await web.findByRole('checkbox', { name: 'eno1' })
+  fireEvent.click(web.getByRole('checkbox', { name: 'eno1' }))
+  const save = web.getByRole('button', { name: en('settings-web-save') })
   save.focus()
   fireEvent.click(save)
   await waitFor(() =>
     expect(
-      document.getElementById('settings-web-confirm'),
+      web.queryByRole('group', { name: /^Move the web UI to port/ }),
       'the question opens',
     ).not.toBeNull(),
   )
-  return document.getElementById('settings-web-confirm-local')
+  const group = web.getByRole('group', { name: /^Move the web UI to port/ })
+  const hit = Array.from(group.querySelectorAll<HTMLElement>('*')).filter(
+    (el) =>
+      el.textContent?.includes(LOCAL_SENTENCE) === true &&
+      el.querySelector('code') !== null,
+  )
+  return hit.length === 0 ? null : hit[hit.length - 1]!
 }
 
 // ── LO4: a loopback page does not get the warning ──────────────────────
 
 test('LO4: a page on app.localhost is loopback, so a loopback target shows no local warning', async () => {
   fromHost('app.localhost')
-  const local = await askLocal('127.0.0.1:23611')
+  const local = await askLocal()
   expect(local, 'no local Notice on a *.localhost page').toBeNull()
 })
 
@@ -106,7 +112,7 @@ test.each([
   'LO4: a page on %s (%s) is loopback, so a loopback target shows no local warning',
   async (host) => {
     fromHost(host)
-    const local = await askLocal('127.0.0.1:23611')
+    const local = await askLocal()
     expect(local, 'no local Notice on an IPv4-mapped loopback page').toBeNull()
   },
 )
@@ -115,15 +121,15 @@ test.each([
 
 test('LO4 guard: a LAN page (192.168.50.210) still gets the local warning for a loopback target', async () => {
   fromHost('192.168.50.210')
-  const local = await askLocal('127.0.0.1:23611')
+  const local = await askLocal()
   expect(local?.textContent?.trim(), 'the local Notice shows').toContain(
-    en('settings-web-move-local', '127.0.0.1:23611'),
+    LOCAL_SENTENCE,
   )
 })
 
 test('LO4 guard: a host named notlocalhost.example is not loopback, so it still gets the local warning', async () => {
   fromHost('notlocalhost.example')
-  const local = await askLocal('127.0.0.1:23611')
+  const local = await askLocal()
   expect(local, 'the local Notice shows').not.toBeNull()
 })
 
@@ -135,11 +141,9 @@ test.each([
   'LO4: a page on %s (%s) is not loopback, so a loopback target still gets the local warning',
   async (host) => {
     fromHost(host)
-    const local = await askLocal('127.0.0.1:23611')
+    const local = await askLocal()
     expect(local, 'the local Notice shows').not.toBeNull()
-    expect(local?.textContent?.trim()).toContain(
-      en('settings-web-move-local', '127.0.0.1:23611'),
-    )
+    expect(local?.textContent?.trim()).toContain(LOCAL_SENTENCE)
   },
 )
 
@@ -150,9 +154,9 @@ test.each([
   'LO4 guard: a page on %s (%s) is not loopback, so it still gets the local warning',
   async (host) => {
     fromHost(host)
-    const local = await askLocal('127.0.0.1:23611')
+    const local = await askLocal()
     expect(local?.textContent?.trim(), 'the local Notice shows').toContain(
-      en('settings-web-move-local', '127.0.0.1:23611'),
+      LOCAL_SENTENCE,
     )
   },
 )

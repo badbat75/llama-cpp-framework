@@ -32,6 +32,7 @@ import {
   type SettingRow,
   type SettingsBody,
 } from './test/bff.ts'
+import { section } from './test/bindSection.ts'
 
 const HASH = '#/settings/network'
 const GET = '/api/settings'
@@ -40,6 +41,9 @@ const PUT = '/api/settings/gateway.listen'
 const ALL = en('bind-all')
 const ONLY = en('bind-some')
 const LEGEND = en('bind-legend')
+// 66b: the Web UI section holds a Bind choice too, so every query of this file
+// is limited to the Gateway section (test/bindSection.ts).
+const gw = section(en('settings-gateway-title'))
 const INTRO =
   'Where the OpenAI-compatible gateway in front of the instances listens (Bind and Port in the [Gateway] section of gateway.ini).'
 
@@ -95,18 +99,18 @@ async function open(options: BffOptions = {}) {
 /** The page once its read landed: the Listens on group is there. */
 async function loaded(options: BffOptions = {}) {
   const r = await open(options)
-  await screen.findByRole('group', { name: LEGEND })
+  await gw.findByRole('group', { name: LEGEND })
   return r
 }
 
 const radio = (name: string) =>
-  screen.getByRole('radio', { name }) as HTMLInputElement
+  gw.getByRole('radio', { name }) as HTMLInputElement
 const box = (name: string) =>
-  screen.getByRole('checkbox', { name }) as HTMLInputElement
+  gw.getByRole('checkbox', { name }) as HTMLInputElement
 const port = () =>
-  screen.getByRole('textbox', { name: en('settings-port') }) as HTMLInputElement
+  gw.getByRole('textbox', { name: en('settings-port') }) as HTMLInputElement
 const saveButton = () =>
-  screen.getByRole('button', { name: en('settings-gateway-save') })
+  gw.getByRole('button', { name: en('settings-gateway-save') })
 
 /** The text of a control's description: its aria-describedby ids, joined. */
 function descOf(el: Element): string {
@@ -143,7 +147,7 @@ function clickSave() {
 
 test('66a BC.1: the Network page reads the interfaces once at arrival', async () => {
   const { bff } = await loaded()
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   expect(bff.to('GET', IFACES), 'one read').toHaveLength(1)
 })
 
@@ -153,8 +157,8 @@ test('66a BC.1: the Gateway section holds its heading, intro, the Listens on gro
     level: 2,
     name: en('settings-gateway-title'),
   })
-  const intro = screen.getByText(INTRO)
-  const group = screen.getByRole('group', { name: LEGEND })
+  const intro = gw.getByText(INTRO)
+  const group = gw.getByRole('group', { name: LEGEND })
   const field = port()
   const save = saveButton()
   const order = [heading, intro, group, field, save]
@@ -168,7 +172,7 @@ test('66a BC.1: the Gateway section holds its heading, intro, the Listens on gro
 
 test('66a BC.2: a saved choice of localhost and eno1 shows Only these, with localhost and eno1 ticked and wlan0 not', async () => {
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   expect(radio(ONLY).checked, 'Only these').toBe(true)
   expect(radio(ALL).checked, 'All interfaces').toBe(false)
   expect(box('localhost').checked, 'localhost').toBe(true)
@@ -178,7 +182,7 @@ test('66a BC.2: a saved choice of localhost and eno1 shows Only these, with loca
 
 test('66a BC.2: each row line reads its addresses, public marked, link-local left out, down and no address', async () => {
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   expect(descOf(box('localhost'))).toBe('127.0.0.1, ::1')
   expect(descOf(box('eno1'))).toBe('192.168.50.210, 2001:db8::7 (public)')
   expect(descOf(box('wlan0'))).toBe('down; no address now')
@@ -186,8 +190,8 @@ test('66a BC.2: each row line reads its addresses, public marked, link-local lef
 
 test('66a BC.2: a loopback interface gets no row of its own', async () => {
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
-  expect(screen.queryByRole('checkbox', { name: 'lo' })).toBeNull()
+  await gw.findByRole('checkbox', { name: 'wlan0' })
+  expect(gw.queryByRole('checkbox', { name: 'lo' })).toBeNull()
 })
 
 test('66a BC.2: the port field holds the saved port', async () => {
@@ -199,7 +203,7 @@ test('66a BC.2: the port field holds the saved port', async () => {
 
 test('66a BC.3: a row saved as all shows All interfaces checked and every checkbox disabled', async () => {
   await loaded({ settings: row({ bind: 'all' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   expect(radio(ALL).checked, 'All interfaces').toBe(true)
   for (const name of ['localhost', 'eno1', 'wlan0'])
     expect(box(name).disabled, name).toBe(true)
@@ -207,7 +211,7 @@ test('66a BC.3: a row saved as all shows All interfaces checked and every checkb
 
 test('66a BC.3: choosing All keeps the ticks, and choosing Only these again enables them with the same ticks', async () => {
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   fireEvent.click(radio(ALL))
   expect(box('eno1').disabled, 'disabled under All').toBe(true)
   expect(box('eno1').checked, 'tick kept under All').toBe(true)
@@ -219,8 +223,8 @@ test('66a BC.3: choosing All keeps the ticks, and choosing Only these again enab
 
 test('66a BC.3: each checkbox is named by its interface name alone, its line in the description', async () => {
   await loaded({ settings: row({ bind: 'localhost, eno1' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
-  const eno1 = screen.getByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
+  const eno1 = gw.getByRole('checkbox', { name: 'eno1' })
   expect(descOf(eno1)).toContain('(public)')
 })
 
@@ -239,8 +243,8 @@ test('66a BC.3 (review D2): no id in the Gateway section holds whitespace, with 
       reply(200, [INTERFACES[0]!, ETHERNET_2, PRIVATE_ONLY[1]!]),
     settings: row({ bind: 'localhost, Ethernet 2' }),
   })
-  await screen.findByRole('checkbox', { name: 'Ethernet 2' })
-  const group = screen.getByRole('group', { name: LEGEND })
+  await gw.findByRole('checkbox', { name: 'Ethernet 2' })
+  const group = gw.getByRole('group', { name: LEGEND })
   const withIds = [group, ...Array.from(group.querySelectorAll('[id]'))]
   expect(withIds.length, 'the section has ids').toBeGreaterThan(1)
   const spaced = withIds.map((el) => el.id).filter((id) => /\s/.test(id))
@@ -254,7 +258,7 @@ test('66a BC.3 (review D2): the Ethernet 2 checkbox is described by its address 
       reply(200, [INTERFACES[0]!, ETHERNET_2, PRIVATE_ONLY[1]!]),
     settings: row({ bind: 'localhost, Ethernet 2' }),
   })
-  await screen.findByRole('checkbox', { name: 'Ethernet 2' })
+  await gw.findByRole('checkbox', { name: 'Ethernet 2' })
   expect(descOf(box('Ethernet 2')), 'its description').toContain('192.168.1.20')
 })
 
@@ -262,7 +266,7 @@ test('66a BC.3 (review D2): the Ethernet 2 checkbox is described by its address 
 
 test('66a BC.4: the reach line follows the selection, live, with no save', async () => {
   const { bff } = await loaded({ settings: row({ bind: 'localhost' }) })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   const local = en('instance-address-local')
   const network = en('bind-reach-network')
   expect(descOf(radio(ONLY)), 'localhost alone').toContain(local)
@@ -282,14 +286,14 @@ test('66a BC.4: the reach line follows the selection, live, with no save', async
 
 test('66a BC.5: a saved name the list lacks shows as a ticked row saying it is not on this machine now', async () => {
   await loaded({ settings: row({ bind: 'eth9' }) })
-  const eth9 = await screen.findByRole('checkbox', { name: 'eth9' })
+  const eth9 = await gw.findByRole('checkbox', { name: 'eth9' })
   expect((eth9 as HTMLInputElement).checked, 'ticked').toBe(true)
   expect(descOf(eth9)).toBe(en('bind-iface-missing'))
 })
 
 test('66a BC.5: saving the missing name with a new port sends it as the bind', async () => {
   const { bff } = await loaded({ settings: row({ bind: 'eth9' }) })
-  await screen.findByRole('checkbox', { name: 'eth9' })
+  await gw.findByRole('checkbox', { name: 'eth9' })
   changePort('23601')
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
@@ -303,7 +307,7 @@ test('66a BC.6: ticking eno1 then localhost sends the canonical bind, localhost 
     interfaces: () => reply(200, PRIVATE_ONLY),
     settings: row({ bind: 'eno1' }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('localhost'))
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
@@ -316,7 +320,7 @@ test('66a BC.6: All sends the bind all', async () => {
     interfaces: () => reply(200, PRIVATE_ONLY),
     settings: row({ bind: 'localhost' }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(radio(ALL))
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
@@ -325,7 +329,7 @@ test('66a BC.6: All sends the bind all', async () => {
 
 test('66a BC.6: a clean section is Save aria-disabled and sends nothing', async () => {
   const { bff } = await loaded()
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   expect(saveButton().getAttribute('aria-disabled')).toBe('true')
   clickSave()
   expect(puts(bff), 'nothing sent').toHaveLength(0)
@@ -335,10 +339,10 @@ test('66a BC.6: a clean section is Save aria-disabled and sends nothing', async 
 
 test('66a BC.7: Only these with nothing ticked shows the none error, focuses localhost marked invalid, and sends nothing', async () => {
   const { bff } = await loaded({ settings: row({ bind: 'localhost' }) })
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   fireEvent.click(box('localhost'))
   clickSave()
-  const message = await screen.findByText(en('bind-error-none'))
+  const message = await gw.findByText(en('bind-error-none'))
   expect(message.closest('[role="alert"]'), 'an alert').not.toBeNull()
   expect(document.activeElement, 'focus').toBe(box('localhost'))
   expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
@@ -349,7 +353,7 @@ test('66a BC.7: a port of 80a shows the port error on the port input and sends n
   const { bff } = await loaded({ settings: row({ bind: 'localhost' }) })
   changePort('80a')
   clickSave()
-  await screen.findByText(en('field-error-port'))
+  await gw.findByText(en('field-error-port'))
   expect(document.activeElement, 'focus').toBe(port())
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
@@ -359,17 +363,17 @@ test('66a BC.7: a port of 80a shows the port error on the port input and sends n
 /** Ticks eno1 (public on the default fixture) and clicks Save. */
 async function askForPublic(options: BffOptions = {}) {
   const r = await loaded({ settings: row({ bind: 'localhost' }), ...options })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
-  await screen.findByText(en('bind-public-question'))
+  await gw.findByText(en('bind-public-question'))
   return r
 }
 
 test('66a BC.8: ticking the public eno1 and Save opens the confirm with its Notice and sends nothing yet', async () => {
   const { bff } = await askForPublic()
   expect(
-    await screen.findByText(en('bind-public-gateway', '2001:db8::7')),
+    await gw.findByText(en('bind-public-gateway', '2001:db8::7')),
     'the Notice',
   ).toBeDefined()
   expect(puts(bff), 'nothing sent').toHaveLength(0)
@@ -378,14 +382,14 @@ test('66a BC.8: ticking the public eno1 and Save opens the confirm with its Noti
 test('66a BC.8: the confirm opens with Cancel focused', async () => {
   await askForPublic()
   expect(document.activeElement, 'focus').toBe(
-    screen.getByRole('button', { name: en('confirm-cancel') }),
+    gw.getByRole('button', { name: en('confirm-cancel') }),
   )
 })
 
 test('66a BC.8: Cancel closes the confirm, sends nothing and returns the focus to Save', async () => {
   const { bff } = await askForPublic()
-  fireEvent.click(screen.getByRole('button', { name: en('confirm-cancel') }))
-  expect(screen.queryByText(en('bind-public-question')), 'closed').toBeNull()
+  fireEvent.click(gw.getByRole('button', { name: en('confirm-cancel') }))
+  expect(gw.queryByText(en('bind-public-question')), 'closed').toBeNull()
   expect(document.activeElement, 'focus back').toBe(saveButton())
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
@@ -393,23 +397,23 @@ test('66a BC.8: Cancel closes the confirm, sends nothing and returns the focus t
 test('66a BC.8: Escape closes the confirm and sends nothing', async () => {
   const { bff } = await askForPublic()
   fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
-  expect(screen.queryByText(en('bind-public-question')), 'closed').toBeNull()
+  expect(gw.queryByText(en('bind-public-question')), 'closed').toBeNull()
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
 
 test('66a BC.8: choosing All on a machine with a public address asks the same question', async () => {
   const { bff } = await loaded({ settings: row({ bind: 'localhost' }) })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(radio(ALL))
   clickSave()
-  await screen.findByText(en('bind-public-question'))
+  await gw.findByText(en('bind-public-question'))
   expect(puts(bff), 'nothing sent').toHaveLength(0)
 })
 
 test('66a BC.8: the confirm verb sends the save', async () => {
   const { bff } = await askForPublic()
   fireEvent.click(
-    screen.getByRole('button', { name: en('settings-gateway-confirm-save') }),
+    gw.getByRole('button', { name: en('settings-gateway-confirm-save') }),
   )
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   expect(sent(puts(bff)[0]!)).toEqual({ bind: 'localhost, eno1', port: 23600 })
@@ -420,14 +424,11 @@ test('66a BC.8: a choice of a private-only interface saves at once, without the 
     interfaces: () => reply(200, PRIVATE_ONLY),
     settings: row({ bind: 'localhost' }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
-  expect(
-    screen.queryByText(en('bind-public-question')),
-    'no question',
-  ).toBeNull()
+  expect(gw.queryByText(en('bind-public-question')), 'no question').toBeNull()
 })
 
 // ── BC.9: the saved line ────────────────────────────────────────────────
@@ -454,10 +455,10 @@ function savedWith(state: string): BffOptions {
 
 test('66a BC.9: after a 204 the section reads the settings again and says the gateway is restarting when it is running', async () => {
   const { bff } = await loaded(savedWith('active'))
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
-  await screen.findByText(
+  await gw.findByText(
     en('settings-gateway-bind-saved-restarting', '23600', 'localhost, eno1'),
   )
   expect(bff.to('GET', GET), 'read again').toHaveLength(2)
@@ -465,10 +466,10 @@ test('66a BC.9: after a 204 the section reads the settings again and says the ga
 
 test('66a BC.9: after a 204 the section says the gateway is not running when its unit is inactive', async () => {
   await loaded(savedWith('inactive'))
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
-  await screen.findByText(
+  await gw.findByText(
     en('settings-gateway-bind-saved-stopped', '23600', 'localhost, eno1'),
   )
 })
@@ -530,23 +531,26 @@ async function refused(
     settingsPut: () => reply(422, { key, args, field }),
     ...extra,
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   changePort(to)
   clickSave()
   return r
 }
 
-test('66a BC.10: a refused interface name shows its text, marks the first ticked box and reads the list again', async () => {
+// Amended by 66b (PLAN: the 66a review): the refusal marks the ticked box its
+// args[0] names, not the first ticked one (66b BW.6 pins the two-box case).
+test('66a BC.10 (amended by 66b): a refused interface name shows its text, marks the box it names and reads the list again', async () => {
   const { bff } = await refused('bind-interface-unknown', ['eno1'], 'bind')
-  await screen.findByText(en('api-bind-interface-unknown', 'eno1'))
-  expect(document.activeElement, 'focus').toBe(box('localhost'))
-  expect(box('localhost').getAttribute('aria-invalid')).toBe('true')
+  await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
+  expect(document.activeElement, 'focus').toBe(box('eno1'))
+  expect(box('eno1').getAttribute('aria-invalid')).toBe('true')
+  expect(box('localhost').getAttribute('aria-invalid')).toBeNull()
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
 })
 
 test('66a BC.10: a refused choice with no address shows its text, marks the first ticked box and reads the list again', async () => {
   const { bff } = await refused('bind-no-address', [], 'bind')
-  await screen.findByText(en('api-bind-no-address'))
+  await gw.findByText(en('api-bind-no-address'))
   expect(document.activeElement, 'focus').toBe(box('localhost'))
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
 })
@@ -558,20 +562,20 @@ test.each([
   '66a BC.10: the refusal %s shows its text on the choice',
   async (key, text) => {
     await refused(key, [], 'bind')
-    await screen.findByText(en(text))
+    await gw.findByText(en(text))
   },
 )
 
 test('66a BC.10: a port outside 1024 to 65535 shows the range text on the port input', async () => {
   await refused('node-listen-invalid', [], 'port', '80')
-  await screen.findByText(en('settings-port-out-of-range'))
+  await gw.findByText(en('settings-port-out-of-range'))
   expect(document.activeElement, 'focus').toBe(port())
   expect(port().getAttribute('aria-invalid')).toBe('true')
 })
 
 test('66a BC.10: a port in the engine range shows its text on the port input', async () => {
   await refused('node-port-in-engine-range', ['23601', '23620-23699'], 'port')
-  await screen.findByText(
+  await gw.findByText(
     en('api-node-port-in-engine-range', '23601', '23620-23699'),
   )
   expect(document.activeElement, 'focus').toBe(port())
@@ -579,13 +583,13 @@ test('66a BC.10: a port in the engine range shows its text on the port input', a
 
 test('66a BC.10: a port nothing can listen on shows the unavailable text with the port sent', async () => {
   await refused('node-listen-unavailable', [], 'port')
-  await screen.findByText(en('settings-bind-unavailable', '23601'))
+  await gw.findByText(en('settings-bind-unavailable', '23601'))
   expect(document.activeElement, 'focus').toBe(port())
 })
 
 test('66a BC.10: a port another service holds shows its text on the port input', async () => {
   await refused('bff-port-in-use', [], 'port')
-  await screen.findByText(en('api-bff-port-in-use'))
+  await gw.findByText(en('api-bff-port-in-use'))
   expect(document.activeElement, 'focus').toBe(port())
 })
 
@@ -604,10 +608,10 @@ test('66a BC.10: a 409 reads the section again and offers the fresh value with U
     },
     settingsPut: () => reply(409, { key: 'node-setting-changed', args: [] }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   changePort('23601')
   clickSave()
-  await screen.findByRole('button', { name: en('field-use-elsewhere') })
+  await gw.findByRole('button', { name: en('field-use-elsewhere') })
   expect(main.textContent, 'the fresh value').toContain(
     en(
       'field-changed-elsewhere',
@@ -630,10 +634,10 @@ async function clashLineAfter409(fresh: Partial<SettingRow>): Promise<string> {
     },
     settingsPut: () => reply(409, { key: 'node-setting-changed', args: [] }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   changePort('23601')
   clickSave()
-  await screen.findByRole('button', { name: en('field-use-elsewhere') })
+  await gw.findByRole('button', { name: en('field-use-elsewhere') })
   return document.querySelector('.field-elsewhere')?.textContent ?? ''
 }
 
@@ -665,9 +669,9 @@ test('66a BC.11: a failed interface read shows its line and Read again, keeps th
     interfaces: () => reply(503, { key: 'client-unavailable', args: [] }),
     settings: row({ bind: 'localhost, eno1' }),
   })
-  await screen.findByText(en('bind-read-failed'))
+  await gw.findByText(en('bind-read-failed'))
   expect(
-    screen.getByRole('button', { name: en('bind-read-again') }),
+    gw.getByRole('button', { name: en('bind-read-again') }),
     'Read again',
   ).toBeDefined()
   expect(box('eno1').checked, 'saved name kept ticked').toBe(true)
@@ -688,9 +692,9 @@ test('66a BC.11: Read again shows the rows and puts the focus on the first enabl
     },
     settings: row({ bind: 'localhost, eno1' }),
   })
-  await screen.findByText(en('bind-read-failed'))
-  fireEvent.click(screen.getByRole('button', { name: en('bind-read-again') }))
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByText(en('bind-read-failed'))
+  fireEvent.click(gw.getByRole('button', { name: en('bind-read-again') }))
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   expect(document.activeElement, 'focus').toBe(box('localhost'))
 })
 
@@ -706,7 +710,7 @@ test('66a BC.10 (designer review): a refusal naming the saved eno1 keeps the foc
       settings: row({ bind: 'eno1' }),
     },
   )
-  await screen.findByText(en('api-bind-interface-unknown', 'eno1'))
+  await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
   await waitFor(() =>
     expect(document.activeElement, 'focus after the re-read').toBe(box('eno1')),
@@ -725,10 +729,10 @@ test('66a BC.10 (designer review): a bind refusal under All interfaces marks and
         field: 'bind',
       }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(radio(ALL))
   clickSave()
-  await screen.findByText(en('api-bind-interface-unknown', 'eno1'))
+  await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
   expect(document.activeElement, 'focus').toBe(radio(ALL))
   expect(radio(ALL).getAttribute('aria-invalid'), 'marked').toBe('true')
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
@@ -747,14 +751,14 @@ test('66a BC.11 (designer review): while the list is re-read, the saved names st
     },
     settings: row({ bind: 'localhost, eno1' }),
   })
-  await screen.findByText(en('bind-read-failed'))
-  fireEvent.click(screen.getByRole('button', { name: en('bind-read-again') }))
-  await screen.findByText(en('bind-reading'))
+  await gw.findByText(en('bind-read-failed'))
+  fireEvent.click(gw.getByRole('button', { name: en('bind-read-again') }))
+  await gw.findByText(en('bind-reading'))
   expect(box('localhost').checked, 'localhost kept ticked').toBe(true)
   expect(box('eno1').checked, 'saved eno1 kept ticked').toBe(true)
   expect(descOf(box('eno1')), 'no address line while pending').toBe('')
   later.resolve(reply(200, INTERFACES))
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
 })
 
 test('66a BC.11 (designer review): Read again keeps the focus on its button while the read is pending, then moves it to the first box', async () => {
@@ -769,14 +773,14 @@ test('66a BC.11 (designer review): Read again keeps the focus on its button whil
     },
     settings: row({ bind: 'localhost, eno1' }),
   })
-  await screen.findByText(en('bind-read-failed'))
-  const again = screen.getByRole('button', { name: en('bind-read-again') })
+  await gw.findByText(en('bind-read-failed'))
+  const again = gw.getByRole('button', { name: en('bind-read-again') })
   again.focus()
   fireEvent.click(again)
-  await screen.findByText(en('bind-reading'))
+  await gw.findByText(en('bind-reading'))
   expect(document.activeElement, 'focus while pending').toBe(again)
   later.resolve(reply(200, INTERFACES))
-  await screen.findByRole('checkbox', { name: 'wlan0' })
+  await gw.findByRole('checkbox', { name: 'wlan0' })
   await waitFor(() =>
     expect(document.activeElement, 'focus once answered').toBe(
       box('localhost'),
@@ -870,10 +874,10 @@ test('66a BC.10: a refusal of an unsaved eno1 keeps its row, its tick and the fo
         field: 'bind',
       }),
   })
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'eno1' }))
+  fireEvent.click(await gw.findByRole('checkbox', { name: 'eno1' }))
   clickSave()
-  await screen.findByText(en('api-bind-interface-unknown', 'eno1'))
-  await screen.findByText(en('bind-reading'))
+  await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
+  await gw.findByText(en('bind-reading'))
   expect(box('eno1').checked, 'ticked while the read is pending').toBe(true)
   expect(document.activeElement, 'focus while pending').toBe(box('eno1'))
   later.resolve(reply(200, PRIVATE_ONLY))
@@ -901,12 +905,12 @@ test('66a BC.11 (designer review): a refusal then a failed re-read keeps the tic
       reply(422, { key: 'bind-no-address', args: [], field: 'bind' }),
   })
   fireEvent.click(box('localhost'))
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'eno1' }))
+  fireEvent.click(await gw.findByRole('checkbox', { name: 'eno1' }))
   clickSave()
-  await screen.findByText(en('api-bind-no-address'))
-  await screen.findByText(en('bind-read-failed'))
+  await gw.findByText(en('api-bind-no-address'))
+  await gw.findByText(en('bind-read-failed'))
   await waitFor(() => expect(bff.to('GET', IFACES)).toHaveLength(2))
-  const eno1 = screen.queryByRole('checkbox', {
+  const eno1 = gw.queryByRole('checkbox', {
     name: 'eno1',
   }) as HTMLInputElement | null
   expect(eno1, 'the ticked eno1 row after the failed re-read').not.toBeNull()
@@ -935,7 +939,7 @@ test('66a BC.2 (designer review): an address line breaks after each dot as well 
       ]),
     settings: row({ bind: 'localhost, eno1' }),
   })
-  await screen.findByRole('checkbox', { name: 'eno1' })
+  await gw.findByRole('checkbox', { name: 'eno1' })
   const [lineId] = (box('eno1').getAttribute('aria-describedby') ?? '').split(
     /\s+/,
   )

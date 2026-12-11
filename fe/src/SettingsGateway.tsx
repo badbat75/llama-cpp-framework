@@ -26,6 +26,7 @@ import {
   type Reply,
 } from './api.ts'
 import { bindFieldsOf } from './BindChoice.tsx'
+import { bindWords } from './GatewayBindSection.tsx'
 import GatewayKeys from './GatewayKeys.tsx'
 import { Icon } from './Icon.tsx'
 import {
@@ -44,9 +45,10 @@ import { Value } from './Value.tsx'
 
 type Gateway = {
   listen: Setting
-  /** The row's Bind fields (brief 66 BL5s): the canonical bind and the
-   * addresses the service answers on; a field of another shape reads null. */
+  /** The row's Bind fields (brief 66 BL5s): the canonical bind, the port and
+   * the addresses the service answers on; a field of another shape reads null. */
   bind: string | null
+  port: number | null
   urls: string[] | null
   installed: boolean
   enabled: boolean
@@ -75,6 +77,7 @@ function gatewayIn(body: unknown): Gateway | null {
   return {
     listen,
     bind: fields.bind,
+    port: fields.port,
     urls: fields.urls,
     installed: unit.installed,
     enabled: unit.enabled,
@@ -834,7 +837,20 @@ function GatewayBody({
           <Value value={gateway.source} />
         )}
         <dt>{t('settings-address')}</dt>
-        <SettingDd setting={gateway.listen} />
+        {gateway.bind !== null && gateway.urls !== null ? (
+          // Brief 66 (66b, designer A2): a converted row's address is its bind
+          // and port, "port N on choice", not the effective address the file
+          // held before the conversion.
+          <dd className="mono">
+            {t(
+              'bind-clash-value',
+              String(gateway.port),
+              bindWords(gateway.bind),
+            )}
+          </dd>
+        ) : (
+          <SettingDd setting={gateway.listen} />
+        )}
         <dd>
           {/* The handler moves the hash at once: a browser moves it with the
               click's own effect, jsdom in a task queued behind the click.
@@ -884,7 +900,15 @@ function GatewayBody({
           </>
         )}
       </dl>
-      {loopback(gateway.listen.effective) ? (
+      {gateway.bind !== null && gateway.urls !== null ? (
+        // Brief 66 (66b, designer A2): a converted row's reach line follows the
+        // bind, never the effective address the file held before.
+        gateway.bind === 'localhost' ? (
+          <p className="intro">{t('instance-address-local')}</p>
+        ) : (
+          <p className="intro">{t('settings-gateway-network')}</p>
+        )
+      ) : loopback(gateway.listen.effective) ? (
         <p className="intro">{t('instance-address-local')}</p>
       ) : gateway.listen.effective !== null ? (
         <p className="intro">{t('settings-gateway-network')}</p>

@@ -323,18 +323,15 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, then a field (no
 
 // ── NS3.7: a value ──────────────────────────────────────────────────────
 
-test('36 NS3.7: the Web UI field shows a file value in .mono with no (default) mark, and the range is a ticked field with no mark', async () => {
+test('36 NS3.7 (amended by 66b BW.1): the Web UI has no Address input, and the range is a ticked field with no mark', async () => {
   const { main } = await loaded()
-  // 57 NS5d: the Web UI's value is its field's input (55 NS4c.2), not a dd.
-  const web = fieldIn(main, WEB())!
-  const input = within(web).getByRole('textbox', {
-    name: en('settings-address'),
-  }) as HTMLInputElement
-  expect(input.value, 'a file value as sent').toBe('0.0.0.0:23601')
-  expect(input.classList.contains('mono'), 'in .mono').toBe(true)
+  // 66b BW.1 retires the Web UI's Address input: its value is the Bind choice
+  // and the Port (pinned in BindChoiceWeb66b.test.tsx).
   expect(
-    web.querySelector('span.muted'),
-    'no (default) on a file value',
+    within(fieldIn(main, WEB())!).queryByRole('textbox', {
+      name: en('settings-address'),
+    }),
+    'no Address input in the Web UI section (66b BW.1)',
   ).toBeNull()
   // 55 NS4c.2: the range's box says default now; no muted mark beside a value.
   const range = fieldIn(main, INSTANCES())!
@@ -349,22 +346,8 @@ test('36 NS3.7: the Web UI field shows a file value in .mono with no (default) m
   ).toBe(true)
 })
 
-test('36 NS3.7: effective null in the Web UI still shows the value as sent in its field, never a blank one', async () => {
-  const { main } = await loaded({
-    settings: settingsWith({
-      'web.listen': {
-        value: 'bogus',
-        effective: null,
-        reason: { key: 'node-listen-invalid', args: ['bogus'] },
-      },
-    }),
-  })
-  // 57 NS5d: the value is the field's input (55 NS4c.2), as sent.
-  const input = within(fieldIn(main, WEB())!).getByRole('textbox', {
-    name: en('settings-address'),
-  }) as HTMLInputElement
-  expect(input.value, 'the value as sent').toBe('bogus')
-})
+// 36 NS3.7: "effective null in the Web UI shows the value as sent" is retired by
+// 66b BW.1 (no Address input; the row's bind and port are the value).
 
 // ── NS3.8: the loopback note ────────────────────────────────────────────
 
@@ -404,9 +387,17 @@ test.each([
 )
 
 test('36 NS3.8: the note follows the section whose address is loopback, not the others', async () => {
+  // 66b: the Web UI's note is the reach line of its Bind choice (localhost
+  // alone), the Gateway's default row is bind all: no note there.
   const { main } = await loaded({
     settings: settingsWith({
-      'web.listen': { value: '127.0.0.1:23601', effective: '127.0.0.1:23601' },
+      'web.listen': {
+        value: null,
+        effective: '127.0.0.1:23601',
+        bind: 'localhost',
+        port: 23601,
+        revision: 'w1',
+      },
     }),
   })
   expect(
@@ -429,35 +420,9 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
 
 // ── 64 LO.7: the note while the section is dirty ────────────────────────
 
-// The Web UI section keeps its literal field until 66b (brief 66 section 4).
-test.each([
-  ['the Web UI', WEB, 'web.listen', '0.0.0.0:23601', '127.0.0.1:23601'],
-])(
-  '64 LO.7: in %s section, typing a different address removes the loopback note at once, and typing the saved one back shows it again',
-  async (_name, title, id, typed, saved) => {
-    const { main } = await loaded({
-      settings: settingsWith({ [id]: { value: saved, effective: saved } }),
-    })
-    const field = fieldIn(main, title())!
-    const input = within(field).getByRole('textbox', {
-      name: en('settings-address'),
-    })
-    expect(
-      within(field).queryByText(en('instance-address-local')),
-      'clean: the note shows',
-    ).not.toBeNull()
-    fireEvent.change(input, { target: { value: typed } })
-    expect(
-      within(field).queryByText(en('instance-address-local')),
-      'dirty: no note',
-    ).toBeNull()
-    fireEvent.change(input, { target: { value: saved } })
-    expect(
-      within(field).queryByText(en('instance-address-local')),
-      'typed back: the note shows',
-    ).not.toBeNull()
-  },
-)
+// 64 LO.7 (the Web UI's note goes while a different address is typed) is retired
+// by 66b: the reach line describes the field as it is now, dirty or not (brief 66
+// decision 2; BindChoiceWeb66b.test.tsx 'the reach line follows the selection').
 
 // 66a (brief 66 2.1 and 2.2, decision 2, which narrows 64 LO.7): the reach
 // line follows the selection live, while dirty too, and is not a saved-value

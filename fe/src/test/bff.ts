@@ -1535,7 +1535,7 @@ export const EN: Record<string, string> = {
   'settings-failed': 'The settings could not be read.',
   'settings-web-title': 'Web UI',
   'settings-web-intro':
-    'The address this web UI listens on (Listen in the [Bff] section of bff.ini).',
+    'Where this web UI listens (Bind and Port in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
   'settings-gateway-intro':
     'Where the OpenAI-compatible gateway in front of the instances listens (Bind and Port in the [Gateway] section of gateway.ini).',
@@ -1576,6 +1576,19 @@ export const EN: Record<string, string> = {
   'settings-gateway-confirm-save': 'Save with public address',
   'bind-public-gateway':
     'Public address in this choice: {0}. Unless a firewall or router blocks it, anyone on the internet can reach the gateway over plain HTTP, and the keys clients send cross it unencrypted.',
+  // Brief 66 (66b): the Web UI section's words (section 6).
+  'bind-public-web':
+    'Public address in this choice: {0}. Unless a firewall or router blocks it, anyone on the internet can reach the web UI over plain HTTP, and the password you sign in with crosses it unencrypted.',
+  'settings-web-move-bind-question':
+    'Move the web UI to port {0} on {1}? The web service restarts in a few seconds, this page stops answering, and you sign in again at its new address.',
+  'settings-web-move-bind-network':
+    'On {0} the web UI is open to the network over plain HTTP: the password you sign in with crosses it unencrypted.',
+  'settings-web-bind-unchanged':
+    'Saved: the web UI already listens on port {0} on {1}, so nothing restarts.',
+  'settings-web-moved-bind-command':
+    'pai node set web-listen --bind {0} --port {1}',
+  'settings-bind-legacy':
+    '{0} still holds the address {1}, written by an earlier version. Choose where it listens and save to replace it.',
   'api-bind-invalid':
     'The manager does not accept this choice: All interfaces alone, or localhost and interface names.',
   'api-bind-loopback-interface':
@@ -1594,10 +1607,6 @@ export const EN: Record<string, string> = {
     'Saved: the gateway is not running; it listens on port {0} on {1} when it starts.',
   'settings-range-save': 'Save range',
   'settings-error-empty': 'Enter a value, or tick default to use the default.',
-  'settings-gateway-saved-restarting':
-    'Saved: the gateway is restarting to listen on {0}.',
-  'settings-gateway-saved-stopped':
-    'Saved: the gateway is not running; it listens on {0} when it starts.',
   'settings-gateway-restart-failed':
     'Saved, but restarting the gateway failed. Its journal on the server says why (journalctl -u private-ai-gateway).',
   'settings-range-saved': 'Saved: new instances take ports from {0}.',
@@ -1620,21 +1629,13 @@ export const EN: Record<string, string> = {
   // Brief 57 (NS5d): the web UI's own address, moved from Settings. The texts
   // mirror en_US.json (the App strings test checks them).
   'settings-web-save': 'Move web UI…',
-  'settings-web-move-question':
-    'Move the web UI to {0}? The web service restarts in a few seconds, this page stops answering, and you sign in again at {1}.',
-  'settings-web-move-question-plain':
-    'Move the web UI? The web service restarts in a few seconds, this page stops answering, and you sign in again at the new address.',
   // 64 LO.9: the sentence ends at "back:"; the command is a code element after it.
   'settings-web-move-local':
-    'This browser is not on the server machine, and at {0} the web UI answers only there. Only a shell on the server can move it back:',
-  'settings-web-move-network':
-    'At {0} the web UI is open to the network over plain HTTP: the password you sign in with crosses it unencrypted.',
+    'This browser is not on the server machine, and on {0} the web UI answers only there. Only a shell on the server can move it back:',
   'settings-web-move-unsaved':
     'The unsaved changes in the other sections of this page are lost.',
   'settings-web-move-confirm': 'Move',
   'settings-web-moving': 'Moving the web UI…',
-  'settings-web-unchanged':
-    'Saved: the web UI already listens on {0}, so nothing restarts.',
   'settings-web-moved-title': 'The web UI is moving',
   'settings-web-moved-text':
     'The web service restarts at this address in a few seconds. Open it there and sign in again:',

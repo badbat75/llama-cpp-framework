@@ -24,6 +24,7 @@ import {
   publicAddresses,
   type BindInterface,
   type BindMode,
+  type BindRow,
 } from './BindChoice.tsx'
 import { GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
@@ -36,17 +37,20 @@ import { t } from './strings.ts'
  * until a save writes, a 409 rebases or a write that may have landed reads
  * again, then the fresh value. `reason` is the row's refusal, the field's notice
  * (55 NS4c.2, 36 NS3.9: it follows the reach line), null when the read carries
- * none. */
-type Saved = {
+ * none. `legacy` is the earlier literal while the file holds no `Bind` (brief
+ * 66, 2.4), null once the row is a choice; the section's Notice names it with
+ * the file (66b). */
+export type Saved = {
   bind: string | null
   port: number | null
   revision: string
   reason: { key: string; args: string[] } | null
+  legacy: string | null
 }
 
 /** The row's reason as the field's notice shows it: the parsed refusal, null
  * when the row carries none or one of another shape. */
-function reasonOf(v: unknown): { key: string; args: string[] } | null {
+export function reasonOf(v: unknown): { key: string; args: string[] } | null {
   const row =
     typeof v === 'object' && v !== null && !Array.isArray(v)
       ? (v as Record<string, unknown>)
@@ -67,7 +71,7 @@ type SectionAlert = { text: string; signIn: boolean; error: boolean }
 const SETTING = 'gateway.listen'
 
 /** The names a bind carries, in its order. */
-function names(bind: string | null): string[] {
+export function names(bind: string | null): string[] {
   if (bind === null || bind === 'all') return []
   return bind
     .split(',')
@@ -77,7 +81,7 @@ function names(bind: string | null): string[] {
 
 /** The mode of a row's bind: `all` checks All, a list checks Only these with
  * its names, null (a value the manager has not converted, 2.4) checks neither. */
-function initialMode(bind: string | null): BindMode {
+export function initialMode(bind: string | null): BindMode {
   if (bind === 'all') return 'all'
   return bind === null ? 'none' : 'only'
 }
@@ -93,21 +97,135 @@ function readBack(body: unknown): ReadBack | null {
     port: fields.port,
     revision: fields.revision,
     reason: reasonOf(body.settings[SETTING]),
+    legacy: fields.legacy,
     state: isRecord(unit) && typeof unit.state === 'string' ? unit.state : '',
   }
 }
 
 /** The words a bind names for the clash line: `all` says all interfaces, else
  * the names as the bind carries them. */
-function bindWords(bind: string | null): string {
+export function bindWords(bind: string | null): string {
   if (bind === 'all') return t('bind-words-all')
   return bind ?? ''
+}
+
+/** The 422 refusal's text and the field it lands in (BC.10, and the rest of
+ * the shared table of 55 NS4c.7 under the Port, whatever field the reply
+ * names). The port refusals mark the port input;
+ * `node-listen-unavailable` names the port the page sent, not the argument
+ * (BC.10). The bind refusals' control is set by the caller (BC.10). A key the
+ * page has no text for shows api-other with it. Shared with the Web UI's
+ * section (66b BW.6): the two sections refuse with the one table. */
+export function refusal422(
+  key: string,
+  args: string[],
+  port: number,
+): { text: string; area: 'bind' | 'port'; invalid: string } {
+  switch (key) {
+    case 'bind-interface-unknown':
+      return {
+        text: t('api-bind-interface-unknown', ...args),
+        area: 'bind',
+        invalid: '',
+      }
+    case 'bind-no-address':
+      return { text: t('api-bind-no-address'), area: 'bind', invalid: '' }
+    case 'bind-loopback-interface':
+      return {
+        text: t('api-bind-loopback-interface'),
+        area: 'bind',
+        invalid: '',
+      }
+    case 'bind-invalid':
+      return { text: t('api-bind-invalid'), area: 'bind', invalid: '' }
+    case 'node-listen-invalid':
+      return {
+        text: t('settings-port-out-of-range'),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'node-port-in-engine-range':
+      return {
+        text: t('api-node-port-in-engine-range', ...args),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'node-listen-unavailable':
+      return {
+        text: t('settings-bind-unavailable', String(port)),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'bff-port-in-use':
+      return { text: t('api-bff-port-in-use'), area: 'port', invalid: 'port' }
+    case 'address-in-use':
+      return {
+        text: t('settings-port-held-instance', ...args),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'gateway-port-in-use':
+      return {
+        text: t('api-gateway-port-in-use'),
+        area: 'port',
+        invalid: 'port',
+      }
+    // The rest of the shared table of 55 NS4c.7: the gateway's own refusals
+    // and the range's, all under the Port (57 decision 5), whatever field the
+    // reply names.
+    case 'gateway-not-installed':
+      return {
+        text: t('api-gateway-not-installed'),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'engine-ports-invalid':
+      return {
+        text: t('api-engine-ports-invalid', ...args),
+        area: 'port',
+        invalid: 'port',
+      }
+    case 'engine-ports-hold-component': {
+      const [range = '', service = '', held = ''] = args
+      const holder =
+        service === 'private-ai-bff'
+          ? t('settings-holder-bff')
+          : service === 'private-ai-gateway'
+            ? t('settings-holder-gateway')
+            : service
+      return {
+        text: t('api-engine-ports-hold-component', range, holder, held),
+        area: 'port',
+        invalid: 'port',
+      }
+    }
+    default:
+      return { text: t('api-other', key), area: 'port', invalid: 'port' }
+  }
+}
+
+/** The control a bind refusal marks (BC.10, amended by 66b): under All
+ * interfaces the All radio, whose boxes stay visible but disabled and so can
+ * take no mark (66a review, BC.10); else the ticked box `args[0]` names when
+ * the save ticked it (the refusal is about that box, 66b BW.6), else the first
+ * ticked box the save added or the first ticked one (66a review D1). */
+export function refusalMark(
+  args: string[],
+  mode: BindMode,
+  rows: BindRow[],
+  checked: string[],
+  savedNames: string[],
+): string {
+  if (mode !== 'all' && args[0] !== undefined && checked.includes(args[0]))
+    return args[0]
+  return firstTicked(mode, rows, checked, savedNames)
 }
 
 export function GatewayBindSection({
   id,
   title,
   intro,
+  file,
   saved: initial,
   interfaces,
   rereadInterfaces,
@@ -119,6 +237,9 @@ export function GatewayBindSection({
   id: string
   title: string
   intro: string
+  /** The file the row is written to, as the legacy Notice names it (66b
+   * BW.7): `gateway.ini` here; the path stays a literal, not a string. */
+  file: string
   /** The read's row: the saved bind, port and revision. */
   saved: Saved
   /** The page's interface read: its state and its list (2.3). */
@@ -261,104 +382,11 @@ export function GatewayBindSection({
             port: fresh.port,
             revision: fresh.revision,
             reason: fresh.reason,
+            legacy: fresh.legacy,
           })
       }
     } catch {
       // The base stays as it is.
-    }
-  }
-
-  /** The 422 refusal's text and the field it lands in (BC.10, and the rest of
-   * the shared table of 55 NS4c.7 under the Port, whatever field the reply
-   * names). The port refusals mark the port input;
-   * `node-listen-unavailable` names the port the page sent, not the argument
-   * (BC.10). The bind refusals' control is the first ticked box, set by the
-   * caller (BC.10). A key the page has no text for shows api-other with it. */
-  function refusal422(
-    key: string,
-    args: string[],
-    port: number,
-  ): { text: string; area: 'bind' | 'port'; invalid: string } {
-    switch (key) {
-      case 'bind-interface-unknown':
-        return {
-          text: t('api-bind-interface-unknown', ...args),
-          area: 'bind',
-          invalid: '',
-        }
-      case 'bind-no-address':
-        return { text: t('api-bind-no-address'), area: 'bind', invalid: '' }
-      case 'bind-loopback-interface':
-        return {
-          text: t('api-bind-loopback-interface'),
-          area: 'bind',
-          invalid: '',
-        }
-      case 'bind-invalid':
-        return { text: t('api-bind-invalid'), area: 'bind', invalid: '' }
-      case 'node-listen-invalid':
-        return {
-          text: t('settings-port-out-of-range'),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'node-port-in-engine-range':
-        return {
-          text: t('api-node-port-in-engine-range', ...args),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'node-listen-unavailable':
-        return {
-          text: t('settings-bind-unavailable', String(port)),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'bff-port-in-use':
-        return { text: t('api-bff-port-in-use'), area: 'port', invalid: 'port' }
-      case 'address-in-use':
-        return {
-          text: t('settings-port-held-instance', ...args),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'gateway-port-in-use':
-        return {
-          text: t('api-gateway-port-in-use'),
-          area: 'port',
-          invalid: 'port',
-        }
-      // The rest of the shared table of 55 NS4c.7: the gateway's own refusals
-      // and the range's, all under the Port (57 decision 5), whatever field the
-      // reply names.
-      case 'gateway-not-installed':
-        return {
-          text: t('api-gateway-not-installed'),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'engine-ports-invalid':
-        return {
-          text: t('api-engine-ports-invalid', ...args),
-          area: 'port',
-          invalid: 'port',
-        }
-      case 'engine-ports-hold-component': {
-        const [range = '', service = '', held = ''] = args
-        const holder =
-          service === 'private-ai-bff'
-            ? t('settings-holder-bff')
-            : service === 'private-ai-gateway'
-              ? t('settings-holder-gateway')
-              : service
-        return {
-          text: t('api-engine-ports-hold-component', range, holder, held),
-          area: 'port',
-          invalid: 'port',
-        }
-      }
-      default:
-        return { text: t('api-other', key), area: 'port', invalid: 'port' }
     }
   }
 
@@ -397,6 +425,7 @@ export function GatewayBindSection({
         port: fresh.port,
         revision: fresh.revision,
         reason: fresh.reason,
+        legacy: fresh.legacy,
       })
       const landed = fresh
       if (
@@ -430,10 +459,11 @@ export function GatewayBindSection({
     if (reply.status === 422) {
       const next = refusal422(key, args, port)
       if (next.area === 'bind')
-        // The bind refusals mark the ticked box the save added, else the
-        // first ticked box, the All radio under All interfaces (BC.10,
-        // 66a review, 66a review D1).
-        next.invalid = firstTicked(mode, rows, checked, savedNames)
+        // The bind refusals mark the ticked box the refusal names when the
+        // save ticked it (66b review BC.10), else the ticked box the save
+        // added or the first ticked box, the All radio under All interfaces
+        // (BC.10, 66a review, 66a review D1).
+        next.invalid = refusalMark(args, mode, rows, checked, savedNames)
       // The words are in the DOM and the control marked before the focus
       // lands (55 NS4c.7).
       flushSync(() => setError(next))
@@ -528,12 +558,14 @@ export function GatewayBindSection({
       setStatus(t('save-saved'))
       await rereadSaved()
     } else {
-      // The sent value becomes the base: the section turns clean (BC.9).
+      // The sent value becomes the base: the section turns clean (BC.9). The
+      // fresh row carries no legacy literal once the save converted it.
       setSaved({
         bind: canonical,
         port,
         revision: landed.revision,
         reason: landed.reason,
+        legacy: landed.legacy,
       })
       const words = choiceWords(mode, checked, list)
       setStatus(
@@ -665,6 +697,17 @@ export function GatewayBindSection({
         checked={checked}
         error={error?.area === 'bind' ? error.text : null}
         invalid={error?.area === 'bind' ? error.invalid : null}
+        topNotice={
+          saved.legacy !== null && (
+            // The earlier literal the file still holds (66b BW.7): the
+            // Notice names it with the file until a save converts the row,
+            // above the radios inside the field (brief 66, 2.4).
+            <p className="notice">
+              <Icon name="triangle-alert" />
+              <span>{t('settings-bind-legacy', file, saved.legacy)}</span>
+            </p>
+          )
+        }
         notice={<Notice reason={saved.reason} />}
         onMode={onMode}
         onToggle={onToggle}

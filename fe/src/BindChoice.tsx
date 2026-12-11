@@ -292,11 +292,12 @@ function BindLine({ text }: { text: string }) {
   )
 }
 
-/** The Bind choice field (2.1, BC.1): the legend, the two radios, the All
- * hint, the checkbox list, the read's line or its Read again button, and the
- * reach line, all in the one column wrapper of the field's control column. The
- * section owns the mode, the ticks and the error; the control shows them and
- * reports a pick or a tick, writing nothing. */
+/** The Bind choice field (2.1, BC.1): the legend, the section's line above the
+ * radios when it holds one (2.4), the two radios, the All hint, the checkbox
+ * list, the read's line or its Read again button, and the reach line, all in
+ * the one column wrapper of the field's control column. The section owns the
+ * mode, the ticks and the error; the control shows them and reports a pick or
+ * a tick, writing nothing. */
 export function BindChoice({
   id,
   rows,
@@ -306,6 +307,7 @@ export function BindChoice({
   checked,
   error,
   invalid,
+  topNotice,
   notice,
   onMode,
   onToggle,
@@ -329,6 +331,10 @@ export function BindChoice({
   error: string | null
   /** The control the error marks: `all`, `localhost`, or an interface name. */
   invalid: string | null
+  /** The section's line above the radios, inside the field: the row's legacy
+   * notice (2.4, 66b BW.7), shown while the file holds an earlier literal;
+   * absent or null, nothing shows. */
+  topNotice?: ReactNode
   /** The section's own line inside the field after the control column, the
    * row's refusal notice (55 NS4c.2, 36 NS3.9: it follows the reach line);
    * absent or null, nothing shows. */
@@ -360,6 +366,7 @@ export function BindChoice({
         </span>
       </legend>
       <div className="field-control devices-control">
+        {topNotice}
         <label className="check">
           <input
             type="radio"
@@ -368,7 +375,7 @@ export function BindChoice({
             checked={mode === 'all'}
             aria-describedby={[
               allHint,
-              reachId,
+              ...(reach === '' ? [] : [reachId]),
               ...(marked('all') ? [errorId] : []),
             ].join(' ')}
             aria-invalid={marked('all') ? 'true' : undefined}
@@ -385,7 +392,7 @@ export function BindChoice({
             name={`${id}-mode`}
             id={`${id}-mode-only`}
             checked={mode === 'only'}
-            aria-describedby={reachId}
+            aria-describedby={reach === '' ? undefined : reachId}
             onChange={() => onMode('only')}
           />
           {t('bind-some')}
@@ -448,9 +455,13 @@ export function BindChoice({
           </>
         )}
         {error !== null && <FieldError id={errorId} text={error} alert />}
-        <p className="intro" id={reachId}>
-          {reach}
-        </p>
+        {/* The reach line shows only while the selection has one (2.1): no
+            mode chosen, or Only these with nothing ticked, renders nothing. */}
+        {reach !== '' && (
+          <p className="intro" id={reachId}>
+            {reach}
+          </p>
+        )}
       </div>
       {notice}
     </fieldset>

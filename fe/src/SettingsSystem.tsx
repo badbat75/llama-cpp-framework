@@ -148,7 +148,6 @@ export default function SettingsSystem({
             label={t('settings-folder')}
             save={t('settings-models-dir-save')}
             name="node.models-dir"
-            gateway={false}
             note={t('settings-models-dir-note')}
             saved={(effective) => (
               <Filled

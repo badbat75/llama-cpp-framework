@@ -1,6 +1,7 @@
 // fe/src/SaveSectionRevisionLO5.test.tsx
-// Slice LO5: the Network page's two literal saves (the Web UI section, which
-// asks first, and the Instances port range) send the setting row's `revision`
+// Slice LO5 (amended by 66b: the Web UI section is a Bind choice now, pinned in
+// BindChoiceWeb66b.test.tsx): the Network page's literal save (the Instances
+// port range, and until 66b the Web UI section, which asked first) send the setting row's `revision`
 // as `expected` when the row has one, else its `value` as today. A converted
 // Bind row carries `value: null`, so sending `value` made the manager answer
 // Changed and the save never landed (fe/src/SaveSection.tsx, the two PUTs).
@@ -26,7 +27,6 @@ import {
 } from './test/bff.ts'
 
 const HASH = '#/settings/network'
-const PUT_WEB = '/api/settings/web.listen'
 const PUT_RANGE = '/api/settings/node.engine-ports'
 
 /** The defaults each row carries, as the bff answers them. */
@@ -79,22 +79,6 @@ function byId<T extends HTMLElement>(id: string): T {
   return el as T
 }
 
-/** The Web UI's Save opens the question; Move in the question sends the PUT. */
-async function webMove(target: string) {
-  const input = byId<HTMLInputElement>('settings-web-control')
-  fireEvent.change(input, { target: { value: target } })
-  byId('settings-web-save').focus()
-  fireEvent.click(byId('settings-web-save'))
-  await waitFor(() =>
-    expect(document.getElementById('settings-web-confirm')).not.toBeNull(),
-  )
-  const move = within(byId('settings-web-confirm')).getByRole('button', {
-    name: en('settings-web-move-confirm'),
-  })
-  move.focus()
-  fireEvent.click(move)
-}
-
 /** The Instances range's Save, after the field holds `value`. */
 function rangeSave(value: string) {
   const input = byId<HTMLInputElement>('settings-range-control')
@@ -105,62 +89,24 @@ function rangeSave(value: string) {
 
 // ── LO5: the request's expected ─────────────────────────────────────────
 
-test('LO5.1: a Web UI save of a row with revision r1 and value null sends expected r1', async () => {
+// LO5.1 (the Web UI save sends expected r1) is retired by 66b: the Web UI section
+// is a Bind choice, its `expected` is the row's revision (BindChoiceWeb66b.test.tsx
+// BW.4), and the field this case drove is gone.
+
+test('LO5.2 (amended by 66b: the Instances range only): a row with no revision sends its value as expected', async () => {
   const { bff } = await loaded({
     settings: withRows({
-      'web.listen': {
-        value: null,
-        effective: '127.0.0.1:23601',
-        revision: 'r1',
-      },
+      'node.engine-ports': { value: '23620-23699', effective: '23620-23699' },
     }),
     settingsPut: () => reply(204),
   })
-  // The row is ticked (value null, the default): untick it, then save.
-  fireEvent.click(byId('settings-web-box'))
-  await webMove('0.0.0.0:23611')
-  await waitFor(() => expect(bff.to('PUT', PUT_WEB)).toHaveLength(1))
-  expect(bff.to('PUT', PUT_WEB)[0]!.body).toEqual({
-    value: '0.0.0.0:23611',
-    expected: 'r1',
+  rangeSave('23630-23640')
+  await waitFor(() => expect(bff.to('PUT', PUT_RANGE)).toHaveLength(1))
+  expect(bff.to('PUT', PUT_RANGE)[0]!.body).toEqual({
+    value: '23630-23640',
+    expected: '23620-23699',
   })
 })
-
-test.each([
-  ['the Web UI', 'web'],
-  ['the Instances range', 'range'],
-])(
-  'LO5.2: a row with no revision sends its value as expected (%s)',
-  async (_name, which) => {
-    const web = which === 'web'
-    const { bff } = await loaded({
-      settings: withRows(
-        web
-          ? {
-              'web.listen': {
-                value: '0.0.0.0:23601',
-                effective: '0.0.0.0:23601',
-              },
-            }
-          : {
-              'node.engine-ports': {
-                value: '23620-23699',
-                effective: '23620-23699',
-              },
-            },
-      ),
-      settingsPut: () => reply(204),
-    })
-    if (web) await webMove('0.0.0.0:23611')
-    else rangeSave('23630-23640')
-    const path = web ? PUT_WEB : PUT_RANGE
-    await waitFor(() => expect(bff.to('PUT', path)).toHaveLength(1))
-    expect(bff.to('PUT', path)[0]!.body).toEqual({
-      value: web ? '0.0.0.0:23611' : '23630-23640',
-      expected: web ? '0.0.0.0:23601' : '23620-23699',
-    })
-  },
-)
 
 test('LO5.3: the Instances range save of a row with revision r1 and value null sends expected r1', async () => {
   const { bff } = await loaded({

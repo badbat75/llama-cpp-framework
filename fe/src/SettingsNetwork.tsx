@@ -2,19 +2,20 @@
 // slice NS3; fe/briefs/55-network-saves.md, slice NS4c;
 // fe/briefs/57-web-address-save.md, slice NS5d;
 // fe/briefs/62-gateway-menu-entry.md, slice GE): the web UI's address, the
-// gateway's address and the instances' port range, each a default box field
-// saved on its own through PUT /api/settings/<setting>. The gateway's section
-// is in the page only when the node has one (62 GE.7). The web UI's save asks
-// first (57 WA.1 to WA.6): its button opens the confirm group that names the
-// url and the warnings, and the 200 that moved the web UI hands the page to
-// the app (WA.7, NS5d part 2). One GET /api/settings at every arrival and at
+// gateway's address and the instances' port range, each saved on its own
+// through PUT /api/settings/<setting>. The web UI's and the gateway's sections
+// are the Bind choice of brief 66 (slices 66a, 66b): the page reads the node's
+// interfaces once at arrival and says them to both sections, which save the
+// bind and the port on their own. The gateway's section is in the page only
+// when the node has one (62 GE.7). The web UI's save asks first (57 WA.1 to
+// WA.6, 66b BW.2): its button opens the confirm group that names the port, the
+// choice and the warnings, and the 200 that moved the web UI hands the page to
+// the app (WA.7, 66b BW.4). One GET /api/settings at every arrival and at
 // each Read again; after a save the section reads once more, for the value in
 // use and the gateway's state. A refusal lands under the section's field, the
 // other failures in the section's alert with a Sign in after a 401, and a 409
 // rebases the section on the fresh line with the clash line and its Use this
-// value (55 NS4c.7 to NS4c.9). The gateway's section is the Bind choice of
-// brief 66 (slice 66a): the page reads the node's interfaces once at arrival
-// and says them to the section, which saves the bind and the port on their own.
+// value (55 NS4c.7 to NS4c.9).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'
 import {
@@ -29,9 +30,12 @@ import { SaveSection } from './SaveSection.tsx'
 import { settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
+import { WebBindSection, type MovedCommand } from './WebBindSection.tsx'
 
 type Settings = {
   web: Setting
+  /** The web UI row's Bind fields (brief 66 BL5s): bind, port, revision. */
+  webBind: BindFields
   gateway: Setting
   /** The gateway row's Bind fields (brief 66 BL5s): bind, port, revision. */
   gatewayBind: BindFields
@@ -54,6 +58,7 @@ function settingsIn(body: unknown): Settings | null {
   const unit = body.gateway
   return {
     web,
+    webBind: bindFieldsOf(body.settings['web.listen']),
     gateway,
     gatewayBind: bindFieldsOf(body.settings['gateway.listen']),
     ports,
@@ -75,10 +80,10 @@ export default function SettingsNetwork({
   onRenewed: (session: Session) => boolean
   /** The sections' unsaved changes, said to the app (55 NS4c.3). */
   onDirty: (dirty: boolean) => void
-  /** The 200 that moved the web UI (brief 57 WA.7, NS5d part 2): the app shows
-   * the moved panel with this url (the question's when the answer has none)
-   * and the way back, and takes the page. Absent: the 200 walks the 204 line. */
-  onMoved?: (url: string | null, back: string | null) => void
+  /** The 200 that moved the web UI (brief 57 WA.7, 66b BW.4): the app shows
+   * the moved panel with the answer's url and the way back, the saved bind and
+   * port as a command, and takes the page. */
+  onMoved?: (url: string | null, command: MovedCommand | null) => void
 }) {
   const [gatewayDirty, setGatewayDirty] = useState(false)
   const [rangeDirty, setRangeDirty] = useState(false)
@@ -154,19 +159,21 @@ export default function SettingsNetwork({
     >
       {(settings) => (
         <>
-          <SaveSection
-            id="settings-web"
-            setting={settings.web}
-            title={t('settings-web-title')}
-            intro={t('settings-web-intro')}
-            label={t('settings-address')}
-            save={t('settings-web-save')}
-            name="web.listen"
-            gateway={false}
-            web={{ onMoved, othersDirty: gatewayDirty || rangeDirty }}
+          <WebBindSection
+            saved={{
+              bind: settings.webBind.bind,
+              port: settings.webBind.port,
+              revision: settings.webBind.revision,
+              reason: settings.web.reason,
+              legacy: settings.webBind.legacy,
+            }}
+            interfaces={iface}
+            rereadInterfaces={readInterfaces}
+            othersDirty={gatewayDirty || rangeDirty}
             onSignedOut={onSignedOut}
             onRenewed={renewed}
             onDirtyChange={setWebDirty}
+            onMoved={onMoved}
           />
           {/* The gateway's section is in the page only on a node that has one
               (62 GE.7, the menu's rule): without one the page is the web UI's
@@ -177,11 +184,13 @@ export default function SettingsNetwork({
               id="settings-gateway"
               title={t('settings-gateway-title')}
               intro={t('settings-gateway-intro')}
+              file="gateway.ini"
               saved={{
                 bind: settings.gatewayBind.bind,
                 port: settings.gatewayBind.port,
                 revision: settings.gatewayBind.revision,
                 reason: settings.gateway.reason,
+                legacy: settings.gatewayBind.legacy,
               }}
               interfaces={iface}
               rereadInterfaces={readInterfaces}
@@ -198,7 +207,6 @@ export default function SettingsNetwork({
             label={t('settings-port-range')}
             save={t('settings-range-save')}
             name="node.engine-ports"
-            gateway={false}
             onSignedOut={onSignedOut}
             onRenewed={renewed}
             onDirtyChange={setRangeDirty}

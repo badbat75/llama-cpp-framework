@@ -29,6 +29,7 @@ import {
   stubDialog,
   type BffOptions,
 } from './test/bff.ts'
+import { section } from './test/bindSection.ts'
 
 const HASH = '#/settings/network'
 const GET = '/api/settings'
@@ -285,7 +286,11 @@ test('66a BC.1 (55 NS4c.2 on the Gateway): the Gateway holds the Listens on fiel
     'no list',
   ).toBe(false)
   const bind = bindOf(main)
-  expect(screen.getByRole('group', { name: en('bind-legend') })).toBe(bind)
+  // 66b: the page holds two Bind choices, so the Listens on group is the
+  // Gateway section's, not a global query.
+  expect(
+    section(GATEWAY()).getByRole('group', { name: en('bind-legend') }),
+  ).toBe(bind)
   within(bind).getByRole('radio', { name: en('bind-all') })
   within(bind).getByRole('radio', { name: en('bind-some') })
   const port = groupOf(main, 'gateway')
