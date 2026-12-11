@@ -21,6 +21,7 @@ import {
   held,
   navigate,
   NODE,
+  quiet,
   reply,
   startAt,
   type BffOptions,
@@ -193,7 +194,9 @@ test('64 LO.1: the tab-return re-read of a live node (52.10) sends no GET /api/g
       nodes + 1,
     ),
   )
-  await act(async () => {})
+  // The window closes when the app stops sending, not after one tick: a read
+  // that lands a moment later under load is still inside it.
+  await quiet(bff)
   expect(pageReads(), 'no gateway read for the tab').toBe(before)
 })
 
