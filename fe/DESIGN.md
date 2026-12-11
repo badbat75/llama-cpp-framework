@@ -1058,7 +1058,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   The same group asks before an action that destroys nothing but is hard to undo from the page (the
   web UI's move, brief 57): its verb is `.primary`, not `.danger`, and the risks are Notices between
   the question and the buttons, each shown only when it applies and listed in the group's
-  `aria-describedby` **(preference: a red verb for every move would cry wolf)**. The same group, one
+  `aria-describedby` **(preference: a red verb for every move would cry wolf)**. A delete whose
+  loss changes what remains (the last API key: the gateway then asks for no key, brief 68 NK.7)
+  keeps its danger verb and adds one such Notice, in the group's `aria-describedby`. The same group, one
   per save with every Notice that applies, asks before a save whose Bind choice includes a public
   address (verb "Save") and before a new address or port of a running instance (verb "Save and
   restart", which then runs the page's own head Restart): brief 66 decision 5.
@@ -1088,8 +1090,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   words each runs in a row and wraps (the server and instance profile forms' Start from). A list the visitor picks from by scanning (the
   quants, and the New model profile form's source choices, `.radio-list`, the legend on the first line from 45em by padding the list's top only, so the next field is the usual 24 px below: briefs 53, 54) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
   24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
-- **Bind choice** (where a service listens: Settings > Network's Web UI and Gateway, the instance
-  page's Address, brief 66): a Field `fieldset` (legend "Listens on") with one column wrapper holding
+- **Bind choice** (where a service listens: Settings > Network's Web UI, Settings > Gateway's
+  address (moved there by brief 68 GQ5), the instance page's Address, brief 66): a Field `fieldset` (legend "Listens on") with one column wrapper holding
   two radios, All interfaces and Only these, and under Only these a Checkbox list: localhost first,
   then each non-loopback interface the manager lists, then a saved name the machine lacks. Each row's
   name is the label (an interface name monospace, weight 600, `overflow-wrap: anywhere`); a `--muted`
@@ -1168,6 +1170,14 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   cannot write on its OS (its row's `readOnly`, said by the API, never guessed from the OS name) is
   not a field whose every save fails: the section stays the read-only Value list and one `p.intro`
   says how to set it by hand (brief 65 NS6c.9).
+  **Several fields, one write** (Settings > Gateway's Address and limits, brief 68 GQ5): when the API
+  writes several settings as one atomic value, they share one section, one `h2` and one Save after
+  the last field (in its control column), which sends only the fields that changed; each refusal
+  lands under the field the reply's `field` names, a 409 shows the Clash line under each edited field
+  that changed elsewhere. A save that restarts a running service says so in its verb ("Save and
+  restart ...") and in one note before it, in its `aria-describedby`, while the service runs. Not a
+  Save bar while the page holds other controls that write on their own (a Switch, a keys card): the
+  bar would read as saving them too.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
@@ -1238,7 +1248,7 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 | Saving | Save shows "Saving…" and is `aria-disabled`; controls stay editable but a second Save is ignored | the status line |
 | Saved | status "Saved." or "Saved: restart llama-server to apply." while it runs | the status line |
 | Action running | the action's status line ("Starting llama-server…"), its buttons `aria-disabled` until the state settles or a minute passes | the status line |
-| Live state | the state badge re-read every 5 s, counted from the previous answer, while its page is open; a failed read keeps the last state, and a failed read that ends 15 s or more after the last good answer shows the Stale state line (5.2, brief 63) until the next good answer. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action. A new poll pauses while the tab is hidden and reads at once on its return (the instance page's idle poll predates this rule), pauses while the page's own action runs, and signs out on 401 or 403 when the page holds no unsaved edit (Settings > Gateway, brief 59) | the badge no (not a live region); the Stale state line once per stale period, politely; a settled change the poll sees (a new pair of setting and settled state, never a transitional word, never on every tick) may be said once in the page's existing status line (brief 59 GL.5) |
+| Live state | the state badge re-read every 5 s, counted from the previous answer, while its page is open; a failed read keeps the last state, and a failed read that ends 15 s or more after the last good answer shows the Stale state line (5.2, brief 63) until the next good answer. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action. A new poll pauses while the tab is hidden and reads at once on its return (the instance page's idle poll predates this rule), pauses while the page's own action runs, and signs out on 401 or 403 when the page holds no unsaved edit (Settings > Gateway, brief 59); while it holds one, the poll stops and changes nothing, and the next save meets the 401 with its Sign in (brief 68 GQ.10) | the badge no (not a live region); the Stale state line once per stale period, politely; a settled change the poll sees (a new pair of setting and settled state, never a transitional word, never on every tick) may be said once in the page's existing status line (brief 59 GL.5) |
 | Refused by a check | client check: each field's error, focus on the first invalid field, status "Not saved: correct the marked fields."; server refusal: its text beside the field it names, or in the save bar when it names none | `role="alert"` in the save bar |
 
 ## 7. Wording
