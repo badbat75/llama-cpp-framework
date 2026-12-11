@@ -6085,6 +6085,71 @@ pub(crate) fn bls4_the_dbus_failure_from_a_desktop_is_not_authorized() {
     );
 }
 
+/// 67 SD.1: the bus answers the bff's acting read with the run beside the reason.
+pub(crate) fn sd1_the_dbus_failure_read_answers_the_run() {
+    use pai_core::unit_failure::{FailureRead, FailureReason};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let mut service = FakeService::new();
+    service.state = UnitState::Failed;
+    service.reason = Some(FailureReason::Line("bind: address already in use".into()));
+    *service.invocation.lock().unwrap() = Some("run-1".into());
+    let c = Arc::new(
+        Manager::new(
+            service,
+            FakeAuthority::new(false).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let answer = on("read the failure read as a member", &client, move |c| {
+        c.acting_for("alice").instance_failure_read("1a2b3c4d")
+    });
+    assert_eq!(
+        answer,
+        Ok(Some(FailureRead {
+            reason: FailureReason::Line("bind: address already in use".into()),
+            run: Some("run-1".into()),
+        })),
+        "67 SD.1: the bus carries the run beside the reason"
+    );
+}
+
+/// 67 SD.1: a unit with no invocation answers its reason with no run over the bus.
+pub(crate) fn sd1_the_dbus_failure_read_leaves_the_run_out_when_there_is_none() {
+    use pai_core::unit_failure::{FailureRead, FailureReason};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let mut service = FakeService::new();
+    service.state = UnitState::Failed;
+    service.reason = Some(FailureReason::Line("bind: address already in use".into()));
+    let c = Arc::new(
+        Manager::new(
+            service,
+            FakeAuthority::new(false).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let answer = on("read the failure read as a member", &client, move |c| {
+        c.acting_for("alice").instance_failure_read("1a2b3c4d")
+    });
+    assert_eq!(
+        answer,
+        Ok(Some(FailureRead {
+            reason: FailureReason::Line("bind: address already in use".into()),
+            run: None,
+        })),
+        "67 SD.1: no invocation, no run over the bus"
+    );
+}
+
 /// GQ2c: the D-Bus client carries the row: the reply is one JSON text, so the
 /// member is optional as NK2's `open` was; absent while not installed, then
 /// read from `gateway.ini` with the revision the save judges.

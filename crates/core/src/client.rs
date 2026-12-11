@@ -879,6 +879,23 @@ pub trait ManagerClient {
             "this transport of the manager has no InstanceFailure".into(),
         ))
     }
+    /// BLs5d (brief 67 SD.1): the reason of instance `id`'s failed run with
+    /// the run it belongs to, [`crate::unit_failure::FailureRead`]: the
+    /// invocation the reason was read for, `None` when the service manager
+    /// gives none. On the bus it is `InstanceFailureRead` (and its `As`
+    /// form), on the pipe the `run` member of the `InstanceFailure` reply;
+    /// the gate is [`Self::instance_failure`]'s. A transport that speaks the
+    /// method overrides it; the default answers as a transport that cannot
+    /// make the call.
+    fn instance_failure_read(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureRead>, ClientError> {
+        let _ = id;
+        Err(ClientError::Other(
+            "this transport of the manager has no InstanceFailureRead".into(),
+        ))
+    }
     /// Creates an instance of the engine `engine`, pointing it at the instance
     /// profile `instance_profile` and naming it `label` and `hostname`, on
     /// `port` (`0` for none, the manager then proposes the lowest free one of

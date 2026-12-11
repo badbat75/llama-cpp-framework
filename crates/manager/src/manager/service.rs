@@ -5602,18 +5602,53 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
     }
 
+    /// BLs5d (brief 67 SD.1, ARCHITECTURE.md, the BLs entry): the reason of
+    /// instance `id`'s failed run with the run it belongs to, the invocation
+    /// [`Self::failure_read`] keys the reason cache by, `None` when the
+    /// service manager gives none (Windows today). The gate is
+    /// [`Self::instance_failure`]'s: the same `control`, asked before
+    /// anything is read, an id the grammar refuses refused before the service
+    /// manager is asked, and only a unit whose state is `Failed` reads the
+    /// journal: any other state answers no reason and no run.
+    pub fn instance_failure_read<W: AsRequester>(
+        &self,
+        who: &W,
+        id: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureRead>, ManagerError> {
+        let who = who.as_requester();
+        self.authorize_as(&who, Action::Control)?;
+        valid_id(id)?;
+        match self.service.status(id).map_err(ManagerError::Service)? {
+            UnitState::Failed => Ok(self.failure_read_with_run(id)),
+            _ => Ok(None),
+        }
+    }
     /// The reason of instance `id`'s failed run, read once per run: the
     /// service manager's `failure`, cached per instance id while the unit's run
     /// carries an `InvocationID`, so two polls of one run read the journal once
     /// and a new run reads its own. An `Err` of the read answers no reason and
     /// is not kept, so the next read tries again.
     fn failure_read(&self, id: &str) -> Option<pai_core::unit_failure::FailureReason> {
+        self.failure_read_with_run(id).map(|read| read.reason)
+    }
+
+    /// BLs5d: [`Self::failure_read`] with the run the reason was read for:
+    /// the invocation the cache keys it by, `None` when the service manager
+    /// gives none. A cache hit answers the same run as the first read, and a
+    /// new run answers its own. A journal that gives no reason answers no
+    /// read, as [`Self::failure_read`] answers no reason, and is kept the
+    /// same way.
+    fn failure_read_with_run(&self, id: &str) -> Option<pai_core::unit_failure::FailureRead> {
+        use pai_core::unit_failure::FailureRead;
         let invocation = self.service.invocation(id).ok().flatten();
         if let Some(invocation) = &invocation {
             let cache = self.failure_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((seen, reason)) = cache.get(id) {
                 if seen == invocation {
-                    return reason.clone();
+                    return reason.clone().map(|reason| FailureRead {
+                        reason,
+                        run: Some(invocation.clone()),
+                    });
                 }
             }
         }
@@ -5621,13 +5656,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             Ok(reason) => reason,
             Err(_) => return None,
         };
-        if let Some(invocation) = invocation {
-            self.failure_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id.to_string(), (invocation, reason.clone()));
-        }
-        reason
+        let run = match invocation {
+            Some(invocation) => {
+                self.failure_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id.to_string(), (invocation.clone(), reason.clone()));
+                Some(invocation)
+            }
+            None => None,
+        };
+        reason.map(|reason| FailureRead { reason, run })
     }
 
     /// Every instance the record lists, in id order as `list_instances`

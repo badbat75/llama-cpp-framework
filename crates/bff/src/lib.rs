@@ -896,8 +896,10 @@ async fn version(
 /// of `{"key", "args"}` naming the check the row fails, and `pendingRestart` is
 /// true when the running instance is not what the render says. `failure` is
 /// the reason of the row's failed run (BLs4): the flat `{key, args}` pair the
-/// manager's `InstanceFailure` answers for a `failed` row whose reason it
-/// reads, `null` for every other row and for a reason that cannot be read.
+/// manager's failure read answers for a `failed` row whose reason it reads,
+/// plus the `run` member the read names (BLs5d, brief 67 SD.2: the
+/// invocation the reason was read for, left out when there is none), `null`
+/// for every other row and for a reason that cannot be read.
 /// The failed rows' reasons are read as the signed-in user (the `As` form,
 /// never as the bff's own account), all at once, under the same bound as the
 /// list. With no live
@@ -987,18 +989,36 @@ async fn instances(
     };
     // BLs4 (ARCHITECTURE.md, the BLs design, step 5): the reason of a failed
     // run, asked only for the rows whose state is `failed`, as the flat
-    // `{key, args}` or `null`. The read goes as the signed-in user, the `As`
-    // form, never as the bff's own account, and the failed rows are read at
-    // once, under the same bound as the list; a reason that cannot be read is
-    // `null` on its row without failing the list.
+    // `{key, args}` or `null`. BLs5d (brief 67 SD.2): the read is
+    // `instance_failure_read`, the reason with the run it belongs to, and the
+    // row's `failure` gains the run beside the pair when there is one. The
+    // read goes as the signed-in user, the `As` form, never as the bff's own
+    // account, and the failed rows are read at once, under the same bound as
+    // the list; a reason that cannot be read is `null` on its row without
+    // failing the list.
     if !failed.is_empty() {
         let mut set = tokio::task::JoinSet::new();
         for id in failed {
             let connect = connect.clone();
             let user = identity.user.clone();
             set.spawn_blocking(move || {
-                let read =
-                    connect(Some(user.as_str())).and_then(|client| client.instance_failure(&id));
+                let read = connect(Some(user.as_str())).and_then(|client| {
+                    client
+                        .instance_failure_read(&id)
+                        .or_else(|failure| match failure {
+                            // A transport that cannot make the call (an older
+                            // manager) still answers the BLs4 reason, with no run:
+                            // the page then falls back to the reason alone (67
+                            // SC.4).
+                            ClientError::Other(_) => client.instance_failure(&id).map(|reason| {
+                                reason.map(|reason| pai_core::unit_failure::FailureRead {
+                                    reason,
+                                    run: None,
+                                })
+                            }),
+                            other => Err(other),
+                        })
+                });
                 (id, failure_value(read))
             });
         }
@@ -1024,15 +1044,20 @@ async fn instances(
 
 /// BLs4: one failed row's `failure`, as the reason read answered it: the flat
 /// `{key, args}` pair of the reason, `null` for no reason and for a read that
-/// cannot be read.
+/// cannot be read. BLs5d (brief 67 SD.2): the pair carries the run the reason
+/// was read for as a `run` member when the read names one, and the member is
+/// left out when it names none (never `null`, never `""`).
 fn failure_value(
-    read: Result<Option<pai_core::unit_failure::FailureReason>, ClientError>,
+    read: Result<Option<pai_core::unit_failure::FailureRead>, ClientError>,
 ) -> serde_json::Value {
     read.ok()
         .flatten()
-        .map(|reason| {
-            let (key, args) = pai_core::unit_failure::wire_parts(&reason);
-            serde_json::json!({ "key": key, "args": args })
+        .map(|read| {
+            let (key, args) = pai_core::unit_failure::wire_parts(&read.reason);
+            match read.run {
+                Some(run) => serde_json::json!({ "key": key, "args": args, "run": run }),
+                None => serde_json::json!({ "key": key, "args": args }),
+            }
         })
         .unwrap_or(serde_json::Value::Null)
 }

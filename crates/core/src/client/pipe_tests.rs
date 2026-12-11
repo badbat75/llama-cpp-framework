@@ -3263,6 +3263,43 @@ fn bl5u_an_instances_row_without_urls_reads_as_none() {
     );
 }
 
+// ── BLS5D (brief 67 Part D, BLs5d): the pipe client reads the run beside the reason ──
+
+/// 67 SD.1: the pipe client reads the run from the reply's `run` member.
+#[test]
+fn sd1_the_pipe_client_reads_the_run_beside_the_reason() {
+    let (client, _) = client_on(input(&[json!({"ok": {
+        "key": "instance-failed-line",
+        "args": ["bind: address already in use"],
+        "run": "run-1"
+    }})]));
+    assert_eq!(
+        client.instance_failure_read("1a2b3c4d"),
+        Ok(Some(crate::unit_failure::FailureRead {
+            reason: crate::unit_failure::FailureReason::Line("bind: address already in use".into()),
+            run: Some("run-1".into()),
+        })),
+        "67 SD.1: the run of the reply"
+    );
+}
+
+/// 67 SD.1: a reply with no `run` member is a reason with no run, never an empty run.
+#[test]
+fn sd1_the_pipe_client_reads_no_run_when_the_reply_has_none() {
+    let (client, _) = client_on(input(&[json!({"ok": {
+        "key": "instance-failed-line",
+        "args": ["bind: address already in use"]
+    }})]));
+    assert_eq!(
+        client.instance_failure_read("1a2b3c4d"),
+        Ok(Some(crate::unit_failure::FailureRead {
+            reason: crate::unit_failure::FailureReason::Line("bind: address already in use".into()),
+            run: None,
+        })),
+        "67 SD.1: no run member, no run"
+    );
+}
+
 /// GQ2c: a pipe reply carrying `settings.gateway` decodes into the row.
 #[test]
 fn gq2c_the_pipe_reply_carries_the_gateway_row() {

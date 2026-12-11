@@ -189,3 +189,100 @@ pub(crate) fn bls4_the_list_reads_no_unit_no_run_and_no_reason() {
         "no unit is read"
     );
 }
+
+// ── BLS5D (brief 67 Part D, BLs5d): the failed run's identity beside its reason ──
+
+/// The answer of `instance_failure_read` for the line of the failed unit, on `run`.
+fn answered(run: Option<&str>) -> Option<pai_core::unit_failure::FailureRead> {
+    Some(pai_core::unit_failure::FailureRead {
+        reason: line(),
+        run: run.map(str::to_string),
+    })
+}
+
+/// 67 SD.1: a failed run answers the run it was read for beside its reason: the
+/// invocation the service manager gives, the string the reason cache keys by.
+#[test]
+fn sd1_a_failed_run_answers_its_run_beside_its_reason() {
+    let m = mgr(failed(Some(line())), true);
+    assert_eq!(
+        m.instance_failure_read(&Caller(DESKTOP.into()), ID),
+        Ok(answered(Some("run-1"))),
+        "67 SD.1: the run is the invocation of the failed run"
+    );
+}
+
+/// 67 SD.1: no invocation from the service manager is no run: `None`, never an
+/// empty string, and the reason is still answered.
+#[test]
+fn sd1_no_invocation_answers_the_reason_with_no_run() {
+    let service = failed(Some(line()));
+    *service.invocation.lock().unwrap() = None;
+    let m = mgr(service, true);
+    assert_eq!(
+        m.instance_failure_read(&Caller(DESKTOP.into()), ID),
+        Ok(answered(None)),
+        "67 SD.1: no invocation, no run"
+    );
+}
+
+/// 67 SD.1: a unit that is not failed answers no reason and no run.
+#[test]
+fn sd1_a_unit_that_is_not_failed_answers_no_run() {
+    let mut service = FakeService::new();
+    service.state = UnitState::Active;
+    service.reason = Some(line());
+    let m = mgr(service, true);
+    assert_eq!(
+        m.instance_failure_read(&Caller(DESKTOP.into()), ID),
+        Ok(None),
+        "67 SD.1: an active unit has no failed run"
+    );
+}
+
+/// 67 SD.1: the gate is `InstanceFailure`'s: a caller without control gets no run,
+/// and the journal is not read.
+#[test]
+fn sd1_a_caller_without_control_gets_no_run_and_no_journal() {
+    let m = mgr(failed(Some(line())), false);
+    assert_eq!(
+        m.instance_failure_read(&Caller(DESKTOP.into()), ID),
+        Err(ManagerError::NotAuthorized)
+    );
+    assert_eq!(
+        asks(&m),
+        Vec::<String>::new(),
+        "the refused caller reads nothing"
+    );
+}
+
+/// 67 SD.3: two reads of one failed run answer the same run.
+#[test]
+fn sd3_two_reads_of_one_failed_run_answer_the_same_run() {
+    let m = mgr(failed(Some(line())), true);
+    let who = Caller(DESKTOP.into());
+    let first = m.instance_failure_read(&who, ID);
+    let second = m.instance_failure_read(&who, ID);
+    assert_eq!(
+        first,
+        Ok(answered(Some("run-1"))),
+        "67 SD.3: the first read"
+    );
+    assert_eq!(second, first, "67 SD.3: the second read of the same run");
+}
+
+/// 67 SD.3: a new run of the unit that fails with the same line answers another run.
+#[test]
+fn sd3_a_new_run_with_the_same_line_answers_another_run() {
+    let m = mgr(failed(Some(line())), true);
+    let who = Caller(DESKTOP.into());
+    let first = m.instance_failure_read(&who, ID);
+    *m.service().invocation.lock().unwrap() = Some("run-2".into());
+    let second = m.instance_failure_read(&who, ID);
+    assert_eq!(first, Ok(answered(Some("run-1"))), "67 SD.3: the first run");
+    assert_eq!(
+        second,
+        Ok(answered(Some("run-2"))),
+        "67 SD.3: the new run has its own run"
+    );
+}

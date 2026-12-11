@@ -3507,3 +3507,70 @@ fn bl3b_the_instance_row_carries_bind_and_dynamic_port() {
     );
     assert_eq!(unset["dynamicPort"], json!(false));
 }
+
+// ── BLS5D (brief 67 Part D, BLs5d): the pipe's InstanceFailure answers the run ──
+
+/// 67 SD.1: the pipe answers the run beside the flat `{key, args}` pair of a failed run.
+#[test]
+fn sd1_the_pipe_answers_the_run_beside_the_reason() {
+    let mut service = crate::manager::service::fakes::FakeService::new();
+    service.state = UnitState::Failed;
+    service.reason = Some(pai_core::unit_failure::FailureReason::Line(
+        "bind: address already in use".into(),
+    ));
+    *service.invocation.lock().unwrap() = Some("run-1".into());
+    let c = Arc::new(
+        Manager::new(
+            service,
+            crate::manager::service::fakes::FakeAuthority::new(true),
+            crate::manager::service::fakes::FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new()),
+    );
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "InstanceFailure", "id": "1a2b3c4d"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![json!({"ok": {
+            "key": "instance-failed-line",
+            "args": ["bind: address already in use"],
+            "run": "run-1"
+        }})],
+        "67 SD.1: the reply carries the run beside the pair"
+    );
+}
+
+/// 67 SD.1: with no invocation the reply has no `run` member, not a null or an empty one.
+#[test]
+fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
+    let mut service = crate::manager::service::fakes::FakeService::new();
+    service.state = UnitState::Failed;
+    service.reason = Some(pai_core::unit_failure::FailureReason::Line(
+        "bind: address already in use".into(),
+    ));
+    let c = Arc::new(
+        Manager::new(
+            service,
+            crate::manager::service::fakes::FakeAuthority::new(true),
+            crate::manager::service::fakes::FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new()),
+    );
+    let (_, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "InstanceFailure", "id": "1a2b3c4d"})]),
+    );
+    assert_eq!(
+        replies,
+        vec![json!({"ok": {
+            "key": "instance-failed-line",
+            "args": ["bind: address already in use"]
+        }})],
+        "67 SD.1: no invocation, no run member"
+    );
+}

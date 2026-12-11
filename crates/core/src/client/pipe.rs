@@ -536,6 +536,40 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             _ => Err(ClientError::Other(ok.to_string())),
         }
     }
+    fn instance_failure_read(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureRead>, ClientError> {
+        // BLs5d (brief 67 SD.1): the same `InstanceFailure` method the
+        // reason read sends, the reply having gained the run (an additive
+        // member, the protocol unchanged): `{"ok": {"key", "args", "run"}}`
+        // for a reason on a run, the `run` member left out when the service
+        // manager gives no invocation, `{"ok": null}` as the reason read
+        // answers it. The acting form is the same `guarded` call as every
+        // other.
+        let ok = self.call(self.guarded("InstanceFailure", &[("id", json!(id))]))?;
+        if ok.is_null() {
+            return Ok(None);
+        }
+        let key = ok.get("key").and_then(Value::as_str);
+        let args = ok.get("args").and_then(Value::as_array).map(|list| {
+            list.iter()
+                .map(|a| a.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        });
+        let run = ok.get("run").and_then(Value::as_str).map(str::to_string);
+        match (key, args) {
+            (Some(key), Some(Some(args))) => wire_reason(key, args)
+                .map(|reason| {
+                    Some(crate::unit_failure::FailureRead {
+                        reason,
+                        run: run.filter(|run| !run.is_empty()),
+                    })
+                })
+                .ok_or_else(|| ClientError::Other(ok.to_string())),
+            _ => Err(ClientError::Other(ok.to_string())),
+        }
+    }
     fn start(&self, id: &str) -> Result<(), ClientError> {
         self.call_unit(self.guarded("Start", &[("id", json!(id))]))
     }

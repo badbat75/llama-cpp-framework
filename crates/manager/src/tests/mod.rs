@@ -4920,6 +4920,25 @@ fn gq2b_an_address_save_onto_a_listen_file_removes_listen() {
     );
 }
 
+// 67 SD.1 (brief 67 Part D, BLs5d): the bus answers the failed run's identity beside its reason.
+#[cfg(target_os = "linux")]
+#[test]
+fn sd1_the_dbus_failure_read_answers_the_run() {
+    isolated(
+        "tests::sd1_the_dbus_failure_read_answers_the_run",
+        dbus_client::sd1_the_dbus_failure_read_answers_the_run,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sd1_the_dbus_failure_read_leaves_the_run_out_when_there_is_none() {
+    isolated(
+        "tests::sd1_the_dbus_failure_read_leaves_the_run_out_when_there_is_none",
+        dbus_client::sd1_the_dbus_failure_read_leaves_the_run_out_when_there_is_none,
+    );
+}
+
 // GQ2c: the `gateway` row of NodeSettings (phases in `gq2c_gateway_row.rs`, pipe_client.rs, dbus_client.rs).
 
 #[test]

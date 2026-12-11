@@ -147,3 +147,17 @@ pub fn failure_reason(failure: &UnitFailure) -> FailureReason {
         },
     }
 }
+
+/// BLs5d (brief 67 SD.1, ARCHITECTURE.md, the BLs entry): the reason of a
+/// failed run with the run it belongs to. `run` is the service manager's
+/// invocation of the run, the string the manager keys its reason cache by,
+/// `None` when the service manager gives none (Windows today).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailureRead {
+    /// The reason: the engine's line, or a key of the strings file with its
+    /// arguments.
+    pub reason: FailureReason,
+    /// The invocation the reason was read for, `None` when the service
+    /// manager gives none.
+    pub run: Option<String>,
+}

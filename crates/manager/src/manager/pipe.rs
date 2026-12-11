@@ -70,7 +70,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `ListInstances` and `Instances` carry no reason, the reason travelling
 /// only through that method. 11 also carries the NK1 change, the top-level
 /// `keyless` of the `GatewayConfig` answer (ARCHITECTURE.md "No key, no
-/// header"): an additive reply field, the number unchanged.
+/// header"): an additive reply field, the number unchanged. 11 also carries
+/// the BLs5d change (brief 67 SD.1), the `InstanceFailure` reply's optional
+/// `run`, the invocation the reason was read for: an additive reply field,
+/// the number unchanged.
 pub const PROTOCOL: u32 = 11;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
@@ -893,15 +896,21 @@ where
         Request::Status(id) => manager.status(&id).map(|s| json!(state_name(s))),
         // BLs4: the reason of a failed run, for a caller with `control`. The
         // reply is `null` for a unit that is not failed or whose journal gives
-        // no reason, the flat `{key, args}` pair for a reason. The rows carry
+        // no reason, the flat `{key, args}` pair for a reason. BLs5d (brief 67
+        // SD.1): the pair carries the run the reason was read for, the
+        // invocation the manager's cache keys it by, as a `run` member left
+        // out when the service manager gives none (never null). The rows carry
         // no reason: the ungated list reads no unit and no journal, and the
         // reason travels only through this method.
         Request::InstanceFailure(id, principal) => requester(caller, principal)
-            .and_then(|who| manager.instance_failure(&who, &id))
-            .map(|reason| match reason {
-                Some(reason) => {
-                    let (key, args) = wire_parts(&reason);
-                    json!({"key": key, "args": args})
+            .and_then(|who| manager.instance_failure_read(&who, &id))
+            .map(|read| match read {
+                Some(read) => {
+                    let (key, args) = wire_parts(&read.reason);
+                    match read.run {
+                        Some(run) => json!({"key": key, "args": args, "run": run}),
+                        None => json!({"key": key, "args": args}),
+                    }
                 }
                 None => Value::Null,
             }),

@@ -17,7 +17,7 @@ use super::service::{
     Action, Affected, Authority, Caller, HostNodeFacts, Manager, ManagerError, Principal,
     ProbedGpus, Requester, Resolver, ServiceControl, ServiceError, SystemResolver, UnitState,
 };
-use pai_core::unit_failure::{failure_reason, wire_parts, FailureReason, UnitFailure};
+use pai_core::unit_failure::{failure_reason, wire_parts, FailureRead, FailureReason, UnitFailure};
 use std::sync::Arc;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::OwnedObjectPath;
@@ -289,6 +289,22 @@ fn failure_row(reason: Option<FailureReason>) -> (String, Vec<String>) {
             (key.to_string(), args)
         }
         None => (String::new(), Vec::new()),
+    }
+}
+
+/// BLs5d (brief 67 SD.1): the reason of a failed run with the run it belongs
+/// to, as the bus carries it, `(s key, as args, s run)`: [`failure_row`]'s
+/// pair and the invocation the reason was read for, the empty string for none
+/// (the bus having no null, the way `failure_row` carries its reason).
+type FailureReadRow = (String, Vec<String>, String);
+
+fn failure_read_row(read: Option<FailureRead>) -> FailureReadRow {
+    match read {
+        Some(read) => {
+            let (key, args) = wire_parts(&read.reason);
+            (key.to_string(), args, read.run.unwrap_or_default())
+        }
+        None => (String::new(), Vec::new(), String::new()),
     }
 }
 
@@ -1033,6 +1049,43 @@ where
         let who = requester_as(&header, principal)?;
         Ok(failure_row(
             self.core(move |m| m.instance_failure(&who, &id)).await?,
+        ))
+    }
+
+    /// `InstanceFailureRead`: the reason of instance `id`'s failed run with
+    /// the run it belongs to (BLs5d, brief 67 SD.1),
+    /// `(s key, as args, s run)`: the pair [`Self::instance_failure`] answers
+    /// and the invocation the reason was read for, the empty string for no
+    /// invocation. Guarded as `control` is, the same right as
+    /// [`Self::instance_failure`]: the answer carries a line of a journal the
+    /// caller may not read itself (ARCHITECTURE.md, the BLs design, decision
+    /// 2). The empty key for a unit that is not failed or whose journal gives
+    /// no reason.
+    async fn instance_failure_read(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        id: String,
+    ) -> Result<FailureReadRow, Error> {
+        let who = requester_of(&header)?;
+        Ok(failure_read_row(
+            self.core(move |m| m.instance_failure_read(&who, &id))
+                .await?,
+        ))
+    }
+
+    /// `InstanceFailureReadAs`: the same read, asked as a principal the
+    /// caller vouches for: the bff's account, and a current member of `pai`.
+    /// No polkit question at all: the pair is the right.
+    async fn instance_failure_read_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        id: String,
+    ) -> Result<FailureReadRow, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(failure_read_row(
+            self.core(move |m| m.instance_failure_read(&who, &id))
+                .await?,
         ))
     }
 

@@ -946,6 +946,36 @@ impl ManagerClient for DbusClient {
             ClientError::Other("the manager's InstanceFailure reply names no known key".into())
         })
     }
+    fn instance_failure_read(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::unit_failure::FailureRead>, ClientError> {
+        // BLs5d (brief 67 SD.1): `(s key, as args, s run)`, the reason with
+        // the invocation it was read for: the empty key for a unit that is
+        // not failed or whose journal gives no reason, and the empty run for
+        // no invocation (the bus's none, the way the pair itself carries it).
+        // The `As` form is the bff's, vouching for a current member of `pai`;
+        // the plain form is the caller's own.
+        let (key, args, run): (String, Vec<String>, String) = match self.acting() {
+            Some(principal) => body(self.call("InstanceFailureReadAs", &(principal, id))?)?,
+            None => body(self.call("InstanceFailureRead", &(id,))?)?,
+        };
+        if key.is_empty() {
+            return Ok(None);
+        }
+        wire_reason(&key, args)
+            .map(|reason| {
+                Some(crate::unit_failure::FailureRead {
+                    reason,
+                    run: (!run.is_empty()).then_some(run),
+                })
+            })
+            .ok_or_else(|| {
+                ClientError::Other(
+                    "the manager's InstanceFailureRead reply names no known key".into(),
+                )
+            })
+    }
     fn server_profiles(&self) -> Result<Vec<ServerProfileInfo>, ClientError> {
         let rows: Vec<ServerProfileRow> = body(self.call("ServerProfiles", &())?)?;
         Ok(rows
