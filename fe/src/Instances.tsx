@@ -860,7 +860,7 @@ function Tile({
           the old reason never reads as the new run's. */}
       {instance.failure !== null && !gated && (
         <p className="tile-failure">
-          <FailureText failure={instance.failure} />
+          <FailureText failure={instance.failure} plain />
         </p>
       )}
       {engines && <p className="tile-engine">{t('instance-engine', engine)}</p>}

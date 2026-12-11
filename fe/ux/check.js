@@ -750,6 +750,23 @@ const STATES = [
     ],
   },
   {
+    // Brief 67 BLs5e: the Overview tile of a failed instance whose reason is the
+    // engine's bind line: the line in the body font, with no mono element, and
+    // the whole line shown (the probe reads the scroll height against the box).
+    name: 'overview-failed-line',
+    set: 'session=admin&inst=failed&failure=line',
+    hash: '#/',
+    probe: 'tile-failure-whole',
+    expect: [
+      { selector: '#page-heading', text: S['overview-title'] },
+      {
+        selector: 'li.tile p.tile-failure',
+        text: FAILURE_LINE,
+        message: 'the tile reason line, the engine line in the body font (BLs5e)',
+      },
+    ],
+  },
+  {
     // Brief 67 SC.9: the Overview tile of a failed instance whose reason is the
     // 300-character line: the tile cuts it after three lines, with the text
     // whole in the DOM (the probe reads the height and the scroll height).
@@ -5705,8 +5722,21 @@ async function instanceFailureGap(page, width) {
   }, width)
 }
 
+/** Brief 67 BLs5e: the tile's reason is not cut: its scroll height at most its
+ *  client height plus 1 px, so the whole engine line is shown. */
+async function tileFailureWhole(page, width) {
+  return page.evaluate((w) => {
+    const p = document.querySelector('li.tile p.tile-failure')
+    if (!p) return ['tile-failure-whole: the tile reason is missing (BLs5e)']
+    if (p.scrollHeight > p.clientHeight + 1)
+      return [`tile-failure-whole: the reason is cut (scrollHeight ${p.scrollHeight} over clientHeight ${p.clientHeight}) at ${w} px (BLs5e)`]
+    return []
+  }, width)
+}
+
 const PROBES = {
   'tile-failure-clamp': tileFailureClamp,
+  'tile-failure-whole': tileFailureWhole,
   'instance-failure-gap': instanceFailureGap,
   'gpu-label-centres': gpuLabelCentres,
   'gateway-key-panel': gatewayKeyPanel,

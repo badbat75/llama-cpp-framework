@@ -460,3 +460,47 @@ test('67 SC.8: run-failed reads "llama-server did not start." and run-stop-faile
   expect(s['run-failed']).toBe('llama-server did not start.')
   expect(s['run-stop-failed']).toBe('llama-server stopped with an error.')
 })
+
+// ── BLs5e: the Overview tile's reason is in the body font ────────────────
+
+describe('BLs5e', () => {
+  test('BLs5e: the Overview tile of a failed instance shows its engine line with no mono element or class around it', async () => {
+    startAt('#/')
+    fakeBff({ instances: [failed('r1'), CODER] })
+    render(<App />)
+    const main = await screen.findByRole('main')
+    const reason = await waitFor(() => {
+      const p = tileOf(main, 'default').querySelector<HTMLElement>(
+        'p.tile-failure',
+      )
+      expect(p, 'the tile reason line').not.toBeNull()
+      return p!
+    })
+    expect(reason.textContent, 'the reason reads the line').toBe(
+      `Reason: ${LINE}`,
+    )
+    expect(reason.classList.contains('mono'), 'no mono class on the tile').toBe(
+      false,
+    )
+    expect(
+      reason.querySelector('.mono'),
+      'no mono element inside the tile reason',
+    ).toBeNull()
+  })
+
+  test('BLs5e: the instance page still shows the engine line in span.mono', async () => {
+    startAt('#/instances/default')
+    fakeBff({ instances: [failed('r1')] })
+    render(<App />)
+    const main = await screen.findByRole('main')
+    const reason = await waitFor(() => {
+      const p = main.querySelector<HTMLElement>('p.instance-failure')
+      expect(p, 'the instance reason line').not.toBeNull()
+      return p!
+    })
+    expect(
+      reason.querySelector('span.mono')?.textContent,
+      'the engine line in span.mono on the page',
+    ).toBe(LINE)
+  })
+})

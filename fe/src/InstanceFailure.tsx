@@ -94,14 +94,24 @@ function keyedText(failure: Failure): string {
 /** The reason sentence, without its paragraph: `instance-failure` filled with
  * the engine's line in a span.mono when the reason is the line itself (the
  * string split on {0} as the stale-state line and the fields do), and with the
- * keyed text in the body font otherwise (67 SF.2). */
-export function FailureText({ failure }: { failure: Failure }) {
+ * keyed text in the body font otherwise (67 SF.2). `plain` (BLs5e) draws the
+ * engine's line in the body font too, no span.mono: the Overview tile sets it,
+ * the instance page keeps the mono. */
+export function FailureText({
+  failure,
+  plain = false,
+}: {
+  failure: Failure
+  /** The engine's line in the body font, no span.mono. */
+  plain?: boolean
+}) {
   if (failure.key === 'instance-failed-line') {
     const [before, after] = t('instance-failure').split('{0}')
+    const line = failure.args[0] ?? ''
     return (
       <>
         {before}
-        <span className="mono">{failure.args[0] ?? ''}</span>
+        {plain ? line : <span className="mono">{line}</span>}
         {after}
       </>
     )
