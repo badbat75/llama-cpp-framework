@@ -416,7 +416,7 @@ export const EN: Record<string, string> = {
   // Brief 27, slice R5 (section 2): the GPUs of a server profile.
   'server-devices': 'GPUs',
   'server-devices-hint':
-    "The GPUs that instances running this server profile may use. Each model's entry splits its layers over them, in this order.",
+    "The GPUs that instances running this server profile may use. A model's entry can check some of them; a model that checks none uses all of these, in this order.",
   'server-devices-all': 'Every GPU of this node',
   'server-devices-some': 'Only these GPUs',
   'server-devices-none': 'No GPU (CPU only)',
@@ -604,6 +604,9 @@ export const EN: Record<string, string> = {
     'Changed elsewhere: removed, so the default applies.',
   'field-use-elsewhere': 'Use this value',
   'field-use-elsewhere-for': 'Use this value for {0}',
+  // 66a review D1: the clash line's port and choice words (BC.10: "port N on
+  // choice"), the same text as en_US.json (`1a strings`).
+  'bind-clash-value': 'port {0} on {1}',
   'api-other': 'The request was refused ({0}).',
   // Sub-slice 2h.2 (fe/briefs/02h-model-profile-save.md, the table of criterion 150):
   // the bff's 422 keys for a model profile. Each English is the en_US.toml line the
@@ -1275,7 +1278,7 @@ export const EN: Record<string, string> = {
   'model-profile-gpu-distribution-intro':
     'Which GPUs run THIS model and how much each holds, saved to models.ini.',
   'model-profile-gpu-distribution-about':
-    "Check nothing to let llama.cpp choose. With two GPUs of different sizes, check both and give the bigger one more; left on Auto, the split follows free VRAM at load, not an even cut. Under split mode layer, once the model file is read, each GPU takes a number of blocks: the model's blocks and its output layer, shared out top to bottom. Otherwise the weights are ratios: 3 and 1 give 75% and 25%. The checked GPUs, top to bottom, are the split order: Move up and Move down change it; the first one is llama.cpp's main GPU.\nKeys: split-mode, device, tensor-split.",
+    "Check nothing to use every GPU the server profile allows. With two GPUs of different sizes, check both and give the bigger one more; left on Auto, the split follows free VRAM at load, not an even cut. Under split mode layer, once the model file is read, each GPU takes a number of blocks: the model's blocks and its output layer, shared out top to bottom. Otherwise the weights are ratios: 3 and 1 give 75% and 25%. The checked GPUs, top to bottom, are the split order: Move up and Move down change it; the first one is llama.cpp's main GPU.\nKeys: split-mode, device, tensor-split.",
   'model-profile-split-mode': 'GPU split mode',
   'model-profile-split-mode-hint':
     'How THIS model is divided between GPUs. Does nothing with one GPU checked. Same on CUDA and ROCm.\nlayer (default): each GPU takes a consecutive run of blocks, in the proportion of its weight. Fastest prefill; copes with a slow link between GPUs.\nnone: one GPU, the first checked row; other checked rows go unused.\ntensor (experimental): the GPUs act as one device, and all weights and the KV cache are divided by the ratio (blank = even). Fastest decode, needs a fast link. Flash attention must not be off, Fit to VRAM is skipped (set Context size yourself), some architectures refuse to load, and llama.cpp tunes it for CUDA with no guarantees on other backends.\nrow (deprecated, use tensor): weights are split by rows by the ratio (CUDA/ROCm; Vulkan falls back to layer). The KV cache follows the layer cut.\nFlag: --split-mode',
@@ -1514,7 +1517,7 @@ export const EN: Record<string, string> = {
     'The address this web UI listens on (Listen in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
   'settings-gateway-intro':
-    'The address of the OpenAI-compatible gateway in front of the instances (Listen in the [Gateway] section of gateway.ini).',
+    'Where the OpenAI-compatible gateway in front of the instances listens (Bind and Port in the [Gateway] section of gateway.ini).',
   'settings-gateway-not-installed':
     'The gateway is not installed on this node, so it has no address.',
   'settings-instances-title': 'Instances',
@@ -1526,6 +1529,48 @@ export const EN: Record<string, string> = {
   // Brief 55 (NS4c): the Gateway address and the Instances port range, saved on
   // their own. The texts mirror en_US.json (the App strings test checks them).
   'settings-gateway-save': 'Save address',
+  'bind-legend': 'Listens on',
+  'bind-all': 'All interfaces',
+  'bind-all-hint':
+    'Every address of this machine, IPv4 and IPv6, including ones it gets later.',
+  'bind-some': 'Only these',
+  'bind-localhost': 'localhost',
+  'bind-address-public': '{0} (public)',
+  'bind-iface-down': 'down',
+  'bind-iface-no-address': 'no address now',
+  'bind-iface-missing': 'not on this machine now',
+  'bind-reach-network':
+    'Reachable from other machines, over plain HTTP: what is sent to it crosses the network unencrypted.',
+  'bind-reading': 'Reading the interfaces…',
+  'bind-none-found': 'This machine has no network interface besides loopback.',
+  'bind-read-failed':
+    'The interface list could not be read. The saved choice is shown, and saving still works.',
+  'bind-read-again': 'Read the interfaces again',
+  'bind-words-all': 'all interfaces',
+  'bind-error-choose': 'Choose All interfaces or Only these.',
+  'bind-error-none':
+    'Tick localhost or at least one interface, or choose All interfaces.',
+  'bind-public-question': 'Save this address?',
+  'bind-confirm-save': 'Save',
+  'settings-gateway-confirm-save': 'Save with public address',
+  'bind-public-gateway':
+    'Public address in this choice: {0}. Unless a firewall or router blocks it, anyone on the internet can reach the gateway over plain HTTP, and the keys clients send cross it unencrypted.',
+  'api-bind-invalid':
+    'The manager does not accept this choice: All interfaces alone, or localhost and interface names.',
+  'api-bind-loopback-interface':
+    'A loopback interface cannot be chosen by name. Tick localhost instead.',
+  'api-bind-interface-unknown':
+    'No interface named {0} is on this machine now. Untick it, or connect it again, then save.',
+  'api-bind-no-address':
+    'None of the chosen interfaces has an address right now, so the service would listen on nothing. Tick localhost or an interface with an address.',
+  'settings-port': 'Port',
+  'settings-port-out-of-range': 'Enter a port from 1024 to 65535.',
+  'settings-bind-unavailable':
+    'Nothing can listen on port {0} at one of the chosen addresses: another program holds it there. Pick another port.',
+  'settings-gateway-bind-saved-restarting':
+    'Saved: the gateway is restarting to listen on port {0} on {1}.',
+  'settings-gateway-bind-saved-stopped':
+    'Saved: the gateway is not running; it listens on port {0} on {1} when it starts.',
   'settings-range-save': 'Save range',
   'settings-error-empty': 'Enter a value, or tick default to use the default.',
   'settings-gateway-saved-restarting':
@@ -3019,6 +3064,17 @@ export type SettingRow = {
   reason: { key: string; args: string[] } | null
   /** Brief 65 (NS6c.9): the Windows view, the row says it is read only. */
   readOnly?: boolean
+  /** Brief 66 (BL5s): the canonical Bind text, null for an unconverted value. */
+  bind?: string | null
+  /** Brief 66 (BL5s): the port number, null when the value has none. */
+  port?: number | null
+  /** Brief 66 (BL5s): the earlier literal while the value is unconverted. */
+  legacy?: string | null
+  /** Brief 66 (BL5s): the save's `expected`, the revision the page read. */
+  revision?: string
+  /** Brief 66 (BL5s): the addresses the service answers on, as `http://<addr>:<port>/`
+   * (crates/core/src/bind.rs `urls`: a trailing slash, no `/v1`). */
+  urls?: string[]
 }
 
 /** What GET /api/settings answers (brief 36 section 2). */
@@ -3041,6 +3097,9 @@ export const SETTINGS: SettingsBody = {
       value: '10.1.2.3:23600',
       effective: '10.1.2.3:23600',
       reason: null,
+      bind: 'all',
+      port: 23600,
+      revision: 'r1',
     },
     'node.engine-ports': {
       value: null,
@@ -3056,6 +3115,43 @@ export const SETTINGS: SettingsBody = {
   gateway: { installed: true, enabled: false, state: 'inactive' },
   gatewaySource: 'manager',
 }
+
+/** One interface as GET /api/node/interfaces sends it (brief 66 BL5). */
+export type InterfaceRow = {
+  name: string
+  up: boolean
+  loopback: boolean
+  addresses: {
+    ip: string
+    scope: 'loopback' | 'link-local' | 'private' | 'public'
+  }[]
+}
+
+/** The node's interfaces as the BL5 fixture lists them (brief 66 section 8):
+ * eno1 up with a private, a link-local and a public address; wlan0 down with
+ * none; lo the loopback one. */
+export const INTERFACES: InterfaceRow[] = [
+  {
+    name: 'lo',
+    up: true,
+    loopback: true,
+    addresses: [
+      { ip: '127.0.0.1', scope: 'loopback' },
+      { ip: '::1', scope: 'loopback' },
+    ],
+  },
+  {
+    name: 'eno1',
+    up: true,
+    loopback: false,
+    addresses: [
+      { ip: '192.168.50.210', scope: 'private' },
+      { ip: 'fe80::7', scope: 'link-local' },
+      { ip: '2001:db8::7', scope: 'public' },
+    ],
+  },
+  { name: 'wlan0', up: false, loopback: false, addresses: [] },
+]
 
 /** `SETTINGS` with some settings replaced. */
 export function settingsWith(
@@ -3080,6 +3176,12 @@ export type BffOptions = {
    * Where it names none the route rejects as an unknown one does.
    */
   settingsPut?: Answer
+  /**
+   * GET /api/node/interfaces (brief 66 BL5): the reply to every read, or a
+   * function of the request's init. Where it names none the route answers 200
+   * with `INTERFACES`.
+   */
+  interfaces?: Answer
   /**
    * PUT /api/gateway/enabled (brief 58 GS.3, body `{"enabled": bool}`): the reply
    * to every write, or a function of the request's init. Where it names none
@@ -3709,6 +3811,11 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof v === 'function' || v instanceof Response)
         return answer(v, init)
       return Promise.resolve(reply(200, v))
+    }
+    if (route === 'GET /api/node/interfaces') {
+      const i = options.interfaces
+      if (i === undefined) return Promise.resolve(reply(200, INTERFACES))
+      return answer(i, init)
     }
     if (route === 'GET /api/gateway/enabled') {
       gatewayReads += 1

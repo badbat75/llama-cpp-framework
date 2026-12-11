@@ -197,10 +197,13 @@ test('61 GK.1: a poll that answers installed false takes the card away with the 
   })
   // 62 GE.1: the session's first gateway read is the nav's (the harness answers
   // it with `navGateway`); this test's poll is the next one.
-  expect(
-    bff.to('GET', '/api/gateway/enabled'),
-    'the nav read of the gateway came first',
-  ).toHaveLength(1)
+  // The nav's read lands after open() returns: awaited, not counted at once.
+  await waitFor(() =>
+    expect(
+      bff.to('GET', '/api/gateway/enabled'),
+      'the nav read of the gateway came first',
+    ).toHaveLength(1),
+  )
   await waitFor(() =>
     expect(card(main), 'the card is there first').not.toBeNull(),
   )
@@ -736,10 +739,13 @@ test('61 GK.1 (review GK2a): a 422 gateway-not-installed on the poll removes the
   })
   // 62 GE.1: the session's first gateway read is the nav's (the harness answers
   // it with `navGateway`); this test's poll is the next one.
-  expect(
-    bff.to('GET', '/api/gateway/enabled'),
-    'the nav read of the gateway came first',
-  ).toHaveLength(1)
+  // The nav's read lands after open() returns: awaited, not counted at once.
+  await waitFor(() =>
+    expect(
+      bff.to('GET', '/api/gateway/enabled'),
+      'the nav read of the gateway came first',
+    ).toHaveLength(1),
+  )
   await waitFor(() =>
     expect(card(main), 'the card is there first').not.toBeNull(),
   )

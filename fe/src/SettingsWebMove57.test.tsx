@@ -265,10 +265,24 @@ test('57 WA.1: the button reads Move web UI…, follows the input, and an empty 
   expect(within(field).getByRole('status')).toBeTruthy()
 })
 
-test('57 WA.1: the page holds no list, and its fieldsets are 3 with the gateway installed', async () => {
+// 66a (brief 66 BC.1): the Gateway holds two fieldsets, its Bind choice and its
+// Port, so the page is named by legend, not counted.
+test('57 WA.1 (66a BC.1): the page holds no list, and its fieldsets are named by their legends: Address, then Listens on and Port of the Gateway, then the Instances Port range', async () => {
   const { main } = await loaded()
   expect(main.querySelector('dl'), 'no list on the page').toBeNull()
-  expect(main.querySelectorAll('fieldset'), 'three fieldsets').toHaveLength(3)
+  const labelOf = (f: Element) =>
+    document
+      .getElementById(f.getAttribute('aria-labelledby') ?? '')
+      ?.textContent?.trim()
+  expect(
+    Array.from(main.querySelectorAll('fieldset')).map(labelOf),
+    'the fieldsets by legend',
+  ).toEqual([
+    en('settings-address'),
+    en('bind-legend'),
+    en('settings-port'),
+    en('settings-port-range'),
+  ])
 })
 
 test('57 WA.1: with the gateway not installed the page holds two fieldsets', async () => {
@@ -510,13 +524,13 @@ test('57 WA.4: the unsaved Notice shows while the Gateway is dirty, and goes whe
   const { main } = await loaded()
   await askFor('0.0.0.0:23611')
   expect(notice('unsaved'), 'clean: none').toBeNull()
-  const gateway = byId<HTMLInputElement>('settings-gateway-control')
-  type(gateway, '10.1.2.3:23605')
+  const gateway = byId<HTMLInputElement>('settings-gateway-port-control')
+  type(gateway, '23605')
   await waitFor(() => expect(notice('unsaved'), 'dirty: shown').not.toBeNull())
   expect(notice('unsaved')?.textContent?.trim()).toBe(
     en('settings-web-move-unsaved'),
   )
-  type(gateway, '10.1.2.3:23600')
+  type(gateway, '23600')
   await waitFor(() => expect(notice('unsaved'), 'clean: gone').toBeNull())
   expect(main).toBeTruthy()
 })
@@ -812,7 +826,7 @@ test('57 WA.8: after the 200 the leave guard is off: no browser prompt and no le
   const { main } = await loaded({
     settingsPut: () => reply(200, { url: MOVED_URL }),
   })
-  type(byId<HTMLInputElement>('settings-gateway-control'), '10.1.2.3:23605')
+  type(byId<HTMLInputElement>('settings-gateway-port-control'), '23605')
   await movedTo(main, '[fd12:3456:789a:1::abcd]:23611')
   const armed = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(armed)

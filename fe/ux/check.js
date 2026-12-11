@@ -2561,7 +2561,7 @@ const STATES = [
       { selector: 'main h2', count: 3 },
       // 57 WA.1: the three sections are fields now (no dl remains: a count
       // here is a minimum, so the absence is Vitest's, SettingsWebMove57).
-      { selector: 'main fieldset', count: 3 },
+      { selector: 'main fieldset', count: 4 },
       {
         selector: 'main p.intro',
         text: S['instance-address-local'],
@@ -2671,10 +2671,13 @@ const STATES = [
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     expect: [
-      { selector: 'main fieldset', count: 3 },
+      { selector: 'main fieldset', count: 4 },
       { selector: '#settings-range-box:checked', count: 1 },
       { selector: '#settings-range-control:disabled[value="23620-23699"]', count: 1 },
-      { selector: '#settings-gateway-box:not(:checked)', count: 1 },
+      { selector: '#settings-gateway-mode-only:checked', count: 1 },
+      { selector: '#settings-gateway-box-0:checked', count: 1 },
+      { selector: '#settings-gateway-box-1:not(:checked)', count: 1 },
+      { selector: '#settings-gateway-port-control[value="23600"]', count: 1 },
       { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 3 },
     ],
   },
@@ -2682,12 +2685,12 @@ const STATES = [
     name: 'settings-network-gateway-saved',
     // 55 NS4c.6: a running gateway saved on a new address: the status says
     // it is restarting there.
-    set: 'session=admin&settings=gwactive&settingsput=ok',
+    set: 'session=admin&settings=gwlocal&settingsput=ok',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="status"]:has-text("${S['settings-gateway-saved-restarting'].split('{0}')[0]}")` },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="status"]:has-text("${S['settings-gateway-bind-saved-restarting'].split('{0}')[0]}")` },
     ],
   },
   {
@@ -2696,7 +2699,7 @@ const STATES = [
     // field, the input marked and focused.
     set: 'session=admin&settings=ok&settingsput=hold',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
       { click: '#settings-range-box', then: '#settings-range-control:enabled' },
       { fill: '#settings-range-control', value: '23590-23610', then: '#settings-range-save:not([aria-disabled])' },
@@ -2710,10 +2713,10 @@ const STATES = [
     // control column, no sideways scroll at 320 px.
     set: 'session=admin&settings=ok&settingsput=unavailable',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-gateway-control', value: '[fd12:3456:789a:1::abcd]:23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: '#settings-gateway-error' },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: '#settings-gateway-port-error' },
     ],
   },
   {
@@ -2723,9 +2726,9 @@ const STATES = [
     set: 'session=admin&settings=ok&settingsput=conflict',
     hash: '#/settings/network',
     probe: 'clash-geometry',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: '#settings-gateway-elsewhere' },
       { wait: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['settings-rebased'].slice(0, 20)}")` },
     ],
@@ -2735,10 +2738,70 @@ const STATES = [
     // 55 NS4c.8: the manager did not answer the save: the section's alert.
     set: 'session=admin&settings=ok&settingsput=down',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
-      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['api-client-unavailable'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-bind',
+    // 66a BC.1 to BC.5: the gateway's Bind choice with Only these, localhost
+    // and eno1 ticked: the three rows with their address lines (the long
+    // interface name and its long public IPv6 address among them: no sideways
+    // scroll at 320 px), the reach line for the network, Save enabled.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 4 }],
+    opens: [
+      { click: '#settings-gateway-box-1', then: '#settings-gateway-box-1:checked' },
+      { wait: '#settings-gateway-box-0:checked' },
+      { wait: '#settings-gateway-box-2:not(:checked)' },
+      { wait: '#settings-gateway-save:not([aria-disabled])' },
+      { wait: `#settings-gateway-reach:has-text("${S['bind-reach-network'].slice(0, 25)}")` },
+      { wait: '#settings-gateway-line-1:has-text("192.168.50.210")' },
+      { wait: '#settings-gateway-line-2:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-public-confirm',
+    // 66a BC.8: a choice with a public address (the long interface): Save
+    // opens the confirm group naming it, the focus on Cancel.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 4 }],
+    opens: [
+      { click: '#settings-gateway-box-2', then: '#settings-gateway-box-2:checked' },
+      { click: '#settings-gateway-save', then: '#settings-gateway-confirm' },
+      { wait: '#settings-gateway-confirm-public:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
+      { wait: '#settings-gateway-confirm-cancel:focus' },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-read-failed',
+    // 66a 2.3, BC.11: the interface list could not be read: localhost with its
+    // fixed line, the failed text and Read the interfaces again.
+    set: 'session=admin&settings=ok&ifaces=down',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main fieldset', count: 4 },
+      { selector: '#settings-gateway-box-0:checked', count: 1 },
+      { selector: 'main', text: S['bind-read-failed'] },
+      { selector: `main button:has-text("${S['bind-read-again']}")`, count: 1 },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-all',
+    // 66a decision 1: All interfaces chosen: the boxes stay listed, disabled.
+    set: 'session=admin&settings=gwactive',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main fieldset', count: 4 },
+      { selector: '#settings-gateway-mode-all:checked', count: 1 },
+      { selector: '#settings-gateway-box-0:disabled', count: 1 },
+      { selector: '#settings-gateway-box-1:disabled', count: 1 },
+      { selector: '#settings-gateway-box-2:disabled', count: 1 },
+      { selector: '#settings-gateway-reach', text: S['bind-reach-network'] },
     ],
   },
   {
@@ -2753,11 +2816,11 @@ const STATES = [
     // 64 LO.7: the loopback note is in the web section before the edit (its
     // saved value is loopback), and absent while the confirm shows.
     expect: [
-      { selector: 'main fieldset', count: 3 },
+      { selector: 'main fieldset', count: 4 },
       { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
     ],
     opens: [
-      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-web-box', then: '#settings-web-control:enabled' },
       { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -2779,11 +2842,11 @@ const STATES = [
     probe: 'local-notice-geometry',
     textProbe: 'local-notice-text',
     expect: [
-      { selector: 'main fieldset', count: 3 },
+      { selector: 'main fieldset', count: 4 },
       { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
     ],
     opens: [
-      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-web-box', then: '#settings-web-control:enabled' },
       { fill: '#settings-web-control', value: '127.0.0.1:23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -2802,7 +2865,7 @@ const STATES = [
     set: 'session=admin&settings=ok&settingsput=moved',
     hash: '#/settings/network',
     probe: 'moved-panel-geometry',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
       { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -2829,7 +2892,7 @@ const STATES = [
     set: 'session=admin&settings=webv6&settingsput=moved',
     hash: '#/settings/network',
     probe: 'moved-panel-geometry',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    expect: [{ selector: 'main fieldset', count: 4 }],
     opens: [
       { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -5472,7 +5535,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

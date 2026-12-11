@@ -1088,8 +1088,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   two radios, All interfaces and Only these, and under Only these a Checkbox list: localhost first,
   then each non-loopback interface the manager lists, then a saved name the machine lacks. Each row's
   name is the label (an interface name monospace, weight 600, `overflow-wrap: anywhere`); a `--muted`
-  line describes it (addresses, IPv4 first, link-local left out, a public one marked "(public)" in
+  line of its own under the name, indented to the name's text, describes it (addresses, IPv4 first, link-local left out, a public one marked "(public)" in
   words, "down", "no address now"). Under All the boxes stay visible, `disabled`, their ticks kept.
+  While the list is unread (pending, failed, a re-read), every name the field holds keeps its row,
+  the ticked ones as well as the saved ones: a tick is never sent without a box showing it.
   The page writes localhost first, then the list's order. One `p.intro` under the list says what the
   selection reaches (only the server machine, or other machines over plain HTTP); it follows the
   selection live, in the radios' description, not a live region. The Port is a field of its own.

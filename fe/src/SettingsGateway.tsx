@@ -25,6 +25,7 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
+import { bindFieldsOf } from './BindChoice.tsx'
 import GatewayKeys from './GatewayKeys.tsx'
 import { Icon } from './Icon.tsx'
 import {
@@ -43,6 +44,10 @@ import { Value } from './Value.tsx'
 
 type Gateway = {
   listen: Setting
+  /** The row's Bind fields (brief 66 BL5s): the canonical bind and the
+   * addresses the service answers on; a field of another shape reads null. */
+  bind: string | null
+  urls: string[] | null
   installed: boolean
   enabled: boolean
   state: string
@@ -66,8 +71,11 @@ function gatewayIn(body: unknown): Gateway | null {
     typeof body.gatewaySource !== 'string'
   )
     return null
+  const fields = bindFieldsOf(body.settings['gateway.listen'])
   return {
     listen,
+    bind: fields.bind,
+    urls: fields.urls,
     installed: unit.installed,
     enabled: unit.enabled,
     state: unit.state,
@@ -181,6 +189,40 @@ function clientUrl(effective: string | null, page: string): string | null {
   return `http://${shown}:${port}/v1`
 }
 
+/** Whether a hostname is a loopback address: `localhost`, `127.0.0.0/8` or
+ * `::1` (BC.12 reads the page's own host and a url's host with it). A browser
+ * gives an IPv6 host with its brackets (`[::1]`), so one pair is stripped
+ * before comparing (66a review D2). */
+function isLoopbackHost(host: string): boolean {
+  const bare =
+    host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+  if (bare === 'localhost' || bare === '::1') return true
+  return /^127(\.\d{1,3}){3}$/.test(bare)
+}
+
+/** The Client base URL of a `urls` list (BC.12, designer review): the page on
+ * loopback takes `urls[0]`; on another machine the first url whose host is not
+ * loopback, and `urls[0]` when the list holds none. The chosen url answers with
+ * `v1` appended and exactly one slash before it: the bff's urls end with a
+ * trailing slash (crates/core/src/bind.rs `urls`), one without it gains the
+ * slash. An empty list is null. */
+function clientUrlOf(urls: string[], page: string): string | null {
+  if (urls.length === 0) return null
+  const withV1 = (url: string): string =>
+    url.endsWith('/') ? `${url}v1` : `${url}/v1`
+  if (isLoopbackHost(page)) return withV1(urls[0])
+  for (const one of urls) {
+    let host: string
+    try {
+      host = new URL(one).hostname
+    } catch {
+      continue
+    }
+    if (!isLoopbackHost(host)) return withV1(one)
+  }
+  return withV1(urls[0])
+}
+
 /** The page's body: the Switch and its state, the outcome lines, the facts and
  * the exposure lines. The unit moves with the page's own writes and their
  * read-backs; the address and the source stay the arrival read's. */
@@ -240,7 +282,16 @@ function GatewayBody({
   // The Client base URL row (brief 60): the URL, the arrival read's like the
   // address's (the poll never changes it), the status line, the span the
   // selection fallback reads, and the press count that drops a late answer.
-  const url = clientUrl(gateway.listen.effective, window.location.hostname)
+  // BC.12 (brief 66, designer review): the row's `urls` answer the URL when
+  // the row carries a Bind choice that is not `all` (the bff lists every
+  // address the service answers on); the page on loopback takes `urls[0]`, and
+  // another machine the first non-loopback url. `all` keeps the page-host rule
+  // from the effective address, and a row without a Bind choice (an unconverted
+  // value) does too. An empty list shows no URL.
+  const url =
+    gateway.bind !== null && gateway.bind !== 'all' && gateway.urls !== null
+      ? clientUrlOf(gateway.urls, window.location.hostname)
+      : clientUrl(gateway.listen.effective, window.location.hostname)
   const [copyStatus, setCopyStatus] = useState('')
   const urlSpan = useRef<HTMLSpanElement>(null)
   const copyEpoch = useRef(0)

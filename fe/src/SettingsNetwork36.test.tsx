@@ -368,22 +368,29 @@ test('36 NS3.7: effective null in the Web UI still shows the value as sent in it
 
 // ── NS3.8: the loopback note ────────────────────────────────────────────
 
+// 66a (brief 66 2.1, BC.4): the Gateway section takes the Bind choice, so the
+// note is the reach line of localhost alone; the three loopback literals of
+// 36 NS3.8 are one choice now, and the other choices show none.
 test.each([
-  ['127.0.0.1:23600', true],
-  ['127.5.6.7:23600', true],
-  ['[::1]:23600', true],
-  ['0.0.0.0:23600', false],
-  ['[::]:23600', false],
-  ['192.168.1.5:23600', false],
+  ['localhost', true],
+  ['localhost, eno1', false],
+  ['all', false],
+  ['eno1', false],
 ])(
-  '36 NS3.8: a Gateway address of %s shows the loopback note: %s',
-  async (address, note) => {
+  '36 NS3.8 (66a BC.4): a Gateway bind of %s shows the loopback note: %s',
+  async (bind, note) => {
     const { main } = await loaded({
       settings: settingsWith({
-        'gateway.listen': { value: address, effective: address },
+        'gateway.listen': {
+          bind,
+          port: 23600,
+          value: null,
+          effective: null,
+          revision: 'r1',
+        },
       }),
     })
-    // 55 NS4c.2: the Gateway's note sits in its fieldset, after the input.
+    // 55 NS4c.2: the Gateway's note sits in its fieldset, after the choice.
     const field = fieldIn(main, GATEWAY())!
     const notes = Array.from(field.querySelectorAll('*')).filter(
       (el) =>
@@ -422,15 +429,9 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
 
 // ── 64 LO.7: the note while the section is dirty ────────────────────────
 
+// The Web UI section keeps its literal field until 66b (brief 66 section 4).
 test.each([
   ['the Web UI', WEB, 'web.listen', '0.0.0.0:23601', '127.0.0.1:23601'],
-  [
-    'the Gateway',
-    GATEWAY,
-    'gateway.listen',
-    '0.0.0.0:23600',
-    '127.0.0.1:23600',
-  ],
 ])(
   '64 LO.7: in %s section, typing a different address removes the loopback note at once, and typing the saved one back shows it again',
   async (_name, title, id, typed, saved) => {
@@ -457,6 +458,42 @@ test.each([
     ).not.toBeNull()
   },
 )
+
+// 66a (brief 66 2.1 and 2.2, decision 2, which narrows 64 LO.7): the reach
+// line follows the selection live, while dirty too, and is not a saved-value
+// note any more.
+test('66a BC.4 (64 LO.7 narrowed): in the Gateway section the reach line follows the choice at once, while dirty: localhost alone shows the note, All and an interface show the network line, and localhost alone again shows the note', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'gateway.listen': {
+        bind: 'localhost',
+        port: 23600,
+        value: null,
+        effective: null,
+        revision: 'r1',
+      },
+    }),
+  })
+  const field = fieldIn(main, GATEWAY())!
+  expect(
+    within(field).queryByText(en('instance-address-local')),
+    'clean: the note shows',
+  ).not.toBeNull()
+  fireEvent.click(within(field).getByRole('radio', { name: en('bind-all') }))
+  expect(
+    within(field).queryByText(en('instance-address-local')),
+    'All: no localhost note',
+  ).toBeNull()
+  expect(
+    within(field).queryByText(en('bind-reach-network')),
+    'All: the network line',
+  ).not.toBeNull()
+  fireEvent.click(within(field).getByRole('radio', { name: en('bind-some') }))
+  expect(
+    within(field).queryByText(en('instance-address-local')),
+    'localhost alone again: the note',
+  ).not.toBeNull()
+})
 
 // ── NS3.9: a refused value ──────────────────────────────────────────────
 
@@ -516,13 +553,17 @@ test('36 NS3.9: the notice follows the loopback note when both show; node-listen
   const { main } = await loaded({
     settings: settingsWith({
       'gateway.listen': {
-        value: '127.0.0.1:80',
-        effective: '127.0.0.1:80',
+        bind: 'localhost',
+        port: 80,
+        value: null,
+        effective: null,
+        revision: 'r1',
         reason: { key: 'node-listen-invalid', args: ['127.0.0.1:80'] },
       },
     }),
   })
-  // 55 NS4c.2: in the Gateway's field, the note first, then the notice.
+  // 55 NS4c.2 and 66a BC.4: in the Gateway's field, the reach line first, then
+  // the notice.
   const field = fieldIn(main, GATEWAY())!
   const note = within(field).getByText(en('instance-address-local'))
   const notice = field.querySelector('.notice') as HTMLElement

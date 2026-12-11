@@ -271,6 +271,10 @@ STATE = {
     # 401, as the dying service's), `same` (204, nothing moved; the line sent
     # is stored, brief 64 LO.10).
     "settingsput": "none",
+    # Brief 66 BL5: GET /api/node/interfaces as `ok` (localhost, eno1 and a
+    # long-named interface with a long public IPv6 address), `down` (503: the
+    # Bind choice's failed read) or `empty` (loopback alone).
+    "ifaces": "ok",
     # Brief 58 GS.12: PUT /api/gateway/enabled as `ok` (200 with the sent
     # `enabled` and a transitional state; the next GET /api/settings answers it
     # settled: active and enabled, or inactive and not), `failed` (200
@@ -346,6 +350,7 @@ def settings_shaped(mode):
         "refused": SETTINGS_REFUSED,
         "modelsdir": SETTINGS_MODELS_DIR,
         "gwactive": SETTINGS_GATEWAY_ACTIVE,
+        "gwlocal": SETTINGS_GATEWAY_LOCAL_ACTIVE,
         "gwfailed": SETTINGS_GATEWAY_FAILED,
         "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
         "gwv6long": SETTINGS_GATEWAY_V6_LONG,
@@ -356,16 +361,67 @@ def settings_shaped(mode):
     }.get(mode, SETTINGS)
 
 
+# GET /api/node/interfaces (brief 66 BL5): the BL5 fixture. eno1 has a private
+# IPv4 and a unique-local IPv6 address (no public one), the 32-character name a
+# long public IPv6 address.
+LONG_IFACE = "Ethernet-adapter-long-name-0042"
+INTERFACES = [
+    {"name": "lo", "up": True, "loopback": True, "addresses": [
+        {"ip": "127.0.0.1", "scope": "loopback"}, {"ip": "::1", "scope": "loopback"}]},
+    {"name": "eno1", "up": True, "loopback": False, "addresses": [
+        {"ip": "192.168.50.210", "scope": "private"},
+        {"ip": "fd12:3456:789a:1::abcd", "scope": "private"},
+        {"ip": "fe80::1c2d:3e4f:5a6b:7c8d", "scope": "link-local"}]},
+    {"name": LONG_IFACE, "up": True, "loopback": False, "addresses": [
+        {"ip": "2001:db8:1234:5678:9abc:def0:1234:5678", "scope": "public"}]},
+]
+
+
+def bind_fields(row, stored):
+    """The bind fields (brief 66 P1) of a listen row: from the literal `value`
+    (127.0.0.1 localhost, 0.0.0.0 all, any other the long interface), or from a
+    saved {bind, port} object."""
+    if isinstance(stored, dict):
+        bind, port = stored["bind"], stored["port"]
+        rev = "rev-" + str(abs(hash(json.dumps(stored))) % 100000)
+    else:
+        literal = row.get("value")
+        if literal is None:
+            return
+        host, _, port = literal.rpartition(":")
+        port = int(port)
+        host = host.strip("[]")
+        bind = "localhost" if host in ("127.0.0.1", "::1") else "all" if host == "0.0.0.0" else LONG_IFACE
+        rev = "rev-base"
+    # The bff's urls (pai_core::bind::urls): a trailing slash, no path.
+    if "localhost" in bind or bind == "all" or isinstance(stored, dict):
+        first = "127.0.0.1"
+    else:
+        first = "[%s]" % host
+    row.update({"bind": bind, "port": port, "legacy": None, "revision": rev,
+                "urls": ["http://%s:%d/" % (first, port)]})
+
+
 def settings_read(body):
     """The read's body with each row's default and the stored lines."""
     out = json.loads(json.dumps(body))
     for key, row in out["settings"].items():
         row.setdefault("default", SETTINGS_DEFAULTS.get(key))
+        stored = None
         if key in SETTINGS_STORED:
             value = SETTINGS_STORED[key]
-            row["value"] = value
-            row["effective"] = value if value is not None else row["default"]
+            stored = value
+            if isinstance(value, dict):
+                row["value"] = None
+                row["effective"] = "%s:%d" % (value["bind"], value["port"])
+            else:
+                row["value"] = value
+                row["effective"] = value if value is not None else row["default"]
             row["reason"] = None
+            for k in ("bind", "port", "legacy", "revision", "urls"):
+                row.pop(k, None)
+        if key in ("web.listen", "gateway.listen") and "bind" not in row:
+            bind_fields(row, stored)
     if GATEWAY_STORED:
         out["gateway"] = dict(GATEWAY_STORED)
         if not GATEWAY_STORED["installed"]:
@@ -955,6 +1011,7 @@ SETTINGS_GATEWAY_ACTIVE = {
 }
 # Brief 58: a gateway set to start at boot whose start failed (GS.6), and one
 # still starting at arrival (GS.2), both on the loopback address.
+SETTINGS_GATEWAY_LOCAL_ACTIVE = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "active"}}
 SETTINGS_GATEWAY_FAILED = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "failed"}}
 SETTINGS_GATEWAY_ACTIVATING = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "activating"}}
 # Brief 60 CU.9: the gateway on the longest IPv6 address, so the client base
@@ -1389,6 +1446,14 @@ class Handler(SimpleHTTPRequestHandler):
             if mode == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
             return self.json(200, settings_read(settings_shaped(mode)))
+        # Brief 66 BL5: the machine's interfaces, shaped by `ifaces=`.
+        if p == "/api/node/interfaces":
+            mode = STATE["ifaces"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "empty":
+                return self.json(200, INTERFACES[:1])
+            return self.json(200, INTERFACES)
         # The host and its GPUs (brief 13 and brief 18): only the node page
         # reads this one (18 AN.15), and `node=` sets its shape.
         if p == "/api/node":

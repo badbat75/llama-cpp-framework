@@ -2118,6 +2118,14 @@ fieldset.field > .notice + .section-save {
   .source-picker fieldset.hf-quants > .field-control {
     padding-top: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
   }
+  /* The Bind choice's legend ("Listens on") sits on the first radio's line
+     (brief 66, 66a review), the same room over one body line the picker and the
+     create form take. Scoped to the bind choice by its radios being the control
+     column's own children: the GPUs field's radios sit in a list inside its
+     control, so `:has(> label.check)` reaches the bind choice alone. */
+  .field-control.devices-control:has(> label.check) {
+    padding-top: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
+  }
   .source-picker > div.field.hf-quants {
     margin-top: calc(
       (var(--lh) * var(--fs-body) - var(--control-h)) / 2 - var(--space-1)
@@ -2730,6 +2738,18 @@ ul.check-list {
   flex-wrap: nowrap;
   align-items: flex-start;
   min-height: 24px;
+}
+
+/* The bind row's address line (brief 66, 66a review): a line of its own under
+   the name, indented to the name's text (the box's width plus the label's gap,
+   the design's 20 px box of DESIGN.md 5.1), not pushed to the row's far edge by
+   the label that grows. The GPU list's rows hold no address line, so the
+   `> li > p` child reaches the bind rows alone and the other devices-rows list
+   is unchanged. The line breaks at its `.`, `:` and `]` (BindLine's wbr), so
+   a long address wraps inside it at 320 px. */
+.check-list.devices-rows > li > p {
+  flex-basis: 100%;
+  margin-inline-start: calc(1.25rem + var(--space-2));
 }
 
 /* CM7c (brief 48, 48.24 to 48.33): the delete's file fieldset on the two

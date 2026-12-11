@@ -12,9 +12,18 @@
 // use and the gateway's state. A refusal lands under the section's field, the
 // other failures in the section's alert with a Sign in after a 401, and a 409
 // rebases the section on the fresh line with the clash line and its Use this
-// value (55 NS4c.7 to NS4c.9).
-import { useState } from 'react'
-import { isRecord } from './api.ts'
+// value (55 NS4c.7 to NS4c.9). The gateway's section is the Bind choice of
+// brief 66 (slice 66a): the page reads the node's interfaces once at arrival
+// and says them to the section, which saves the bind and the port on their own.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'
+import {
+  bindFieldsOf,
+  interfacesIn,
+  type BindFields,
+  type BindInterface,
+} from './BindChoice.tsx'
+import { GatewayBindSection } from './GatewayBindSection.tsx'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { SaveSection } from './SaveSection.tsx'
 import { settingIn, SettingsPage, type Setting } from './Settings.tsx'
@@ -24,9 +33,15 @@ import { t } from './strings.ts'
 type Settings = {
   web: Setting
   gateway: Setting
+  /** The gateway row's Bind fields (brief 66 BL5s): bind, port, revision. */
+  gatewayBind: BindFields
   ports: Setting
   gatewayInstalled: boolean
 }
+
+/** The node's interfaces as the section shows them: the read's state and its
+ * list (2.3). */
+type IfaceRead = { read: 'pending' | 'ok' | 'failed'; list: BindInterface[] }
 
 /** `settings` read into the page's shape, null when it lacks one of the three
  * settings this page shows or holds a value of another type. */
@@ -40,6 +55,7 @@ function settingsIn(body: unknown): Settings | null {
   return {
     web,
     gateway,
+    gatewayBind: bindFieldsOf(body.settings['gateway.listen']),
     ports,
     gatewayInstalled: !(isRecord(unit) && unit.installed === false),
   }
@@ -72,6 +88,51 @@ export default function SettingsNetwork({
   // go with the old page, so the flags reset here: a failed re-read mounts no
   // section to say its own cleanliness.
   const [reads, setReads] = useState(0)
+  // The node's interfaces (brief 66, 2.3): one read at every arrival, and
+  // again on the section's Read the interfaces again and on a bind refusal;
+  // an answer of a read another one replaced is dropped, the epoch as the
+  // settings page's read has. A 401 or 403 ends the session as the settings
+  // read does.
+  const [iface, setIface] = useState<IfaceRead>({ read: 'pending', list: [] })
+  const ifaceEpoch = useRef(0)
+  // One read, answered by its epoch. It sets no state of its own before the
+  // answer: the arrival read starts pending, a Read again click says so
+  // before it calls (2.3), so the effect that reads at arrival writes no
+  // state (react-hooks/set-state-in-effect).
+  const loadInterfaces = useCallback(
+    (epoch: number) => {
+      void (async () => {
+        let reply
+        try {
+          reply = await call('/api/node/interfaces')
+        } catch {
+          if (epoch === ifaceEpoch.current)
+            setIface({ read: 'failed', list: [] })
+          return
+        }
+        if (epoch !== ifaceEpoch.current) return
+        if (sessionEnded(reply) || sessionRevoked(reply)) {
+          onSignedOut(sessionRevoked(reply) ? 'revoked' : 'ended')
+          return
+        }
+        const list = interfacesIn(reply.body)
+        setIface(
+          list === null ? { read: 'failed', list: [] } : { read: 'ok', list },
+        )
+      })()
+    },
+    [onSignedOut],
+  )
+  // Read the interfaces again (2.3): the line says reading until the answer.
+  const readInterfaces = useCallback(() => {
+    setIface({ read: 'pending', list: [] })
+    const epoch = ++ifaceEpoch.current
+    loadInterfaces(epoch)
+  }, [loadInterfaces])
+  useEffect(() => {
+    const epoch = ++ifaceEpoch.current
+    loadInterfaces(epoch)
+  }, [loadInterfaces])
   useWarnOnLeave(gatewayDirty || rangeDirty || webDirty)
   useDirtyReport(gatewayDirty || rangeDirty || webDirty, onDirty)
   const renewed = (session: Session): boolean => {
@@ -112,15 +173,18 @@ export default function SettingsNetwork({
               address and the instances' port range only, a section whose only
               content is "not installed" being a dead end. */}
           {settings.gatewayInstalled && (
-            <SaveSection
+            <GatewayBindSection
               id="settings-gateway"
-              setting={settings.gateway}
               title={t('settings-gateway-title')}
               intro={t('settings-gateway-intro')}
-              label={t('settings-address')}
-              save={t('settings-gateway-save')}
-              name="gateway.listen"
-              gateway
+              saved={{
+                bind: settings.gatewayBind.bind,
+                port: settings.gatewayBind.port,
+                revision: settings.gatewayBind.revision,
+                reason: settings.gateway.reason,
+              }}
+              interfaces={iface}
+              rereadInterfaces={readInterfaces}
               onSignedOut={onSignedOut}
               onRenewed={renewed}
               onDirtyChange={setGatewayDirty}
