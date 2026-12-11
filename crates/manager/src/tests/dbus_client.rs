@@ -6084,3 +6084,27 @@ pub(crate) fn bls4_the_dbus_failure_from_a_desktop_is_not_authorized() {
         "BLs4: a caller that is not the bff vouches for nobody"
     );
 }
+
+/// GQ2c: the D-Bus client carries the row: the reply is one JSON text, so the
+/// member is optional as NK2's `open` was; absent while not installed, then
+/// read from `gateway.ini` with the revision the save judges.
+pub(crate) fn gq2c_the_dbus_client_reads_the_row() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let c = core(false, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let none = on("node settings", &client, |c| c.node_settings()).expect("decodes");
+    assert_eq!(none.gateway_row, None, "GQ2c: no gateway.ini, no row");
+    std::fs::write(
+        crate::paths::system_config_dir().join("gateway.ini"),
+        "[Gateway]\nBind = localhost\nPort = 23600\nQueueWait = 45\n",
+    )
+    .expect("seed gateway.ini");
+    let reply = on("node settings", &client, |c| c.node_settings()).expect("decodes");
+    let row = reply.gateway_row.expect("GQ2c: the row crosses D-Bus");
+    assert_eq!(row.queue_wait.value.as_deref(), Some("45"));
+    assert_eq!(row.in_flight.effective, 32);
+    assert!(!row.revision.is_empty());
+}

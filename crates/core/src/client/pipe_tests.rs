@@ -2889,6 +2889,7 @@ fn ns2_the_node_settings_request_is_a_plain_frame_and_decodes_every_field() {
                 state: "inactive".into()
             },
             gateway_source: "manager".into(),
+            gateway_row: None,
         })
     );
     assert_eq!(sent_frames(&sent), vec![json!({"method": "NodeSettings"})]);
@@ -3260,4 +3261,38 @@ fn bl5u_an_instances_row_without_urls_reads_as_none() {
         "bl5u: a row with no urls key, got {:?}",
         rows[0].urls
     );
+}
+
+/// GQ2c: a pipe reply carrying `settings.gateway` decodes into the row.
+#[test]
+fn gq2c_the_pipe_reply_carries_the_gateway_row() {
+    let mut reply = node_settings_reply();
+    reply["settings"]["gateway"] = json!({
+        "inFlight": {"value": "16", "effective": 16},
+        "queueLength": {"value": null, "effective": 256},
+        "queueWait": {"value": null, "effective": 30},
+        "bodySize": {"value": "64", "effective": 64},
+        "revision": "abc123",
+        "reason": null,
+    });
+    let (client, _sent) = client_on(input(&[json!({"ok": reply})]));
+    let row = client
+        .node_settings()
+        .expect("GQ2c: decodes")
+        .gateway_row
+        .expect("GQ2c: the row");
+    assert_eq!(row.in_flight.value.as_deref(), Some("16"));
+    assert_eq!(row.queue_length.value, None);
+    assert_eq!(row.queue_length.effective, 256);
+    assert_eq!(row.body_size.effective, 64);
+    assert_eq!(row.revision, "abc123");
+    assert_eq!(row.reason, None);
+}
+
+/// GQ2c: an older peer's reply without the row decodes as none.
+#[test]
+fn gq2c_an_older_pipe_reply_without_the_row_decodes_as_none() {
+    let (client, _sent) = client_on(input(&[json!({"ok": node_settings_reply()})]));
+    let reply = client.node_settings().expect("GQ2c: decodes");
+    assert_eq!(reply.gateway_row, None);
 }

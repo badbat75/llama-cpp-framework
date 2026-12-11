@@ -172,6 +172,7 @@ impl ManagerClient for FakeManager {
                 state: "inactive".into(),
             },
             gateway_source: "manager".into(),
+            gateway_row: None,
         })
     }
     fn node_interfaces(&self) -> Result<Vec<NodeInterface>, ClientError> {

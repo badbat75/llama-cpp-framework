@@ -104,6 +104,7 @@ fn reply() -> NodeSettingsReply {
             open: "network".into(),
         },
         gateway_source: "manager".into(),
+        gateway_row: None,
     }
 }
 

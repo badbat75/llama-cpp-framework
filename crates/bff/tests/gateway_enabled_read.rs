@@ -146,6 +146,7 @@ impl ManagerClient for FakeManager {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
             gateway_source: "manager".into(),
+            gateway_row: None,
         })
     }
     /// Overridden so a write the read route made is recorded, not lost in the

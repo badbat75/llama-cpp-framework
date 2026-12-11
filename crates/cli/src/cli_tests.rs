@@ -5292,6 +5292,7 @@ fn ns4b_reply() -> pai_core::client::NodeSettingsReply {
             state: "failed".into(),
         },
         gateway_source: "manager".into(),
+        gateway_row: None,
     }
 }
 

@@ -156,6 +156,7 @@ fn four_rows() -> NodeSettingsReply {
             state: "active".into(),
         },
         gateway_source: "manager".into(),
+        gateway_row: None,
     }
 }
 

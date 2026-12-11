@@ -138,6 +138,8 @@ mod bl5u_instance_urls;
 mod ns4_set_node_setting;
 // GQ2b: the gateway's one setting `gateway` (one isolated phase per test in `gq2b_gateway_setting.rs`).
 mod gq2b_gateway_setting;
+// GQ2c: the `gateway` row of NodeSettings.
+mod gq2c_gateway_row;
 mod ns5a_web_listen;
 // NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
 mod ns6a_models_dir;
@@ -4915,5 +4917,57 @@ fn gq2b_an_address_save_onto_a_listen_file_removes_listen() {
     isolated(
         "tests::gq2b_an_address_save_onto_a_listen_file_removes_listen",
         crate::tests::gq2b_gateway_setting::gq2b_an_address_save_onto_a_listen_file_removes_listen_phase,
+    );
+}
+
+// GQ2c: the `gateway` row of NodeSettings (phases in `gq2c_gateway_row.rs`, pipe_client.rs, dbus_client.rs).
+
+#[test]
+fn gq2c_the_row_equals_the_figures_read() {
+    isolated(
+        "tests::gq2c_the_row_equals_the_figures_read",
+        crate::tests::gq2c_gateway_row::gq2c_the_row_equals_the_figures_read_phase,
+    );
+}
+
+#[test]
+fn gq2c_a_refused_line_carries_its_reason_in_the_row() {
+    isolated(
+        "tests::gq2c_a_refused_line_carries_its_reason_in_the_row",
+        crate::tests::gq2c_gateway_row::gq2c_a_refused_line_carries_its_reason_in_the_row_phase,
+    );
+}
+
+#[test]
+fn gq2c_no_row_while_not_installed() {
+    isolated(
+        "tests::gq2c_no_row_while_not_installed",
+        crate::tests::gq2c_gateway_row::gq2c_no_row_while_not_installed_phase,
+    );
+}
+
+#[test]
+fn gq2c_the_answer_json_carries_the_row() {
+    isolated(
+        "tests::gq2c_the_answer_json_carries_the_row",
+        crate::tests::gq2c_gateway_row::gq2c_the_answer_json_carries_the_row_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gq2c_the_pipe_client_reads_the_row_and_saves_with_its_revision() {
+    isolated(
+        "tests::gq2c_the_pipe_client_reads_the_row_and_saves_with_its_revision",
+        crate::tests::pipe_client::gq2c_the_pipe_client_reads_the_row_and_saves_with_its_revision,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gq2c_the_dbus_client_reads_the_row() {
+    isolated(
+        "tests::gq2c_the_dbus_client_reads_the_row",
+        dbus_client::gq2c_the_dbus_client_reads_the_row,
     );
 }

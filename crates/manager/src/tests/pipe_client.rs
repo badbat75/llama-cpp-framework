@@ -5076,3 +5076,65 @@ pub(crate) fn ns4b_the_pipe_client_as_form_writes_for_a_member_and_refuses_a_non
     );
     hang_up(server, client);
 }
+
+/// GQ2c: over the pipe a client reads the `gateway` row, saves `gateway` with the
+/// row's revision (plain, then as the bff for a member), reads the new row, and
+/// the stale revision is `Changed` with the file untouched. No `gateway.ini`
+/// reads no row.
+pub(crate) fn gq2c_the_pipe_client_reads_the_row_and_saves_with_its_revision() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
+    assert_eq!(
+        client.node_settings().expect("reads").gateway_row,
+        None,
+        "GQ2c: no gateway.ini, no row"
+    );
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    std::fs::write(
+        &gateway,
+        "[Gateway]\nBind = localhost\nPort = 23600\nInFlight = 16\n",
+    )
+    .expect("seed gateway.ini");
+    let row = client
+        .node_settings()
+        .expect("reads")
+        .gateway_row
+        .expect("GQ2c: the row crosses the pipe");
+    assert_eq!(row.in_flight.value.as_deref(), Some("16"));
+    assert_eq!(row.queue_length.effective, 256);
+    let member = client.acting_for("alice");
+    assert_eq!(
+        member.set_node_setting("gateway", r#"{"inFlight": 8}"#, &row.revision),
+        Ok(()),
+        "GQ2c: the row's revision is the one the save judges"
+    );
+    drop(member);
+    let after = client
+        .node_settings()
+        .expect("reads")
+        .gateway_row
+        .expect("the row");
+    assert_eq!(after.in_flight.value.as_deref(), Some("8"));
+    assert_ne!(after.revision, row.revision, "GQ2c: the save moved it");
+    let written = std::fs::read_to_string(&gateway).expect("read");
+    let stale = client.acting_for("alice");
+    assert_eq!(
+        stale.set_node_setting("gateway", r#"{"inFlight": 4}"#, &row.revision),
+        Err(ClientError::Changed),
+        "GQ2c: a stale revision is Changed"
+    );
+    drop(stale);
+    assert_eq!(std::fs::read_to_string(&gateway).expect("read"), written);
+    hang_up(server, client);
+}

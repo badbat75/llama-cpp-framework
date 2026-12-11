@@ -887,6 +887,7 @@ fn bl5s_reply(row: NodeSettingRow) -> NodeSettingsReply {
             state: "inactive".into(),
         },
         gateway_source: "manager".into(),
+        gateway_row: None,
     }
 }
 
@@ -1035,6 +1036,7 @@ fn nk2_reply(open: &str) -> NodeSettingsReply {
             open: open.into(),
         },
         gateway_source: "manager".into(),
+        gateway_row: None,
     }
 }
 
@@ -1069,4 +1071,111 @@ fn nk2_an_absent_or_unknown_open_is_no_answer() {
         None,
         "NK2: an open that is no word"
     );
+}
+
+// ── GQ2c: the `gateway` row of NodeSettings ──────────────────────────────
+
+/// The figures a reply carries: a line on two, a refused line on the third.
+fn gq2c_figures() -> crate::node_settings::GatewayFigures {
+    use crate::node_settings::{Figure, GatewayFigures};
+    GatewayFigures {
+        in_flight: Figure {
+            value: Some("16".into()),
+            effective: 16,
+        },
+        queue_length: Figure {
+            value: None,
+            effective: 256,
+        },
+        queue_wait: Figure {
+            value: Some("0".into()),
+            effective: 30,
+        },
+        body_size: Figure {
+            value: Some("64".into()),
+            effective: 64,
+        },
+        revision: "abc123".into(),
+        reason: Some(Reason {
+            key: "gateway-queue-wait-invalid".into(),
+            args: vec!["0".into()],
+        }),
+    }
+}
+
+/// GQ2c: the row is written under `settings.gateway` in the design's shape:
+/// each figure `{value, effective}` (a null value when the line is absent),
+/// the `revision` and the keyed `reason`; the address is not repeated in it.
+#[test]
+fn gq2c_the_row_is_written_as_the_design_shape() {
+    let mut reply = nk2_reply("no");
+    reply.gateway_row = Some(gq2c_figures());
+    let doc = node_settings_json(&reply);
+    assert_eq!(
+        doc["settings"]["gateway"],
+        json!({
+            "inFlight": {"value": "16", "effective": 16},
+            "queueLength": {"value": null, "effective": 256},
+            "queueWait": {"value": "0", "effective": 30},
+            "bodySize": {"value": "64", "effective": 64},
+            "revision": "abc123",
+            "reason": {"key": "gateway-queue-wait-invalid", "args": ["0"]},
+        }),
+        "GQ2c: the gateway row"
+    );
+}
+
+/// GQ2c: while not installed there is no row (the key is absent), and the
+/// four older rows stay as they were.
+#[test]
+fn gq2c_no_row_while_not_installed() {
+    let doc = node_settings_json(&nk2_reply("no"));
+    assert!(
+        doc["settings"].get("gateway").is_none(),
+        "GQ2c: no gateway row: {doc}"
+    );
+    assert!(doc["settings"].get("gateway.listen").is_some());
+}
+
+/// GQ2c: the row reads back as written, with and without a reason.
+#[test]
+fn gq2c_the_row_reads_back() {
+    let mut reply = nk2_reply("loopback");
+    reply.gateway_row = Some(gq2c_figures());
+    assert_eq!(node_settings_of(&node_settings_json(&reply)), Some(reply));
+    let mut clean = nk2_reply("loopback");
+    let mut figures = gq2c_figures();
+    figures.reason = None;
+    figures.queue_wait = crate::node_settings::Figure {
+        value: Some("45".into()),
+        effective: 45,
+    };
+    clean.gateway_row = Some(figures);
+    assert_eq!(node_settings_of(&node_settings_json(&clean)), Some(clean));
+}
+
+/// GQ2c: a document from an older manager, with no `gateway` row, decodes as
+/// no row, never as no answer.
+#[test]
+fn gq2c_an_older_reply_without_the_row_decodes_as_none() {
+    let doc = node_settings_json(&nk2_reply("no"));
+    let back = node_settings_of(&doc).expect("GQ2c: the older shape still decodes");
+    assert_eq!(back.gateway_row, None);
+}
+
+/// GQ2c: a row of another shape (a figure with no effective number) makes the
+/// reply no answer, as a field of another shape does for the other rows.
+#[test]
+fn gq2c_a_malformed_row_is_no_answer() {
+    let mut reply = nk2_reply("no");
+    reply.gateway_row = Some(gq2c_figures());
+    let mut doc = node_settings_json(&reply);
+    doc["settings"]["gateway"]["inFlight"]["effective"] = json!("sixteen");
+    assert_eq!(node_settings_of(&doc), None, "GQ2c: a bad figure");
+    let mut doc = node_settings_json(&reply);
+    doc["settings"]["gateway"]
+        .as_object_mut()
+        .expect("object")
+        .remove("revision");
+    assert_eq!(node_settings_of(&doc), None, "GQ2c: no revision");
 }

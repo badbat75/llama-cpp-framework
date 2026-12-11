@@ -1689,6 +1689,10 @@ pub struct NodeSettingsReply {
     pub settings: Vec<NodeSettingRow>,
     pub gateway: GatewayUnit,
     pub gateway_source: String,
+    /// GQ2c: the gateway's figures row (`gateway.ini`'s lines, the figures in
+    /// use, the section revision and the first refused line's reason), `None`
+    /// while the gateway is not installed.
+    pub gateway_row: Option<crate::node_settings::GatewayFigures>,
 }
 
 /// The names of the four settings, in the order a reply lists them.
@@ -1703,9 +1707,10 @@ const NODE_SETTING_NAMES: [&str; 4] = [
 /// keyed by name, each `{value, effective, reason}`, then `gateway` and
 /// `gatewaySource`. The two listen settings' rows carry the choice of BL5s
 /// (`bind`, `port`, `legacy`, `revision`, `urls`) beside them; the other rows
-/// keep the shape they had.
+/// keep the shape they had. The `gateway` row (GQ2c) joins `settings` when the
+/// reply carries figures, absent while not installed.
 pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
-    let settings: serde_json::Map<String, serde_json::Value> = reply
+    let mut settings: serde_json::Map<String, serde_json::Value> = reply
         .settings
         .iter()
         .map(|row| {
@@ -1728,6 +1733,9 @@ pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
             (row.name.clone(), value)
         })
         .collect();
+    if let Some(figures) = &reply.gateway_row {
+        settings.insert("gateway".to_string(), gateway_row_json(figures));
+    }
     serde_json::json!({
         "settings": settings,
         "gateway": {
@@ -1749,6 +1757,24 @@ fn listen_setting(name: &str) -> bool {
             crate::node_settings::Setting::WebListen | crate::node_settings::Setting::GatewayListen
         )
     )
+}
+
+/// GQ2c: the `gateway` row's JSON: each figure `{value, effective}` (a null
+/// value when the section holds no line), the section revision and the keyed
+/// `reason`, null when every line passes.
+fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_json::Value {
+    let figure = |f: &crate::node_settings::Figure| serde_json::json!({"value": f.value, "effective": f.effective});
+    serde_json::json!({
+        "inFlight": figure(&figures.in_flight),
+        "queueLength": figure(&figures.queue_length),
+        "queueWait": figure(&figures.queue_wait),
+        "bodySize": figure(&figures.body_size),
+        "revision": figures.revision,
+        "reason": figures.reason.as_ref().map_or(
+            serde_json::Value::Null,
+            |r| serde_json::json!({"key": r.key, "args": r.args}),
+        ),
+    })
 }
 
 /// The `NodeSettingsReply` a reply's JSON holds, the four rows in the design's
@@ -1809,6 +1835,45 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
+    // GQ2c: the `gateway` row. Absent (an older manager, or a gateway not
+    // installed) decodes as no row, never as no answer; a row of another shape
+    // makes the reply no answer, as a field of another shape does.
+    let gateway_row = match settings.get("gateway") {
+        None | Some(Value::Null) => None,
+        Some(row) => {
+            let figure = |key: &str| {
+                let f = row.get(key)?;
+                Some(crate::node_settings::Figure {
+                    value: match f.get("value")? {
+                        Value::Null => None,
+                        Value::String(s) => Some(s.clone()),
+                        _ => return None,
+                    },
+                    effective: u32::try_from(f.get("effective")?.as_u64()?).ok()?,
+                })
+            };
+            let reason = match row.get("reason")? {
+                Value::Null => None,
+                r => Some(Reason {
+                    key: r.get("key")?.as_str()?.to_string(),
+                    args: r
+                        .get("args")?
+                        .as_array()?
+                        .iter()
+                        .map(|a| a.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()?,
+                }),
+            };
+            Some(crate::node_settings::GatewayFigures {
+                in_flight: figure("inFlight")?,
+                queue_length: figure("queueLength")?,
+                queue_wait: figure("queueWait")?,
+                body_size: figure("bodySize")?,
+                revision: row.get("revision")?.as_str()?.to_string(),
+                reason,
+            })
+        }
+    };
     let gateway = v.get("gateway")?;
     // NK2: `open` is the manager's word, one of the three; absent, or a value
     // that is no word, makes the reply no answer, as a field of another
@@ -1826,6 +1891,7 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
             open: open.to_string(),
         },
         gateway_source: v.get("gatewaySource")?.as_str()?.to_string(),
+        gateway_row,
     })
 }
 

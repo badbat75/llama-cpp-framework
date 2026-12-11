@@ -1888,6 +1888,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 open: open.to_string(),
             },
             gateway_source: "manager".into(),
+            // GQ2c: the figures' read, the same one `gateway_figures` answers,
+            // by the same `installed` rule as the `gateway.listen` row.
+            gateway_row: if installed {
+                gateway_file
+                    .as_ref()
+                    .and_then(|file| file.as_ref().ok())
+                    .map(|text| pai_core::gateway_cfg::figures(text))
+            } else {
+                None
+            },
         })
     }
 

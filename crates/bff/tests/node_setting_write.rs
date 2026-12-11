@@ -120,6 +120,7 @@ impl ManagerClient for FakeManager {
                 state: "inactive".into(),
             },
             gateway_source: "manager".into(),
+            gateway_row: None,
         })
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {

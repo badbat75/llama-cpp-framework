@@ -119,6 +119,7 @@ impl ManagerClient for FakeManager {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),
             gateway_source: "manager".into(),
+            gateway_row: None,
         })
     }
     fn set_gateway_enabled(&self, on: bool) -> Result<(), ClientError> {
