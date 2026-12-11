@@ -448,9 +448,11 @@ export type GpuDirection = 'up' | 'down'
 export type GpuCardProps = {
   /** The device read: `undefined` while it runs, `null` when it failed. */
   probe: GpuProbe | null | undefined
-  /** The node's probe, whole (brief 67, DB.10): the fieldset's `probe` is the
-   * server profile's subset of it, and the none-found line reads this one, so
-   * a set the node names no GPU of is not "No GPU found on this host." */
+  /** The node's probe, whole (brief 67, DB.10 and Part E E2.1): the fieldset's
+   * `probe` is the server profile's subset of it, and the none-found line
+   * reads this one, so a set the node names no GPU of is not "No GPU found on
+   * this host."; the rows' product name and memory line read this one too, so
+   * an outside row names its GPU as every row's does. */
   nodeProbe: GpuProbe | null | undefined
   /** The server profile's `Devices` as the four cases of brief 67 B1: the set
    * the entry's checks follow, read beside the device probe. */
@@ -693,7 +695,11 @@ export function GpuFieldset({
     cpu || noProbe
       ? gpuFileIds(loadedDevice)
       : gpuRowIds(gpuFileIds(loadedDevice), probe)
-  const list = gpuRows(ids, probe)
+  // Brief 67 (Part E, E2.1): the row's product name and memory line come from
+  // the NODE's probe, whichever case applies, so an outside row names its GPU
+  // as every row's does; the limited probe above decides only which unchecked
+  // GPUs take a row (the set's, Part C point 1), and nothing else.
+  const list = gpuRows(ids, nodeProbe)
   const on = checked
     .map((id) => list.find((row) => gpuHas([row.id], id)))
     .filter((row) => row !== undefined)
@@ -847,7 +853,7 @@ export function GpuFieldset({
             <GpuRowItem
               key={row.id}
               row={row}
-              probe={probe}
+              probe={nodeProbe}
               checked={onRow}
               outside={outsideId(row.id)}
               movesShown={split && onRow}
@@ -964,6 +970,9 @@ function GpuRowItem({
   onBlockRelease,
 }: {
   row: GpuRow
+  /** Brief 67 (Part E, E2.1): the NODE's probe: the row's `device` is read
+   * from it (the product name and the memory line), and "(not detected)"
+   * shows for an id it does not list, once it answered. */
   probe: GpuProbe | null | undefined
   checked: boolean
   /** Brief 67 (Part C, DB.3): the row's id is outside the server profile's
@@ -1036,7 +1045,6 @@ function GpuRowItem({
     <li>
       <label className="check" htmlFor={box}>
         <input
-          className="check-item"
           type="checkbox"
           id={box}
           data-gpu-box=""
@@ -1047,18 +1055,24 @@ function GpuRowItem({
           }
           onChange={() => onToggle(id)}
         />
-        {/* The id in its own span (DESIGN.md 5.2 "GPU list": monospace, weight
-            600); the text the label reads is the id, the name and the
-            "(not detected)" of GD1.6 or, for a GPU outside the server
-            profile's set (checked or not, brief 67 Part C DB.3), the outside
-            words of brief 67 B2, with the spaces outside the spans. */}
-        <span className="gpu-id">{row.id}</span>
-        {row.device?.name ? ` ${row.device.name}` : ''}
-        {outside
-          ? ` ${t('instance-profile-entry-gpu-outside')}`
-          : probe?.probeAnswered === true && row.device === null
-            ? ` ${t('model-profile-gpu-not-detected')}`
-            : ''}
+        {/* Brief 67 (Part E, E2.2): the id, the product name and the suffix
+            are ONE span, span.gpu-label, the label's flex item beside the
+            box, so the words wrap as one sentence after the box: the second
+            line starts under the id, not under the checkbox. The id in its
+            own span (DESIGN.md 5.2 "GPU list": monospace, weight 600); the
+            suffix is the "(not detected)" of GD1.6 or, for a GPU outside the
+            server profile's set (checked or not, brief 67 Part C DB.3), the
+            outside words of brief 67 B2; each part only when present, single
+            spaces between, none at the ends. */}
+        <span className="gpu-label">
+          <span className="gpu-id">{row.id}</span>
+          {row.device?.name ? ` ${row.device.name}` : ''}
+          {outside
+            ? ` ${t('instance-profile-entry-gpu-outside')}`
+            : probe?.probeAnswered === true && row.device === null
+              ? ` ${t('model-profile-gpu-not-detected')}`
+              : ''}
+        </span>
       </label>
       {memory === null ? null : (
         <p className="muted" id={memoryId}>

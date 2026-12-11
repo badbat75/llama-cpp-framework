@@ -2291,8 +2291,17 @@ const STATES = [
     name: 'instance-profile-entry-devices-outside',
     set: 'session=admin&devices=pick',
     hash: ENTRY,
+    probe: 'gpu-label-centres',
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        // 67 DC.8: the outside CUDA0 row names the card from the node's probe.
+        selector: 'ul.gpu-rows li:has(#model-profile-gpu-box-CUDA0) span.gpu-label',
+        text: 'NVIDIA GeForce RTX 5080',
+        message:
+          "the outside CUDA0 row's label span holds the stub's CUDA0 product name" +
+          ' (67 DC.1, DC.8); the row has no name or no span.gpu-label until the slice lands.',
+      },
       {
         selector: '#model-profile-gpu-devices p.notice',
         // 67 DB.12: the note of Part C, its `{0}` and `{1}` filled; Gone0 is
@@ -5616,7 +5625,33 @@ async function gatewayKeyPanel(page, width) {
   }, width)
 }
 
+/** Brief 67 DC.8: every GPU list box's centre within 1 px of its label span's
+ *  first line centre (the span's top plus half its line height), at every width. */
+async function gpuLabelCentres(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const boxes = document.querySelectorAll('ul.gpu-rows input[data-gpu-box]')
+    if (boxes.length === 0) return ['gpu-label-centres: no GPU list box on the page (67 DC.8)']
+    for (const b of boxes) {
+      const span = b.closest('label')?.querySelector('span.gpu-label')
+      if (!span) {
+        found.push(`gpu-label-centres: ${b.id} has no span.gpu-label (67 DC.4, DC.8)`)
+        continue
+      }
+      const lh = parseFloat(getComputedStyle(span).lineHeight)
+      const line = Number.isNaN(lh) ? span.getBoundingClientRect().height : lh
+      const first = span.getBoundingClientRect().top + line / 2
+      const r = b.getBoundingClientRect()
+      const off = r.top + r.height / 2 - first
+      if (Math.abs(off) > 1)
+        found.push(`gpu-label-centres: ${b.id} centre is ${off.toFixed(1)} px off its label's first line at ${w} px (67 DC.8)`)
+    }
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'gpu-label-centres': gpuLabelCentres,
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
   'draft-rows': draftRows,

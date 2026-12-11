@@ -243,8 +243,9 @@ test('67 DV.4: a checked GPU outside the set is labelled as outside, not as not 
 // DB.11 pin, with `{0}` and `{1}` filled by `filled` (a placeholder repeats).
 const NOTE_SET =
   "{0}: not among the server profile's GPUs, so this model runs on {1}, whatever is checked here. Uncheck {0} so this list matches what runs."
+// Amended by 67 DC.6 and DC.7 (brief Part E, E3): the cpu note drops its leading list.
 const NOTE_CPU =
-  '{0}: the server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.'
+  'The server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.'
 
 /** A note template with its placeholders filled in order; `replaceAll`, since
  * `{0}` appears twice in each note (67 DB.4). */

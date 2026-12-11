@@ -593,7 +593,7 @@ test('64 LO.8: .command-word is one top-level rule that is white-space nowrap an
 // devices-rows, the checkbox list of the GPUs fieldset. Brief 53 (53.5) adds the
 // twenty-sixth: radio-list, the New model profile form's Start from choices.
 const CLASSES =
-  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine field field-control field-error field-hint field-label form-error full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-switch gpu-id gpu-rows gpu-weight hint-box hint-tip icon inactive instance-failure instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark memory-row menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags radio-list run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine field field-control field-error field-hint field-label form-error full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-switch gpu-id gpu-label gpu-rows gpu-weight hint-box hint-tip icon inactive instance-failure instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark memory-row menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags radio-list run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 
@@ -1011,12 +1011,16 @@ test('21 TP1 review D1 (as its D4 re-check of 2026-11-23 and 21 T.22 of TP1b ame
   // in the confirm group, not the card, so the reason above (a control's size
   // is the card's) does not reach it.
   const NOTICE_SENTENCE = '.confirm-group > .notice:has(> code) > span'
+  // The second named exception (brief 67 Part E, DV2c): the GPU row's label
+  // text span is a flex item of the row's label, not a control; flex 1 1 0
+  // and min-width 0 let it shrink and wrap its words after the box.
+  const GPU_LABEL = '.gpu-label'
   for (const names of [
     ['width', 'min-width'],
     ['flex', 'min-width'],
   ] as Array<string[]>)
     for (const r of declaring(names))
-      if (r.flat !== NOTICE_SENTENCE)
+      if (r.flat !== NOTICE_SENTENCE && r.flat !== GPU_LABEL)
         for (const p of r.flat.split(','))
           expect(
             p.trim(),

@@ -2856,6 +2856,33 @@ fieldset.delete-files label.check > span + span {
   flex-basis: 100%;
 }
 
+/* Brief 67 (Part E, E2.2, DC.5): the label's words are ONE span
+   (span.gpu-label), so they wrap as one sentence after the box: the box
+   stays on the first line (the label does not align its items centred and
+   does not wrap between the box and the span), and the span takes the rest
+   of the line (flex 1 1 0, min-width 0 so it shrinks below its min-content
+   and breaks inside the label's `overflow-wrap: anywhere`), a hanging
+   indent: the second line starts under the id, not under the checkbox. The
+   box sits on the first line's centre: `font: inherit` gives the input the
+   body's line height (without it `1lh` is the control font's and the box
+   sits 2 to 6 px high), and the margin lifts it by half the line's slack.
+   Measured by DOM injection in Chromium, Firefox and WebKit at 1280 and
+   320 px, 100 % and 200 % text (build/ux-review/bls5c-dv2c/label.js). */
+.check-list.gpu-rows > li > .check {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+
+.check-list.gpu-rows > li > .check input {
+  font: inherit;
+  margin-top: calc((1lh - 1.25rem) / 2);
+}
+
+.gpu-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* The layer slider of a number field (brief 19, 19 G.13, 19 G.14): an item of
    the wrapping control row, after the text input, taking the free width and
    shrinking to the row, so the box, the input and the slider wrap inside 320 px
