@@ -2227,6 +2227,48 @@ const STATES = [
     ],
   },
   {
+    // Brief 67 (DV2, DV.9): a checked GPU outside the server profile's set. The
+    // server profile names ROCm0 and Gone0 (`devices=pick`), the entry CUDA0 and
+    // ROCm0, so CUDA0 is outside and its note sits in the GPUs fieldset.
+    name: 'instance-profile-entry-devices-outside',
+    set: 'session=admin&devices=pick',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: '#model-profile-gpu-devices p.notice',
+        text: `${S['instance-profile-entry-gpu-outside-note']}`
+          .replaceAll('{0}', 'CUDA0')
+          .replaceAll('{1}', 'ROCm0, Gone0'),
+        message:
+          'the outside note of the entry, filled with the outside GPU and the' +
+          " server profile's set (67 DV.5); reads \"undefined\" until the" +
+          ' key lands.',
+      },
+    ],
+  },
+  {
+    // Brief 67 (DV2, DV.9): no GPU checked on the entry (`edevice=none` drops its
+    // device, split and tensor split), the server profile names ROCm0 and Gone0:
+    // the default line of the GPUs fieldset names them (67 DV.1).
+    name: 'instance-profile-entry-gpu-default',
+    set: 'session=admin&devices=pick&edevice=none',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: '#model-profile-gpu-devices p.muted',
+        text: `${S['instance-profile-entry-gpu-default-set']}`.replace(
+          '{0}',
+          'ROCm0, Gone0',
+        ),
+        message:
+          "the default line of the GPUs fieldset, filled with the server profile's" +
+          ' set (67 DV.1); reads "undefined" until the key lands.',
+      },
+    ],
+  },
+  {
     // Brief 17 (17 U17e.16): the entry page, one GPU unchecked, Context size
     // edited, and the GPU card collapsed: its GPUs and Context size are marked,
     // and the closed card's toggle reads its count.
@@ -5535,7 +5577,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

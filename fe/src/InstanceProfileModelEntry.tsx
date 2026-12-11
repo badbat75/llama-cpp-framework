@@ -69,6 +69,7 @@ import {
   type GpuCardProps,
   type GpuDirection,
   type GpuProbe,
+  type ServerGpus,
 } from './GpuSplit.tsx'
 import { setBlocks, type Layout } from './gpuBlocks.ts'
 import {
@@ -198,7 +199,7 @@ type Beside = {
   probe: GpuProbe | null
   modelInfo: ModelInfoRead
   fromModel: Record<string, string>
-  devices: string[] | null
+  devices: ServerGpus
 }
 
 /** The keys of the model profile that the entry's rules follow: its model
@@ -238,37 +239,53 @@ async function readFromModel(model: string): Promise<Record<string, string>> {
   }
 }
 
-/** The GPUs the server profile names (`Devices`: a list of ids, or the
- * comma-separated value of the profile's file): `null` when it cannot be read,
- * `[]` when the profile names none and so limits nothing. */
-async function readServerDevices(server: string): Promise<string[] | null> {
+/** What the server profile's `Devices` means for the entry's GPUs (brief 67,
+ * B1): the value the file holds, one string (`ROCm0,ROCm1`, or `none` in any
+ * case for the CPU) or the list of an earlier answer; `null` and the empty are
+ * every GPU, and a read that answered nothing is no answer at all. */
+async function readServerDevices(server: string): Promise<ServerGpus> {
   try {
     const reply = await call(serverPath(server))
     const body = reply.body
-    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return null
+    if (!reply.ok || !isRecord(body) || !isRecord(body.values))
+      return { kind: 'unknown' }
     const devices = body.values.Devices
-    if (Array.isArray(devices)) return devices.map(String)
-    return typeof devices === 'string' ? gpuFileIds(devices) : []
+    const ids = Array.isArray(devices)
+      ? devices.map((one) => String(one).trim()).filter((one) => one !== '')
+      : typeof devices === 'string'
+        ? gpuFileIds(devices)
+        : []
+    if (ids.length === 0) return { kind: 'all' }
+    if (ids.length === 1 && ids[0]!.toLowerCase() === 'none')
+      return { kind: 'cpu' }
+    return { kind: 'set', ids }
   } catch {
-    return null
+    return { kind: 'unknown' }
   }
 }
 
 /** The probe the page's GPU list and device selects read (26.10): the node's
  * GPUs the server profile names, in the probe's order. A probe that answered
  * nothing is the profile's own list, with no name and no moment, so the page
- * still offers the GPUs the instance may use. A profile that names none limits
- * nothing. */
+ * still offers the GPUs the instance may use. Only a profile that names GPUs
+ * (brief 67 B1's `set`) limits the list; `all`, `cpu` and `unknown` leave it
+ * whole, so the rows stay checkable and the fieldset says what follows them. */
 function limitedProbe(
   probe: GpuProbe | null | undefined,
-  devices: string[] | null | undefined,
+  devices: ServerGpus | null | undefined,
 ): GpuProbe | null | undefined {
   if (probe === undefined) return probe
-  if (devices === null || devices === undefined || devices.length === 0)
+  if (
+    devices === null ||
+    devices === undefined ||
+    devices.kind !== 'set' ||
+    devices.ids.length === 0
+  )
     return probe
+  const ids = devices.ids
   if (probe === null)
     return {
-      devices: devices.map((id) => ({
+      devices: ids.map((id) => ({
         id,
         name: null,
         totalMib: null,
@@ -280,7 +297,7 @@ function limitedProbe(
     }
   return {
     ...probe,
-    devices: probe.devices.filter((one) => gpuHas(devices, one.id)),
+    devices: probe.devices.filter((one) => gpuHas(ids, one.id)),
   }
 }
 
@@ -590,6 +607,11 @@ const REFUSALS: RefusalTable = {
       // key, device], and the reply's `field` is the key.
       case 'instance-profile-device-outside':
         return t('api-instance-profile-device-outside', ...args)
+      // DV1b: the entry save's device bound answers the key with no `field`
+      // (its args are [model, holder, key, device], and only `device` is
+      // judged at an entry save), so the page names the GPUs fieldset.
+      case 'model-profile-device-outside':
+        return t('api-model-profile-device-outside', ...args)
       default:
         return undefined
     }
@@ -615,6 +637,10 @@ const REFUSALS: RefusalTable = {
         return 'tensor-split'
       case 'instance-profile-device-outside':
         return args[1]
+      // DV1b: the reply carries no `field`, and only `device` is judged at an
+      // entry save: the mark is the GPUs fieldset's.
+      case 'model-profile-device-outside':
+        return 'device'
       // The card owns the key, and the page answers on the rule the args point
       // at (brief 21, 21 T.12).
       case 'override-no-pattern':
@@ -1193,6 +1219,7 @@ function Content({
    * GPUs fieldset. */
   const gpu: GpuCardProps = {
     probe: gpus,
+    serverGpus: devices,
     modelInfo,
     weights,
     weightIds: marks,

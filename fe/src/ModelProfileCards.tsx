@@ -2248,6 +2248,7 @@ function ModelProfileField({
     return gpu === undefined ? null : (
       <GpuFieldset
         probe={gpu.probe}
+        serverGpus={gpu.serverGpus}
         modelInfo={gpu.modelInfo}
         device={values[row.key] ?? null}
         loadedDevice={gpu.loadedDevice}

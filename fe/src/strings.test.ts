@@ -102,7 +102,7 @@ test('30 N3.1: en_US.json holds the texts of brief 30 section 3b, each under its
     'api-load-on-startup-unlimited':
       '{0} enabled model profile(s) would load on startup with Max models = 0, which llama-server rejects at startup (it reads 0 as a limit there, not as unlimited). Set Max models to at least {0}, or turn Load on startup off.',
     'api-model-profile-device-outside':
-      "{2} = {3} names a GPU outside the GPUs of instance {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.",
+      "{2} = {3} names a GPU outside the GPUs of {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.",
   })
 })
 

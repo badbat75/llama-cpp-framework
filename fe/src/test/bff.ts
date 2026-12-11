@@ -305,6 +305,18 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-model-link': 'Model profile {0}',
   'instance-profile-entry-missing': '{0} is not in the instance profile {1}.',
   'instance-profile-entry-devices-of': 'The devices of the server profile {0}.',
+  // Brief 67 (DV2, B3): the GPUs fieldset's default line and outside notes.
+  'instance-profile-entry-gpu-default-set':
+    "No GPU checked: this model uses the server profile's GPUs, {0}.",
+  'instance-profile-entry-gpu-default-all':
+    'No GPU checked: llama.cpp uses every GPU it finds on this node.',
+  'instance-profile-entry-gpu-default-cpu':
+    'The server profile runs on the CPU only, so this model does too.',
+  'instance-profile-entry-gpu-outside': "(not among the server profile's GPUs)",
+  'instance-profile-entry-gpu-outside-note':
+    "{0}: not among the server profile's GPUs, so this model runs on {1} instead. Uncheck {0} before saving.",
+  'instance-profile-entry-gpu-outside-note-cpu':
+    '{0}: the server profile runs on the CPU only, so this model does too. Uncheck {0} before saving.',
   // Brief 28 (V2b.2, V2b.3, V2b.5): the keys the names tests read, as en_US.json has them.
   'instance-profile-back': 'All instance profiles',
   'instance-profile-entry-gpu-intro':
@@ -1433,7 +1445,7 @@ export const EN: Record<string, string> = {
   'model-profile-device-option-missing': '{0} (not detected)',
   'model-profile-device-none': 'none: not on a GPU',
   'api-model-profile-device-outside':
-    "{2} = {3} names a GPU outside the GPUs of instance {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.",
+    "{2} = {3} names a GPU outside the GPUs of {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.",
   // Slice 2e.5 (fe/briefs/02e-model-profile-cards.md, criterion 116): the Speculative
   // decoding card. Every English is the en_US.toml line the criterion names
   // (367 to 397), unchanged.

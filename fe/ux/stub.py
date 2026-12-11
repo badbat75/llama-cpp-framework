@@ -236,6 +236,10 @@ STATE = {
     # missing row); `devicesfail=503` answers the devices read 503.
     "devices": "saved",
     "devicesfail": "ok",
+    # Brief 67 (DV.9, the states `instance-profile-entry-gpu-default` of check.js):
+    # `edevice=none` drops the entry's `device`, `split-mode` and `tensor-split`, so
+    # no GPU is checked and the default line reads the server profile's set.
+    "edevice": "keep",
     # Brief 47 (the states `server-profile-nccl*` of check.js): `allreduce=nccl`
     # sets the default profile's CudaAllreduce to nccl, so the Bootstrap
     # interface field shows; `default` leaves it unset.
@@ -1618,6 +1622,10 @@ class Handler(SimpleHTTPRequestHandler):
                 values["device"] = "ROCm0"
                 values.pop("tensor-split", None)
                 values["n-cpu-moe"] = "12"
+            if STATE["edevice"] == "none":
+                # Brief 67 (DV.9): the entry names no GPU, no split.
+                for key in ("device", "split-mode", "tensor-split"):
+                    values.pop(key, None)
             return self.json(
                 200,
                 {

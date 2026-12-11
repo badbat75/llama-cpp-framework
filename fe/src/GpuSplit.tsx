@@ -22,6 +22,7 @@ import {
   fieldClass,
   type ElsewhereProp,
 } from './Field.tsx'
+import { Icon } from './Icon.tsx'
 
 /** One GPU of the engine's probe. `name` is null when the answer carries none
  * the page can show; the memory figures when it carries them. */
@@ -47,6 +48,16 @@ export type GpuProbe = {
 /** One row of the list: an id, and the probe's device behind it when the probe
  * lists one. */
 export type GpuRow = { id: string; device: GpuDevice | null }
+
+/** What the server profile's `Devices` means for an entry's GPUs (brief 67,
+ * B1): `set` names the GPUs the entry may check, `all` (nothing named) bounds
+ * nothing, `cpu` (`none` in any case) puts every GPU outside, and `unknown`
+ * (a read that answered nothing) lets the page judge nothing. */
+export type ServerGpus =
+  | { kind: 'set'; ids: string[] }
+  | { kind: 'all' }
+  | { kind: 'cpu' }
+  | { kind: 'unknown' }
 
 /** A number of the answer, `null` for anything else (GD1.6). */
 function number_(value: unknown): number | null {
@@ -437,6 +448,9 @@ export type GpuDirection = 'up' | 'down'
 export type GpuCardProps = {
   /** The device read: `undefined` while it runs, `null` when it failed. */
   probe: GpuProbe | null | undefined
+  /** The server profile's `Devices` as the four cases of brief 67 B1: the set
+   * the entry's checks follow, read beside the device probe. */
+  serverGpus: ServerGpus
   /** The model file's layer facts, read once per arrival beside the device
    * read (brief 19, 19 G.1): `undefined` while it runs. The card's facts line
    * speaks it (19 G.2), and blocks mode needs it, so a read that answered
@@ -565,6 +579,7 @@ export type GpuFieldProps = GpuCardProps & {
  * a live region (GD1.3, GD1.7, GD2.9). */
 export function GpuFieldset({
   probe,
+  serverGpus,
   modelInfo,
   device,
   loadedDevice,
@@ -589,6 +604,42 @@ export function GpuFieldset({
   elsewhere,
 }: GpuFieldProps) {
   const checked = gpuFileIds(device)
+  // Brief 67 (B1, B2): the server profile's GPUs the entry's checks follow.
+  // `set` names them and bounds the checks; `cpu` puts every GPU outside;
+  // `all` bounds nothing; `unknown` lets the page say nothing.
+  const set = serverGpus.kind === 'set' ? serverGpus.ids : null
+  const outsideIds =
+    set !== null
+      ? checked.filter((id) => !gpuHas(set, id))
+      : serverGpus.kind === 'cpu'
+        ? checked
+        : []
+  // The default line of B2: what the model gets with no GPU checked, and
+  // nothing when the page cannot say (unknown).
+  const defaultText =
+    checked.length > 0 || serverGpus.kind === 'unknown'
+      ? null
+      : set !== null
+        ? t('instance-profile-entry-gpu-default-set', set.join(', '))
+        : serverGpus.kind === 'all'
+          ? t('instance-profile-entry-gpu-default-all')
+          : t('instance-profile-entry-gpu-default-cpu')
+  // The outside note of B2: what runs and what to do. With a checked GPU
+  // outside, a null `set` here is the CPU (`outsideIds` is empty for `all`
+  // and `unknown`).
+  const outsideNote =
+    outsideIds.length === 0
+      ? null
+      : set === null
+        ? t(
+            'instance-profile-entry-gpu-outside-note-cpu',
+            outsideIds.join(', '),
+          )
+        : t(
+            'instance-profile-entry-gpu-outside-note',
+            outsideIds.join(', '),
+            set.join(', '),
+          )
   // The read's own lines: while it runs, that it is running; when it answered
   // nothing, that it failed; when it answered, the empty list, the moment the
   // probe ran, and the absence of one (GD1.6, GD1.7).
@@ -660,6 +711,8 @@ export function GpuFieldset({
         [
           changed ? 'model-profile-gpu-devices-changed' : '',
           elsewhere?.id ?? '',
+          outsideNote !== null ? 'model-profile-gpu-outside-note' : '',
+          defaultText !== null ? 'model-profile-gpu-default' : '',
         ]
           .filter((id) => id !== '')
           .join(' ') || undefined
@@ -681,6 +734,21 @@ export function GpuFieldset({
       {asOf !== null ? <AsOfLine probedAt={asOf} /> : null}
       {noProbe ? (
         <p className="muted">{t('model-profile-gpu-no-probe')}</p>
+      ) : null}
+      {/* Brief 67 (B2): the outside note and the default line sit after the
+          probe's own lines and before the rows, part of the group's
+          description and never live regions: they follow the user's own
+          checkbox, whose new state is what the reader announces. */}
+      {outsideNote !== null ? (
+        <p className="notice" id="model-profile-gpu-outside-note">
+          <Icon name="triangle-alert" />
+          <span>{outsideNote}</span>
+        </p>
+      ) : null}
+      {defaultText !== null ? (
+        <p className="muted" id="model-profile-gpu-default">
+          {defaultText}
+        </p>
       ) : null}
       {checked.length === 0 && (tensorSplit ?? '') !== '' ? (
         <p className="muted">
@@ -731,6 +799,7 @@ export function GpuFieldset({
               row={row}
               probe={probe}
               checked={onRow}
+              outside={gpuHas(outsideIds, row.id)}
               at={onRow ? i : -1}
               count={checked.length}
               weight={weights[row.id] ?? ''}
@@ -824,6 +893,7 @@ function GpuRowItem({
   row,
   probe,
   checked,
+  outside,
   at,
   count,
   weight,
@@ -844,6 +914,9 @@ function GpuRowItem({
   row: GpuRow
   probe: GpuProbe | null | undefined
   checked: boolean
+  /** Brief 67 (B2): the row is checked and its id is not among the server
+   * profile's GPUs; its label says so in place of "(not detected)". */
+  outside: boolean
   at: number
   count: number
   weight: string
@@ -920,12 +993,16 @@ function GpuRowItem({
         />
         {/* The id in its own span (DESIGN.md 5.2 "GPU list": monospace, weight
             600); the text the label reads is the id, the name and the
-            "(not detected)" of GD1.6, with the spaces outside the spans. */}
+            "(not detected)" of GD1.6 or, for a checked GPU outside the server
+            profile's set, the outside words of brief 67 B2, with the spaces
+            outside the spans. */}
         <span className="gpu-id">{row.id}</span>
         {row.device?.name ? ` ${row.device.name}` : ''}
-        {probe?.probeAnswered === true && row.device === null
-          ? ` ${t('model-profile-gpu-not-detected')}`
-          : ''}
+        {outside
+          ? ` ${t('instance-profile-entry-gpu-outside')}`
+          : probe?.probeAnswered === true && row.device === null
+            ? ` ${t('model-profile-gpu-not-detected')}`
+            : ''}
       </label>
       {memory === null ? null : (
         <p className="muted" id={memoryId}>
