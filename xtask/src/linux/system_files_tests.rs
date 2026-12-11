@@ -1608,9 +1608,12 @@ fn the_bff_unit_runs_pai_bff_as_its_static_user_and_starts_at_boot() {
 /// above 1024 and needs no CAP_NET_BIND_SERVICE), no physical device
 /// (PrivateDevices=), kernel tunables, modules and cgroups read-only or
 /// out of reach (ProtectKernelTunables=, ProtectKernelModules=,
-/// ProtectControlGroups=), and sockets of three families only:
-/// AF_INET and AF_INET6 for HTTP, AF_UNIX for the manager's bus
-/// (RestrictAddressFamilies=, an allow list).
+/// ProtectControlGroups=), and sockets of four families only:
+/// AF_INET and AF_INET6 for HTTP, AF_UNIX for the manager's bus,
+/// AF_NETLINK for `getifaddrs` (glibc answers it over a netlink socket;
+/// without it an interface bind resolves to nothing; ARCHITECTURE.md, the
+/// bind section's "Linux units", BL4b) (RestrictAddressFamilies=, an allow
+/// list).
 #[test]
 fn the_bff_unit_is_hardened() {
     let unit = bff_unit();
@@ -1627,7 +1630,7 @@ fn the_bff_unit_is_hardened() {
         "ProtectKernelTunables=yes",
         "ProtectKernelModules=yes",
         "ProtectControlGroups=yes",
-        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
     ] {
         assert!(service.contains(&want), "{want} missing:\n{unit}");
     }
@@ -1649,6 +1652,58 @@ fn the_bff_unit_is_hardened() {
             .any(|l| l.starts_with("AmbientCapabilities=")),
         "{unit}"
     );
+}
+
+/// BL4b: the two units whose process calls `getifaddrs` (the bind section
+/// of ARCHITECTURE.md, "Linux units") allow AF_NETLINK beside the three
+/// families they had. glibc answers `getifaddrs` over a netlink socket, so
+/// without it an interface bind resolves to nothing. One line in
+/// `[Service]`, set once, the three old families still there.
+#[test]
+fn bl4b_the_bff_and_gateway_units_allow_netlink_for_getifaddrs() {
+    for (name, unit) in [("bff", bff_unit()), ("gateway", gateway_unit())] {
+        let service = section(&unit, "[Service]");
+        let lines: Vec<&str> = service
+            .iter()
+            .copied()
+            .filter(|l| l.starts_with("RestrictAddressFamilies="))
+            .collect();
+        assert_eq!(lines.len(), 1, "{name}: {lines:?}\n{unit}");
+        let families: Vec<&str> = lines[0]
+            .trim_start_matches("RestrictAddressFamilies=")
+            .split_whitespace()
+            .collect();
+        for want in ["AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"] {
+            assert!(
+                families.contains(&want),
+                "{name}: {want} missing from {families:?}\n{unit}"
+            );
+        }
+        assert_eq!(families.len(), 4, "{name}: {families:?}\n{unit}");
+    }
+}
+
+/// BL4b, the other side: no other shipped unit allows AF_NETLINK. The
+/// manager's and the instances' units keep what they have (no
+/// RestrictAddressFamilies= at all today), so this is a day-one green guard
+/// that the widening stays on the two units that need it. Walks `files()`,
+/// so a unit shipped later is covered too.
+#[test]
+fn bl4b_no_other_unit_allows_netlink() {
+    let mut checked = 0;
+    for (path, text) in files() {
+        let netlink_unit = path.ends_with("private-ai-bff.service")
+            || path.ends_with("private-ai-gateway.service");
+        if !path.ends_with(".service") || netlink_unit {
+            continue;
+        }
+        checked += 1;
+        assert!(
+            !text.contains("AF_NETLINK"),
+            "{path} allows AF_NETLINK:\n{text}"
+        );
+    }
+    assert!(checked >= 2, "only {checked} other units walked");
 }
 
 /// The unit names the package that installs it, the bff's, never the

@@ -309,7 +309,9 @@ pub fn bff_unit() -> String {
          ProtectKernelTunables=yes\n\
          ProtectKernelModules=yes\n\
          ProtectControlGroups=yes\n\
-         RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
+         # glibc's getifaddrs, which the bind choice reads, needs AF_NETLINK\n\
+         # (ARCHITECTURE.md, the bind section's \"Linux units\").\n\
+         RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
          Restart=on-failure\n\
          \n\
          [Install]\n\
@@ -349,7 +351,9 @@ pub fn gateway_unit() -> String {
          ProtectKernelTunables=yes\n\
          ProtectKernelModules=yes\n\
          ProtectControlGroups=yes\n\
-         RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
+         # glibc's getifaddrs, which the bind choice reads, needs AF_NETLINK\n\
+         # (ARCHITECTURE.md, the bind section's \"Linux units\").\n\
+         RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
          Restart=on-failure\n\
          RestartSec=5\n\
          \n\
