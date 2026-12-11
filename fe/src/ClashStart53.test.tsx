@@ -545,7 +545,7 @@ test('53.8: the System page Notice of a refused folder reads the new text, with 
   })
   const text = notice.textContent?.replace(/\s+/g, ' ').trim() ?? ''
   expect(text).toBe(
-    'ModelsDir in the [Node] section of manager.ini reads "models", which is not an absolute path or contains a semicolon or a number sign (#), so the instances use the default models folder. Write an absolute path without either.',
+    'ModelsDir in the [Node] section of manager.ini reads "models", which is not an absolute path or contains a semicolon or a number sign (#), so the default models folder applies. Write an absolute path without either.',
   )
   expect(text.replace('(#)', ''), 'the only # is the one named').not.toContain(
     '#',

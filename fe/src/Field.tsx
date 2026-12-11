@@ -60,6 +60,9 @@ function describes(
     hint?: string
     /** The error lines of other fields this control speaks for too (43 7). */
     extra?: string[]
+    /** A section's note, named last of all, after the error and the clash line
+     * (65 NS6c.2): the screen reader hears it after the value and any refusal. */
+    sectionNote?: string
   } = {},
 ) {
   const ids: string[] = []
@@ -70,6 +73,7 @@ function describes(
   if (parts.written !== undefined) ids.push(parts.written)
   if (parts.changed !== undefined) ids.push(parts.changed)
   if (parts.hint !== undefined) ids.push(parts.hint)
+  if (parts.sectionNote !== undefined) ids.push(parts.sectionNote)
   return ids.length === 0
     ? {}
     : {
@@ -434,6 +438,7 @@ export function DefaultBoxField({
   disabled,
   elsewhere,
   after,
+  sectionNoteId,
   onTick,
   onText,
 }: Omit<Common, 'hint'> & {
@@ -452,6 +457,9 @@ export function DefaultBoxField({
   /** The page's own lines after the error, inside the fieldset
    * (GroupField's `after`). */
   after?: ReactNode
+  /** The id of a section note rendered in `after`, named by the box and the
+   * input last of all, after the error and the clash line (65 NS6c.2). */
+  sectionNoteId?: string
   onTick: (ticked: boolean) => void
   onText: (text: string) => void
 }) {
@@ -481,7 +489,13 @@ export function DefaultBoxField({
         disabled={disabled}
         onChange={onTick}
         aria={describes(id, {
+          // DESIGN 5.2 (ruled 2026-12-11): the box takes the marks only while
+          // it is ticked AND enabled, the input disabled beneath it then (55
+          // NS4c.7, 65 NS6c.5); a disabled box carries none, the marks staying
+          // on the field's input.
+          error: ticked && disabled !== true ? error : undefined,
           changed: changedOf(id, changed, disabled, elsewhere?.id),
+          sectionNote: sectionNoteId,
         })}
       />
       <input
@@ -494,9 +508,13 @@ export function DefaultBoxField({
         disabled={disabled || ticked}
         onChange={(e) => onText(e.target.value)}
         {...describes(id, {
-          error,
+          // DESIGN 5.2 (ruled 2026-12-11): the input takes the marks whenever
+          // the box does not, the box disabled too: its marks stay on the
+          // input, still exposed while disabled.
+          error: !ticked || disabled === true ? error : undefined,
           unit: unitId,
           changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
+          sectionNote: sectionNoteId,
         })}
       />
       {range === undefined ? null : (

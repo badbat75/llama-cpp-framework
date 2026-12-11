@@ -587,9 +587,28 @@ Each is one React component, reused by every page.
     text of its own (`Icon circle-alert`, brief 08 H8b.6; a long message wraps under it, inline); the control gets `aria-invalid="true"` and `aria-describedby` the error
     ([3.3.1 Error Identification](https://www.w3.org/TR/WCAG22/#error-identification),
     [3.3.3 Error Suggestion](https://www.w3.org/TR/WCAG22/#error-suggestion)). Focus on an error
-    goes to the control; when it is disabled (a dependent field, or a default box ticked), the text and
-    `aria-invalid` stay on it and focus goes to the field's first enabled control, else to the switch
-    that enables the field ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)).
+    goes to the control. **The marks (`aria-invalid`, the error id in `aria-describedby`) go on the
+    control of the field that takes the focus, one control only**, on every page (Server, model
+    profile, Settings; ruling of 2026-12-11, amending briefs 01 34b and 02h 144 and 161, confirming
+    55 NS4c.7 and 65 NS6c.5):
+    - Default box ticked and enabled: the input is disabled, so the **box** takes the focus and
+      carries the marks (its danger ring, `input[type='checkbox'][aria-invalid]`); the disabled input
+      carries none. The box's checked state is the value refused (unset: the default), as a checked
+      row is in a Checkbox list. Focused, a screen reader reads the field's group name, then
+      the box's name, role, checked, its invalid state and the error text from the description
+      (the exact words vary by reader; not measured here), so the refusal is heard where the user lands
+      and again on every return to the box; with the marks on the disabled input it is heard only
+      once, in the alert, and nothing at the focus says the field is wrong.
+    - No control of the field can take the focus (its default box disabled too, as on a card not
+      enabled, or a field with no box disabled by a switch elsewhere): the marks stay on the field's
+      main input, still exposed while disabled, and focus goes to the switch that enables the field,
+      else stays where it was (the alert names the field, brief 02h 198a). The switch is another
+      field's control and is never marked.
+    ([3.3.1](https://www.w3.org/TR/WCAG22/#error-identification): the item in error is identified;
+    [4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value): its invalid state is exposed on the
+    control the user operates; `aria-invalid` is allowed on a checkbox:
+    [WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#aria-invalid);
+    [2.4.3](https://www.w3.org/TR/WCAG22/#focus-order))
   - **Disabled controls stay readable**: a disabled control still shows a value, so its value is
     drawn in `--muted`, a checkbox included (its check mark in `--muted`, not the browser's faint
     disabled grey). WCAG exempts inactive controls from

@@ -125,6 +125,21 @@ function boxOf(main: HTMLElement, label: string): HTMLInputElement {
   }) as HTMLInputElement
 }
 
+/** The control a refusal marks (DESIGN 5.2, ruled 2026-12-11): the Default box
+ * when it is ticked and enabled, else the field's input. */
+function markTarget(main: HTMLElement, label: string): HTMLElement {
+  const group = within(main).queryByRole('group', { name: label })
+  const def =
+    group === null
+      ? null
+      : (within(group).queryByRole('checkbox', {
+          name: en('field-default'),
+        }) as HTMLInputElement | null)
+  return def !== null && def !== undefined && !def.disabled && def.checked
+    ? def
+    : inputOf(main, label)
+}
+
 function saveButton(main: HTMLElement): HTMLElement {
   return within(main).getByRole('button', { name: en('save-button') })
 }
@@ -368,7 +383,8 @@ it.each(TABLE_150)(
       ? en('save-refused', text)
       : en('save-refused-at', text, label, card)
     await within(main).findByText(alert)
-    const el = kind === 'select' ? selectOf(main, label) : inputOf(main, label)
+    const el =
+      kind === 'select' ? selectOf(main, label) : markTarget(main, label)
     expectError(el, text, what)
     expectAlert(main, alert, what)
     if (!enabled) {
@@ -389,6 +405,37 @@ it.each(TABLE_150)(
     ).toBe(enabled ? el : saveButton(main))
   },
 )
+
+// DESIGN 5.2 (ruled 2026-12-11): the Default box takes the marks only when it
+// is ticked AND enabled. A ticked box whose card is not enabled is disabled, so
+// the marks stay on the field's input, and the box carries none.
+test('2h.150 (DESIGN 5.2): a ticked Default box that is disabled keeps the marks on the input, and the box carries none', async () => {
+  const label = en('model-profile-min-image-tokens')
+  const card = en('model-profile-vision')
+  const body = {
+    key: 'min-above-max',
+    args: ['image-min-tokens', '2048', 'image-max-tokens', '1024'],
+  }
+  const { bff, main } = await refused(body)
+  const def = boxOf(main, label)
+  expect(
+    def.disabled,
+    'the Default box is disabled (its card is not enabled)',
+  ).toBe(true)
+  expect(def.checked, 'and ticked').toBe(true)
+  saveButton(main).focus()
+  await save(main, bff)
+  const text = en(`api-${body.key}`, ...body.args)
+  await within(main).findByText(en('save-refused-at', text, label, card))
+  expectError(inputOf(main, label), text, 'image-min-tokens input')
+  expect(
+    boxOf(main, label).hasAttribute('aria-invalid'),
+    'the disabled box carries no mark',
+  ).toBe(false)
+  expect(document.activeElement, 'focus stays on Save changes').toBe(
+    saveButton(main),
+  )
+})
 
 // ── 143: the field is not a control of this page, or there is none ──────
 

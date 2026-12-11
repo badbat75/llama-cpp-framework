@@ -264,7 +264,7 @@ export const EN: Record<string, string> = {
     'The manager could not read {0}, so the value in use is not known.',
   // Brief 36 (NS3b.5): a refused models folder.
   'api-node-models-dir-refused':
-    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or contains a semicolon or a number sign (#), so the instances use the default models folder. Write an absolute path without either.',
+    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or contains a semicolon or a number sign (#), so the default models folder applies. Write an absolute path without either.',
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':
@@ -1585,8 +1585,24 @@ export const EN: Record<string, string> = {
   'settings-system-title': 'System',
   'settings-models-dir-title': 'Models folder',
   'settings-models-dir-intro':
-    'The folder the instances read model files from and downloads go to (ModelsDir in the [Node] section of manager.ini).',
+    'The folder downloads go to and the file picker lists (ModelsDir in the [Node] section of manager.ini). Instances do not read it: each model profile names its files by full path.',
   'settings-folder': 'Folder',
+  // Brief 65 (NS6c): the models folder's save, its note and its texts.
+  'settings-models-dir-save': 'Save folder',
+  'settings-models-dir-note':
+    'Saving moves no file. Model files in the current folder stay there: the model profiles that name them keep loading them, but the file picker no longer lists them, their download origin is no longer shown, and deleting such a profile leaves its files in place. To move them, move the files on the server, then pick the new path in each profile.',
+  'settings-models-dir-saved':
+    'Saved: new downloads go to {0}, and the file picker lists that folder. Nothing restarted and no file moved.',
+  'settings-models-dir-invalid':
+    "{0} is not a full path, or it holds a semicolon or a number sign (#). Write the folder's full path from the root, such as /srv/models, without either.",
+  'api-node-models-dir-missing':
+    'The folder {0} does not exist on the server, or is not a folder. Create it there, give the instance account read and write access to it, then save again.',
+  'api-node-models-dir-no-access':
+    'The account {1} cannot list and write {0}, or the folder did not answer in time, so downloads could not land there. Give {1} read and write access to the folder on the server, or choose another folder.',
+  'api-node-models-dir-busy':
+    'A download is running, and the folder cannot change until it ends. Wait for it, or cancel it in the Download panel of the Model profiles page, then save again.',
+  'settings-models-dir-by-hand':
+    'The models folder cannot be changed from the web UI on this operating system yet. Set ModelsDir in the [Node] section of manager.ini on the server by hand: the manager reads it at its next use, with no restart.',
   'settings-gateway-page-intro':
     'The OpenAI-compatible gateway in front of the instances: the service private-ai-gateway, set in gateway.ini.',
   'settings-source': 'Source',
@@ -3001,6 +3017,8 @@ export type SettingRow = {
   value: string | null
   effective: string | null
   reason: { key: string; args: string[] } | null
+  /** Brief 65 (NS6c.9): the Windows view, the row says it is read only. */
+  readOnly?: boolean
 }
 
 /** What GET /api/settings answers (brief 36 section 2). */

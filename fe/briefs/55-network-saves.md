@@ -186,7 +186,7 @@ state: `settings-gateway-saved-stopped`; Instances: `settings-range-saved`. If t
 
 **NS4c.7 A refusal under its field.** A 422 puts its text under the section's field (whatever `field`
 says: each section has one), as FieldError `role="alert"`, with `aria-invalid="true"` and the error id in
-`aria-describedby` on the box when ticked, else on the input, and the focus moved there after the text is
+`aria-describedby` on the box when ticked (and enabled: `fe/DESIGN.md` 5.2 Field, Error, 2026-12-11), else on the input, and the focus moved there after the text is
 rendered; the status is emptied. Texts by key: `node-listen-invalid` `api-node-listen-invalid`;
 `node-port-in-engine-range` `api-node-port-in-engine-range`; `node-listen-unavailable`
 `api-node-listen-unavailable`; `bff-port-in-use` `settings-port-held-bff`; `address-in-use`

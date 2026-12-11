@@ -194,6 +194,27 @@ export function marked(
   return kind === 'select' ? selectOf(main, label) : box(main, label)
 }
 
+/** The control a refusal marks on a field with a Default box (DESIGN 5.2, ruled
+ * 2026-12-11): the Default box when it is ticked and enabled, else the field's
+ * input. A select is marked as itself. */
+export function markedField(
+  main: HTMLElement,
+  label: string,
+  kind: 'box' | 'select',
+): HTMLElement {
+  if (kind === 'select') return selectOf(main, label)
+  const group = within(main).queryByRole('group', { name: label })
+  const def =
+    group === null
+      ? null
+      : (within(group).queryByRole('checkbox', {
+          name: en('field-default'),
+        }) as HTMLInputElement | null)
+  return def !== null && def !== undefined && !def.disabled && def.checked
+    ? def
+    : box(main, label)
+}
+
 export function saveButton(main: HTMLElement): HTMLButtonElement {
   return within(main).getByRole('button', { name: SAVE }) as HTMLButtonElement
 }

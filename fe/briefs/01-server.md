@@ -379,6 +379,10 @@ a missing or mistyped member) is `save-failed`, the form stays dirty. Never the 
     no check key of 5.6 names MCP proxy today, so a test of it uses a made-up `field` and is optional).
     The bar's alert already reads the text. Nothing is ticked or enabled for the user.
     ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order), [3.3.1](https://www.w3.org/TR/WCAG22/#error-identification))
+    **Amended 2026-12-11** (`fe/DESIGN.md` 5.2 Field, Error): when the field's own default box is
+    ticked and enabled (Max models), `aria-invalid` and `aria-describedby` go on that box, which takes
+    the focus, and not on the disabled input. A field disabled by a switch elsewhere (Snapshot folder)
+    is unchanged: the marks stay on its input, focus on the switch.
 35. `server-changed-elsewhere` (normally 409): the bar shows `api-server-changed-elsewhere` and a button
     **Reload** (`save-reload`); Reload asks the discard dialog, then reads the file again. The edits
     stay until then.

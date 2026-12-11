@@ -58,7 +58,7 @@ import {
   expectQuiet,
   toggleBox,
   focusable,
-  marked,
+  markedField,
   pick,
   pressAction,
   profileLoaded,
@@ -198,7 +198,7 @@ async function cleanRow(
   expectDirty(main, status, row.what)
   if (row.mark !== undefined) {
     expectError(
-      marked(main, row.mark.label, row.mark.kind),
+      markedField(main, row.mark.label, row.mark.kind),
       row.mark.text,
       row.what,
     )
@@ -207,7 +207,7 @@ async function cleanRow(
   set(main, row, row.from)
   expectClean(main, status, row.what)
   if (row.mark !== undefined) {
-    const el = marked(main, row.mark.label, row.mark.kind)
+    const el = markedField(main, row.mark.label, row.mark.kind)
     if (row.mark.keeps) {
       expectError(el, row.mark.text, `${row.what}: the untouched field`)
     } else {

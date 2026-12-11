@@ -176,7 +176,7 @@ takes from it this row only; the status says `settings-models-dir-saved` with th
 ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages))
 
 **NS6c.5 A refusal under the field (422).** As NS4c.7 (FieldError `role="alert"`, `aria-invalid` and
-the error id on the input, or on the box when ticked, the focus moved there after the text renders,
+the error id on the input, or on the box when ticked (and enabled: `fe/DESIGN.md` 5.2 Field, Error, 2026-12-11), the focus moved there after the text renders,
 the status emptied, an edit clears it), texts by key: `node-models-dir-refused`
 `settings-models-dir-invalid` `{0}` the value as sent; `node-models-dir-missing`
 `api-node-models-dir-missing` `{0}`; `node-models-dir-no-access` `api-node-models-dir-no-access` `{0}`

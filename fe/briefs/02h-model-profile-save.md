@@ -211,6 +211,10 @@ fe does not know is `api-other` with the key. Anything else is 139.
     goes to the field's first enabled control (its default box), else stays on Save changes (01's
     34b; the switch that enables a preset field is in Assets, not operable in 2h). An enabled
     control on another card takes focus like any other (142), scrolled into view by the browser.
+    **Amended 2026-12-11** (`fe/DESIGN.md` 5.2 Field, Error): when the field's default box is ticked
+    and enabled, the error marks go on that box, which takes the focus, not on the disabled input;
+    when the box is disabled too (a card not enabled, 198a), the marks stay on the input and focus on
+    Save changes. 161 follows.
 145. **409 `preset-changed-elsewhere`**: the bar's alert `api-preset-changed-elsewhere` and the button
     **Reload** (`save-reload`) after it (01's 35, 3.1). Reload opens the discard dialog when dirty
     (Keep editing: nothing happens, focus back on Reload); Discard changes, or no dialog when clean,

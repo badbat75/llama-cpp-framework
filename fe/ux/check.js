@@ -2812,30 +2812,110 @@ const STATES = [
   },
   {
     name: 'settings-system',
-    // 36 NS3b.4: the System page read: the models folder at its default, the
-    // (default) mark after the path, and no Notice.
+    // 65 NS6c.2: the System page as loaded on every OS but Windows: the field
+    // with the Default box ticked and the input disabled at the default, the
+    // always-visible note, and Save aria-disabled while the section is clean.
     set: 'session=admin&settings=ok',
     hash: '#/settings/system',
     expect: [
       { selector: '#page-heading', text: S['settings-system-title'] },
-      { selector: 'main dl.assets', count: 1 },
       { selector: 'main h2', count: 1 },
-      { selector: 'main dd .muted', text: S['settings-default'], count: 1 },
-      { selector: 'main .notice', absent: true },
+      { selector: 'main fieldset', count: 1 },
+      { selector: 'main dl.assets', absent: true },
+      { selector: '#settings-models-dir-box:checked' },
+      { selector: '#settings-models-dir-control:disabled' },
+      { selector: '#settings-models-dir-save[aria-disabled="true"]' },
+      { selector: '#settings-models-dir-note', count: 1 },
     ],
   },
   {
     name: 'settings-system-refused',
-    // 36 NS3b.5: a refused folder: the effective path with no (default), and
-    // the Notice with its icon, after the list (NS3b.10's gap).
+    // 65 NS6c.5: a refused folder: the field with the input enabled holding the
+    // file's value and the Notice with its icon inside the field, after the
+    // field's notes (NS3b.10's 12 px gap no longer applies: the notice sits in
+    // the field's grid, and notice-spacing measures its row gap there).
     set: 'session=admin&settings=modelsdir',
     hash: '#/settings/system',
     probe: 'notice-spacing',
     expect: [
-      { selector: 'main dl.assets', count: 1 },
-      { selector: 'main .notice', count: 1 },
+      { selector: '#page-heading', text: S['settings-system-title'] },
+      { selector: 'main fieldset', count: 1 },
+      { selector: 'main dl.assets', absent: true },
+      { selector: 'main fieldset .notice', count: 1 },
       { selector: 'main .notice svg.icon', count: 1 },
-      { selector: 'main dd .muted', text: S['settings-default'], absent: true },
+      { selector: '#settings-models-dir-control:enabled' },
+      { selector: '#settings-models-dir-control[value="models"]', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-system-saved',
+    // 65 NS6c.4: the saved models folder: the status says new downloads go to
+    // the fresh folder, that nothing restarted and that no file moved.
+    set: 'session=admin&settings=ok&settingsput=ok',
+    hash: '#/settings/system',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: '/srv/models', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: `fieldset:has(#settings-models-dir-save) [role="status"]:has-text("${S['settings-models-dir-saved'].split('{0}')[0]}")` },
+    ],
+  },
+  {
+    name: 'settings-system-no-access',
+    // 65 NS6c.5: the folder the instance account cannot list and write: the
+    // refusal under the field, the focus on the input, a path of no space
+    // wrapping inside the control column at 320 px.
+    set: 'session=admin&settings=ok&settingsput=dirnoaccess',
+    hash: '#/settings/system',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: '/mnt/shared-storage/llama-models/quantized-gguf-collection-2026-12', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: '#settings-models-dir-error' },
+      { wait: '#settings-models-dir-control:focus' },
+    ],
+  },
+  {
+    name: 'settings-system-busy',
+    // 65 NS6c.6: a download is running: the section's alert says the folder
+    // cannot change until it ends, the value kept, and no field is marked.
+    set: 'session=admin&settings=ok&settingsput=dirbusy',
+    hash: '#/settings/system',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: '/srv/models', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: `fieldset:has(#settings-models-dir-save) [role="alert"]:has-text("${S['api-node-models-dir-busy'].slice(0, 20)}")` },
+      { gone: '#settings-models-dir-error' },
+    ],
+  },
+  {
+    name: 'settings-system-clash',
+    // 65 NS6c.7: the folder changed elsewhere: the clash line under the field
+    // with Use this value, the section's alert, the value kept.
+    set: 'session=admin&settings=ok&settingsput=conflict',
+    hash: '#/settings/system',
+    probe: 'clash-geometry',
+    expect: [{ selector: 'main fieldset', count: 1 }],
+    opens: [
+      { click: '#settings-models-dir-box', then: '#settings-models-dir-control:enabled' },
+      { fill: '#settings-models-dir-control', value: '/srv/models', then: '#settings-models-dir-save:not([aria-disabled])' },
+      { click: '#settings-models-dir-save', then: '#settings-models-dir-elsewhere' },
+      { wait: `fieldset:has(#settings-models-dir-save) [role="alert"]:has-text("${S['settings-rebased'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'settings-system-windows',
+    // 65 NS6c.9: Windows, the folder read-only: the value row and the by-hand
+    // sentence, no field, no button, nothing focusable.
+    set: 'session=admin&settings=windows',
+    hash: '#/settings/system',
+    expect: [
+      { selector: '#page-heading', text: S['settings-system-title'] },
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main fieldset', absent: true },
+      { selector: `main p.intro:has-text("${S['settings-models-dir-by-hand']}")`, count: 1 },
+      { selector: 'main button', absent: true },
     ],
   },
   {
@@ -4459,15 +4539,29 @@ async function draftQuants(page, width) {
 }
 
 /** 36 NS3b.10: every Notice that follows a value list starts 12 px (--space-3,
- *  within 1 px) below the list's box. Element boxes, not Range rects: the
- *  bottom of the dl, and the top of the notice's own box. */
+ *  within 1 px) below the list's box. 65 NS6c.12: a Notice inside a saving
+ *  section's field sits on the field's grid, so it starts the field's own row
+ *  gap (within 1 px) below the item above it, the notice carrying no block
+ *  margin of its own. Element boxes, not Range rects: the bottom of the list
+ *  (or of the item above), the top of the notice's own box. */
 async function noticeSpacing(page) {
   return page.evaluate(() => {
     const found = []
     for (const notice of document.querySelectorAll('main .notice')) {
-      const list = notice.previousElementSibling
-      if (!list || list.tagName !== 'DL' || !list.classList.contains('assets')) continue
-      const gap = notice.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+      const prev = notice.previousElementSibling
+      if (!prev) continue
+      const field = notice.closest('fieldset.field')
+      if (field !== null) {
+        const gap = notice.getBoundingClientRect().top - prev.getBoundingClientRect().bottom
+        const rowGap = parseFloat(getComputedStyle(field).rowGap)
+        if (Math.abs(gap - rowGap) > 1)
+          found.push(
+            `notice spacing: ${gap.toFixed(1)} px under the field's last row, wanted the field's ${rowGap} px row gap (65 NS6c.12)`,
+          )
+        continue
+      }
+      if (prev.tagName !== 'DL' || !prev.classList.contains('assets')) continue
+      const gap = notice.getBoundingClientRect().top - prev.getBoundingClientRect().bottom
       if (Math.abs(gap - 12) > 1)
         found.push(`notice spacing: ${gap.toFixed(1)} px under its value list, wanted 12 (36 NS3b.10)`)
     }

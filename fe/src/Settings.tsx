@@ -28,13 +28,18 @@ export type Setting = {
   /** The default the node uses when the file has no line (brief 55, NS4c.1),
    * null when the read carries none. */
   default: string | null
+  /** True when the setting cannot be changed from the web UI on this OS: the
+   * bff's `readOnly: true` on the `node.models-dir` row on Windows (brief 65,
+   * decision 6). Absent or false elsewhere. */
+  readOnly?: boolean
 }
 
 const text = (v: unknown): string | null | undefined =>
   v === null || typeof v === 'string' ? v : undefined
 
 /** `v` read as a setting, null when it is not one. A `default` of another type
- * than a string, null or absent fails the read (55 NS4c.1). */
+ * than a string, null or absent fails the read (55 NS4c.1), and so does a
+ * `readOnly` that is neither a boolean nor absent (65 NS6c.1). */
 export function settingIn(v: unknown): Setting | null {
   if (!isRecord(v)) return null
   const value = text(v.value)
@@ -42,13 +47,20 @@ export function settingIn(v: unknown): Setting | null {
   const fallback = text(v.default)
   if (value === undefined || effective === undefined) return null
   if (fallback === undefined && v.default !== undefined) return null
+  if (v.readOnly !== undefined && typeof v.readOnly !== 'boolean') return null
   let reason: Setting['reason'] = null
   if (v.reason !== null) {
     const found = apiError(v.reason)
     if (found === null) return null
     reason = found
   }
-  return { value, effective, reason, default: fallback ?? null }
+  return {
+    value,
+    effective,
+    reason,
+    default: fallback ?? null,
+    ...(v.readOnly === true ? { readOnly: true } : {}),
+  }
 }
 
 /** The texts of the refusals a setting's file value can carry; any other key

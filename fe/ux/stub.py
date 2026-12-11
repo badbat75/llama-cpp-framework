@@ -249,15 +249,22 @@ STATE = {
     # (the gateway on a long IPv6 address, brief 60), `down`
     # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
     # default, 127.0.0.1:23601: value null), `webpinned` (brief 64 LO.10: the
-    # same address written as an explicit line, value 127.0.0.1:23601).
+    # same address written as an explicit line, value 127.0.0.1:23601). Brief 65
+    # decision 6: `windows` (the models folder read-only, the row carrying
+    # readOnly: true at C:\ProgramData\private-ai\models).
     "settings": "ok",
     # Brief 55 NS4c.12 (the states `settings-network-*` that save): PUT
     # /api/settings/{setting} as `ok` (the value stored: the next read answers
     # it), `hold` (422 engine-ports-hold-component), `unavailable` (422
     # node-listen-unavailable with the sent value), `conflict` (409
-    # node-setting-changed, the stored gateway line becoming 0.0.0.0:23650) or
-    # `down` (503); `none` serves no write. Every /__set carrying it forgets
-    # the stored lines. Brief 57 WA.12: `moved` (a PUT of web.listen answers
+    # node-setting-changed, the stored line becoming the section's fresh value:
+    # 0.0.0.0:23650 for the gateway's, /srv/models-shared for the models
+    # folder's), `down` (503); `none` serves no write. Brief 65 NS6c.12, the
+    # models folder's own refusals: `dirmissing` (422 node-models-dir-missing),
+    # `dirnoaccess` (422 node-models-dir-no-access with the sent value and
+    # private-ai), `dirbusy` (409 node-models-dir-busy) and `notos` (422
+    # not-on-this-os). Every /__set carrying it forgets the stored lines.
+    # Brief 57 WA.12: `moved` (a PUT of web.listen answers
     # 200 with the new url and signs the session out: every later request is
     # 401, as the dying service's), `same` (204, nothing moved; the line sent
     # is stored, brief 64 LO.10).
@@ -313,6 +320,12 @@ GWLIVE_READS = [0]
 
 # The lines a PUT /api/settings stored (brief 55), over the read's shape.
 SETTINGS_STORED = {}
+# The fresh value a `settingsput=conflict` write meets (55 NS4c.9, 65 NS6c.7):
+# the section's line as it changed elsewhere, stored by the first 409.
+CONFLICT_STORED = {
+    "gateway.listen": "0.0.0.0:23650",
+    "node.models-dir": "/srv/models-shared",
+}
 # The gateway unit a PUT /api/gateway/enabled left (brief 58), over the read's.
 GATEWAY_STORED = {}
 # The default each row of GET /api/settings carries (55 NS4c.1).
@@ -336,6 +349,7 @@ def settings_shaped(mode):
         "gwv6long": SETTINGS_GATEWAY_V6_LONG,
         "weblocal": SETTINGS_WEB_LOCAL,
         "webpinned": SETTINGS_WEB_PINNED,
+        "windows": SETTINGS_WINDOWS,
     }.get(mode, SETTINGS)
 
 
@@ -971,6 +985,22 @@ SETTINGS_REFUSED = {
             "value": "23700-23620",
             "effective": None,
             "reason": {"key": "engine-ports-invalid", "args": ["23700-23620"]},
+        },
+    },
+}
+# Brief 65 decision 6: Windows, where the models folder cannot be changed from
+# the web UI, so the read's row carries readOnly: true and the System page is
+# the read-only value plus the by-hand sentence (NS6c.9).
+SETTINGS_WINDOWS = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "node.models-dir": {
+            "value": None,
+            "effective": "C:\\ProgramData\\private-ai\\models",
+            "reason": None,
+            "default": "C:\\ProgramData\\private-ai\\models",
+            "readOnly": True,
         },
     },
 }
@@ -1799,8 +1829,25 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(422, {"key": "engine-ports-hold-component", "args": ["23590-23610", "private-ai-bff", "23601"], "field": setting})
             if mode == "unavailable":
                 return self.json(422, {"key": "node-listen-unavailable", "args": [sent], "field": setting})
-            if mode == "conflict" and "gateway.listen" not in SETTINGS_STORED:
-                SETTINGS_STORED["gateway.listen"] = "0.0.0.0:23650"
+            # Brief 65 NS6c.12: the models folder's own save refusals, shaped by
+            # `settingsput=`; the 422s name the field, the busy 409 names none.
+            if mode == "dirmissing":
+                return self.json(422, {"key": "node-models-dir-missing", "args": [sent], "field": "node.models-dir"})
+            if mode == "dirnoaccess":
+                return self.json(422, {"key": "node-models-dir-no-access", "args": [sent, "private-ai"], "field": "node.models-dir"})
+            if mode == "dirbusy":
+                return self.json(409, {"key": "node-models-dir-busy", "args": []})
+            if mode == "notos":
+                return self.json(422, {"key": "not-on-this-os", "args": [], "field": "node.models-dir"})
+            # The clash (55 NS4c.9, 65 NS6c.7): the first write of a section that
+            # changes elsewhere answers the 409 and stores the fresh value, later
+            # ones store what was sent and answer 200.
+            if (
+                mode == "conflict"
+                and setting in CONFLICT_STORED
+                and setting not in SETTINGS_STORED
+            ):
+                SETTINGS_STORED[setting] = CONFLICT_STORED[setting]
                 return self.json(409, {"key": "node-setting-changed", "args": []})
             SETTINGS_STORED[setting] = sent or None
             return self.json(200, {})

@@ -33,6 +33,7 @@ import {
   settled,
   startAt,
   type BffOptions,
+  type SettingRow,
   type SettingsBody,
 } from './test/bff.ts'
 
@@ -95,7 +96,7 @@ async function loaded(options: BffOptions = {}, hash = SYSTEM) {
   await within(r.main).findByRole('heading', { level: 1 })
   await waitFor(() =>
     expect(
-      r.main.querySelector('dl') ??
+      r.main.querySelector('dl, fieldset') ??
         within(r.main).queryByText(en('settings-gateway-not-installed')),
       'the page loaded',
     ).not.toBeNull(),
@@ -131,6 +132,11 @@ function ddOf(main: HTMLElement, term: string): HTMLElement {
   if (!row) throw new Error(`no row ${term}`)
   return row[1]
 }
+
+/** The System page's read-only view (brief 65 NS6c.9): the bff's readOnly row,
+ * the folder under the h1 as a dl row, then the by-hand sentence. */
+const windowsRow = (row: Partial<SettingRow> = {}): SettingsBody =>
+  settingsWith({ 'node.models-dir': { readOnly: true, ...row } })
 
 const isMono = (el: Element): boolean =>
   el.classList.contains('mono') || el.querySelector('.mono') !== null
@@ -344,7 +350,9 @@ test.each(PAGES)(
     expect(lines[0]!.parentElement!.getAttribute('aria-hidden')).toBe('true')
     expect(main.querySelector('dl'), 'no dl yet').toBeNull()
     h.resolve(reply(200, SETTINGS))
-    await waitFor(() => expect(main.querySelector('dl')).not.toBeNull())
+    await waitFor(() =>
+      expect(main.querySelector('dl, fieldset')).not.toBeNull(),
+    )
   },
 )
 
@@ -544,7 +552,9 @@ test.each(PAGES)(
     expect(bff.to('GET', GET), 'a second click sends nothing').toHaveLength(2)
     second.resolve(reply(200, SETTINGS))
     const h1 = h1Of(main)
-    await waitFor(() => expect(main.querySelector('dl')).not.toBeNull())
+    await waitFor(() =>
+      expect(main.querySelector('dl, fieldset')).not.toBeNull(),
+    )
     await settled(rerender, () =>
       expect(document.activeElement, 'the focus is on the h1').toBe(h1),
     )
@@ -587,14 +597,14 @@ test.each(PAGES)(
 // ── NS3b.4: System loaded ───────────────────────────────────────────────
 
 test('36 NS3b.4: under the h1 one h2 Models folder, a p.intro, a dl.assets with one row Folder; the default path in .mono with (default) in a span.muted after a space; nothing focusable', async () => {
-  const { main } = await loaded()
+  const { main } = await loadedBody(windowsRow())
   const h1 = h1Of(main)
   expect(h1.textContent?.trim()).toBe(en('settings-system-title'))
   const rest = after(h1)
   expect(
     rest.map((e) => e.tagName),
-    'h2, p, dl',
-  ).toEqual(['H2', 'P', 'DL'])
+    'h2, p, dl, the by-hand p (65 NS6c.9)',
+  ).toEqual(['H2', 'P', 'DL', 'P'])
   expect(rest[0]!.textContent?.trim()).toBe(en('settings-models-dir-title'))
   expect(rest[1]!.classList.contains('intro'), 'a p.intro').toBe(true)
   expect(rest[1]!.textContent?.trim()).toBe(en('settings-models-dir-intro'))
@@ -622,9 +632,7 @@ test('36 NS3b.4: under the h1 one h2 Models folder, a p.intro, a dl.assets with 
 
 test('36 NS3b.4: a file value shows the path in .mono with no (default)', async () => {
   const { main } = await loadedBody(
-    settingsWith({
-      'node.models-dir': { value: '/srv/models', effective: '/srv/models' },
-    }),
+    windowsRow({ value: '/srv/models', effective: '/srv/models' }),
   )
   const dd = ddOf(main, en('settings-folder'))
   expect(dd.textContent?.trim()).toBe('/srv/models')
@@ -634,7 +642,7 @@ test('36 NS3b.4: a file value shows the path in .mono with no (default)', async 
 
 test('36 NS3b.4: effective null shows the muted Unknown, never a blank dd', async () => {
   const { main } = await loadedBody(
-    settingsWith({ 'node.models-dir': { value: null, effective: null } }),
+    windowsRow({ value: null, effective: null }),
   )
   const dd = ddOf(main, en('settings-folder'))
   expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
@@ -646,29 +654,26 @@ test('36 NS3b.4: effective null shows the muted Unknown, never a blank dd', asyn
 
 test('36 NS3b.4: no loopback note on the System page, whatever the path', async () => {
   const { main } = await loadedBody(
-    settingsWith({
-      'node.models-dir': {
-        value: '127.0.0.1:23600',
-        effective: '127.0.0.1:23600',
-      },
+    windowsRow({
+      value: '127.0.0.1:23600',
+      effective: '127.0.0.1:23600',
     }),
   )
   expect(main.textContent).not.toContain(en('instance-address-local'))
-  expect(main.querySelector('dl')!.nextElementSibling, 'nothing after').toBe(
-    null,
-  )
+  expect(
+    main.querySelector('dl')!.nextElementSibling?.textContent?.trim(),
+    'only the by-hand sentence after',
+  ).toBe(en('settings-models-dir-by-hand'))
 })
 
 // ── NS3b.5: System, a refused folder ────────────────────────────────────
 
 test('36 NS3b.5: a refused folder ("models") shows the effective path with no (default) and the Notice api-node-models-dir-refused as the dl\'s next sibling', async () => {
   const { main } = await loadedBody(
-    settingsWith({
-      'node.models-dir': {
-        value: 'models',
-        effective: '/var/lib/private-ai/models',
-        reason: { key: 'node-models-dir-refused', args: ['models'] },
-      },
+    windowsRow({
+      value: 'models',
+      effective: '/var/lib/private-ai/models',
+      reason: { key: 'node-models-dir-refused', args: ['models'] },
     }),
   )
   const dd = ddOf(main, en('settings-folder'))
@@ -686,12 +691,10 @@ test('36 NS3b.5: a refused folder ("models") shows the effective path with no (d
 
 test('36 NS3b.5: node-file-unreadable [manager.ini] shows Unknown and api-node-file-unreadable', async () => {
   const { main } = await loadedBody(
-    settingsWith({
-      'node.models-dir': {
-        value: null,
-        effective: null,
-        reason: { key: 'node-file-unreadable', args: ['manager.ini'] },
-      },
+    windowsRow({
+      value: null,
+      effective: null,
+      reason: { key: 'node-file-unreadable', args: ['manager.ini'] },
     }),
   )
   expect(ddOf(main, en('settings-folder')).textContent?.trim()).toBe(
@@ -705,9 +708,7 @@ test('36 NS3b.5: node-file-unreadable [manager.ini] shows Unknown and api-node-f
 
 test('36 NS3b.5: a reason key the page does not know shows api-other filled with the key', async () => {
   const { main } = await loadedBody(
-    settingsWith({
-      'node.models-dir': { reason: { key: 'something-new', args: ['x'] } },
-    }),
+    windowsRow({ reason: { key: 'something-new', args: ['x'] } }),
   )
   noticeAfter(main.querySelector('dl')!, en('api-other', 'something-new'))
 })

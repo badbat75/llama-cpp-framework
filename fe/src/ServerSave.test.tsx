@@ -919,7 +919,7 @@ test('16 17a.7: client-no-server-profile on the PUT says server-profile-not-foun
   await save(main, bff, 2)
 })
 
-test('1b.34b: a refusal on Max models with default ticked marks the disabled box and focuses its default box', async () => {
+test('1b.34b: a refusal on Max models with default ticked marks its enabled Default box, not the disabled input, and focuses it', async () => {
   const { bff, main } = await loaded({
     serverProfileSave: () =>
       reply(422, { key: 'load-on-startup-over-max', args: ['5', '4'] }),
@@ -930,12 +930,16 @@ test('1b.34b: a refusal on Max models with default ticked marks the disabled box
   await within(main).findByText(en('save-refused', text))
   const max = box(main, 'Max models')
   expect(max.disabled).toBe(true)
-  expectError(max, text, 'Max models (disabled)')
+  // DESIGN 5.2 (ruled 2026-12-11): the Default box is ticked and enabled, so
+  // the marks go on it, and the disabled input carries none.
   const def = check(main, 'Max models', en('field-default'))
+  expect(def.disabled, 'the Default box is enabled').toBe(false)
+  expect(def.checked, 'the Default box is ticked').toBe(true)
+  expectError(def, text, 'Max models (Default box, ticked and enabled)')
+  expect(max.hasAttribute('aria-invalid'), 'not on the disabled input').toBe(
+    false,
+  )
   expect(document.activeElement).toBe(def)
-  // Nothing is ticked or enabled for the user.
-  expect(def.checked).toBe(true)
-  expect(box(main, 'Max models').disabled).toBe(true)
 })
 
 test('1b.34b: a refusal on a field disabled by its switch marks it and focuses the switch', async () => {

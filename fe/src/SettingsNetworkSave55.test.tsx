@@ -693,7 +693,7 @@ test.each(REFUSALS)(
   },
 )
 
-test('55 NS4c.7: a refusal while the default box is ticked focuses the box, with aria-invalid and the error id on the disabled input', async () => {
+test('55 NS4c.7: a refusal while the default box is ticked focuses the box, with aria-invalid and the error id on the box', async () => {
   const { main } = await loaded({
     settingsPut: () =>
       reply(422, { key: 'node-listen-invalid', args: ['x'], field: 'x' }),
@@ -704,10 +704,14 @@ test('55 NS4c.7: a refusal while the default box is ticked focuses the box, with
   expect(text('gateway').disabled, 'the input is disabled while ticked').toBe(
     true,
   )
-  expect(text('gateway').getAttribute('aria-invalid')).toBe('true')
-  expect(
-    text('gateway').getAttribute('aria-describedby')?.split(' '),
-  ).toContain(alert.id)
+  // Brief 55 NS4c.7: the box when ticked, the input only when unticked.
+  expect(box('gateway').getAttribute('aria-invalid')).toBe('true')
+  expect(box('gateway').getAttribute('aria-describedby')?.split(' ')).toContain(
+    alert.id,
+  )
+  expect(text('gateway').hasAttribute('aria-invalid'), 'not on the input').toBe(
+    false,
+  )
   await waitFor(() =>
     expect(document.activeElement, 'focus on the box').toBe(box('gateway')),
   )

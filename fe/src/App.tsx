@@ -1168,8 +1168,16 @@ function Page({
     )
   }
   if (route.page === 'settings-system') {
-    // The node's models folder, read at every arrival (brief 36, NS3b.3).
-    return <SettingsSystem onSignedOut={onSignedOut} />
+    // The node's models folder, read at every arrival (brief 36, NS3b.3); the
+    // section that saves reports its unsaved changes and its sign-in dialog
+    // renews the session (brief 65 NS6c.3).
+    return (
+      <SettingsSystem
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+        onDirty={onDirty}
+      />
+    )
   }
   if (route.page === 'settings-gateway') {
     // The gateway's state and address, read at every arrival (brief 36, NS3b.3).
