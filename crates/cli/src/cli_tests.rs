@@ -6501,3 +6501,166 @@ fn bl5s_4b_a_moved_port_prints_the_restart_notice() {
         "bl5s 4b: a moved port prints the notice: {stdout}"
     );
 }
+
+// ── BL5n: `pai node show` prints a listen row's choice. A row with a `bind`
+// prints `<name>  <bind> :<port>  <url>, <url>`; a `legacy` row or a missing
+// file prints its address as it did before (brief 66 section 0, BL5n).
+
+/// The node's settings with the web UI's row as `bind`, `port` and `urls` give
+/// it; the other rows are the NS4b reply's.
+fn bl5n_reply(
+    bind: Option<&str>,
+    port: Option<u16>,
+    legacy: Option<&str>,
+    effective: Option<&str>,
+    urls: &[&str],
+) -> pai_core::client::NodeSettingsReply {
+    let mut reply = ns4b_reply();
+    let web = &mut reply.settings[0];
+    web.value = Some("0.0.0.0:24601".into());
+    web.effective = effective.map(str::to_string);
+    web.bind = bind.map(str::to_string);
+    web.port = port;
+    web.legacy = legacy.map(str::to_string);
+    web.revision = Some("r1".into());
+    web.urls = urls.iter().map(|u| u.to_string()).collect();
+    reply
+}
+
+/// Runs `node show` over `reply` in a child process (the test's own path, as
+/// NS4b does) and returns the child's stdout. In the child it runs the command
+/// and returns `None`, so the caller returns at once.
+fn bl5n_show(path: &str, reply: pai_core::client::NodeSettingsReply) -> Option<String> {
+    const MARKER: &str = "PAI_BL5N_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == path) {
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("BL5n: show answers");
+        return None;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", path, "--nocapture"])
+        .env(MARKER, path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child did not run exactly one passing test:\n{stdout}"
+    );
+    Some(stdout)
+}
+
+/// The printed line of the `web.listen` row, trailing blanks dropped.
+fn bl5n_web_line(stdout: &str) -> String {
+    stdout
+        .lines()
+        .find(|l| l.starts_with("web.listen"))
+        .unwrap_or_else(|| panic!("BL5n: show prints a web.listen row: {stdout}"))
+        .trim_end()
+        .to_string()
+}
+
+/// BL5n 1: a `localhost` row prints the bind, the port and every url, joined by ", ".
+#[test]
+fn bl5n_1_localhost_row_prints_its_bind_port_and_urls() {
+    const PATH: &str = "cli::tests::bl5n_1_localhost_row_prints_its_bind_port_and_urls";
+    let reply = bl5n_reply(
+        Some("localhost"),
+        Some(23601),
+        None,
+        Some("0.0.0.0:24601"),
+        &["http://localhost:23601", "http://[::1]:23601"],
+    );
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  localhost :23601  http://localhost:23601, http://[::1]:23601",
+        "BL5n: a localhost row prints its bind, port and urls"
+    );
+}
+
+/// BL5n 2: a `localhost, eno1` row prints both members as the bind.
+#[test]
+fn bl5n_2_localhost_and_interface_row_prints_its_bind_port_and_urls() {
+    const PATH: &str =
+        "cli::tests::bl5n_2_localhost_and_interface_row_prints_its_bind_port_and_urls";
+    let reply = bl5n_reply(
+        Some("localhost, eno1"),
+        Some(23601),
+        None,
+        Some("0.0.0.0:24601"),
+        &["http://localhost:23601", "http://192.168.1.5:23601"],
+    );
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  localhost, eno1 :23601  http://localhost:23601, http://192.168.1.5:23601",
+        "BL5n: a localhost-and-interface row prints its bind, port and urls"
+    );
+}
+
+/// BL5n 3: an `all` row prints `all` as its bind, not the effective wildcard address.
+#[test]
+fn bl5n_3_all_row_prints_its_bind_port_and_urls() {
+    const PATH: &str = "cli::tests::bl5n_3_all_row_prints_its_bind_port_and_urls";
+    let reply = bl5n_reply(
+        Some("all"),
+        Some(23601),
+        None,
+        Some("0.0.0.0:24601"),
+        &["http://localhost:23601", "http://192.168.1.5:23601"],
+    );
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  all :23601  http://localhost:23601, http://192.168.1.5:23601",
+        "BL5n: an all row prints all, its port and its urls"
+    );
+}
+
+/// BL5n guard 4: a `legacy` row (a `Listen` literal, no `bind`) prints its
+/// address as it did before. Green today; it pins that the new form is not
+/// applied to it.
+#[test]
+fn bl5n_4_legacy_row_prints_its_address_as_today() {
+    const PATH: &str = "cli::tests::bl5n_4_legacy_row_prints_its_address_as_today";
+    let reply = bl5n_reply(
+        None,
+        None,
+        Some("0.0.0.0:24601"),
+        Some("0.0.0.0:24601"),
+        &[],
+    );
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  0.0.0.0:24601",
+        "BL5n: a legacy row prints its address as today"
+    );
+}
+
+/// BL5n guard 5: a missing file (no value, no bind) prints the address the node
+/// uses, as today. Green today; the assumption is that the missing row still
+/// carries its effective default address.
+#[test]
+fn bl5n_5_missing_file_prints_its_address_as_today() {
+    const PATH: &str = "cli::tests::bl5n_5_missing_file_prints_its_address_as_today";
+    let mut reply = bl5n_reply(None, None, None, Some("0.0.0.0:24601"), &[]);
+    reply.settings[0].value = None;
+    reply.settings[0].revision = None;
+    let Some(stdout) = bl5n_show(PATH, reply) else {
+        return;
+    };
+    assert_eq!(
+        bl5n_web_line(&stdout),
+        "web.listen  0.0.0.0:24601",
+        "BL5n: a missing file prints its address as today"
+    );
+}

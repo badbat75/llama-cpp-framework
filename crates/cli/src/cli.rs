@@ -969,11 +969,17 @@ fn run_node(c: NodeCmd) -> Result<()> {
 
 /// `pai node show`: each setting as the node uses it (the effective value, the
 /// file's value where no effective one is, `-` where there is none, and the
-/// file's refusal when the file's value is refused), then the gateway's
-/// installed, enabled and state, one line.
+/// file's refusal when the file's value is refused), a listen row holding a
+/// bind printing its bind, its port and its urls instead (BL5n), then the
+/// gateway's installed, enabled and state, one line.
 fn run_node_show(b: &server_control::Backend) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     for row in &reply.settings {
+        // BL5n: the choice of a listen row, literal data, no strings key.
+        if let (Some(bind), Some(port)) = (row.bind.as_deref(), row.port) {
+            println!("{}  {} :{}  {}", row.name, bind, port, row.urls.join(", "));
+            continue;
+        }
         let in_use = row
             .effective
             .as_deref()
