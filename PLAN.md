@@ -155,7 +155,7 @@ The user chose a framework feature over a local polkit rule. Design: `ARCHITECTU
 clients: the group `pai-automation` and the right `tune`" (architect, 2026-12-06). The go-ahead per
 run stays the agents' rule.
 
-- AU1 (manager): `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
+- AU1 built, to commit with BLs4 (their hunks share the manager's files; left from its review: a Tune-only grant passing for `create_model_profile_named`, `write_file_if`, the three entry verbs and the two reads in `au1_tune_grant_e2e`, and Tune-only refusals for `create_instance`, `remove_instance`, `set_hf_token`, the server profile create and delete, `set_instance_profile`, the tags and a server profile `ReadFile`). Was: `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
   entry, the two instance profile reads); everything else stays `configure`.
 - AU2 built (the `tune` action, the `pai-automation` rule first, the empty group; its texts the coordinator's wording, the design gave none).
 - AU3 (manager): `account=<name>` in every manager record.

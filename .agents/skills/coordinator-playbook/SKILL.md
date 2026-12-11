@@ -163,6 +163,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- Never wrap `opencode run` in `timeout` (user, 2026-12-11: a working coder is not stopped); a stuck one shows as a log that stops growing. Killing the wrapper kills opencode too.
 - Never run `xtask build framework` while a web slice has uncommitted fe/ work: it runs `npm ci` (reinstalling fe/node_modules under the running coders and testers) and embeds the working tree's half-done fe/ into the bff; deploy only when fe/ is clean (2026-12-09).
 - A wait loop on `pgrep -f "<pattern>"` (a title, `node check.js`) never ends: its own shell's command line holds the pattern, so pgrep matches itself (lost hours on 2026-11-29 and 2026-12-08); wait on the PID (`while kill -0 <pid>`), on the task notification, or use `"[n]ode check.js"`; never `kill` a `pgrep -f` match blindly.
 - A slice that changes a wire shape across three or more crates (UL1b: manager, both transports, both clients, bff, cli, app)
