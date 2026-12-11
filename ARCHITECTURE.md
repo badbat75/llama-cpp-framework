@@ -75,6 +75,7 @@ Linux system files in `xtask/src/linux/system_files.rs`.
 | `private-ai-bff` / `NT SERVICE\private-ai-bff` | No file but `bff.ini`; the manager's unauthenticated reads; no right of its own | Reads; asking the manager to check a password (`Authenticate`); naming the signed-in user on guarded calls (the `As` methods), the manager re-checking that user's `pai` membership at each call. The manager answers both only to this account ("Acting for a signed-in user") |
 | A desktop user | Their own tree (`settings.ini`, `bench.db`) | `control` (start, stop, restart) in the active session without a password (Linux), as an interactive user (Windows) |
 | An administrator | | `configure` (write a file, start at boot, read the API key) |
+| `private-ai-observer` (designed 2026-12-11, not built: "LV") | The system journal, read only (`systemd-journal`); no network, no device | Answering the bff alone (socket group, `SO_PEERCRED`) the four logs, masked, for a current `pai` member |
 | A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (model profiles: write, create, copy, delete the section; an instance profile's per-model entries: write, add, remove) with no password, from any session |
 
 **Who is an administrator** (user, 2026-11-15, `PLAN.md` step 10 slice 6): a member of the group `pai`,
@@ -2713,7 +2714,7 @@ Test first, Linux first, the Windows halves type-checked; each a useful piece.
    each validation rule refuses its case and the defaults apply; a changed tier starts empty and the
    others keep their rows; a store that cannot be written leaves the live stream running; the file
    size and the bytes written per simulated hour are reported.
-4. **Log consultation.** `ReadLog`/`As`, `GET /api/instances/{id}/log`, the log view. Done when: an
+4. **Log consultation** (superseded 2026-12-11 by "LV: the log screen, read by a small observer service": no manager verb, the reading in `pai-manager observer`). `ReadLog`/`As`, `GET /api/instances/{id}/log`, the log view. Done when: an
    unknown instance is refused with no process spawned; the argument vector is exactly the one above
    (a fake runner); the cursor pages forward; caps hold; a non-`pai` principal is refused; the Windows
    reader pages across `.previous.log` and the current file.
@@ -9557,6 +9558,298 @@ No drawn view changes.
    across the pool, the record and every server file, and blocks a legitimate change of the set on a pin made elsewhere.
    (i) taken. A `none` pin counts as inside any set (CPU only escapes no bound): the user may overrule it, in which case
    DV1b's `dv1b_render_keeps_a_none_pin` flips to a refusal of `none` and the render keeps `pin_inside`.
+
+## LV: the log screen, read by a small observer service (`PLAN.md` "LV", user 2026-12-11): designed 2026-12-11, not built
+
+The requirement (user, 2026-12-11): a log screen in the web UI for members of `pai` only, showing four logs: each
+instance's engine log (llama-server's output), the gateway's request log, the manager's log of who acted and the web
+service's own log; the last 500 lines, then new lines live behind a Follow switch, a text filter and a Download button.
+The user added the same day: the manager must not be weighed down by logs (no long calls or streams held by it for every
+open log screen), with a lean toward a small dedicated reader (b below), which could also serve monitoring metrics.
+
+This section supersedes slice 4 of "Monitoring and log consultation" (`ReadLog` / `ReadLogAs` in the manager) for the
+local node; the rest of that section stands, its sampler re-homed as proposed in "Metrics in the observer" below.
+
+### What exists (read 2026-12-11 at aeb3d889, the uncommitted BLs5/GQ1 work in the tree not counted)
+
+- **Where each log is.** Linux: every one is the journal of its unit (`llama.cpp@<id>.service`, `private-ai-gateway`,
+  `private-ai-manager`, `private-ai-bff`), readable by root and the groups `systemd-journal`, `adm`, `wheel`, which "can
+  read all journal files" (journalctl(1), https://www.freedesktop.org/software/systemd/man/latest/journalctl.html). The
+  bff's account is in none. Windows: the instance's `%ProgramData%\llama.cpp\logs\llama-server@<id>.log` and its
+  `.previous.log` (`paths::instance_log`, kept by `instance_main`); the manager's `%ProgramData%\private-ai\logs\private-ai-manager.log`
+  and `.previous.log` (`action_log.rs` `FileActionLog`, 10 MiB); both folders read by `BUILTIN\Users`
+  (`MachineDataRoot` in `installer/private-ai-framework.wxs` 267: `(A;OICI;0x1200a9;;;BU)`; the engine's `logs\` per
+  `AGENTS.md`). No gateway package on Windows (GW8 planned, its file readable by SYSTEM, Administrators and the
+  gateway's SID only). The Windows bff writes no log: a service's stderr goes nowhere, and `bff.rs` 15,
+  `manager_errors.rs` 20, `serve.rs` 158-217 only `eprintln!`.
+- **What each log carries** (this node's journal, read 2026-12-11):
+  - Engine: llama.cpp's lines `<M.ss.mmm.uuu> <L> <text>` with `L` in `I`, `W`, `E`, `D` (`common/log.cpp` 138-142,
+    v1.1.1); in router mode a child's line arrives as `[<port>] <the child's line>` (`server-models.cpp` 189, forwarded at
+    level OUTPUT, so the router's own verbosity does not filter it); plus `pai-manager run-instance` / `wait-ready` lines and
+    systemd's own (`Started`, `Failed with result`). Request and response bodies, so prompts, are written only at debug
+    level: `SRV_DBG("request:  %s")`, `SRV_DBG("response: %s")` (`server-http.cpp` 73-74) and `converted request`
+    (`server-context.cpp` 6081, 6117, 6380, 6503), all `LOG_DBG` (verbosity 5, `common/log.h` 24, 122). The framework
+    launches with `-lv` from `LogVerbosity`, default 4 (`server_cfg.rs` 395-397, `launch.rs` 80-81), so a shipped
+    instance writes none; a server profile's `LogVerbosity = 5` or a model profile's `verbose` would. Nothing else
+    found prints request text; not proven for every line of llama.cpp.
+  - Gateway: one JSON line per request built by serde, key texts and 64-hex runs redacted, never the prompt, the reply or a
+    key ("The request log"); it carries client addresses and user agents (personal data).
+  - Manager: `action=.. target=.. caller=.. principal=.. outcome=..` (`service.rs` 444, "never a password, never file
+    contents"), plus error lines (paths, systemd texts).
+  - bff: error lines and systemd's.
+  - A grep of 7 days for `token=`, `key=`, `api_key`, `Authorization`, `Bearer`, `hf_<10+ chars>` and URL userinfo found
+    24 engine lines, all llama.cpp's `size_key=32` (a false positive of `key=`), none in the other three.
+- **BLs3's masking** (`pai_core::unit_failure`): `strip_escapes`, control characters removed, `mask_secrets` (URL
+  userinfo dropped; the value of `api_key=`, `token=`, `key=` replaced by `***`, the name matched at a boundary where the
+  char before is not ASCII-alphanumeric, so `size_key=` IS masked), cut at 300 characters. The gateway's `log::redact`
+  (`pai_<8hex>_<64hex>` key texts, any run of 64 lowercase hex).
+- **The bff's session rules**: `Sessions::current` moves the 30 min idle deadline (`session.rs` 51, 278), `peeked` leaves
+  it (306) and gives the id so a refusal can `end` it, `alive(id)` checks without moving (318). `fe/DESIGN.md` section 6
+  "Live state": only a read that leaves the idle deadline may be polled; a poll pauses while the tab is hidden.
+- **The manager's transports**: D-Bus methods run on `blocking::unblock` (`dbus.rs` 131-137); the Windows pipe server
+  spawns one thread per connection (`windows/pipe_server.rs` 80), frames of at most 1 MiB.
+
+### Measured volumes (this node, the 24 h to 2026-12-11)
+
+| Log | Lines | Bytes | Peak |
+| --- | --- | --- | --- |
+| Every `llama.cpp@*` | 4 157 | 549 KB (132 B a line) | 384 lines in one second (a model load) |
+| `private-ai-manager` | 493 | 60 KB | |
+| `private-ai-gateway` | 402 | 75 KB | |
+| `private-ai-bff` | 180 | 18 KB | |
+
+`journalctl -u 'llama.cpp@*' -o json -n 500`: 0.10 s wall, 0.02 s user CPU, peak RSS 205 MB (mapped journal files, page
+cache, not private memory); 600 KB of JSON with every field, 257 KB with `--output-fields=MESSAGE,_SYSTEMD_UNIT,PRIORITY`
+(the cursor and timestamps always come, journalctl(1) `--output-fields`). A `journalctl -f -o json -n 500` waiting for
+lines: 44 MB RSS, again mostly mapped files. So the bytes are small; what costs is held calls, threads and children.
+
+### Who reads: the options
+
+| | (a) The manager only authorizes | **(b) A small observer service** | (c) The bff in `systemd-journal` | (d) The manager reads and follows |
+| --- | --- | --- | --- | --- |
+| Shape | `MayReadLogsAs(principal)` answers a short-lived grant; someone else reads | `pai-manager observer`, its own account in `systemd-journal`, socket-activated, answering the bff only; reads, follows, masks | the bff runs `journalctl` itself with fixed filters | `ReadLogAs(log, cursor, wait)` long-polled, or polled |
+| Manager load per follower | one call per stream open; but the reading is still somewhere: (b) or (c) | none | none | one blocking thread and one `journalctl` child (44 MB RSS, mostly page cache) held per wait, renewed every 25 s; one pending reply on the bff's bus connection (dbus-daemon's `max_replies_per_connection` default unverified); on Windows one pipe thread per held call. Polled instead: one child per poll, 0.02 s CPU each (measured), 2% of a core per watched log at 1 s, in root |
+| Reading the manager's log when the manager is down or hung | no (the grant needs it) | yes | yes | no |
+| Who parses untrusted engine text | the reader | an account with no network and no right but the journal | the network-facing bff | root |
+| Blast radius of a compromise | as the reader | the observer: the whole system journal, but no network (`PrivateNetwork=yes`), reachable only by the bff's account through a 0660 socket. The bff: the four masked logs, as today it can already act as any `pai` member through the `As` verbs | an RCE in the bff (HTTP parser, the web UI's API) reads every unit's journal: other users' sessions, `sudo` command lines, SSH logins, kernel messages, whatever other services log, none of which a `pai` member sees in the web UI | root's, as today |
+| New parts | a grant format and a key or a call back to the manager, plus (b) or (c) | a role, an account, a unit and a socket unit in `-core`, a small framed protocol | one group in the bff's unit | a verb on two transports, PROTOCOL 12 |
+| Test effort | the highest (grant, expiry, replay, and the reader) | moderate (fake runner, fake group lookup, socket pair) | low | moderate |
+
+(a) is not a shape on its own: the reading still happens in (b) or (c), and its grant only adds a key or a dependency on the
+manager; the observer can apply the very check the manager applies on Linux (`accounts::group_names`, `getgrouplist`, no
+privilege needed, the same binary). (c) is the cheapest to build and widens the network-facing process's read from nothing to
+the whole system journal. (d) is what the first brief asked; with the bff fanning out it would hold at most one wait per
+watched log, which is cheap, but it puts untrusted text parsing in root and makes the manager's own log unreadable exactly
+when the manager is in trouble.
+
+**Recommended: (b)**, the user's lean. It keeps the manager out of logs entirely (no verb, no PROTOCOL change), moves the
+parsing of engine output out of root, keeps the bff's account free of the journal, and still reads the manager's log when the
+manager is down. Its cost is one more unit and account, which a role of the same binary keeps small (the precedent: the
+director and the helper, Part 2, "One binary, two roles").
+
+### The observer (Linux)
+
+- **Role and binary.** `pai-manager observer`, a subcommand of the same binary (one codebase, as the user wants for the
+  director); a role chosen by subcommand, never by a config key. At euid 0 it refuses to start (as the director). It shares
+  `pai-core` (masking, framing) and `accounts::group_names`.
+- **Account and groups.** Static system user `private-ai-observer` (sysusers in `-core`, no home, no shell), its unit
+  `SupplementaryGroups=systemd-journal`. No other group: not `pai`, not `private-ai`, not `render`/`video` (metrics may add
+  one later, below).
+- **Units, in `-core`.** `private-ai-observer.socket`: `ListenStream=/run/private-ai-observer.sock`,
+  `SocketUser=private-ai-observer`, `SocketGroup=private-ai-bff`, `SocketMode=0660`, `Accept=no` (systemd.socket(5),
+  https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html); enabled with `-core`, so the observer is
+  started on the first connect and its fd taken from `LISTEN_FDS` / `LISTEN_PID` at fd 3 (sd_listen_fds(3),
+  https://www.freedesktop.org/software/systemd/man/latest/sd_listen_fds.html). `private-ai-observer.service`:
+  `User=private-ai-observer`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`,
+  `PrivateNetwork=yes` ("sockets allocated through .socket units are allocated in the host's network namespace ... good
+  practice to run services in their own network namespace", systemd.socket(5)), `RestrictAddressFamilies=AF_UNIX`,
+  `NoNewPrivileges=yes`, `MemoryMax=256M`, `TasksMax=64`. It exits after 5 minutes with no connection; systemd starts it
+  again at the next. The bff reaches the socket under its own `ProtectSystem=strict` as it reaches the D-Bus socket today
+  (a connect to a socket inode is not refused on a read-only mount: write checks for read-only mounts apply to regular
+  files, directories and links; preference to confirm on the deploy, the slice's check).
+- **Who may connect.** The socket's mode lets only root and the group `private-ai-bff` connect; the observer also checks
+  `SO_PEERCRED`'s uid against `private-ai-bff`'s (unix(7), https://man7.org/linux/man-pages/man7/unix.7.html), and closes
+  any other peer before reading a byte. A Prometheus scraper is not a peer (metrics, below).
+- **Who may read.** Each request names the principal (the session's user, as the `As` verbs); the observer answers only
+  when that user is a current member of `pai` (`group_names`), else `NotAuthorized`, which the bff maps as every manager
+  refusal (403 ending the session). A follow re-checks the membership every 60 s and closes the stream on a loss. The bff
+  vouches for the principal exactly as it does to the manager; a compromised bff reads the four masked logs, nothing more.
+- **Protocol.** The manager pipe's framing (u32 little-endian length, a JSON body of at most 1 MiB,
+  `pai_core::client::pipe`), which already runs over any `Read + Write` stream. One request per connection:
+  - `Tail {log, principal, lines}` answers `{lines: [{cursor, time, text}], cursor, truncated}` and closes; `lines` 1 to
+    500 for the screen, the download asking up to 10 000 in frames of at most 512 KiB, the last frame `done`.
+  - `Follow {log, principal, after}` answers frames `{lines, cursor}` as lines arrive, batched at most every 250 ms and 200
+    lines a frame, a `{heartbeat}` frame every 15 s, a `{gap}` frame when the bff's side falls 5 000 lines behind (the
+    lines skipped, the cursor moved on), until either side closes, the membership is lost, or the child ends.
+  - `log` is an enum: `{"instance": "<id>"}`, `"gateway"`, `"manager"`, `"web"`. The id must pass
+    `paths::valid_instance_id` (1 to 32 of `[a-z0-9-]`, first alphanumeric): no `*`, `?` or `[`, so the unit name is never
+    a `journalctl -u` pattern. No path, unit name or option ever comes from the client. The observer does not read the
+    instance record: an id that names no instance reads an empty journal; the bff answers 404 before asking for an id its
+    instance list does not hold.
+- **The read: `journalctl` with a fixed argument vector**, as BLs3 does (no shell, `Command::new("/usr/bin/journalctl")`):
+  `-u <unit> -o json --output-fields=MESSAGE,PRIORITY --no-pager -q` plus `-n <lines>` for a tail, `--after-cursor=<c>`
+  for a resume, `-f` for a follow, each cursor one argv element. A cursor is journalctl's own `__CURSOR` (its format
+  "private and subject to change", journalctl(1) `--show-cursor`), accepted back only up to 512 bytes of
+  `[A-Za-z0-9=;_-]`, else `log-bad-cursor`. A tail child is killed at 5 s; its output read on its own thread to the cap,
+  as `Journalctl::error_line`. Keeping the journal's cursor keeps the positions a future collector speaks
+  ("A future central log collector"). Rejected: `sd_journal` through libsystemd FFI (sd-journal(3)): one more C
+  dependency (LGPL-2.1-or-later) in the build for a reader that the measured 0.02 s child already serves.
+- **`MESSAGE` as journalctl gives it**: a string, or an array of byte values when it is not printable UTF-8
+  (journalctl(1), `-o json`); the observer decodes the array lossily before the masking.
+- **Bounds.** At most 16 connections at once (one more is closed at accept), each child's output capped, each line cut at
+  2 048 characters after masking, a tail answer at 512 KiB (fewer lines and `truncated` past it).
+
+### The lines: dropped, cleaned, masked (one function in `pai-core`, `log_view`)
+
+Every log goes through the same steps, in this order; the Windows reader (below) uses the same function.
+
+1. **Dropped, engine log only: debug lines.** A line whose llama.cpp level is `D`, with or without the router's
+   `[<port>]` prefix, and every line after it with no llama.cpp prefix until the next prefixed line (a multi-line debug
+   message continues unprefixed: `common/log.cpp` writes the prefix only on a new message). This is what keeps prompts out
+   even when an administrator sets `LogVerbosity = 5` or `verbose`: the bodies are written only at debug level (above).
+   No setting is refused for it (question 5).
+2. **Cleaned**: escape sequences and control characters out (BLs3's `strip_escapes` and filter), so no line forges another
+   in the page or in the download.
+3. **Masked**: BLs3's `mask_secrets` (URL userinfo, `token=`, `key=`, `api_key=`), the gateway's `redact` (key texts, 64-hex
+   runs), and the value after `Bearer ` and after `Authorization:`, each replaced by `***`. One change to BLs3's rule
+   (question 4): the boundary before a name also excludes `_`, so llama.cpp's `size_key=32` stays readable (`api_key=`
+   keeps its own entry); the failure line shares the change.
+4. **Cut** at 2 048 characters.
+
+What each log keeps: the engine's `I`, `W`, `E` lines and our own and systemd's lines; the gateway's whole JSON lines
+(client addresses and user agents included: an administrator's view, as journalctl already shows them to `adm`); the
+manager's records (user names, bus names, targets) and errors; the bff's lines. What is never shown: prompts and replies
+(not written at the default level, dropped with the debug lines otherwise), key texts, URL passwords, token values.
+
+### The bff: routes, follow, download
+
+All behind the session, the `Host` guard; `{log}` is `instance/{id}`, `gateway`, `manager` or `web`.
+
+| Route | Session | Answer |
+| --- | --- | --- |
+| `GET /api/logs/{log}` | `current` (opening the screen or switching log is the user's act) | `{lines: [{id, time, text}], cursor}`, the last 500; `id` the cursor, `time` UTC text or `null` |
+| `GET /api/logs/{log}/stream` | `peeked`, then `alive(id)` at each batch and every 15 s | `text/event-stream`: `event: lines` with `id:` the batch's last cursor, `event: gap`, `event: restarted` (Windows: a new run's file), a comment every 15 s; `Last-Event-ID` resumes after that cursor (HTML standard, server-sent events, https://html.spec.whatwg.org/multipage/server-sent-events.html; axum `sse`, https://docs.rs/axum/latest/axum/response/sse/index.html) |
+| `GET /api/logs/{log}/download` | `current` | `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="<log>-<host>-<UTC>.log"`, `Cache-Control: no-store`; the same masked lines, at most 10 000 lines or 5 MiB, whichever comes first, a last line saying so when cut |
+
+- **Follow never renews the session.** The stream is opened with `peeked`; it ends when `alive` turns false (sign-out, the
+  30 min idle passing with no user act, another route's refusal ending it) or when the observer refuses the principal (403,
+  the session ended). So a Follow left on in an idle tab ends with the session, which is the idle end; no separate timer.
+  The page closes the `EventSource` while the tab is hidden and reopens it with `Last-Event-ID` on return (DESIGN.md
+  section 6's pause rule).
+- **Limits**: 2 streams per session (a third is 429 `log-streams-full`), 8 per bff; each stream's buffer 1 000 lines, a slow
+  browser past it gets `gap`. One upstream `Follow` connection per stream (no sharing across users: each principal is
+  checked by the observer on its own connection; at 8 streams that is 8 `journalctl -f` children, mostly page cache).
+- **The filter is the page's**, over the lines it holds: no server-side `--grep` (a pattern from the client in the reader's
+  argv, and PCRE's cost there). The download is the whole bounded log, not the filtered view (question 3).
+- **Failures**: 503 `log-unavailable` when the socket is missing or does not answer within 5 s (an older `-core`, the unit
+  masked), 404 `log-unknown` for an instance id not in `/api/instances` and for `gateway` when the gateway is not installed,
+  400 `log-bad-cursor`, 403 ending the session on the observer's refusal, 502 `client-other` otherwise; the keys in
+  `checks.rs`'s list, both strings files.
+
+### Windows (type-checked, CI where named)
+
+No observer: on Windows the two logs that exist are files every local user already reads (`BUILTIN\Users` read, above), and
+every web user is a local account (sign-in is `LogonUserW`), so the bff reading them itself widens nothing. The bff reads
+them read-only, sharing read and write so the writer is never blocked: tail = the last 500 lines of `.previous.log` then the
+current file; follow = a size check once a second per stream, the appended bytes read; the cursor is
+`<file id>:<offset>` (the file's index from `GetFileInformationByHandle`), so a new run's file (the old one renamed to
+`.previous.log` by `instance_main`) reads as `restarted` from offset 0. Lines go through the same `log_view` (the time
+`null`: llama.cpp's stamps are relative, `FileActionLog` writes none). Unverified: whether `NT SERVICE\private-ai-bff`'s
+token holds `BUILTIN\Users`; if not, the framework MSI grants that SID read on the two `logs\` folders with
+`util:PermissionEx` (the playbook's MSI pitfall). The gateway's log appears with GW8 (its folder then also granted to the
+bff's SID), the bff's own with a later slice (a `FileActionLog`-style file the bff writes, which needs a folder the bff's
+SID may write); until then the screen lists them as not on this node (404 `log-unknown`).
+
+### Who may read which log
+
+Only `pai` members, every log, on both systems. The web UI admits only `pai` members, so the question is whether a
+desktop user with `control` (start and stop) but outside `pai` should get instance logs through any client. Recommended:
+**no** (question 2). `control` is given to every active-session user without a password; the engine log carries paths,
+addresses, model names and, when an administrator raised the verbosity, more. BLs3's one masked error line of a failed run
+stays the only engine text `control` gets. Such a user in `adm` reads the journal anyway, by the OS's own rule.
+
+### Metrics in the observer (follow-up slices, after the logs)
+
+The user asked whether the observer could also serve monitoring metrics. Yes, as one observability service, for the sources
+that need no root and no network:
+
+| Metric source | Today | In the observer |
+| --- | --- | --- |
+| 13d's live sampler and history (`pai-hwmon`: amdgpu sysfs, `/proc`, disk stats, NVML; the RRD tiers in SQLite) | designed in the manager, not built | **moved here** (13d already noted the sources need no root and proposed an unprivileged sampler as the fallback). `Metrics`, `MetricsHistory` become observer requests on the same socket; the store at `/var/lib/private-ai-observer/metrics.db` (`StateDirectory=private-ai-observer`, 0700) instead of the manager's. NVML needs `/dev/nvidia*`: then `PrivateDevices=no` with `DeviceAllow=` for those nodes only (systemd.resource-control(5)); amdgpu sysfs needs nothing |
+| LM's live VRAM (`NodeInfo` rows, sysfs 0444) | built, in the manager | **stays** until the live sampler lands; then the node page reads the observer's stream and `NodeInfo` keeps its facts (driver, versions) |
+| The gateway's `GET /metrics` (GW4m) | designed, the gateway's own listener with an API key | **stays in the gateway**: its counters live in the relay; the observer neither scrapes nor proxies it |
+| Instances' `/slots`, `/metrics` (llama-server's own; `--metrics` off by default) | not read | **not now**: reading an instance's port needs the host's network, which would cost the observer `PrivateNetwork=yes` (a private namespace has its own loopback only, systemd.exec(5)). If wanted, a later decision: the gateway already sees every request's timings (GW4m) |
+| A Prometheus scrape of the node's own metrics | 13d slice 5, later | later, as a **second socket unit** on `127.0.0.1` (a `ListenStream=127.0.0.1:<port>` socket, passed in like the first, so the process keeps `PrivateNetwork=yes`), with its own authentication decided then; the bff-only socket is not opened to it |
+
+The metrics requests come through the bff as the logs do; in step 14 the director reaches a node's observer through the
+node's manager or its own mTLS endpoint, decided with Part 2 (not designed here).
+
+### What stays in the manager
+
+Everything that writes or controls; `Authenticate`; the `As` gate; BLs3's `InstanceFailure` (one masked line for whoever may
+start the instance, read once per failed run); `NodeInfo` with LM's VRAM until the observer's sampler replaces it. The manager
+gets no log verb and no follower.
+
+### Trust boundaries
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Browser to bff | the session (a `pai` member), the `Host` guard | with a session: read the four masked logs, 2 streams | 401; a dead session ends the stream |
+| bff to observer | socket mode 0660 group `private-ai-bff`, then `SO_PEERCRED` uid | as the bff: name any current `pai` member, read the four masked logs; no other unit, path or option | peer closed; `NotAuthorized` for a non-member; 16 connections |
+| Observer to the journal | its account in `systemd-journal` | a compromised observer reads the whole system journal, with no network, no device, no write, its only peer the bff | a child past 5 s killed; caps |
+| bff to the files (Windows) | its service SID, read only | what every local user already reads | read refused: 503 |
+
+### Keeps, moves, removes
+
+Keeps the manager, its protocol (no PROTOCOL change), its gates and BLs3. Adds a role, an account, two units in `-core`, a
+`pai-core` module (`log_view`, with BLs3's masking moved into it) and the bff routes. Moves 13d's planned sampler and store from
+the manager to the observer (a user decision, question 1). Removes nothing built. The drawn views
+(`docs/architecture/{infrastructure,system}.html`) gain the observer, its account and its socket.
+
+### Slices (each test first; Linux checked, Windows type-checked)
+
+1. **LV1 (`pai-core` `log_view`).** The line pipeline. Red: a router-forwarded `D` line and its unprefixed continuation
+   dropped, the next `I` line kept; an escape and a control character removed; `token=`, `api_key=`, URL userinfo,
+   `Bearer`, a gateway key text masked; `size_key=32` kept; a 3 000-character line cut at 2 048; a journalctl `MESSAGE` byte
+   array decoded. Done when they pass and BLs3's tests still pass on the shared masking.
+2. **LV2 (`pai-manager observer`, Linux).** The role: request parse, the log enum to the exact argv (a fake runner records
+   it), an invalid id refused with no child, a bad cursor refused, a non-member refused (a fake group lookup), a peer of
+   another uid closed before reading, `Tail` bounds (500, 512 KiB, `truncated`, the 5 s kill), `Follow` frames with heartbeat,
+   the 60 s membership re-check closing the stream, the 17th connection closed, the euid 0 refusal. Done when they pass over a
+   socket pair and `pai-manager --lib`'s time is reported.
+3. **LV3 (`xtask` system files, `-core`).** sysusers `private-ai-observer`, the socket and service units with the hardening
+   above, enabled in the postinst. Red: the unit texts pinned. Done when the xtask tests pass, and on the deploy
+   `systemctl status private-ai-observer.socket` listens and a tail through the socket as `private-ai-bff` answers the
+   manager's last lines (the coordinator's deploy check).
+4. **LV4 (`pai-bff`): tail and download.** The observer client (the pipe framing over `UnixStream`), the two routes, the
+   errors, `current`, the 404 for an id not in the list. Red against a fake observer. Done when they pass.
+5. **LV5 (`pai-bff`): the stream.** SSE, `peeked`, `alive` at each batch and every 15 s with a fake clock, `Last-Event-ID`,
+   the caps (429), `gap`, the 403 ending the session. Done when they pass and no test sleeps.
+6. **LV6 (`pai-bff` Windows, type-checked, Windows CI).** The file reader: tail across `.previous.log` and the current file,
+   follow by offset, `restarted` on a new file id, `log_view` applied. Red: pure functions over temp files. Done when the type
+   check is green and a CI step reads an instance's log through `/api/logs/instance/{id}`; the CI run also answers whether
+   the bff's SID reads `logs\` without a grant.
+7. **LV7 (web, after the designer's brief).** The screen: log picker, the 500 lines, Follow, filter, Download, the states.
+   Done when the brief's tests pass and the designer's review is clean.
+8. **LV8 (docs).** `crates/bff/README.md` routes, `crates/README.md` the observer role, `docs/build-packaging.md` the new
+   units and account, `AGENTS.md`'s map line.
+9. **Later, metrics (after LV7, if the user confirms question 1):** M1 13d slice 1 (readings move to `pai-hwmon`) unchanged;
+   M2 the live sampler and stream in the observer; M3 history; M4 the loopback scrape socket, when a collector is wanted.
+
+### Questions for the user (recommendation first)
+
+1. Who reads the logs: **(b) the observer** (recommended); (d) the manager; (c) the bff in `systemd-journal`. And with (b):
+   **the 13d sampler and its store move to the observer too** (recommended: no root needed, one observability service), or
+   stay in the manager as accepted on 2026-11-21.
+2. Instance logs for a desktop user with `control` outside `pai`: **no, `pai` only** (recommended); yes, through `pai`.
+3. Download: **the whole bounded log** (recommended: the filter is a view); the filtered lines.
+4. Masking boundary: **treat `_` as part of a name, so `size_key=` stays readable** (recommended; BLs3's failure line shares
+   it); keep BLs3's rule as it is.
+5. Verbose engines: **drop debug lines in the observer and allow any `LogVerbosity`** (recommended); also refuse
+   `LogVerbosity` above 4 and `verbose` in the profiles.
+
+
+**Decided by the user (2026-12-11):** the observer reads the logs (option b) and also takes the 13d sampler and its history store; Download gives the whole masked log, bounded (10 000 lines or 5 MiB), whatever the filter shows; debug lines are dropped and any `LogVerbosity` stays allowed; `_` counts as part of a name in the masking, so `size_key=` stays readable (BLs3's failure line shares the change). **Decided by the coordinator (open to the user):** only members of `pai` read the logs; a desktop user with `control` outside `pai` keeps BLs3's one failure line.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
