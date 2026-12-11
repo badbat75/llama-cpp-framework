@@ -9559,7 +9559,7 @@ No drawn view changes.
    (i) taken. A `none` pin counts as inside any set (CPU only escapes no bound): the user may overrule it, in which case
    DV1b's `dv1b_render_keeps_a_none_pin` flips to a refusal of `none` and the render keeps `pin_inside`.
 
-## LV: the log screen, read by a small observer service (`PLAN.md` "LV", user 2026-12-11): designed 2026-12-11, not built
+## LV: the log screen, read by a small observer service (`PLAN.md` "LV", user 2026-12-11): designed 2026-12-11, the observer built (LV2, LV3), amended after LV4's tests met it
 
 The requirement (user, 2026-12-11): a log screen in the web UI for members of `pai` only, showing four logs: each
 instance's engine log (llama-server's output), the gateway's request log, the manager's log of who acted and the web
@@ -9675,12 +9675,19 @@ director and the helper, Part 2, "One binary, two roles").
   refusal (403 ending the session). A follow re-checks the membership every 60 s and closes the stream on a loss. The bff
   vouches for the principal exactly as it does to the manager; a compromised bff reads the four masked logs, nothing more.
 - **Protocol.** The manager pipe's framing (u32 little-endian length, a JSON body of at most 1 MiB,
-  `pai_core::client::pipe`), which already runs over any `Read + Write` stream. One request per connection:
-  - `Tail {log, principal, lines}` answers `{lines: [{cursor, time, text}], cursor, truncated}` and closes; `lines` 1 to
-    500 for the screen, the download asking up to 10 000 in frames of at most 512 KiB, the last frame `done`.
-  - `Follow {log, principal, after}` answers frames `{lines, cursor}` as lines arrive, batched at most every 250 ms and 200
-    lines a frame, a `{heartbeat}` frame every 15 s, a `{gap}` frame when the bff's side falls 5 000 lines behind (the
-    lines skipped, the cursor moved on), until either side closes, the membership is lost, or the child ends.
+  `pai_core::client::pipe`), which already runs over any `Read + Write` stream. One request per connection; a line is
+  always `{"text": <string>, "time": <whole seconds since the Unix epoch, UTC> | null}` (amended 2026-12-11, below):
+  - `{"Tail": {"log", "principal", "lines"}}`, `lines` 1 to 10 000 (500 for the screen, 10 000 for the download), answers
+    one or more frames `{"lines": [..]}` in log order, each at most 1 MiB once escaped, the LAST one also carrying
+    `"cursor"` (the last entry's, `null` for an empty log), `"truncated"` and `"done": true`, then closes. Every tail
+    ends with exactly one `done` frame, an empty log included (`{"lines": [], "cursor": null, "truncated": false,
+    "done": true}`).
+  - `{"Follow": {"log", "principal", "after"}}` answers a frame `{"lines": [..], "cursor"}` per journal entry as it
+    arrives (at most 200 lines and 1 MiB a frame, an entry split over several), a `{"heartbeat": true}` frame every 15 s,
+    until either side closes, the membership is lost (a `not-authorized` frame) or the child ends. No batching and no
+    `gap` in the observer: a slow bff blocks the observer's write and so `journalctl -f`'s pipe (bounded by both
+    buffers); the 250 ms batching and the `gap` belong to the bff's SSE side (LV5).
+  - A refusal is one frame `{"error": <key>}`, the key `log-bad-request`, `log-bad-cursor` or `not-authorized`.
   - `log` is an enum: `{"instance": "<id>"}`, `"gateway"`, `"manager"`, `"web"`. The id must pass
     `paths::valid_instance_id` (1 to 32 of `[a-z0-9-]`, first alphanumeric): no `*`, `?` or `[`, so the unit name is never
     a `journalctl -u` pattern. No path, unit name or option ever comes from the client. The observer does not read the
@@ -9696,8 +9703,13 @@ director and the helper, Part 2, "One binary, two roles").
   dependency (LGPL-2.1-or-later) in the build for a reader that the measured 0.02 s child already serves.
 - **`MESSAGE` as journalctl gives it**: a string, or an array of byte values when it is not printable UTF-8
   (journalctl(1), `-o json`); the observer decodes the array lossily before the masking.
-- **Bounds.** At most 16 connections at once (one more is closed at accept), each child's output capped, each line cut at
-  2 048 characters after masking, a tail answer at 512 KiB (fewer lines and `truncated` past it).
+- **Bounds.** At most 16 connections at once (one more is closed at accept), each follow line of journalctl's JSON at
+  64 KiB (a longer entry dropped whole), each shown line cut at 2 048 characters after masking, a tail answer at
+  `lines` shown lines and 5 MiB of text, the newest kept (`truncated` when a cap or the 5 s kill cut it). A tail is read
+  as a stream: each entry parsed as journalctl writes it and its shown lines pushed into a queue that drops its oldest
+  past the caps, so a connection holds at most the 5 MiB of text, never journalctl's JSON whole (measured 2026-12-11:
+  `journalctl -u 'llama.cpp@*' -o json --output-fields=MESSAGE,PRIORITY -n 10000` wrote 4.67 MB in 0.29 s; 16
+  connections at about 7 MiB each stay under `MemoryMax=256M`).
 
 ### The lines: dropped, cleaned, masked (one function in `pai-core`, `log_view`)
 
@@ -9727,9 +9739,9 @@ All behind the session, the `Host` guard; `{log}` is `instance/{id}`, `gateway`,
 
 | Route | Session | Answer |
 | --- | --- | --- |
-| `GET /api/logs/{log}` | `current` (opening the screen or switching log is the user's act) | `{lines: [{id, time, text}], cursor}`, the last 500; `id` the cursor, `time` UTC text or `null` |
+| `GET /api/logs/{log}` | `current` (opening the screen or switching log is the user's act) | `{lines: [{time, text}], cursor, truncated}`, the last 500; `time` UTC text (`2026-12-11T09:14:03Z`, node.rs `utc_text`) or `null`, `cursor` the done frame's (the stream's `Last-Event-ID` start), no per-line id |
 | `GET /api/logs/{log}/stream` | `peeked`, then `alive(id)` at each batch and every 15 s | `text/event-stream`: `event: lines` with `id:` the batch's last cursor, `event: gap`, `event: restarted` (Windows: a new run's file), a comment every 15 s; `Last-Event-ID` resumes after that cursor (HTML standard, server-sent events, https://html.spec.whatwg.org/multipage/server-sent-events.html; axum `sse`, https://docs.rs/axum/latest/axum/response/sse/index.html) |
-| `GET /api/logs/{log}/download` | `current` | `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="<log>-<host>-<UTC>.log"`, `Cache-Control: no-store`; the same masked lines, at most 10 000 lines or 5 MiB, whichever comes first, a last line saying so when cut |
+| `GET /api/logs/{log}/download` | `current` | `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="<log>-<host>-<UTC>.log"`, `Cache-Control: no-store`; `<log>` is `manager`, `web`, `gateway` or `instance-<id>`; the same masked lines asked as `lines: 10000`, one per line as `<UTC time> <text>` (the text alone when `time` is `null`), at most 10 000 lines or 5 MiB, whichever comes first, a last line saying so when cut (by the observer's `truncated` or by the bff's own cap) |
 
 - **Follow never renews the session.** The stream is opened with `peeked`; it ends when `alive` turns false (sign-out, the
   30 min idle passing with no user act, another route's refusal ending it) or when the observer refuses the principal (403,
@@ -9741,10 +9753,23 @@ All behind the session, the `Host` guard; `{log}` is `instance/{id}`, `gateway`,
   checked by the observer on its own connection; at 8 streams that is 8 `journalctl -f` children, mostly page cache).
 - **The filter is the page's**, over the lines it holds: no server-side `--grep` (a pattern from the client in the reader's
   argv, and PCRE's cost there). The download is the whole bounded log, not the filtered view (question 3).
-- **Failures**: 503 `log-unavailable` when the socket is missing or does not answer within 5 s (an older `-core`, the unit
-  masked), 404 `log-unknown` for an instance id not in `/api/instances` and for `gateway` when the gateway is not installed,
-  400 `log-bad-cursor`, 403 ending the session on the observer's refusal, 502 `client-other` otherwise; the keys in
-  `checks.rs`'s list, both strings files.
+- **Failures** (amended 2026-12-11): 503 `log-unavailable` when the connect fails (no socket, refused, denied: an older
+  `-core`, the socket unit stopped or masked) or the `done` frame has not arrived within the bound; 404 `log-unknown` for a
+  `{log}` that is none of the four, and for an instance id not in the manager's instance list read as the signed-in user
+  (`InstancesAs`, the read `GET /api/instances` makes, its own failures mapped as that route maps them, a refusal 403
+  ending the session), the observer then not connected; 403 `session-not-administrator` ending the session on the
+  observer's `not-authorized` frame; 502 `client-other` for any other error frame, an unreadable frame (no JSON, over
+  1 MiB, no `lines` array of `{text: string}`), or a close before the `done` frame (the 17th connection the observer closes
+  at accept included); the observer's detail never in the body. `log-bad-cursor` is 400 on the stream only (LV5): the
+  tail sends no cursor. The keys in `checks.rs`'s list, both strings files.
+- **Where and how long.** The socket path is a constant in the bff, `/run/private-ai-observer.sock` (the socket unit's
+  `ListenStream=`), never a `bff.ini` key; the bound is 10 s for the whole answer, connect to `done` (the observer kills
+  a tail child at 5 s and then answers its partial, `truncated`; a 5 s bound in the bff would race that kill and turn a
+  slow journal into a 503). Tests pass both.
+- **The gateway's log, Linux.** No 404 and no manager call: the bff asks the observer, and a gateway never installed reads
+  an empty journal (one that was installed and removed keeps its old lines, which an administrator may want). Whether the
+  page lists the gateway at all is the web UI's, from `GET /api/gateway`'s `installed` (the designer's brief). On Windows
+  `gateway` and `web` are 404 `log-unknown` until they have a file (below).
 
 ### Windows (type-checked, CI where named)
 
@@ -9821,20 +9846,53 @@ the manager to the observer (a user decision, question 1). Removes nothing built
    above, enabled in the postinst. Red: the unit texts pinned. Done when the xtask tests pass, and on the deploy
    `systemctl status private-ai-observer.socket` listens and a tail through the socket as `private-ai-bff` answers the
    manager's last lines (the coordinator's deploy check).
-4. **LV4 (`pai-bff`): tail and download.** The observer client (the pipe framing over `UnixStream`), the two routes, the
-   errors, `current`, the 404 for an id not in the list. Red against a fake observer. Done when they pass.
-5. **LV5 (`pai-bff`): the stream.** SSE, `peeked`, `alive` at each batch and every 15 s with a fake clock, `Last-Event-ID`,
+4. **LV2f (`pai-manager observer`), before LV4 can pass.** The tail as amended: `lines` 1 to 10 000 (`tail_argv` and the
+   parse); the answer in frames of at most 1 MiB escaped, the last with `cursor`, `truncated` and `"done": true`, an empty
+   log one such frame; each line `{text, time}` from the entry's `__REALTIME_TIMESTAMP` (a decimal string of microseconds,
+   journalctl(1) `--output-fields`: it is always printed) divided to whole seconds, `null` when absent or not a number,
+   in tail and follow frames alike; the caps `lines` and 5 MiB of text, newest kept, replacing 512 KiB and the drop-to-fit
+   of LV2d; the tail read as a stream through `BoundedLines` into a capped queue (the `Ring` and its 4 MiB `out_max`
+   go: `Journal::tail` gives a `BufRead`); a child killed at 5 s answers what it wrote with `truncated: true`. Red: 10 000
+   accepted and 10 001 refused with no child; a 3-frame answer whose concatenated lines are the newest, only the last
+   `done`; an empty log's one frame; `time` from a fixture entry and `null` without one; 5 MiB kept from 6 MiB, newest;
+   a killed child `truncated`. Done when they pass with LV2's other tests and `pai-manager --lib`'s time is reported.
+5. **LV4 (`pai-bff`): tail and download.** The observer client (the pipe framing over `UnixStream`), the two routes, the
+   errors, `current`, the 404 for an id not in the list. Red against a fake observer (`crates/bff/tests/lv4_logs.rs`,
+   `#![cfg(unix)]`; its `tail_frame` and empty-log frame carry `"done": true`). Done when they pass.
+6. **LV5 (`pai-bff`): the stream.** SSE, `peeked`, `alive` at each batch and every 15 s with a fake clock, `Last-Event-ID`,
    the caps (429), `gap`, the 403 ending the session. Done when they pass and no test sleeps.
-6. **LV6 (`pai-bff` Windows, type-checked, Windows CI).** The file reader: tail across `.previous.log` and the current file,
+7. **LV6 (`pai-bff` Windows, type-checked, Windows CI).** The file reader: tail across `.previous.log` and the current file,
    follow by offset, `restarted` on a new file id, `log_view` applied. Red: pure functions over temp files. Done when the type
    check is green and a CI step reads an instance's log through `/api/logs/instance/{id}`; the CI run also answers whether
    the bff's SID reads `logs\` without a grant.
-7. **LV7 (web, after the designer's brief).** The screen: log picker, the 500 lines, Follow, filter, Download, the states.
+8. **LV7 (web, after the designer's brief).** The screen: log picker, the 500 lines, Follow, filter, Download, the states.
    Done when the brief's tests pass and the designer's review is clean.
-8. **LV8 (docs).** `crates/bff/README.md` routes, `crates/README.md` the observer role, `docs/build-packaging.md` the new
+9. **LV8 (docs).** `crates/bff/README.md` routes, `crates/README.md` the observer role, `docs/build-packaging.md` the new
    units and account, `AGENTS.md`'s map line.
-9. **Later, metrics (after LV7, if the user confirms question 1):** M1 13d slice 1 (readings move to `pai-hwmon`) unchanged;
+10. **Later, metrics (after LV7, if the user confirms question 1):** M1 13d slice 1 (readings move to `pai-hwmon`) unchanged;
    M2 the live sampler and stream in the observer; M3 history; M4 the loopback scrape socket, when a collector is wanted.
+
+### Amended after the built observer met LV4's tests (architect, 2026-12-11; within the user's decisions)
+
+The observer as built (`crates/manager/src/observer/`, uncommitted) sent `{"text"}` lines with one top-level cursor, refused
+`lines` over 500 and had no `done`; the LV4 tests asked `lines: 10000`, several frames and a `done`. Decided, and written
+into the sections above:
+
+1. **Line shape: `{text, time}`, no per-line cursor or id.** The built shape wins for the cursor: one per answer (the
+   done frame's) and one per follow frame is all the stream's resume needs, so a per-line cursor (about 150 bytes a line,
+   a third of the measured JSON) buys nothing. `time` is added: the manager's records (`action=.. target=..`) carry no
+   time of their own, so without the journal's a log of who acted says not when. Rejected: the observer formatting the
+   time (a calendar in security code for no gain; the bff already has `utc_text`).
+2. **Download: one request, `Tail` with `lines` up to 10 000, multi-frame with a final `done`**, the screen's tail the same
+   with 500. Rejected: a separate `Download` request (a second path to test and bound) and single-frame tails (1 MiB
+   cannot hold 5 MiB). The observer needs LV2f first.
+3. **Errors as the tester pinned them**, with "no answer within the bound" meaning no `done` frame within it, and a
+   connect refused or denied counted as missing.
+4. **The gateway's log has no 404 on Linux** (above): the bff cannot know "installed" without a manager call, and an
+   empty or old journal is the truthful answer; the page decides whether to list it.
+5. **Socket `/run/private-ai-observer.sock`, a constant; the bound 10 s for the whole answer**, not 5 s.
+6. **The list is `InstancesAs`, read as the signed-in user**, as `GET /api/instances` reads it.
+7. **`crates/bff/tests/lv4_logs.rs` gets `#![cfg(unix)]`**: LV6 is the Windows reader, tested on its own.
 
 ### Questions for the user (recommendation first)
 
