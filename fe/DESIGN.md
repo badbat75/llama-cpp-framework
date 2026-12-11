@@ -721,11 +721,16 @@ Each is one React component, reused by every page.
     mode, checkboxes, Auto, Even, GPU layers) and the facts read, never the typing in it; Auto shows
     no editor and a line pointing to Even.
     On the instance profile's model entry (brief 67 DV2) the rows are the server profile's `Devices`,
-    which is also the default: with no row checked a `--muted` line names what the model gets (the
-    server profile's GPUs by id, every GPU when it names none, the CPU when it says none); a checked
-    id outside that set reads "(not among the server profile's GPUs)" on its row and a Notice inside
-    the fieldset says what runs instead and to uncheck it; both lines join the fieldset's
-    `aria-describedby`, neither is live.
+    which is also the default: with no row checked a line at body colour, first after the legend,
+    names what the model gets (the server profile's GPUs by id, an id the probe lacks marked
+    "(not detected)", every GPU when it names none, the CPU when it says none); under a CPU-only
+    server profile the list holds only the ids the entry already names, so they can be unchecked. An
+    id outside the set reads "(not among the server profile's GPUs)" on its row, checked or not; while
+    a checked one is outside, a Notice first in the fieldset says what runs (the render drops the
+    whole pin) and that unchecking it makes the list match, claiming no refusal, and no row shows a
+    split editor, share or Move, since none of them describes what runs. During a device refusal the
+    field error replaces the Notice (one message per problem). The default line and the Notice join
+    the fieldset's `aria-describedby`; neither is live (brief 67 Part C).
   - **Reorder buttons** (wherever order is a value: the GPU list): Move up and Move down, secondary
     buttons in each orderable row, the two in one `.check-list-actions` line at its end, shown only with two or more such rows; the accessible name is
     the visible text plus the row's name in a visually hidden span ("Move up ROCm0",
