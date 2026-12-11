@@ -249,7 +249,9 @@ STATE = {
     # (the gateway on a long IPv6 address, brief 60), `down`
     # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
     # default, 127.0.0.1:23601: value null), `webpinned` (brief 64 LO.10: the
-    # same address written as an explicit line, value 127.0.0.1:23601). Brief 65
+    # same address written as an explicit line, value 127.0.0.1:23601), `webv6`
+    # (brief 64 LO2b: the web UI on an IPv6 address, the moved panel's command
+    # then carries it). Brief 65
     # decision 6: `windows` (the models folder read-only, the row carrying
     # readOnly: true at C:\ProgramData\private-ai\models).
     "settings": "ok",
@@ -349,6 +351,7 @@ def settings_shaped(mode):
         "gwv6long": SETTINGS_GATEWAY_V6_LONG,
         "weblocal": SETTINGS_WEB_LOCAL,
         "webpinned": SETTINGS_WEB_PINNED,
+        "webv6": SETTINGS_WEB_V6,
         "windows": SETTINGS_WINDOWS,
     }.get(mode, SETTINGS)
 
@@ -976,6 +979,19 @@ SETTINGS_WEB_LOCAL = {
 SETTINGS_WEB_PINNED = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "web.listen": {"value": "127.0.0.1:23601", "effective": "127.0.0.1:23601", "reason": None}},
+}
+# Brief 64 LO2b: the web UI on an IPv6 address, so the moved panel's command
+# holds one (its address breaks after each colon and bracket).
+SETTINGS_WEB_V6 = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "web.listen": {
+            "value": "[2001:db8:1234:5678:9abc:def0:1234:5678]:23601",
+            "effective": "[2001:db8:1234:5678:9abc:def0:1234:5678]:23601",
+            "reason": None,
+        },
+    },
 }
 SETTINGS_REFUSED = {
     **SETTINGS,

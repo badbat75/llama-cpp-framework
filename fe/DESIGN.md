@@ -1226,9 +1226,14 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 - A command the user is to type (`pai node set web-listen <address>`) is shown in `code.mono` and never
   breaks inside a word: each word before the argument is a `span.command-word` (`white-space: nowrap`),
   since a hyphen is a line-break opportunity of its own (UAX #14, class HY) and `web-` / `listen` reads
-  as two words; the argument keeps `overflow-wrap: anywhere`. Never a non-breaking hyphen (U+2011): it
-  would be pasted into the shell. Inside a sentence the command follows the sentence's colon, rendered by
-  the same component, not written into the string (brief 64 LO.8, LO.9).
+  as two words; the argument breaks after each `:` and `]` (a `<wbr>`, which adds no character to a
+  copy, measured in Chromium's clipboard, LO2b review) and keeps `overflow-wrap: anywhere` as the last
+  resort. Never a non-breaking hyphen (U+2011): it would be pasted into the shell. The command follows the
+  sentence's colon, rendered by the same component, not written into the string (brief 64 LO.8, LO.9);
+  in a Notice it sits on a block line of its own under the sentence (`flex-basis: 100%`), starting under
+  the icon, while the sentence stays beside the icon (`flex: 1 1 0; min-width: 0` on the sentence's span:
+  in a wrapping Notice a text item with no basis drops under the icon and leaves it alone on the first
+  line, measured in the LO2b review).
 - Messages say what happened and what to do, in one or two sentences. Buttons are verbs ("Save
   changes", "Sign in"). Labels in sentence case, as in the GUI.
 

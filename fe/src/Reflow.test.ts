@@ -1001,16 +1001,23 @@ test('21 TP1 review D1 (as its D4 re-check of 2026-11-23 and 21 T.22 of TP1b ame
       `D1: ${what} is a flex item floored at its min-content by the auto minimum size, so a long device name pushes the page sideways at 320 px and 200 % text: min-width`,
     ).toBe('0')
   }
+  // The named exception to the card rule below: the sentence's span of a
+  // confirm's Notice (DESIGN.md 7, the designer, 2026-12-11) declares flex and
+  // min-width and nothing else. It is a text span, not a control, and it sits
+  // in the confirm group, not the card, so the reason above (a control's size
+  // is the card's) does not reach it.
+  const NOTICE_SENTENCE = '.confirm-group > .notice:has(> code) > span'
   for (const names of [
     ['width', 'min-width'],
     ['flex', 'min-width'],
   ] as Array<string[]>)
     for (const r of declaring(names))
-      for (const p of r.flat.split(','))
-        expect(
-          p.trim(),
-          `a rule declaring ${names.join(' and ')} and nothing else sizes a control: the two selects of 21 T.22 (width: 100%, min-width: 0) and the Layers shrink of the TP1b review D2 (flex: 0 1 8rem, min-width: 0), all of the Tensor placement card: every selector of such a rule names the card (R1.8)`,
-        ).toMatch(/^\.ot-/)
+      if (r.flat !== NOTICE_SENTENCE)
+        for (const p of r.flat.split(','))
+          expect(
+            p.trim(),
+            `a rule declaring ${names.join(' and ')} and nothing else sizes a control: the two selects of 21 T.22 (width: 100%, min-width: 0) and the Layers shrink of the TP1b review D2 (flex: 0 1 8rem, min-width: 0), all of the Tensor placement card: every selector of such a rule names the card (R1.8)`,
+          ).toMatch(/^\.ot-/)
   const basisItems = declaring([
     'display',
     'flex-direction',

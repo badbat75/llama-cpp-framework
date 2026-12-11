@@ -1190,20 +1190,100 @@ test('64 LO.7: the Web UI note goes while the confirm warns about the typed addr
   ).toBeNull()
 })
 
-test('64 LO.9: the local Notice ends its sentence at "move it back:", and the command is a code.mono in the same paragraph', async () => {
+test('64 LO.9 (amended by 64 LO2b.3): the local Notice starts with its sentence, and the command is in the Notice but outside the sentence', async () => {
   await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
   await askFor('127.0.0.1:23611')
   const p = notice('local')!
-  const code = p.querySelector('code.mono')
-  expect(code, 'the command in a code.mono').not.toBeNull()
-  expect(code!.closest('p'), 'the same paragraph').toBe(p)
-  expect(code!.textContent, 'the command text').toBe(
-    en('settings-web-moved-command', '0.0.0.0:23601'),
-  )
   expect(
     p.textContent?.startsWith(en('settings-web-move-local', '127.0.0.1:23611')),
     'the sentence first',
   ).toBe(true)
+  const { command } = localParts(p, '127.0.0.1:23611', '0.0.0.0:23601')
+  expect(command?.textContent, 'the command text').toBe(
+    en('settings-web-moved-command', '0.0.0.0:23601'),
+  )
+})
+
+// ── 64 LO2b: the confirm's command on a block line of its own ───────────
+
+/** The confirm's local Notice split as LO2b asks: the element holding the
+ * sentence alone, and the element holding the command text. Neither is taken
+ * by its class: the structure is what the review asks for. */
+function localParts(p: HTMLElement, target: string, address: string) {
+  const sentenceText = en('settings-web-move-local', target)
+  const commandText = en('settings-web-moved-command', address)
+  const all = Array.from(p.querySelectorAll<HTMLElement>('*'))
+  // The outermost element whose text is the sentence alone (the sentence's own
+  // container, not the Notice, whose text also holds the command).
+  const sentence = all.find((el) => el.textContent?.trim() === sentenceText)
+  const command = all.find(
+    (el) =>
+      el.textContent?.trim() === commandText &&
+      !(sentence !== undefined && sentence.contains(el)),
+  )
+  return { sentence: sentence ?? null, command: command ?? null }
+}
+
+test('64 LO2b.1: with only the network Notice showing, the confirm has no command block at all', async () => {
+  await loaded({
+    settings: webRow({ value: null, effective: '127.0.0.1:23601' }),
+  })
+  await askFor('[fd12:3456:789a:1::abcd]:23611')
+  expect(notice('network'), 'the network Notice shows').not.toBeNull()
+  expect(notice('local'), 'no local Notice').toBeNull()
+  expect(
+    group()!.querySelectorAll('span.command-word').length,
+    'no command words in the confirm',
+  ).toBe(0)
+})
+
+test('64 LO2b.2: the sentence holds the sentence alone: no code and no command word inside its element', async () => {
+  await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
+  await askFor('127.0.0.1:23611')
+  const { sentence } = localParts(
+    notice('local')!,
+    '127.0.0.1:23611',
+    '0.0.0.0:23601',
+  )
+  expect(sentence, 'the sentence element').not.toBeNull()
+  expect(sentence!.textContent?.trim(), 'the sentence text').toBe(
+    en('settings-web-move-local', '127.0.0.1:23611'),
+  )
+  expect(
+    sentence!.querySelector('code, .command-word'),
+    'no command inside',
+  ).toBeNull()
+})
+
+test('64 LO2b.3: the command is in the Notice and not inside the sentence element, and the sentence is not inside the command', async () => {
+  await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
+  await askFor('127.0.0.1:23611')
+  const p = notice('local')!
+  const { sentence, command } = localParts(
+    p,
+    '127.0.0.1:23611',
+    '0.0.0.0:23601',
+  )
+  expect(sentence, 'the sentence element').not.toBeNull()
+  expect(command, 'the command element').not.toBeNull()
+  expect(p.contains(command!), 'the command inside the Notice').toBe(true)
+  expect(sentence!.contains(command!), 'the command outside the sentence').toBe(
+    false,
+  )
+  expect(command!.contains(sentence!), 'the sentence outside the command').toBe(
+    false,
+  )
+})
+
+test('64 LO2b.4: the confirm command after the split still holds pai, node, set and web-listen in spans of their own', async () => {
+  await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
+  await askFor('127.0.0.1:23611')
+  const { command } = localParts(
+    notice('local')!,
+    '127.0.0.1:23611',
+    '0.0.0.0:23601',
+  )
+  expectCommandWords(command!, '0.0.0.0:23601')
 })
 
 test('64 LO.8: the moved command holds pai, node, set and web-listen in spans of their own, split by plain spaces, with its text unchanged', async () => {

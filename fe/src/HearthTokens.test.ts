@@ -819,6 +819,10 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.jump ul button: min-height: 32px',
     'fieldset: min-width: 0',
     '.field-control: min-width: 0',
+    // DESIGN.md 7 (the designer, 2026-12-11): the sentence's span of a confirm's
+    // Notice is a flex item that shrinks below its content, so it stays beside
+    // the icon at 320 px (the LO2b review measured it).
+    '.confirm-group > .notice:has(> code) > span: min-width: 0',
     '.field-control a: min-width: 0',
     '.full-value: min-width: 0',
     '.field-label: min-height: var(--control-h)',

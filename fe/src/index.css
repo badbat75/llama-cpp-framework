@@ -1899,6 +1899,26 @@ fieldset.field > .confirm-group > .save-actions {
   justify-content: flex-start;
 }
 
+/* The confirm's local Notice (brief 64, LO2b review): the sentence holds the
+   sentence alone and the command follows inside the notice, on a block line of
+   its own that spans the notice's width under the icon. The notice that holds
+   the command wraps and the code takes a full-width row, the pattern the
+   sheet's wrapping rows use (.radio-list's labels, .tag-options); the network
+   and unsaved notices, holding no command, keep their one row. */
+.confirm-group > .notice:has(> code) {
+  flex-wrap: wrap;
+}
+
+/* The sentence stays beside the icon while the command wraps under it (DESIGN.md 7). */
+.confirm-group > .notice:has(> code) > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.confirm-group > .notice > code {
+  flex-basis: 100%;
+}
+
 fieldset.field > p.intro,
 fieldset.field > .notice {
   margin-block: 0;

@@ -2768,6 +2768,32 @@ const STATES = [
     ],
   },
   {
+    name: 'settings-network-web-confirm-local',
+    // 64 LO2b review: the confirm with the local Notice shown (a loopback
+    // target, the page not loopback). Opened under pai.test (`host`): check
+    // serves on 127.0.0.1, where the Notice is hidden. The icon must sit beside
+    // the sentence, not above it, at both widths and in the text modes.
+    set: 'session=admin&settings=weblocal',
+    hash: '#/settings/network',
+    host: true,
+    probe: 'local-notice-geometry',
+    textProbe: 'local-notice-text',
+    expect: [
+      { selector: 'main fieldset', count: 3 },
+      { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
+    ],
+    opens: [
+      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-web-box', then: '#settings-web-control:enabled' },
+      { fill: '#settings-web-control', value: '127.0.0.1:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { wait: '#settings-web-confirm #settings-web-confirm-local' },
+      { wait: '#settings-web-confirm #settings-web-confirm-unsaved' },
+      { wait: '#settings-web-cancel:focus' },
+      { gone: `fieldset:has(#settings-web-save) p.intro:has-text("${S['instance-address-local']}")` },
+    ],
+  },
+  {
     name: 'settings-network-web-moved',
     // 57 WA.7, WA.8, WA.12: the 200 of the move: the app's panel alone, no
     // nav and no Menu button, the IPv6 url as the link, the heading focused;
@@ -2788,7 +2814,29 @@ const STATES = [
       { gone: 'input[type="password"]' },
       { wait: '#moved-heading:focus' },
       // 64 LO.8: the command is four spans, one word each (pai, node, set,
-      // web-listen); no fifth.
+      // web-listen); no fifth. The wbr after the address's colon is pinned by
+      // CommandText.test.tsx (64 LO2b.1), not here: a wbr is no box to wait for.
+      { wait: '#moved-command .command-word >> nth=3' },
+      { gone: '#moved-command .command-word >> nth=4' },
+    ],
+  },
+  {
+    name: 'settings-network-web-moved-v6',
+    // 64 LO2b: the move as settings-network-web-moved, from a web UI already on
+    // an IPv6 address, so the command's address is the long one: at 320 px and
+    // 200 % text it wraps at its colons and bracket with no sideways scroll,
+    // and the four words stay whole.
+    set: 'session=admin&settings=webv6&settingsput=moved',
+    hash: '#/settings/network',
+    probe: 'moved-panel-geometry',
+    expect: [{ selector: 'main fieldset', count: 3 }],
+    opens: [
+      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { click: '#settings-web-move', then: '#moved-heading:focus' },
+      { wait: '#moved-link[href="http://[fd12:3456:789a:1::abcd]:23611/"]' },
+      { sleep: 1000 },
+      { wait: '#moved-heading:focus' },
       { wait: '#moved-command .command-word >> nth=3' },
       { gone: '#moved-command .command-word >> nth=4' },
     ],
@@ -4925,6 +4973,42 @@ async function webConfirmGeometry(page, width) {
   }, width)
 }
 
+/** 64 LO2b review: the confirm's local Notice, a loopback target seen from a
+ *  page that is not loopback. The icon sits beside the sentence (the sentence's
+ *  top is above the icon's bottom, its left right of the icon's right), the
+ *  command (code) starts at the icon's left, and the page does not scroll
+ *  sideways. */
+async function localNoticeGeometry(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const n = document.getElementById('settings-web-confirm-local')
+    if (!n) return [`local notice: missing at ${w} px (64 LO2b)`]
+    const icon = n.querySelector(':scope > svg.icon')
+    const text = n.querySelector(':scope > span')
+    const code = n.querySelector(':scope > code')
+    if (!icon || !text || !code)
+      return [`local notice: icon, sentence or command missing at ${w} px (64 LO2b)`]
+    const r = (v) => Math.round(v * 10) / 10
+    const ic = icon.getBoundingClientRect()
+    const tx = text.getBoundingClientRect()
+    const cd = code.getBoundingClientRect()
+    if (!(tx.top < ic.bottom))
+      found.push(`local notice: sentence top ${r(tx.top)} px under the icon's bottom ${r(ic.bottom)} px at ${w} px (64 LO2b)`)
+    if (!(tx.left >= ic.right))
+      found.push(`local notice: sentence left ${r(tx.left)} px not right of the icon's right ${r(ic.right)} px at ${w} px (64 LO2b)`)
+    if (Math.abs(cd.left - ic.left) > 1)
+      found.push(`local notice: command left ${r(cd.left)} px, not the icon's left ${r(ic.left)} px, at ${w} px (64 LO2b)`)
+    const scroll = document.documentElement.scrollWidth
+    if (scroll > w) found.push(`local notice: scrollWidth ${scroll} > ${w} at ${w} px (64 LO2b)`)
+    return found
+  }, width)
+}
+
+/** The text pass's form of localNoticeGeometry: TEXT_PROBES get the page only. */
+function localNoticeText(page) {
+  return localNoticeGeometry(page, TEXT_WIDTH)
+}
+
 /** Brief 57 WA.12: the moved panel on the sign-in panel's surface (a shadow, a
  *  transparent border forced colours draw), at most 36rem, centred in main,
  *  the link and the command inside it. */
@@ -5253,13 +5337,14 @@ const PROBES = {
   'browse-scroll': browseScroll,
   'clash-geometry': clashGeometry,
   'web-confirm-geometry': webConfirmGeometry,
+  'local-notice-geometry': localNoticeGeometry,
   'moved-panel-geometry': movedPanelGeometry,
   'start-from-stack': startFromStack,
   'gateway-switch-row': gatewaySwitchRow,
   'gateway-client-url-row': gatewayClientUrlRow,
 }
 
-const TEXT_PROBES = { 'dialog-text': dialogText }
+const TEXT_PROBES = { 'dialog-text': dialogText, 'local-notice-text': localNoticeText }
 
 /** What the state's `probe` measures, on the page at rest, at this width. Each
  *  probe gates itself: the narrow-layout ones say nothing at or above the
@@ -5317,10 +5402,26 @@ async function load(page, state, base) {
   // A `hold` state: the stub keeps its reads open for seconds, so the network
   // never goes idle and 'networkidle' would only end at the navigation timeout.
   // The page is at rest once it is parsed: its skeleton is the state to read.
-  await page.goto(`${base}${state.hash}`, {
+  await page.goto(`${pageBase(base, state)}${state.hash}`, {
     waitUntil: state.hold === true ? 'domcontentloaded' : 'networkidle',
   })
   return found
+}
+
+/** A state with `host` opens under pai.test, a name that resolves nowhere: the
+ *  context routes that origin's requests to the stub on 127.0.0.1 (64 LO2b). */
+async function routeHostName(ctx, base) {
+  const port = new URL(base).port
+  await ctx.route(`http://pai.test:${port}/**`, async (r) => {
+    await r.fulfill({
+      response: await r.fetch({ url: r.request().url().replace('pai.test', '127.0.0.1') }),
+    })
+  })
+}
+
+/** The origin a state's page opens at: its `host` name, else the stub's base. */
+function pageBase(base, state) {
+  return state.host === true ? `http://pai.test:${new URL(base).port}` : base
 }
 
 /** The page wider than its viewport: the one line the text pass reads. */
@@ -5438,6 +5539,7 @@ async function textPass(browser, name, base, lines) {
     bypassCSP: true,
   })
   try {
+    await routeHostName(ctx, base)
     const shared = await ctx.newPage()
     for (const [mode, css] of TEXT_MODES) {
       for (const state of STATES) {
@@ -5538,6 +5640,7 @@ async function check(browser, name, base, lines) {
         })
         try {
           await watchCsp(ctx)
+          await routeHostName(ctx, base)
           // The choice is in localStorage before the page opens, so the app
           // reads it at its own start and the button shows it pressed.
           if (stored) {

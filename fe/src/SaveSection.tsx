@@ -75,10 +75,11 @@ function movedUrl(target: string | null, page: string): string | null {
   return `http://${host}:${port}/`
 }
 
-/** The local warning (brief 64, LO.9): the sentence, which ends at "move it
- * back:", and the address the way-back command names, the row's effective.
- * The group renders the command after the sentence, in the same paragraph,
- * so the text read whole is unchanged. */
+/** The local warning (brief 64, LO.9, LO2b): the sentence, which ends at
+ * "move it back:", and the address the way-back command names, the row's
+ * effective. The group renders the sentence in an element of its own and the
+ * command after it, on a block line of its own inside the same paragraph, so
+ * the text read whole is unchanged. */
 type LocalWarning = { text: string; address: string }
 
 /** The question the Web UI's group asks and the warnings that apply (brief 57
@@ -231,15 +232,13 @@ function WebConfirm({
       {local !== null && (
         <p id={`${id}-confirm-local`} className="notice">
           <Icon name="triangle-alert" />
-          <span>
-            {local.text}{' '}
-            <code className="mono">
-              <CommandText
-                template={t('settings-web-moved-command')}
-                arg={local.address}
-              />
-            </code>
-          </span>
+          <span>{local.text}</span>{' '}
+          <code className="mono">
+            <CommandText
+              template={t('settings-web-moved-command')}
+              arg={local.address}
+            />
+          </code>
         </p>
       )}
       {network !== null && (
