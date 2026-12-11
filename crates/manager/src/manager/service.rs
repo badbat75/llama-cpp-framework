@@ -4261,8 +4261,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`ManagerError::Changed`], an entry the profile does not list is the
     /// keyed `no-instance-profile-model` naming the profile and the model, a key
     /// that stays in the model profile is the keyed `model-profile-stay-key`
-    /// naming it, and the value rules of the keys
-    /// (`not-whole-number-in-range`, `tensor-split-format`,
+    /// naming it, a `device` the entry does not hold yet and that lies outside
+    /// the `Devices` of the instance profile's server profile is the keyed
+    /// `model-profile-device-outside` naming it (DV1b), and the value rules of
+    /// the keys (`not-whole-number-in-range`, `tensor-split-format`,
     /// `override-no-device`, the enums and the numbers, [`pai_core::checks`]'s
     /// own). Guarded as every write of a served file is: `configure` first, the
     /// `As` form answered only to the bff's account for a current member of
@@ -4301,6 +4303,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 ));
             }
             check_entry_values(values).map_err(ManagerError::Invalid)?;
+            // DV1b: a NEW `device` outside the instance profile's server
+            // profile's `Devices` refuses here, before a byte is written
+            // (ARCHITECTURE.md "DV", decision 3).
+            check_entry_device_bound(&text, profile, model, &row.server_profile, values)
+                .map_err(ManagerError::Invalid)?;
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
             // the page sent, in the order it sent it.
@@ -8208,6 +8215,62 @@ fn check_entry_values(values: &[(String, String)]) -> Result<(), pai_core::check
     })
 }
 
+/// DV1b: the entry save's device bound (ARCHITECTURE.md "DV: a server profile's
+/// `Devices` overrides each model's `device` unseen", decision 3): a NEW
+/// `device` value, one the entry section `[profile/model]` of `pool` does not
+/// already hold as the reader sees it, is judged against the `Devices` of the
+/// instance profile's own server profile `server_profile` with the render's
+/// rule ([`pai_core::checks::devices_outside`] on the line
+/// `device = <value>`): a name outside refuses `model-profile-device-outside`,
+/// naming the model, the instance profile (its name, else its id), the key and
+/// the value, and the caller writes nothing. An unchanged value is never
+/// refused (a pin saved outside before DV1 lands until the saver changes it),
+/// an entry that sends no `device` judges nothing, and a server profile that
+/// names none, or whose file cannot be read, bounds nothing.
+fn check_entry_device_bound(
+    pool: &str,
+    profile: &str,
+    model: &str,
+    server_profile: &str,
+    values: &[(String, String)],
+) -> Result<(), pai_core::checks::Refusal> {
+    let Some(sent) = values
+        .iter()
+        .find(|(key, _)| key == "device")
+        .map(|(_, value)| value.trim())
+    else {
+        return Ok(());
+    };
+    let current = pai_core::ini::section_keys(pool, &format!("{profile}/{model}"))
+        .into_iter()
+        .rev()
+        .find(|(key, _)| key.eq_ignore_ascii_case("device"))
+        .map(|(_, value)| value);
+    if current.as_deref() == Some(sent) {
+        return Ok(());
+    }
+    let devices = crate::paths::instance_ini(server_profile)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|contents| crate::server_cfg::from_text(&contents).devices);
+    let Some(devices) = devices else {
+        return Ok(());
+    };
+    if let Some((key, device)) =
+        pai_core::checks::devices_outside(&format!("device = {sent}"), &devices)
+    {
+        return Err(pai_core::checks::Refusal {
+            key: "model-profile-device-outside",
+            values: vec![
+                model_label(&engine_file_text("models.ini"), model),
+                instance_label(pool, profile),
+                key,
+                device,
+            ],
+        });
+    }
+    Ok(())
+}
+
 /// The pool text `text` with the entry `[profile/model]` written whole: its
 /// header and `keys` in the order they were sent, standing directly under the
 /// profile's own `[profile]` section, the blank line that separated the two
@@ -8711,24 +8774,16 @@ fn render_instance(
 /// every model profile and would move each onto the profile's first GPU), so
 /// the render writes the bound itself: every model section of `rendered` gets
 /// exactly one `device` line, the model's own pin (its own or the `[*]` one)
-/// when every name of it lies inside `Devices`, else `Devices` itself. A pin
+/// when [`pai_core::checks::devices_outside`] leaves it inside `Devices` (DV1b:
+/// the rule of the entry save's bound, so the two agree; a `none` pin, a
+/// CPU-only model that escapes no bound, stays), else `Devices` itself. A pin
 /// outside the set (saved before this change) renders as `Devices`, so the
 /// bound holds whatever the pool says. `devices` unset or blank leaves the
 /// render unchanged, byte for byte: llama.cpp keeps its own default.
 fn with_devices(rendered: &str, devices: Option<&str>) -> String {
-    let Some(allowed) = devices
-        .map(|devices| devices.trim())
-        .filter(|devices| !devices.is_empty())
-        .map(|devices| {
-            devices
-                .split(',')
-                .map(|entry| entry.trim().to_lowercase())
-                .collect::<Vec<_>>()
-        })
-    else {
+    let Some(devices) = devices.map(str::trim).filter(|devices| !devices.is_empty()) else {
         return rendered.to_string();
     };
-    let devices_value = devices.unwrap_or_default().trim().to_string();
     let sections = pai_core::ini::parse_sections(rendered);
     // The `[*]` device: the pin a model that names none falls back to.
     let global_device = sections
@@ -8741,9 +8796,14 @@ fn with_devices(rendered: &str, devices: Option<&str>) -> String {
             continue;
         }
         let pin = section_device(section).or_else(|| global_device.clone());
-        let effective = match pin {
-            Some(pin) if pin_inside(&pin, &allowed) => pin,
-            _ => devices_value.clone(),
+        let effective = match &pin {
+            Some(pin)
+                if pai_core::checks::devices_outside(&format!("device = {pin}"), devices)
+                    .is_none() =>
+            {
+                pin.clone()
+            }
+            _ => devices.to_string(),
         };
         out = pai_core::ini::text::set_key(&out, &section.id, "device", &effective);
     }
@@ -8758,17 +8818,6 @@ fn section_device(section: &pai_core::ini::Section) -> Option<String> {
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case("device"))
         .map(|(_, value)| value.clone())
-}
-
-/// True when every name of the model's `device` pin lies inside the server
-/// profile's `Devices` (`allowed`, lowercased): the names compare
-/// case-insensitively, and `none` is inside only `none` (it is in `allowed`
-/// only when `Devices` names it), so a CPU-only pin on a GPU set falls to the
-/// set. An empty name is not inside: a malformed pin fails closed to `Devices`.
-fn pin_inside(pin: &str, allowed: &[String]) -> bool {
-    pin.split(',')
-        .map(str::trim)
-        .all(|name| !name.is_empty() && allowed.contains(&name.to_lowercase()))
 }
 
 /// The record is in the new shape: every section of it names its instance

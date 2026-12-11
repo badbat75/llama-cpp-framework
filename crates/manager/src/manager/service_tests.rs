@@ -23600,3 +23600,209 @@ fn dv1_render_global_pin_counts_as_the_models_pin() {
         "a [*] pin outside Devices gives the model Devices: {text}"
     );
 }
+
+// ── DV1b: the entry save refuses a NEW `device` outside the server profile's
+// `Devices` (ARCHITECTURE.md "DV: a server profile's `Devices` overrides each
+// model's `device` unseen", decision 3). Every save test runs in its own
+// process (`isolated`): the wrapper is a plain `#[test]` of this file, so the
+// phase needs no line in `tests/mod.rs`.
+
+/// Seed of the DV1b fixtures: instance profile `gpu` naming server profile
+/// `srv1` (`server`), its entry `b2c3d4e5` holding `entry` (the section's own
+/// lines), the model profile `b2c3d4e5` named `GPU model`, and instance
+/// `a1b2c3d4` running profile `gpu`. The data root is the child's own.
+fn dv1b_seed(server: &str, entry: &str) -> std::path::PathBuf {
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(sys.join("server@srv1.ini"), server).expect("server@srv1.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        format!("[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\n{entry}"),
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    std::fs::write(
+        sys.join(INSTANCES_FILE),
+        "[a1b2c3d4]\nInstanceProfile = gpu\nPort = 8699\n",
+    )
+    .expect(INSTANCES_FILE);
+    std::fs::write(
+        sys.join("models.ini"),
+        "[b2c3d4e5]\ndisplay-name = GPU model\n",
+    )
+    .expect("models.ini");
+    sys
+}
+
+/// The DV1b server profile: `Devices = ROCm0,ROCm1`.
+const DV1B_SERVER: &str = "[Server]\nHostname = 127.0.0.1\nPort = 8699\nDevices = ROCm0,ROCm1\n";
+
+/// One save of entry `b2c3d4e5` of profile `gpu` by a member of `pai`, from the
+/// pool text `revision`: the answer with its success value dropped.
+fn dv1b_save(revision: &str, values: &[(&str, &str)]) -> Result<(), ManagerError> {
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let manager = Manager::new(
+        fakes::FakeService {
+            running: vec!["a1b2c3d4".into()],
+            ..fakes::FakeService::new()
+        },
+        fakes::FakeAuthority::new(true).bff(&bff),
+        fakes::FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new())
+    .with_gpus(fakes::FakeGpus::new(&[
+        ("ROCm0", 8192),
+        ("ROCm1", 8192),
+        ("ROCm2", 8192),
+        ("ROCm3", 8192),
+    ]));
+    let values: Vec<(String, String)> = values
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    manager
+        .set_instance_profile_model(&alice, "gpu", "b2c3d4e5", &values, revision)
+        .map(|_| ())
+}
+
+/// The pool text the save is judged against, read as the save reads it.
+fn dv1b_pool(sys: &std::path::Path) -> String {
+    std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect("the pool")
+}
+
+fn dv1b_entry_save_refuses_a_new_device_outside_devices_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm2")]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "gpu", "device", "ROCm2"],
+        )),
+        "DV1b: a new device outside the profile's Devices is refused, naming the model, the holder, the key and the value"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "DV1b: a refused save writes nothing to the pool"
+    );
+}
+
+/// DV1b: an entry with no pin, saved with `device = ROCm2`, is refused.
+#[test]
+fn dv1b_entry_save_refuses_a_new_device_outside_devices() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_refuses_a_new_device_outside_devices",
+        dv1b_entry_save_refuses_a_new_device_outside_devices_body,
+    );
+}
+
+fn dv1b_entry_save_keeps_an_old_device_outside_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "device = ROCm2\n");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm2"), ("n-gpu-layers", "20")]);
+    assert_eq!(
+        got,
+        Ok(()),
+        "DV1b: an unchanged device outside Devices is never refused"
+    );
+    let after = dv1b_pool(&sys);
+    assert!(
+        after.contains("device = ROCm2") && after.contains("n-gpu-layers = 20"),
+        "DV1b: both values the page sent are written: {after}"
+    );
+}
+
+/// DV1b: an entry already holding `device = ROCm2`, saved with `device = ROCm2`
+/// and a changed `n-gpu-layers`, lands.
+#[test]
+fn dv1b_entry_save_keeps_an_old_device_outside() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_keeps_an_old_device_outside",
+        dv1b_entry_save_keeps_an_old_device_outside_body,
+    );
+}
+
+fn dv1b_entry_save_refuses_a_changed_device_outside_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "device = ROCm2\n");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm3")]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "gpu", "device", "ROCm3"],
+        )),
+        "DV1b: a changed device outside Devices is refused, naming the new value"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "DV1b: a refused save writes nothing"
+    );
+}
+
+/// DV1b: an entry holding `ROCm2`, changed to `ROCm3`, is refused naming `ROCm3`.
+#[test]
+fn dv1b_entry_save_refuses_a_changed_device_outside() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_refuses_a_changed_device_outside",
+        dv1b_entry_save_refuses_a_changed_device_outside_body,
+    );
+}
+
+fn dv1b_entry_save_lands_a_device_inside_devices_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm1")]);
+    assert_eq!(got, Ok(()), "guard: a device inside Devices lands");
+    assert!(
+        dv1b_pool(&sys).contains("device = ROCm1"),
+        "guard: the device inside Devices is written"
+    );
+}
+
+/// Guard (green by design): `device = ROCm1`, inside `Devices`, lands.
+#[test]
+fn dv1b_entry_save_lands_a_device_inside_devices() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_lands_a_device_inside_devices",
+        dv1b_entry_save_lands_a_device_inside_devices_body,
+    );
+}
+
+fn dv1b_entry_save_lands_any_device_when_devices_unset_body() {
+    let sys = dv1b_seed("[Server]\nHostname = 127.0.0.1\nPort = 8699\n", "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm2")]);
+    assert_eq!(got, Ok(()), "guard: with Devices unset nothing is bounded");
+    assert!(
+        dv1b_pool(&sys).contains("device = ROCm2"),
+        "guard: the device is written when Devices is unset"
+    );
+}
+
+/// Guard (green by design): with the server profile leaving `Devices` unset,
+/// `device = ROCm2` lands.
+#[test]
+fn dv1b_entry_save_lands_any_device_when_devices_unset() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_lands_any_device_when_devices_unset",
+        dv1b_entry_save_lands_any_device_when_devices_unset_body,
+    );
+}
+
+/// DV1b render: a model pinned to `none` keeps `device = none`, once. A CPU-only
+/// pin uses no GPU, so it escapes no bound (the shared rule of decision 3).
+#[test]
+fn dv1b_render_keeps_a_none_pin() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = none\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["none".to_string()]],
+        "DV1b: a none pin renders as device = none, once"
+    );
+}
