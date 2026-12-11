@@ -248,6 +248,14 @@ export function WebBindSection({
     return index === -1 ? null : document.getElementById(`${id}-box-${index}`)
   }
 
+  /** A failure with no field: the focus rests on the section's Save button and
+   * the button is scrolled into view (66b review2, 66e, 66b-r3.3). */
+  const focusSave = () => {
+    const save = document.getElementById(`${id}-save`)
+    save?.focus()
+    save?.scrollIntoView?.({ block: 'nearest' })
+  }
+
   /** A best-effort read after a write that may have landed: the fresh row's
    * bind, port and revision become the base (55 NS4c.8's read again). */
   const rereadSaved = async () => {
@@ -362,8 +370,8 @@ export function WebBindSection({
     }
     setAlert({ text, signIn: false, error: true })
     // The group is closed and the failure has no field: the focus rests on the
-    // section's Save button (66b review2).
-    document.getElementById(`${id}-save`)?.focus()
+    // section's Save button, scrolled into view (66b review2, 66e, 66b-r3.3).
+    focusSave()
     if (reread) await rereadSaved()
     setBusy(false)
   }
@@ -396,12 +404,13 @@ export function WebBindSection({
       })
     } catch {
       // A network failure or the time limit (55 NS4c.8). The failure has no
-      // field: the focus rests on the section's Save button (66b review2).
+      // field: the focus rests on the section's Save button, scrolled into
+      // view (66b review2, 66e, 66b-r3.3).
       flushSync(() => setAskOpen(false))
       setBusy(false)
       setStatus('')
       setAlert({ text: t('request-failed'), signIn: false, error: true })
-      document.getElementById(`${id}-save`)?.focus()
+      focusSave()
       return
     }
     flushSync(() => setAskOpen(false))
@@ -591,13 +600,15 @@ export function WebBindSection({
           saved.legacy !== null && (
             // The earlier literal the file still holds (66b BW.7): the
             // Notice names it with the file until a save converts the row,
-            // above the radios inside the field (brief 66, 2.4).
-            <p className="notice">
+            // above the radios inside the field (brief 66, 2.4). Its id is
+            // the fieldset's description while it shows (66e, 66b-r3.2).
+            <p className="notice" id={`${id}-legacy`}>
               <Icon name="triangle-alert" />
               <span>{t('settings-bind-legacy', 'bff.ini', saved.legacy)}</span>
             </p>
           )
         }
+        topNoticeId={saved.legacy !== null ? `${id}-legacy` : undefined}
         notice={<Notice reason={saved.reason} />}
         onMode={onMode}
         onToggle={onToggle}

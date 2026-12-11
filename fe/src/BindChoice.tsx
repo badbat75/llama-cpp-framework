@@ -308,6 +308,7 @@ export function BindChoice({
   error,
   invalid,
   topNotice,
+  topNoticeId,
   notice,
   onMode,
   onToggle,
@@ -335,6 +336,10 @@ export function BindChoice({
    * notice (2.4, 66b BW.7), shown while the file holds an earlier literal;
    * absent or null, nothing shows. */
   topNotice?: ReactNode
+  /** The id the topNotice carries while it is shown (66e, 66b-r3.2): the
+   * fieldset names it in its aria-describedby; undefined, no Notice shows and
+   * the fieldset names none. */
+  topNoticeId?: string
   /** The section's own line inside the field after the control column, the
    * row's refusal notice (55 NS4c.2, 36 NS3.9: it follows the reach line);
    * absent or null, nothing shows. */
@@ -359,7 +364,11 @@ export function BindChoice({
     return ids.length === 0 ? undefined : ids.join(' ')
   }
   return (
-    <fieldset className="field" aria-labelledby={`${id}-legend`}>
+    <fieldset
+      className="field"
+      aria-labelledby={`${id}-legend`}
+      aria-describedby={topNoticeId}
+    >
       <legend>
         <span className="field-label" id={`${id}-legend`}>
           {t('bind-legend')}

@@ -2163,6 +2163,13 @@ fieldset.field > .notice + .section-save {
   .field-control.devices-control:has(> label.check) {
     padding-top: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
   }
+  /* The bind choice's control column that opens with the legacy Notice (66e,
+     66b-r3.1): the Notice is the column's first child, not the All radio's
+     label, so the column takes no padding-top; this rule stands after the one
+     above at equal specificity, so it wins. */
+  .field-control.devices-control:has(> p.notice:first-child) {
+    padding-top: 0;
+  }
   .source-picker > div.field.hf-quants {
     margin-top: calc(
       (var(--lh) * var(--fs-body) - var(--control-h)) / 2 - var(--space-1)
