@@ -30,10 +30,13 @@
 //! 2): one setting written as the signed-in user, through the manager's
 //! `SetNodeSettingAs`, the value judged by the manager alone. The value is a
 //! literal `ip:port` line or the bind choice with its port (BL5,
-//! `ARCHITECTURE.md` "Bind addresses as a choice, and a dynamic port"). A write
-//! of `web.listen` that moves the address answers 200 `{"url"}`, the link of the
-//! new address ([`moved_url`], NS5c, `ARCHITECTURE.md` "NS5 as designed on what
-//! NS4 built", decision 4; [`moved_bind_url`] for the bind choice).
+//! `ARCHITECTURE.md` "Bind addresses as a choice, and a dynamic port"), and the
+//! one setting `gateway` (GQ3, `ARCHITECTURE.md` "Waiting for a place") takes
+//! the object of its address and figures as the value, forwarded to the manager
+//! member for member. A write of `web.listen` that moves the address answers
+//! 200 `{"url"}`, the link of the new address ([`moved_url`], NS5c,
+//! `ARCHITECTURE.md` "NS5 as designed on what NS4 built", decision 4;
+//! [`moved_bind_url`] for the bind choice).
 //!
 //! `GET /api/node/interfaces` (BL5): the machine's interfaces as the manager's
 //! `NodeInterfaces` lists them, each with its state and its classed addresses:
@@ -426,17 +429,20 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> 
 /// line. 204 with no body once the manager wrote it, except a `web.listen`
 /// that moved to another address, which answers 200 `{"url"}`
 /// ([`moved_answer`], NS5c). The session gates the write and is its principal
-/// (`connect(Some(user))`); a setting outside the
-/// four names `GET /api/settings` answers is the route's own 404
-/// `node-setting-unknown`, the manager not asked; a body the bff cannot read is
-/// 400 `settings-malformed` and the manager is not asked; the session check
-/// runs first, so with no session such a body is 401. A body over
-/// `origin::MAX_BODY` is the extractor's 413, answered before the manager is
+/// (`connect(Some(user))`); a setting outside the four names
+/// `GET /api/settings` answers, the one setting `gateway` beside them (GQ3,
+/// outside the closed list until its row joins `NodeSettings`), is the route's
+/// own 404 `node-setting-unknown`, the manager not asked; a body the bff
+/// cannot read is 400 `settings-malformed` and the manager is not asked; the
+/// session check runs first, so with no session such a body is 401. A body
+/// over `origin::MAX_BODY` is the extractor's 413, answered before the manager is
 /// connected to. The write runs under the write's limit: a time limit answers
 /// 503 while the write was never handed over the manager and 504
 /// `client-timeout` once it was, the file's outcome unknown
 /// ([`settings_failure`]). The value is a literal `ip:port` line (NS4b) or the
-/// bind choice with its port (BL5), the two one choice ([`SettingValue`]); a
+/// bind choice with its port (BL5), the two one choice ([`SettingValue`]), or
+/// for the `gateway` setting (GQ3) the object of its address and figures as it
+/// came, forwarded to the manager member for member, `null` kept; a
 /// `web.listen` write that moved answers the new address's url either way
 /// ([`moved_answer`], [`moved_bind_answer`]).
 #[allow(clippy::too_many_arguments)]
@@ -456,10 +462,15 @@ async fn settings_write(
         Ok(body) => body,
         Err(rejection) => return body_refusal(&rejection, "settings-malformed"),
     };
-    let Some((value, expected)) = setting_pair(&headers, &body) else {
+    let Some((value, expected)) = setting_pair(&setting, &headers, &body) else {
         return session::error(StatusCode::BAD_REQUEST, "settings-malformed", &[]);
     };
-    if pai_core::node_settings::Setting::from_name(&setting).is_none() {
+    // The one setting `gateway` is outside the closed list
+    // ([`pai_core::node_settings::GATEWAY`]): the manager routes the name to
+    // its own write.
+    if setting != pai_core::node_settings::GATEWAY
+        && pai_core::node_settings::Setting::from_name(&setting).is_none()
+    {
         return keyed(
             StatusCode::NOT_FOUND,
             "node-setting-unknown",
@@ -492,6 +503,9 @@ async fn settings_write(
             SettingValue::Bind { bind, port } => {
                 moved_bind_answer(read_connect, timeout, &setting, &bind, port, &headers).await
             }
+            // The gateway's one save never moves the bff's own address: 204,
+            // as every other write that moved nothing (GQ3).
+            SettingValue::Gateway(_) => StatusCode::NO_CONTENT.into_response(),
         },
         Ok(Ok(Err(failure))) => {
             settings_failure(&sessions, &session, failure, state.sent(), &setting)
@@ -684,38 +698,51 @@ fn authority_of(ip: IpAddr) -> String {
 
 /// The value of a settings write: a literal `ip:port` line (NS4b), or the bind
 /// choice with its port (BL5, ARCHITECTURE.md "Bind addresses as a choice, and
-/// a dynamic port"), which the manager reads as the JSON object of the two.
+/// a dynamic port"), which the manager reads as the JSON object of the two, or
+/// the `gateway` save's object as it came (GQ3), forwarded to the manager
+/// member for member, `null` kept.
 enum SettingValue {
     Literal(String),
     Bind { bind: String, port: u64 },
+    Gateway(Value),
 }
 
 impl SettingValue {
     /// The value as the manager takes it on the wire: the literal as written,
-    /// or the JSON object text of the bind and the port.
+    /// the JSON object text of the bind and the port, or the gateway object as
+    /// it came.
     fn text(&self) -> String {
         match self {
             SettingValue::Literal(value) => value.clone(),
             SettingValue::Bind { bind, port } => json!({ "bind": bind, "port": port }).to_string(),
+            SettingValue::Gateway(value) => value.to_string(),
         }
     }
 }
 
-/// The `{"value": <string | {"bind", "port"}>, "expected": <string>}` pair of a
-/// JSON body, or None: both keys, `expected` a string, and `value` either a
-/// string or an object of `bind` (a string) and `port` (a number). A body of
-/// any other shape (a key missing, a value of another type, a document that is
-/// not an object, no JSON) is None.
-fn setting_pair(headers: &HeaderMap, body: &[u8]) -> Option<(SettingValue, String)> {
+/// The `{"value", "expected"}` pair of a JSON body, or None: both keys,
+/// `expected` a string, and `value` either a string or an object of `bind` (a
+/// string) and `port` (a number), or, for the `gateway` setting (GQ3), any
+/// JSON at all, the manager judging it alone and refusing a shape it does not
+/// hold. A body of any other shape (a key missing, a value of another type, a
+/// document that is not an object, no JSON) is None.
+fn setting_pair(setting: &str, headers: &HeaderMap, body: &[u8]) -> Option<(SettingValue, String)> {
     let doc = session::json_body(headers, body)?;
     let expected = doc.get("expected")?.as_str()?.to_string();
-    let value = match doc.get("value")? {
-        Value::String(value) => SettingValue::Literal(value.clone()),
-        Value::Object(_) => SettingValue::Bind {
-            bind: doc.get("value")?.get("bind")?.as_str()?.to_string(),
-            port: doc.get("value")?.get("port")?.as_u64()?,
-        },
-        _ => return None,
+    let value = if setting == pai_core::node_settings::GATEWAY {
+        // GQ3: the gateway's one save takes the object of its address and
+        // figures as they came, member for member, `null` kept; any other
+        // value travels too, and the manager refuses it.
+        SettingValue::Gateway(doc.get("value")?.clone())
+    } else {
+        match doc.get("value")? {
+            Value::String(value) => SettingValue::Literal(value.clone()),
+            Value::Object(_) => SettingValue::Bind {
+                bind: doc.get("value")?.get("bind")?.as_str()?.to_string(),
+                port: doc.get("value")?.get("port")?.as_u64()?,
+            },
+            _ => return None,
+        }
     };
     Some((value, expected))
 }
@@ -730,13 +757,15 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response<Body> {
 /// `field` the setting's name, and the session of the writer lives on (a
 /// refusal of a value is no refusal of the user), except `node-models-dir-busy`
 /// (a download is running, NS6), which is 409 with no `field` as
-/// `node-setting-changed` is; an address in use as `instances.rs` maps it, at
-/// 422; a stale `expected` (the manager's `Changed`) is 409
-/// `node-setting-changed`; the service manager's refusal is 502
-/// `client-service-failed`, its message out of the body; the manager refusing
-/// the signed-in user is 403 `session-not-administrator` and the session ends;
-/// the rest the manager's failures ([`crate::manager_errors::manager_failure`],
-/// `write_asked` the shared state's word that the write was sent).
+/// `node-setting-changed` is, and the `gateway` save's refusals, which name
+/// the JSON member they belong to ([`gateway_setting_refusal`], GQ3); an
+/// address in use as `instances.rs` maps it, at 422; a stale `expected` (the
+/// manager's `Changed`) is 409 `node-setting-changed`; the service manager's
+/// refusal is 502 `client-service-failed`, its message out of the body; the
+/// manager refusing the signed-in user is 403 `session-not-administrator` and
+/// the session ends; the rest the manager's failures
+/// ([`crate::manager_errors::manager_failure`], `write_asked` the shared
+/// state's word that the write was sent).
 fn settings_failure(
     sessions: &Arc<Sessions>,
     session: &str,
@@ -747,6 +776,9 @@ fn settings_failure(
     match failure {
         ClientError::Invalid(refusal) if refusal.key == "node-models-dir-busy" => {
             keyed(StatusCode::CONFLICT, "node-models-dir-busy", &[])
+        }
+        ClientError::Invalid(refusal) if setting == pai_core::node_settings::GATEWAY => {
+            gateway_setting_refusal(refusal)
         }
         ClientError::Invalid(refusal) => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -775,6 +807,37 @@ fn settings_failure(
         }
         other => crate::manager_errors::manager_failure(other, write_asked),
     }
+}
+
+/// The answer to a `gateway` save's refusal (GQ3, ARCHITECTURE.md "Waiting for
+/// a place"): 422 with the key and its values, `field` the JSON member the key
+/// belongs to, the four figures' keys their members, the bind choice's keys
+/// `bind` and the address's two `port`; no `field` for the keys that name no
+/// member (the value's shape, the gateway not installed, and any other the map
+/// names none), as the instance routes answer a check with no control of the
+/// form to mark.
+fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
+    let field = match refusal.key {
+        "gateway-in-flight-invalid" => Some("inFlight"),
+        "gateway-queue-length-invalid" => Some("queueLength"),
+        "gateway-queue-wait-invalid" => Some("queueWait"),
+        "gateway-body-size-invalid" => Some("bodySize"),
+        "node-listen-invalid" | "node-port-in-engine-range" => Some("port"),
+        _ if refusal.key.starts_with("bind-") => Some("bind"),
+        _ => None,
+    };
+    let body = match field {
+        Some(field) => json!({
+            "key": refusal.key,
+            "args": refusal.values,
+            "field": field,
+        }),
+        None => json!({
+            "key": refusal.key,
+            "args": refusal.values,
+        }),
+    };
+    (StatusCode::UNPROCESSABLE_ENTITY, axum::Json(body)).into_response()
 }
 
 /// `GET /api/gateway/enabled` (GL1): the gateway's unit as the manager holds it,

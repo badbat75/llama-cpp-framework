@@ -1179,3 +1179,51 @@ fn gq2c_a_malformed_row_is_no_answer() {
         .remove("revision");
     assert_eq!(node_settings_of(&doc), None, "GQ2c: no revision");
 }
+
+/// GQ2c review: each other rejection branch of the row's decoder makes the
+/// reply no answer (day-one guards: the decoder already refuses them).
+#[test]
+fn gq2c_the_decoder_refuses_the_other_malformed_rows() {
+    let mut reply = nk2_reply("no");
+    reply.gateway_row = Some(gq2c_figures());
+    let base = node_settings_json(&reply);
+    assert!(node_settings_of(&base).is_some(), "the base decodes");
+    type Edit = Box<dyn Fn(&mut serde_json::Value)>;
+    let cases: [(&str, Edit); 5] = [
+        (
+            "a numeric figure value",
+            Box::new(|d| d["settings"]["gateway"]["inFlight"]["value"] = json!(16)),
+        ),
+        (
+            "an effective past u32::MAX",
+            Box::new(|d| {
+                d["settings"]["gateway"]["bodySize"]["effective"] = json!(4_294_967_296_u64)
+            }),
+        ),
+        (
+            "a reason that is a string",
+            Box::new(|d| d["settings"]["gateway"]["reason"] = json!("gateway-queue-wait-invalid")),
+        ),
+        (
+            "a reason with args that are no list",
+            Box::new(|d| {
+                d["settings"]["gateway"]["reason"] =
+                    json!({"key": "gateway-queue-wait-invalid", "args": "0"})
+            }),
+        ),
+        (
+            "no reason member",
+            Box::new(|d| {
+                d["settings"]["gateway"]
+                    .as_object_mut()
+                    .expect("object")
+                    .remove("reason");
+            }),
+        ),
+    ];
+    for (what, edit) in cases {
+        let mut doc = base.clone();
+        edit(&mut doc);
+        assert_eq!(node_settings_of(&doc), None, "GQ2c: {what}");
+    }
+}

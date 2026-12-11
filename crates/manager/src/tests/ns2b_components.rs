@@ -307,6 +307,10 @@ pub(crate) fn ns2b_the_production_manager_with_no_gateway_unit_is_not_installed_
         .node_settings(&Caller(":1.42".into()))
         .expect("answered");
     assert!(!reply.gateway.installed, "{reply:?}");
+    assert_eq!(
+        reply.gateway_row, None,
+        "GQ2c review: a gateway.ini with no unit gives no row"
+    );
 }
 
 /// NS2b.8: a gateway.ini with `Listen` twice is refused by the gateway's own
