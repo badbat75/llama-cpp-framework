@@ -75,6 +75,22 @@ function movedUrl(target: string | null, page: string): string | null {
   return `http://${host}:${port}/`
 }
 
+/** True of the page's own host (`location.hostname`) when it is the machine
+ * itself: a loopback address, `localhost`, a `*.localhost` name, or an
+ * IPv4-mapped loopback address as the browser brackets it (LO4). The shared
+ * `loopback` helper stays for the file's `ip:port` values. */
+function pageHostIsLoopback(page: string): boolean {
+  if (loopback(`${page}:0`)) return true
+  const bare = page.replace(/^\[|\]$/g, '')
+  if (bare === 'localhost' || bare.endsWith('.localhost')) return true
+  const mapped = /^::ffff:(.+)$/.exec(bare)
+  return (
+    mapped !== null &&
+    (/^127(\.\d{1,3}){3}$/.test(mapped[1]) ||
+      /^7f[\da-f]{2}:[\da-f]{1,4}$/.test(mapped[1]))
+  )
+}
+
 /** The local warning (brief 64, LO.9, LO2b): the sentence, which ends at
  * "move it back:", and the address the way-back command names, the row's
  * effective. The group renders the sentence in an element of its own and the
@@ -109,7 +125,7 @@ function webAsk(
   }
   const url = movedUrl(target, page)
   const targetIsLoop = loopback(`${parts.host}:${parts.port}`)
-  const pageIsLoop = loopback(`${page}:0`) || page === 'localhost'
+  const pageIsLoop = pageHostIsLoopback(page)
   return {
     question:
       url === null
