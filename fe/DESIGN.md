@@ -572,7 +572,8 @@ Each is one React component, reused by every page.
     words alone: the id is on that span, or on a span of the words inside it when About is there too
     (brief 32 L1.1 to L1.3).
   - **Default box** (the GUI's `DefaultLineEdit`): a checkbox `default` (or `auto` for thread counts,
-    `No key` for the API key) before the input. Ticked: the input is disabled and shows the default
+    `No key` for the API key, `Dynamic` for an instance's port, brief 66: ticked, the port the
+    manager drew) before the input. Ticked: the input is disabled and shows the default
     value the API gave; unticked: the input is editable and shows again the text it held before it
     was ticked (the default shown, for a field loaded on default), so ticking by mistake loses
     nothing **(preference)**. The key is then written; ticked, it is left unset.
@@ -1037,7 +1038,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   The same group asks before an action that destroys nothing but is hard to undo from the page (the
   web UI's move, brief 57): its verb is `.primary`, not `.danger`, and the risks are Notices between
   the question and the buttons, each shown only when it applies and listed in the group's
-  `aria-describedby` **(preference: a red verb for every move would cry wolf)**.
+  `aria-describedby` **(preference: a red verb for every move would cry wolf)**. The same group, one
+  per save with every Notice that applies, asks before a save whose Bind choice includes a public
+  address (verb "Save") and before a new address or port of a running instance (verb "Save and
+  restart", which then runs the page's own head Restart): brief 66 decision 5.
 - **Moved panel** (the app's terminal state after the web UI's move, brief 57): the app, not the
   page, drops the nav, the Menu button and the session bar, and `main` holds one `section` with the
   sign-in panel's surface (at most 36rem, centred as the signed-out shell): an `h1` (`tabindex="-1"`,
@@ -1064,6 +1068,16 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   words each runs in a row and wraps (the server and instance profile forms' Start from). A list the visitor picks from by scanning (the
   quants, and the New model profile form's source choices, `.radio-list`, the legend on the first line from 45em by padding the list's top only, so the next field is the usual 24 px below: briefs 53, 54) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
   24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
+- **Bind choice** (where a service listens: Settings > Network's Web UI and Gateway, the instance
+  page's Address, brief 66): a Field `fieldset` (legend "Listens on") with one column wrapper holding
+  two radios, All interfaces and Only these, and under Only these a Checkbox list: localhost first,
+  then each non-loopback interface the manager lists, then a saved name the machine lacks. Each row's
+  name is the label (an interface name monospace, weight 600, `overflow-wrap: anywhere`); a `--muted`
+  line describes it (addresses, IPv4 first, link-local left out, a public one marked "(public)" in
+  words, "down", "no address now"). Under All the boxes stay visible, `disabled`, their ticks kept.
+  The page writes localhost first, then the list's order. One `p.intro` under the list says what the
+  selection reaches (only the server machine, or other machines over plain HTTP); it follows the
+  selection live, in the radios' description, not a live region. The Port is a field of its own.
 - **Model source picker** (`ModelSource`, brief 22): on the New model profile form, a `fieldset` of
   radios, "A model file", "A Hugging Face repo" and "A copy of another model profile", then only the
   checked choice's controls; switching keeps each choice's text and moves no focus
@@ -1123,9 +1137,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   page's settings live in different files or apply differently (one restarts a service, one does not),
   so each outcome is said where it happened. One exception (brief 57): a save that ends the page (the
   web UI's own address) says so in its button, "Move web UI…", asks with a Confirm in place first, and
-  a 200 ends on the Moved panel. A note that describes the saved value (the loopback note) shows only
+  a 200 ends on the Moved panel. A note that describes the saved value shows only
   while the section is clean: while dirty, or after a refusal, it would describe a value the field no
-  longer holds (brief 64 LO.7). A note that describes what any change does (the models folder's "saving
+  longer holds (brief 64 LO.7); a note computed from what the field holds now (the Bind choice's
+  reach line, brief 66) follows it live and shows while dirty. A note that describes what any change does (the models folder's "saving
   moves no file") shows always, after the read's notes and before Save, in the description of the
   box and the input, so the section does not grow while the user types (brief 65). A setting the node
   cannot write on its OS (its row's `readOnly`, said by the API, never guessed from the OS name) is
