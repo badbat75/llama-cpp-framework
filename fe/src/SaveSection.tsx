@@ -361,8 +361,10 @@ export function SaveSection({
   /** The section's unsaved changes, said to the page (55 NS4c.3). */
   onDirtyChange: (dirty: boolean) => void
 }) {
-  // The file's line the section compares with and sends as `expected`: the
-  // read's until a save writes, then the value sent (null for the default).
+  // The file's line the section compares with: the read's until a save
+  // writes, then the value sent (null for the default). A save sends the row's
+  // revision as its `expected` when the row carries one (a converted Bind row,
+  // brief 66 BL5s), this line else (LO5).
   const [base, setBase] = useState(setting.value)
   // The row the notes and the default come from: the read's until a save
   // reads again (55 NS4c.6).
@@ -569,7 +571,9 @@ export function SaveSection({
       reply = await call(`/api/settings/${name}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value, expected: base ?? '' }),
+        // The row's revision is the `expected` when the row carries one
+        // (brief 66 BL5s), the base line else (LO5).
+        body: JSON.stringify({ value, expected: row.revision ?? base ?? '' }),
       })
     } catch {
       // A network failure or the time limit (NS4c.8).
@@ -655,7 +659,9 @@ export function SaveSection({
       reply = await call(`/api/settings/${name}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value, expected: base ?? '' }),
+        // The row's revision is the `expected` when the row carries one
+        // (brief 66 BL5s), the base line else (LO5).
+        body: JSON.stringify({ value, expected: row.revision ?? base ?? '' }),
       })
     } catch {
       // A network failure or the time limit (NS4c.8).

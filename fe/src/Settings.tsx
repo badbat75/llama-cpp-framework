@@ -32,6 +32,10 @@ export type Setting = {
    * bff's `readOnly: true` on the `node.models-dir` row on Windows (brief 65,
    * decision 6). Absent or false elsewhere. */
   readOnly?: boolean
+  /** The revision the read carried (brief 66, BL5s): a converted Bind row has
+   * one and its `value` is null, so a save sends the revision as its
+   * `expected` (LO5). Absent when the row carries none. */
+  revision?: string
 }
 
 const text = (v: unknown): string | null | undefined =>
@@ -39,7 +43,9 @@ const text = (v: unknown): string | null | undefined =>
 
 /** `v` read as a setting, null when it is not one. A `default` of another type
  * than a string, null or absent fails the read (55 NS4c.1), and so does a
- * `readOnly` that is neither a boolean nor absent (65 NS6c.1). */
+ * `readOnly` that is neither a boolean nor absent (65 NS6c.1). A `revision` of
+ * another shape than a string reads as absent, as `bindFieldsOf` reads the
+ * choice fields (brief 66, BL5s). */
 export function settingIn(v: unknown): Setting | null {
   if (!isRecord(v)) return null
   const value = text(v.value)
@@ -60,6 +66,7 @@ export function settingIn(v: unknown): Setting | null {
     reason,
     default: fallback ?? null,
     ...(v.readOnly === true ? { readOnly: true } : {}),
+    ...(typeof v.revision === 'string' ? { revision: v.revision } : {}),
   }
 }
 
