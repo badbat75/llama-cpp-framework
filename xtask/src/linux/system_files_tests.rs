@@ -4301,7 +4301,7 @@ fn gw4b_the_shipped_gateway_ini_states_pai_gateways_defaults() {
         "pai-core's default Listen is no longer 127.0.0.1:23600"
     );
     assert!(
-        GATEWAY_CFG_RS.contains("let mut source = Source::Manager;"),
+        GATEWAY_CFG_RS.contains("source: Source::Manager,"),
         "pai-core's default Source is no longer manager"
     );
     let text = file(GATEWAY_INI);
@@ -4363,7 +4363,7 @@ fn p4_deb_bff_postinst_writes_bff_ini_on_a_first_install() {
 }
 
 /// P4: the `bff.ini` a first install writes names the web UI's address
-/// and nothing else (`[Bff]` and `Listen`), 127.0.0.1:23601.
+/// and nothing else (`[Bff]`, `Bind` and `Port`), localhost on the install port.
 #[test]
 fn p4_deb_bff_ini_states_only_the_web_address() {
     let postinst = deb(Component::Bff, "postinst");
@@ -4372,9 +4372,10 @@ fn p4_deb_bff_ini_states_only_the_web_address() {
     std::fs::create_dir_all(&root).unwrap();
     sb.run_chroot(&postinst, &["configure"], &root);
     let text = std::fs::read_to_string(root.join(BFF_INI)).unwrap_or_default();
+    let port = format!("Port = {}", pai_core::bff_cfg::INSTALL_LISTEN.port());
     assert_eq!(
         data_lines(&text),
-        ["[Bff]", "Listen = 127.0.0.1:23601"],
+        ["[Bff]", "Bind = localhost", port.as_str()],
         "{text:?}"
     );
 }
@@ -4595,5 +4596,72 @@ fn p4_deb_bff_postinst_writes_bff_ini_before_the_start() {
     assert!(
         write < start,
         "the start comes before the write:\n{postinst}"
+    );
+}
+
+// ── BL8b: the first-install bff.ini in the new form ─────────────
+
+/// The port line a first install writes: the one install constant's port.
+fn bl8b_port_line() -> String {
+    format!("Port = {}", pai_core::bff_cfg::INSTALL_LISTEN.port())
+}
+
+#[test]
+fn bl8b_the_deb_first_install_writes_bind_localhost_and_the_install_port() {
+    let postinst = deb_scripts(Component::Bff)
+        .into_iter()
+        .find(|(n, _)| *n == "postinst")
+        .expect("the bff's deb has a postinst")
+        .1;
+    assert!(postinst.contains("'Bind = localhost'"), "{postinst}");
+    assert!(
+        postinst.contains(&format!("'{}'", bl8b_port_line())),
+        "{postinst}"
+    );
+    assert!(!postinst.contains("Listen ="), "{postinst}");
+}
+
+#[test]
+fn bl8b_the_rpm_first_install_writes_bind_localhost_and_the_install_port() {
+    let scriptlets = rpm_scriptlets(Component::Bff);
+    let post = between(&scriptlets, "%post\n", "%preun");
+    assert!(post.contains("'Bind = localhost'"), "{post}");
+    assert!(post.contains(&format!("'{}'", bl8b_port_line())), "{post}");
+    assert!(!post.contains("Listen ="), "{post}");
+}
+
+#[test]
+fn bl8b_the_first_install_guards_stay_noclobber_and_first_install_only() {
+    let postinst = deb_scripts(Component::Bff)
+        .into_iter()
+        .find(|(n, _)| *n == "postinst")
+        .expect("the bff's deb has a postinst")
+        .1;
+    let deb = between(
+        &postinst,
+        r#"if [ "$1" = "configure" ] && [ -z "$2" ]; then"#,
+        "\n\tfi",
+    );
+    assert!(
+        deb.contains(r#"( umask 022 ; mkdir -p "$DPKG_ROOT/etc/private-ai" && set -C && printf '%s\n' '[Bff]' "#),
+        "{deb}"
+    );
+    assert!(
+        deb.contains(r#"> "$DPKG_ROOT/etc/private-ai/bff.ini" ) 2>/dev/null || true"#),
+        "{deb}"
+    );
+
+    let scriptlets = rpm_scriptlets(Component::Bff);
+    let post = between(&scriptlets, "%post\n", "%preun");
+    let rpm = between(post, "if [ $1 -eq 1 ]; then", "\nfi");
+    assert!(
+        rpm.contains(
+            r#"( umask 022 ; mkdir -p /etc/private-ai && set -C && printf '%s\n' '[Bff]' "#
+        ),
+        "{rpm}"
+    );
+    assert!(
+        rpm.contains(r#"> /etc/private-ai/bff.ini ) 2>/dev/null || :"#),
+        "{rpm}"
     );
 }

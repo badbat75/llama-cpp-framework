@@ -286,7 +286,7 @@
       the component (a repair restores a deleted file and keeps an edited one),
       and Permanent leaves it at an uninstall, so the administrator's edit of
       the address survives all of them. pai-bff keeps its own default for a
-      file with no Listen. The DACL is the file's own: config\ gives users no
+      file with no Bind and no Listen. The DACL is the file's own: config\ gives users no
       ACE, and without a read for them the file's mere existence would break
       `pai web` and the Start Menu shortcut for everyone; it holds an address,
       no secret. P: nothing inherited; BU Users and S-1-5-80-0 the services
@@ -329,8 +329,9 @@
 
     <!--
       Optional: Start Menu "Private AI Framework", opening the web UI:
-      `pai web` reads [Bff] Listen from the framework's bff.ini at each
-      click, and Show="minimized" keeps the console it runs from covering
+      `pai web` reads [Bff] Bind and Port from the framework's bff.ini at
+      each click (an earlier Listen still read when there is no Bind), and
+      Show="minimized" keeps the console it runs from covering
       the desktop. In the ALL-USERS Start Menu
       (ProgramMenuFolder resolves there in a per-machine package). The key
       path is an HKCU value, the documented pattern for a non-advertised
@@ -348,15 +349,15 @@
 
     <!--
       Optional: the desktop icon "Private AI Framework", the Start Menu one in
-      the desktop folder: the same `pai web` (it reads [Bff] Listen at each
-      click), Show="minimized", named the same. Each icon is its own component
-      with an HKCU value of its own as key path: ICE38 and ICE43 want a registry
-      value for a component with a non-advertised shortcut, and sharing one
-      value would make the second icon a component Windows Installer already
-      counts as installed for the next user. As the Start Menu one, the value
-      lands in the installing user's hive and goes again on uninstall. No
-      RemoveFolder: the desktop folder is the Public Desktop, not the
-      product's, and the shortcut goes with its component.
+      the desktop folder: the same `pai web` (it reads [Bff] Bind and Port at
+      each click), Show="minimized", named the same. Each icon is its own
+      component with an HKCU value of its own as key path: ICE38 and ICE43
+      want a registry value for a component with a non-advertised shortcut,
+      and sharing one value would make the second icon a component Windows
+      Installer already counts as installed for the next user. As the Start
+      Menu one, the value lands in the installing user's hive and goes again
+      on uninstall. No RemoveFolder: the desktop folder is the Public
+      Desktop, not the product's, and the shortcut goes with its component.
     -->
     <Component Id="DesktopShortcut" Directory="DesktopFolder">
       <Shortcut Id="DesktopIcon" Name="Private AI Framework" Description="Open the Private AI Framework web UI"

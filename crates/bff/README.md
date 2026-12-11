@@ -72,8 +72,8 @@ interface names separated by commas (the grammar and how it resolves: "Bind choi
 port" in [crates/README.md](../README.md#through-the-manager-linux-windows)). A file with no `Bind`
 reads its earlier `Listen`, an `ip:port` (a host name such as `localhost:8590` is refused, nothing is
 resolved), which the manager's start converts to `Bind` and `Port`. A missing file or key means
-`127.0.0.1:8590` (the code default); a first install writes `Listen = 127.0.0.1:23601`, converted to
-`Bind = localhost` and `Port = 23601` ([the ports](../README.md#default-tcp-ports)).
+`127.0.0.1:8590` (the code default); a first install writes `Bind = localhost` and `Port = 23601`
+(BL8b: [the ports](../README.md#default-tcp-ports)).
 
 ```ini
 [Bff]

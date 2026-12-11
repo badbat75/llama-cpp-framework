@@ -1256,14 +1256,94 @@ fn p4_a_non_admin_reads_bff_ini_after_the_install() {
     );
 }
 
-/// P4: the install's `bff.ini` parses as `[Bff]` with `Listen` 127.0.0.1:23601.
+/// BL8b: the install's `bff.ini` is checked for `Bind = localhost` and
+/// `Port = 23601` (the first install writes no `Listen` line any more).
 #[test]
-fn p4_the_install_bff_ini_says_listen_23601() {
+fn bl8b_the_install_bff_ini_says_bind_localhost_port_23601() {
     let text = workflow();
     let (install_to_repair, _, _) = p4_regions(&text);
     assert!(
-        install_to_repair.contains("Listen = 127.0.0.1:23601"),
-        "{WORKFLOW}: the install's bff.ini is not checked for Listen 127.0.0.1:23601"
+        install_to_repair.contains("Bind = localhost")
+            && install_to_repair.contains("Port = 23601"),
+        "{WORKFLOW}: the install's bff.ini is not checked for Bind = localhost and Port = 23601"
+    );
+    assert!(
+        !install_to_repair.contains("Listen = 127.0.0.1:23601"),
+        "{WORKFLOW}: the install's bff.ini is still checked for Listen = 127.0.0.1:23601"
+    );
+}
+
+/// BL8b: the repair step writes the `bff.ini` the test changes in the form
+/// the first install writes now (`Bind` and `Port`, no `Listen`).
+#[test]
+fn bl8b_the_repair_writes_bind_localhost_port_23611() {
+    let text = workflow();
+    let (install_to_repair, _, _) = p4_regions(&text);
+    let line = install_to_repair
+        .lines()
+        .find(|l| l.contains("$bffChanged = "))
+        .expect("the repair step has no $bffChanged line");
+    assert!(
+        line.contains("Bind = localhost") && line.contains("Port = 23611"),
+        "{WORKFLOW}: the repair's $bffChanged is not Bind = localhost and Port = 23611: {line}"
+    );
+    assert!(
+        !line.contains("Listen"),
+        "{WORKFLOW}: the repair's $bffChanged still writes a Listen line: {line}"
+    );
+}
+
+/// BL8b: the restore after the repair writes `bff.ini` back in the first
+/// install's form, `Bind = localhost` and `Port = 23601`.
+#[test]
+fn bl8b_the_restore_after_the_repair_writes_bind_localhost_port_23601() {
+    let text = workflow();
+    let (_, repair, _) = p4_regions(&text);
+    let line = repair
+        .lines()
+        .find(|l| l.contains("Set-Content -LiteralPath $bffIni -Value \"[Bff]"))
+        .expect("the repair step has no restore of bff.ini");
+    assert!(
+        line.contains("Bind = localhost") && line.contains("Port = 23601"),
+        "{WORKFLOW}: the restore does not write Bind = localhost and Port = 23601: {line}"
+    );
+    assert!(
+        !line.contains("Listen"),
+        "{WORKFLOW}: the restore still writes a Listen line: {line}"
+    );
+}
+
+/// BL8b: the uninstall check accepts `bff.ini` in either form, the
+/// `Listen` line or `Bind` with `Port`, and names the address when it fails.
+#[test]
+fn bl8b_the_uninstall_check_accepts_listen_or_bind_and_port() {
+    let text = workflow();
+    let (_, _, after_last) = p4_regions(&text);
+    let line = after_last
+        .lines()
+        .find(|l| l.contains("-SimpleMatch 'Listen = 127.0.0.1:23601'"))
+        .expect("the uninstall does not check bff.ini for Listen = 127.0.0.1:23601");
+    assert!(
+        line.contains("-or")
+            && line.contains("-SimpleMatch 'Bind = localhost'")
+            && line.contains("-SimpleMatch 'Port = 23601'"),
+        "{WORKFLOW}: the uninstall check does not accept Bind = localhost with Port = 23601 as well: {line}"
+    );
+}
+
+/// BL8b: when the uninstall check fails, its message names the address
+/// `127.0.0.1:23601` and no longer the `Listen` line.
+#[test]
+fn bl8b_the_uninstall_check_names_the_address_not_the_listen_line() {
+    let text = workflow();
+    let (_, _, after_last) = p4_regions(&text);
+    let line = after_last
+        .lines()
+        .find(|l| l.contains("-SimpleMatch 'Listen = 127.0.0.1:23601'"))
+        .expect("the uninstall does not check bff.ini for Listen = 127.0.0.1:23601");
+    assert!(
+        line.contains("throw") && line.contains("127.0.0.1:23601") && !line.contains("Listen line"),
+        "{WORKFLOW}: the uninstall check's message does not name 127.0.0.1:23601 instead of the Listen line: {line}"
     );
 }
 
@@ -1275,8 +1355,10 @@ fn p4_the_repair_keeps_another_port_set_before_it() {
     let (install_to_repair, repair, _) = p4_regions(&text);
     assert!(
         install_to_repair.contains("bff.ini")
-            && install_to_repair.contains("Listen = 127.0.0.1:23611"),
-        "{WORKFLOW}: no port 23611 is written to bff.ini before the repair"
+            && install_to_repair.lines().any(|l| {
+                l.contains("Bind = localhost") && l.contains("Port = 23611")
+            }),
+        "{WORKFLOW}: no Bind = localhost and Port = 23611 are written to bff.ini before the repair"
     );
     assert!(
         repair.contains("bff.ini")

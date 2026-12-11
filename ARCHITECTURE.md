@@ -6634,7 +6634,7 @@ address contradicts reads unticked.
 3. A tick on an instance already on a free pool port: (a) keep its port, change only the host; (b)
    always draw the lowest free port.
 
-## Bind addresses as a choice, and a dynamic port (user, 2026-12-10, `PLAN.md` step 13f "the bind address as a list"): designed 2026-12-10, BL1 to BL5u built 2026-12-11 (5e690979 to b46560ac), reconciled with the code by BL8a (2026-12-11); BL3d, BL5n, BL6, BL7, BL8b and the rest of BL8 not built
+## Bind addresses as a choice, and a dynamic port (user, 2026-12-10, `PLAN.md` step 13f "the bind address as a list"): designed 2026-12-10, BL1 to BL5u built 2026-12-11 (5e690979 to b46560ac), reconciled with the code by BL8a (2026-12-11); BL5n (91b0caba) and BL8b built 2026-12-11; BL3d, BL6, BL7 and the rest of BL8 not built
 
 The user asked (2026-12-10) that the address the gateway, the web UI and each instance listen on become a choice from a list:
 **all interfaces** (`[::]`), **one or more interfaces by name** (`eno1`, `wlan0`), so one service may listen on several, or
@@ -6663,12 +6663,12 @@ Where BL1 to BL5u differ from the text below, this list says which one is the de
    "within 30 seconds" of starting (https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-startservicectrldispatchera).
    The wait therefore moves inside `instance_main`, after the service registers, reporting `SERVICE_START_PENDING` while it
    waits: slice **BL3d** (planned).
-4. **Design is the decision: the first-install `bff.ini`.** The packages still write `Listen = 127.0.0.1:23601`
-   (`xtask/src/linux/system_files.rs` 660 and 984, `xtask/src/windows/package.rs` 673) for the manager's start to convert. The
-   bff unit is not ordered after the manager (`bff_unit`, no `After=private-ai-manager.service`) and the conversion restarts
-   nothing (`convert_listen_at_start`), so a fresh node serves `127.0.0.1` only while its settings read `localhost` (both
-   loopbacks) until the bff's next start. `bff.ini` is no dpkg conffile (postinst writes it), so the conffile reason that keeps
-   `gateway.ini`'s `Listen` does not apply: slice **BL8b**.
+4. **Design is the decision: the first-install `bff.ini`.** Built by **BL8b** (2026-12-11): the packages
+   write `Bind = localhost` and `Port = 23601` (`xtask/src/linux/system_files.rs` 661 and 986, `xtask/src/windows/package.rs`
+   674), so a fresh node no longer waits on the conversion, which restarted nothing (`convert_listen_at_start`) while the bff unit
+   is not ordered after the manager (`bff_unit`, no `After=private-ai-manager.service`). An upgraded node's earlier `Listen` is
+   still converted at the manager's start. `bff.ini` is no dpkg conffile (postinst writes it), so the conffile reason that keeps
+   `gateway.ini`'s `Listen` does not apply.
 5. **Design is the decision: `pai node show`** prints each listen setting's single address (`effective`, from
    `single_socket_ip`), which names one socket of `localhost` or of several interfaces: slice **BL5n**.
 6. **Text corrected: the protocol.** Tag 2.99.4 has `PROTOCOL = 8` (`crates/manager/src/manager/pipe.rs` 58 at the tag); 9
@@ -6798,8 +6798,8 @@ component's, not an instance's; instances: `checks::PORT`, `port_taken_by_engine
 | `instances.ini` `[<id>]` | `Bind`, `DynamicPort = true` (beside the real `Port`) | `Hostname` (record or server profile) | A section without `Bind` runs `Hostname` as today (P1); writing `Bind` removes the section's `Hostname`, and `SetInstanceAddress` (the explicit host, kept for scripts) removes `Bind` and `DynamicPort` |
 
 - **Fresh installs.** The packages' first-install `bff.ini` writes `Bind = localhost` and `Port = 23601` instead of `Listen =
-  127.0.0.1:23601` (`system_files.rs` 660, 984; `xtask/src/windows/package.rs` 673, the MSI's `BffConfigFile`; not built, BL8b:
-  "As built" 4). `gateway.ini` is a dpkg conffile that the manager
+  127.0.0.1:23601` (`system_files.rs` 661, 986; `xtask/src/windows/package.rs` 674, the MSI's `BffConfigFile`; built by BL8b,
+  2026-12-11: "As built" 4). `gateway.ini` is a dpkg conffile that the manager
   already rewrites (NS4): changing its shipped text would make dpkg ask about the file on every node where a save happened, so the
   shipped text keeps `Listen = 127.0.0.1:23600` and the first save converts it. The shipped `instances.ini` keeps its
   `default` section as it is (an upgrade moves nothing; the re-key already gave this node's `default` an id).
@@ -6859,7 +6859,7 @@ text shows; under `writing`):
   goes with the server profile page's Hostname rows if the designer retires them; not this section's decision.
 
 **`pai`**: `pai node set web-listen|gateway-listen --bind <all|localhost|names> --port <n>` beside the literal form;
-`pai node show` prints the bind and the urls (not built, BL5n: "As built" 5); `pai instance address <I> --bind <...> (--port <n> | --dynamic-port)`, `--bind` in
+`pai node show` prints the bind and the urls (BL5n, 91b0caba); `pai instance address <I> --bind <...> (--port <n> | --dynamic-port)`, `--bind` in
 conflict with `--host`/`--clear-host`; `pai node interfaces` lists `NodeInterfaces`. Texts in `cli.toml`.
 
 ### (4) What the links and the gateway's backends use
@@ -6955,7 +6955,7 @@ gateway's relay, keys and pull.
   no `bind` (a `Listen` literal, or the default) prints its address as today; other rows unchanged. Texts in `cli.toml` where a
   word is added. **Done when**: rows with `localhost`, `localhost, eno1` and `all` print the bind, the port and every url; a
   `legacy` row and a missing file print the address; the strings lint passes.
-- **BL8b, the first-install `bff.ini` in the new form.** The deb postinst, the rpm `%post` and the MSI's staged file write `[Bff]`,
+- **BL8b, the first-install `bff.ini` in the new form** (built 2026-12-11). The deb postinst, the rpm `%post` and the MSI's staged file write `[Bff]`,
   `Bind = localhost`, `Port = 23601` (the port from `bff_cfg::INSTALL_LISTEN`, so one constant stays the source). **Done when**:
   the xtask tests pin the three texts, and `bff_cfg::parse_bind` of the staged text gives localhost on 23601; the noclobber and the
   first-install-only conditions are unchanged (an upgrade's `Listen` is still the conversion's).

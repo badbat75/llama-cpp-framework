@@ -650,6 +650,7 @@ fi
 /// postrm-systemd-reload-only, postrm-systemd).
 fn bff_deb_scripts() -> Vec<(&'static str, String)> {
     let head = format!("#!/bin/sh\nset -e\n{}\n", header_of(Component::Bff, "#"));
+    let port = INSTALL_LISTEN.port();
     let postinst = format!(
         r#"{head}if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ] ; then
 	systemd-sysusers ${{DPKG_ROOT:+--root="$DPKG_ROOT"}} private-ai-bff.conf
@@ -657,7 +658,7 @@ fn bff_deb_scripts() -> Vec<(&'static str, String)> {
 	# A first install writes the web UI's address, never over a file or a link
 	# already there (noclobber opens it with O_EXCL).
 	if [ "$1" = "configure" ] && [ -z "$2" ]; then
-		( umask 022 ; mkdir -p "$DPKG_ROOT/etc/private-ai" && set -C && printf '%s\n' '[Bff]' 'Listen = {INSTALL_LISTEN}' > "$DPKG_ROOT/etc/private-ai/bff.ini" ) 2>/dev/null || true
+		( umask 022 ; mkdir -p "$DPKG_ROOT/etc/private-ai" && set -C && printf '%s\n' '[Bff]' 'Bind = localhost' 'Port = {port}' > "$DPKG_ROOT/etc/private-ai/bff.ini" ) 2>/dev/null || true
 	fi
 
 	# was-enabled is true on a first install, false once disabled.
@@ -970,6 +971,7 @@ fi
 /// on an upgrade, its user created, enabled on the first install, restarted
 /// in %posttrans when enabled.
 fn bff_rpm_scriptlets() -> String {
+    let port = INSTALL_LISTEN.port();
     format!(
         r#"%pre
 if [ $1 -ge 2 ] && [ -d /run/systemd/system ]; then
@@ -981,7 +983,7 @@ systemd-sysusers private-ai-bff.conf || :
 if [ $1 -eq 1 ]; then
     # The web UI's address, never over a file or a link already there
     # (noclobber opens it with O_EXCL).
-    ( umask 022 ; mkdir -p /etc/private-ai && set -C && printf '%s\n' '[Bff]' 'Listen = {INSTALL_LISTEN}' > /etc/private-ai/bff.ini ) 2>/dev/null || :
+    ( umask 022 ; mkdir -p /etc/private-ai && set -C && printf '%s\n' '[Bff]' 'Bind = localhost' 'Port = {port}' > /etc/private-ai/bff.ini ) 2>/dev/null || :
     systemctl enable {BFF_SERVICE} || :
 fi
 

@@ -670,7 +670,10 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             std::fs::create_dir_all(&config)?;
             std::fs::write(
                 config.join("bff.ini"),
-                format!("[Bff]\r\nListen = {}\r\n", crate::common::INSTALL_LISTEN),
+                format!(
+                    "[Bff]\r\nBind = localhost\r\nPort = {}\r\n",
+                    crate::common::INSTALL_LISTEN.port()
+                ),
             )?;
             defines.extend([
                 ("Version", framework_version.clone()),

@@ -277,7 +277,8 @@ jobs:
             }
           }
           Assert-BffIniAcl
-          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23601' -Quiet)) { throw 'the first install did not write Listen = 127.0.0.1:23601 into bff.ini' }
+          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Bind = localhost' -Quiet)) { throw 'the first install did not write Bind = localhost into bff.ini' }
+          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Port = 23601' -Quiet)) { throw 'the first install did not write Port = 23601 into bff.ini' }
           # A plain local user, not an administrator, reads it (config\ gives users
           # no ACE of its own: the file's does it, and `pai web` reads it as the
           # signed-in user).
@@ -363,7 +364,7 @@ jobs:
           Add-Content -LiteralPath $serverFile -Value $marker
           # A bff.ini the administrator changed is never touched by a repair.
           $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
-          $bffChanged = "[Bff]`r`nListen = 127.0.0.1:23611`r`n"
+          $bffChanged = "[Bff]`r`nBind = localhost`r`nPort = 23611`r`n"
           Set-Content -LiteralPath $bffIni -Value $bffChanged -NoNewline
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp.log`""
           if ($p.ExitCode -ne 0) { throw "the repair of llama.cpp exited $($p.ExitCode)" }
@@ -391,7 +392,7 @@ jobs:
           }
           if (-not $root -or $root.StatusCode -ne 200) { throw "after the repair the web UI root does not answer 200 on the changed 23611 (status '$($root.StatusCode)')" }
           # Back to the installed address; the web service follows it.
-          Set-Content -LiteralPath $bffIni -Value "[Bff]`r`nListen = 127.0.0.1:23601`r`n" -NoNewline
+          Set-Content -LiteralPath $bffIni -Value "[Bff]`r`nBind = localhost`r`nPort = 23601`r`n" -NoNewline
           Restart-Service private-ai-bff
           (Get-Service private-ai-bff).WaitForStatus('Running', '00:00:30')
           $root = $null
@@ -622,7 +623,7 @@ jobs:
           # A silent uninstall keeps the machine data trees.
           if (-not (Test-Path -LiteralPath $bffIni)) { throw 'ProgramData\private-ai\config\bff.ini is gone' }
           if ((Get-Content -LiteralPath $bffIni -Raw) -ne $bffBefore) { throw 'the uninstalls changed bff.ini' }
-          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23601' -Quiet)) { throw 'bff.ini lost its Listen line' }
+          if (-not ((Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23601' -Quiet) -or ((Select-String -LiteralPath $bffIni -SimpleMatch 'Bind = localhost' -Quiet) -and (Select-String -LiteralPath $bffIni -SimpleMatch 'Port = 23601' -Quiet)))) { throw 'bff.ini lost the address 127.0.0.1:23601' }
           foreach ($file in (Split-Path -Leaf $serverFile), 'models.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "ProgramData\llama.cpp\config\$file is gone" }
           }

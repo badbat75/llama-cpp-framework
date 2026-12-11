@@ -1937,3 +1937,68 @@ fn bff_ini<'a, 'i>(doc: &'a Document<'i>) -> Node<'a, 'i> {
     assert_eq!(files.len(), 1, "one File named bff.ini");
     files[0]
 }
+
+// ── BL8b: the MSI's staged first-install bff.ini ────────────────
+
+/// The staging call of the first install's `bff.ini` in `windows/package.rs`:
+/// its format literal and its arguments, as written. The source is read as
+/// text because that staging compiles on Windows only, and these pins run
+/// everywhere.
+fn bl8b_staged_call() -> (String, String) {
+    let src = read("xtask/src/windows/package.rs");
+    let at = src
+        .find(r#"config.join("bff.ini")"#)
+        .expect("package.rs stages the bff.ini");
+    let rest = &src[at..];
+    let open = rest.find("format!(").expect("a format! call stages it") + "format!(".len();
+    let body = &rest[open..];
+    let call = &body[..body
+        .find("),")
+        .expect("the call closes after its arguments")];
+    let (lit, args) = call.split_once(',').expect("a literal and its arguments");
+    (lit.trim().to_string(), args.trim().to_string())
+}
+
+#[test]
+fn bl8b_the_staged_bff_ini_writes_bind_localhost_and_the_install_port() {
+    let (lit, args) = bl8b_staged_call();
+    assert!(lit.contains(r"[Bff]\r\nBind = localhost"), "{lit}");
+    assert!(lit.contains("Port = {}"), "{lit}");
+    assert!(
+        args.contains("INSTALL_LISTEN"),
+        "the port comes from the one constant: {args}"
+    );
+    assert!(!lit.contains("Listen ="), "{lit}");
+}
+
+#[test]
+fn bl8b_the_staged_bff_ini_parses_to_localhost_on_the_install_port() {
+    let (lit, _) = bl8b_staged_call();
+    let port = pai_core::bff_cfg::INSTALL_LISTEN.port();
+    let text = lit
+        .trim_matches('"')
+        .replace(r"\r\n", "\n")
+        .replace("{}", &port.to_string());
+    assert_eq!(
+        pai_core::bff_cfg::parse_bind(&text),
+        Ok(pai_core::bff_cfg::Setting::Bind {
+            bind: pai_core::bind::Bind::Members(vec![pai_core::bind::Member::Localhost]),
+            port,
+        }),
+        "{text}"
+    );
+}
+
+#[test]
+fn bl8b_the_msi_bff_ini_is_written_only_on_a_first_install() {
+    let wxs = read(WXS);
+    let line = wxs
+        .lines()
+        .find(|l| l.contains(r#"Id="BffConfigFile""#))
+        .expect("the BffConfigFile component is in the wxs");
+    assert!(line.contains(r#"NeverOverwrite="yes""#), "{line}");
+    assert!(
+        line.contains(r#"Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED""#),
+        "{line}"
+    );
+}
