@@ -2750,7 +2750,12 @@ const STATES = [
     set: 'session=admin&settings=weblocal',
     hash: '#/settings/network',
     probe: 'web-confirm-geometry',
-    expect: [{ selector: 'main fieldset', count: 3 }],
+    // 64 LO.7: the loopback note is in the web section before the edit (its
+    // saved value is loopback), and absent while the confirm shows.
+    expect: [
+      { selector: 'main fieldset', count: 3 },
+      { selector: 'fieldset:has(#settings-web-save) p.intro', text: S['instance-address-local'] },
+    ],
     opens: [
       { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-web-box', then: '#settings-web-control:enabled' },
@@ -2759,6 +2764,7 @@ const STATES = [
       { wait: '#settings-web-confirm #settings-web-confirm-network' },
       { wait: '#settings-web-confirm #settings-web-confirm-unsaved' },
       { wait: '#settings-web-cancel:focus' },
+      { gone: `fieldset:has(#settings-web-save) p.intro:has-text("${S['instance-address-local']}")` },
     ],
   },
   {
@@ -2781,13 +2787,19 @@ const STATES = [
       { sleep: 1000 },
       { gone: 'input[type="password"]' },
       { wait: '#moved-heading:focus' },
+      // 64 LO.8: the command is four spans, one word each (pai, node, set,
+      // web-listen); no fifth.
+      { wait: '#moved-command .command-word >> nth=3' },
+      { gone: '#moved-command .command-word >> nth=4' },
     ],
   },
   {
     name: 'settings-network-web-unchanged',
     // 57 WA.6: a 204: the group closes, the status says nothing restarts, no
     // panel.
-    set: 'session=admin&settings=ok&settingsput=same',
+    // 64 LO.10: the web UI pinned at its default by an explicit line, so the
+    // Default tick is a 204 (no move), and the stub stores the line sent.
+    set: 'session=admin&settings=webpinned&settingsput=same',
     hash: '#/settings/network',
     expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [

@@ -248,7 +248,8 @@ STATE = {
     # noted), `gwactive` (a running gateway on a non-loopback address), `gwv6long`
     # (the gateway on a long IPv6 address, brief 60), `down`
     # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
-    # default, 127.0.0.1:23601: value null).
+    # default, 127.0.0.1:23601: value null), `webpinned` (brief 64 LO.10: the
+    # same address written as an explicit line, value 127.0.0.1:23601).
     "settings": "ok",
     # Brief 55 NS4c.12 (the states `settings-network-*` that save): PUT
     # /api/settings/{setting} as `ok` (the value stored: the next read answers
@@ -258,7 +259,8 @@ STATE = {
     # `down` (503); `none` serves no write. Every /__set carrying it forgets
     # the stored lines. Brief 57 WA.12: `moved` (a PUT of web.listen answers
     # 200 with the new url and signs the session out: every later request is
-    # 401, as the dying service's), `same` (204, nothing moved).
+    # 401, as the dying service's), `same` (204, nothing moved; the line sent
+    # is stored, brief 64 LO.10).
     "settingsput": "none",
     # Brief 58 GS.12: PUT /api/gateway/enabled as `ok` (200 with the sent
     # `enabled` and a transitional state; the next GET /api/settings answers it
@@ -333,6 +335,7 @@ def settings_shaped(mode):
         "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
         "gwv6long": SETTINGS_GATEWAY_V6_LONG,
         "weblocal": SETTINGS_WEB_LOCAL,
+        "webpinned": SETTINGS_WEB_PINNED,
     }.get(mode, SETTINGS)
 
 
@@ -953,6 +956,12 @@ SETTINGS_GATEWAY_V6_LONG = {
 SETTINGS_WEB_LOCAL = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "web.listen": {"value": None, "effective": "127.0.0.1:23601", "reason": None}},
+}
+# Brief 64 LO.10: the web UI pinned by an explicit line equal to its default,
+# so ticking Default removes the line without moving the address (the bff's 204).
+SETTINGS_WEB_PINNED = {
+    **SETTINGS,
+    "settings": {**SETTINGS["settings"], "web.listen": {"value": "127.0.0.1:23601", "effective": "127.0.0.1:23601", "reason": None}},
 }
 SETTINGS_REFUSED = {
     **SETTINGS,
@@ -1779,6 +1788,7 @@ class Handler(SimpleHTTPRequestHandler):
                 STATE["session"] = "out"
                 return self.json(200, {"url": "http://[fd12:3456:789a:1::abcd]:23611/"})
             if mode == "same" and setting == "web.listen":
+                SETTINGS_STORED[setting] = sent or None
                 self.send_response(204)
                 self.send_header("Content-Length", "0")
                 self.end_headers()

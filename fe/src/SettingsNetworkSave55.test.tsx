@@ -735,6 +735,96 @@ test.each([
   },
 )
 
+// ── 64 LO.7: the loopback note while the section is dirty ───────────────
+
+const LOOPBACK = {
+  'gateway.listen': { value: '127.0.0.1:23600', effective: '127.0.0.1:23600' },
+}
+
+test('64 LO.7: a refusal leaves the section dirty, so the loopback note stays away while the field error shows', async () => {
+  const { main } = await loaded({
+    settings: withRows(LOOPBACK),
+    settingsPut: () =>
+      reply(422, {
+        key: 'node-listen-invalid',
+        args: ['10.1.2.3:23605'],
+        field: 'x',
+      }),
+  })
+  makeDirty('gateway', '10.1.2.3:23605')
+  save(main, 'gateway')
+  await within(groupOf(main, 'gateway')).findByRole('alert')
+  expect(
+    within(groupOf(main, 'gateway')).queryByText(en('instance-address-local')),
+    'no note',
+  ).toBeNull()
+})
+
+test('64 LO.7: a save that answers 204 makes the section clean; the note then follows the value the re-read gives', async () => {
+  let reads = 0
+  const { bff, main } = await loaded({
+    settingsPut: () => reply(204),
+    settings: () => {
+      reads += 1
+      return reply(
+        200,
+        reads === 1
+          ? withRows(LOOPBACK)
+          : withRows({
+              'gateway.listen': {
+                value: '127.0.0.1:23650',
+                effective: '127.0.0.1:23650',
+              },
+            }),
+      )
+    },
+  })
+  makeDirty('gateway', '127.0.0.1:23650')
+  expect(
+    within(groupOf(main, 'gateway')).queryByText(en('instance-address-local')),
+    'dirty: no note',
+  ).toBeNull()
+  save(main, 'gateway')
+  await waitFor(() => expect(puts(bff, PUT_GATEWAY)).toHaveLength(1))
+  await waitFor(() =>
+    expect(
+      within(groupOf(main, 'gateway')).getByText(en('instance-address-local')),
+    ).toBeTruthy(),
+  )
+})
+
+test('64 LO.7: with the saved line unset and the box ticked the note shows; unticking makes it dirty and the note goes; ticking again brings it back', async () => {
+  const { main } = await loaded({
+    settings: withRows({
+      'gateway.listen': { value: null, effective: '127.0.0.1:23600' },
+    }),
+  })
+  const note = () =>
+    within(groupOf(main, 'gateway')).queryByText(en('instance-address-local'))
+  expect(note(), 'clean: the note shows').not.toBeNull()
+  fireEvent.click(box('gateway'))
+  expect(note(), 'unticked: dirty, no note').toBeNull()
+  fireEvent.click(box('gateway'))
+  expect(note(), 'ticked again: clean, the note shows').not.toBeNull()
+})
+
+test('64 LO.7: the refusal Notice of the read stays while the section is dirty: it is about the file, not the value', async () => {
+  const { main } = await loaded({
+    settings: withRows({
+      'gateway.listen': {
+        value: '127.0.0.1:80',
+        effective: '127.0.0.1:80',
+        reason: { key: 'node-listen-invalid', args: ['127.0.0.1:80'] },
+      },
+    }),
+  })
+  makeDirty('gateway', '10.1.2.3:23605')
+  expect(
+    groupOf(main, 'gateway').querySelector('.notice')?.textContent?.trim(),
+    'the Notice',
+  ).toBe(en('api-node-listen-invalid', '127.0.0.1:80'))
+})
+
 // ── NS4c.8: other failures, in the section's alert ──────────────────────
 
 const ALERTS: Array<[Which, number, string, string, boolean]> = [
@@ -1055,7 +1145,7 @@ test('55 NS4c.9: Use this value takes the fresh value into the box and input, re
   await waitFor(() => expect(document.activeElement).toBe(box('gateway')))
 })
 
-test('55 NS4c.9: the loopback note follows the fresh row: a fresh loopback address shows it in the field', async () => {
+test('55 NS4c.9 (amended by 64 LO.7): the loopback note follows the fresh row: once the user takes the fresh value, a fresh loopback address shows it in the field', async () => {
   const { main } = await clashed(
     withRows({
       'gateway.listen': {
@@ -1064,6 +1154,17 @@ test('55 NS4c.9: the loopback note follows the fresh row: a fresh loopback addre
       },
     }),
   )
+  // The fresh read has landed when the clash line offers its button.
+  const use = await within(groupOf(main, 'gateway')).findByRole('button', {
+    name: en('field-use-elsewhere-for', en(LABEL.gateway)),
+  })
+  // 64 LO.7: the field still holds the user's own value, so the section is
+  // dirty and the note waits; Use this value makes it clean again.
+  expect(
+    within(groupOf(main, 'gateway')).queryByText(en('instance-address-local')),
+    'dirty: no note',
+  ).toBeNull()
+  fireEvent.click(use)
   await waitFor(() =>
     expect(
       within(groupOf(main, 'gateway')).getByText(en('instance-address-local')),

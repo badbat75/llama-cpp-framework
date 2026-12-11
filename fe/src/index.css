@@ -3302,6 +3302,14 @@ p + .ot-add {
   overflow-wrap: anywhere;
 }
 
+/* The words of a command the user types (brief 64, LO.8): each is a span of
+   its own that never breaks inside, so a hyphen like web-listen's is no
+   break point; the plain spaces between the words are, and the address keeps
+   the code's overflow-wrap. */
+.command-word {
+  white-space: nowrap;
+}
+
 /* The shapes take their colour by class (H7.4): no engine is trusted to
    resolve var() written in a fill attribute, so the drawing carries geometry
    and the CSS gives every fill and stroke. */

@@ -511,6 +511,17 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
   )
 })
 
+// ── 64 LO.8: the command's words ────────────────────────────────────────
+
+test('64 LO.8: .command-word is one top-level rule that is white-space nowrap and declares nothing else, so a command word breaks at no hyphen', () => {
+  declares(
+    topBy('.command-word', 'the words of the moved command'),
+    'the command words (64 LO.8)',
+    [['white-space', 'nowrap']],
+    'the line breaks only at the spaces between the words',
+  )
+})
+
 // ── R1.8: nothing else ────────────────────────────────────────────────────
 
 // Every class the stylesheet selects, sorted, in the sheet's own words. R1.8
@@ -582,7 +593,7 @@ const CLASSES =
     /\s+/,
   )
 
-test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models, and brief 30 N3.3 and N3.8 add saved-restart-ids, saved-unfit and not-converged-rows, and brief 17 U17f.8 adds page-actions, and brief 38 38B adds dialog-wide and browse-list (38 B.12a), and brief 38 38F adds assets-card (38 F.11: the empty status line rule of the Assets card), and brief 39 DL1 adds source-picker (39 DL1.2: one box per picker), and brief 40 19c-Fa adds after-radios (40 section 1.11: the line after a radio group), and brief 48 CM7b adds download-panel (its section B) and brief 48 CM7c adds delete-files (48.33: the delete-files confirm of a model profile, its check rows), and brief 48 designer review D3 (brief 48 designer review D1-D7) adds save-bar-files (the Save bar while it holds the file list: static, not sticky), and brief 55 NS4c.11 adds section-save (the Save of the Gateway and Instances sections, placed in the control column at 720 px), and brief 58 GS.12 (NS7c, the Switch row of the Gateway page, a wrapping flex row) adds gateway-switch, and the table of the API keys card adds gateway-keys (amended by 61 GK.3), and its created line adds gateway-keys-created (amended by 61 GK.14), and the key span of the one-time panel adds gateway-key-text (amended by 61 GK.14), and the panel adds gateway-key-made, for the spacing of its h3 (amended by 61 GK.14)', () => {
+test('10 R1.8 (amended by 64 LO.8: command-word, the words of the moved command; as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models, and brief 30 N3.3 and N3.8 add saved-restart-ids, saved-unfit and not-converged-rows, and brief 17 U17f.8 adds page-actions, and brief 38 38B adds dialog-wide and browse-list (38 B.12a), and brief 38 38F adds assets-card (38 F.11: the empty status line rule of the Assets card), and brief 39 DL1 adds source-picker (39 DL1.2: one box per picker), and brief 40 19c-Fa adds after-radios (40 section 1.11: the line after a radio group), and brief 48 CM7b adds download-panel (its section B) and brief 48 CM7c adds delete-files (48.33: the delete-files confirm of a model profile, its check rows), and brief 48 designer review D3 (brief 48 designer review D1-D7) adds save-bar-files (the Save bar while it holds the file list: static, not sticky), and brief 55 NS4c.11 adds section-save (the Save of the Gateway and Instances sections, placed in the control column at 720 px), and brief 58 GS.12 (NS7c, the Switch row of the Gateway page, a wrapping flex row) adds gateway-switch, and the table of the API keys card adds gateway-keys (amended by 61 GK.3), and its created line adds gateway-keys-created (amended by 61 GK.14), and the key span of the one-time panel adds gateway-key-text (amended by 61 GK.14), and the panel adds gateway-key-made, for the spacing of its h3 (amended by 61 GK.14)', () => {
   const used = new Set<string>()
   const ids = new Set<string>()
   for (const r of RULES)
@@ -604,6 +615,9 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
   // is centred and its text wraps anywhere by two classes of their own. The
   // review names no id for them, so they are the only classes allowed here.
   const ofMoved = (c: string) => /^moved-(panel|wrap)$/.test(c)
+  // Brief 64, slice LO2 (64 LO.8): each word of the moved command, and of the
+  // confirm's command, is a span of the one class command-word (nowrap).
+  const ofCommand = (c: string) => c === 'command-word'
   // Brief 16, slice 17e (its 17e check of 2026-11-25): the section's status
   // row, its alert and its table are styled by classes the brief describes and
   // does not name, so they are kept in the namespace of the slice's strings
@@ -659,7 +673,8 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
           !ofQuants(c) &&
           !ofL2(c) &&
           !ofClash(c) &&
-          !ofMoved(c),
+          !ofMoved(c) &&
+          !ofCommand(c),
       )
       .sort(),
     'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',

@@ -1558,8 +1558,9 @@ export const EN: Record<string, string> = {
     'Move the web UI to {0}? The web service restarts in a few seconds, this page stops answering, and you sign in again at {1}.',
   'settings-web-move-question-plain':
     'Move the web UI? The web service restarts in a few seconds, this page stops answering, and you sign in again at the new address.',
+  // 64 LO.9: the sentence ends at "back:"; the command is a code element after it.
   'settings-web-move-local':
-    'This browser is not on the server machine, and at {0} the web UI answers only there. Only a shell on the server can move it back: pai node set web-listen {1}',
+    'This browser is not on the server machine, and at {0} the web UI answers only there. Only a shell on the server can move it back:',
   'settings-web-move-network':
     'At {0} the web UI is open to the network over plain HTTP: the password you sign in with crosses it unencrypted.',
   'settings-web-move-unsaved':

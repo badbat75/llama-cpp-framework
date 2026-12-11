@@ -16,6 +16,7 @@ import {
 import { flushSync } from 'react-dom'
 import About from './About.tsx'
 import { call, isRecord } from './api.ts'
+import { CommandText } from './CommandText.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
 import InstancePage from './InstancePage.tsx'
@@ -915,7 +916,10 @@ function MovedPanel({
         <>
           <p>{t('settings-web-moved-back')}</p>
           <code id="moved-command" className="mono moved-wrap">
-            {t('settings-web-moved-command', back)}
+            <CommandText
+              template={t('settings-web-moved-command')}
+              arg={back}
+            />
           </code>
         </>
       )}

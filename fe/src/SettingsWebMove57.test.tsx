@@ -457,11 +457,12 @@ test('57 WA.3: an address the page cannot read gets the plain question and no No
 
 // ── WA.4: the warnings ──────────────────────────────────────────────────
 
-test('57 WA.4: a loopback target seen from a remote page shows the local Notice with the row effective', async () => {
+test('57 WA.4 (amended by 64 LO.9): a loopback target seen from a remote page shows the local Notice with the row effective, read whole as before', async () => {
   await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
   await askFor('127.0.0.1:23611')
+  // 64 LO.9: the sentence, a space, then the command as the code's text.
   expect(notice('local')?.textContent?.trim()).toBe(
-    en('settings-web-move-local', '127.0.0.1:23611', '0.0.0.0:23601'),
+    `${en('settings-web-move-local', '127.0.0.1:23611')} ${en('settings-web-moved-command', '0.0.0.0:23601')}`,
   )
 })
 
@@ -1146,4 +1147,81 @@ test('57 WA.7 (review S2): with the row effective unknown, the way-back line and
     within(byId('moved')).queryByText(en('settings-web-moved-back')),
     'no way-back line',
   ).toBeNull()
+})
+
+// ── 64 LO.7 to LO.9: the dirty note, the command's words, the confirm's command ──
+
+/** The command's words are spans of their own, split by plain spaces, and the
+ * text is the one the string gives (64 LO.8). */
+function expectCommandWords(command: HTMLElement, address: string) {
+  const words = Array.from(command.querySelectorAll('span.command-word'))
+  expect(
+    words.map((w) => w.textContent),
+    'pai, node, set, web-listen',
+  ).toEqual(['pai', 'node', 'set', 'web-listen'])
+  for (const w of words)
+    expect(w.className, 'the one class').toBe('command-word')
+  for (const w of words.slice(0, -1))
+    expect(w.nextSibling?.textContent, 'a plain space after').toBe(' ')
+  expect(command.textContent, 'the text unchanged').toBe(
+    en('settings-web-moved-command', address),
+  )
+  expect(command.textContent?.endsWith(` ${address}`), 'the address last').toBe(
+    true,
+  )
+}
+
+test('64 LO.7: the Web UI note goes while the confirm warns about the typed address, and the confirm shows', async () => {
+  const { main } = await loaded({
+    settings: webRow({
+      value: '127.0.0.1:23601',
+      effective: '127.0.0.1:23601',
+    }),
+  })
+  expect(
+    within(fieldOf(main)).queryByText(en('instance-address-local')),
+    'clean: the note shows',
+  ).not.toBeNull()
+  await askFor('0.0.0.0:23611')
+  expect(notice('network'), 'the network Notice shows').not.toBeNull()
+  expect(
+    within(fieldOf(main)).queryByText(en('instance-address-local')),
+    'dirty: no note',
+  ).toBeNull()
+})
+
+test('64 LO.9: the local Notice ends its sentence at "move it back:", and the command is a code.mono in the same paragraph', async () => {
+  await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
+  await askFor('127.0.0.1:23611')
+  const p = notice('local')!
+  const code = p.querySelector('code.mono')
+  expect(code, 'the command in a code.mono').not.toBeNull()
+  expect(code!.closest('p'), 'the same paragraph').toBe(p)
+  expect(code!.textContent, 'the command text').toBe(
+    en('settings-web-moved-command', '0.0.0.0:23601'),
+  )
+  expect(
+    p.textContent?.startsWith(en('settings-web-move-local', '127.0.0.1:23611')),
+    'the sentence first',
+  ).toBe(true)
+})
+
+test('64 LO.8: the moved command holds pai, node, set and web-listen in spans of their own, split by plain spaces, with its text unchanged', async () => {
+  const { main } = await loaded({
+    settingsPut: () => reply(200, { url: MOVED_URL }),
+  })
+  await movedTo(main, '[fd12:3456:789a:1::abcd]:23611')
+  const command = byId('moved-command')
+  expect(command.classList.contains('moved-wrap'), 'moved-wrap stays').toBe(
+    true,
+  )
+  expectCommandWords(command, '0.0.0.0:23601')
+})
+
+test('64 LO.8: the confirm command has the same words (its code.mono is rendered as the panel command)', async () => {
+  await loaded({ settings: webRow({ effective: '0.0.0.0:23601' }) })
+  await askFor('127.0.0.1:23611')
+  const code = notice('local')!.querySelector('code.mono') as HTMLElement
+  expect(code, 'the code element').not.toBeNull()
+  expectCommandWords(code, '0.0.0.0:23601')
 })

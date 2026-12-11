@@ -16,6 +16,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked, type Reply } from './api.ts'
+import { CommandText } from './CommandText.tsx'
 import { DefaultBoxField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
@@ -109,6 +110,12 @@ function movedUrl(target: string | null, page: string): string | null {
   return `http://${host}:${port}/`
 }
 
+/** The local warning (brief 64, LO.9): the sentence, which ends at "move it
+ * back:", and the address the way-back command names, the row's effective.
+ * The group renders the command after the sentence, in the same paragraph,
+ * so the text read whole is unchanged. */
+type LocalWarning = { text: string; address: string }
+
 /** The question the Web UI's group asks and the warnings that apply (brief 57
  * WA.2 to WA.4), each warning null when it does not apply. `target` is what
  * the section sends as its address (the default ticked, the text else), `page`
@@ -120,7 +127,7 @@ function webAsk(
   othersDirty: boolean,
 ): {
   question: string
-  local: string | null
+  local: LocalWarning | null
   network: string | null
   unsaved: string | null
 } {
@@ -144,7 +151,10 @@ function webAsk(
         : t('settings-web-move-question', target, url),
     local:
       !pageIsLoop && targetIsLoop
-        ? t('settings-web-move-local', target, effective ?? '')
+        ? {
+            text: t('settings-web-move-local', target),
+            address: effective ?? '',
+          }
         : null,
     network:
       !targetIsLoop && loopback(effective)
@@ -222,8 +232,9 @@ function WebConfirm({
   /** The section's id: the group's ids derive from it. */
   id: string
   question: string
-  /** The three warnings (WA.4), each shown only when it applies. */
-  local: string | null
+  /** The three warnings (WA.4), each shown only when it applies; `local`
+   * carries its sentence and the command's address (64 LO.9). */
+  local: LocalWarning | null
   network: string | null
   unsaved: string | null
   /** The write runs: both buttons go inactive and Escape is inert (WA.5). */
@@ -255,7 +266,15 @@ function WebConfirm({
       {local !== null && (
         <p id={`${id}-confirm-local`} className="notice">
           <Icon name="triangle-alert" />
-          <span>{local}</span>
+          <span>
+            {local.text}{' '}
+            <code className="mono">
+              <CommandText
+                template={t('settings-web-moved-command')}
+                arg={local.address}
+              />
+            </code>
+          </span>
         </p>
       )}
       {network !== null && (
@@ -715,7 +734,7 @@ function SaveSection({
         onText={(text) => edit({ text })}
         after={
           <>
-            <Notes setting={row} />
+            <Notes setting={row} dirty={dirty} />
             <button
               id={`${id}-save`}
               type="button"

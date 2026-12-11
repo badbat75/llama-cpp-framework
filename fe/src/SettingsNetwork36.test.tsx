@@ -420,6 +420,44 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
   ).toBe(2)
 })
 
+// ── 64 LO.7: the note while the section is dirty ────────────────────────
+
+test.each([
+  ['the Web UI', WEB, 'web.listen', '0.0.0.0:23601', '127.0.0.1:23601'],
+  [
+    'the Gateway',
+    GATEWAY,
+    'gateway.listen',
+    '0.0.0.0:23600',
+    '127.0.0.1:23600',
+  ],
+])(
+  '64 LO.7: in %s section, typing a different address removes the loopback note at once, and typing the saved one back shows it again',
+  async (_name, title, id, typed, saved) => {
+    const { main } = await loaded({
+      settings: settingsWith({ [id]: { value: saved, effective: saved } }),
+    })
+    const field = fieldIn(main, title())!
+    const input = within(field).getByRole('textbox', {
+      name: en('settings-address'),
+    })
+    expect(
+      within(field).queryByText(en('instance-address-local')),
+      'clean: the note shows',
+    ).not.toBeNull()
+    fireEvent.change(input, { target: { value: typed } })
+    expect(
+      within(field).queryByText(en('instance-address-local')),
+      'dirty: no note',
+    ).toBeNull()
+    fireEvent.change(input, { target: { value: saved } })
+    expect(
+      within(field).queryByText(en('instance-address-local')),
+      'typed back: the note shows',
+    ).not.toBeNull()
+  },
+)
+
 // ── NS3.9: a refused value ──────────────────────────────────────────────
 
 test('36 NS3.9: a refused range shows Unknown and a Notice after the dl with the changed api-engine-ports-invalid text, a triangle-alert icon, no role', async () => {

@@ -109,11 +109,21 @@ export function Notice({ reason }: { reason: Setting['reason'] }) {
 }
 
 /** The notes after an address's value list: the loopback note, then the
- * refusal. */
-export function Notes({ setting }: { setting: Setting }) {
+ * refusal. The loopback note describes the saved value, so it shows only
+ * while the section is clean (64 LO.7): while the field holds another value
+ * the note would describe the value the field no longer holds. The refusal
+ * is about the file, not the value, so it stays while the section is dirty. */
+export function Notes({
+  setting,
+  dirty,
+}: {
+  setting: Setting
+  /** The section holds an edit the page has not read (64 LO.7). */
+  dirty: boolean
+}) {
   return (
     <>
-      {loopback(setting.effective) && (
+      {!dirty && loopback(setting.effective) && (
         <p className="intro">{t('instance-address-local')}</p>
       )}
       <Notice reason={setting.reason} />
