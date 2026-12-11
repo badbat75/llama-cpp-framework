@@ -8775,11 +8775,15 @@ fn render_instance(
 /// the render writes the bound itself: every model section of `rendered` gets
 /// exactly one `device` line, the model's own pin (its own or the `[*]` one)
 /// when [`pai_core::checks::devices_outside`] leaves it inside `Devices` (DV1b:
-/// the rule of the entry save's bound, so the two agree; a `none` pin, a
-/// CPU-only model that escapes no bound, stays), else `Devices` itself. A pin
-/// outside the set (saved before this change) renders as `Devices`, so the
-/// bound holds whatever the pool says. `devices` unset or blank leaves the
-/// render unchanged, byte for byte: llama.cpp keeps its own default.
+/// the rule of the entry save's bound, so the two agree; a `none` pin stays)
+/// and [`pai_core::checks::device_list`] takes its shape, else `Devices`
+/// itself: the render fails closed on a malformed legacy pin the entry save's
+/// shape rule refuses (an empty entry, `none` beside a GPU, values llama-server
+/// rejects), rendering it as `Devices` rather than keeping it, as the old
+/// `pin_inside` did. A pin outside the set (saved before this change) renders as
+/// `Devices`, so the bound holds whatever the pool says.
+/// `devices` unset or blank leaves the render unchanged, byte for byte:
+/// llama.cpp keeps its own default.
 fn with_devices(rendered: &str, devices: Option<&str>) -> String {
     let Some(devices) = devices.map(str::trim).filter(|devices| !devices.is_empty()) else {
         return rendered.to_string();
@@ -8799,7 +8803,8 @@ fn with_devices(rendered: &str, devices: Option<&str>) -> String {
         let effective = match &pin {
             Some(pin)
                 if pai_core::checks::devices_outside(&format!("device = {pin}"), devices)
-                    .is_none() =>
+                    .is_none()
+                    && pai_core::checks::device_list("device", pin).is_ok() =>
             {
                 pin.clone()
             }

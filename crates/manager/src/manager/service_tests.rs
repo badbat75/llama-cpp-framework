@@ -23806,3 +23806,167 @@ fn dv1b_render_keeps_a_none_pin() {
         "DV1b: a none pin renders as device = none, once"
     );
 }
+
+fn dv1b_entry_save_refuses_a_lowercase_outside_value_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "rocm2")]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "gpu", "device", "rocm2"],
+        )),
+        "DV1b: a lowercase device outside Devices is refused as written"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "DV1b: a refused save writes nothing"
+    );
+}
+
+/// DV1b: `device = rocm2` under `Devices = ROCm0,ROCm1` is refused, the value
+/// named as the entry sent it.
+#[test]
+fn dv1b_entry_save_refuses_a_lowercase_outside_value() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_refuses_a_lowercase_outside_value",
+        dv1b_entry_save_refuses_a_lowercase_outside_value_body,
+    );
+}
+
+fn dv1b_entry_save_refuses_a_list_partly_outside_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm0,ROCm2")]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "gpu", "device", "ROCm2"],
+        )),
+        "DV1b: a list with one GPU outside Devices is refused, naming that GPU"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "DV1b: a refused save writes nothing"
+    );
+}
+
+/// DV1b: `device = ROCm0,ROCm2` is refused, naming `ROCm2`, the entry outside.
+#[test]
+fn dv1b_entry_save_refuses_a_list_partly_outside() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_refuses_a_list_partly_outside",
+        dv1b_entry_save_refuses_a_list_partly_outside_body,
+    );
+}
+
+fn dv1b_entry_save_names_the_instance_profile_by_its_name_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[gpu]\nName = GPU rig\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("device", "ROCm2")]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "GPU rig", "device", "ROCm2"],
+        )),
+        "DV1b: the refusal names the instance profile by its Name, not its id"
+    );
+}
+
+/// DV1b: the refusal's holder value is the instance profile's Name (`GPU rig`),
+/// not its id (`gpu`).
+#[test]
+fn dv1b_entry_save_names_the_instance_profile_by_its_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_names_the_instance_profile_by_its_name",
+        dv1b_entry_save_names_the_instance_profile_by_its_name_body,
+    );
+}
+
+fn dv1b_entry_save_lands_none_under_devices_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    assert_eq!(
+        dv1b_save(&before, &[("device", "none")]),
+        Ok(()),
+        "DV1b: device = none lands under Devices"
+    );
+    assert!(
+        dv1b_pool(&sys).contains("device = none"),
+        "DV1b: none is written"
+    );
+}
+
+/// DV1b: `device = none` names no GPU, so it lands under `Devices`.
+#[test]
+fn dv1b_entry_save_lands_none_under_devices() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_lands_none_under_devices",
+        dv1b_entry_save_lands_none_under_devices_body,
+    );
+}
+
+fn dv1b_entry_save_refuses_cpu_as_a_bad_name_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    assert_eq!(
+        dv1b_save(&before, &[("device", "CPU")]),
+        Err(ip3fix_refusal("device-bad-name", &["device", "CPU"])),
+        "DV1b: device = CPU is refused as a bad name by the device list rule, before the bound"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "DV1b: a refused save writes nothing"
+    );
+}
+
+/// DV1b: `device = CPU` is refused by `device-bad-name` (`checks::device_list`
+/// names CPU a bad entry); the Devices bound is never reached.
+#[test]
+fn dv1b_entry_save_refuses_cpu_as_a_bad_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::dv1b_entry_save_refuses_cpu_as_a_bad_name",
+        dv1b_entry_save_refuses_cpu_as_a_bad_name_body,
+    );
+}
+
+/// DV1b render: a CPU pin turns into the server profile's `Devices`, never
+/// `device = CPU`: llama-server refuses `--device CPU` (`parse_device_list` in
+/// llama.cpp's `common/arg.cpp` throws `invalid device` for a CPU-type device,
+/// and `checks::device_list` refuses `CPU` for the same reason).
+#[test]
+fn dv1b_render_turns_a_cpu_pin_into_devices() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = CPU\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm0,ROCm1".to_string()]],
+        "DV1b: a CPU pin renders as device = ROCm0,ROCm1 (the Devices), never CPU: {text}"
+    );
+}
+
+/// DV1b render, fail closed: a legacy pin that is not a clean GPU list (an
+/// empty entry, or a `none` beside a GPU) renders as `Devices`, never as itself.
+#[test]
+fn dv1b_render_fails_closed_on_a_malformed_legacy_pin() {
+    for pin in ["ROCm0,,ROCm1", "none,ROCm0"] {
+        let pool = format!("[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = {pin}\n");
+        let text = dv1_render(&pool, Some("ROCm0,ROCm1"));
+        assert_eq!(
+            dv1_device_lines(&text),
+            vec![vec!["ROCm0,ROCm1".to_string()]],
+            "DV1b: the malformed pin {pin} renders as Devices, never as itself: {text}"
+        );
+    }
+}
