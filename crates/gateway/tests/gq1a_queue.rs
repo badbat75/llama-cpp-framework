@@ -461,3 +461,58 @@ async fn gq1a_11_the_design_queue_is_256_tickets_for_30_s() {
 async fn gq1a_12_the_design_connections_are_places_plus_queue_plus_32() {
     assert_eq!(Limits::DESIGN.connections, 320);
 }
+
+/// GQ1b: the first-byte clock of the relay starts when the request has its place,
+/// not at the request's start: a waiter that queued longer than `first_byte` still
+/// gets its prompt answer. The two places are held by backend streams that the
+/// gateway ends at `first_byte` of silence, so the waiter's wait is about twice it.
+#[tokio::test]
+async fn gq1b_a_waiter_that_queued_longer_than_first_byte_still_gets_its_answer() {
+    const FIRST_BYTE: Duration = Duration::from_millis(500);
+    let up = Upstream::start(
+        &["alpha"],
+        Script::Stream {
+            first: b"{".to_vec(),
+            rest: b"}".to_vec(),
+            release: Arc::new(Notify::new()),
+        },
+    )
+    .await;
+    let rig = rig(
+        &[("llm", &up, &[("alpha", "p1")][..])],
+        Some(limits(|l| {
+            l.in_flight = 1;
+            l.queue_length = 2;
+            l.queue_wait = Duration::from_secs(10);
+            l.first_byte = FIRST_BYTE;
+        })),
+    )
+    .await;
+    let holder = post_later(&rig, "holder");
+    up.wait_hits(1).await;
+    let second = post_later(&rig, "second");
+    queued_is(&rig.gateway, 1).await;
+    let waiter = post_later(&rig, "waiter");
+    queued_is(&rig.gateway, 2).await;
+    // The second request takes the place the holder's silence frees; the waiter
+    // after it is answered at once.
+    up.wait_hits(2).await;
+    up.set(json_answer("{\"ok\":true}"));
+    let waiter = waiter.await.unwrap().expect("the waiter failed");
+    assert_eq!(
+        waiter.status, 200,
+        "a waiter that queued longer than first_byte is answered, not timed out"
+    );
+    assert_eq!(waiter.all().await, b"{\"ok\":true}".to_vec());
+    holder.abort();
+    second.abort();
+    let line = line_where(&rig.log, |v| {
+        v["outcome"] == "done"
+            && v["queued_ms"].as_u64() > Some(FIRST_BYTE.as_millis() as u64 * 3 / 2)
+    })
+    .await;
+    assert!(
+        line["first_byte_ms"].as_u64() > Some(FIRST_BYTE.as_millis() as u64 * 3 / 2),
+        "first_byte_ms counts from the request's start, the wait included: {line}"
+    );
+}
