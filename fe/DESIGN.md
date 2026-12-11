@@ -68,7 +68,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 
 | Nav entry | Route | What it holds | Who | Slice |
 |---|---|---|---|---|
-| Overview | `#/` | Framework version; the instances as tiles under the host name (name as a link, state badge, engine when two or more; Port, Tags, Start at boot; a tile whose latest settings are not applied says so); New instance (create form in place, 17c) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
+| Overview | `#/` | Framework version; the instances as tiles under the host name (name as a link, state badge, engine when two or more; Port, Tags, Start at boot; a tile whose latest settings are not applied says so, a Failed one its reason, brief 67); New instance (create form in place, 17c) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
 | Nodes > *host* > *instance* (shown by its name, label or `engine :port`, never the id: briefs 16 17f and 28) | `#/instances/<id>` | Header: the display name (label, else engine and port) with a pencil button after it that edits it in place (17f2; brief 28 took the id line away), engine, port, state badge, Start / Stop / Restart, start at boot, Instance tags. Then **Instance profile** (the one it runs, a link, and the picker) and **Address** (host and port: brief 26, IP6, replacing 17d's Server profile and 17e's Model profiles), **Remove instance** (not for `default`, only when stopped). The Server form is no longer here (slice 17a). **Logs** later | administrator | 1a, 1b, 1c; T1 (port, tags); 17a to 17e (`fe/briefs/16-server-profiles-and-instances.md`); Logs later |
 | Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: name, server profile, model count, used by; New instance profile (create form in place). A profile's page: the name with its pencil (brief 28), its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
 | Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: name, tags (under the name below 480 px, brief 28 V2f), used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: the name with its pencil (brief 28), Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
@@ -720,6 +720,12 @@ Each is one React component, reused by every page.
     0-28"). The editor's kind never changes under the focus: it follows only controls elsewhere (split
     mode, checkboxes, Auto, Even, GPU layers) and the facts read, never the typing in it; Auto shows
     no editor and a line pointing to Even.
+    On the instance profile's model entry (brief 67 DV2) the rows are the server profile's `Devices`,
+    which is also the default: with no row checked a `--muted` line names what the model gets (the
+    server profile's GPUs by id, every GPU when it names none, the CPU when it says none); a checked
+    id outside that set reads "(not among the server profile's GPUs)" on its row and a Notice inside
+    the fieldset says what runs instead and to uncheck it; both lines join the fieldset's
+    `aria-describedby`, neither is live.
   - **Reorder buttons** (wherever order is a value: the GPU list): Move up and Move down, secondary
     buttons in each orderable row, the two in one `.check-list-actions` line at its end, shown only with two or more such rows; the accessible name is
     the visible text plus the row's name in a visually hidden span ("Move up ROCm0",
@@ -812,7 +818,11 @@ Each is one React component, reused by every page.
   region: changes nobody asked for are shown, not announced; the outcome of the user's own action
   is announced by its status line (Action feedback) **(preference)**. The one exception: a page whose
   subject is that one state (Settings > Gateway) says a settled change once in its status line
-  (section 6, Live state; brief 59). Under forced colours the
+  (section 6, Live state; brief 59). **Failure reason** (brief 67): a Failed instance whose list row
+  carries a `failure` shows "Reason: ..." right after its state (the page's state line, the tile's
+  head row), body colour, the engine's line in `span.mono` and a keyed reason in the body font, whole
+  and wrapping (`overflow-wrap: anywhere; min-width: 0`), not live; it stays while the row says
+  Failed and is hidden from the user's own Start or Restart until that run's outcome. Under forced colours the
   shape opts out of the forced palette (`forced-color-adjust: none`) and paints itself in
   `CanvasText`, so the five shapes stay distinct in the user's own colours
   ([CSS Color Adjustment 1, 3.2](https://www.w3.org/TR/css-color-adjust-1/#forced-color-adjust-prop);
@@ -995,6 +1005,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   pushes its rows when it fills; brief 16 17e.12), whose messages name the row; the one exception
   is the Models list, whose region and restart offer stay above its long table, the focus never moving
   (user, 2026-11-26, brief 16 17d.5b); one write at a time, every row's control `aria-disabled` while it runs.
+  A verb that answers once its work is queued (Start, Restart, Stop: brief 67) is followed, not
+  trusted: after the 2xx the page, and the tile that sent it, read the state every 1 s until a settled
+  state or the action's deadline; a transitional state (Starting, Stopping) never settles it. A run
+  that ends Failed is a failure in the alert, its reason carried for screen readers in a visually
+  hidden part when the reason is already shown beside the state.
 
 - **Create form in place** (New server profile, New instance: brief 16; New model profile: brief 22;
   New instance profile: brief 26; all by name: brief 28 V2e):
