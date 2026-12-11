@@ -75,14 +75,16 @@ const ERROR_LINE_CAP: usize = 300;
 /// The first `E` (error) line of llama-server's journal text, the timestamp
 /// and the level stripped, control characters and escape sequences removed,
 /// secrets masked, cut at 300 characters. An `E` line that cleans to nothing
-/// is skipped. `None` when no line is an error with text.
+/// is skipped. `None` when no line is an error with text. The cleaning and the
+/// masking are the log screen's ([`crate::log_view`]): the failure line shares
+/// their rules, the user decided on 2026-12-11.
 pub fn first_error_line(text: &str) -> Option<String> {
-    strip_escapes(text)
+    crate::log_view::strip_escapes(text)
         .lines()
         .filter_map(error_message)
         .map(|message| {
-            let cleaned: String = message.chars().filter(|c| !c.is_control()).collect();
-            mask_secrets(cleaned.trim())
+            let cleaned = crate::log_view::clean(message);
+            crate::log_view::mask(cleaned.trim())
                 .chars()
                 .take(ERROR_LINE_CAP)
                 .collect::<String>()
@@ -115,105 +117,6 @@ fn error_message(line: &str) -> Option<&str> {
     } else {
         None
     }
-}
-
-/// The text without its escape sequences whole: an escape is `ESC [`, the
-/// parameter and intermediate bytes and the final byte that ends the sequence
-/// (the colours llama.cpp writes are of this shape), or `ESC` and the one byte
-/// after it. The bytes of a sequence go whole, so no bracket of a colour
-/// survives.
-fn strip_escapes(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        chars.next();
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        if chars.peek() == Some(&'[') {
-            chars.next();
-            while let Some(&c) = chars.peek() {
-                // An unterminated sequence stops at its line end: the scan
-                // does not run on into the next line.
-                if c == '\n' {
-                    break;
-                }
-                chars.next();
-                if ('\u{40}'..='\u{7e}').contains(&c) {
-                    break;
-                }
-            }
-        } else if chars.peek() != Some(&'\n') {
-            // A lone ESC takes the byte after it, except a newline, which
-            // ends the line and is kept.
-            chars.next();
-        }
-    }
-    out
-}
-
-/// The parameter names whose value is a secret, masked in an error line.
-const SECRET_PARAMS: [&str; 3] = ["api_key=", "token=", "key="];
-
-/// A line without its secrets: the userinfo (user and password) of a
-/// `scheme://user:pass@host` URL dropped, the scheme and host kept, and the
-/// value of every `token=`, `key=` and `api_key=` parameter replaced by
-/// `***`. Plain string scanning: a URL's authority ends at its path, query,
-/// fragment or the first whitespace and its userinfo ends at the last `@`
-/// of the authority, a parameter's name matches at a word boundary only,
-/// case-insensitively, its value at the next parameter or at whitespace.
-fn mask_secrets(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    // The userinfo of every URL in the line goes.
-    while let Some(pos) = rest.find("://") {
-        out.push_str(&rest[..pos + 3]);
-        let after = &rest[pos + 3..];
-        let end = after
-            .find(|c: char| c == '/' || c == '?' || c == '#' || c.is_whitespace())
-            .unwrap_or(after.len());
-        match after[..end].rfind('@') {
-            Some(at) => out.push_str(&after[at + 1..end]),
-            None => out.push_str(&after[..end]),
-        }
-        rest = &after[end..];
-    }
-    out.push_str(rest);
-    // The value of every secret parameter goes. The name is found in a
-    // lowercase copy of the line, which keeps the byte offsets, so the line
-    // keeps the casing the name was written with, and only where the name
-    // starts a word (the char before it is the text's start or not
-    // ASCII-alphanumeric), so `monkey=` is no `key=`.
-    let mut masked = out;
-    for name in SECRET_PARAMS {
-        let lower = masked.to_ascii_lowercase();
-        let mut next = String::with_capacity(masked.len());
-        let mut start = 0;
-        let mut rest = masked.as_str();
-        while let Some(pos) = lower[start..].find(name) {
-            let name_start = start + pos;
-            let name_end = name_start + name.len();
-            next.push_str(&rest[..pos + name.len()]);
-            rest = &rest[pos + name.len()..];
-            start = name_end;
-            // A name inside a word is no parameter: its value stays, the
-            // scan goes on.
-            if name_start > 0 && masked.as_bytes()[name_start - 1].is_ascii_alphanumeric() {
-                continue;
-            }
-            let end = rest
-                .find(|c: char| c == '&' || c.is_whitespace())
-                .unwrap_or(rest.len());
-            next.push_str("***");
-            rest = &rest[end..];
-            start += end;
-        }
-        // The rest of the line, the whole line when the name is not in it.
-        next.push_str(rest);
-        masked = next;
-    }
-    masked
 }
 
 /// The reason of a failed run: its error line when it has one, else the key

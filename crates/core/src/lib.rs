@@ -82,6 +82,9 @@ pub mod vulkan;
 // The reason of a failed instance run: the first error line of its journal, or the
 // keyed result of the unit (ARCHITECTURE.md, "BLs: a start that fails at once", BLs3).
 pub mod unit_failure;
+// The lines of a log as the log screen shows them: debug lines dropped, cleaned, masked, cut
+// (ARCHITECTURE.md, "LV: the log screen", LV1).
+pub mod log_view;
 // The end-to-end test that runs every phase redirecting the data root
 // (src/tests/mod.rs); per-module unit tests stay inline in their own files.
 #[cfg(test)]

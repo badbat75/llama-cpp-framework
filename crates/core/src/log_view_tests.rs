@@ -1,0 +1,413 @@
+use super::*;
+
+/// The shown text of `text` as one string, one line after the other.
+fn shown(text: &str, engine: bool) -> String {
+    display_lines(text, engine).join("\n")
+}
+
+/// LV1: a debug line of an engine log is dropped, its text never shown.
+#[test]
+fn lv1_a_debug_line_of_the_engine_is_dropped() {
+    let text = "0.00.148.546 I srv  kept-before\n\
+                0.00.149.000 D srv  request: debug-body-text\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("debug-body-text"), "{out}");
+    assert!(out.contains("kept-before"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1: a debug line the router forwards with its `[<port>] ` prefix is dropped.
+#[test]
+fn lv1_a_debug_line_with_a_router_port_prefix_is_dropped() {
+    let text = "[8580] 0.00.149.000 D srv  request: prefixed-body-text\n\
+                [8580] 0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("prefixed-body-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1: the unprefixed continuation lines of a dropped debug line are dropped
+/// too, up to the next prefixed line, which is kept.
+#[test]
+fn lv1_the_continuation_of_a_dropped_debug_line_is_dropped() {
+    let text = "0.00.149.000 D srv  converted request: {\n\
+                \x20 \"messages\": [\"continuation-body-text\"]\n\
+                }\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("continuation-body-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1: the I, W and E lines of an engine log are kept.
+#[test]
+fn lv1_info_warning_and_error_lines_are_kept() {
+    let text = "0.00.001.000 I srv  info-message\n\
+                0.00.002.000 W srv  warn-message\n\
+                0.00.003.000 E srv  error-message\n";
+    let out = shown(text, true);
+    for message in ["info-message", "warn-message", "error-message"] {
+        assert!(out.contains(message), "{message} in {out}");
+    }
+}
+
+/// LV1: a line of a log that is not the engine's is never dropped as debug.
+#[test]
+fn lv1_a_debug_looking_line_of_another_log_is_kept() {
+    let out = shown("0.00.149.000 D srv  kept-when-not-engine\n", false);
+    assert!(out.contains("kept-when-not-engine"), "{out}");
+}
+
+/// LV1: escape sequences are removed whole, their text kept.
+#[test]
+fn lv1_escape_sequences_are_stripped() {
+    let out = shown(
+        "0.00.184.151 \x1b[0;31mE srv  start: colour-text\x1b[0m\n",
+        true,
+    );
+    assert!(out.contains("colour-text"), "{out:?}");
+    assert!(!out.contains('\u{1b}'), "{out:?}");
+    assert!(!out.contains("[0;31m"), "{out:?}");
+}
+
+/// LV1: control characters (here a bell and a NUL) are removed.
+#[test]
+fn lv1_control_characters_are_removed() {
+    let out = shown("0.00.184.151 I srv  ctl\x07-text\x00\n", true);
+    assert!(out.contains("ctl-text"), "{out:?}");
+    assert!(!out.chars().any(char::is_control), "{out:?}");
+}
+
+/// LV1: the userinfo (user and password) of a URL is dropped, host kept.
+#[test]
+fn lv1_the_userinfo_of_a_url_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  load: https://alice:hunter2@example.com/m.gguf\n",
+        true,
+    );
+    assert!(out.contains("example.com/m.gguf"), "{out}");
+    assert!(!out.contains("hunter2"), "{out}");
+    assert!(!out.contains("alice"), "{out}");
+}
+
+/// LV1: the value of a `token=` parameter is masked.
+#[test]
+fn lv1_a_token_value_is_masked() {
+    let out = shown("0.00.184.151 I srv  load: GET /a?token=abc123\n", true);
+    assert!(out.contains("token=***"), "{out}");
+    assert!(!out.contains("abc123"), "{out}");
+}
+
+/// LV1: the value of an `api_key=` parameter is masked.
+#[test]
+fn lv1_an_api_key_value_is_masked() {
+    let out = shown("0.00.184.151 I srv  load: GET /a?api_key=sek456\n", true);
+    assert!(out.contains("api_key=***"), "{out}");
+    assert!(!out.contains("sek456"), "{out}");
+}
+
+/// LV1: a standalone `key=` parameter is masked: `key=abc` shows no `abc`.
+#[test]
+fn lv1_a_standalone_key_value_is_masked() {
+    let out = shown("0.00.184.151 I srv  load: key=abc\n", true);
+    assert!(out.contains("key=***"), "{out}");
+    assert!(!out.contains("abc"), "{out}");
+}
+
+/// LV1: `size_key=32` stays readable, `_` counting as part of a name (user,
+/// 2026-12-11).
+#[test]
+fn lv1_size_key_is_kept() {
+    let out = shown("0.00.184.151 I srv  load: size_key=32\n", true);
+    assert!(out.contains("size_key=32"), "{out}");
+}
+
+/// LV1: a gateway key text (`pai_<8 hex>_<64 hex>`) is masked whole.
+#[test]
+fn lv1_a_gateway_key_text_is_masked() {
+    let key = format!("pai_1a2b3c4d_{}", "f".repeat(64));
+    let out = shown(&format!("0.00.184.151 E gw  request used {key}\n"), true);
+    assert!(!out.contains(&key), "{out}");
+    assert!(!out.contains(&"f".repeat(64)), "{out}");
+}
+
+/// LV1: a bare run of 64 lowercase hex digits is masked.
+#[test]
+fn lv1_a_64_hex_value_is_masked() {
+    let hex = "ab".repeat(32);
+    let out = shown(&format!("0.00.184.151 I gw  digest {hex}\n"), true);
+    assert!(!out.contains(&hex), "{out}");
+}
+
+/// LV1: the value after `Bearer ` is masked.
+#[test]
+fn lv1_a_bearer_value_is_masked() {
+    let out = shown("0.00.184.151 I srv  auth: Bearer tok123\n", true);
+    assert!(out.contains("Bearer ***"), "{out}");
+    assert!(!out.contains("tok123"), "{out}");
+}
+
+/// LV1: the value after `Authorization:` is masked.
+#[test]
+fn lv1_an_authorization_value_is_masked() {
+    let out = shown("0.00.184.151 I srv  auth: Authorization: cred99\n", true);
+    assert!(out.contains("Authorization: ***"), "{out}");
+    assert!(!out.contains("cred99"), "{out}");
+}
+
+/// LV1: a line is cut at 2 048 characters (a 3 000-character line keeps 2 048).
+#[test]
+fn lv1_a_line_is_cut_at_2048_characters() {
+    let line = "x".repeat(3000);
+    let out = display_lines(&line, false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].chars().count(), 2048);
+}
+
+/// LV1b (review D1): a body line that starts with digits and a dot is not the
+/// next prefix: `1. I think`, `2024 I am` and `3 E x` stay in the dropped body.
+#[test]
+fn lv1b_body_lines_that_look_like_a_prefix_stay_dropped() {
+    let text = "0.00.149.000 D srv  request: body-start\n\
+                1. I think lv1b-list-body\n\
+                2024 I am lv1b-year-body\n\
+                3 E x lv1b-short-body\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    for body in ["lv1b-list-body", "lv1b-year-body", "lv1b-short-body"] {
+        assert!(!out.contains(body), "{body} in {out}");
+    }
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1b (review D1): the router prefix is `[%5d] `, so a padded `[   80] `
+/// still ends a dropped debug line, and its debug text is dropped.
+#[test]
+fn lv1b_a_padded_router_prefix_is_dropped() {
+    let text = "[   80] 0.00.149.000 D srv  padded-body-text\n\
+                [   80] 0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("padded-body-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1b (review D2): a debug line with a leading colour escape is dropped, and
+/// so is its continuation.
+#[test]
+fn lv1b_a_coloured_debug_line_is_dropped() {
+    let text = "\x1b[32m0.00.149.000 D srv  coloured-body-text\x1b[0m\n\
+                \x20 coloured-continuation-text\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("coloured-body-text"), "{out}");
+    assert!(!out.contains("coloured-continuation-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1b (review D2): a debug line with a leading control character (here a
+/// C1 control, U+0085) is dropped, and so is its continuation.
+#[test]
+fn lv1b_a_debug_line_after_a_leading_control_is_dropped() {
+    let text = "\u{85}0.00.149.000 D srv  control-body-text\n\
+                \x20 control-continuation-text\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("control-body-text"), "{out}");
+    assert!(!out.contains("control-continuation-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1b (review D2): a debug line with a leading tab is dropped, and so is its
+/// continuation.
+#[test]
+fn lv1b_a_debug_line_after_a_leading_tab_is_dropped() {
+    let text = "\t0.00.149.000 D srv  tab-body-text\n\
+                \x20 tab-continuation-text\n\
+                0.00.150.000 I srv  kept-after\n";
+    let out = shown(text, true);
+    assert!(!out.contains("tab-body-text"), "{out}");
+    assert!(!out.contains("tab-continuation-text"), "{out}");
+    assert!(out.contains("kept-after"), "{out}");
+}
+
+/// LV1b (review D3): `bearer` and `BEARER` are matched without case, the value
+/// after either masked.
+#[test]
+fn lv1b_bearer_is_matched_without_case() {
+    let text = "0.00.184.151 I srv  auth: bearer lowTok1\n\
+                0.00.184.152 I srv  auth: BEARER UpTok2\n";
+    let out = shown(text, true);
+    assert!(!out.contains("lowTok1"), "{out}");
+    assert!(!out.contains("UpTok2"), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+/// LV1b (review D3): `authorization:` is matched without case.
+#[test]
+fn lv1b_authorization_header_is_matched_without_case() {
+    let out = shown("0.00.184.151 I srv  auth: authorization: lowCred3\n", true);
+    assert!(!out.contains("lowCred3"), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+/// LV1b (review D3): the JSON form `"authorization":"<value>"` has its value
+/// masked.
+#[test]
+fn lv1b_json_authorization_value_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"authorization\":\"jsonCred4\"}\n",
+        true,
+    );
+    assert!(!out.contains("jsonCred4"), "{out}");
+    assert!(out.contains("***"), "{out}");
+    assert!(out.contains("{\"authorization\":\"***\"}"), "{out}");
+}
+
+/// LV1b (coordinator): a 64-hex run in upper case is masked too.
+#[test]
+fn lv1b_an_upper_case_64_hex_value_is_masked() {
+    let hex = "AB".repeat(32);
+    let out = shown(&format!("0.00.184.151 I gw  digest {hex}\n"), true);
+    assert!(!out.contains(&hex), "{out}");
+}
+
+/// LV1b (coordinator): the named secrets `access_token=`, `refresh_token=`,
+/// `hf_token=`, `client_secret=` and `password=` are masked: the `_` before a
+/// name must not stop `token=` masking.
+#[test]
+fn lv1b_named_secret_parameters_are_masked() {
+    let names = [
+        ("access_token", "accTokV1"),
+        ("refresh_token", "refTokV2"),
+        ("hf_token", "hfTokV3"),
+        ("client_secret", "cliSecV4"),
+        ("password", "pwdV5"),
+    ];
+    for (name, value) in names {
+        let out = shown(
+            &format!("0.00.184.151 I srv  load: ?{name}={value}\n"),
+            true,
+        );
+        assert!(!out.contains(value), "{name} in {out}");
+    }
+}
+
+/// LV1b (coordinator): a line of more than 2 048 non-ASCII characters gives
+/// exactly 2 048 characters, without a panic on a character boundary.
+#[test]
+fn lv1b_a_non_ascii_line_is_cut_at_2048_characters() {
+    let line = "é".repeat(3000);
+    let out = display_lines(&line, false);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].chars().count(), 2048);
+}
+
+/// LV1b (coordinator): a secret split by an inserted ESC or control character
+/// is still masked once the escape and the control are removed.
+#[test]
+fn lv1b_a_secret_split_by_an_escape_or_control_is_masked() {
+    let text = "0.00.184.151 I srv  load: ?to\x1b[0mken=escSecV6\n\
+                0.00.184.152 I srv  load: ?pass\x07word=ctlSecV7\n";
+    let out = shown(text, true);
+    assert!(!out.contains("escSecV6"), "{out}");
+    assert!(!out.contains("ctlSecV7"), "{out}");
+}
+
+/// LV1c (coordinator): the JSON form of `Authorization` with a space after its
+/// colon: the value is masked, the name kept.
+#[test]
+fn lv1c_json_authorization_with_a_space_after_the_colon_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"Authorization\": \"Basic dXNlcjpwdw==\"}\n",
+        true,
+    );
+    assert!(!out.contains("dXNlcjpwdw=="), "{out}");
+    assert!(out.contains("\"Authorization\""), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+/// LV1c (coordinator): the single-quoted form `'authorization': 'value'` is
+/// masked, the name kept.
+#[test]
+fn lv1c_single_quoted_authorization_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {'authorization': 'sqTokV8'}\n",
+        true,
+    );
+    assert!(!out.contains("sqTokV8"), "{out}");
+    assert!(out.contains("'authorization'"), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+/// LV1c (coordinator): a space between the name and its colon
+/// (`"authorization" : "value"`) is masked, the name kept.
+#[test]
+fn lv1c_authorization_with_a_space_before_the_colon_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"authorization\" : \"spcTokV9\"}\n",
+        true,
+    );
+    assert!(!out.contains("spcTokV9"), "{out}");
+    assert!(out.contains("\"authorization\""), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+/// LV1c (coordinator): a line of about 512 KiB of `bearer x ` is masked within
+/// one second, and its shown text is at most 2 048 characters. The bound is
+/// generous: the quadratic scan this pins takes far longer on a long line.
+#[test]
+fn lv1c_a_long_bearer_line_is_masked_within_a_second() {
+    let line = "bearer x ".repeat(512 * 1024 / 9);
+    let started = std::time::Instant::now();
+    let out = display_lines(&line, false);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    assert_eq!(out.len(), 1);
+    assert!(
+        out[0].chars().count() <= 2048,
+        "{} chars",
+        out[0].chars().count()
+    );
+    assert!(!out[0].contains("bearer x"), "{}", out[0]);
+}
+
+/// LV1c (coordinator): a line of about 512 KiB of `"authorization":"x"` is
+/// masked within one second, and its shown text is at most 2 048 characters.
+#[test]
+fn lv1c_a_long_json_authorization_line_is_masked_within_a_second() {
+    let line = "\"authorization\":\"x\"".repeat(512 * 1024 / 19);
+    let started = std::time::Instant::now();
+    let out = display_lines(&line, false);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    assert_eq!(out.len(), 1);
+    assert!(
+        out[0].chars().count() <= 2048,
+        "{} chars",
+        out[0].chars().count()
+    );
+    assert!(!out[0].contains("\"x\""), "{}", out[0]);
+}
+
+/// LV1c (coordinator): two secret parameters with no space between them
+/// (`token=a&key=b`) are both masked.
+#[test]
+fn lv1c_adjacent_secret_parameters_are_both_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  load: token=adjSecA1&key=adjSecB2\n",
+        true,
+    );
+    assert!(!out.contains("adjSecA1"), "{out}");
+    assert!(!out.contains("adjSecB2"), "{out}");
+}
+
+/// LV1c (coordinator): a gateway key text between multibyte characters is
+/// masked whole, the characters around it kept.
+#[test]
+fn lv1c_a_gateway_key_next_to_multibyte_characters_is_masked() {
+    let key = format!("pai_1a2b3c4d_{}", "f".repeat(64));
+    let out = shown(&format!("0.00.184.151 I gw  key é{key}é ok\n"), true);
+    assert!(!out.contains(&key), "{out}");
+    assert!(out.contains("é***é ok"), "{out}");
+}

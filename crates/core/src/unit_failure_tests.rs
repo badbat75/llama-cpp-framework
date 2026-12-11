@@ -270,3 +270,12 @@ fn bls3_11_the_userinfo_ends_at_the_last_at_sign() {
         Some("srv  load: https://host/m.gguf")
     );
 }
+
+/// LV1 (shared masking): a `size_key=` parameter is no secret: `_` counts as part
+/// of a name, so llama-server's `size_key=32` stays readable in the failure line.
+#[test]
+fn lv1_bls3_the_failure_line_keeps_size_key() {
+    let line =
+        first_error_line("0.00.184.151 E srv  load: size_key=32 too small\n").expect("an E line");
+    assert!(line.contains("size_key=32"), "{line}");
+}
