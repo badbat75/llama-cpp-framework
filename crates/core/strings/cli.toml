@@ -837,6 +837,13 @@ gateway-setting-invalid = "the gateway's settings are one JSON object of bind, p
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
 gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."
 
+# The observer role's startup refusals and failures (LV2, ARCHITECTURE.md
+# "LV: the log screen, read by a small observer service"): the role runs as
+# `private-ai-observer`, never as root, and serves only the bff's socket.
+manager-observer-euid0 = "the log observer refuses to run as root"
+manager-observer-no-socket = "the log observer was not given its socket by systemd"
+manager-observer-no-account = "the log observer has no peer to serve: the private-ai-bff account is missing"
+manager-observer-failed = "the log observer cannot serve its clients: {0}"
 
 # The gateway's four figures as `pai node show` prints them (GQ4,
 # ARCHITECTURE.md "Waiting for a place"): one line each, the figure in use,

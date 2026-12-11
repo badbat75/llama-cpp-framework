@@ -22,7 +22,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Ad-hoc scripts: `timeout 120 python3 -I - <<'EOF'` from the repo root, plain string edits anchored on
   exact text that abort unless `count == 1`; name scratch files with `$OPENCODE_SESSION_ID` (`/tmp/opencode`
   is shared).
-- Write logs of a long run to the session scratchpad the environment block names (Claude Code) or `/tmp/opencode/$OPENCODE_SESSION_ID` (OpenCode), never `/tmp/claude-1000/` or the cargo cache: 529 stray logs had piled up there by 2026-12-11.
+- Write logs of a long run to the session scratchpad the environment block names (Claude Code) or `/tmp/opencode/$OPENCODE_SESSION_ID` (OpenCode), never elsewhere under `/tmp/claude-1000/` (the scratchpad sits there; its siblings are shared) or the cargo cache: 529 stray logs had piled up there by 2026-12-11.
 
 ### Running Rust tests
 

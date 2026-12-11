@@ -104,6 +104,9 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
         GATEWAY_UNIT,
         GATEWAY_SYSUSERS,
         GATEWAY_INI,
+        OBSERVER_SOCKET,
+        OBSERVER_UNIT,
+        OBSERVER_SYSUSERS,
     ];
     want.sort();
     assert_eq!(paths, want);
@@ -131,6 +134,9 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
             GATEWAY_UNIT => gateway_unit(),
             GATEWAY_SYSUSERS => gateway_sysusers(),
             GATEWAY_INI => gateway_config(),
+            OBSERVER_SOCKET => observer_socket(),
+            OBSERVER_UNIT => observer_unit(),
+            OBSERVER_SYSUSERS => observer_sysusers(),
             BFF_SYSUSERS
             | DEFAULT_SERVER
             | DEFAULT_MODELS
@@ -4804,5 +4810,442 @@ fn bl8b_the_first_install_guards_stay_noclobber_and_first_install_only() {
     assert!(
         rpm.contains(r#"> /etc/private-ai/bff.ini ) 2>/dev/null || :"#),
         "{rpm}"
+    );
+}
+
+// ── LV3: the observer's socket, service and sysusers entry (the core) ──
+
+const OBSERVER_SOCKET: &str = "usr/lib/systemd/system/private-ai-observer.socket";
+const OBSERVER_UNIT: &str = "usr/lib/systemd/system/private-ai-observer.service";
+const OBSERVER_SYSUSERS: &str = "usr/lib/sysusers.d/private-ai-observer.conf";
+
+fn core_postinst() -> String {
+    deb_scripts(Component::Core)
+        .into_iter()
+        .find(|(n, _)| *n == "postinst")
+        .unwrap()
+        .1
+}
+
+/// LV3: the three files ship in the core package.
+#[test]
+fn lv3_the_observer_files_ship_in_the_core_package() {
+    for path in [OBSERVER_SOCKET, OBSERVER_UNIT, OBSERVER_SYSUSERS] {
+        assert!(!file(path).is_empty(), "{path} is empty");
+        assert_eq!(components::of(path), Component::Core, "{path}");
+    }
+}
+
+/// LV3: a static system user, no home, no shell (a `u` line with no home
+/// field and no group but its own).
+#[test]
+fn lv3_the_observer_sysusers_entry_declares_its_static_user() {
+    let text = file(OBSERVER_SYSUSERS);
+    let lines = code_lines(&text);
+    let user: Vec<&&str> = lines
+        .iter()
+        .filter(|l| l.starts_with("u private-ai-observer "))
+        .collect();
+    assert_eq!(user.len(), 1, "{lines:?}");
+    // sysusers.d(5) fields: type name ID GECOS home shell; ID `-` is
+    // automatic and the home and shell are left to their defaults.
+    assert!(
+        user[0].starts_with("u private-ai-observer - \""),
+        "{lines:?}"
+    );
+    assert!(
+        !user[0].contains("/var/lib") && !user[0].contains("/home"),
+        "no home: {lines:?}"
+    );
+}
+
+/// LV3: the socket's four directives of the design, in [Socket].
+#[test]
+fn lv3_the_observer_socket_listens_for_the_bff_group_only() {
+    let unit = file(OBSERVER_SOCKET);
+    let socket = section(&unit, "[Socket]");
+    for line in [
+        "ListenStream=/run/private-ai-observer.sock",
+        "SocketUser=private-ai-observer",
+        "SocketGroup=private-ai-bff",
+        "SocketMode=0660",
+        "Accept=no",
+    ] {
+        assert!(socket.contains(&line), "{line} missing:\n{unit}");
+    }
+}
+
+/// LV3: the service runs as the observer's account, with the journal group
+/// and nothing else, and starts the manager binary's observer role.
+#[test]
+fn lv3_the_observer_service_runs_the_observer_role_as_its_user() {
+    let unit = file(OBSERVER_UNIT);
+    let service = section(&unit, "[Service]");
+    assert!(service.contains(&"User=private-ai-observer"), "{unit}");
+    assert!(
+        service.contains(&"SupplementaryGroups=systemd-journal"),
+        "{unit}"
+    );
+    assert!(
+        service.contains(&"ExecStart=/usr/libexec/private-ai/pai-manager observer"),
+        "{unit}"
+    );
+}
+
+/// LV3: the design's hardening list, each directive with its value.
+#[test]
+fn lv3_the_observer_service_has_the_designed_hardening() {
+    let unit = file(OBSERVER_UNIT);
+    let service = section(&unit, "[Service]");
+    for line in [
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "PrivateTmp=yes",
+        "PrivateDevices=yes",
+        "PrivateNetwork=yes",
+        "RestrictAddressFamilies=AF_UNIX",
+        "NoNewPrivileges=yes",
+        "MemoryMax=256M",
+        "TasksMax=64",
+    ] {
+        assert!(service.contains(&line), "{line} missing:\n{unit}");
+    }
+}
+
+/// LV3: the account is never root and never in `pai`, `private-ai`, `render`
+/// or `video`: no `Group=` of those, no `m` line in its sysusers entry.
+#[test]
+fn lv3_the_observer_has_no_group_but_the_journal() {
+    let unit = file(OBSERVER_UNIT);
+    for line in section(&unit, "[Service]") {
+        if let Some(groups) = line.strip_prefix("SupplementaryGroups=") {
+            assert_eq!(groups.trim(), "systemd-journal", "{unit}");
+        }
+        assert!(!line.starts_with("User=root"), "{unit}");
+    }
+    assert!(
+        !code_lines(&file(OBSERVER_SYSUSERS))
+            .iter()
+            .any(|l| l.starts_with("m ")),
+        "{}",
+        file(OBSERVER_SYSUSERS)
+    );
+}
+
+/// LV3, LV3b: the core's deb postinst creates the observer's user, then
+/// enables the socket and the service (the service runs on its own).
+#[test]
+fn lv3_the_core_deb_postinst_creates_the_user_and_enables_the_socket() {
+    let postinst = core_postinst();
+    let users = at(&postinst, "private-ai-observer.conf");
+    let enable = at(&postinst, "enable private-ai-observer.socket");
+    assert!(users < enable, "{postinst}");
+    let service = at(
+        &postinst,
+        "deb-systemd-helper enable private-ai-observer.service >/dev/null || true",
+    );
+    assert!(users < service, "{postinst}");
+    at(
+        &postinst,
+        "deb-systemd-helper --quiet was-enabled private-ai-observer.service",
+    );
+    at(
+        &postinst,
+        "deb-systemd-helper update-state private-ai-observer.service >/dev/null || true",
+    );
+}
+
+/// LV3, LV3b: the core's rpm %post does the same, the service too.
+#[test]
+fn lv3_the_core_rpm_creates_the_user_and_enables_the_socket() {
+    let post = scriptlet(&rpm_scriptlets(Component::Core), "%post");
+    let users = at(&post, "systemd-sysusers private-ai-observer.conf || :");
+    let enable = at(&post, "systemctl enable private-ai-observer.socket || :");
+    assert!(users < enable, "{post}");
+    let service = at(&post, "systemctl enable private-ai-observer.service || :");
+    assert!(users < service, "{post}");
+}
+
+/// LV3b: the rpm %post enables the observer's socket and service on an
+/// upgrade too (`$1 -eq 2` from a release with no observer), not only on
+/// the first install, unless they are masked. Fixes the built LV3, which
+/// enabled the socket only under `$1 -eq 1`.
+#[test]
+fn lv3b_the_core_rpm_post_enables_the_observer_on_upgrade_unless_masked() {
+    let post = scriptlet(&rpm_scriptlets(Component::Core), "%post");
+    for unit in ["private-ai-observer.socket", "private-ai-observer.service"] {
+        let enable = at(&post, &format!("systemctl enable {unit} || :"));
+        let before = &post[..enable];
+        // Not inside an `if [ $1 -eq 1 ]` block that is still open.
+        if let Some(first) = before.rfind("if [ $1 -eq 1 ]") {
+            assert!(
+                before[first..].lines().any(|l| l.trim() == "fi"),
+                "{unit} is enabled only on a first install:\n{post}"
+            );
+        }
+        // A masked unit is left alone.
+        let masked = before
+            .rfind("masked")
+            .unwrap_or_else(|| panic!("no masked check before enabling {unit}:\n{post}"));
+        assert!(
+            before[masked..].contains("if ") || before[..masked].contains("is-enabled"),
+            "{post}"
+        );
+        assert!(before.contains("systemctl is-enabled"), "{post}");
+        // The exact guard: an inverted comparison would enable only a masked unit.
+        let guard = format!(r#"[ "$(systemctl is-enabled {unit} 2>/dev/null)" != "masked" ]"#);
+        let g = at(&post, &guard);
+        assert!(g < enable && post[g..enable].contains("then"), "{post}");
+    }
+}
+
+/// LV3: on removal the core's deb prerm stops the observer's socket and its
+/// service, guarded as the manager's stop is (the manager's pattern stops
+/// its service, so the observer's service is stopped too). A socket stop
+/// probably stops the service as well (the same-name socket gives it an
+/// implicit `Requires=`), so the explicit service stop is belt and braces.
+#[test]
+fn lv3_the_core_deb_prerm_stops_the_observer() {
+    let scripts = deb_scripts(Component::Core);
+    let prerm = &scripts.iter().find(|(n, _)| *n == "prerm").unwrap().1;
+    let guard = at(prerm, r#"[ -z "$DPKG_ROOT" ]"#);
+    let running = at(prerm, "[ -d /run/systemd/system ]");
+    let socket = at(
+        prerm,
+        "deb-systemd-invoke stop private-ai-observer.socket >/dev/null || true",
+    );
+    let service = at(
+        prerm,
+        "deb-systemd-invoke stop private-ai-observer.service >/dev/null || true",
+    );
+    assert!(guard < socket && running < socket, "{prerm}");
+    assert!(guard < service && running < service, "{prerm}");
+}
+
+/// LV3, LV3b: on purge the deb postrm forgets the socket's and the service's
+/// enablement (the deb-systemd-helper state), under the same purge guard as
+/// the manager's.
+#[test]
+fn lv3_the_core_deb_postrm_purges_the_observer_socket() {
+    let scripts = deb_scripts(Component::Core);
+    let postrm = &scripts.iter().find(|(n, _)| *n == "postrm").unwrap().1;
+    let purge = at(postrm, r#"if [ "$1" = "purge" ]; then"#);
+    let forget = at(
+        postrm,
+        "deb-systemd-helper purge private-ai-observer.socket >/dev/null || true",
+    );
+    assert!(purge < forget, "{postrm}");
+    let service = at(
+        postrm,
+        "deb-systemd-helper purge private-ai-observer.service >/dev/null || true",
+    );
+    assert!(purge < service, "{postrm}");
+}
+
+/// LV3, LV3b: on removal (not upgrade) the core's rpm %preun stops and
+/// disables the observer's socket and service, as for the manager's service.
+#[test]
+fn lv3_the_core_rpm_preun_disables_the_observer_socket() {
+    let preun = scriptlet(&rpm_scriptlets(Component::Core), "%preun");
+    let removal = at(&preun, "if [ $1 -eq 0 ]");
+    let socket = at(
+        &preun,
+        "systemctl disable --now private-ai-observer.socket || :",
+    );
+    assert!(removal < socket, "{preun}");
+    let service = at(
+        &preun,
+        "systemctl disable --now private-ai-observer.service || :",
+    );
+    assert!(removal < service, "{preun}");
+}
+
+/// The text of `needle` must sit inside a `if [ -d /run/systemd/system ]`
+/// block of `text`: the last such opener before it is not yet closed.
+fn lv3c_guarded(text: &str, needle: &str) {
+    let pos = at(text, needle);
+    let before = &text[..pos];
+    let open = before
+        .rfind("if [ -d /run/systemd/system ]")
+        .or_else(|| before.rfind("[ -d /run/systemd/system ]; then"))
+        .unwrap_or_else(|| panic!("{needle} is not guarded:\n{text}"));
+    let between = &before[open..];
+    assert!(
+        !between.lines().any(|l| matches!(l.trim(), "fi" | "else")),
+        "{needle} is outside the guard:\n{text}"
+    );
+}
+
+/// LV3c: the observer's sysusers file also declares the bff's group, which
+/// the socket's SocketGroup names, so the socket starts on a core-only
+/// install or when the core is configured before the bff.
+#[test]
+fn lv3c_the_observer_sysusers_declares_the_bff_group() {
+    let text = file(OBSERVER_SYSUSERS);
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    assert!(lines.contains(&"g private-ai-bff -"), "{text}");
+}
+
+/// LV3c: the core rpm %pre stops the observer's service on an upgrade, in
+/// the manager's guard.
+#[test]
+fn lv3c_the_core_rpm_pre_stops_the_observer_service_on_upgrade() {
+    let pre = scriptlet(&rpm_scriptlets(Component::Core), "%pre");
+    let guard = at(&pre, "if [ $1 -ge 2 ] && [ -d /run/systemd/system ]; then");
+    let manager = at(&pre, "systemctl stop private-ai-manager.service || :");
+    let observer = at(&pre, "systemctl stop private-ai-observer.service || :");
+    assert!(guard < manager && guard < observer, "{pre}");
+}
+
+/// LV3c, LV3b: the core rpm %preun stops the observer's service on removal
+/// (LV3b: `disable --now`, which stops it), and both it and the socket's
+/// `disable --now` sit inside the `[ -d /run/systemd/system ]` guard.
+#[test]
+fn lv3c_the_core_rpm_preun_stops_the_observer_service_in_the_guard() {
+    let preun = scriptlet(&rpm_scriptlets(Component::Core), "%preun");
+    let removal = at(&preun, "if [ $1 -eq 0 ]");
+    let service = "systemctl disable --now private-ai-observer.service || :";
+    let socket = "systemctl disable --now private-ai-observer.socket || :";
+    assert!(removal < at(&preun, service), "{preun}");
+    lv3c_guarded(&preun, service);
+    lv3c_guarded(&preun, socket);
+}
+
+/// LV3c, LV3b: the core deb postinst starts the observer's socket and then
+/// its service on a first install and restarts them on an upgrade, with
+/// systemd running.
+#[test]
+fn lv3c_the_core_deb_postinst_starts_or_restarts_the_observer_socket() {
+    let postinst = core_postinst();
+    let guard = at(&postinst, "if [ -d /run/systemd/system ]; then");
+    let restart = at(
+        &postinst,
+        "deb-systemd-invoke restart private-ai-observer.socket >/dev/null || true",
+    );
+    let start = at(
+        &postinst,
+        "deb-systemd-invoke start private-ai-observer.socket >/dev/null || true",
+    );
+    assert!(guard < restart && restart < start, "{postinst}");
+    let upgrade = postinst[..restart].rfind(r#"if [ -n "$2" ]; then"#);
+    assert!(upgrade.is_some_and(|u| u > guard), "{postinst}");
+    assert!(postinst[restart..start].contains("else"), "{postinst}");
+    let restart_service = at(
+        &postinst,
+        "deb-systemd-invoke restart private-ai-observer.service >/dev/null || true",
+    );
+    let start_service = at(
+        &postinst,
+        "deb-systemd-invoke start private-ai-observer.service >/dev/null || true",
+    );
+    assert!(
+        start < restart_service && restart_service < start_service,
+        "{postinst}"
+    );
+    let upgrade = postinst[..restart_service].rfind(r#"if [ -n "$2" ]; then"#);
+    assert!(upgrade.is_some_and(|u| u > start), "{postinst}");
+    assert!(
+        postinst[restart_service..start_service].contains("else"),
+        "{postinst}"
+    );
+}
+
+/// LV3c, LV3b: the core rpm %posttrans restarts the observer's socket and
+/// its service when enabled, after the daemon reload.
+#[test]
+fn lv3c_the_core_rpm_posttrans_restarts_the_observer_socket_when_enabled() {
+    let post = scriptlet(&rpm_scriptlets(Component::Core), "%posttrans");
+    let reload = at(&post, "systemctl daemon-reload || :");
+    let enabled = at(
+        &post,
+        "if systemctl is-enabled --quiet private-ai-observer.socket; then",
+    );
+    let restart = at(&post, "systemctl restart private-ai-observer.socket || :");
+    assert!(reload < enabled && enabled < restart, "{post}");
+    let enabled = at(
+        &post,
+        "if systemctl is-enabled --quiet private-ai-observer.service; then",
+    );
+    let restart = at(&post, "systemctl restart private-ai-observer.service || :");
+    assert!(reload < enabled && enabled < restart, "{post}");
+}
+
+/// LV3b: the observer's service runs on its own: `[Install]` with
+/// `WantedBy=multi-user.target` and `Restart=always` (StateDirectory is M4).
+#[test]
+fn lv3b_the_observer_service_is_installed_and_always_restarted() {
+    let unit = file(OBSERVER_UNIT);
+    assert!(
+        section(&unit, "[Install]").contains(&"WantedBy=multi-user.target"),
+        "{unit}"
+    );
+    assert!(
+        section(&unit, "[Service]").contains(&"Restart=always"),
+        "{unit}"
+    );
+}
+
+/// LV3b: the web service wants the manager and the observer and starts
+/// after the manager and the observer's socket.
+#[test]
+fn lv3b_the_bff_unit_wants_the_manager_and_the_observer() {
+    let unit = file(BFF_UNIT);
+    let section = section(&unit, "[Unit]");
+    let words = |key: &str| -> Vec<&str> {
+        section
+            .iter()
+            .filter_map(|l| l.strip_prefix(key))
+            .flat_map(|v| v.split_whitespace())
+            .collect()
+    };
+    let wants = words("Wants=");
+    for u in ["private-ai-manager.service", "private-ai-observer.service"] {
+        assert!(wants.contains(&u), "{unit}");
+    }
+    let after = words("After=");
+    for u in ["private-ai-manager.service", "private-ai-observer.socket"] {
+        assert!(after.contains(&u), "{unit}");
+    }
+}
+
+/// LV3d: with no systemd running, the rpm %preun still disables the
+/// observer's socket and service (no `--now`), in an `else` branch of the
+/// `[ -d /run/systemd/system ]` guard, as the manager's has.
+#[test]
+fn lv3d_the_core_rpm_preun_disables_the_observer_without_systemd() {
+    let preun = scriptlet(&rpm_scriptlets(Component::Core), "%preun");
+    let now = at(
+        &preun,
+        "systemctl disable --now private-ai-observer.service || :",
+    );
+    let rest = &preun[now..];
+    let fi = rest.find("\n    fi").unwrap_or_else(|| panic!("{preun}"));
+    let branch = &rest[..fi];
+    let els = branch
+        .find("else")
+        .unwrap_or_else(|| panic!("no else branch:\n{preun}"));
+    let plain = &branch[els..];
+    for unit in ["private-ai-observer.socket", "private-ai-observer.service"] {
+        assert!(
+            plain.lines().any(|l| l.contains("systemctl disable ")
+                && !l.contains("--now")
+                && l.contains(unit)),
+            "{unit} is not disabled without systemd:\n{preun}"
+        );
+    }
+}
+
+/// LV3d: the observer is strictly always running: a 2 s pause between
+/// restarts and no start limit, so a crash loop never fails the unit.
+#[test]
+fn lv3d_the_observer_service_restarts_after_2_s_with_no_start_limit() {
+    let unit = file(OBSERVER_UNIT);
+    assert!(
+        section(&unit, "[Service]").contains(&"RestartSec=2"),
+        "{unit}"
+    );
+    assert!(
+        section(&unit, "[Unit]").contains(&"StartLimitIntervalSec=0"),
+        "{unit}"
     );
 }

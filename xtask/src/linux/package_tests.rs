@@ -1537,7 +1537,7 @@ fn the_core_rpm_ships_the_system_files_and_their_scriptlets() {
         .into_iter()
         .filter(|(rel, _)| components::of(rel) == Component::Core)
         .collect();
-    assert_eq!(ours.len(), 6, "{ours:?}");
+    assert_eq!(ours.len(), 9, "{ours:?}");
     for (rel, text) in &ours {
         put(&core, rel, text.as_bytes(), 0o644);
     }

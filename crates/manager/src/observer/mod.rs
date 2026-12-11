@@ -1,0 +1,640 @@
+//! LV2: `pai-manager observer`, the journal reader of the log screen
+//! (ARCHITECTURE.md, "LV: the log screen, read by a small observer service").
+//! The pure core: the request parse, journalctl's exact argv, the bounds and
+//! one connection served over any `Read + Write` stream, behind the `Journal`,
+//! `Members` and `Clock` seams. The role itself (its account, units, socket,
+//! `SO_PEERCRED` and the real child) is a later slice, Linux only.
+
+use pai_core::{
+    client::pipe::{read_frame, write_frame, FrameError, MAX_FRAME},
+    log_view::display_lines,
+    paths::valid_instance_id,
+};
+use serde_json::{json, Value};
+use std::io::{self, BufRead, Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(target_os = "linux")]
+pub mod runtime; // LV2c: the runtime around the pure core (socket, peer uid, journal children)
+
+/// The logs the observer reads; nothing else comes from a client.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Log {
+    Instance(String),
+    Gateway,
+    Manager,
+    Web,
+}
+
+/// Why the observer refused.
+#[derive(Debug)]
+pub enum ObserverError {
+    /// The role ran as root.
+    Euid0,
+    /// The request carries no log the observer serves, or an invalid id.
+    BadRequest,
+    /// The cursor is not one journalctl gave back.
+    BadCursor,
+    /// The principal is not a member of `pai`.
+    NotAuthorized,
+    /// The journal child or the stream failed.
+    Io(io::Error),
+}
+
+/// Two refusals are equal when they are the same refusal; two `Io`
+/// refusals compare by their error's kind.
+impl PartialEq for ObserverError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Euid0, Self::Euid0)
+            | (Self::BadRequest, Self::BadRequest)
+            | (Self::BadCursor, Self::BadCursor)
+            | (Self::NotAuthorized, Self::NotAuthorized) => true,
+            (Self::Io(a), Self::Io(b)) => a.kind() == b.kind(),
+            _ => false,
+        }
+    }
+}
+
+/// The child process seam: `argv` is journalctl's arguments, never the program.
+pub trait Journal {
+    /// Run a tail to its end (the real one kills the child at 5 s) and give its stdout.
+    fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>>;
+    /// Start a follow child and give its stdout, one JSON entry per line.
+    fn follow(&self, argv: &[String]) -> io::Result<Box<dyn BufRead + Send>>;
+    /// A follow's source for [`follow_loop`]. The default reads `follow`'s
+    /// reader synchronously ([`BlockingSource`]); a journal that can poll
+    /// overrides it, so a quiet log still heartbeats and re-checks.
+    fn follow_source(&self, argv: &[String]) -> io::Result<Box<dyn FollowSource>> {
+        Ok(Box::new(BlockingSource {
+            reader: self.follow(argv)?,
+        }))
+    }
+}
+
+/// The membership of `pai` for a principal (the manager's getgrouplist check).
+pub trait Members {
+    fn is_member(&self, principal: &str) -> bool;
+}
+
+/// Seconds on a monotonic clock.
+pub trait Clock {
+    fn now_secs(&self) -> u64;
+}
+
+/// The seams `serve_connection` serves through.
+pub struct Deps<'a> {
+    pub journal: &'a dyn Journal,
+    pub members: &'a dyn Members,
+    pub clock: &'a dyn Clock,
+}
+
+/// The most lines a tail answer holds (ARCHITECTURE.md, LV "Bounds").
+const TAIL_LINES: usize = 500;
+/// The most text bytes a tail answer holds (ARCHITECTURE.md, LV "Bounds").
+const TAIL_BYTES: usize = 512 * 1024;
+/// The most lines one follow frame holds (ARCHITECTURE.md, LV "Protocol").
+const FOLLOW_LINES: usize = 200;
+/// How often a follow sends its heartbeat frame on a quiet log, in seconds of
+/// the clock (ARCHITECTURE.md, LV "Protocol").
+const HEARTBEAT_SECS: u64 = 15;
+/// How often a follow re-checks the membership, in seconds of the clock
+/// (ARCHITECTURE.md, LV "Who may read").
+const RECHECK_SECS: u64 = 60;
+/// How long one [`FollowSource::next_line`] may block: at this wait every
+/// second of the clock is read at least once by the follow's schedule, so no
+/// heartbeat or re-check runs more than a second past its mark.
+const POLL_WAIT: Duration = Duration::from_secs(1);
+/// The most bytes a cursor may hold (ARCHITECTURE.md, LV "The read").
+const CURSOR_MAX: usize = 512;
+
+/// The error frame's wire words, which the bff maps (LV4).
+const BAD_REQUEST_KEY: &str = "log-bad-request";
+const BAD_CURSOR_KEY: &str = "log-bad-cursor";
+const NOT_AUTHORIZED_KEY: &str = "not-authorized";
+
+/// The role refuses to run as root: euid 0 stops it before it serves anyone.
+pub fn check_euid(euid: u32) -> Result<(), ObserverError> {
+    if euid == 0 {
+        Err(ObserverError::Euid0)
+    } else {
+        Ok(())
+    }
+}
+
+/// journalctl's arguments before the tail or the follow: the unit of `log`
+/// and the fixed output shape. No path, unit name or option ever comes from
+/// the client: the instance's unit is built from its id, checked first
+/// (`paths::valid_instance_id`, so the unit is never a `journalctl -u`
+/// pattern).
+fn base_argv(log: &Log) -> Result<Vec<String>, ObserverError> {
+    let unit = match log {
+        Log::Instance(id) => {
+            if !valid_instance_id(id) {
+                return Err(ObserverError::BadRequest);
+            }
+            format!("llama.cpp@{id}.service")
+        }
+        Log::Gateway => "private-ai-gateway.service".to_string(),
+        Log::Manager => "private-ai-manager.service".to_string(),
+        Log::Web => "private-ai-bff.service".to_string(),
+    };
+    Ok(vec![
+        "-u".to_string(),
+        unit,
+        "-o".to_string(),
+        "json".to_string(),
+        "--output-fields=MESSAGE,PRIORITY".to_string(),
+        "--no-pager".to_string(),
+        "-q".to_string(),
+    ])
+}
+
+/// journalctl's arguments for a tail of `lines`: 1 to [`TAIL_LINES`], the
+/// journal never asked for more; outside it the request is refused before
+/// any child runs.
+pub fn tail_argv(log: &Log, lines: usize) -> Result<Vec<String>, ObserverError> {
+    if !(1..=TAIL_LINES).contains(&lines) {
+        return Err(ObserverError::BadRequest);
+    }
+    let mut argv = base_argv(log)?;
+    argv.push("-n".to_string());
+    argv.push(lines.to_string());
+    Ok(argv)
+}
+
+/// journalctl's arguments for a follow, after `after` when given, from the
+/// journal's start otherwise.
+pub fn follow_argv(log: &Log, after: Option<&str>) -> Result<Vec<String>, ObserverError> {
+    let mut argv = base_argv(log)?;
+    match after {
+        Some(cursor) => {
+            if !valid_cursor(cursor) {
+                return Err(ObserverError::BadCursor);
+            }
+            argv.push(format!("--after-cursor={cursor}"));
+            argv.push("-f".to_string());
+        }
+        None => {
+            argv.push("-n".to_string());
+            argv.push("0".to_string());
+            argv.push("-f".to_string());
+        }
+    }
+    Ok(argv)
+}
+
+/// A cursor journalctl can take back: 1 to 512 bytes of its own charset,
+/// `[A-Za-z0-9=;_-]` (ARCHITECTURE.md, LV "The read").
+fn valid_cursor(cursor: &str) -> bool {
+    (1..=CURSOR_MAX).contains(&cursor.len())
+        && cursor
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b';' | b'_' | b'-'))
+}
+
+/// The observer's two requests, externally tagged in the frame's body.
+enum Request {
+    Tail { log: Log, lines: usize },
+    Follow { log: Log, after: Option<String> },
+}
+
+/// The request a frame's body holds, with the principal the bff vouches for,
+/// None when it holds none: a body that is no JSON object of the two tags, a
+/// `log` the observer does not serve, a `principal` that is no string, a
+/// `lines` that is no count of 1 to [`TAIL_LINES`]. The instance id is
+/// checked where the argv is built, not here.
+fn parse_request(body: &[u8]) -> Option<(Request, String)> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let tail = v.get("Tail").is_some();
+    let args = v.get("Tail").or_else(|| v.get("Follow"))?;
+    let log = parse_log(args.get("log")?)?;
+    let principal = args.get("principal")?.as_str()?.to_string();
+    let request = if tail {
+        let lines = usize::try_from(args.get("lines")?.as_u64()?).ok()?;
+        if !(1..=TAIL_LINES).contains(&lines) {
+            return None;
+        }
+        Request::Tail { log, lines }
+    } else {
+        Request::Follow {
+            log,
+            after: match args.get("after") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(value.as_str()?.to_string()),
+            },
+        }
+    };
+    Some((request, principal))
+}
+
+/// The `log` enum of a request: the wire words of the three services, or an
+/// object naming an instance.
+fn parse_log(value: &Value) -> Option<Log> {
+    if let Some(name) = value.as_str() {
+        return match name {
+            "gateway" => Some(Log::Gateway),
+            "manager" => Some(Log::Manager),
+            "web" => Some(Log::Web),
+            _ => None,
+        };
+    }
+    Some(Log::Instance(value.get("instance")?.as_str()?.to_string()))
+}
+
+/// One journal entry of a `journalctl -o json` line: its cursor and its
+/// MESSAGE. journalctl gives MESSAGE as a string, or as an array of byte
+/// values when the text is not printable UTF-8; the array is decoded lossily
+/// (ARCHITECTURE.md, LV "The read").
+struct Entry {
+    cursor: String,
+    message: String,
+}
+
+fn parse_entry(line: &str) -> Option<Entry> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    let cursor = v.get("__CURSOR")?.as_str()?.to_string();
+    let message = match v.get("MESSAGE")? {
+        Value::String(text) => text.clone(),
+        Value::Array(values) => {
+            let bytes: Vec<u8> = values
+                .iter()
+                .filter_map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect();
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+        _ => return None,
+    };
+    Some(Entry { cursor, message })
+}
+
+/// The error frame's wire word of a refusal the peer is told about. The
+/// `Euid0` and `Io` refusals close the connection with no frame instead, so
+/// that arm only keeps the match whole.
+fn error_key(error: &ObserverError) -> &'static str {
+    match error {
+        ObserverError::BadRequest => BAD_REQUEST_KEY,
+        ObserverError::BadCursor => BAD_CURSOR_KEY,
+        ObserverError::NotAuthorized => NOT_AUTHORIZED_KEY,
+        ObserverError::Euid0 | ObserverError::Io(_) => BAD_REQUEST_KEY,
+    }
+}
+
+/// Write `error`'s error frame and give `error` back, for the caller to
+/// return it to its dispatcher.
+fn refuse<S: Write>(stream: &mut S, error: ObserverError) -> Result<(), ObserverError> {
+    write_frame(
+        stream,
+        json!({ "error": error_key(&error) }).to_string().as_bytes(),
+    )
+    .map_err(ObserverError::Io)?;
+    Err(error)
+}
+
+/// Serve one connection: the peer of another uid is closed before a byte is
+/// read; then one framed request (the manager pipe's framing) and its framed
+/// answers, the connection ending with the last one. Ok when the peer was
+/// foreign or the request was served; a refusal comes back as its
+/// `ObserverError`, after its error frame where the peer is told.
+pub fn serve_connection<S: Read + Write>(
+    stream: &mut S,
+    peer_uid: u32,
+    bff_uid: u32,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    // A peer that is not the bff is closed unread: no read, no write, no
+    // child, no membership check (ARCHITECTURE.md, LV "Who may connect").
+    if peer_uid != bff_uid {
+        return Ok(());
+    }
+    let body = match read_frame(stream) {
+        Ok(Some(body)) => body,
+        // The stream ended before the request: nothing to answer.
+        Ok(None) => return Ok(()),
+        Err(FrameError::Io(e)) => return Err(ObserverError::Io(e)),
+        // A frame over the cap: the stream cannot be trusted.
+        Err(FrameError::TooLong(_)) => return Err(ObserverError::BadRequest),
+    };
+    let Some((request, principal)) = parse_request(&body) else {
+        return refuse(stream, ObserverError::BadRequest);
+    };
+    // Only members of `pai` read, the principal the bff vouches for
+    // (ARCHITECTURE.md, LV "Who may read").
+    if !deps.members.is_member(&principal) {
+        return refuse(stream, ObserverError::NotAuthorized);
+    }
+    match request {
+        Request::Tail { log, lines } => serve_tail(stream, &log, lines, deps),
+        Request::Follow { log, after } => {
+            serve_follow(stream, &log, after.as_deref(), &principal, deps)
+        }
+    }
+}
+
+/// The tail: the child's whole stdout, its entries through `display_lines`
+/// (the engine flag only for an instance's log), the answer one frame capped
+/// at [`TAIL_LINES`] lines and [`TAIL_BYTES`] bytes of text. A cap keeps the
+/// newest lines and drops the oldest, so the cursor stays the last entry's;
+/// `truncated` when a cap cut the answer.
+fn serve_tail<S: Write>(
+    stream: &mut S,
+    log: &Log,
+    lines: usize,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    let argv = match tail_argv(log, lines) {
+        Ok(argv) => argv,
+        Err(error) => return refuse(stream, error),
+    };
+    let out = deps.journal.tail(&argv).map_err(ObserverError::Io)?;
+    let engine = matches!(log, Log::Instance(_));
+    let stdout = String::from_utf8_lossy(&out);
+    // Every shown line, oldest first: the caps cut from the front, so the
+    // newest lines stay. The cursor is the last entry read, wherever the cut
+    // falls.
+    let mut shown: Vec<String> = Vec::new();
+    let mut cursor = Value::Null;
+    for entry_line in stdout.lines() {
+        let Some(entry) = parse_entry(entry_line) else {
+            continue;
+        };
+        cursor = Value::String(entry.cursor);
+        shown.extend(display_lines(&entry.message, engine));
+    }
+    let mut truncated = shown.len() > TAIL_LINES;
+    if truncated {
+        shown.drain(..shown.len() - TAIL_LINES);
+    }
+    // The byte cap drops the oldest lines until the rest fits.
+    let mut bytes: usize = shown.iter().map(|text| text.len()).sum();
+    let mut start = 0usize;
+    while start < shown.len() && bytes > TAIL_BYTES {
+        bytes -= shown[start].len();
+        start += 1;
+        truncated = true;
+    }
+    let mut shown: Vec<Value> = shown[start..]
+        .iter()
+        .map(|text| json!({ "text": text }))
+        .collect();
+    // The body once escaped must fit a frame too (LV2d): the oldest lines
+    // go until it does. A line alone always fits (at most 2 048 characters,
+    // cut by `display_lines`), so at least one line stays; the cursor is
+    // the last entry's, wherever the cut falls.
+    let sizes: Vec<usize> = shown.iter().map(|line| line.to_string().len()).collect();
+    let mut total: usize = tail_skeleton(&cursor, truncated)
+        + sizes.iter().sum::<usize>()
+        + sizes.len().saturating_sub(1);
+    let mut cut = 0usize;
+    while total > MAX_FRAME as usize && cut + 1 < sizes.len() {
+        total -= sizes[cut] + 1;
+        cut += 1;
+        truncated = true;
+    }
+    shown.drain(..cut);
+    write_frame(stream, tail_body(&shown, &cursor, truncated).as_bytes()).map_err(ObserverError::Io)
+}
+
+/// What a follow's source gave within the wait.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum Polled {
+    Line(String),
+    /// Nothing arrived within the wait.
+    Quiet,
+    /// The child ended.
+    End,
+}
+
+/// A follow's journal lines, read with a bounded wait so a quiet log can
+/// heartbeat. `wait` is how long one call may block.
+pub trait FollowSource: Send {
+    fn next_line(&mut self, wait: Duration) -> io::Result<Polled>;
+}
+
+/// The default [`Journal::follow_source`]: a [`FollowSource`] over a
+/// `BufRead` read synchronously, `next_line` blocking in `read_line` (the
+/// wait ignored). The real journal (runtime) overrides the method with a
+/// polled reader, so a quiet log still heartbeats there.
+struct BlockingSource<R: BufRead> {
+    reader: R,
+}
+
+impl<R: BufRead + Send> FollowSource for BlockingSource<R> {
+    fn next_line(&mut self, _: Duration) -> io::Result<Polled> {
+        let mut line = String::new();
+        let n = self.reader.read_line(&mut line)?;
+        if n == 0 {
+            return Ok(Polled::End);
+        }
+        // The line goes out without its newline; the entry parse takes
+        // either.
+        if line.ends_with('\n') {
+            line.pop();
+        }
+        Ok(Polled::Line(line))
+    }
+}
+
+/// What a follow's schedule asks of the loop at a moment of the clock.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Tick {
+    pub heartbeat: bool,
+    pub recheck: bool,
+}
+
+/// The follow's two timers, on seconds of a monotonic clock, each on its own
+/// last time (both starting at [`FollowSchedule::new`]): the heartbeat fires
+/// once at least [`HEARTBEAT_SECS`] past the last heartbeat, the re-check
+/// once at least [`RECHECK_SECS`] past the last one, the two independent. A
+/// clock that skips the exact second still gets the fire, late, and never
+/// two within an interval.
+pub struct FollowSchedule {
+    last_heartbeat: u64,
+    last_recheck: u64,
+}
+impl FollowSchedule {
+    pub fn new(now: u64) -> Self {
+        FollowSchedule {
+            last_heartbeat: now,
+            last_recheck: now,
+        }
+    }
+    /// What is due at `now`: the heartbeat once [`HEARTBEAT_SECS`] are past
+    /// the last one, the re-check once [`RECHECK_SECS`] are past the last
+    /// one; a fire moves its own last time to `now`.
+    pub fn tick(&mut self, now: u64) -> Tick {
+        let heartbeat = now.saturating_sub(self.last_heartbeat) >= HEARTBEAT_SECS;
+        let recheck = now.saturating_sub(self.last_recheck) >= RECHECK_SECS;
+        if heartbeat {
+            self.last_heartbeat = now;
+        }
+        if recheck {
+            self.last_recheck = now;
+        }
+        Tick { heartbeat, recheck }
+    }
+}
+
+/// The follow loop with heartbeats: every line's entry out as the frames,
+/// `{"heartbeat": true}` every [`HEARTBEAT_SECS`] of the clock on a quiet
+/// log, the membership re-checked every [`RECHECK_SECS`] of the clock (a
+/// quiet log too), a `not-authorized` frame and Err(NotAuthorized) when it
+/// drops; Ok when the source ends.
+pub fn follow_loop<S: io::Write>(
+    stream: &mut S,
+    source: &mut dyn FollowSource,
+    engine: bool,
+    principal: &str,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    let mut schedule = FollowSchedule::new(deps.clock.now_secs());
+    loop {
+        let polled = source.next_line(POLL_WAIT).map_err(ObserverError::Io)?;
+        // The end ends the loop before the schedule runs: the last poll does
+        // not heartbeat.
+        if let Polled::End = polled {
+            return Ok(());
+        }
+        let tick = schedule.tick(deps.clock.now_secs());
+        if tick.heartbeat {
+            write_frame(stream, json!({ "heartbeat": true }).to_string().as_bytes())
+                .map_err(ObserverError::Io)?;
+        }
+        if tick.recheck && !deps.members.is_member(principal) {
+            return refuse(stream, ObserverError::NotAuthorized);
+        }
+        if let Polled::Line(line) = polled {
+            let Some(entry) = parse_entry(&line) else {
+                continue;
+            };
+            for body in follow_frames(&display_lines(&entry.message, engine), &entry.cursor) {
+                write_frame(stream, body.as_bytes()).map_err(ObserverError::Io)?;
+            }
+        }
+    }
+}
+
+/// The follow: the source's lines out in frames of at most [`FOLLOW_LINES`]
+/// lines and at most [`MAX_FRAME`] bytes of body once escaped, in order, each
+/// frame carrying the entry's cursor; the heartbeat every [`HEARTBEAT_SECS`]
+/// and the membership re-check every [`RECHECK_SECS`] of the clock run through
+/// [`follow_loop`], the stream ending with a `not-authorized` frame when the
+/// membership drops (ARCHITECTURE.md, LV "Who may read").
+fn serve_follow<S: Write>(
+    stream: &mut S,
+    log: &Log,
+    after: Option<&str>,
+    principal: &str,
+    deps: &Deps,
+) -> Result<(), ObserverError> {
+    let argv = match follow_argv(log, after) {
+        Ok(argv) => argv,
+        Err(error) => return refuse(stream, error),
+    };
+    // The source polls with a bound (the real journal's does), so a quiet log
+    // still heartbeats and re-checks.
+    let mut source = deps
+        .journal
+        .follow_source(&argv)
+        .map_err(ObserverError::Io)?;
+    let engine = matches!(log, Log::Instance(_));
+    follow_loop(stream, &mut *source, engine, principal, deps)
+}
+
+/// The body of a follow frame: `lines` as `{"text": ...}` elements and the
+/// entry's `cursor`, as the serializer writes it.
+fn follow_body(lines: &[&str], cursor: &str) -> String {
+    let shown: Vec<Value> = lines
+        .iter()
+        .map(|text| json!({ "text": text.to_string() }))
+        .collect();
+    json!({ "lines": shown, "cursor": cursor }).to_string()
+}
+
+/// The follow frame bodies of one entry's `shown` lines: frames of at most
+/// [`FOLLOW_LINES`] lines, and every body at most [`MAX_FRAME`] bytes once
+/// escaped. A line alone always fits (at most 2 048 characters, cut by
+/// [`display_lines`]), so the byte cap splits a frame; it never drops a
+/// line.
+fn follow_frames(shown: &[String], cursor: &str) -> Vec<String> {
+    let skeleton = follow_body(&[], cursor).len();
+    let mut frames = Vec::new();
+    let mut chunk: Vec<&str> = Vec::new();
+    let mut used = skeleton;
+    for line in shown {
+        let elem = json!({ "text": line }).to_string().len();
+        // A new frame starts at the line cap or when this line would push
+        // the escaped body past the frame cap.
+        if !chunk.is_empty()
+            && (chunk.len() >= FOLLOW_LINES || used + 1 + elem > MAX_FRAME as usize)
+        {
+            frames.push(follow_body(&chunk, cursor));
+            chunk.clear();
+            used = skeleton;
+        }
+        chunk.push(line);
+        used = if chunk.len() == 1 {
+            skeleton + elem
+        } else {
+            used + elem + 1
+        };
+    }
+    if !chunk.is_empty() {
+        frames.push(follow_body(&chunk, cursor));
+    }
+    frames
+}
+
+/// The body of a tail frame: the `lines` already as `{"text": ...}`
+/// elements, with the `cursor` and `truncated`, as the serializer writes it.
+fn tail_body(lines: &[Value], cursor: &Value, truncated: bool) -> String {
+    json!({ "lines": lines.to_vec(), "cursor": cursor, "truncated": truncated }).to_string()
+}
+
+/// The bytes of a tail frame body with no lines: the skeleton the lines'
+/// elements and their separators add to.
+fn tail_skeleton(cursor: &Value, truncated: bool) -> usize {
+    tail_body(&[], cursor, truncated).len()
+}
+
+/// At most `max` connections at once: the dispatcher takes a [`Permit`] per
+/// accepted connection and refuses the next when none is free
+/// (ARCHITECTURE.md, LV "Bounds").
+pub struct ConnLimit {
+    used: AtomicUsize,
+    max: usize,
+}
+
+/// One connection's slot: dropping it gives the slot back.
+pub struct Permit<'l> {
+    limit: &'l ConnLimit,
+}
+
+impl ConnLimit {
+    /// A limit of at most `max` connections.
+    pub fn new(max: usize) -> Self {
+        ConnLimit {
+            used: AtomicUsize::new(0),
+            max,
+        }
+    }
+    /// Take a slot, None when all `max` are held.
+    pub fn try_acquire(&self) -> Option<Permit<'_>> {
+        if self.used.fetch_add(1, Ordering::SeqCst) < self.max {
+            Some(Permit { limit: self })
+        } else {
+            self.used.fetch_sub(1, Ordering::SeqCst);
+            None
+        }
+    }
+}
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        self.limit.used.fetch_sub(1, Ordering::SeqCst);
+    }
+}

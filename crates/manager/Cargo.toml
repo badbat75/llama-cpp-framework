@@ -51,9 +51,10 @@ blocking = "1.7"
 # the lock (ctrlc). The account switch of the download, adoption and file
 # removal children (manager/download.rs, manager/adopt.rs,
 # manager/remove_files.rs) takes it on every unix. The `fs` feature is the
-# models-dir probe's `O_NOFOLLOW` flag (manager/models_dir_probe.rs).
+# models-dir probe's `O_NOFOLLOW` flag (manager/models_dir_probe.rs). The
+# `socket` feature is the observer's `SO_PEERCRED` (observer/runtime.rs, LV2).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["user", "fs"] }
+nix = { version = "0.31", features = ["user", "fs", "socket"] }
 
 # The Windows services (manager/windows/scm.rs, manager/windows/serve.rs):
 # the SCM's dispatcher, control handler and service configuration, and the

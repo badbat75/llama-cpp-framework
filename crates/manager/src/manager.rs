@@ -60,6 +60,10 @@ pub enum ManagerCommand {
     RestoreSlots(String),
     /// `serve`: the D-Bus / named-pipe service entry.
     Serve,
+    /// `observer`: the log screen's reader, the observer role of this binary
+    /// (LV2, ARCHITECTURE.md "LV: the log screen"). Linux only: elsewhere the
+    /// command answers `not-on-this-os`.
+    Observer,
     /// `uninstall-services`: stop and delete every instance's service (the
     /// MSI, when it removes or repairs the manager's files).
     UninstallServices,
@@ -115,6 +119,12 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             return Err(ArgsError::ExtraArgument(arg.clone()));
         }
         return Ok(ManagerCommand::Serve);
+    }
+    if command == "observer" {
+        if let Some(arg) = rest.first() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::Observer);
     }
     if command == "uninstall-services" {
         if let Some(arg) = rest.first() {
@@ -619,6 +629,122 @@ pub(crate) fn instance_launch(
         })
 }
 
+/// The `observer` role's run (LV2, ARCHITECTURE.md "LV: the log screen, read
+/// by a small observer service"; it always runs, "Always running, and the
+/// node's metrics"): the log screen's reader, started with the manager at
+/// boot and kept running by its unit. It refuses root, takes the socket
+/// systemd passed (LISTEN_PID, LISTEN_FDS, fd 3), checks every peer's uid
+/// against the bff's, and serves at most 16 connections at once; the accept
+/// blocks and the role runs until the unit stops it. No test covers this
+/// wiring; LV3's deploy check runs it.
+#[cfg(target_os = "linux")]
+fn observer_role() -> Result<i32, (i32, String)> {
+    use crate::observer::runtime::{
+        accept_error_ends_the_role, handle_accept, listen_fds, uid_of_account, ChildJournal,
+        SystemMembers,
+    };
+    use crate::observer::{check_euid, ConnLimit};
+    use crate::strings;
+    use std::io;
+    use std::os::unix::io::FromRawFd;
+    use std::os::unix::net::UnixListener;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let failed = |e: io::Error| {
+        (
+            1,
+            strings::fill("manager-observer-failed", &[&e.to_string()]),
+        )
+    };
+    // The role never runs as root: euid 0 stops it before it serves anyone.
+    if check_euid(nix::unistd::geteuid().as_raw()).is_err() {
+        return Err((1, strings::t("manager-observer-euid0")));
+    }
+    // The socket systemd passed: fd 3, named by LISTEN_PID and LISTEN_FDS.
+    // listen_fds marks the fd close-on-exec and removes the two variables,
+    // so no code reads them after the call.
+    let listen_pid = std::env::var("LISTEN_PID").ok();
+    let listen_fds_env = std::env::var("LISTEN_FDS").ok();
+    let fd = match listen_fds(
+        std::process::id(),
+        listen_pid.as_deref(),
+        listen_fds_env.as_deref(),
+    ) {
+        Ok(fd) => fd,
+        Err(_) => return Err((1, strings::t("manager-observer-no-socket"))),
+    };
+    // SAFETY: fd 3 is the socket systemd passed to this process (listen_fds
+    // checked LISTEN_PID and LISTEN_FDS); the listener owns it and closes it
+    // when dropped.
+    let listener = unsafe { UnixListener::from_raw_fd(fd) };
+    // The one peer: the bff, by its account's uid.
+    let bff_uid = match uid_of_account("private-ai-bff") {
+        Some(uid) => uid,
+        None => return Err((1, strings::t("manager-observer-no-account"))),
+    };
+    // The journal children and the membership, shared by every connection.
+    let journal = Arc::new(ChildJournal {
+        program: dbus::journal_program().into(),
+        prefix: Vec::new(),
+        // The tail child is killed at the bound (ARCHITECTURE.md, LV "The
+        // read"); its partial output comes back as the tail.
+        tail_kill: Duration::from_secs(5),
+        // Each child's output is capped (ARCHITECTURE.md, LV "Bounds"): the
+        // tail's answer is capped again at 512 KiB of text by the core.
+        out_max: 4 * 1024 * 1024,
+        // A follow line is a journalctl JSON line: 64 KiB covers a message far
+        // past the 2 048 characters the screen shows; a longer line is dropped
+        // whole by the bounded reader.
+        line_max: 64 * 1024,
+    });
+    let members = Arc::new(SystemMembers {
+        group: service::PAI_GROUP.into(),
+    });
+    // At most 16 connections at once (ARCHITECTURE.md, LV "Bounds"): the
+    // seventeenth is closed at accept. The limit outlives every connection
+    // thread, which holds its slot for the connection's life.
+    let limit: &'static ConnLimit = Box::leak(Box::new(ConnLimit::new(16)));
+    // The read timeout: a peer that connects and sends no request would hold
+    // its slot forever; past this wait the request read times out and the slot
+    // is freed. The bff sends its request at once, so this only catches a peer
+    // that goes silent; 5 s matches the observer's answer bound (ARCHITECTURE.md,
+    // "The bff": the socket that does not answer within 5 s is 503).
+    let read_timeout = Duration::from_secs(5);
+    // The accept blocks: nothing else is checked between connections, the
+    // observer always runs (ARCHITECTURE.md, "Always running, and the node's
+    // metrics"; the idle exit is gone).
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let journal = Arc::clone(&journal);
+                let members = Arc::clone(&members);
+                handle_accept(
+                    stream,
+                    limit,
+                    move |mut stream| {
+                        let _ = crate::observer::runtime::serve_unix(
+                            &mut stream,
+                            bff_uid,
+                            read_timeout,
+                            &journal,
+                            &*members,
+                        );
+                    },
+                    |job| std::thread::Builder::new().spawn(job).map(|_| ()),
+                );
+                // No free slot: the connection is closed unread inside
+                // handle_accept.
+            }
+            Err(e) if !accept_error_ends_the_role(&e) => {
+                // An interrupted syscall or an aborted connection: the loop
+                // looks again.
+            }
+            Err(e) => return Err(failed(e)),
+        }
+    }
+}
+
 /// The `pai-manager` entry point, returning the exit code: on Unix
 /// the process becomes llama-server and returns only on failure; on Windows
 /// it waits for llama-server and returns its code. A failure prints one
@@ -849,6 +975,13 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         ManagerCommand::Serve => return Err((1, strings::t("manager-serve-unavailable"))),
+        // The observer role (LV2, ARCHITECTURE.md "LV: the log screen"): the
+        // log screen's reader, a role of this binary. No test covers the
+        // wiring; LV3's deploy check runs it.
+        #[cfg(target_os = "linux")]
+        ManagerCommand::Observer => return observer_role(),
+        #[cfg(not(target_os = "linux"))]
+        ManagerCommand::Observer => return Err((1, strings::t("not-on-this-os"))),
     };
     // The launcher's wait for the instance's bind (BL3b, ARCHITECTURE.md "Bind
     // addresses as a choice, and a dynamic port", the launcher's wait): the

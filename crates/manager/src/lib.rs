@@ -8,6 +8,10 @@ use pai_core::{http, launch, net_ifaces, paths, server_cfg, strings};
 use pai_core::slot_save;
 
 pub mod manager;
+// The observer role's pure core (LV2): the request parse, journalctl's argv
+// and the bounds of the log screen's reader. The role itself (its account,
+// units, socket) is Linux only, ARCHITECTURE.md "LV: the log screen".
+pub mod observer;
 // The end-to-end test that runs every phase redirecting the data root
 // (src/tests/mod.rs); each module's unit tests are in the file beside it.
 #[cfg(test)]

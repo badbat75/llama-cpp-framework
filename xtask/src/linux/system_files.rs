@@ -1,7 +1,8 @@
 //! The system files the `-core` package ships so the manager runs as a
 //! service: its systemd unit, the D-Bus policy of its bus name, the polkit
 //! actions it checks and the rules deciding `configure`, the sysusers.d
-//! entry of the service user and the administrators' group, the PAM service
+//! entry of the service user and the administrators' group, the observer's
+//! socket and service units and its sysusers.d entry, the PAM service
 //! of the web sign-in (a conffile, one text per format), and the
 //! maintainer scripts that create the user and enable, start and stop the
 //! manager; the instance unit, the `llama.cpp.target` every instance is
@@ -36,6 +37,10 @@ const BFF_SERVICE: &str = "private-ai-bff.service";
 const GATEWAY_EXE: &str = "/usr/libexec/private-ai/pai-gateway";
 /// The gateway's unit.
 const GATEWAY_SERVICE: &str = "private-ai-gateway.service";
+/// The observer's socket unit, enabled and started with the core.
+const OBSERVER_SOCKET: &str = "private-ai-observer.socket";
+/// The observer's service unit, enabled and started beside the manager's.
+const OBSERVER_SERVICE: &str = "private-ai-observer.service";
 /// The gateway's bootstrap file, relative to the package root: a conffile,
 /// kept on upgrade (`Listen` and `Source`, ARCHITECTURE.md "The gateway (R11").
 pub const GATEWAY_CONFIG: &str = "etc/private-ai/gateway.ini";
@@ -122,6 +127,18 @@ pub fn files() -> Vec<(&'static str, String)> {
             gateway_sysusers(),
         ),
         (GATEWAY_CONFIG, gateway_config()),
+        (
+            "usr/lib/systemd/system/private-ai-observer.socket",
+            observer_socket(),
+        ),
+        (
+            "usr/lib/systemd/system/private-ai-observer.service",
+            observer_unit(),
+        ),
+        (
+            "usr/lib/sysusers.d/private-ai-observer.conf",
+            observer_sysusers(),
+        ),
         (
             "usr/share/private-ai/llama.cpp/server@default.ini",
             include_str!("../../../crates/core/defaults/server@default.ini").to_string(),
@@ -286,13 +303,20 @@ fn llama_cpp_target() -> String {
 
 /// `private-ai-bff.service`: pai-bff, the web service.
 /// Its static system user, which reads `/etc/private-ai/bff.ini` and writes
-/// nothing; hardened (systemd.exec(5)).
+/// nothing; hardened (systemd.exec(5)). Wants the manager and the observer
+/// and starts after both (ARCHITECTURE.md, "Always running, and the node's
+/// metrics").
 pub fn bff_unit() -> String {
     format!(
         "{}# Local changes go in a drop-in: systemctl edit {BFF_SERVICE}\n\
          \n\
          [Unit]\n\
          Description=Private AI Framework web service\n\
+         # Wants=, not Requires=: a missing or stopped manager or observer ends\n\
+         # no session, the routes that need one answer their 503; After= gives\n\
+         # the boot order and, reversed, the stop order (systemd.unit(5)).\n\
+         Wants={MANAGER_SERVICE} {OBSERVER_SERVICE}\n\
+         After={MANAGER_SERVICE} {OBSERVER_SOCKET}\n\
          \n\
          [Service]\n\
          Type=exec\n\
@@ -473,6 +497,92 @@ pub fn sysusers() -> String {
     )
 }
 
+/// `private-ai-observer.socket`: the socket the bff connects to, mode 0660
+/// under the bff's group, so only root and the bff's account connect
+/// (ARCHITECTURE.md, "The observer (Linux)"). Enabled with the core beside
+/// its service, which it also hands a file descriptor when systemd starts it
+/// (systemd.service(5) `Sockets=`).
+pub fn observer_socket() -> String {
+    format!(
+        "{}# Local changes go in a drop-in: systemctl edit {OBSERVER_SOCKET}\n\
+         \n\
+         [Unit]\n\
+         Description=Private AI Framework log observer socket\n\
+         \n\
+         [Socket]\n\
+         ListenStream=/run/private-ai-observer.sock\n\
+         SocketUser=private-ai-observer\n\
+         SocketGroup=private-ai-bff\n\
+         SocketMode=0660\n\
+         Accept=no\n\
+         \n\
+         [Install]\n\
+         WantedBy=sockets.target\n",
+        header("#")
+    )
+}
+
+/// `private-ai-observer.service`: `pai-manager observer`, the journal reader
+/// of the log screen, as the observer's static user in `systemd-journal` and
+/// no other group. Runs on its own, enabled beside the manager:
+/// `Restart=always` keeps it up through a crash and through a stop of the
+/// manager, so the log stays readable and the samples have no hole when the
+/// manager is down (ARCHITECTURE.md, "Always running, and the node's
+/// metrics"). Started directly it still takes the socket from systemd, which
+/// orders a service after its socket and passes its file descriptors
+/// (systemd.service(5) `Sockets=`). Hardened (systemd.exec(5)).
+pub fn observer_unit() -> String {
+    format!(
+        "{}# Local changes go in a drop-in: systemctl edit {OBSERVER_SERVICE}\n\
+         \n\
+         [Unit]\n\
+         Description=Private AI Framework log observer\n\
+         # The observer always runs: no start limit, a crash loop keeps\n\
+         # retrying and never fails the unit for good (systemd.unit(5)).\n\
+         StartLimitIntervalSec=0\n\
+         \n\
+         [Service]\n\
+         Type=exec\n\
+         User=private-ai-observer\n\
+         SupplementaryGroups=systemd-journal\n\
+         ExecStart={MANAGER_EXE} observer\n\
+         ProtectSystem=strict\n\
+         ProtectHome=yes\n\
+         PrivateTmp=yes\n\
+         PrivateDevices=yes\n\
+         PrivateNetwork=yes\n\
+         RestrictAddressFamilies=AF_UNIX\n\
+         NoNewPrivileges=yes\n\
+         MemoryMax=256M\n\
+         TasksMax=64\n\
+         # Any exit but `systemctl stop` restarts it after 2 s; with no start\n\
+         # limit a crash loop keeps retrying and never fails the unit for\n\
+         # good (systemd.service(5)).\n\
+         Restart=always\n\
+         RestartSec=2\n\
+         \n\
+         [Install]\n\
+         WantedBy=multi-user.target\n",
+        header("#")
+    )
+}
+
+/// The sysusers.d entry of the observer's user: no home, no shell, no group
+/// but its own (not `pai`, not `private-ai`, not `render`/`video`). It also
+/// declares the bff's group, which the observer's socket names as its
+/// `SocketGroup` and which only the bff's sysusers file would otherwise
+/// create: a later `u private-ai-bff` reuses the group of the same name
+/// (sysusers.d(5)), so a core-only install or a core configured before the
+/// bff still has the group when the socket starts.
+pub fn observer_sysusers() -> String {
+    format!(
+        "{}\n\
+         u private-ai-observer - \"Private AI Framework log observer\"\n\
+         g private-ai-bff -\n",
+        header("#")
+    )
+}
+
 /// The sysusers.d entry of the bff's user: no home, no shell, no group but
 /// its own.
 pub fn bff_sysusers() -> String {
@@ -623,6 +733,7 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
     let postinst = format!(
         r#"{head}if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ] ; then
 	systemd-sysusers ${{DPKG_ROOT:+--root="$DPKG_ROOT"}} private-ai.conf
+	systemd-sysusers ${{DPKG_ROOT:+--root="$DPKG_ROOT"}} private-ai-observer.conf
 	# The service user's home and the models folder, owned by the users just
 	# created; the engine's entry is applied again here, as its own postinst does.
 {tmpfiles}
@@ -631,6 +742,19 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
 		deb-systemd-helper enable {MANAGER_SERVICE} >/dev/null || true
 	else
 		deb-systemd-helper update-state {MANAGER_SERVICE} >/dev/null || true
+	fi
+	# The observer's socket and its service are enabled with the core: the
+	# service runs on its own beside the manager (ARCHITECTURE.md, "Always
+	# running, and the node's metrics").
+	if deb-systemd-helper --quiet was-enabled {OBSERVER_SOCKET}; then
+		deb-systemd-helper enable {OBSERVER_SOCKET} >/dev/null || true
+	else
+		deb-systemd-helper update-state {OBSERVER_SOCKET} >/dev/null || true
+	fi
+	if deb-systemd-helper --quiet was-enabled {OBSERVER_SERVICE}; then
+		deb-systemd-helper enable {OBSERVER_SERVICE} >/dev/null || true
+	else
+		deb-systemd-helper update-state {OBSERVER_SERVICE} >/dev/null || true
 	fi
 
 	if [ -d /run/systemd/system ]; then
@@ -642,6 +766,16 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
 		else
 			deb-systemd-invoke start {MANAGER_SERVICE} >/dev/null || true
 		fi
+		if [ -n "$2" ]; then
+			deb-systemd-invoke restart {OBSERVER_SOCKET} >/dev/null || true
+		else
+			deb-systemd-invoke start {OBSERVER_SOCKET} >/dev/null || true
+		fi
+		if [ -n "$2" ]; then
+			deb-systemd-invoke restart {OBSERVER_SERVICE} >/dev/null || true
+		else
+			deb-systemd-invoke start {OBSERVER_SERVICE} >/dev/null || true
+		fi
 	fi
 fi
 "#,
@@ -651,6 +785,8 @@ fi
     let prerm = format!(
         r#"{head}{STOPPING} ; then
 	deb-systemd-invoke stop {MANAGER_SERVICE} >/dev/null || true
+	deb-systemd-invoke stop {OBSERVER_SOCKET} >/dev/null || true
+	deb-systemd-invoke stop {OBSERVER_SERVICE} >/dev/null || true
 fi
 "#
     );
@@ -670,6 +806,8 @@ if [ "$1" = "purge" ]; then
 	rm -f "$DPKG_ROOT/etc/private-ai/hf-token.tmp"
 	if [ -x "/usr/bin/deb-systemd-helper" ]; then
 		deb-systemd-helper purge {MANAGER_SERVICE} >/dev/null || true
+		deb-systemd-helper purge {OBSERVER_SOCKET} >/dev/null || true
+		deb-systemd-helper purge {OBSERVER_SERVICE} >/dev/null || true
 	fi
 fi
 "#
@@ -952,19 +1090,34 @@ pub fn rpm_scriptlets(c: Component) -> String {
     // out, since they are not defined where the packages are built. The
     // manager is stopped in the new package's %pre on an upgrade, enabled
     // on the first install, and (re)started in %posttrans, once the old
-    // package's files are gone.
+    // package's files are gone; the observer's service is stopped in the
+    // same %pre. The observer's socket and service are enabled on the first
+    // install and on an upgrade that ships them, unless masked, and
+    // (re)started in %posttrans when enabled.
     format!(
         r#"%pre
 if [ $1 -ge 2 ] && [ -d /run/systemd/system ]; then
     systemctl stop {MANAGER_SERVICE} || :
+    systemctl stop {OBSERVER_SERVICE} || :
 fi
 
 %post
 systemd-sysusers private-ai.conf || :
+systemd-sysusers private-ai-observer.conf || :
 systemd-tmpfiles --create private-ai.conf || :
 [ ! -d /var/lib/private-ai ] || chmod o+x /var/lib/private-ai || :
 if [ $1 -eq 1 ]; then
     systemctl enable {MANAGER_SERVICE} || :
+fi
+# The observer's socket and service are enabled on the first install and on
+# an upgrade from a release without them (an upgrade is `$1 -eq 2`), unless
+# an administrator has masked them: a mask is the administrator's off
+# switch, while `disable` alone would be undone at the next upgrade.
+if [ "$(systemctl is-enabled {OBSERVER_SOCKET} 2>/dev/null)" != "masked" ]; then
+    systemctl enable {OBSERVER_SOCKET} || :
+fi
+if [ "$(systemctl is-enabled {OBSERVER_SERVICE} 2>/dev/null)" != "masked" ]; then
+    systemctl enable {OBSERVER_SERVICE} || :
 fi
 
 %preun
@@ -973,6 +1126,13 @@ if [ $1 -eq 0 ]; then
         systemctl disable --now {MANAGER_SERVICE} || :
     else
         systemctl disable {MANAGER_SERVICE} || :
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now {OBSERVER_SOCKET} || :
+        systemctl disable --now {OBSERVER_SERVICE} || :
+    else
+        systemctl disable {OBSERVER_SOCKET} || :
+        systemctl disable {OBSERVER_SERVICE} || :
     fi
 fi
 
@@ -993,6 +1153,12 @@ if [ -d /run/systemd/system ]; then
     {RELOAD_BUS} || :
     if systemctl is-enabled --quiet {MANAGER_SERVICE}; then
         systemctl restart {MANAGER_SERVICE} || :
+    fi
+    if systemctl is-enabled --quiet {OBSERVER_SOCKET}; then
+        systemctl restart {OBSERVER_SOCKET} || :
+    fi
+    if systemctl is-enabled --quiet {OBSERVER_SERVICE}; then
+        systemctl restart {OBSERVER_SERVICE} || :
     fi
 fi
 
