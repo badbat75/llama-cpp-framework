@@ -10,12 +10,15 @@
 //! `log-unknown`, and so is a name that is none of the four. The observer is
 //! asked `{"Tail": {"log", "principal", "lines"}}`, the principal the
 //! signed-in user, 500 lines for the screen and 10 000 for the download; the
-//! frames are read until `done`. The tail answers the lines in the observer's
-//! order with the done frame's cursor and `truncated`, a line's time the UTC
-//! text of its whole seconds ([`crate::node::utc_text`]) or `null`; the
-//! download is one line per line, `<UTC time> <text>` or the text alone, cut
-//! at 10 000 lines and at 5 MiB with a last line saying so, `text/plain`
-//! attachment, never cached.
+//! frames are read until `done`. The gathering keeps only what the answer can
+//! use (LV4c): at most the asked lines, and for the download their 5 MiB
+//! bound alike, the oldest end dropped as newer frames arrive, so the observer
+//! never decides how much the bff holds. The tail answers those lines in the
+//! observer's order with the done frame's cursor and `truncated`, a line's
+//! time the UTC text of its whole seconds ([`crate::node::utc_text`]) or
+//! `null`; the download is one line per line, `<UTC time> <text>` or the text
+//! alone, cut at 10 000 lines and at 5 MiB with a last line saying so,
+//! `text/plain` attachment, never cached.
 //!
 //! The failures are the design's: 503 `log-unavailable` when the connect
 //! fails or the `done` frame has not arrived within the bound, 403
@@ -131,12 +134,18 @@ async fn log(
     } else {
         SCREEN_LINES
     };
+    // The answer may hold no more than the route answers: the asked lines,
+    // and for the download their byte bound too; the gathering itself keeps
+    // to that (LV4c).
+    let max_bytes = download.then_some(DOWNLOAD_MAX_BYTES);
     let request = json!({
         "Tail": { "log": log, "principal": identity.user, "lines": lines },
     });
     let ask = {
         let observer = observer.clone();
-        tokio::task::spawn_blocking(move || converse(&observer, observer_timeout, &request))
+        tokio::task::spawn_blocking(move || {
+            converse(&observer, observer_timeout, &request, lines, max_bytes)
+        })
     };
     let answer = match tokio::time::timeout(observer_timeout, ask).await {
         Ok(Ok(Ok(answer))) => answer,
@@ -212,12 +221,14 @@ struct LogLine {
     time: Option<u64>,
 }
 
-/// What a `Tail` answer holds: the lines in the observer's order, the done
-/// frame's cursor and `truncated`.
+/// What a `Tail` answer holds: the lines in the observer's order (the newest
+/// the gathering kept, LV4c), the done frame's cursor and `truncated`, and
+/// whether the gathering dropped lines to stay inside its caps.
 struct TailAnswer {
     lines: Vec<LogLine>,
     cursor: Value,
     truncated: bool,
+    dropped: bool,
 }
 
 /// Why the observer's answer could not be used.
@@ -237,16 +248,27 @@ enum ObserverError {
 /// within the bound". The stream's read timeout bounds the worker itself; the
 /// handler's own timeout stands over it, so the answer goes out at the bound
 /// whatever the worker does.
+///
+/// The gathering keeps only what the answer can use (LV4c): no more than
+/// `max_lines` lines and, when `max_bytes` is given, no more than `max_bytes`
+/// bytes of the download's text, the newest; the oldest end is dropped as
+/// newer frames arrive and `dropped` says so.
 fn converse(
     path: &std::path::Path,
     bound: Duration,
     request: &Value,
+    max_lines: usize,
+    max_bytes: Option<usize>,
 ) -> Result<TailAnswer, ObserverError> {
     let mut stream = UnixStream::connect(path).map_err(|_| ObserverError::Unavailable)?;
     let deadline = Instant::now() + bound;
     write_frame(&mut stream, request.to_string().as_bytes())
         .map_err(|_| ObserverError::Unavailable)?;
-    let mut lines = Vec::new();
+    let mut lines: std::collections::VecDeque<LogLine> = std::collections::VecDeque::new();
+    // The bytes the kept lines carry in the download's bound, and whether
+    // the caps dropped any line (LV4c).
+    let mut bytes = 0usize;
+    let mut dropped = false;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -275,19 +297,35 @@ fn converse(
                         .get("text")
                         .and_then(Value::as_str)
                         .ok_or(ObserverError::BadFrame)?;
-                    lines.push(LogLine {
+                    let line = LogLine {
                         text: text.to_string(),
                         time: row.get("time").and_then(Value::as_u64),
-                    });
+                    };
+                    // What the line carries in the download's byte bound: its
+                    // text as the file holds it, and the newline after it.
+                    let cost = max_bytes.map_or(0, |_| download_text(&line).len() + 1);
+                    lines.push_back(line);
+                    bytes = bytes.saturating_add(cost);
+                    // The oldest end goes as newer lines arrive, until the
+                    // caps hold: the newest `max_lines` lines, and their
+                    // `max_bytes` bound alike (LV4c).
+                    while lines.len() > max_lines || max_bytes.is_some_and(|max| bytes > max) {
+                        let Some(front) = lines.pop_front() else {
+                            break;
+                        };
+                        bytes = bytes.saturating_sub(download_text(&front).len() + 1);
+                        dropped = true;
+                    }
                 }
                 if frame.get("done").and_then(Value::as_bool) == Some(true) {
                     return Ok(TailAnswer {
-                        lines,
+                        lines: lines.into(),
                         cursor: frame.get("cursor").cloned().unwrap_or(Value::Null),
                         truncated: frame
                             .get("truncated")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        dropped,
                     });
                 }
             }
@@ -305,9 +343,9 @@ fn converse(
     }
 }
 
-/// The tail's answer: the lines in the observer's order, a line's `time` the
-/// UTC text of its whole seconds or `null`, the done frame's `cursor` and
-/// `truncated` as they are.
+/// The tail's answer: the lines in the observer's order (the newest the
+/// gathering kept, LV4c), a line's `time` the UTC text of its whole seconds or
+/// `null`, the done frame's `cursor` and `truncated` as they are.
 fn tail_answer(answer: &TailAnswer) -> Response {
     let lines = answer
         .lines
@@ -329,44 +367,19 @@ fn tail_answer(answer: &TailAnswer) -> Response {
 
 /// The download's answer: the lines one per line, `<UTC time> <text>` or the
 /// text alone when the entry carries no time, plain text, an attachment,
-/// never cached. At most [`DOWNLOAD_LINES`] lines and [`DOWNLOAD_MAX_BYTES`]
-/// bytes of text, whichever comes first: the NEWEST lines stay and the oldest
-/// end is dropped; a last line says so when either cut, or when the
-/// observer's `truncated` did.
+/// never cached. The gathering already kept the newest [`DOWNLOAD_LINES`]
+/// lines and their [`DOWNLOAD_MAX_BYTES`] bound ([`converse`], LV4c); a last
+/// line says so when either cut there, or when the observer's `truncated` did.
 fn download_answer(answer: &TailAnswer, name: &str) -> Response {
-    let mut cut = answer.truncated;
-    // The newest lines stay: read back from the newest, dropping the oldest
-    // end once a cap cuts.
-    let mut kept: Vec<String> = Vec::new();
-    let mut bytes = 0usize;
-    for line in answer.lines.iter().rev() {
-        if kept.len() >= DOWNLOAD_LINES {
-            cut = true;
-            break;
-        }
-        let text = match line
-            .time
-            .and_then(|time| crate::node::utc_text(time).as_str().map(str::to_string))
-        {
-            Some(stamp) => format!("{stamp} {}", line.text),
-            None => line.text.clone(),
-        };
-        if bytes + text.len() + 1 > DOWNLOAD_MAX_BYTES {
-            cut = true;
-            break;
-        }
-        bytes += text.len() + 1;
-        kept.push(text);
-    }
-    kept.reverse();
-    let mut body = String::with_capacity(bytes);
-    for text in &kept {
-        body.push_str(text);
+    // The caps cut lines while gathering, or the observer's own `truncated`:
+    // the last line says so, the caps named from the constants themselves so
+    // the text cannot drift from them.
+    let cut = answer.truncated || answer.dropped;
+    let mut body = String::new();
+    for line in &answer.lines {
+        body.push_str(&download_text(line));
         body.push('\n');
     }
-    // The answer holds more lines than the download carries, or a cap cut the
-    // rest: the last line says so, the caps named from the constants themselves
-    // so the text cannot drift from them.
     if cut {
         body.push_str(&pai_core::strings::fill(
             "log-download-cut",
@@ -392,6 +405,18 @@ fn download_answer(answer: &TailAnswer, name: &str) -> Response {
         body,
     )
         .into_response()
+}
+
+/// One line as the download's file holds it: `<UTC time> <text>` when the
+/// entry carries a time, the text alone when it does not.
+fn download_text(line: &LogLine) -> String {
+    match line
+        .time
+        .and_then(|time| crate::node::utc_text(time).as_str().map(str::to_string))
+    {
+        Some(stamp) => format!("{stamp} {}", line.text),
+        None => line.text.clone(),
+    }
 }
 
 /// The download's moment as the file name holds it: the same UTC text as the

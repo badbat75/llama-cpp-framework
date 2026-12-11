@@ -1007,3 +1007,88 @@ async fn lv4b_a_path_in_an_instance_name_is_404_log_unknown_and_not_asked() {
     }
     app.obs.assert_not_connected("a path in the name");
 }
+
+// ── LV4c ────────────────────────────────────────────────────────────────
+
+/// The bound of the LV4c download: generous, so a slow debug build is not
+/// taken for the route's own limit.
+const LV4C_BOUND: Duration = Duration::from_secs(5);
+
+/// The app with the observer bound given, for the one test that needs room.
+fn app_with_bound(obs: Observer, bound: Duration) -> App {
+    let connects = Arc::new(AtomicUsize::new(0));
+    let c = connects.clone();
+    let connect: Connect = Arc::new(move |_p: Option<&str>| {
+        c.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(FakeManager { refuse: false }) as Client)
+    });
+    let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
+    let router = pai_bff::router_with_observer(
+        connect,
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock.clock(),
+        [0; 16],
+        obs.path.clone(),
+        bound,
+    );
+    App {
+        router,
+        clock,
+        connects,
+        obs,
+    }
+}
+
+/// The observer sends 800 lines though the screen asks 500: the tail answers
+/// the newest 500, in the observer's order.
+#[tokio::test]
+async fn lv4c_tail_keeps_the_newest_500_of_800_lines_the_observer_sends() {
+    let lines: Vec<String> = (0..800).map(|i| format!("line {i}")).collect();
+    let app = app(Observer::listening(Play::Frames(download_frames(
+        &lines, 200,
+    ))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let texts: Vec<String> = rep.json()["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|l| l["text"].as_str().expect("text").to_string())
+        .collect();
+    assert_eq!(texts.len(), 500, "the tail holds the screen's 500 lines");
+    let want: Vec<String> = (300..800).map(|i| format!("line {i}")).collect();
+    assert_eq!(texts, want, "the newest 500, in order");
+}
+
+/// The observer sends 30 000 short lines over many frames: the download keeps
+/// the newest 10 000 and its last line is the cut notice, answered within the
+/// bound. Nothing observable here tells a cap while gathering from a cap after
+/// gathering all: only the answer and the time are pinned.
+#[tokio::test]
+async fn lv4c_download_keeps_the_newest_10000_of_30000_lines_with_the_notice_last() {
+    let lines: Vec<String> = (0..30_000).map(|i| format!("{i}")).collect();
+    let app = app_with_bound(
+        Observer::listening(Play::Frames(download_frames(&lines, 500))),
+        LV4C_BOUND,
+    );
+    let cookie = app.sign_in().await;
+    let started = Instant::now();
+    let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert!(
+        started.elapsed() < LV4C_BOUND,
+        "the download took {:?}, past its bound",
+        started.elapsed()
+    );
+    let got: Vec<&str> = rep.body.lines().collect();
+    assert_eq!(got.len(), 10_001, "10000 lines and the notice");
+    assert_eq!(got[0], "20000", "the oldest kept line is the 20 000th");
+    assert_eq!(got[9_999], "29999", "the newest line stays");
+    assert!(
+        !got[10_000].starts_with(|c: char| c.is_ascii_digit()),
+        "the last line is not a data line: {:?}",
+        got[10_000]
+    );
+}
