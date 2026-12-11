@@ -9044,7 +9044,7 @@ own profiles, `POST /models` to either fails, the gateway's `/v1/models` is unch
 
 No drawn view changes: no new component, port or account; the hidden subcommands are children of the manager.
 
-## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): designed 2026-12-09, revised the same day; LM1 to LM4 built (LM1 b3d9378c, LM2 f397b031, LM3 d02a2090, LM4 built 2026-12-09), LM5, the page, not built
+## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): designed 2026-12-09, revised the same day; LM1 to LM5 built (LM1 b3d9378c, LM2 f397b031, LM3 d02a2090, LM4 2026-12-09, LM5 13f882a3); the reading moves to the observer (user, 2026-12-11: LV "Always running, and the node's metrics")
 
 The bug: on `#/node` the memory meter of ROCm1 always reads 0. The memory section draws the rows of `GET /api/node/devices`,
 which the manager's `Devices` / `DevicesAs` answers from `ProbedGpus` (`crates/manager/src/manager/service.rs`): the engine's
@@ -9559,7 +9559,7 @@ No drawn view changes.
    (i) taken. A `none` pin counts as inside any set (CPU only escapes no bound): the user may overrule it, in which case
    DV1b's `dv1b_render_keeps_a_none_pin` flips to a refusal of `none` and the render keeps `pin_inside`.
 
-## LV: the log screen, read by a small observer service (`PLAN.md` "LV", user 2026-12-11): designed 2026-12-11, the observer built (LV2, LV3), amended after LV4's tests met it
+## LV: the log screen, read by a small observer service (`PLAN.md` "LV", user 2026-12-11): designed 2026-12-11, the observer built (LV2, LV3), amended after LV4's tests met it, amended again the same day: the observer always runs and takes the node's live metrics ("Always running, and the node's metrics" below)
 
 The requirement (user, 2026-12-11): a log screen in the web UI for members of `pai` only, showing four logs: each
 instance's engine log (llama-server's output), the gateway's request log, the manager's log of who acted and the web
@@ -9663,8 +9663,8 @@ director and the helper, Part 2, "One binary, two roles").
   `User=private-ai-observer`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`,
   `PrivateNetwork=yes` ("sockets allocated through .socket units are allocated in the host's network namespace ... good
   practice to run services in their own network namespace", systemd.socket(5)), `RestrictAddressFamilies=AF_UNIX`,
-  `NoNewPrivileges=yes`, `MemoryMax=256M`, `TasksMax=64`. It exits after 5 minutes with no connection; systemd starts it
-  again at the next. The bff reaches the socket under its own `ProtectSystem=strict` as it reaches the D-Bus socket today
+  `NoNewPrivileges=yes`, `MemoryMax=256M`, `TasksMax=64`. Superseded on 2026-12-11 (user; "Always running, and the
+  node's metrics" below): the service is enabled and always runs, the socket kept, no idle exit. The bff reaches the socket under its own `ProtectSystem=strict` as it reaches the D-Bus socket today
   (a connect to a socket inode is not refused on a read-only mount: write checks for read-only mounts apply to regular
   files, directories and links; preference to confirm on the deploy, the slice's check).
 - **Who may connect.** The socket's mode lets only root and the group `private-ai-bff` connect; the observer also checks
@@ -9801,7 +9801,7 @@ that need no root and no network:
 | Metric source | Today | In the observer |
 | --- | --- | --- |
 | 13d's live sampler and history (`pai-hwmon`: amdgpu sysfs, `/proc`, disk stats, NVML; the RRD tiers in SQLite) | designed in the manager, not built | **moved here** (13d already noted the sources need no root and proposed an unprivileged sampler as the fallback). `Metrics`, `MetricsHistory` become observer requests on the same socket; the store at `/var/lib/private-ai-observer/metrics.db` (`StateDirectory=private-ai-observer`, 0700) instead of the manager's. NVML needs `/dev/nvidia*`: then `PrivateDevices=no` with `DeviceAllow=` for those nodes only (systemd.resource-control(5)); amdgpu sysfs needs nothing |
-| LM's live VRAM (`NodeInfo` rows, sysfs 0444) | built, in the manager | **stays** until the live sampler lands; then the node page reads the observer's stream and `NodeInfo` keeps its facts (driver, versions) |
+| LM's live VRAM (`NodeInfo` rows, sysfs 0444) | built, in the manager | **moves here** (user, 2026-12-11): the observer samples it with the node's RAM and CPU load; `NodeInfo` keeps its facts (driver, versions) and loses the reading, last ("Always running, and the node's metrics") |
 | The gateway's `GET /metrics` (GW4m) | designed, the gateway's own listener with an API key | **stays in the gateway**: its counters live in the relay; the observer neither scrapes nor proxies it |
 | Instances' `/slots`, `/metrics` (llama-server's own; `--metrics` off by default) | not read | **not now**: reading an instance's port needs the host's network, which would cost the observer `PrivateNetwork=yes` (a private namespace has its own loopback only, systemd.exec(5)). If wanted, a later decision: the gateway already sees every request's timings (GW4m) |
 | A Prometheus scrape of the node's own metrics | 13d slice 5, later | later, as a **second socket unit** on `127.0.0.1` (a `ListenStream=127.0.0.1:<port>` socket, passed in like the first, so the process keeps `PrivateNetwork=yes`), with its own authentication decided then; the bff-only socket is not opened to it |
@@ -9812,8 +9812,9 @@ node's manager or its own mTLS endpoint, decided with Part 2 (not designed here)
 ### What stays in the manager
 
 Everything that writes or controls; `Authenticate`; the `As` gate; BLs3's `InstanceFailure` (one masked line for whoever may
-start the instance, read once per failed run); `NodeInfo` with LM's VRAM until the observer's sampler replaces it. The manager
-gets no log verb and no follower.
+start the instance, read once per failed run); `NodeInfo`'s static facts (its live VRAM moves to the observer, M7 below); the
+engine probe (`Devices`, the memory check before a start); the instances' state, convergence and failure reasons; the models
+folder. The manager gets no log verb, no follower and no sampler.
 
 ### Trust boundaries
 
@@ -9869,8 +9870,8 @@ the manager to the observer (a user decision, question 1). Removes nothing built
    Done when the brief's tests pass and the designer's review is clean.
 9. **LV8 (docs).** `crates/bff/README.md` routes, `crates/README.md` the observer role, `docs/build-packaging.md` the new
    units and account, `AGENTS.md`'s map line.
-10. **Later, metrics (after LV7, if the user confirms question 1):** M1 13d slice 1 (readings move to `pai-hwmon`) unchanged;
-   M2 the live sampler and stream in the observer; M3 history; M4 the loopback scrape socket, when a collector is wanted.
+10. **Metrics**: replaced by the M slices of "Always running, and the node's metrics" below (user, 2026-12-11), and
+   LV2e and LV3 amended there (LV2e', LV3b).
 
 ### Amended after the built observer met LV4's tests (architect, 2026-12-11; within the user's decisions)
 
@@ -9908,6 +9909,279 @@ into the sections above:
 
 
 **Decided by the user (2026-12-11):** the observer reads the logs (option b) and also takes the 13d sampler and its history store; Download gives the whole masked log, bounded (10 000 lines or 5 MiB), whatever the filter shows; debug lines are dropped and any `LogVerbosity` stays allowed; `_` counts as part of a name in the masking, so `size_key=` stays readable (BLs3's failure line shares the change). **Decided by the coordinator (open to the user):** only members of `pai` read the logs; a desktop user with `control` outside `pai` keeps BLs3's one failure line.
+
+### Always running, and the node's metrics (user, 2026-12-11; designed the same day)
+
+The user's three requirements of 2026-12-11, on top of the design above: (1) the observer always runs, started together with
+the manager, no longer on demand with an idle exit; (2) monitoring moves to the observer: it samples each GPU's live VRAM,
+the node's RAM and its CPU load, keeps the history (13d's sampler and store, already re-homed here), and the node page reads
+these through the bff, not from the manager; the manager keeps the engine probe (`--list-devices`, an input to its memory
+check), the instances' state, convergence and failure reasons, the node's static facts and the models folder; (3) the bff has
+the observer and the manager as dependencies, written in the units.
+
+What exists (read 2026-12-11, the uncommitted LV2 to LV2e and LV3 in the tree): the role `observer_role` in
+`crates/manager/src/manager.rs` 632-760 (non-blocking `accept`, a 100 ms sleep to check `Idle`, exit 0 past
+`IDLE_EXIT_SECS`); `Idle`, `IdleClose` and the `idle` argument of `handle_accept` in `crates/manager/src/observer/runtime.rs`
+146-168, 533-580; the units `observer_socket()` and `observer_unit()` (no `[Install]`, no `Restart=`) and the `-core`
+scripts enabling and (re)starting only the socket, in `xtask/src/linux/system_files.rs` 493-560, 679-781, 1052-1117;
+`bff_unit()` (300-340) names no other unit. The live VRAM: `pai_core::host::vram` read on every `NodeInfo` (LM1 to LM3),
+served by the bff as `memory`, `memoryReason`, `memoryReadAt` on `GET /api/node` (LM4) and drawn by `NodePage.tsx` (LM5);
+RAM and CPU threads are static facts on `GET /api/node/devices` (`host::ram_mib`, `host::cpu_threads`); nothing samples
+RAM use or CPU load.
+
+#### (1) The observer always runs
+
+| Option | Units | Costs and risks |
+| --- | --- | --- |
+| **O1. Socket kept, service enabled on its own** | the socket unchanged; `private-ai-observer.service` gains `[Install] WantedBy=multi-user.target` and `Restart=always`; enabled and started by `-core` beside the manager | Starts at boot with the manager (both `multi-user.target`), keeps running through a manager stop or crash, so the manager's log stays readable and the history has no hole when the manager is down, which was the reason for (b). The socket keeps what it gave: systemd sets its owner, group `private-ai-bff` and mode, and while the observer restarts, connections wait in the socket's queue (`FlushPending=` defaults to no, systemd.socket(5)) |
+| O2. O1 plus `PartOf=private-ai-manager.service` (and `WantedBy=private-ai-manager.service`) | as O1, tied to the manager | One lifecycle: `systemctl stop` or `restart` of the manager is propagated to the observer ("When systemd stops or restarts the units listed here, the action is propagated to this unit", systemd.unit(5)). An administrator stopping the manager also loses the log screen's manager log and the samples for that time; a crash of the manager is not propagated anyway (only explicit stops and restarts), so the tie is partial |
+| O3. No socket unit, the observer binds its own | one unit | The observer cannot give the socket the group `private-ai-bff`: an unprivileged owner may change a file's group only "to any group of which that owner is a member" (chown(2), https://man7.org/linux/man-pages/man2/chown.2.html), and it is in none but its own and `systemd-journal`; so the bff's account would have to join the observer's group, or the mode open wider. A bind race at boot (the bff connecting before the bind) comes back. Rejected |
+
+**Recommended: O1** (question 1). It meets "always runs" and "started with the manager" at boot and at every install, and it
+keeps the observer independent of the manager, which is what lets it read the manager's log and keep sampling when the
+manager is in trouble. The service still takes its socket from systemd when started directly: "all socket file descriptors
+whose unit shares the same name as the service are passed to the spawned process" (systemd.service(5) `Sockets=`,
+https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), and a service is ordered after its socket
+(same page). So `listen_fds` stays exactly as built.
+
+**The units after O1:**
+
+- `private-ai-observer.socket`: unchanged.
+- `private-ai-observer.service`: `Restart=always` (systemd restarts it on any exit but `systemctl stop`, systemd.service(5)),
+  `RestartSec=` left at its 100 ms default, systemd's default start limit catching a crash loop (an observer started at euid 0
+  refuses at once, five times, then stays failed); `[Install] WantedBy=multi-user.target`; `StateDirectory=private-ai-observer`
+  (mode 0700, from M4, the history store). The hardening is unchanged; no device, group or network is added for the metrics
+  ("The sampling").
+- `private-ai-bff.service` (requirement 3): `Wants=private-ai-manager.service private-ai-observer.service` and
+  `After=private-ai-manager.service private-ai-observer.socket`.
+
+**The bff's dependencies: `Wants=` and `After=`, not `Requires=`** (question 2).
+
+| | **Wants= + After=** | Requires= + After= |
+| --- | --- | --- |
+| Boot | the bff starts after the manager has taken its bus name (`Type=dbus`) and after the socket listens; both pulled in if not enabled | the same |
+| A dependency fails to start | "this has no impact" (systemd.unit(5) `Wants=`): the bff starts and serves | the bff is not started ("If one of the other units fails to activate, and an ordering dependency After= on the failing unit is set, this unit will not be started", systemd.unit(5)): no sign-in page, no Overview, no message to the administrator |
+| A dependency is stopped or restarted by hand or by a package | nothing happens to the bff | the bff "will be stopped (or restarted)" (systemd.unit(5)): every `-core` upgrade (its prerm stops the manager and the observer) and every `systemctl restart private-ai-manager` ends every web session (they live in the bff's memory) and every log stream |
+| A dependency crashes | nothing | nothing either (an exit on its own "is not propagated to units having a Requires= dependency", systemd.unit(5)) |
+
+**Recommended: `Wants=`.** The bff already answers well without either: sign-in is 503 `session-unavailable` with the manager
+unreachable, the log routes 503 `log-unavailable` with the observer missing, and the metrics route below 503
+`metrics-unavailable`; `Requires=` would add web outages and lost sessions for no state the bff cannot already report.
+`After=` gives the boot order and, reversed, the stop order: at shutdown the bff stops before the manager and the observer,
+so its streams end before their source.
+
+**A bff whose observer is down** serves everything else: the sign-in, the Overview, the instance, profile, settings and node
+pages. Only the log screen (503 `log-unavailable`) and the live and history metrics (503 `metrics-unavailable`) say so; the
+node page's memory section falls back to the engine rows of `/api/node/devices` labelled with `probedAt`, LM's fallback,
+unchanged. A failed observer whose socket still listens makes a connect wait for an accept that never comes: the bff's bound
+then answers (10 s for a log, 2 s for a metrics read, below). Once systemd's start limit fails the service, the socket stops
+triggering it (systemd.socket(5) `TriggerLimitIntervalSec=`; behaviour to confirm on the deploy) and a connect is refused at
+once.
+
+**Boot and upgrade order.** Boot: `sockets.target` brings the socket up early; `multi-user.target` starts the manager, the
+observer and the bff, the bff ordered after the other two. A `-core` upgrade (deb): prerm stops the manager, the socket and
+the observer; the bff keeps running and answers 503 meanwhile; postinst restarts the manager, the socket and the observer
+(the same binary, so the new code runs). A `-bff` upgrade restarts only the bff, which `Wants=` the other two (already
+running, so nothing changes). dpkg configures `-core` before `-bff` (`-bff` depends on `-core` at the same version,
+`xtask/src/linux/package.rs`). rpm: `%pre` stops, `%posttrans` restarts, as today for the manager.
+
+**The deb and rpm scripts (`-core`).**
+
+- deb postinst: the observer's service joins the socket's `was-enabled` / `enable` / `update-state` block, and `restart` on an
+  upgrade, `start` on a first install, after the socket's. `was-enabled` is true for a unit `deb-systemd-helper` has no
+  state for (the core postinst's own comment: "true on a first install, false once disabled"), so an upgrade from a release
+  with no observer service enables it like a first install; unverified against deb-systemd-helper's source, LV3b's deploy
+  check shows it (`is-enabled` after the upgrade). prerm: unchanged (it already stops the socket and the service). postrm
+  purge: `deb-systemd-helper purge` of the service beside the socket's. The history store in `/var/lib/private-ai-observer` is
+  kept on purge, as the core keeps the service user's data.
+- rpm `%post`: `systemctl enable` of the socket and the service on the first install (`$1 -eq 1`) **and on the first upgrade
+  that ships them**: an upgrade from 2.99.x is `$1 -eq 2`, so the built LV3 scriptlet would leave the socket disabled on every
+  upgraded rpm node (a defect of the built LV3 too). The rule: `%post` enables both unless `systemctl is-enabled` answers
+  `masked` (an administrator who wants the observer off masks it; `disable` alone is undone at the next upgrade). This is a
+  preference over a marker file; the deb side needs neither. `%posttrans`: restart the service when enabled, beside the
+  socket. `%preun` (removal): `disable --now` the service as the socket.
+- `-bff`: no script change; the units carry the dependency.
+
+**LV2e and the built code.** The idle exit is moot. Keep from LV2e: `accept_error_ends_the_role` (an interrupted or aborted
+accept never ends the role), the write timeout in `serve_unix` (`WRITE_TIMEOUT`), `listen_fds` marking fd 3 close-on-exec and
+removing the two variables, the slot freed on every exit of a connection thread (panic included), a failed thread spawn
+dropping the connection without a panic. Remove: `IDLE_EXIT_SECS`, `Idle`, `IdleClose`, the `idle` and `now` arguments of
+`handle_accept`, the non-blocking accept and its 100 ms sleep in `observer_role` (a blocking `accept` now: nothing else is
+checked between connections; the sampler is its own thread). Tests (`crates/manager/src/observer/runtime_tests.rs`):
+
+| Test | Change |
+| --- | --- |
+| `lv2c_the_observer_exits_after_5_minutes_with_no_connection` | removed |
+| `lv2c_a_connection_resets_the_idle_clock_and_an_open_one_holds_it` | removed |
+| `lv2e_a_connection_refused_for_lack_of_a_slot_leaves_the_idle_count_unchanged` | becomes "a connection refused for lack of a slot is closed unread and takes no slot" |
+| `lv2e_a_panicking_connection_still_closes_the_idle_count_and_frees_its_slot` | keeps the slot half only |
+| `lv2e_a_failed_thread_spawn_drops_the_connection_without_a_panic` | loses its idle count assertion |
+| the helper `idle_at_rest` | removed |
+| every other `lv2c_` and `lv2e_` test | unchanged |
+
+And in `xtask/src/linux/system_files_tests.rs`: `lv3c_the_observer_service_has_no_install_section_and_no_restart` is replaced
+by its opposite (`[Install] WantedBy=multi-user.target`, `Restart=always`); `lv3_the_core_deb_postinst_creates_the_user_and_enables_the_socket`,
+`lv3_the_core_rpm_creates_the_user_and_enables_the_socket`, `lv3c_the_core_deb_postinst_starts_or_restarts_the_observer_socket`,
+`lv3c_the_core_rpm_posttrans_restarts_the_observer_socket_when_enabled`, `lv3_the_core_deb_postrm_purges_the_observer_socket`
+and `lv3_the_core_rpm_preun_disables_the_observer_socket` each gain the service; new: the rpm `%post` enables on an upgrade
+unless masked; the bff unit's `Wants=` and `After=`. The doc comments of `observer_unit()` and `observer_role` that describe
+socket activation and the idle exit change with them.
+
+#### (2) The sampling
+
+- **What, and from where** (all world-readable, no device and no group needed, read the way LM's code reads them):
+  - each GPU's VRAM: for every display-class PCI device bound to `amdgpu`, `mem_info_vram_total` and `mem_info_vram_used`
+    under `/sys/bus/pci/devices/<bdf>/` (0444; kernel docs, amdgpu "GPU Memory Usage Information",
+    https://docs.kernel.org/gpu/amdgpu/driver-misc.html), with LM1's `host::vram` (64-byte cap, floored to MiB,
+    `memory-read-failed` when missing, not a number or used above total); any other driver `memory-no-source`, as LM.
+    The device list is LM1's walk (`host::gpu_drivers`), re-walked every 60 s, never per second; at most `MAX_GPU_ROWS`.
+  - RAM: `/proc/meminfo` `MemTotal` and `MemAvailable`, used = total minus available (proc_meminfo(5),
+    https://man7.org/linux/man-pages/man5/proc_meminfo.5.html).
+  - CPU load: the aggregate `cpu` line of `/proc/stat`, busy = 1 minus (idle + iowait) over total, from the difference of two
+    reads one interval apart (proc_stat(5), https://man7.org/linux/man-pages/man5/proc_stat.5.html), in per mille.
+  Each source that fails gives its reason key for that sample, never fails the sample. The readers take a root a test points
+  at a fixture tree, as `host::gpu_drivers` does; they live in `pai-core` (a module `node_sample`, beside `host`), not in
+  13d's planned `pai-hwmon` crate: three small readers do not need a crate, and the manager cannot link `pai-app`'s
+  `hwmon` (preference; 13d's further series, GPU busy, GTT, memory activity, swap, disk, and NVML, join the same module when
+  asked, and the crate question comes back then).
+- **Cadence: one sample a second**, on a thread of its own in the observer, independent of connections; its period kept by
+  the deadline, not a sleep after the work. Cost: two small files per amdgpu card and two `/proc` files a second (13d's
+  estimate: well under 1 ms; slice M2 reports the measured CPU time).
+- **Live**: the newest sample only, in memory (`{time, gpus: [{pci, total_mib, used_mib} | {pci, reason}], ram: {total_mib,
+  used_mib} | reason, cpu: {busy_permille} | reason}`). 13d's 15 min ring served an SSE catch-up that this design does not
+  have (the page polls, below), so it is not built.
+- **History: 13d's tiers, unchanged** (5 s for 1 h, 20 s for 4 h, 2 min for 24 h, 15 min for 7 days, 1 h for 30 days;
+  min, average, max and count per bucket, count 0 a gap), the defaults fixed in code: 13d's `[Metrics] Tiers` key waits (the
+  observer would need to read `manager.ini`, which no one has asked to edit). Series: `cpu`, `ram`, and one `vram:<pci>` per
+  card with a reading; at most 2 + `MAX_GPU_ROWS` (32) series. Memory bound: 5 tiers x at most 720 buckets x 34 series x 4
+  values x 8 bytes, under 4 MiB at the cap, about 0.6 MB on this node (five series), well inside `MemoryMax=256M`.
+- **Where: in memory, and SQLite in the observer's `StateDirectory`** (`/var/lib/private-ai-observer/metrics.db`, mode 0700,
+  owned by `private-ai-observer`; `ProtectSystem=strict` leaves a `StateDirectory=` writable, systemd.exec(5)), 13d's store
+  as the user decided on 2026-11-21: one table per tier keyed by slot, overwritten in place, one commit a minute. `rusqlite`
+  with `bundled` (already in `Cargo.lock` through `pai-app`) becomes a Linux-only dependency of `pai-manager`
+  (`[target.'cfg(target_os = "linux")'.dependencies]`). Question 4 offers memory only.
+- **Across a restart**: the tiers come back from the store (buckets older than their tier's retention dropped); the live
+  sample is empty until the first second; the time the observer was down reads as count-0 buckets, a gap. Up to a minute of
+  folded data is lost at each stop (no commit at `SIGTERM`: preference, one less path; add one if the deploys' gaps show).
+  A store that cannot be opened or written leaves the live sample and the in-memory tiers running, the failure logged.
+- **Account and rights.** `private-ai-observer` reads the sysfs and `/proc` files as any user may; its unit hides `/dev`
+  (`PrivateDevices=yes`), not `/sys` or `/proc` (systemd.exec(5); the playbook's note on the bff's unit), and `/proc/meminfo`
+  and `/proc/stat` are the host's, not the network namespace's. No new group, device or capability; NVML would need
+  `/dev/nvidia*` (`DeviceAllow=`, 13d), not designed now.
+
+#### (3) The wire
+
+Two requests on the observer's socket, the same framing, the same peer check (`SO_PEERCRED` = `private-ai-bff`), the same
+principal rule (a current `pai` member, else `{"error": "not-authorized"}`), one request per connection:
+
+- `{"Live": {"principal"}}` answers one frame `{"sample": <the newest sample> | null, "done": true}` (`null` before the first
+  sample), then closes.
+- `{"History": {"principal", "range"}}`, `range` one of `"1h"`, `"4h"`, `"24h"`, `"7d"`, `"30d"` (the tiers' retentions;
+  no free `from`/`to`, so no reply is ever larger than one tier), answers frames `{"step": <s>, "series": [{"name",
+  "buckets": [[start, min, avg, max, count], ..]}]}` of at most 1 MiB each, the last with `"done": true`, as a tail does.
+- A refusal: `{"error": "metrics-bad-request"}` (an unknown request or range), `not-authorized`.
+
+No `after` cursor and no stream: the page's live values are the newest sample, polled (question 3); a 1 s stream (13d slice
+2's SSE) can be added later as a third request without changing these two.
+
+**The bff** (`crates/bff/src/node.rs`), both behind the session and the `Host` guard:
+
+| Route | Session | Answer |
+| --- | --- | --- |
+| `GET /api/node/metrics` | `peeked` (polled, DESIGN.md section 6) | `{readAt, gpus: [{pci, totalMib, usedMib} or {pci, reason}], ram: {totalMib, usedMib} or null, ramReason, cpu: {busyPermille} or null, cpuReason}`, `readAt` UTC text or `null` before the first sample; the page names a card by joining `pci` with `/api/node`'s rows |
+| `GET /api/node/metrics/history?range=<r>` | `current` (choosing a range is the user's act) | `{range, step, series: [{name, points: [{t, min, avg, max} or null]}]}`, a `null` point a gap; 400 `metrics-bad-range` for another `range` |
+
+Failures as the log routes: 503 `metrics-unavailable` when the connect fails or the `done` frame has not come within the bound
+(2 s for `Live`, 10 s for `History`); 403 `session-not-administrator` ending the session on `not-authorized`; 502
+`client-other` for any other error or an unreadable frame. The keys go into `checks.rs`'s list and both strings files.
+
+**What changes on the existing routes and the manager.**
+
+- `GET /api/node`: loses each row's `memory` and `memoryReason` and the top-level `memoryReadAt` (M7, last); its other fields
+  stay.
+- `GET /api/node/devices`: unchanged. The engine probe's `freeMib` is a placement fact (the manager's memory check, the
+  placement views), and `ramMib`, `cpuThreads` are the node's static inventory.
+- The manager's `NodeInfo` / `NodeInfoAs`: `vulkan::NodeGpu` loses `memory`, `NodeInfoReply` loses `memory_read_at`;
+  `host::gpu_drivers` no longer reads VRAM (the reader `host::vram` stays, for the sampler); D-Bus back to
+  `(s name, s version, s kernel, s vulkan, a(sssssbss) gpus)`; the pipe drops `memory`, `memory_reason`, `memory_read_at`;
+  `PROTOCOL` +1. Safe locally: the packages pin every framework package to `-core`'s version (the playbook's note).
+
+#### Windows
+
+No observer on Windows (LV6 is the bff's own file reader). As LM decided (user, 2026-12-09), no live value there: today
+every Windows row answers `memory-no-source`, and after M7 the manager reads nothing. The bff's `/api/node/metrics` and its
+history answer 503 `metrics-unavailable` under `cfg(windows)` without connecting, and the page shows LM's fallback (the engine
+rows labelled with `probedAt`) and no RAM or CPU figure. A Windows sampler (PDH and D3DKMT for VRAM, as `pai-app`'s `hwmon`
+reads them, beside RAM and CPU) waits for a real Windows node, and would live in a Windows observer service designed then.
+
+#### Trust boundaries (additions to the table above)
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| bff to observer, metrics | as for logs | as the bff: read the node's VRAM, RAM and CPU figures and their history, which any `pai` member sees on the node page | peer closed; `not-authorized`; 16 connections |
+| Observer to sysfs, `/proc`, its store | world-readable files; its own 0700 directory | a compromised observer can report false figures and fill its own directory; still no network, no device, no write elsewhere | a failed read is a reason for that source; a failed store leaves the live sample |
+| systemd to the bff (`Wants=`) | the units | nothing new | a missing manager or observer leaves the bff serving, each route 503 |
+
+#### Keeps, moves, removes
+
+Keeps the socket unit, `listen_fds`, the peer check, the framing and every log request; LV2f, LV4 to LV8 as planned. Moves the
+live VRAM from the manager to the observer, with RAM use and CPU load added, and 13d's sampler and store into the observer.
+Removes the idle exit and the manager's live VRAM read (last). The drawn views gain the observer's metrics arrow (bff to
+observer, observer to sysfs and `/proc`) and the bff's dependency on the manager and the observer.
+
+#### Slices (each test first; Linux checked, Windows type-checked)
+
+1. **LV2e' (`pai-manager` observer; replaces the rest of LV2e).** The idle exit out, a blocking accept, the kept parts above.
+   Red/green: the test table above. Done when the observer's tests pass, `IDLE_EXIT_SECS` and `Idle` are gone, and
+   `pai-manager --lib`'s time is reported.
+2. **LV3b (`xtask` system files).** The observer service's `[Install]` and `Restart=always`, the bff's `Wants=` and `After=`,
+   the deb and rpm scripts as above (rpm enabling on an upgrade unless masked). Red: the xtask tests listed above. Done when
+   they pass, and on the deploy (coordinator): `systemctl is-enabled private-ai-observer.service` says `enabled`,
+   `systemctl is-active` says `active` with no connection made, `systemctl show -p Wants,After private-ai-bff` names both
+   units, and after `systemctl stop private-ai-observer.service` the node page and sign-in still answer while
+   `GET /api/logs/manager` is 503.
+3. **LV2f, LV4, LV5, LV6, LV7, LV8**: as planned above, unchanged in content (LV8 also documents the dependencies).
+4. **M1 (`pai-core` `node_sample`)**, may run beside LV2f and LV4 (no shared file). The three readers over a fixture root, the
+   sample, and the tier fold in memory. Red: two amdgpu cards and an `nvidia` row give two readings and `memory-no-source`;
+   `MemAvailable` gives used; two `/proc/stat` reads give the per mille, the first read none; a missing file is that source's
+   reason; 13d's fold cases (min, average, max, count, a gap as 0, each step a whole multiple). Done when they pass.
+5. **M2 (observer: sampler and `Live`).** The 1 s thread, the 60 s re-walk, `Live`, `metrics-bad-request`. Red over a socket
+   pair with a fake clock and fixture root: `Live` before any sample is `null`, after one is that sample; a non-member is
+   refused. Done when they pass and the CPU time per sample on this node is reported (an agent's measured read of the real
+   `/sys` needs the user's go-ahead, as 13d's `sample-cost`).
+6. **M3 (observer: `History`, in memory).** The ranges to tiers, frames under 1 MiB with a final `done`. Red: each range picks
+   its tier; 34 series of 720 buckets split over frames; a bad range refused. Done when they pass.
+7. **M4 (observer: the store).** SQLite in the `StateDirectory`, a commit a minute, restored at start; the unit's
+   `StateDirectory=private-ai-observer` (xtask). Red on a temp dir: a restart keeps the tiers, a downtime reads as a gap, an
+   unwritable store leaves `Live` answering; the file size and bytes written per simulated hour reported. Done when they pass
+   and the unit test pins the directory.
+8. **M5 (`pai-bff`).** The two routes, the 2 s and 10 s bounds, the errors, `cfg(windows)` 503 with no connect. Red against a
+   fake observer, as LV4's tests. Done when they pass.
+9. **M6 (web, after the designer's brief).** The node page's memory section from `/api/node/metrics` (polled while visible),
+   RAM and CPU beside it, a history chart; LM's fallback when the route is 503 or no card has a reading. Done when the brief's
+   tests pass and the designer's review is clean.
+10. **M7 (the manager loses the reading; after M6 is deployed).** `NodeGpu.memory`, `memory_read_at`, the D-Bus and pipe
+    fields, `PROTOCOL` +1, the bff's three `/api/node` fields, the fe's types. Red: the signature pins back to `(sssssbss)`,
+    a pipe round trip without the fields, the `/api/node` document without them. Done when they pass on both transports and
+    the node page still shows live memory (from M5).
+11. **M8 (docs).** `crates/bff/README.md` the two routes and `/api/node`'s change, `crates/README.md` the observer's metrics and
+    PROTOCOL, `docs/build-packaging.md` the always-on observer, its state directory and the bff's dependencies.
+
+#### Decided by the user (2026-12-11): every recommendation taken
+
+The observer is its own enabled service that stays up when the manager stops; the bff has `Wants=` + `After=` on both; the node page polls the newest sample; the history is SQLite in the observer's state directory; VRAM, RAM and CPU load are sampled now. The list below is kept as asked.
+
+
+1. The observer's lifecycle: **(a) its own enabled service, started at boot beside the manager and left running when the
+   manager is stopped** (recommended); (b) tied to the manager (`PartOf=`): stopped and restarted with it.
+2. The bff's dependencies: **`Wants=` + `After=`** (recommended: the web UI stays up and says which part is missing);
+   `Requires=` + `After=` (no web UI without both, and every manager restart ends the web sessions).
+3. Live figures on the node page: **the newest sample, polled while the page is visible** (recommended); a 1 s stream (SSE)
+   now.
+4. History across restarts: **kept on disk in the observer's state directory (SQLite, 13d's tiers)** (recommended, as decided
+   for 13d on 2026-11-21); in memory only, lost at every restart and deploy.
+5. What is sampled now: **VRAM per card, RAM and CPU load** (recommended, the requirement); 13d's whole set (GPU busy, GTT,
+   memory activity, swap, disk) at once.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
