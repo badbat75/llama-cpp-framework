@@ -313,10 +313,11 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-gpu-default-cpu':
     'The server profile runs on the CPU only, so this model does too.',
   'instance-profile-entry-gpu-outside': "(not among the server profile's GPUs)",
+  // Brief 67 (DV2b, C3): the two notes say what runs, not what to refuse.
   'instance-profile-entry-gpu-outside-note':
-    "{0}: not among the server profile's GPUs, so this model runs on {1} instead. Uncheck {0} before saving.",
+    "{0}: not among the server profile's GPUs, so this model runs on {1}, whatever is checked here. Uncheck {0} so this list matches what runs.",
   'instance-profile-entry-gpu-outside-note-cpu':
-    '{0}: the server profile runs on the CPU only, so this model does too. Uncheck {0} before saving.',
+    '{0}: the server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.',
   // Brief 28 (V2b.2, V2b.3, V2b.5): the keys the names tests read, as en_US.json has them.
   'instance-profile-back': 'All instance profiles',
   'instance-profile-entry-gpu-intro':

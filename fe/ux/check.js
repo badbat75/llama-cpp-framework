@@ -2237,13 +2237,15 @@ const STATES = [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
       {
         selector: '#model-profile-gpu-devices p.notice',
+        // 67 DB.12: the note of Part C, its `{0}` and `{1}` filled; Gone0 is
+        // the set id the probe does not list, so it is marked (67 DB.9).
         text: `${S['instance-profile-entry-gpu-outside-note']}`
           .replaceAll('{0}', 'CUDA0')
-          .replaceAll('{1}', 'ROCm0, Gone0'),
+          .replaceAll('{1}', 'ROCm0, Gone0 (not detected)'),
         message:
           'the outside note of the entry, filled with the outside GPU and the' +
-          " server profile's set (67 DV.5); reads \"undefined\" until the" +
-          ' key lands.',
+          " server profile's set (67 DV.5, amended by 67 DB.12); reads" +
+          ' "undefined" until the key lands.',
       },
     ],
   },
@@ -2257,14 +2259,56 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
       {
-        selector: '#model-profile-gpu-devices p.muted',
+        // 67 DB.12: the line is `#model-profile-gpu-default`, at body colour (no
+        // `muted`), and Gone0 is marked as not detected (67 DB.9).
+        selector: '#model-profile-gpu-devices #model-profile-gpu-default',
         text: `${S['instance-profile-entry-gpu-default-set']}`.replace(
           '{0}',
-          'ROCm0, Gone0',
+          'ROCm0, Gone0 (not detected)',
         ),
         message:
           "the default line of the GPUs fieldset, filled with the server profile's" +
-          ' set (67 DV.1); reads "undefined" until the key lands.',
+          ' set (67 DV.1, amended by 67 DB.12); reads "undefined" until the key' +
+          ' lands.',
+      },
+    ],
+  },
+  {
+    // Brief 67 (DV2b, DB.12): the server profile runs on the CPU (`devices=cpu`
+    // sets its Devices to none), and the entry checks CUDA0 and ROCm0: both are
+    // outside, so the CPU note names them, and the list holds only the entry's
+    // own GPUs.
+    name: 'instance-profile-entry-devices-cpu',
+    set: 'session=admin&devices=cpu',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: '#model-profile-gpu-devices p.notice',
+        text: `${S['instance-profile-entry-gpu-outside-note-cpu']}`.replaceAll(
+          '{0}',
+          'CUDA0, ROCm0',
+        ),
+        message:
+          'the cpu note of the entry, its `{0}` filled twice with the two checked' +
+          ' GPUs (67 DB.4, DB.12); reads "undefined" until the key lands.',
+      },
+    ],
+  },
+  {
+    // Brief 67 (DV2b, DB.12): the CPU server profile and an entry with no GPU
+    // checked: the default line reads the cpu sentence, in body colour.
+    name: 'instance-profile-entry-devices-cpu-empty',
+    set: 'session=admin&devices=cpu&edevice=none',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: '#model-profile-gpu-devices #model-profile-gpu-default',
+        text: `${S['instance-profile-entry-gpu-default-cpu']}`,
+        message:
+          'the default line of the GPUs fieldset under the CPU server profile' +
+          ' (67 DB.2, DB.12); reads "undefined" until the key lands.',
       },
     ],
   },

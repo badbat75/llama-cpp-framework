@@ -448,6 +448,10 @@ export type GpuDirection = 'up' | 'down'
 export type GpuCardProps = {
   /** The device read: `undefined` while it runs, `null` when it failed. */
   probe: GpuProbe | null | undefined
+  /** The node's probe, whole (brief 67, DB.10): the fieldset's `probe` is the
+   * server profile's subset of it, and the none-found line reads this one, so
+   * a set the node names no GPU of is not "No GPU found on this host." */
+  nodeProbe: GpuProbe | null | undefined
   /** The server profile's `Devices` as the four cases of brief 67 B1: the set
    * the entry's checks follow, read beside the device probe. */
   serverGpus: ServerGpus
@@ -579,6 +583,7 @@ export type GpuFieldProps = GpuCardProps & {
  * a live region (GD1.3, GD1.7, GD2.9). */
 export function GpuFieldset({
   probe,
+  nodeProbe,
   serverGpus,
   modelInfo,
   device,
@@ -608,25 +613,41 @@ export function GpuFieldset({
   // `set` names them and bounds the checks; `cpu` puts every GPU outside;
   // `all` bounds nothing; `unknown` lets the page say nothing.
   const set = serverGpus.kind === 'set' ? serverGpus.ids : null
+  const cpu = serverGpus.kind === 'cpu'
   const outsideIds =
-    set !== null
-      ? checked.filter((id) => !gpuHas(set, id))
-      : serverGpus.kind === 'cpu'
-        ? checked
-        : []
+    set !== null ? checked.filter((id) => !gpuHas(set, id)) : cpu ? checked : []
+  // Brief 67 (Part C, DB.3): the outside suffix follows the id, not the
+  // check: a row whose id is outside the server profile's GPUs reads the
+  // outside words checked or not, and "(not detected)" stays for an inside id
+  // the probe does not list. The note counts checked rows only (outsideIds).
+  const outsideId = (id: string): boolean =>
+    set !== null ? !gpuHas(set, id) : cpu
+  // Brief 67 (Part C, point 6): a set id the node's probe does not list is
+  // marked "(not detected)" in the default line's {0} and the note's {1},
+  // once the probe answered; a probe that failed or gave no moment marks
+  // nothing, and the note's outside ids are not marked. The list's probe is
+  // the set's subset of the node's, so an id it does not list is one the node
+  // does not list either.
+  const mark = (id: string): string =>
+    probe !== null &&
+    probe !== undefined &&
+    probe.probeAnswered &&
+    !probe.devices.some((one) => gpuHas([one.id], id))
+      ? `${id} ${t('model-profile-gpu-not-detected')}`
+      : id
   // The default line of B2: what the model gets with no GPU checked, and
   // nothing when the page cannot say (unknown).
   const defaultText =
     checked.length > 0 || serverGpus.kind === 'unknown'
       ? null
       : set !== null
-        ? t('instance-profile-entry-gpu-default-set', set.join(', '))
+        ? t('instance-profile-entry-gpu-default-set', set.map(mark).join(', '))
         : serverGpus.kind === 'all'
           ? t('instance-profile-entry-gpu-default-all')
           : t('instance-profile-entry-gpu-default-cpu')
-  // The outside note of B2: what runs and what to do. With a checked GPU
-  // outside, a null `set` here is the CPU (`outsideIds` is empty for `all`
-  // and `unknown`).
+  // The outside note of B2, as Part C (point 2) words it: what runs and what
+  // unchecking does. With a checked GPU outside, a null `set` here is the CPU
+  // (`outsideIds` is empty for `all` and `unknown`).
   const outsideNote =
     outsideIds.length === 0
       ? null
@@ -638,25 +659,40 @@ export function GpuFieldset({
         : t(
             'instance-profile-entry-gpu-outside-note',
             outsideIds.join(', '),
-            set.join(', '),
+            set.map(mark).join(', '),
           )
+  // Brief 67 (Part C, point 4): while the device refusal shows, the outside
+  // note is not rendered and its id leaves the fieldset's description: the
+  // refusal already names the GPU and the fix, one message for one problem.
+  const note = outsideNote !== null && !deviceError ? outsideNote : null
   // The read's own lines: while it runs, that it is running; when it answered
   // nothing, that it failed; when it answered, the empty list, the moment the
-  // probe ran, and the absence of one (GD1.6, GD1.7).
+  // probe ran, and the absence of one (GD1.6, GD1.7). Under the CPU server
+  // profile none of them shows (Part C, point 1): the list is the entry's own
+  // ids and reads no probe, so they would describe nothing on the screen.
   const read = probe !== null && probe !== undefined
   // The empty list is the answer of a probe that RAN and found no GPU: a probe
-  // that never answered says `no-probe` alone, never both (GD1.7).
+  // that never answered says `no-probe` alone, never both (GD1.7). Brief 67
+  // (Part C, DB.10): it is the NODE's probe that answers "No GPU found on this
+  // host.", not the list's: the list's probe is the server profile's subset,
+  // empty on a host that has GPUs the profile does not name.
   const emptyList =
-    read && probe.probedAt !== null && probe.devices.length === 0
+    nodeProbe !== null &&
+    nodeProbe !== undefined &&
+    nodeProbe.probedAt !== null &&
+    nodeProbe.devices.length === 0
   const asOf = read && probe.asOfShown ? probe.probedAt : null
   const noProbe = read && probe.probedAt === null
   // The list's ids are the file's own, in its order, and the probe's GPUs the
   // file does not name, in probe order; the checked rows come first, in the
   // split order, the others after them (GD1.5, GD1.8). A probe that answered no
-  // moment is no answer at all: only the file's ids are listed (GD1.7).
-  const ids = noProbe
-    ? gpuFileIds(loadedDevice)
-    : gpuRowIds(gpuFileIds(loadedDevice), probe)
+  // moment is no answer at all: only the file's ids are listed (GD1.7). Under
+  // the CPU server profile the list is the file's ids alone (Part C, point 1):
+  // no other GPU of the node takes a row, so none can be newly checked.
+  const ids =
+    cpu || noProbe
+      ? gpuFileIds(loadedDevice)
+      : gpuRowIds(gpuFileIds(loadedDevice), probe)
   const list = gpuRows(ids, probe)
   const on = checked
     .map((id) => list.find((row) => gpuHas([row.id], id)))
@@ -671,12 +707,20 @@ export function GpuFieldset({
     ...off.filter((row) => row.device !== null),
     ...off.filter((row) => row.device === null),
   ]
-  const shares = gpuShares(checked, weights, mode)
+  // Brief 67 (Part C, point 3): while a checked row is outside, no split
+  // editor shows: the model then runs on the server profile's GPUs with the
+  // file's `tensor-split` (the manager keeps a pin only while no entry of it
+  // is outside), so a share over the checked rows describes a split that does
+  // not run, and any Move changes `device` and is refused while the outside id
+  // stays. The weights are kept as loaded; unchecking the last outside id
+  // brings the editors back under GD2.1's rule with those weights.
+  const split = outsideIds.length === 0
+  const shares = split ? gpuShares(checked, weights, mode) : {}
   // The weights fields and the two split buttons follow the one rule of GD2.1
   // and GD2.4: the fields show when the mode splits and the split has two rows
   // checked to divide between, and Auto and Even are shown while the fields
   // are.
-  const fields = gpuWeightsShown(mode, checked)
+  const fields = split && gpuWeightsShown(mode, checked)
   const splitButtons = fields
   // 19 G.4: blocks mode. The layout is the facts read and GPU layers, the
   // vector is the checked rows' weights: a vector of numbers projects to block
@@ -684,8 +728,10 @@ export function GpuFieldset({
   // says the way in; a vector with a word in it is malformed, and says that.
   // The three states are read from the file's `device` order, the same vector
   // the page composes `tensor-split` from, so the counts the rows show are the
-  // counts a save writes.
-  const lay = gpuLayout(modelInfo, layers, mode, checked.length)
+  // counts a save writes. Under a checked outside row (Part C, point 3) there
+  // is no layout to cut: `null` leaves the three blocks lines and the blocks
+  // editors out.
+  const lay = split ? gpuLayout(modelInfo, layers, mode, checked.length) : null
   const vec = checked.map((id) => gpuWeight(weights, id))
   // A vector with a word in it: `tensor-split` as no number can be cut into
   // blocks, so the rows show no editor (19 G.4).
@@ -711,7 +757,7 @@ export function GpuFieldset({
         [
           changed ? 'model-profile-gpu-devices-changed' : '',
           elsewhere?.id ?? '',
-          outsideNote !== null ? 'model-profile-gpu-outside-note' : '',
+          note !== null ? 'model-profile-gpu-outside-note' : '',
           defaultText !== null ? 'model-profile-gpu-default' : '',
         ]
           .filter((id) => id !== '')
@@ -723,33 +769,37 @@ export function GpuFieldset({
           {t('model-profile-gpus')}
         </span>
       </legend>
-      {probe === undefined ? (
-        <p className="muted">{t('model-profile-gpu-detecting')}</p>
-      ) : null}
-      {probe === null ? (
-        <p>{t('model-profile-gpu-failed')}</p>
-      ) : emptyList ? (
-        <p className="muted">{t('model-profile-gpu-none-found')}</p>
-      ) : null}
-      {asOf !== null ? <AsOfLine probedAt={asOf} /> : null}
-      {noProbe ? (
-        <p className="muted">{t('model-profile-gpu-no-probe')}</p>
-      ) : null}
-      {/* Brief 67 (B2): the outside note and the default line sit after the
-          probe's own lines and before the rows, part of the group's
-          description and never live regions: they follow the user's own
-          checkbox, whose new state is what the reader announces. */}
-      {outsideNote !== null ? (
+      {/* Brief 67 (B2, Part C point 5): the outside note and the default line
+          say what runs, so they sit first, before the probe's lines (which date
+          the list) and the rows; the default line reads at body colour, the
+          sentence that says what runs. Part of the group's description and
+          never live regions: they follow the user's own checkbox, whose new
+          state is what the reader announces. */}
+      {note !== null ? (
         <p className="notice" id="model-profile-gpu-outside-note">
           <Icon name="triangle-alert" />
-          <span>{outsideNote}</span>
+          <span>{note}</span>
         </p>
       ) : null}
       {defaultText !== null ? (
-        <p className="muted" id="model-profile-gpu-default">
-          {defaultText}
-        </p>
+        <p id="model-profile-gpu-default">{defaultText}</p>
       ) : null}
+      {cpu ? null : (
+        <>
+          {probe === undefined ? (
+            <p className="muted">{t('model-profile-gpu-detecting')}</p>
+          ) : null}
+          {probe === null ? (
+            <p>{t('model-profile-gpu-failed')}</p>
+          ) : emptyList ? (
+            <p className="muted">{t('model-profile-gpu-none-found')}</p>
+          ) : null}
+          {asOf !== null ? <AsOfLine probedAt={asOf} /> : null}
+          {noProbe ? (
+            <p className="muted">{t('model-profile-gpu-no-probe')}</p>
+          ) : null}
+        </>
+      )}
       {checked.length === 0 && (tensorSplit ?? '') !== '' ? (
         <p className="muted">
           {t('model-profile-gpu-split-without-device', tensorSplit!)}
@@ -799,7 +849,8 @@ export function GpuFieldset({
               row={row}
               probe={probe}
               checked={onRow}
-              outside={gpuHas(outsideIds, row.id)}
+              outside={outsideId(row.id)}
+              movesShown={split && onRow}
               at={onRow ? i : -1}
               count={checked.length}
               weight={weights[row.id] ?? ''}
@@ -894,6 +945,7 @@ function GpuRowItem({
   probe,
   checked,
   outside,
+  movesShown,
   at,
   count,
   weight,
@@ -914,9 +966,13 @@ function GpuRowItem({
   row: GpuRow
   probe: GpuProbe | null | undefined
   checked: boolean
-  /** Brief 67 (B2): the row is checked and its id is not among the server
-   * profile's GPUs; its label says so in place of "(not detected)". */
+  /** Brief 67 (Part C, DB.3): the row's id is outside the server profile's
+   * GPUs; its label says so in place of "(not detected)", checked or not. */
   outside: boolean
+  /** Brief 67 (Part C, DB.5): the Move buttons show only while no checked row
+   * is outside: a Move changes `device` and the manager refuses it while an
+   * outside id stays checked. */
+  movesShown: boolean
   at: number
   count: number
   weight: string
@@ -993,9 +1049,9 @@ function GpuRowItem({
         />
         {/* The id in its own span (DESIGN.md 5.2 "GPU list": monospace, weight
             600); the text the label reads is the id, the name and the
-            "(not detected)" of GD1.6 or, for a checked GPU outside the server
-            profile's set, the outside words of brief 67 B2, with the spaces
-            outside the spans. */}
+            "(not detected)" of GD1.6 or, for a GPU outside the server
+            profile's set (checked or not, brief 67 Part C DB.3), the outside
+            words of brief 67 B2, with the spaces outside the spans. */}
         <span className="gpu-id">{row.id}</span>
         {row.device?.name ? ` ${row.device.name}` : ''}
         {outside
@@ -1105,7 +1161,7 @@ function GpuRowItem({
       ) : (
         shareLine
       )}
-      {checked && count >= 2 ? (
+      {movesShown && checked && count >= 2 ? (
         // The two Move buttons, in one span of their own: a line of their own
         // under the rows, so the row reads as its parts (32 L3.4).
         <span className="check-list-actions">

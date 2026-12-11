@@ -264,12 +264,13 @@ async function readServerDevices(server: string): Promise<ServerGpus> {
   }
 }
 
-/** The probe the page's GPU list and device selects read (26.10): the node's
- * GPUs the server profile names, in the probe's order. A probe that answered
- * nothing is the profile's own list, with no name and no moment, so the page
- * still offers the GPUs the instance may use. Only a profile that names GPUs
- * (brief 67 B1's `set`) limits the list; `all`, `cpu` and `unknown` leave it
- * whole, so the rows stay checkable and the fieldset says what follows them. */
+/** The probe the page's device selects and the GPUs fieldset read (26.10): the
+ * node's GPUs the server profile names, in the probe's order. A probe that
+ * answered nothing is the profile's own list, with no name and no moment, so
+ * the page still offers the GPUs the instance may use. Only a profile that
+ * names GPUs (brief 67 B1's `set`) limits the list; `all`, `cpu` and `unknown`
+ * leave it whole. Under `cpu` the fieldset lists the entry's own ids alone
+ * (brief 67 Part C, point 1), reading this probe for the rows' names. */
 function limitedProbe(
   probe: GpuProbe | null | undefined,
   devices: ServerGpus | null | undefined,
@@ -1219,6 +1220,7 @@ function Content({
    * GPUs fieldset. */
   const gpu: GpuCardProps = {
     probe: gpus,
+    nodeProbe: probe,
     serverGpus: devices,
     modelInfo,
     weights,

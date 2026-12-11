@@ -18,6 +18,7 @@ import { instanceProfileModelHref, serverProfileHref } from './route.ts'
 import strings from './strings/en_US.json'
 import {
   DEVICES,
+  MODEL_FILE,
   MODEL_PROFILE_ID,
   before,
   en,
@@ -69,6 +70,7 @@ async function entryPage(
   device: string | null,
   server: string | null | 'unreadable',
   options: BffOptions = {},
+  values: Record<string, string | null> = {},
 ) {
   startAt(ENTRY_HASH)
   localStorage.setItem('pai-cards:instance-profile-entry', '[]')
@@ -87,7 +89,7 @@ async function entryPage(
       reply(
         200,
         instanceProfileModelEntryDoc(
-          { device },
+          { device, ...values },
           { profile: PROFILE, server: SERVER },
         ),
       ),
@@ -129,12 +131,20 @@ function defaultLine(gpus: HTMLElement, text: string): HTMLElement | null {
 
 // ── 67 DV.1: the set, no GPU checked ─────────────────────────────────────
 
-test('67 DV.1: a server profile set and no GPU checked: one muted line names its GPUs before the rows, and checking one removes it', async () => {
+test('67 DV.1: a server profile set and no GPU checked: one body-colour line names its GPUs before the rows, and checking one removes it', async () => {
+  // Amended by 67 DB.8 (brief Part C): the line is `#model-profile-gpu-default`
+  // at body colour, not `p.muted`.
   const { gpus } = await entryPage(null, 'ROCm0,ROCm1')
-  const text = en('instance-profile-entry-gpu-default-set', 'ROCm0, ROCm1')
+  const text = en(
+    'instance-profile-entry-gpu-default-set',
+    'ROCm0, ROCm1 (not detected)',
+  )
   const line = within(gpus).getByText(text)
   expect(line.tagName, 'the line is a paragraph').toBe('P')
-  expect(line.classList.contains('muted'), 'the line is muted').toBe(true)
+  expect(line.id, 'the line is the default line').toBe(
+    'model-profile-gpu-default',
+  )
+  expect(line.classList.contains('muted'), 'the line is not muted').toBe(false)
   const rows = gpus.querySelector('ul.gpu-rows')!
   expect(before(line, rows), 'the line comes before the rows').toBe(true)
 
@@ -229,13 +239,23 @@ test('67 DV.4: a checked GPU outside the set is labelled as outside, not as not 
 
 // ── 67 DV.5: the outside note ────────────────────────────────────────────
 
+// The two outside notes as brief 67 Part C (C3) words them: the texts DB.4 and
+// DB.11 pin, with `{0}` and `{1}` filled by `filled` (a placeholder repeats).
+const NOTE_SET =
+  "{0}: not among the server profile's GPUs, so this model runs on {1}, whatever is checked here. Uncheck {0} so this list matches what runs."
+const NOTE_CPU =
+  '{0}: the server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.'
+
+/** A note template with its placeholders filled in order; `replaceAll`, since
+ * `{0}` appears twice in each note (67 DB.4). */
+function filled(template: string, ...args: string[]): string {
+  return args.reduce((text, arg, i) => text.replaceAll(`{${i}}`, arg), template)
+}
+
 test('67 DV.5: one notice in the fieldset, before the rows, names the outside GPU and the set; unchecking it removes the notice without an alert, checking it again brings it back', async () => {
+  // Amended by 67 DB.4: the note's words are Part C's (C3), not the old ones.
   const { main, gpus } = await entryPage('CUDA0,ROCm0', 'ROCm0,ROCm1')
-  const text = en(
-    'instance-profile-entry-gpu-outside-note',
-    'CUDA0',
-    'ROCm0, ROCm1',
-  )
+  const text = filled(NOTE_SET, 'CUDA0', 'ROCm0, ROCm1 (not detected)')
   const notices = gpus.querySelectorAll('p.notice')
   expect(notices.length, 'one notice').toBe(1)
   expect(notices[0]!.textContent?.trim()).toBe(text)
@@ -264,14 +284,14 @@ test('67 DV.5: one notice in the fieldset, before the rows, names the outside GP
 test('67 DV.5: the set of none (the CPU): the cpu notice names the checked GPU', async () => {
   const { gpus } = await entryPage('ROCm0', 'none')
   const notice = gpus.querySelector('p.notice')
-  expect(notice?.textContent?.trim()).toBe(
-    en('instance-profile-entry-gpu-outside-note-cpu', 'ROCm0'),
-  )
+  expect(notice?.textContent?.trim()).toBe(filled(NOTE_CPU, 'ROCm0'))
 })
 
 // ── 67 DV.6: a save the manager refuses ──────────────────────────────────
 
-test('67 DV.6: a save with the outside GPU checked is sent, the manager answers 422, the fieldset shows its words and the notice stays', async () => {
+test('67 DV.6: a save with the outside GPU checked is sent, the manager answers 422, the fieldset shows its words and the notice goes', async () => {
+  // Amended by 67 DB.7 (brief Part C, point 4): during a device refusal the
+  // outside Notice is not rendered; the refusal names the GPU and the fix.
   let sent: unknown = null
   const refusal = {
     key: 'model-profile-device-outside',
@@ -293,7 +313,7 @@ test('67 DV.6: a save with the outside GPU checked is sent, the manager answers 
       en('api-model-profile-device-outside', ID, PROFILE, 'device', 'CUDA0'),
     ),
   )
-  expect(gpus.querySelector('p.notice'), 'the notice stays').not.toBeNull()
+  expect(gpus.querySelector('p.notice'), 'the notice goes (67 DB.7)').toBeNull()
   const values = (sent as { values?: Record<string, unknown> } | null)?.values
   expect(values?.device, 'the page sends the save, judging nothing').toBe(
     'CUDA0,ROCm0',
@@ -327,12 +347,10 @@ test('67 DV.8: the six new keys of B3 read these words in en_US.json', () => {
   expect(s['instance-profile-entry-gpu-outside']).toBe(
     "(not among the server profile's GPUs)",
   )
-  expect(s['instance-profile-entry-gpu-outside-note']).toBe(
-    "{0}: not among the server profile's GPUs, so this model runs on {1} instead. Uncheck {0} before saving.",
-  )
-  expect(s['instance-profile-entry-gpu-outside-note-cpu']).toBe(
-    '{0}: the server profile runs on the CPU only, so this model does too. Uncheck {0} before saving.',
-  )
+  // The two notes amended by 67 DB.11 (brief Part C, C3); the other four keys
+  // of B3 are as they were.
+  expect(s['instance-profile-entry-gpu-outside-note']).toBe(NOTE_SET)
+  expect(s['instance-profile-entry-gpu-outside-note-cpu']).toBe(NOTE_CPU)
 })
 
 test("67 DV.8: the 422 refusal names the instance profile's label in {1}, not the word instance, and reads '{1}'s server profile'", () => {
@@ -385,11 +403,15 @@ test('67 DV.5: every GPU (Devices unset) with a checked GPU: no outside notice a
   )
 })
 
-test('67 DV.4: the cpu answer keeps the probe list whole: an unchecked probe GPU has a row and can be checked', async () => {
-  await entryPage('ROCm0', 'none')
-  expect(box('Vulkan0').checked, 'starts unchecked').toBe(false)
-  fireEvent.click(box('Vulkan0'))
-  expect(box('Vulkan0').checked, 'checking it works').toBe(true)
+test('67 DV.4 (amended by 67 DB.1): the cpu answer lists only the GPUs the entry names: a probe GPU the entry does not name has no row and cannot be checked', async () => {
+  // Amended by DB.1 (brief Part C, point 1): under a CPU-only server profile no
+  // other GPU of the probe takes a row, so none can be newly checked.
+  const { gpus } = await entryPage('ROCm0', 'none')
+  expect(rowIds(gpus), "the entry's own GPUs only").toEqual(['ROCm0'])
+  expect(
+    document.getElementById('model-profile-gpu-box-Vulkan0'),
+    'no Vulkan0 row',
+  ).toBeNull()
 })
 
 test('67 DV.4: the cpu answer marks a checked GPU with the outside words on its row', async () => {
@@ -398,4 +420,305 @@ test('67 DV.4: the cpu answer marks a checked GPU with the outside words on its 
     labelText('ROCm0').endsWith(en('instance-profile-entry-gpu-outside')),
     'ROCm0 ends with the outside words',
   ).toBe(true)
+})
+
+// ── 67 DB.1 to DB.4: what runs, under cpu and under a set (brief Part C, C1, C2)
+
+/** The GPU ids the list holds, in its order: one row per id. */
+function rowIds(gpus: HTMLElement): string[] {
+  return [
+    ...gpus.querySelectorAll<HTMLInputElement>(
+      'ul.gpu-rows input[data-gpu-box]',
+    ),
+  ].map((el) => el.id.replace('model-profile-gpu-box-', ''))
+}
+
+/** The words a GPU outside the server profile's set ends its label with. */
+const OUTSIDE = en('instance-profile-entry-gpu-outside')
+
+test('67 DB.1: cpu (Devices none), entry device CUDA0,ROCm0: the list holds exactly those two rows, each labelled outside; unchecking one keeps its row', async () => {
+  const { gpus } = await entryPage('CUDA0,ROCm0', 'none')
+  expect(rowIds(gpus), "the entry's ids, in its order").toEqual([
+    'CUDA0',
+    'ROCm0',
+  ])
+  expect(labelText('CUDA0'), "the probe's name is on the row").toContain(
+    'NVIDIA GeForce RTX 5080',
+  )
+  expect(labelText('CUDA0').endsWith(OUTSIDE)).toBe(true)
+  expect(labelText('ROCm0').endsWith(OUTSIDE)).toBe(true)
+
+  fireEvent.click(box('ROCm0'))
+  expect(box('ROCm0').checked, 'unchecked').toBe(false)
+  expect(rowIds(gpus), 'the row stays until the next read (GD1.8)').toEqual([
+    'CUDA0',
+    'ROCm0',
+  ])
+  expect(labelText('ROCm0').endsWith(OUTSIDE), 'still outside').toBe(true)
+})
+
+test('67 DB.1: Devices NONE in capitals is the cpu answer too: the same two rows', async () => {
+  const { gpus } = await entryPage('CUDA0,ROCm0', 'NONE')
+  expect(rowIds(gpus)).toEqual(['CUDA0', 'ROCm0'])
+})
+
+test('67 DB.2: cpu, entry with no device: the default line reads the cpu sentence, the list is empty and no probe line shows', async () => {
+  const { gpus } = await entryPage(null, 'none')
+  const line = gpus.querySelector('#model-profile-gpu-default')
+  expect(line?.textContent?.trim(), 'the cpu sentence').toBe(
+    en('instance-profile-entry-gpu-default-cpu'),
+  )
+  expect(gpus.querySelectorAll('ul.gpu-rows li'), 'no row').toHaveLength(0)
+  for (const key of [
+    'model-profile-gpu-none-found',
+    'model-profile-gpu-no-probe',
+    'model-profile-gpu-failed',
+  ]) {
+    expect(within(gpus).queryByText(en(key)), key).toBeNull()
+  }
+  // The as-of line's words, without its date (en() fills the date with X).
+  const asOf = en('model-profile-gpu-probed-at', 'X').split('X')[0]!.trim()
+  expect(gpus.textContent, 'no as-of line').not.toContain(asOf)
+})
+
+test('67 DB.3: a set, entry device CUDA0,ROCm0: unchecking the outside CUDA0 keeps its row labelled outside, not not-detected', async () => {
+  await entryPage('CUDA0,ROCm0', 'ROCm0,ROCm1')
+  fireEvent.click(box('CUDA0'))
+  expect(box('CUDA0').checked, 'unchecked').toBe(false)
+  expect(labelText('CUDA0').endsWith(OUTSIDE), 'the outside words').toBe(true)
+  expect(labelText('CUDA0')).not.toContain(en('model-profile-gpu-not-detected'))
+})
+
+test('67 DB.4: a set, entry device CUDA0,ROCm0: the Notice names CUDA0 and the set, every placeholder filled', async () => {
+  const { gpus } = await entryPage('CUDA0,ROCm0', 'ROCm0,ROCm1')
+  expect(gpus.querySelector('p.notice')?.textContent?.trim()).toBe(
+    filled(NOTE_SET, 'CUDA0', 'ROCm0, ROCm1 (not detected)'),
+  )
+})
+
+test('67 DB.4: cpu, entry device CUDA0,ROCm0: the cpu Notice names both checked GPUs, every placeholder filled', async () => {
+  const { gpus } = await entryPage('CUDA0,ROCm0', 'none')
+  expect(gpus.querySelector('p.notice')?.textContent?.trim()).toBe(
+    filled(NOTE_CPU, 'CUDA0, ROCm0'),
+  )
+})
+
+// ── 67 DB.5 to DB.7: no split editor while an outside GPU is checked, one message
+
+test('67 DB.5: a set, entry with an outside GPU checked under split tensor: no split editor shows; unchecking it brings them back with the file weights', async () => {
+  const { gpus } = await entryPage(
+    'CUDA0,ROCm0,ROCm1',
+    'ROCm0,ROCm1',
+    {},
+    { 'split-mode': 'tensor', 'tensor-split': '1,2,3' },
+  )
+  expect(gpus.querySelector('[data-gpu-weight]'), 'no weight field').toBeNull()
+  expect(gpus.querySelector('.blocks-slider'), 'no slider').toBeNull()
+  expect(
+    gpus.querySelector('[id^="model-profile-gpu-share-"]'),
+    'no share',
+  ).toBeNull()
+  expect(gpus.querySelector('.gpu-blocks-line'), 'no blocks line').toBeNull()
+  expect(
+    within(gpus).queryAllByRole('button', { name: /^Move (up|down)/ }),
+  ).toHaveLength(0)
+  expect(
+    within(gpus).queryByRole('button', { name: en('model-profile-gpu-auto') }),
+  ).toBeNull()
+  expect(
+    within(gpus).queryByRole('button', { name: en('model-profile-gpu-even') }),
+  ).toBeNull()
+
+  box('CUDA0').focus()
+  fireEvent.click(box('CUDA0'))
+  expect(
+    (
+      document.getElementById(
+        'model-profile-gpu-weight-ROCm0',
+      ) as HTMLInputElement | null
+    )?.value,
+    'ROCm0 keeps its file weight',
+  ).toBe('2')
+  expect(
+    (
+      document.getElementById(
+        'model-profile-gpu-weight-ROCm1',
+      ) as HTMLInputElement | null
+    )?.value,
+    'ROCm1 keeps its file weight',
+  ).toBe('3')
+  expect(
+    gpus.querySelector('[id^="model-profile-gpu-share-"]'),
+    'shares show',
+  ).not.toBeNull()
+  expect(
+    within(gpus).getAllByRole('button', { name: /^Move up/ }).length,
+  ).toBeGreaterThan(0)
+  expect(
+    within(gpus).getByRole('button', { name: en('model-profile-gpu-auto') }),
+  ).toBeDefined()
+  expect(
+    within(gpus).getByRole('button', { name: en('model-profile-gpu-even') }),
+  ).toBeDefined()
+  expect(document.activeElement, 'focus stays on the box').toBe(box('CUDA0'))
+})
+
+test('67 DB.6: a set, entry with an outside GPU checked under split layer with the model file read: no Blocks field and no blocks line; unchecking it brings the Blocks fields back', async () => {
+  const { gpus } = await entryPage(
+    'CUDA0,ROCm0,ROCm1',
+    'ROCm0,ROCm1',
+    {
+      modelInfo: {
+        model: MODEL_FILE,
+        info: { blockCount: 40, moe: false, expertCount: 0, expertUsed: 0 },
+        reason: null,
+      },
+    },
+    { 'split-mode': 'layer', 'tensor-split': '1,2,3' },
+  )
+  expect(
+    gpus.querySelector('[id^="model-profile-gpu-blocks-"]'),
+    'no Blocks field',
+  ).toBeNull()
+  expect(gpus.querySelector('.gpu-blocks-line'), 'no blocks line').toBeNull()
+
+  fireEvent.click(box('CUDA0'))
+  expect(
+    document.getElementById('model-profile-gpu-blocks-ROCm0'),
+    'ROCm0 shows a Blocks field',
+  ).not.toBeNull()
+  expect(
+    gpus.querySelector('.gpu-blocks-line'),
+    'the budget line shows',
+  ).not.toBeNull()
+})
+
+test('67 DB.7: a set, entry device CUDA0 and ROCm0 checked and saved: the 422 shows as the field error with no Notice; the error clears on a change and the Notice returns', async () => {
+  const refusal = {
+    key: 'model-profile-device-outside',
+    args: [ID, PROFILE, 'device', 'CUDA0'],
+  }
+  const { main, gpus } = await entryPage('CUDA0', 'ROCm0,ROCm1', {
+    instanceProfileModelSave: () => reply(422, refusal),
+  })
+  const error = en(
+    'api-model-profile-device-outside',
+    ID,
+    PROFILE,
+    'device',
+    'CUDA0',
+  )
+  const described = () =>
+    (gpus.getAttribute('aria-describedby') ?? '').split(/\s+/)
+
+  fireEvent.click(box('ROCm0'))
+  fireEvent.click(within(main).getByRole('button', { name: en('save-button') }))
+  await waitFor(() => expect(gpus.textContent).toContain(error))
+  expect(
+    gpus.querySelector('p.notice'),
+    'no Notice during the refusal',
+  ).toBeNull()
+  expect(described(), 'the Notice is not described').not.toContain(
+    'model-profile-gpu-outside-note',
+  )
+  expect(
+    box('CUDA0').getAttribute('aria-invalid'),
+    'checked boxes are invalid',
+  ).toBe('true')
+  expect(
+    box('ROCm0').getAttribute('aria-invalid'),
+    'checked boxes are invalid',
+  ).toBe('true')
+
+  fireEvent.click(box('ROCm0'))
+  expect(gpus.textContent, 'the refusal clears with the change').not.toContain(
+    error,
+  )
+  expect(
+    gpus.querySelector('p.notice')?.textContent?.trim(),
+    'CUDA0 is still outside',
+  ).toBe(filled(NOTE_SET, 'CUDA0', 'ROCm0, ROCm1 (not detected)'))
+
+  fireEvent.click(box('CUDA0'))
+  expect(
+    gpus.querySelector('p.notice'),
+    'nothing outside is checked',
+  ).toBeNull()
+  expect(
+    gpus.querySelector('#model-profile-gpu-default')?.textContent?.trim(),
+    'the default line shows',
+  ).toBe(
+    en('instance-profile-entry-gpu-default-set', 'ROCm0, ROCm1 (not detected)'),
+  )
+})
+
+// ── 67 DB.8: the default line first; DB.9 and DB.10: the marks and the probe
+
+test('67 DB.8: no device and a set: the default line is the first paragraph of the fieldset and reads body colour', async () => {
+  const { gpus } = await entryPage(null, 'ROCm0,ROCm1')
+  const first = gpus.querySelector('p')
+  expect(first?.id, 'the default line comes first, before the as-of line').toBe(
+    'model-profile-gpu-default',
+  )
+  expect(first?.classList.contains('muted'), 'not muted').toBe(false)
+})
+
+test('67 DB.8: device CUDA0 outside the set: the first paragraph of the fieldset is the Notice', async () => {
+  const { gpus } = await entryPage('CUDA0', 'ROCm0,ROCm1')
+  expect(gpus.querySelector('p')?.classList.contains('notice')).toBe(true)
+})
+
+test('67 DB.9: a set id the probe does not list is marked (not detected) in the default line and in the Notice; the set id outside is not', async () => {
+  const { gpus } = await entryPage(null, 'ROCm0,Gone0')
+  expect(
+    gpus.querySelector('#model-profile-gpu-default')?.textContent?.trim(),
+  ).toBe(
+    en('instance-profile-entry-gpu-default-set', 'ROCm0, Gone0 (not detected)'),
+  )
+})
+
+test('67 DB.9: device CUDA0 with a set holding an unlisted Gone0: the Notice marks Gone0 and not CUDA0', async () => {
+  const { gpus } = await entryPage('CUDA0', 'ROCm0,Gone0')
+  expect(gpus.querySelector('p.notice')?.textContent?.trim()).toBe(
+    filled(NOTE_SET, 'CUDA0', 'ROCm0, Gone0 (not detected)'),
+  )
+})
+
+test('67 DB.9: a probe that failed (503) marks nothing: the default line reads the set as written', async () => {
+  const { gpus } = await entryPage(null, 'ROCm0,Gone0', {
+    devices: () => reply(503, { key: 'client-unavailable', args: [] }),
+  })
+  expect(
+    gpus.querySelector('#model-profile-gpu-default')?.textContent?.trim(),
+  ).toBe(en('instance-profile-entry-gpu-default-set', 'ROCm0, Gone0'))
+})
+
+// ── 67 DB.10: no "No GPU found" for a set the probe does not list ───────
+
+test('67 DB.10: a set none of whose ids the probe lists: no none-found line, and the default line marks the id', async () => {
+  const { gpus } = await entryPage(null, 'Gone0')
+  expect(
+    within(gpus).queryByText(en('model-profile-gpu-none-found')),
+    'no none-found line',
+  ).toBeNull()
+  expect(
+    gpus.querySelector('#model-profile-gpu-default')?.textContent?.trim(),
+  ).toBe(en('instance-profile-entry-gpu-default-set', 'Gone0 (not detected)'))
+})
+
+test('67 DB.10: a probe that answered a moment and no GPU: the none-found line shows (a guard, green before the change)', async () => {
+  const { gpus } = await entryPage(null, 'ROCm0', {
+    devices: { probedAt: DEVICES.probedAt, devices: [] },
+  })
+  expect(
+    within(gpus).getByText(en('model-profile-gpu-none-found')),
+  ).toBeDefined()
+})
+
+// ── 67 DB.11: the two changed notes, exactly ────────────────────────────
+
+test('67 DB.11: the two changed notes read the Part C words in en_US.json', () => {
+  const s = strings as Record<string, string>
+  expect(s['instance-profile-entry-gpu-outside-note']).toBe(NOTE_SET)
+  expect(s['instance-profile-entry-gpu-outside-note-cpu']).toBe(NOTE_CPU)
 })

@@ -233,7 +233,8 @@ STATE = {
     # page's.
     "probe": "default",
     # Brief 27 R5.12: `devices=pick` saves ROCm0 and Gone0, Gone0 the probe lacks (a
-    # missing row); `devicesfail=503` answers the devices read 503.
+    # missing row); `devicesfail=503` answers the devices read 503. Brief 67 (DB.12):
+    # `devices=cpu` saves the default server profile with Devices none (the CPU).
     "devices": "saved",
     "devicesfail": "ok",
     # Brief 67 (DV.9, the states `instance-profile-entry-gpu-default` of check.js):
@@ -1648,6 +1649,10 @@ class Handler(SimpleHTTPRequestHandler):
                 doc = dict(SERVER_DOC)
                 if STATE["devices"] == "pick":
                     doc["values"] = dict(SERVER_DOC["values"], Devices="ROCm0,Gone0")
+                if STATE["devices"] == "cpu":
+                    # Brief 67 (DB.12, the states `instance-profile-entry-devices-cpu`
+                    # of check.js): Devices none, the server profile runs on the CPU.
+                    doc["values"] = dict(SERVER_DOC["values"], Devices="none")
                 if STATE["allreduce"] == "nccl":
                     doc["values"] = dict(doc["values"], CudaAllreduce="nccl")
                 doc["instance"] = "default"
