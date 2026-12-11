@@ -93,14 +93,17 @@ pub fn server_args(
     }
 
     // --device LIST : the GPUs of this server profile, one argument with the
-    //   commas kept (the router splits the list itself). Omitted when unset,
-    //   which is every GPU of the node, as before the key existed; `none` is
-    //   passed as the value `none` (CPU only). It is the ROUTER's flag on
-    //   purpose: the router overlays its own argv on every model profile
-    //   (`preset.merge(base_preset)`), so this wins over each profile's
-    //   `device`, and the placement (llama.cpp's `--fit`) is derived over
-    //   exactly these devices. An id the node has no GPU for throws
-    //   `invalid device` at the router's start, so the instance fails closed.
+    //   commas kept. Omitted when unset, which is every GPU of the node, as
+    //   before the key existed; `none` is passed as the value `none` (CPU
+    //   only). `Devices` is the GPUs every model of the instance may use, and
+    //   the GPUs of a model that names none. This flag rides the DIRECT launch
+    //   only (macOS, `pai` runs llama-server itself and writes no render, so
+    //   nothing else carries the set): the manager's router launch drops it
+    //   (`instance_command`), because the router overlays its own argv on every
+    //   model profile (`preset.merge(base_preset)`) and would move each model
+    //   onto the profile's first GPU. The render carries the set there instead:
+    //   every model section's `device` line (ARCHITECTURE.md, "DV: a server
+    //   profile's `Devices` overrides each model's `device` unseen").
     if let Some(d) = crate::server_cfg::opt_nonblank(cfg.devices.clone()) {
         args.push("--device".into());
         args.push(d);
@@ -378,6 +381,13 @@ pub fn instance_command(
         crate::slot_state::ensure_dir(&cfg)
             .map_err(|e| LaunchError::StateDir(crate::slot_state::state_dir(&cfg), e.kind()))?;
     }
+    // DV1: the render carries the GPU set, not the router's argv. The router
+    // overlays its own argv on every model profile, so `--device` here would
+    // move each model onto the profile's first GPU; the manager's render writes
+    // each model section's `device` instead (ARCHITECTURE.md, "DV: a server
+    // profile's `Devices` overrides each model's `device` unseen"). The direct
+    // launch (macOS, no render) keeps the flag: `server_args` still passes it.
+    cfg.devices = None;
     let mut cmd = launch_command(exe, &cfg, &models_path);
     cmd.current_dir(instance_current_dir(
         cfg!(windows),

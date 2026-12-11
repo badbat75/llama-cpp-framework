@@ -2374,6 +2374,27 @@ fn the_dbus_client_reads_the_node_info() {
     );
 }
 
+/// The render the manager writes for `profile` when its server profile's
+/// `Devices` is `devices` (DV1): `pai_core::assign::render_profile`'s text with
+/// one `device` line per model section, the bound. The pool holds no `device`
+/// of its own, so every model carries `Devices`; the assert keeps that true.
+fn render_bound(pool: &str, profiles: &str, profile: &str, devices: &str) -> String {
+    assert!(
+        !pool.contains("device"),
+        "the pool names no device of its own"
+    );
+    let mut text = pai_core::assign::render_profile(pool, profiles, profile);
+    let ids: Vec<String> = pai_core::ini::parse_sections(&text)
+        .into_iter()
+        .map(|section| section.id)
+        .filter(|id| id != "*")
+        .collect();
+    for id in ids {
+        text = pai_core::ini::text::set_key(&text, &id, "device", devices);
+    }
+    text
+}
+
 /// Creating and deleting a model profile over D-Bus, with pai-core's client
 /// (slice MP1, its rules of IP3b): the three sources of a create, the clone
 /// keeping the source's lines, every rule's refusal decoded by the client
@@ -2423,7 +2444,7 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
     for id in ["default", "lan-2"] {
         std::fs::write(
             sys.join(format!("models@{id}.ini")),
-            pai_core::assign::render_profile(&pool, PROFILES, "gpu"),
+            render_bound(&pool, PROFILES, "gpu", "CUDA0"),
         )
         .expect("render");
     }
@@ -2747,7 +2768,7 @@ pub(crate) fn manager_dbus_client_model_profiles_as_e2e() {
         .expect("the retired record");
     std::fs::write(
         sys.join("models@default.ini"),
-        pai_core::assign::render_profile(&pool, PROFILES, "gpu"),
+        render_bound(&pool, PROFILES, "gpu", "CUDA0"),
     )
     .expect("render");
     let section = |text: &str, id: &str| -> String {

@@ -9258,7 +9258,7 @@ No drawn view changes: no new component, port, account or route group.
    with result`), and the log of who acted keeps recording what was asked; (b) yes, which needs the `JobRemoved` follower of
    option (1b), a background thread whose record is lost at a manager restart.
 
-## DV: a server profile's `Devices` overrides each model's `device` unseen (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, option (a) and both decisions taken by the user 2026-12-11, not built
+## DV: a server profile's `Devices` overrides each model's `device` unseen (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, option (a) and both decisions taken by the user 2026-12-11; DV1 built 2026-12-11 (the render bound and the launch), the save refusal is DV1b
 
 **What was seen.** The embedder's entry pins `device = ROCm1` with `split-mode = none`; its server profile
 `server@180f7be5.ini` sets `Devices = ROCm0,ROCm1`. The router runs with `--device ROCm0,ROCm1`, and llama-server loaded the
@@ -9301,22 +9301,53 @@ the router's overwrite.
 
 ### Design (a)
 
-1. **The render.** `render_profile(pool, profiles, profile, devices: Option<&str>)`; the manager's `render_instance`
-   (`crates/manager/src/manager/service.rs` 8652-8657) passes the `Devices` of the instance's server profile (the one
-   `paths::instance_server_profile` resolves, as every reader does). With `devices` `None` (unset) the render is unchanged,
-   byte for byte. With a value, each rendered section is written with exactly one `device` line, after its other lines:
-   the effective pin (the entry's `device`, else the section's, else the pool `[*]`'s) when every name of it lies inside
-   `Devices` (case-insensitive, `none` inside only `none`), else `Devices` itself. Every other `device` line of the section
+1. **The render.** As built in DV1: the manager's `render_instance(id, pool, profiles, profile, devices)`
+   (`crates/manager/src/manager/service.rs`) passes `pai_core::assign::render_profile`'s text to `with_devices`, with the
+   `Devices` of the instance's server profile (the one `paths::instance_server_profile` resolves, as every reader does;
+   `render_of_id` reads it). With `devices` unset or blank the render is unchanged, byte for byte. With a value, each
+   rendered section is written with exactly one `device` line (`ini::text::set_key`: in place of the first, any case,
+   the others collapsed, or appended): the effective pin (the section's own `device`, which the entry's lands in, else
+   the pool `[*]`'s) when every name of it lies inside `Devices` (case-insensitive), else `Devices` itself. DV1 renders a
+   `none` pin as `Devices`; DV1b moves the render onto the save's rule, where `none` is inside (3). Every other `device` line of the section
    is dropped. So a model with no pin gets the server profile's GPUs (today's effect), a pin inside the set works, and a pin
    outside it, saved before this change, keeps today's effect: it cannot escape the bound.
 2. **The launch.** `instance_command` builds the router's argv without `--device`; the macOS direct launch (`pai` with
    `server.ini`, no render) keeps it, since nothing else carries the GPU set there. The comment in `server_cfg.rs`'s
    template (856-863) and in `launch.rs` (95-103) say the new meaning: "the GPUs every model of the instance may use, and
    the GPUs of a model that names none".
-3. **The check.** `devices_outside` judges `device` with the other two keys (`DEVICE_LIST_KEYS` whole), at the judging
-   points R3 already has (an entry save, a server profile save that narrows `Devices`, an instance profile switch), with
-   the existing key `model-profile-device-outside`. A pin outside saved before this change is not re-judged until its
-   section changes (the checks run on changed sections only); the render keeps it harmless and the page flags it (4).
+3. **The check (amended 2026-12-11 after DV1's review).** The render already bounds `device` (1), so the only check
+   left for it is one that tells the saver: **the entry save refuses a NEW `device` value outside the `Devices` of the
+   instance profile's server profile**, nothing else does. Why this and only this:
+   - The render cannot refuse: `check_pair_devices` (`service.rs`) judges the render after the bound, where every
+     `device` is already inside `Devices` or equal to it, and its `outside_devices` still reads `DEVICE_LIST_KEYS[1..]`.
+     Both stay as they are: they keep judging `device-draft`, `mmproj-device` and `override-tensor`, which the render
+     does not bound (R3).
+   - An entry has ONE server profile to judge against: an instance profile names one `ServerProfile` (its pool section;
+     `paths::instance_server_profile` resolves every instance of the profile to it), so "the instances running it may
+     use different server profiles" does not arise in the new record shape. The save reads that file (`profile_rows`'s
+     `server_profile`, then `paths::instance_ini`) and its `[Server] Devices` as `server_cfg::from_text` reads it.
+   - Only a changed value is judged: the sent `device` (trimmed) against the entry section's own `device` as the reader
+     sees it (the value cut at `;`/`#`). An equal value passes, so a pin saved outside before DV1 (decision 2), or left
+     outside by a later narrowing, is never re-refused when the page saves another key of the entry. A sent entry with no
+     `device` judges nothing. `Devices` unset, or a server profile file that is missing or unreadable, bounds nothing
+     (the render leaves `device` as llama.cpp reads it).
+   - The predicate is the render's: one rule, `checks::devices_outside` on the line `device = <value>`, used by the save
+     and by `with_devices` (which today has its own `pin_inside`). That rule takes `none` as inside any set (a CPU-only
+     model uses no GPU, so it escapes no bound) and leaves an empty entry to `device_list`'s own refusal; DV1's
+     `pin_inside` instead renders a `none` pin as `Devices`, so DV1b moves the render onto the shared rule.
+   - Not judged at a server profile save that narrows `Devices`, nor at an instance profile switch to another server
+     profile: both are legitimate changes of the set, and refusing them would block the server profile's owner on a
+     pin set elsewhere. The pin then renders as `Devices` and the page flags it (4), the state decision 2 already accepts
+     for an old pin. No baseline across files is needed.
+   - The refusal is the existing key `model-profile-device-outside`, values `[model label, holder, "device", value]`,
+     with the holder the instance profile's name (else its id) at the entry save and the instance at the render check, as
+     today. Its two texts (`cli.toml`, `en_US.json`) drop the word "instance" before `{1}` so they read for both holders.
+     Nothing is written on a refusal: the check runs before `write_entry_section`, beside `check_entry_values`.
+
+   The page offers only the server profile's GPUs (it already limits its picker, `limitedProbe` in
+   `fe/src/InstanceProfileModelEntry.tsx`), so the refusal reaches a direct API caller or a page whose server profile
+   narrowed under it, not the ordinary user; refusing nothing was weighed and rejected (see the decision below): the
+   bug DV fixes is a saved value the engine silently does not use, and an accepted outside pin is that bug again.
 4. **The page (designer's brief).** The entry page's GPU picker offers the server profile's GPUs (it already titles them,
    `instance-profile-entry-devices-of`); no pick reads "all GPUs of the server profile (ROCm0, ROCm1)"; a saved pin outside
    the set is shown with a note that the server profile's GPUs are used instead.
@@ -9334,17 +9365,34 @@ model's load (the router's `/models` shows it failed, the journal says `invalid 
 
 ### Slices (each test first; after BL5s)
 
-1. **DV1 (`pai-core` `assign.rs`, `launch.rs`, `checks.rs`, `server_cfg.rs`; `pai-manager` `render_instance`): one slice,
-   since the render must gain the bound in the same change that drops `--device`.** Red: the render with `Devices` unset is
-   byte-identical to today's; with `ROCm0,ROCm1` a section with no pin gains `device = ROCm0,ROCm1`, a pin `ROCm1` stays
-   `ROCm1` once, a pin `ROCm2` becomes `ROCm0,ROCm1`, a `[*]` pin counts as the section's, `none` keeps only `none`;
-   `instance_command`'s argv has no `--device` while `server_args` for the direct launch keeps it; an entry save with
-   `device = ROCm2` under `Devices = ROCm0,ROCm1` is refused `model-profile-device-outside`; a manager render test names a
-   server profile different from the instance id. Done when: they pass, and after the deploy and a restart of the
-   embedder's instance (the user's go-ahead: it restarts llama-server) the embedder loads on ROCm1.
-2. **DV2 (web, after the designer's brief):** the picker's empty-state text and the outside-pin note. Done when: the
+1. **DV1 (`pai-core` `launch.rs`, `checks.rs`, `server_cfg.rs`; `pai-manager` `render_instance`, `with_devices`):
+   one slice, since the render must gain the bound in the same change that drops `--device`.** Red: the render with
+   `Devices` unset is byte-identical to today's; with `ROCm0,ROCm1` a section with no pin gains `device = ROCm0,ROCm1`, a
+   pin `ROCm1` stays `ROCm1` once, a pin `ROCm2` becomes `ROCm0,ROCm1`, a `[*]` pin counts as the section's;
+   `instance_command`'s argv has no `--device` while `server_args` for the direct launch keeps it; a manager render test
+   names a server profile different from the instance id. The entry save's refusal and the `none` pin moved to DV1b
+   (2026-12-11): the render is safe without them (an outside pin lands on `Devices`, a `none` pin on `Devices` too), so
+   DV1 can be committed as built. Done when: they pass, and after the deploy and a restart of the embedder's instance (the
+   user's go-ahead: it restarts llama-server) the embedder loads on ROCm1.
+2. **DV1b (`pai-manager` `set_instance_profile_model`, `with_devices`; `cli.toml`, `en_US.json`): the save refusal of
+   (3), and the render on the shared rule.** Red, in `crates/manager/src/manager/service_tests.rs`, every fixture with
+   instance profile `gpu` naming server profile `srv1` whose `Devices = ROCm0,ROCm1`, run by an instance `a1b2c3d4` (an id
+   different from both):
+   - `dv1b_entry_save_refuses_a_new_device_outside_devices`: an entry with no `device` saved with `device = ROCm2` is
+     `Invalid` `model-profile-device-outside` with values `[<model label>, "gpu", "device", "ROCm2"]`, and the pool's
+     bytes are unchanged;
+   - `dv1b_entry_save_keeps_an_old_device_outside`: an entry holding `device = ROCm2` saved with `device = ROCm2` and a
+     changed `n-gpu-layers` lands, both values written;
+   - `dv1b_entry_save_refuses_a_changed_device_outside`: an entry holding `device = ROCm2` saved with `device = ROCm3`
+     is refused as above, naming `ROCm3`;
+   - `dv1b_render_keeps_a_none_pin`: with `Devices = ROCm0,ROCm1` a section pinned `device = none` renders `device =
+     none` once.
+   Guards that stay green: an entry saved with `device = ROCm1` lands; with `srv1` leaving `Devices` unset, `device =
+   ROCm2` lands; `dv1_render_*` unchanged. Done when: those pass and the strings lint passes with the reworded texts.
+3. **DV2 (web, after the designer's brief):** the picker's empty-state text, the outside-pin note, and the refusal of
+   DV1b shown on the GPUs field.2. **DV2 (web, after the designer's brief):** the picker's empty-state text and the outside-pin note. Done when: the
    brief's tests pass and the designer's review is clean.
-3. **DV3 (docs):** "Resources belong to the server profile" fact 1 reworded where it describes the effect, the server
+4. **DV3 (docs):** "Resources belong to the server profile" fact 1 reworded where it describes the effect, the server
    profile page's help, `crates/README.md`.
 
 No drawn view changes.
@@ -9355,6 +9403,16 @@ No drawn view changes.
    allowed set and the default); a pin inside the set works. Not (b), a pin refused while `Devices` is set.
 2. A pin saved outside the set before this change: (a), rendered as the server profile's GPUs (today's effect) and flagged
    on the page. Not (b), refused at the manager's start.
+
+### Decision (architect, 2026-12-11, after DV1's review; within the user's two decisions)
+
+3. Where `device` is refused: only at the entry save, only a changed value, against the one server profile of the
+   entry's instance profile (3). Weighed: (i) that rule, about 20 lines and three tests, the saver told at once; (ii)
+   refuse nothing and rely on the render and DV2's flag, no code, but the API then accepts a value the engine does not
+   use, the very defect DV closes; (iii) also refuse at a narrowing server save and at a switch, which needs a baseline
+   across the pool, the record and every server file, and blocks a legitimate change of the set on a pin made elsewhere.
+   (i) taken. A `none` pin counts as inside any set (CPU only escapes no bound): the user may overrule it, in which case
+   DV1b's `dv1b_render_keeps_a_none_pin` flips to a refusal of `none` and the render keeps `pin_inside`.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 

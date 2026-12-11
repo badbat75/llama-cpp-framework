@@ -966,11 +966,13 @@ pub fn device_list(key: &str, value: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// The first GPU a model profile section names (the entries of `device-draft`
-/// and `mmproj-device`, and the device of each `override-tensor` rule, `CPU`
-/// and `none` naming none) that lies outside the server profile's `Devices`
-/// (L4, ARCHITECTURE.md "Layers, MoE and tensor placement on the web model
-/// profile page" (3), slice 3b: the device bound):
+/// The first GPU a model profile section names (the entries of `device`,
+/// `device-draft` and `mmproj-device`, and the device of each `override-tensor`
+/// rule, `CPU` and `none` naming none) that lies outside the server profile's
+/// `Devices` (L4, ARCHITECTURE.md "Layers, MoE and tensor placement on the web
+/// model profile page" (3), slice 3b: the device bound; DV1: `device` joined,
+/// since the render now carries each model's GPU instead of the router's
+/// `--device`):
 /// the key and the device, compared case-insensitively; `devices` empty (the
 /// key unset) is every GPU, `none` is none of them. Not judged against the
 /// node's probe: an id the probe does not answer is a value llama.cpp takes
@@ -987,7 +989,7 @@ pub fn devices_outside(section: &str, devices: &str) -> Option<(String, String)>
         .split(',')
         .map(|entry| entry.trim().to_lowercase())
         .collect();
-    for key in &DEVICE_LIST_KEYS[1..] {
+    for key in &DEVICE_LIST_KEYS[..] {
         for entry in last_value(section, key)
             .unwrap_or_default()
             .split(',')

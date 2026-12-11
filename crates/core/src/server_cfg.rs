@@ -858,9 +858,11 @@ LogVerbosity = {log_verbosity}
 ; The GPUs of this profile, under the key Devices, in the order llama.cpp
 ; numbers them: comma-separated with no space (ROCm0,ROCm1), in the names the
 ; node's device list gives, the same names a model profile's device takes, or
-; none for CPU only. It is the router's --device, so it is the GPU set of every
-; model of the instance and wins over a profile's own device, and the auto-fit
-; places a model over exactly these cards. No line: every GPU of the node.
+; none for CPU only. It is the GPU set every model of the instance may use,
+; and the GPUs of a model that names none; the render writes it as each
+; model's device bound, keeping a model's own device only while it lies
+; inside the set. The auto-fit places a model over exactly these cards. No
+; line: every GPU of the node.
 {devices_line}
 ; SDK tuning: vendor-library environment variables, not llama-server flags;
 ; llama.cpp never sees them, so nothing validates them and each only bites the

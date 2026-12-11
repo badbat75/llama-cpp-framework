@@ -4705,8 +4705,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 &pai_core::bind::canonical(&bind),
             );
             // The dynamic flag: `true` when ticked, no line otherwise (the
-            // row reads the flag only with the port in the range, so an
-            // absent line and a `false` read the same).
+            // row reads the flag alone, so an absent line and a `false`
+            // read the same).
             let text = if dynamic {
                 pai_core::ini::text::set_key(&text, instance, "DynamicPort", "true")
             } else {
@@ -8689,12 +8689,86 @@ fn entry_models(profiles: &str, profile: &str) -> Vec<String> {
 /// (`ARCHITECTURE.md`, "Instance profiles", the placement and memory
 /// amendment). The render of a ROCm instance carries the load rule of
 /// `ARCHITECTURE.md` "ROCm instances load models with `load-mode = none`"
-/// (GT5a), added by [`with_rocm_load_mode`].
-fn render_instance(id: &str, pool: &str, profiles: &str, profile: &str) -> String {
-    with_rocm_load_mode(
-        id,
-        pai_core::assign::render_profile(pool, profiles, profile),
-    )
+/// (GT5a), added by [`with_rocm_load_mode`]. `devices` is the instance's server
+/// profile's `Devices`, the GPU bound every model section's `device` carries
+/// ([`with_devices`]).
+fn render_instance(
+    id: &str,
+    pool: &str,
+    profiles: &str,
+    profile: &str,
+    devices: Option<&str>,
+) -> String {
+    let rendered = pai_core::assign::render_profile(pool, profiles, profile);
+    let rendered = with_rocm_load_mode(id, rendered);
+    with_devices(&rendered, devices)
+}
+
+/// DV1: the server profile's `Devices` is the GPUs every model of the instance
+/// may use, and the GPUs of a model that names none (`ARCHITECTURE.md`, "DV: a
+/// server profile's `Devices` overrides each model's `device` unseen"). The
+/// router's launch carries no `--device` (the router overlays its own argv on
+/// every model profile and would move each onto the profile's first GPU), so
+/// the render writes the bound itself: every model section of `rendered` gets
+/// exactly one `device` line, the model's own pin (its own or the `[*]` one)
+/// when every name of it lies inside `Devices`, else `Devices` itself. A pin
+/// outside the set (saved before this change) renders as `Devices`, so the
+/// bound holds whatever the pool says. `devices` unset or blank leaves the
+/// render unchanged, byte for byte: llama.cpp keeps its own default.
+fn with_devices(rendered: &str, devices: Option<&str>) -> String {
+    let Some(allowed) = devices
+        .map(|devices| devices.trim())
+        .filter(|devices| !devices.is_empty())
+        .map(|devices| {
+            devices
+                .split(',')
+                .map(|entry| entry.trim().to_lowercase())
+                .collect::<Vec<_>>()
+        })
+    else {
+        return rendered.to_string();
+    };
+    let devices_value = devices.unwrap_or_default().trim().to_string();
+    let sections = pai_core::ini::parse_sections(rendered);
+    // The `[*]` device: the pin a model that names none falls back to.
+    let global_device = sections
+        .iter()
+        .find(|section| section.id == "*")
+        .and_then(section_device);
+    let mut out = rendered.to_string();
+    for section in &sections {
+        if section.id == "*" {
+            continue;
+        }
+        let pin = section_device(section).or_else(|| global_device.clone());
+        let effective = match pin {
+            Some(pin) if pin_inside(&pin, &allowed) => pin,
+            _ => devices_value.clone(),
+        };
+        out = pai_core::ini::text::set_key(&out, &section.id, "device", &effective);
+    }
+    out
+}
+
+/// The `device` value of a parsed section, in any letter case, `None` when the
+/// section names none.
+fn section_device(section: &pai_core::ini::Section) -> Option<String> {
+    section
+        .keys
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("device"))
+        .map(|(_, value)| value.clone())
+}
+
+/// True when every name of the model's `device` pin lies inside the server
+/// profile's `Devices` (`allowed`, lowercased): the names compare
+/// case-insensitively, and `none` is inside only `none` (it is in `allowed`
+/// only when `Devices` names it), so a CPU-only pin on a GPU set falls to the
+/// set. An empty name is not inside: a malformed pin fails closed to `Devices`.
+fn pin_inside(pin: &str, allowed: &[String]) -> bool {
+    pin.split(',')
+        .map(str::trim)
+        .all(|name| !name.is_empty() && allowed.contains(&name.to_lowercase()))
 }
 
 /// The record is in the new shape: every section of it names its instance
@@ -9043,12 +9117,23 @@ fn render_of_id(id: &str, record: &str) -> String {
     let dir = crate::paths::engine_config_dir();
     let pool = std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default();
     match instance_profile_of(record, id) {
-        Some(profile) => render_instance(
-            id,
-            &pool,
-            &std::fs::read_to_string(dir.join(INSTANCE_PROFILES_FILE)).unwrap_or_default(),
-            &profile,
-        ),
+        Some(profile) => {
+            // DV1: the instance's server profile's `Devices`, read as the
+            // launch reads it: the file `paths::instance_server_profile`
+            // resolves, its `[Server] Devices` as `server_cfg` reads it (a
+            // blank or missing key is unset). The render writes it as every
+            // model section's `device` bound ([`with_devices`]).
+            let devices = profile_file(id)
+                .and_then(|file| std::fs::read_to_string(file).ok())
+                .and_then(|contents| crate::server_cfg::from_text(&contents).devices);
+            render_instance(
+                id,
+                &pool,
+                &std::fs::read_to_string(dir.join(INSTANCE_PROFILES_FILE)).unwrap_or_default(),
+                &profile,
+                devices.as_deref(),
+            )
+        }
         None => render_of(
             id,
             &pool,

@@ -3677,3 +3677,26 @@ fn bl1_bind_value_passes_a_stored_name_with_no_address() {
         "a stored name is exempt from bind-no-address"
     );
 }
+
+// ── DV1: a model's `device` is judged against the server profile's `Devices` ──
+
+/// DV1 check 1: a model profile's `device` outside `Devices` is the first
+/// outside device of the section (`model-profile-device-outside` names it).
+#[test]
+fn dv1_devices_outside_judges_the_model_device() {
+    assert_eq!(
+        devices_outside("device = ROCm2\n", "ROCm0,ROCm1"),
+        Some(("device".to_string(), "ROCm2".to_string())),
+        "a device outside Devices is refused"
+    );
+}
+
+/// DV1 check 2 (guard, green before DV1): a pin inside `Devices` passes.
+#[test]
+fn dv1_devices_outside_accepts_a_model_device_inside() {
+    assert_eq!(
+        devices_outside("device = ROCm1\n", "ROCm0,ROCm1"),
+        None,
+        "a device inside Devices is accepted"
+    );
+}

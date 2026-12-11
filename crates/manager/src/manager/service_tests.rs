@@ -15462,8 +15462,9 @@ pub(crate) fn manager_model_profile_delete_e2e() {
 
     // The tree as a start leaves it: the pool, the profiles, the record, the
     // retired files, and the pair of every instance as its own instance profile
-    // gives it. A fixture that seeds the pool by hand writes its own render, the
-    // same text the render builds.
+    // gives it. A fixture that seeds the pool by hand writes its render through
+    // `render_instance`, the function the manager renders with, so the text is
+    // the one a render builds (DV1: with the server profile's `Devices` bound).
     let seed = |pool: &str| {
         std::fs::write(sys.join("models.ini"), pool).expect("models.ini");
         std::fs::write(sys.join(INSTANCE_PROFILES_FILE), PROFILES).expect(INSTANCE_PROFILES_FILE);
@@ -15478,7 +15479,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
             .expect("server profile");
             std::fs::write(
                 sys.join(format!("models@{id}.ini")),
-                pai_core::assign::render_profile(pool, PROFILES, profile),
+                super::render_instance(id, pool, PROFILES, profile, Some("CUDA0")),
             )
             .expect("render");
             // The launch half of the pair (IP3c): a start lays both halves, so
@@ -17207,10 +17208,33 @@ pub(crate) fn manager_ip2_resolution_e2e() {
 
     for (i, id) in ids.iter().enumerate() {
         let text = read(&format!("models@{id}.ini")).expect("render");
+        // DV1: a model section carries one `device` line, the model's pin when
+        // every name of it is inside the server profile's `Devices`, else
+        // `Devices`. `lab`'s `Devices` is `rocm0`: `alpha`'s pool pin `cuda0`
+        // lies outside it, so `alpha` is `rocm0`, and `beta`, which pins
+        // nothing, gains `rocm0` too. `default` has no `Devices`: no line.
+        let mut want = pre_shapes[i].clone();
+        if *id == "lab" {
+            let alpha_device = pai_core::ini::parse_sections(&text)
+                .into_iter()
+                .find(|s| s.id == "alpha")
+                .and_then(|s| s.keys.get("device").cloned());
+            assert_eq!(
+                alpha_device.as_deref(),
+                Some("rocm0"),
+                "alpha's pin cuda0 lies outside lab's Devices rocm0: its device is Devices"
+            );
+            for (section, keys) in want.iter_mut() {
+                if section.as_str() != "*" {
+                    keys.insert("device".into(), "rocm0".into());
+                }
+            }
+        }
         assert_eq!(
             shape(&text),
-            pre_shapes[i],
-            "the render of {id} keeps its sections, its key and value sets and the order"
+            want,
+            "the render of {id} keeps its sections, its key and value sets and the order, \
+             each model section with its one device line"
         );
         // BL3 decision 1 (b): the converted choice rides `--host` as its
         // literals (localhost: both loopbacks; all: the dual-stack wildcard).
@@ -23242,7 +23266,7 @@ fn dedup_values(text: &str) -> Vec<String> {
 #[test]
 fn cm8_1_render_without_global_section_gets_no_dedup_key() {
     let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ntemp = 0.7\n";
-    let text = render_instance("default", pool, "", "");
+    let text = render_instance("default", pool, "", "", None);
     assert!(
         dedup_values(&text).is_empty(),
         "CM8 1: no render's `[*]` carries `dedup-cache-models`: {text}"
@@ -23254,7 +23278,7 @@ fn cm8_1_render_without_global_section_gets_no_dedup_key() {
 #[test]
 fn cm8_2_pool_global_section_gets_no_dedup_key() {
     let pool = "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
-    let text = render_instance("default", pool, "", "");
+    let text = render_instance("default", pool, "", "", None);
     assert!(
         dedup_values(&text).is_empty(),
         "CM8 2: the pool's `[*]` holds no `dedup-cache-models`: {text}"
@@ -23459,5 +23483,120 @@ fn bl3b_a_section_with_no_address_of_its_own_is_the_profiles_owner() {
     assert_eq!(
         record_profile_owner("[lab]\nServerProfile = big\nPort = 8590\n", "big"),
         None
+    );
+}
+
+// ── DV1: a server profile's `Devices` is the GPUs every model of the instance
+// may use, and the GPUs of a model that names none (ARCHITECTURE.md "DV: a
+// server profile's `Devices` overrides each model's `device` unseen") ──────
+
+/// The entries of the instance profile `gpu`: one per model of the pools below.
+const DV1_ENTRIES: &str = "[gpu/b2c3d4e5]\n[gpu/c3d4e5f6]\n";
+
+/// The `device` lines of each rendered model section, in the file's order, one
+/// `Vec` per section (`[*]` left out). Matches the key `device` exactly.
+fn dv1_device_lines(text: &str) -> Vec<Vec<String>> {
+    let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(header) = line.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+            sections.push((header.to_string(), Vec::new()));
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim() == "device" {
+                if let Some(section) = sections.last_mut() {
+                    section.1.push(value.trim().to_string());
+                }
+            }
+        }
+    }
+    sections
+        .into_iter()
+        .filter(|(header, _)| header != "*")
+        .map(|(_, values)| values)
+        .collect()
+}
+
+/// The render of instance `default` (profile `gpu`) of `pool` with `devices`.
+fn dv1_render(pool: &str, devices: Option<&str>) -> String {
+    render_instance("default", pool, DV1_ENTRIES, "gpu", devices)
+}
+
+/// DV1 render 1: a model pinned to a GPU of `Devices` keeps the pin, once.
+#[test]
+fn dv1_render_pin_inside_devices_keeps_the_pin() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = ROCm1\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm1".to_string()]],
+        "a pin inside Devices is the model's device: {text}"
+    );
+}
+
+/// DV1 render 2: a model that names no GPU gets `Devices`.
+#[test]
+fn dv1_render_no_pin_gives_devices() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm0,ROCm1".to_string()]],
+        "a model with no pin gets Devices: {text}"
+    );
+}
+
+/// DV1 render 3: a pin outside `Devices` (saved before DV1) renders as `Devices`,
+/// so the bound holds whatever the pool says.
+#[test]
+fn dv1_render_pin_outside_devices_gives_devices() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = ROCm2\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm0,ROCm1".to_string()]],
+        "a pin outside Devices renders as Devices, never as ROCm2: {text}"
+    );
+}
+
+/// DV1 render 4: with no `Devices` (unset or empty) and no pin, the section has
+/// no `device` line at all: llama.cpp keeps its own default.
+#[test]
+fn dv1_render_no_devices_and_no_pin_has_no_device_line() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\n";
+    for devices in [None, Some("")] {
+        let text = dv1_render(pool, devices);
+        assert_eq!(
+            dv1_device_lines(&text),
+            vec![Vec::<String>::new()],
+            "Devices {devices:?} and no pin: no device line: {text}"
+        );
+    }
+}
+
+/// DV1 render 5: exactly one `device` line per model section, the pinned model
+/// and the unpinned one alike.
+#[test]
+fn dv1_render_writes_one_device_line_per_model() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ndevice = ROCm1\n\n\
+                [c3d4e5f6]\nmodel = /models/b.gguf\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm1".to_string()], vec!["ROCm0,ROCm1".to_string()],],
+        "one device line per model section: {text}"
+    );
+}
+
+/// DV1 render 6: a `[*]` pin counts as the model's own: a model naming none
+/// gets `Devices` in its section, and the pool's `[*]` pin does not reach it.
+#[test]
+fn dv1_render_global_pin_counts_as_the_models_pin() {
+    let pool = "[*]\ndevice = ROCm2\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
+    let text = dv1_render(pool, Some("ROCm0,ROCm1"));
+    assert_eq!(
+        dv1_device_lines(&text),
+        vec![vec!["ROCm0,ROCm1".to_string()]],
+        "a [*] pin outside Devices gives the model Devices: {text}"
     );
 }

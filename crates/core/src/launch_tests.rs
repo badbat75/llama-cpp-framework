@@ -1140,3 +1140,58 @@ fn bl3_d3_bind_is_read_only_from_the_launch_file() {
         },
     );
 }
+
+// ── DV1: a server profile's `Devices` is not on the router's argv ──────
+// llama.cpp's router overwrites every model's `device` with its own argv
+// (`preset.merge(base_preset)`), so the router's `--device` would move each
+// model onto the profile's first GPU. The render carries the GPUs instead.
+
+/// The argv of the instance `1a2b3c4d`'s router launch, seeded by the BL3b
+/// helper with a `Devices` line; `expect`s the launch, so a refused launch is
+/// a failure of the control, not an empty argv.
+fn dv1_router_args() -> Vec<String> {
+    let cmd = instance_command("1a2b3c4d", Path::new("/bin/true")).expect("the instance launches");
+    cmd.get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// DV1 launch 1: the router's launch names no `--device` when `Devices` is set.
+/// The control: the same launch carries its `--models-preset`.
+#[test]
+fn dv1_router_launch_has_no_device_flag_when_devices_is_set() {
+    crate::isolated::isolated(
+        "launch::tests::dv1_router_launch_has_no_device_flag_when_devices_is_set",
+        || {
+            bl3b_launch_seed(
+                "[1a2b3c4d]\nInstanceProfile = 3c4d5e6f\nPort = 23630\n",
+                "[Server]\nPort = 23630\nDevices = ROCm0,ROCm1\n",
+            );
+            let args = dv1_router_args();
+            assert!(
+                args.iter().any(|a| a == "--models-preset"),
+                "control: the router launch is the real one: {args:?}"
+            );
+            assert!(
+                !args.iter().any(|a| a == "--device"),
+                "the router overwrites each model's device: no --device with Devices set: {args:?}"
+            );
+        },
+    );
+}
+
+/// DV1 launch 2 (guard, green before DV1): the direct launch of macOS, which
+/// writes no render, keeps `--device` with the profile's GPUs.
+#[test]
+fn dv1_direct_launch_keeps_the_device_flag() {
+    let cfg = ServerConfig {
+        devices: Some("ROCm0,ROCm1".into()),
+        ..Default::default()
+    };
+    let a = args_for(&cfg);
+    assert!(
+        a.windows(2)
+            .any(|w| w[0] == "--device" && w[1] == "ROCm0,ROCm1"),
+        "the direct launch names its GPUs with --device: {a:?}"
+    );
+}
