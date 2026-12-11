@@ -1430,8 +1430,9 @@ fn devices_document(list: &pai_core::client::NodeDevices) -> serde_json::Value {
 /// The moment of the probe as the clock writes it, `2026-11-20T09:14:03Z`: UTC
 /// and whole seconds, the second the node was read, so the page can say how old
 /// the memory of a card is. A count of seconds no civil calendar reaches is no
-/// moment to show, and answers `null` like no probe.
-fn utc_text(secs: u64) -> serde_json::Value {
+/// moment to show, and answers `null` like no probe. The log screen's lines
+/// carry their moments in the same text (`logs.rs`, LV4).
+pub(crate) fn utc_text(secs: u64) -> serde_json::Value {
     let Ok(secs) = i64::try_from(secs) else {
         return serde_json::Value::Null;
     };

@@ -837,6 +837,7 @@ gateway-setting-invalid = "the gateway's settings are one JSON object of bind, p
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
 gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."
 
+
 # The gateway's four figures as `pai node show` prints them (GQ4,
 # ARCHITECTURE.md "Waiting for a place"): one line each, the figure in use,
 # the unit a literal of the text. {0} is the figure in use.
@@ -852,3 +853,8 @@ node-show-gateway-body-size = "Body size limit: {0} MiB"
 # gateway-listen`) prints once when the gateway was active and the write
 # restarts it (GQ4).
 node-set-gateway-restarted = "The gateway was restarted to run the new settings."
+
+# The last line of a log download when the file was cut (LV4, ARCHITECTURE.md
+# "LV: the log screen, read by a small observer service", "The bff: routes,
+# follow, download"): the log holds more than the file shows.
+log-download-cut = "The log was cut: it holds more lines than this file shows. A download carries at most {0} lines or {1} MiB."

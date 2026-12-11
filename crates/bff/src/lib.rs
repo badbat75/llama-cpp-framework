@@ -9,6 +9,8 @@ pub mod hf_account;
 mod instance_pool;
 mod instances;
 pub mod listen;
+#[cfg(unix)]
+mod logs;
 mod manager_errors;
 mod model_profiles;
 mod names;
@@ -69,6 +71,17 @@ pub const NODE_INFO_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// the runner's own 20 s (`max-time` of `pai_core::hf::bff_curl_config`), so
 /// the route answers the refusal curl's bound left the answer unsaid.
 pub const HF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// The observer's socket, the `ListenStream=` of `private-ai-observer.socket`
+/// (`ARCHITECTURE.md` "LV: the log screen, read by a small observer service",
+/// "Where and how long"): a constant, never a `bff.ini` key.
+pub const OBSERVER_SOCKET: &str = "/run/private-ai-observer.sock";
+
+/// How long one observer request is given, the connect to the `done` frame
+/// (`ARCHITECTURE.md`, LV "Where and how long"): the observer kills a tail
+/// child at 5 s and then answers its partial, `truncated`, so a shorter bound
+/// would race that kill and turn a slow journal into a 503.
+pub const OBSERVER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The bff's HTTP routes: `GET /api/version`, `GET /api/instances` from the
 /// system's manager, `/api/session` through the system's authenticator,
@@ -183,6 +196,8 @@ fn system_service(
         std::path::PathBuf::from("/"),
         hf,
         Some(account.clone()),
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     );
     Ok((router, account))
 }
@@ -324,6 +339,8 @@ pub fn router_with_hf_account(
         std::path::PathBuf::from("/"),
         hf,
         Some(account.clone()),
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     );
     (router, account)
 }
@@ -354,6 +371,8 @@ pub fn router_with_session_and_hf(
         std::path::PathBuf::from("/"),
         hf,
         None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     )
 }
 
@@ -407,6 +426,8 @@ pub fn router_with_session_and_roots(
         os_root,
         hf,
         None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     )
 }
 
@@ -440,6 +461,8 @@ pub fn router_with_session_and_write_timeout(
         std::path::PathBuf::from("/"),
         hf,
         None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     )
 }
 
@@ -461,6 +484,8 @@ fn router_with_policy(
     os_root: std::path::PathBuf,
     hf: std::sync::Arc<hf::Hf>,
     account: Option<std::sync::Arc<hf_account::Account>>,
+    observer: std::path::PathBuf,
+    observer_timeout: std::time::Duration,
 ) -> axum::Router {
     use axum::extract::{Path, RawQuery};
     let sessions = session::sessions(auth, clock.clone());
@@ -671,6 +696,13 @@ fn router_with_policy(
             write_timeout,
             sessions.clone(),
         ))
+        .merge(log_routes(
+            connect.clone(),
+            timeout,
+            sessions.clone(),
+            observer,
+            observer_timeout,
+        ))
         .merge(node::routes(
             connect,
             timeout,
@@ -684,6 +716,28 @@ fn router_with_policy(
         .layer(axum::extract::DefaultBodyLimit::max(origin::MAX_BODY))
         .layer(axum::middleware::from_fn_with_state(policy, origin::guard))
         .layer(axum::middleware::from_fn(framing))
+}
+
+/// The log routes of [`router_with_policy`]: the observer's socket and bound
+/// on Linux, where the observer serves them. No log route on the other
+/// operating systems until their reader lands (LV6, `ARCHITECTURE.md` "LV: the
+/// log screen", Windows).
+fn log_routes(
+    connect: Connect,
+    timeout: std::time::Duration,
+    sessions: std::sync::Arc<session::Sessions>,
+    observer: std::path::PathBuf,
+    observer_timeout: std::time::Duration,
+) -> axum::Router {
+    #[cfg(unix)]
+    {
+        logs::routes(connect, timeout, sessions, observer, observer_timeout)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (connect, timeout, sessions, observer, observer_timeout);
+        axum::Router::new()
+    }
 }
 
 /// `router_with_session` with the names the `Host` guard answers beside
@@ -713,6 +767,8 @@ pub fn router_with_session_and_hosts(
         std::path::PathBuf::from("/"),
         hf,
         None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
     )
 }
 
@@ -745,6 +801,40 @@ pub fn router_with_session_and_host_source(
         std::path::PathBuf::from("/"),
         hf,
         None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
+    )
+}
+
+/// The router with the log routes (`GET /api/logs/{log}` and its download),
+/// reaching the observer at `observer` and giving one request up after
+/// `observer_timeout`: the service builds itself through [`router`] at
+/// [`OBSERVER_SOCKET`] and [`OBSERVER_TIMEOUT`], and a test hands the route a
+/// fake observer of its own (`crates/bff/tests/lv4_logs.rs`).
+pub fn router_with_observer(
+    connect: Connect,
+    timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    key: [u8; 16],
+    observer: std::path::PathBuf,
+    observer_timeout: std::time::Duration,
+) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
+    router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        pai_core::bff_cfg::versions_dir(),
+        std::path::PathBuf::from("/"),
+        hf,
+        None,
+        observer,
+        observer_timeout,
     )
 }
 
