@@ -1,7 +1,7 @@
 # pai-bff and the web UI
 
 `pai-bff` (package and binary `pai-bff`, over `pai-core`) is the backend-for-frontend: one
-HTTP service, plain HTTP on the address the administrator chose (`[Bff] Listen`), serving the web UI
+HTTP service, plain HTTP on the addresses the administrator chose (`[Bff] Bind` and `Port`), serving the web UI
 built from `fe/` and the API it calls. Today every API route
 beside the sign-in is for a signed-in user: the framework version, this host's name with the engine and
 runtime versions its packages installed, the node's compute devices ([below](#the-node)), the manager's
@@ -64,17 +64,27 @@ open requests finish and exits 0. Under the Windows service manager the stop con
 
 ## Running it
 
-**The address is `[Bff] Listen` in `bff.ini`, in the system config directory**
+**The address is `[Bff] Bind` and `Port` in `bff.ini`, in the system config directory**
 (`paths::system_config_dir`: `/etc/private-ai/bff.ini` on Linux and macOS,
 `%ProgramData%\private-ai\config\bff.ini` on Windows, `<root>/system-config/bff.ini` under
-`PRIVATE_AI_DATA_ROOT`). A missing file or key means `127.0.0.1:8590` (the code default); a first install writes `127.0.0.1:23601` ([the ports](../README.md#default-tcp-ports)).
+`PRIVATE_AI_DATA_ROOT`). `Bind` is the bind choice (BL4, b28d4040): `all`, or `localhost` and
+interface names separated by commas (the grammar and how it resolves: "Bind choices and the dynamic
+port" in [crates/README.md](../README.md#through-the-manager-linux-windows)). A file with no `Bind`
+reads its earlier `Listen`, an `ip:port` (a host name such as `localhost:8590` is refused, nothing is
+resolved), which the manager's start converts to `Bind` and `Port`. A missing file or key means
+`127.0.0.1:8590` (the code default); a first install writes `Listen = 127.0.0.1:23601`, converted to
+`Bind = localhost` and `Port = 23601` ([the ports](../README.md#default-tcp-ports)).
 
 ```ini
 [Bff]
-Listen = 127.0.0.1:8590
+Bind = localhost
+Port = 23601
 ```
 
-- The value is an `ip:port` address: a host name (`localhost:8590`) is refused, nothing is resolved.
+- The service opens one socket per address the choice resolves to (`localhost` is `127.0.0.1` and
+  `::1`, `all` one dual-stack `[::]`) and, when the choice names an interface, re-reads the interfaces
+  every 10 s, opening a new address and closing a gone one; a choice that resolves to nothing listens
+  on nothing and logs it, never on the wildcard (`serve.rs`). A `Bind` with `Port = 0` refuses the start.
 - **The manager reads this same value** (`pai_core::bff_cfg`, the one place the file is parsed, shared
   with `crates/bff/src/listen.rs`): it holds this address against a server profile an instance runs, so
   saving such a profile on this port is refused naming `private-ai-bff`. No `bff.ini` is the default
@@ -105,8 +115,8 @@ never read again. A call of `listen::load_hosts` reads it, and a `bff.ini` that 
 no refusal there: the machine's names stand, and `load` is the call that reports the file.
 Beside the names: any IP literal (an IPv4 address, an IPv6
 one in brackets, a zone id is no address), `localhost` and the loopback addresses (`127.0.0.0/8`,
-`[::1]`) only when the listen serves the loopback, bound to a loopback address or to the wildcard,
-never when bound to one LAN address. Matches are exact, in any letter case, one trailing dot ignored
+`[::1]`) only when the listen serves the loopback, one of its addresses a loopback address or the
+wildcard, never when it listens on LAN addresses only. Matches are exact, in any letter case, one trailing dot ignored
 (the root of the DNS tree), so `aorus.bombicci.local.evil.example` and `aorus.bombicci.local..` are
 out: that is the DNS-rebinding guard. Anything else is 403 `request-bad-host`, and the session cookie
 is bound to the host that set it, never to a port, so a rebinding carries no session. A method that
@@ -125,7 +135,7 @@ An unknown path under `/api/` answers 404 `{"key": "unknown-route", "args": []}`
 | --- | --- |
 | 0 | `pai-bff --version`, which prints `pai-bff <version>`; a stop by SIGTERM, Ctrl-C or the service manager |
 | 2 | Any other argument, or anything after `service` (usage error) |
-| 1 | A refused `Listen` value, an unreadable `bff.ini`, a bind failure or a serving error; `pai-bff service` outside the Windows service manager |
+| 1 | A refused `Listen`, `Bind` or `Port` value (a `Bind` with `Port = 0` included), an unreadable `bff.ini`, a bind failure or a serving error; `pai-bff service` outside the Windows service manager |
 
 Every failure prints one `Error: ...` line on stderr naming the value, the file or the address. The
 texts are the `bff-*` keys of `crates/core/strings/cli.toml`, found by the installed program in
@@ -136,18 +146,19 @@ runtime (axum).
 | Route | Answer |
 | --- | --- |
 | `GET /api/version` | `{"version": "<framework version>", "name": "<host name>", "os": {"name": <text|null>, "version": <text|null>, "kernel": <text|null>}}` (e52480d: `name` as `GET /api/node` answers it, `os` read by the bff itself with `pai_core::host::os`, the machine the bff runs on), for a signed-in user; 401 `session-required` with no session, the manager not asked. The read asks the manager nothing and leaves the session's idle deadline where it was |
-| `GET /api/instances` | `[{"id": "<id>", "label": "<text>|null", "engine": "llama.cpp", "serverProfile": "<profile>|null", "state": "<state>", "port": <n>, "tags": [<text>, ...], "instanceTags": [<text>, ...], "boot": <bool>, "removable": <bool>, "instanceProfile": "<profile>|null", "hostname": "<host>|null", "converged": <bool>, "reason": {"key", "args"}|null, "pendingRestart": <bool>}]` from `private-ai-manager`, for a signed-in user; 401 `session-required` with no session, the manager not connected to. The session gates the read and is not its principal: the list, the states, the server profiles, the ports, the tags, the labels and the start-at-boot flag are what the manager answers of the bff's own account, and the idle deadline stays where it was, the page polling this read ([below](#the-instances-from-the-manager)) |
+| `GET /api/instances` | `[{"id": "<id>", "label": "<text>|null", "engine": "llama.cpp", "serverProfile": "<profile>|null", "state": "<state>", "port": <n>, "tags": [<text>, ...], "instanceTags": [<text>, ...], "boot": <bool>, "removable": <bool>, "instanceProfile": "<profile>|null", "hostname": "<host>|null", "bind": "<choice>", "dynamicPort": <bool>, "urls": ["<url>", ...], "converged": <bool>, "reason": {"key", "args"}|null, "pendingRestart": <bool>}]` from `private-ai-manager`, for a signed-in user; 401 `session-required` with no session, the manager not connected to. The session gates the read and is not its principal: the list, the states, the server profiles, the ports, the tags, the labels and the start-at-boot flag are what the manager answers of the bff's own account, and the idle deadline stays where it was, the page polling this read ([below](#the-instances-from-the-manager)) |
 | `POST /api/instances` | `{"engine", "instanceProfile"}` in, both strings, and an optional `label` (text): 201 `{"id", "port"}` with the id the manager drew and the port it picked from the range, once the manager wrote the instance, for a signed-in user, as that user, under the write's 15 s. An optional `id` must be a string when present and is never checked or sent: no id of the body reaches the manager. A body that is not those strings, and a body that still names `serverProfile`, are 400 `instance-malformed`, the manager not connected to; every rule of the instance itself is the manager's and keeps its key ([below](#creating-and-removing-an-instance)) |
 | `DELETE /api/instances/{id}` | 204 with no body once the manager took the instance away, for a signed-in user, as that user, under the write's 15 s: 409 `instance-running` `[display name]` for one that is up and `instance-rekeying` `[display name]` for one the manager is moving (M8), 404 `client-no-instance` for an id the record does not name ([below](#creating-and-removing-an-instance)) |
 | `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in: 200 with the affected answer `{"running", "notConverged"}`, for a signed-in user, as that user, under the write's 15 s: 400 `profile-malformed` for a body that is not that one string, 404 `client-no-instance` for an id the record does not name, 422 `no-instance-profile-named` for a pool with no such section, 409 `stale-revision`, 409 `address-in-use`, 409 `bff-port-in-use` and 409 `gateway-port-in-use` ([below](#the-instances-profile-and-address)) |
-| `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in, the port a string and a `null` host the empty host: 200 with the affected answer, for a signed-in user, as that user, under the write's 15 s: 400 `address-malformed`, 404 `client-no-instance`, 422 `invalid-port` and 422 `invalid-hostname`, 409 `stale-revision`, 409 `address-in-use`, 409 `bff-port-in-use` and 409 `gateway-port-in-use` ([below](#the-instances-profile-and-address)) |
+| `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in, the port a string and a `null` host the empty host, or the bind choice `{"bind", "port", "dynamicPort"}` (BL5): 200 with the affected answer, `bind` and `port` added for the bind choice, for a signed-in user, as that user, under the write's 15 s: 400 `address-malformed`, 404 `client-no-instance`, 422 `invalid-port` and 422 `invalid-hostname`, 409 `stale-revision`, 409 `address-in-use`, 409 `bff-port-in-use` and 409 `gateway-port-in-use` ([below](#the-instances-profile-and-address)) |
 | `GET /api/node` | `{"name": "<host name>", "api": "/api", "version": "<framework version>", "engines": [{"engine": "<engine>", "version": <text|null>, "backends": [{"name": "<suffix>", "version": <text|null>}]}], "os": {...}|null, "vulkan": "ok"|"none"|"failed"|null, "gpus": [{"pci", "vendor", "name", "driver", "version", "vulkan": {...}|null, "memory": {"totalMib", "usedMib"}|null, "memoryReason": <reason key>|null}]|null, "memoryReadAt": "<UTC text>"|null}`, for a signed-in user, `os`, `vulkan`, `gpus` and `memoryReadAt` from the manager's `NodeInfoAs` as that user (e52480d; the live memory, LM4); a row has exactly one of `memory` and `memoryReason` set, `memoryReadAt` is in the same UTC text as the device list's `probedAt` and `null` when no card has a reading, and it is always present, also `null` in the partial document when the manager does not answer; 401 `session-required` with no session, the manager not asked. It leaves the session's idle deadline where it was ([below](#the-node)) |
 | `GET /api/node/devices` | `{"probedAt": "<UTC text>|null", "ramMib": <int>, "cpuThreads": <int>, "devices": [{"id", "name", "backend", "totalMib", "freeMib"}]}`: the node's compute devices beside the host's RAM and logical CPUs, asked of the manager as the signed-in user, on a bound long enough for the engine probe it runs (35 s); 401 `session-required` with no session, the manager not asked ([below](#the-node)) |
+| `GET /api/node/interfaces` | `[{"name", "up", "loopback", "addresses": [{"ip", "scope"}]}]`: the machine's interfaces as the manager's `NodeInterfaces` lists them, for a signed-in user, asked as the bff's own account on a read's bound (BL5); 401 `session-required` with no session, 503 `client-unavailable`, 502 `client-other` ([below](#the-node)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
-| `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}`, `default` the text of the value the node uses when its file says nothing, added by the bff from the `pai-core` constants (144a1f00), and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
-| `PUT /api/settings/{setting}` | `{"value", "expected"}` in, both strings, `expected` the file's line the page read (`""` for none) and an empty `value` removing the line: 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s, except a `web.listen` write that moves the address: 200 `{"url"}` (NS4b, 144a1f00, NS5c 08c6bf8e; `web.listen`, `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
+| `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}` and, on `web.listen` and `gateway.listen`, `bind`, `port`, `legacy`, `revision` and `urls` (BL5s, [below](#the-node)), `default` the text of the value the node uses when its file says nothing, added by the bff from the `pai-core` constants (144a1f00), and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
+| `PUT /api/settings/{setting}` | `{"value", "expected"}` in, `expected` a string, the file's line the page read (`""` for none) or for a listen setting the row's `revision`, `value` a string (an empty one removing the line) or for a listen setting the bind choice `{"bind", "port"}` (BL5): 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s, except a `web.listen` write that moves the address: 200 `{"url"}` (NS4b, 144a1f00, NS5c 08c6bf8e; `web.listen`, `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
 | `PUT /api/gateway/enabled` | `{"enabled": <bool>}` in: the gateway's unit switched on (started now and at every boot) or off through the manager's `SetGatewayEnabledAs`, for a signed-in user, as that user, under the write's 15 s; 200 `{"installed", "enabled", "state"}` read back after the switch, a start that failed answering 200 with `state` `failed`; 401 `session-required` checked first; 400 `settings-malformed` for any other body, the manager not asked; 422 `gateway-not-installed` (always on Windows, no gateway package), the session kept; 403 `session-not-administrator` ending the session; 502 `client-service-failed` when the service manager refused; the write's 503 and 504 otherwise (NS7b f9b5404c, `node.rs` `gateway_enabled_write`, `tests/gateway_enabled_write.rs`; the Settings > Gateway Switch, NS7c 9982f41f) |
 | `GET /api/gateway/keys` | The gateway's API keys through the manager's `ListApiKeysAs`, as the signed-in user, on a read's bound: 200 `{"keys": [{"id", "name", "created", "createdBy"}]}` in the record's order, `created` in unix seconds, under `Cache-Control: no-store`, a row never carrying the key's text nor its hash; 401 `session-required` checked first; 502 `api-key-record-invalid` when the record is broken; 403 `session-not-administrator` ending the session; the read's 503 otherwise (GK1 c79281ad, `node.rs` `gateway_keys_list`, `tests/gateway_keys.rs`; the keys card of Settings > Gateway lists them, GK2a ea57f78a) |
 | `POST /api/gateway/keys` | `{"name": <text>}` in, through `CreateApiKeyAs`, as that user, under the write's 15 s: 201 `{"id", "key"}` under `Cache-Control: no-store`, the one place the key's text exists after the manager's answer, the write **never retried** (a retry would make a second key), a 504 `client-timeout` the lost answer, so the page lists again; 401 `session-required` checked first; 400 `gateway-key-malformed` for a body that is not that object with one string, the manager not asked; 422 `api-key-name-invalid` with `field` `name`; 409 `api-keys-full` (`args` the limit, 64); 502 `api-key-record-invalid`; 503 `api-key-no-random`; 403 `session-not-administrator` ending the session; the write's 503 and 504 otherwise (GK1 c79281ad, `node.rs` `gateway_key_create`; the card's create shows the text once, GK2b) |
@@ -245,7 +256,7 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "pendingRestart"}]` in the manager's order, `[]` when there is none | Every call answered; an instance removed between the calls is left out |
+| 200 | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "bind", "dynamicPort", "urls", "converged", "reason", "pendingRestart"}]` in the manager's order, `[]` when there is none | Every call answered; an instance removed between the calls is left out |
 | 401 | `{"key": "session-required", "args": []}` | The request's cookie names no live session: `connect` is never called, no `Set-Cookie` goes out |
 | 503 | `{"key": "client-unavailable", "args": []}` | No manager to reach (none running, macOS), or no full answer within 5 s |
 | 502 | `{"key": "client-not-authorized", "args": []}` | The manager refused a call |
@@ -284,6 +295,13 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
   `instances.ini` binds, and the `Hostname` of that section, each `null` when the record carries
   neither, the instance taking its bind from its server profile then. The page reads them, and the two
   writes of [below](#the-instances-profile-and-address) are what change them.
+- **`bind`, `dynamicPort` and `urls` are the instance's bind choice** (BL5 deceded8, BL5u b46560ac; the
+  manager's rows: "Bind choices and the dynamic port" in
+  [crates/README.md](../README.md#through-the-manager-linux-windows)): `bind` the section's choice in
+  its canonical text (`all`, `localhost`, `eno1, wlan0`), `""` when it holds none; `dynamicPort` its
+  `DynamicPort` flag; `urls` the urls its address gives on the row's port today (the choice's, or the
+  url of a `Hostname` literal, a wildcard read as `all`), `[]` for no address. A row the manager does not
+  answer has `""`, `false` and `[]`.
 - **`converged`, `reason` and `pendingRestart` are the manager's states of the row**, read off
   `Instances` (IP4d, 870fa961): `converged` false goes with a `reason` of `{"key", "args"}`, the
   manager's key of the check the row fails and its args, `pendingRestart` is true when the running
@@ -481,10 +499,36 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   a folder or unreadable is a 200 with `files: []` and `error` the keyed `models-dir-unreadable`
   naming it: the picker shows an empty list with a text, the call does not fail. **The New model profile form reads it**
   (`fe/src/ModelSource.tsx`).
+- **The machine's interfaces are `GET /api/node/interfaces`** (`node.rs` `interfaces`, BL5 deceded8):
+  the manager's `NodeInterfaces` asked as the bff's own account (`connect(None)`; the list moves no
+  right) in a blocking task on the read's 5 s, to a signed-in user, the session's idle deadline moved.
+  The document is the list as the manager answers it: one `{"name", "up", "loopback", "addresses"}` per
+  interface, each address `{"ip", "scope"}`, `scope` one of `loopback`, `link-local`, `private` and
+  `public` (the classes: [crates/README.md](../README.md#through-the-manager-linux-windows),
+  "`NodeInterfaces()`"). 401 `session-required` with no session, the manager not asked; 503
+  `client-unavailable` for no manager or a late answer, 502 `client-other` otherwise. No page reads it
+  yet: the web UI's address choice (BL6) is not built.
+- **The listen rows carry the bind choice** (BL5s cf784b27): `web.listen` and `gateway.listen` of
+  `GET /api/settings` add `bind` (the file's `Bind` in canonical text, `null` without one), `port` (its
+  `Port`, else the port of its `Listen`), `legacy` (the `Listen` literal while the file holds no
+  `Bind`, else `null`), `revision` (the SHA-256 of the section's `Bind`, `Port` and `Listen` lines, the
+  `expected` of a save; `null` when the file holds none of them) and `urls` (the choice's urls on the
+  port, `[]` without a `Bind`); the other two rows do not carry them.
 - **A node setting is written by `PUT /api/settings/{setting}`** (`node.rs` `settings_write`, NS4b,
   144a1f00): the manager's `SetNodeSettingAs` as the signed-in user, which judges the value alone
   ([crates/README.md](../README.md#through-the-manager-linux-windows), "The node settings"); the
   manager writes `web.listen`, `gateway.listen` and `node.engine-ports`, not yet `node.models-dir`.
+  A listen setting's `value` may be the bind choice `{"bind": "<choice>", "port": <n>}` (BL5, a
+  string `bind` and a number `port`, another shape 400 `settings-malformed`), handed to the manager
+  as the JSON text, with the row's `revision` as `expected`; the manager writes `Bind` and `Port` and
+  removes `Listen`, and a literal value goes back to `Listen`. Its refusals are 422 `{key, args,
+  field}`, `field` the setting's name, among them `bind-invalid`, `bind-loopback-interface`,
+  `bind-interface-unknown` `[name]` and `bind-no-address`. A `web.listen` choice answers 200 `{"url"}`
+  on every write (`moved_bind_url`: `all` the request's `Host` name, `localhost` `127.0.0.1`, an
+  interface choice the request's `Host` when it is a literal among the choice's addresses, else its
+  first address over the interface list read from the manager after the write, and the loopback
+  literal when that read fails or the choice resolves to nothing); a `gateway.listen` choice answers
+  204.
   `web.listen` (NS5, 08c6bf8e): the manager writes `[Bff] Listen` in `bff.ini` (an empty value is
   the install's `127.0.0.1:23601`, also the default `GET /api/settings` reads for it) and restarts
   the bff after 2 s, so the answer reaches the browser first; the bff answers 200 `{"url"}` (`node.rs`
@@ -807,7 +851,7 @@ instance that uses the profile: `false` for a profile none runs, with no state a
 whenever the state cannot be read, the safe answer, which covers a record read that fails once the
 write has landed (the write done, no instance named). The address check follows the profile as it
 does there: in use, the port judged against the profiles the other instances run and against the web
-service's `[Bff] Listen`; unused, judged against nothing.
+service's address (`[Bff] Bind` and `Port`, or `Listen`); unused, judged against nothing.
 
 ### The delete
 
@@ -1572,7 +1616,8 @@ and their order: [crates/README.md](../README.md#through-the-manager-linux-windo
 ## The instance's profile and address
 
 `PUT /api/instances/{id}/profile` and `PUT /api/instances/{id}/address` (`crates/bff/src/instances.rs`,
-IP4d, built 2026-11-28, 870fa961, on the manager's `SetInstanceProfile` and `SetInstanceAddress`): the
+IP4d, built 2026-11-28, 870fa961, on the manager's `SetInstanceProfile` and `SetInstanceAddress`, and
+`SetInstanceBind` for the bind choice since BL5, deceded8 and 91c315f1): the
 instance profile the record binds, and the address of the record's section. Both are behind sign-in,
 both act for the signed-in user on one connect (`configure`, so a refusal of that user is 403
 `session-not-administrator` and ends the session), both are on the write's 15 s, and both answer the
@@ -1587,11 +1632,11 @@ written, no write asked.
 | Route | Answers |
 | --- | --- |
 | `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in, one string, a body nothing can be made of being 400 `profile-malformed` with the manager not connected to. The revision is the pool's text of the profile named, read with the one verb that answers one profile (`instance_profile`, as on the pool's routes): a pool with no such section is 422 `no-instance-profile-named`, with no write asked. 200 with the affected answer. The manager judges the address the instance would launch with (IA1, dc2c1936: the new profile's server profile with the record's `Hostname` and `Port` over it, the instance itself left out) as the address write judges one: 409 `address-in-use` `[the other instance]` when it is another instance's, 422 `invalid-hostname` `[host]` for a host that does not resolve (the shared mapping, untested on this route), 409 `bff-port-in-use` `[]` or `gateway-port-in-use` `[]` when the manager names the web service or the gateway as the holder (`pai_core::bff_cfg::SERVICE_NAME`, `gateway_cfg::SERVICE_NAME`; any address, the port alone), 409 `stale-revision` with no args when the pool moved between the read and the write, 502 `client-other` for the manager's `Io`. |
-| `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in: the port a string, and a `null` hostname the empty host, the key the manager takes away. A body that is not an object, a missing key, a port that is not a string, and a hostname that is neither a string nor `null`, are 400 `address-malformed`. The revision is the `instances.ini` text read here, a file the manager has not written read as the empty text. 200 with the affected answer. 422 `invalid-port` `[key, value, min, max]` (the manager's `not-whole-number-in-range` renamed, as on the pool's routes), 422 `invalid-hostname` `[host]`, 409 `address-in-use` `[the other instance]`, 409 `bff-port-in-use` `[]` and 409 `gateway-port-in-use` `[]` (the web service or the gateway holds the port), 409 `stale-revision`, 502 `client-other`. |
+| `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in: the port a string, and a `null` hostname the empty host, the key the manager takes away. Or the bind choice `{"bind", "port", "dynamicPort"}` (BL5): `bind` a string, `dynamicPort` a boolean (absent is `false`), `port` a number, absent or `null` only with `dynamicPort` true (the manager draws it); handed to `SetInstanceBind`, which writes `Bind`, `Port` and `DynamicPort` and removes `Hostname`, while the `hostname` body removes `Bind` and `DynamicPort`. A body naming both `bind` and `hostname` is 400 `address-malformed`, the manager not connected to. A body that is not an object, a missing key, a port that is not a string, and a hostname that is neither a string nor `null`, are 400 `address-malformed`. The revision is the `instances.ini` text read here, a file the manager has not written read as the empty text. 200 with the affected answer. 422 `invalid-port` `[key, value, min, max]` (the manager's `not-whole-number-in-range` renamed, as on the pool's routes), 422 `invalid-hostname` `[host]`, 409 `address-in-use` `[the other instance]`, 409 `bff-port-in-use` `[]` and 409 `gateway-port-in-use` `[]` (the web service or the gateway holds the port), 409 `stale-revision`, 502 `client-other`. The bind choice adds 422 `{key, args, field: "bind"}` for `bind-invalid`, `bind-loopback-interface`, `bind-interface-unknown` `[name]` and `bind-no-address`, and 503 `no-free-port` `[first, last]` when the range holds no free port; its 200 adds `bind` and `port`, read back from the instance's row after the write so a drawn port shows at once (best-effort: a failed read answers the affected answer alone, the write having landed). |
 
-- **Neither carries a `field`**: an address in use, a port out of the range and a host that does not
-  resolve are the manager's rules about the instance, not about a value of a form the page sent, and
-  the two writes have no create form.
+- **Neither carries a `field`**, the bind choice's `bind-*` refusals apart (`field` `bind`): an address
+  in use, a port out of the range and a host that does not resolve are the manager's rules about the
+  instance, not about a value of a form the page sent, and the two writes have no create form.
 - **The time limit is the pool's**: 503 `client-unavailable` while the call was never handed over the
   manager and nothing was written, 504 `client-timeout` once it was, the outcome unknown, the session
   living on ([above](#saving-the-server-file)).
