@@ -7275,7 +7275,7 @@ The director chose a role because it shares the manager's protocol and checks; t
 
 ### Where its configuration comes from
 
-One answer, the same from both sources: `{revision, keys: [{id, sha256}], options, backends: [{name, address, state, group, startable, models: [{name, profile}]}]}`.
+One answer, the same from both sources: `{revision, keys: [{id, sha256}], keyless, options, backends: [{name, address, state, group, startable, models: [{name, profile}]}]}`.
 `profile` is an **opaque token the gateway compares for equality only**: that is what keeps the cross-node question out of it.
 
 **One node: the manager.** A new read `GatewayConfig()`, pulled each 5 s (a D-Bus call, a pipe call on Windows).
@@ -7410,17 +7410,65 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 
 ### Authentication: API keys
 
-- **Every request needs a key, from the loopback too**, in `Authorization: Bearer` or `X-Api-Key` (as llama-server: `server-http.cpp` 358-368).
+- **Every request needs a key while the node has one, from the loopback too** (with none, no key is asked: "No key, no header" below), in `Authorization: Bearer` or `X-Api-Key` (as llama-server: `server-http.cpp` 358-368).
   The scheme `Bearer` is read in any letter case (RFC 9110 11.1), the key exactly. A non-empty `Authorization` decides alone, `X-Api-Key` is read only without it; a repeated header is 401.
   Only `GET /health` answers without; `GET /metrics` needs one too. Every key may use every model; no expiry in the first build.
 - **Shape**: `pai_<id>_<secret>`, id 8 hex digits (`ids::generate_id`), secret 32 bytes of the OS source in hex.
 - **Stored** by the source, above; the gateway holds hashes only. `[<id>]`: `Name`, `Sha256`, `Created`, `CreatedBy`; at most 64. Plain SHA-256: NIST SP 800-63B-4 asks for a password
   hashing scheme only for look-up secrets under 112 bits, and these have 256 (https://pages.nist.gov/800-63-4/sp800-63b.html, applied by analogy).
-  Compared over all 32 bytes without an early exit. A record file that does not parse answers no keys, with a log line at the manager: nobody is authenticated.
+  Compared over all 32 bytes without an early exit. A record file that does not parse answers no keys and `keyless: false`, with a log line at the manager: nobody is authenticated (only a record absent or with no section opens, "No key, no header").
 - A deleted key dies within 5 s of the source answering; admitted requests run on.
 - **Record rules**: `Created` is unix seconds, a non-negative `i64`. `Name` and `CreatedBy` follow the text rule of the server profile names
   (`profile_ids::check_name`): trimmed, 1 to 64 characters, no control character, `;` or `#`; blank refused; names need not be unique. A blank `Listen` is refused, as `[Bff] Listen`.
 - A wrong, missing or unknown key is one 401; no lockout against a 2^256 guess. No cookie, no CORS header, `OPTIONS` 405 (after the key); no `Host` guard, there being no ambient authority.
+
+### No key, no header (user, 2026-12-11): designed 2026-12-11, not built
+
+**User, 2026-12-11:** "remove the mandatory header when no key is set". While the node has **no gateway key**, the routes that need a key answer without one;
+once one key exists, every request needs a valid key, as above. Read at c1cbf4d7: `crates/gateway/src/{auth.rs,router.rs,state.rs,lib.rs}`, `crates/manager/src/manager/{gateway.rs,api_keys.rs}`,
+`crates/core/src/client.rs` (`GatewayConfig`, `gateway_config_json`, `gateway_config_of`, `GatewayUnit`). Keeps the record, the verbs, the pull, the transports and the error shape; changes one field of two answers and one check of the router.
+
+**Fail closed: the manager says "read, zero keys" in so many words.** Today `keys: []` means three things: no record, a record with no section, and a record that does not
+parse (`gateway_keys`, GW2b2). Only the first two may open. So:
+- `GatewayConfig` gains a top-level **`keyless`** (bool), in the JSON beside `keys`, in the revision's hash and the 512 KiB bound like every field. The manager sets it `true` only when `read_records` gives `Ok` with
+  no record (the file absent, or parsed with no section). A record that does not parse, or is not UTF-8, or is over its size, stays `keys: []` with `keyless: false`: closed, as today, with its one log line. An I/O error still fails the call.
+- `gateway_config_of` reads `keyless` as optional: **absent is `false`**, a value that is not a bool is no answer. An older manager therefore closes a new gateway (zero keys, nobody, today's behaviour), and a new manager's field is ignored by an older gateway (today's behaviour). Both skews fail closed, so the gate needs no version handshake.
+- The gateway's `Answer::from_config` takes `keyless` and refuses an answer with `keyless: true` and a key (no answer, the last good one stays): a contradiction is not read as either.
+- **Transport**: the same path as every field of the answer: the gateway's pull of `GatewayConfig()` each 5 s, the JSON text over D-Bus (`org.privateai.Manager1`) and over the pipe on Windows; no new method, no push. **PROTOCOL** stays 11:
+  an additive reply field, and 11 (BLs4, f9cd3213, 2026-12-11) is in no release yet (2.99.4 is 2026-12-09), the precedent of GW2b ("no release has it, so not raised again"); the comment above `PROTOCOL` in `manager/pipe.rs` gains the field.
+- **What stays as it was**: no answer since the start is 503 for every request, keyless or not; a failed pull keeps the last good answer, **its `keyless` included**. That does not open anything: the last good answer
+  said "no key" from a record the manager read, and a key is created only by the manager (`CreateApiKey`), which the gateway sees at its next good pull. The one gap, a key written into the record by hand while the manager cannot read it, is the
+  gap a deleted key already has. Dropping `keyless` on a failed pull was weighed: every manager restart (each deploy here) would then answer 401 to every keyless client for up to 5 s, for no key that exists.
+- **The 5 s window**, both ways: after the first key is created the gateway answers without a key until its next pull (at most 5 s plus a pull); after the last key is deleted, requests without a key are 401 for as long. The window of "A deleted key dies within 5 s".
+
+**A request while the node has no key** is not authenticated at all: `Authorization` and `X-Api-Key` are **not read** (a key, a malformed one, a repeated header, all pass), and are still never sent upstream (the relay's header list).
+A client configured with a key that was since deleted keeps working. While there are keys, nothing changes: no key, a malformed, wrong, deleted or repeated one is the one 401 with `WWW-Authenticate: Bearer`.
+- **Order of the checks**: unchanged but for the key step, which is skipped when the installed answer is keyless: 431; `GET /health`; no answer yet 503; key 401 (**only when the answer is not keyless**); loop guard 508; route 404, method 405; places 429; body; model.
+  Keyless, an unknown route without a key is 404 and `OPTIONS` is 405: the routes are learned, as they are from any llama-server.
+- The same rule covers every route that needs a key, `GET /metrics` included when GW4m builds it: one rule, no second switch.
+
+**The `key` after the check** (`RequestLine.key`, `line.rs`): `None` for a keyless request, so the log line has **no `key` field** ("unknown fields absent"), as a 401 line has none today. No synthetic id (`anonymous`, `-`) is drawn: a later per-key feature (GW5's
+affinity scope, quotas, a per-key metric) treats `None` as one anonymous caller, and an absent id cannot collide with a key's or be mistaken for one in a log search. Metrics carry no key id already.
+
+**Telling the user** (requirements for the designer and the CLI, not wording). The state that needs telling is **open to the network**: the gateway enabled, the node with no key, and at least one address it listens on not a loopback one (`Bind = all`, an interface, a LAN address; `IpAddr::is_loopback` false, the wildcard included). Keyless on loopback only is not warned: any local user reaches the instances' own ports without a key anyway ("Trust boundaries").
+- **One fact, computed by the manager**: `NodeSettings`' `gateway` object (`GatewayUnit`) gains **`open`**: `"no"` (a key exists, the record does not parse, or the gateway is not installed), `"loopback"` (no key, every effective address of `gateway.listen` loopback) or `"network"` (no key, any other address, **or a listen the manager cannot resolve**: unknown errs toward the warning). It uses the same keyless rule as `GatewayConfig` (one function), so the page and the command never disagree with what the gateway enforces. `NodeSettings` asks no right; "this node has no key" is nothing a local user cannot learn by sending a request to the port.
+- **Settings > Gateway** shows, while `open` is `"network"` and the unit is enabled, a persistent warning beside the switch and the address section: anyone who reaches the address uses every model with no key; the two ways out, create a key (the keys card, on the same page) or listen on loopback. It goes away by itself when either is done. While `"loopback"`, the page says requests need no key, without alarm. The keys card's delete of the **last** key says, in its confirmation, that the gateway will then answer without a key (and to whom: the network when `open` would become `"network"`).
+- **`pai`**: `pai gateway on`, `pai key delete <id>` and `pai node set gateway.listen` print the same warning, once, after their own line, when the state they leave is `"network"` with the unit enabled (read back from the same `NodeSettings` the command already reads, `cli.rs` `run_gateway`); `pai node show` prints `open` on its gateway line. Texts in `cli.toml` and `en_US.json`.
+- **Logging**: the **gateway** logs it, being the one that enforces it: one line when the mode of the installed answer changes, the first answer included, `{"event":"auth","mode":"keys"|"open"}`; its start line already names the addresses it listens on. The **manager** adds no line: computing the answer each 5 s it would only repeat the gateway's, and the act that opens it (the delete of the last key) is already in its action record with `CreatedBy`'s rule (the caller or the principal).
+
+**What an attacker on each side can do.** On the network, while the node has no key and the gateway is not on loopback: everything a key holder can (every model, autoload evictions, switching marked instances, 32 places), with no record of who; that is the user's choice and the reason for the warning. With keys: as before. A local user who could write the record could open the gateway by emptying it, but the record is root only (0600; SYSTEM and Administrators), so that user is already root. A compromised manager could answer `keyless`; it can already answer any hash. Nothing a client sends can make an answer keyless.
+
+**Slices (each test first; the gateway's behaviour lands last, so the node never opens before the warning exists).** This node runs the gateway enabled on `Bind = all`: whether its record holds a key is not known to the architect (the file is root only); the coordinator checks `pai key list` before NK5's deploy.
+- **NK1, `keyless` in `GatewayConfig`** (pai-core, pai-manager). Done when: no record and an empty record answer `keyless: true`; a record with a key, one that does not parse and one that is not UTF-8 answer `false`; a folder in the record's place fails the call; `gateway_config_of` reads an absent field as `false` and refuses a string; the field crosses D-Bus and the pipe and changes the revision.
+- **NK2, `open` in `NodeSettings`** (pai-core, pai-manager, pai-bff's `/api/settings` relaying it). Done when: a key gives `"no"`; no key with `Bind = all` gives `"network"`, with `127.0.0.1` and `::1` `"loopback"`; a gateway not installed `"no"`; an unresolvable listen with no key `"network"`; an unparsable record `"no"`.
+- **NK3, the CLI warning** (pai-cli). Done when: `gateway on`, `key delete` and `node set gateway.listen` print the warning exactly when the read-back is `"network"` and enabled, never otherwise; `node show` prints `open`; every text from `cli.toml`.
+- **NK4, the web warning** (fe, designer's brief first). Done when: the brief's states (network and enabled, loopback, keys, the last key's delete) render as briefed, with the UX check.
+- **NK5, the gateway honours `keyless`** (pai-gateway). Done when, with a stub source: a keyless answer serves `/v1/models` and a relay request with no header, with a wrong key and with a repeated header, its line with no `key`; an answer with a key is 401 without one as today; a keyless answer with a key is a bad answer and the last good stays; an answer with no `keyless` field and no keys is 401; no answer yet is 503; a failed pull keeps the keyless answer; one `auth` line per mode change. Then on this node, after the coordinator's check above: one request without a key from the LAN.
+- **NK6, docs** (docs agent): `crates/README.md` "The gateway", `crates/bff/README.md`, the AGENTS.md line on the gateway, the relay's guide if it states "every request needs a key".
+
+**Decided by the user (2026-12-11):** keyless on a non-loopback address is allowed, with the warning; deleting the last key is allowed, its confirmation saying the gateway will then answer without a key; a key sent while the node has none is ignored, the request served.
+
+Waiting until asked: a switch to require keys with none (the gateway off is that switch), a per-address allow list, keyless only for some models.
 
 ### The relay
 
@@ -7470,7 +7518,7 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 | 504 | `server_error` | `upstream_timeout` | 3600 s with no byte, nothing sent yet |
 | 508 | `server_error` | `gateway_loop` | |
 
-- **Order of the checks**: the head's size 431; `GET /health`; no answer from the source yet 503 for every other request; key 401; loop guard 508; route 404, method 405; places 429; body 408, 413, 400; model 404, 503.
+- **Order of the checks**: the head's size 431; `GET /health`; no answer from the source yet 503 for every other request; key 401 (skipped while the answer is keyless); loop guard 508; route 404, method 405; places 429; body 408, 413, 400; model 404, 503.
   So an unknown route without a key is 401, and nothing about the routes is learned without one; `OPTIONS` without a key is 401 too.
 
 ### The request log
@@ -7534,7 +7582,7 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Client to gateway | The API key, plain HTTP | On the wire: read prompts and keys. With a key: use every model, evict idle ones by autoload, make the manager switch between marked instances, hold 32 places | 401 |
+| Client to gateway | The API key, plain HTTP; nobody while the node has no key ("No key, no header") | On the wire: read prompts and keys. With a key: use every model, evict idle ones by autoload, make the manager switch between marked instances, hold 32 places | 401 |
 | Gateway to a backend | The address the source gave | A lying server sees prompts, never a key; on another node's wire, prompts in clear until step 14 decides | 502 |
 | Gateway to the manager | Its OS account (`is_gateway`) | A compromised gateway: read hashes, addresses, prompts in flight; ask for marked instances, decided by the manager; no administrator right, no other call | `NotAuthorized`; no first answer: 503 |
 | Gateway to the director (step 14) | mTLS, the gateway's own certificate | The same; the director can send clients' prompts anywhere, as it governs the nodes | handshake refused |
