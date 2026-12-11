@@ -2522,6 +2522,26 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         self.refused()?;
         Ok(self.affected.clone())
     }
+    /// BL5: `SetInstanceBind`, recorded with its bind, port, flag and revision.
+    fn set_instance_bind(
+        &self,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        revision: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "set_instance_bind {instance} bind={bind} port={port} dynamic={dynamic} {}",
+            if revision.is_empty() {
+                "no-revision"
+            } else {
+                "revision"
+            }
+        ));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
 }
 
 /// Run `args` (the words after `pai`) on `client`, on this thread's backend.
@@ -5857,4 +5877,322 @@ fn ns6b_pai_node_set_models_dir_refusal_names_the_folder_and_the_account() {
         !text.contains("node-models-dir-no-access"),
         "NS6b: the text is not the bare key: {text:?}"
     );
+}
+
+// ── BL5: `pai node set <web|gateway>-listen --bind`, `pai instance address --bind` ──
+
+/// BL5 parse pins: the bind flags beside the literal form, and their clap
+/// conflicts. The pins that name a conflict pass today only because the flag is
+/// unknown (a day-one green guard).
+#[test]
+fn bl5_1_node_set_bind_parses_with_a_port() {
+    for args in [
+        vec![
+            "pai",
+            "node",
+            "set",
+            "web-listen",
+            "--bind",
+            "localhost",
+            "--port",
+            "23611",
+        ],
+        vec![
+            "pai",
+            "node",
+            "set",
+            "gateway-listen",
+            "--bind",
+            "eno1",
+            "--port",
+            "23612",
+        ],
+    ] {
+        assert!(Cli::try_parse_from(&args).is_ok(), "BL5: {args:?} parses");
+    }
+}
+
+#[test]
+fn bl5_1_node_set_bind_and_a_literal_value_are_one_choice() {
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "node",
+            "set",
+            "web-listen",
+            "127.0.0.1:23611",
+            "--bind",
+            "localhost"
+        ])
+        .is_err(),
+        "BL5: a literal value and --bind are a usage error"
+    );
+}
+
+#[test]
+fn bl5_1_node_set_port_needs_a_bind() {
+    // Assumption: a port alone names no choice.
+    assert!(
+        Cli::try_parse_from(["pai", "node", "set", "web-listen", "--port", "23611"]).is_err(),
+        "BL5: --port without --bind is a usage error"
+    );
+}
+
+#[test]
+fn bl5_2_instance_address_bind_parses_with_a_port_or_dynamic() {
+    for flags in [
+        vec!["--bind", "localhost", "--port", "8601"],
+        vec!["--bind", "localhost", "--dynamic-port"],
+    ] {
+        let mut args = vec!["pai", "instance", "address", IP7E_INSTANCE];
+        args.extend_from_slice(&flags);
+        assert!(Cli::try_parse_from(&args).is_ok(), "BL5: {args:?} parses");
+    }
+}
+
+#[test]
+fn bl5_2_instance_address_bind_conflicts_with_host_and_clear_host() {
+    for flags in [
+        vec!["--bind", "localhost", "--host", "10.0.0.1"],
+        vec!["--bind", "localhost", "--clear-host"],
+    ] {
+        let mut args = vec!["pai", "instance", "address", IP7E_INSTANCE];
+        args.extend_from_slice(&flags);
+        assert!(
+            Cli::try_parse_from(&args).is_err(),
+            "BL5: {args:?} is a usage error"
+        );
+    }
+}
+
+#[test]
+fn bl5_2_instance_address_port_and_dynamic_port_conflict() {
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--bind",
+            "localhost",
+            "--port",
+            "8601",
+            "--dynamic-port"
+        ])
+        .is_err(),
+        "BL5: a port and a dynamic port are one choice"
+    );
+}
+
+#[test]
+fn bl5_2_instance_address_dynamic_port_needs_a_bind() {
+    // Assumption: the dynamic port is a flag of a bind choice.
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--dynamic-port"
+        ])
+        .is_err(),
+        "BL5: --dynamic-port without --bind is a usage error"
+    );
+}
+
+#[test]
+fn bl5_3_node_interfaces_parses() {
+    assert!(
+        Cli::try_parse_from(["pai", "node", "interfaces"]).is_ok(),
+        "BL5: pai node interfaces parses"
+    );
+}
+
+/// BL5: `pai node set web-listen --bind localhost --port 23611` writes the value
+/// as the JSON object `{"bind", "port"}` through `set_node_setting`.
+#[test]
+fn bl5_1_node_set_bind_sends_the_json_object() {
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(
+        fake,
+        &[
+            "node",
+            "set",
+            "web-listen",
+            "--bind",
+            "localhost",
+            "--port",
+            "23611",
+        ],
+    )
+    .expect("BL5: the write answers ok");
+    let calls = calls.lock().unwrap().clone();
+    let sent = calls
+        .iter()
+        .find(|c| c.starts_with("set_node_setting|web.listen|"))
+        .unwrap_or_else(|| panic!("BL5: no write of web.listen: {calls:?}"));
+    // The value is the JSON object of exactly `bind` and `port` (no serde_json
+    // in this crate): the two members, each as its own pair.
+    let value = sent.split('|').nth(2).expect("the value");
+    assert!(
+        value.starts_with('{') && value.ends_with('}'),
+        "BL5: {value:?}"
+    );
+    assert_eq!(
+        value.matches("\":").count(),
+        2,
+        "BL5: two members: {value:?}"
+    );
+    assert!(value.contains("\"bind\":\"localhost\""), "BL5: {value:?}");
+    assert!(value.contains("\"port\":23611"), "BL5: {value:?}");
+}
+
+/// BL5c: a bind text with a quote and a backslash is sent as valid JSON: the
+/// `"` and the `\` are escaped, the `bind` member is the input exactly, and the
+/// object still has its two members (`a"b\c` is the text `a\"b\\c` in JSON).
+#[test]
+fn bl5_1c_node_set_bind_escapes_quote_and_backslash() {
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(
+        fake,
+        &[
+            "node",
+            "set",
+            "web-listen",
+            "--bind",
+            "a\"b\\c",
+            "--port",
+            "23601",
+        ],
+    )
+    .expect("BL5c: the write answers ok");
+    let calls = calls.lock().unwrap().clone();
+    let sent = calls
+        .iter()
+        .find(|c| c.starts_with("set_node_setting|web.listen|"))
+        .unwrap_or_else(|| panic!("BL5c: no write of web.listen: {calls:?}"));
+    let value = sent.split('|').nth(2).expect("the value");
+    assert_eq!(
+        value, r#"{"bind":"a\"b\\c","port":23601}"#,
+        "BL5c: the bind text is escaped as JSON: {value:?}"
+    );
+}
+
+/// BL5: a refused bind choice fails the command with the refusal's text, which
+/// names the interface and not the bare key (the cli.toml text is `bind-interface-unknown`).
+#[test]
+fn bl5_1_node_set_bind_refusal_names_the_interface() {
+    let mut fake = NodeSettingsFake::new(ns4b_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "bind-interface-unknown",
+            values: vec!["wlan9".into()],
+        },
+    ));
+    let err = ns4b_run(
+        fake,
+        &[
+            "node",
+            "set",
+            "web-listen",
+            "--bind",
+            "wlan9",
+            "--port",
+            "23611",
+        ],
+    )
+    .expect_err("BL5: a refused choice fails the command");
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("wlan9"),
+        "BL5: the text names the interface: {text:?}"
+    );
+    assert!(
+        !text.contains("bind-interface-unknown"),
+        "BL5: the text is not the bare key: {text:?}"
+    );
+}
+
+/// BL5: `pai instance address I --bind localhost --port 8601` calls
+/// `set_instance_bind` with the bind, the port and the record as the revision.
+#[test]
+fn bl5_2_instance_address_bind_calls_set_instance_bind() {
+    let c = ip7e_manager();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--bind",
+            "localhost",
+            "--port",
+            "8601",
+        ],
+    )
+    .expect("BL5: the address answers ok");
+    let calls = calls.lock().unwrap().clone();
+    assert!(
+        calls.contains(&format!(
+            "set_instance_bind {IP7E_INSTANCE} bind=localhost port=8601 dynamic=false revision"
+        )),
+        "BL5: {calls:?}"
+    );
+}
+
+/// BL5: `--dynamic-port` in place of a port asks the manager for a dynamic port.
+#[test]
+fn bl5_2_instance_address_dynamic_port_sends_the_flag() {
+    let c = ip7e_manager();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--bind",
+            "localhost",
+            "--dynamic-port",
+        ],
+    )
+    .expect("BL5: the address answers ok");
+    let calls = calls.lock().unwrap().clone();
+    assert!(
+        calls.iter().any(|c| c.starts_with(&format!(
+            "set_instance_bind {IP7E_INSTANCE} bind=localhost port= dynamic=true"
+        ))),
+        "BL5: {calls:?}"
+    );
+}
+
+/// BL5: a refused bind choice of an instance fails the command with its text,
+/// naming the value of the refusal, not the bare key.
+#[test]
+fn bl5_2_instance_address_bind_refusal_is_text_not_key() {
+    let mut c = ip7e_manager();
+    c.fail = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "bind-no-address",
+            values: vec![],
+        },
+    ));
+    let err = ip7d_run(
+        c,
+        &[
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--bind",
+            "localhost",
+            "--port",
+            "8601",
+        ],
+    )
+    .expect_err("BL5: a refused choice fails the command");
+    let text = format!("{err:#}");
+    assert!(!text.contains("bind-no-address"), "BL5: bare key: {text:?}");
 }

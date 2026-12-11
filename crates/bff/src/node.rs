@@ -28,10 +28,17 @@
 //!
 //! `PUT /api/settings/{setting}` (NS4b, `fe/briefs/55-network-saves.md` section
 //! 2): one setting written as the signed-in user, through the manager's
-//! `SetNodeSettingAs`, the value judged by the manager alone. A write of
-//! `web.listen` that moves the address answers 200 `{"url"}`, the link of the
+//! `SetNodeSettingAs`, the value judged by the manager alone. The value is a
+//! literal `ip:port` line or the bind choice with its port (BL5,
+//! `ARCHITECTURE.md` "Bind addresses as a choice, and a dynamic port"). A write
+//! of `web.listen` that moves the address answers 200 `{"url"}`, the link of the
 //! new address ([`moved_url`], NS5c, `ARCHITECTURE.md` "NS5 as designed on what
-//! NS4 built", decision 4).
+//! NS4 built", decision 4; [`moved_bind_url`] for the bind choice).
+//!
+//! `GET /api/node/interfaces` (BL5): the machine's interfaces as the manager's
+//! `NodeInterfaces` lists them, each with its state and its classed addresses:
+//! the names a bind choice may hold. A read asked as the bff's own account, as
+//! the read `GET /api/node/devices` is asked of the signed-in user.
 //!
 //! `PUT /api/gateway/enabled` `{"enabled": <bool>}` (NS7b,
 //! `fe/briefs/58-gateway-switch.md` section 4): the gateway's unit switched on
@@ -66,8 +73,8 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::checks::Refusal;
 use pai_core::client::ClientError;
-use serde_json::json;
-use std::net::{IpAddr, SocketAddr};
+use serde_json::{json, Value};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -221,6 +228,13 @@ pub(crate) fn routes(
             settings(connect, sessions, timeout, headers)
         }
     };
+    let interfaces = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap| {
+            let (connect, sessions) = (connect.clone(), sessions.clone());
+            interfaces(connect, sessions, timeout, headers)
+        }
+    };
     let settings_write = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         move |Path(setting): Path<String>,
@@ -228,6 +242,7 @@ pub(crate) fn routes(
               body: Result<Bytes, BytesRejection>| {
             settings_write(
                 connect.clone(),
+                timeout,
                 write_timeout,
                 sessions.clone(),
                 setting,
@@ -297,6 +312,7 @@ pub(crate) fn routes(
         )
         .route("/api/node/devices", axum::routing::get(devices))
         .route("/api/node/model-files", axum::routing::get(model_files))
+        .route("/api/node/interfaces", axum::routing::get(interfaces))
         .route("/api/settings", axum::routing::get(settings))
         .route(
             "/api/settings/{setting}",
@@ -334,6 +350,33 @@ async fn settings(
     let ask = tokio::task::spawn_blocking(move || connect(None)?.node_settings());
     match tokio::time::timeout(timeout, ask).await {
         Ok(Ok(Ok(reply))) => axum::Json(settings_json(&reply, cfg!(windows))).into_response(),
+        Ok(Ok(Err(failure))) => crate::manager_errors::manager_failure(failure, false),
+        Ok(Err(_)) => crate::session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        Err(_) => crate::session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
+    }
+}
+
+/// The answer to `GET /api/node/interfaces` (BL5): the machine's interfaces as
+/// the manager's `NodeInterfaces` lists them, each with its state, the loopback
+/// flag and its classed addresses, in the manager's order, to a signed-in
+/// reader. Asked as the bff's own account (`connect(None)`), the read moving no
+/// right, in one blocking task under a read's bound. Its failures are the
+/// settings read's: 503 `client-unavailable` when there is no manager or it
+/// answers past the bound, 502 `client-other` for anything else.
+async fn interfaces(
+    connect: Connect,
+    sessions: Arc<Sessions>,
+    timeout: std::time::Duration,
+    headers: HeaderMap,
+) -> Response<Body> {
+    if sessions.current(&headers).is_none() {
+        return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    }
+    let ask = tokio::task::spawn_blocking(move || connect(None)?.node_interfaces());
+    match tokio::time::timeout(timeout, ask).await {
+        Ok(Ok(Ok(list))) => {
+            axum::Json(pai_core::client::node_interfaces_json(&list)).into_response()
+        }
         Ok(Ok(Err(failure))) => crate::manager_errors::manager_failure(failure, false),
         Ok(Err(_)) => crate::session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
         Err(_) => crate::session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
@@ -392,9 +435,14 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> 
 /// connected to. The write runs under the write's limit: a time limit answers
 /// 503 while the write was never handed over the manager and 504
 /// `client-timeout` once it was, the file's outcome unknown
-/// ([`settings_failure`]).
+/// ([`settings_failure`]). The value is a literal `ip:port` line (NS4b) or the
+/// bind choice with its port (BL5), the two one choice ([`SettingValue`]); a
+/// `web.listen` write that moved answers the new address's url either way
+/// ([`moved_answer`], [`moved_bind_answer`]).
+#[allow(clippy::too_many_arguments)]
 async fn settings_write(
     connect: Connect,
+    timeout: std::time::Duration,
     write_timeout: std::time::Duration,
     sessions: Arc<Sessions>,
     setting: String,
@@ -424,8 +472,11 @@ async fn settings_write(
     // The write's name travels to the task; the failure mapping below names
     // the same setting for the 422's `field`.
     let written = setting.clone();
-    let write_value = value.clone();
+    let write_value = value.text();
     let write_expected = expected.clone();
+    // The connect the moved url's interface list is read with, once the write
+    // landed (BL5).
+    let read_connect = connect.clone();
     let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
         let client = connect(Some(user.as_str()))?;
         if !mine.may_write() {
@@ -436,7 +487,12 @@ async fn settings_write(
         Ok(())
     });
     match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(()))) => moved_answer(&setting, &value, &expected, &headers),
+        Ok(Ok(Ok(()))) => match value {
+            SettingValue::Literal(value) => moved_answer(&setting, &value, &expected, &headers),
+            SettingValue::Bind { bind, port } => {
+                moved_bind_answer(read_connect, timeout, &setting, &bind, port, &headers).await
+            }
+        },
         Ok(Ok(Err(failure))) => {
             settings_failure(&sessions, &session, failure, state.sent(), &setting)
         }
@@ -517,15 +573,151 @@ fn host_without_port(host: &str) -> String {
     }
 }
 
-/// The `{"value": <string>, "expected": <string>}` pair of a JSON body, or
-/// None: both keys, each of the JSON type. A body of any other shape (a key
-/// missing, a value that is not a string, a document that is not an object, no
-/// JSON) is None.
-fn setting_pair(headers: &HeaderMap, body: &[u8]) -> Option<(String, String)> {
+/// The answer to a `web.listen` write whose value was a bind choice (BL5):
+/// 200 `{"url": <url>}` with the url of the new address ([`moved_bind_url`]),
+/// the choice resolved over the manager's interface list read here as the
+/// bff's own account on a read's bound: the write landed, so the read only
+/// answers where to point the browser, and a manager that does not answer the
+/// list gives the loopback literal, the address the bff is reached at on every
+/// machine. 204 with no body for every other setting.
+async fn moved_bind_answer(
+    connect: Connect,
+    timeout: std::time::Duration,
+    setting: &str,
+    bind: &str,
+    port: u64,
+    headers: &HeaderMap,
+) -> Response<Body> {
+    if setting != "web.listen" {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    let ask = tokio::task::spawn_blocking(move || -> Vec<pai_core::bind::Interface> {
+        connect(None)
+            .ok()
+            .and_then(|client| client.node_interfaces().ok())
+            .map(|list| {
+                list.iter()
+                    .map(|iface| pai_core::bind::Interface {
+                        name: iface.name.clone(),
+                        addrs: iface.addresses.iter().map(|addr| addr.ip).collect(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let interfaces = tokio::time::timeout(timeout, ask)
+        .await
+        .ok()
+        .and_then(|joined| joined.ok())
+        .unwrap_or_default();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    // The manager judged the port before the write, so it is one.
+    let port = u16::try_from(port).unwrap_or_default();
+    (
+        StatusCode::OK,
+        axum::Json(json!({ "url": moved_bind_url(bind, port, &interfaces, host) })),
+    )
+        .into_response()
+}
+
+/// The url the web UI moves to after its bind choice changed it (BL5,
+/// ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port", (4)):
+/// `all` as the wildcard rule gives it ([`moved_url`]); `localhost` the
+/// loopback literal, whatever the `Host` names; an interface choice the
+/// request's `Host` when it is a literal among the choice's addresses, else
+/// the choice's first address; the loopback literal when the choice resolves
+/// to no address now. An IPv6 one is in brackets.
+fn moved_bind_url(
+    bind: &str,
+    port: u16,
+    interfaces: &[pai_core::bind::Interface],
+    host: &str,
+) -> String {
+    let host = if host.is_empty() { "localhost" } else { host };
+    let parsed = match pai_core::bind::parse(bind) {
+        Ok(parsed) => parsed,
+        // The manager judged the value before the write, so it parses; a value
+        // it does not hold gives the loopback literal, the address the bff is
+        // reached at on every machine.
+        Err(_) => return format!("http://127.0.0.1:{port}/"),
+    };
+    let authority = match &parsed {
+        pai_core::bind::Bind::All => host_without_port(host),
+        pai_core::bind::Bind::Members(members)
+            if members.as_slice() == [pai_core::bind::Member::Localhost] =>
+        {
+            "127.0.0.1".to_string()
+        }
+        pai_core::bind::Bind::Members(_) => {
+            let resolved = pai_core::bind::resolve(&parsed, interfaces);
+            let ip = host_ip(host)
+                .filter(|ip| resolved.contains(ip))
+                .or_else(|| resolved.first().copied())
+                .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            authority_of(ip)
+        }
+    };
+    format!("http://{authority}:{port}/")
+}
+
+/// The `Host` line's host as an IP literal: a name, or a host the line carries
+/// without a port, is None.
+fn host_ip(host: &str) -> Option<IpAddr> {
+    let host = host_without_port(host);
+    let host = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(&host);
+    host.parse().ok()
+}
+
+/// An IP as a url's authority: an IPv6 one in brackets.
+fn authority_of(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V6(v6) => format!("[{v6}]"),
+        IpAddr::V4(v4) => v4.to_string(),
+    }
+}
+
+/// The value of a settings write: a literal `ip:port` line (NS4b), or the bind
+/// choice with its port (BL5, ARCHITECTURE.md "Bind addresses as a choice, and
+/// a dynamic port"), which the manager reads as the JSON object of the two.
+enum SettingValue {
+    Literal(String),
+    Bind { bind: String, port: u64 },
+}
+
+impl SettingValue {
+    /// The value as the manager takes it on the wire: the literal as written,
+    /// or the JSON object text of the bind and the port.
+    fn text(&self) -> String {
+        match self {
+            SettingValue::Literal(value) => value.clone(),
+            SettingValue::Bind { bind, port } => json!({ "bind": bind, "port": port }).to_string(),
+        }
+    }
+}
+
+/// The `{"value": <string | {"bind", "port"}>, "expected": <string>}` pair of a
+/// JSON body, or None: both keys, `expected` a string, and `value` either a
+/// string or an object of `bind` (a string) and `port` (a number). A body of
+/// any other shape (a key missing, a value of another type, a document that is
+/// not an object, no JSON) is None.
+fn setting_pair(headers: &HeaderMap, body: &[u8]) -> Option<(SettingValue, String)> {
     let doc = session::json_body(headers, body)?;
-    let value = doc.get("value")?.as_str()?;
-    let expected = doc.get("expected")?.as_str()?;
-    Some((value.to_string(), expected.to_string()))
+    let expected = doc.get("expected")?.as_str()?.to_string();
+    let value = match doc.get("value")? {
+        Value::String(value) => SettingValue::Literal(value.clone()),
+        Value::Object(_) => SettingValue::Bind {
+            bind: doc.get("value")?.get("bind")?.as_str()?.to_string(),
+            port: doc.get("value")?.get("port")?.as_u64()?,
+        },
+        _ => return None,
+    };
+    Some((value, expected))
 }
 
 /// `{"key", "args"}` at `status`.

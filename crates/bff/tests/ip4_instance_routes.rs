@@ -1083,6 +1083,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "removable": true,
                 "instanceProfile": "alpha",
                 "hostname": "127.0.0.1",
+                "bind": "",
+                "dynamicPort": false,
                 "converged": true,
                 "reason": null,
                 "pendingRestart": false
@@ -1100,6 +1102,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "removable": true,
                 "instanceProfile": null,
                 "hostname": null,
+                "bind": "",
+                "dynamicPort": false,
                 "converged": true,
                 "reason": null,
                 "pendingRestart": true
@@ -1117,6 +1121,8 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "removable": true,
                 "instanceProfile": "beta",
                 "hostname": null,
+                "bind": "",
+                "dynamicPort": false,
                 "converged": false,
                 "reason": { "key": "over-memory", "args": ["alpha1", "2"] },
                 "pendingRestart": false

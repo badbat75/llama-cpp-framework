@@ -808,3 +808,8 @@ bind-no-address = "the bind choice names no address this node holds right now"
 # when the set goes empty and one when it is not empty any more.
 bind-set-empty = "the bind choice names no address this node holds: the service listens on nothing until an address comes back"
 bind-set-back = "the bind choice has an address again: the service listens on it"
+# The machine's interface list as `pai node interfaces` prints it (BL5,
+# ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"): the state
+# of one interface, its addresses' class is the manager's, not the line's.
+node-interfaces-up = "up"
+node-interfaces-down = "down"

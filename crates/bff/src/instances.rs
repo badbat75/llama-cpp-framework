@@ -14,7 +14,8 @@
 //!
 //! The manager holds every rule, so the bff reads only the shape of the body:
 //! three strings for the create, one for the profile switch, two for the
-//! address, a body it cannot read being 400 with the manager not connected to.
+//! address's earlier shape or three for its bind choice (BL5), a body it cannot
+//! read being 400 with the manager not connected to.
 //! The create's retired key is one of those bodies: a body naming
 //! [`SERVER_PROFILE`] at all is refused, never read as the instance profile that
 //! supersedes it. What the manager answers keeps its key and its args in
@@ -317,14 +318,17 @@ async fn set_profile(
     .await
 }
 
-/// `PUT /api/instances/{id}/address` `{"hostname", "port"}`: the address of the
-/// record's section, as the signed-in user. Both words are the manager's
-/// strings, a `null` hostname being the empty host that takes the key away. The
-/// session and the body answer first (400 `address-malformed`), the record of
-/// the instances answers the id next, and the revision is the `instances.ini`
-/// text read here, handed over so the manager's compare covers the record it is
-/// about to change. The port's range and a host that resolves are the manager's:
-/// its refusals are 422 `invalid-port` and 422 `invalid-hostname`.
+/// `PUT /api/instances/{id}/address`: the address of the record's section, as
+/// the signed-in user, in either of the two bodies ([`AddressWrite`]): the
+/// earlier `{"hostname", "port"}` pair, or the bind choice `{"bind", "port",
+/// "dynamicPort"}` (BL5, ARCHITECTURE.md "Bind addresses as a choice, and a
+/// dynamic port"), the two one choice. The session and the body answer first
+/// (400 `address-malformed`, a body that mixes the two shapes among them, the
+/// manager not connected to), the record of the instances answers the id next,
+/// and the revision is the `instances.ini` text read here, handed over so the
+/// manager's compare covers the record it is about to change. The port's range,
+/// a host that resolves and the bind choice are the manager's: its refusals are
+/// 422 `invalid-port`, 422 `invalid-hostname` and the `bind-*` keys.
 async fn set_address(
     connect: Connect,
     write_timeout: Duration,
@@ -340,24 +344,46 @@ async fn set_address(
         Ok(body) => body,
         Err(rejection) => return body_refusal(&rejection, "address-malformed"),
     };
-    let Some((host, port)) = address_of(&json_body(&headers, &body)) else {
+    let Some(write) = address_write(&json_body(&headers, &body)) else {
         return error(StatusCode::BAD_REQUEST, "address-malformed", &[]);
     };
-    write_affected(
-        connect,
-        write_timeout,
-        &sessions,
-        &session,
-        identity.user,
-        id,
-        |client| {
-            client
-                .read_file(INSTANCES)
-                .map(|file| file.map(|file| file.text).unwrap_or_default())
-        },
-        move |client, id, text| client.set_instance_address(id, &host, &port, text),
-    )
-    .await
+    let record = |client: &dyn ManagerClient| {
+        client
+            .read_file(INSTANCES)
+            .map(|file| file.map(|file| file.text).unwrap_or_default())
+    };
+    match write {
+        AddressWrite::Literal { host, port } => {
+            write_affected(
+                connect,
+                write_timeout,
+                &sessions,
+                &session,
+                identity.user,
+                id,
+                record,
+                move |client, id, text| client.set_instance_address(id, &host, &port, text),
+            )
+            .await
+        }
+        AddressWrite::Bind {
+            bind,
+            port,
+            dynamic,
+        } => {
+            write_affected(
+                connect,
+                write_timeout,
+                &sessions,
+                &session,
+                identity.user,
+                id,
+                record,
+                move |client, id, text| client.set_instance_bind(id, &bind, &port, dynamic, text),
+            )
+            .await
+        }
+    }
 }
 
 /// One of the two writes that carry no revision of their own, as the signed-in
@@ -417,19 +443,62 @@ async fn write_affected(
     }
 }
 
-/// The address body's two words, as the manager takes them: the host and the
-/// port, both strings, a `null` hostname being the empty host the manager's INI
-/// method removes the key with. A body that is not an object, a missing key, a
-/// port that is not a string, and a hostname that is neither a string nor
-/// `null`, are all none.
-fn address_of(body: &Option<Value>) -> Option<(String, String)> {
+/// What `PUT /api/instances/{id}/address` asks for, the two shapes of the
+/// address as the manager takes them (BL5): the earlier host/port pair, or the
+/// bind choice with its port and the dynamic flag.
+enum AddressWrite {
+    Literal {
+        host: String,
+        port: String,
+    },
+    Bind {
+        bind: String,
+        port: String,
+        dynamic: bool,
+    },
+}
+
+/// The address body, in either of the two shapes ([`AddressWrite`]): the
+/// `{"hostname", "port"}` pair, both strings, a `null` hostname being the empty
+/// host the manager's INI method removes the key with; or the bind choice
+/// `{"bind", "port", "dynamicPort"}`, `bind` the choice's text, `port` a number
+/// or `null` (the port the manager draws, when `dynamicPort` is set) and
+/// `dynamicPort` the flag. A body that names both shapes is a mix of the two
+/// and neither. A body that is not an object, a missing key, a port of the
+/// wrong type, a `dynamicPort` that is not a boolean, and a hostname that is
+/// neither a string nor `null`, are all none: 400 `address-malformed`, the
+/// manager not asked.
+fn address_write(body: &Option<Value>) -> Option<AddressWrite> {
     let top = body.as_ref()?.as_object()?;
+    if top.contains_key("bind") && top.contains_key("hostname") {
+        return None;
+    }
+    if let Some(bind) = top.get("bind") {
+        let dynamic = match top.get("dynamicPort") {
+            None => false,
+            Some(Value::Bool(flag)) => *flag,
+            Some(_) => return None,
+        };
+        let port = match top.get("port") {
+            None | Some(Value::Null) if dynamic => String::new(),
+            Some(Value::Number(port)) => port.to_string(),
+            _ => return None,
+        };
+        return Some(AddressWrite::Bind {
+            bind: bind.as_str()?.to_string(),
+            port,
+            dynamic,
+        });
+    }
     let host = match top.get("hostname")? {
         Value::Null => String::new(),
         Value::String(host) => host.clone(),
         _ => return None,
     };
-    Some((host, top.get("port")?.as_str()?.to_string()))
+    Some(AddressWrite::Literal {
+        host,
+        port: top.get("port")?.as_str()?.to_string(),
+    })
 }
 
 /// The one string of a body under `key`: a body that is not an object, a
@@ -538,6 +607,12 @@ fn refusal_answer(refusal: Refusal) -> Response {
         "not-whole-number-in-range" => {
             keyed(StatusCode::UNPROCESSABLE_ENTITY, "invalid-port", &args)
         }
+        // The bind choice's checks (BL5): the form's control is the choice
+        // itself, so every one of them names the `bind` field.
+        "bind-invalid"
+        | "bind-loopback-interface"
+        | "bind-interface-unknown"
+        | "bind-no-address" => refused(refusal.key, &refusal.values, "bind"),
         _ => (
             StatusCode::UNPROCESSABLE_ENTITY,
             axum::Json(json!({ "key": refusal.key, "args": refusal.values })),

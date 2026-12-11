@@ -731,6 +731,37 @@ impl Backend {
                 .set_instance_address(instance, host, port, record),
         }
     }
+
+    /// Set the bind choice and the port of the instance `instance` (BL5,
+    /// ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"):
+    /// `bind` the choice's text, `port` the port as text (the manager ignores
+    /// it when `dynamic`), and `record` the text [`Self::instances_record`]
+    /// just read, so a record that moved under the caller is the manager's
+    /// `Changed`. Answers what the write re-rendered.
+    pub fn set_instance_bind(
+        &self,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        record: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m
+                .client()?
+                .set_instance_bind(instance, bind, port, dynamic, record),
+        }
+    }
+
+    /// The machine's interfaces with their classed addresses (BL5), as the
+    /// manager lists them: the names a bind choice may hold.
+    pub fn node_interfaces(&self) -> Result<Vec<pai_core::bind::NodeInterface>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.node_interfaces(),
+        }
+    }
 }
 
 /// Whether `pai` starts llama-server when it launches, under backend

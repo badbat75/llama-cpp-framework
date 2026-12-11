@@ -867,7 +867,8 @@ async fn version(
 
 /// `GET /api/instances`: `[{"id", "label", "engine", "serverProfile", "state",
 /// "port", "tags", "instanceTags", "boot", "removable", "instanceProfile",
-/// "hostname", "converged", "reason", "pendingRestart"}]` in the manager's order, to a
+/// "hostname", "bind", "dynamicPort", "converged", "reason",
+/// "pendingRestart"}]` in the manager's order, to a
 /// signed-in reader, or
 /// `{"key": <strings key>, "args": []}`, never the manager's detail. The
 /// manager's row of the instance carries the server profile it runs, named as
@@ -886,7 +887,9 @@ async fn version(
 /// running one, whatever its state). `instanceProfile` is
 /// the instance profile the record binds and `hostname` the host of its
 /// section, each `null` when the record carries neither: the instance then takes
-/// its bind from its server profile. `converged`, `reason` and `pendingRestart`
+/// its bind from its server profile. `bind` is the instance's bind choice
+/// (canonical, empty when the section carries none) and `dynamicPort` the
+/// section's dynamic-port flag (BL5). `converged`, `reason` and `pendingRestart`
 /// are the manager's states of the row: `converged` false goes with a `reason`
 /// of `{"key", "args"}` naming the check the row fails, and `pendingRestart` is
 /// true when the running instance is not what the render says. With no live
@@ -931,6 +934,8 @@ async fn instances(
                     "removable": true,
                     "instanceProfile": row.and_then(|row| row.instance_profile.clone()),
                     "hostname": row.and_then(|row| row.hostname.clone()),
+                    "bind": row.map_or_else(String::new, |row| row.bind.clone()),
+                    "dynamicPort": row.is_some_and(|row| row.dynamic_port),
                     "converged": row.is_none_or(|row| row.converged),
                     "reason": row
                         .and_then(|row| row.reason.clone())

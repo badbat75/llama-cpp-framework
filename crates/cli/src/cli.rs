@@ -81,12 +81,33 @@ pub enum NodeCmd {
     Show,
     /// Write one setting; an empty value removes the file's line, the default
     /// then applying.
-    Set {
-        /// The setting to write.
-        setting: NodeSetting,
-        /// The value to write.
-        value: String,
-    },
+    Set(NodeSet),
+    /// The machine's interfaces with their addresses, as the manager lists
+    /// them (BL5): the names a bind choice may hold.
+    Interfaces,
+}
+
+/// `pai node set`'s args: the setting, and one of the two shapes of its
+/// value: the literal `ip:port` line, or the bind choice with its port
+/// (BL5, ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"),
+/// the two one choice.
+#[derive(Args, Debug)]
+#[command(group(
+    clap::ArgGroup::new("form").required(true).args(["value", "bind"])
+))]
+pub struct NodeSet {
+    /// The setting to write.
+    pub setting: NodeSetting,
+    /// The value to write: an `ip:port` literal for `web.listen` and
+    /// `gateway.listen`; empty removes the line.
+    pub value: Option<String>,
+    /// The bind choice: `all`, `localhost`, or interface names separated by
+    /// commas. With `--port`, it writes the setting as the choice.
+    #[arg(long, conflicts_with = "value", requires = "port")]
+    pub bind: Option<String>,
+    /// The port the bind choice listens on.
+    #[arg(long, requires = "bind")]
+    pub port: Option<u16>,
 }
 
 /// A setting `pai node set` writes (NS4b): the closed list, the command line's
@@ -791,7 +812,7 @@ pub enum InstanceCmd {
 
 #[derive(Args, Debug)]
 #[command(group(
-    clap::ArgGroup::new("what").required(true).multiple(true).args(["host", "clear_host", "port"])
+    clap::ArgGroup::new("what").required(true).multiple(true).args(["host", "clear_host", "port", "dynamic_port"])
 ))]
 pub struct InstanceAddress {
     /// The instance.
@@ -807,6 +828,15 @@ pub struct InstanceAddress {
     /// The port to listen on.
     #[arg(long)]
     pub port: Option<u16>,
+    /// The bind choice: `all`, `localhost`, or interface names separated by
+    /// commas (BL5). With `--port` or `--dynamic-port`, it writes the
+    /// instance's address as the choice.
+    #[arg(long, conflicts_with_all = ["host", "clear_host"])]
+    pub bind: Option<String>,
+    /// Draw the port from the node's engine port range, the manager keeping
+    /// it; a flag of a bind choice.
+    #[arg(long, requires = "bind", conflicts_with = "port")]
+    pub dynamic_port: bool,
 }
 
 // ── Dispatch & rendering ─────────────────────────────────────────────────
@@ -932,7 +962,8 @@ fn run_node(c: NodeCmd) -> Result<()> {
     let b = server_control::backend();
     match c {
         NodeCmd::Show => run_node_show(b),
-        NodeCmd::Set { setting, value } => run_node_set(b, setting, value),
+        NodeCmd::Set(a) => run_node_set(b, a),
+        NodeCmd::Interfaces => run_node_interfaces(b),
     }
 }
 
@@ -978,8 +1009,10 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
 /// line is the empty text. An empty value removes the line. The write is the
 /// command's only answer: no line on success, a refusal of the value as its
 /// `cli.toml` text; except a `web.listen` that moved, which prints the restart
-/// notice and the new address's url (NS5c).
-fn run_node_set(b: &server_control::Backend, setting: NodeSetting, value: String) -> Result<()> {
+/// notice and the new address's url (NS5c): the literal's, or the bind
+/// choice's first address on this machine (BL5).
+fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
+    let setting = a.setting;
     let key = setting.key();
     let expected = b
         .node_settings()
@@ -989,23 +1022,100 @@ fn run_node_set(b: &server_control::Backend, setting: NodeSetting, value: String
         .find(|row| row.name == key)
         .and_then(|row| row.value)
         .unwrap_or_default();
+    // The value the manager takes: the literal as written, or the bind choice
+    // with its port as the JSON object text (no serde_json in this crate): the
+    // two members, each as its own pair, the bind text escaped.
+    let value = match (&a.bind, a.port) {
+        (Some(bind), Some(port)) => {
+            format!("{{\"bind\":\"{}\",\"port\":{port}}}", json_escape(bind))
+        }
+        _ => a.value.unwrap_or_default(),
+    };
     b.set_node_setting(key, &value, &expected)
         .map_err(refused)?;
     if setting == NodeSetting::WebListen {
-        // The value as the manager writes it: an empty one is the install's
-        // address, so the comparison with the line already there reads that
-        // address, not the empty text.
-        let written = if value.is_empty() {
-            pai_core::bff_cfg::INSTALL_LISTEN.to_string()
-        } else {
-            value
-        };
-        if written != expected {
-            // A written value is the address the manager judged, so it parses.
-            let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
-            println!("{}", strings::t("node-set-restart"));
-            println!("{}", crate::web::web_url(moved));
+        match (a.bind, a.port) {
+            (Some(bind), Some(port)) => {
+                // The choice moved the address: the restart notice, then the
+                // choice's first address on this machine.
+                println!("{}", strings::t("node-set-restart"));
+                println!("{}", bind_url(&bind, port));
+            }
+            _ => {
+                // The value as the manager writes it: an empty one is the
+                // install's address, so the comparison with the line already
+                // there reads that address, not the empty text.
+                let written = if value.is_empty() {
+                    pai_core::bff_cfg::INSTALL_LISTEN.to_string()
+                } else {
+                    value
+                };
+                if written != expected {
+                    // A written value is the address the manager judged, so it
+                    // parses.
+                    let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
+                    println!("{}", strings::t("node-set-restart"));
+                    println!("{}", crate::web::web_url(moved));
+                }
+            }
         }
+    }
+    Ok(())
+}
+
+/// The text as the body of a JSON string (the quotes belong to the object
+/// around it): `"` and `\` escaped, `\n`, `\r` and `\t` as their two-letter
+/// escapes, the other control characters below 0x20 as `\u00XX` and the rest
+/// as written.
+fn json_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u00{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The url `pai node set` prints for a bind choice (BL5): the first address
+/// the choice resolves to on this machine, the loopback literal when the
+/// choice resolves to nothing here; the wildcard of `all` becomes loopback, as
+/// `pai web` opens it.
+fn bind_url(bind: &str, port: u16) -> String {
+    let ip = pai_core::bind::parse(bind)
+        .ok()
+        .and_then(|choice| {
+            pai_core::bind::resolve(&choice, &pai_core::bind::machine_interfaces())
+                .into_iter()
+                .next()
+        })
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    crate::web::web_url(std::net::SocketAddr::new(ip, port))
+}
+
+/// `pai node interfaces` (BL5): the machine's interfaces as the manager lists
+/// them, one line each: the name, the state and the addresses, `-` where the
+/// interface holds none. The names a bind choice may hold.
+fn run_node_interfaces(b: &server_control::Backend) -> Result<()> {
+    for iface in b.node_interfaces().map_err(refused)? {
+        let state = if iface.up {
+            strings::t("node-interfaces-up")
+        } else {
+            strings::t("node-interfaces-down")
+        };
+        let addresses: Vec<String> = iface.addresses.iter().map(|a| a.ip.to_string()).collect();
+        let addresses = if addresses.is_empty() {
+            "-".to_string()
+        } else {
+            addresses.join(", ")
+        };
+        println!("{}  {}  {}", iface.name, state, addresses);
     }
     Ok(())
 }
@@ -2436,24 +2546,37 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
             // record holds (an empty host is what takes the record's key away).
             let id = instance_of(b, &a.id)?;
             let record = b.instances_record().map_err(refused)?;
-            let held = |key: &str| {
-                pai_core::ini::section_keys(&record, &id)
-                    .into_iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| v)
-                    .unwrap_or_default()
-            };
-            let host = match (a.host, a.clear_host) {
-                (_, true) => String::new(),
-                (host, false) => host.unwrap_or_else(|| held("Hostname")),
-            };
-            let port = a
-                .port
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| held("Port"));
-            let aff = b
-                .set_instance_address(&id, &host, &port, &record)
-                .map_err(refused)?;
+            let aff = match a.bind.as_deref() {
+                // The bind choice (BL5): the port as typed, or the one the
+                // manager draws from the node's range.
+                Some(bind) => {
+                    let (port, dynamic) = if a.dynamic_port {
+                        (String::new(), true)
+                    } else {
+                        (a.port.map(|p| p.to_string()).unwrap_or_default(), false)
+                    };
+                    b.set_instance_bind(&id, bind, &port, dynamic, &record)
+                }
+                None => {
+                    let held = |key: &str| {
+                        pai_core::ini::section_keys(&record, &id)
+                            .into_iter()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, v)| v)
+                            .unwrap_or_default()
+                    };
+                    let host = match (a.host, a.clear_host) {
+                        (_, true) => String::new(),
+                        (host, false) => host.unwrap_or_else(|| held("Hostname")),
+                    };
+                    let port = a
+                        .port
+                        .map(|p| p.to_string())
+                        .unwrap_or_else(|| held("Port"));
+                    b.set_instance_address(&id, &host, &port, &record)
+                }
+            }
+            .map_err(refused)?;
             print_affected(b, &aff);
             Ok(())
         }
