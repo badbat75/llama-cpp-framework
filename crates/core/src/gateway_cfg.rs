@@ -41,6 +41,58 @@ pub struct Config {
     /// (BL2b D1: the address the manager's port and address judgments read),
     /// not the choice's whole list, which [`listen_set_over`] answers.
     pub bind: Option<crate::bind::Bind>,
+    /// The places of the gateway's cap (`InFlight`, 1 to 1024, GQ2a).
+    pub in_flight: u32,
+    /// The queue's length (`QueueLength`, 0 to 4096, GQ2a); 0 is no queue.
+    pub queue_length: u32,
+    /// The longest wait for a place, in seconds (`QueueWait`, 1 to 3600, GQ2a).
+    pub queue_wait: u32,
+    /// The body's limit, in MiB (`BodySize`, 1 to 1024, GQ2a).
+    pub body_size: u32,
+}
+
+/// The judge of `InFlight` (GQ2a), called by the gateway's start and the
+/// manager's save: 1 to 1024 places, else its refusal key.
+pub fn judge_in_flight(value: i64) -> Result<u32, &'static str> {
+    figure(value, 1, 1024, "gateway-in-flight-invalid")
+}
+
+/// The judge of `QueueLength` (GQ2a): 0 to 4096 (0 is no queue), else its
+/// refusal key.
+pub fn judge_queue_length(value: i64) -> Result<u32, &'static str> {
+    figure(value, 0, 4096, "gateway-queue-length-invalid")
+}
+
+/// The judge of `QueueWait` (GQ2a): whole seconds, 1 to 3600, else its
+/// refusal key.
+pub fn judge_queue_wait(value: i64) -> Result<u32, &'static str> {
+    figure(value, 1, 3600, "gateway-queue-wait-invalid")
+}
+
+/// The judge of `BodySize` (GQ2a): whole MiB, 1 to 1024, else its refusal
+/// key.
+pub fn judge_body_size(value: i64) -> Result<u32, &'static str> {
+    figure(value, 1, 1024, "gateway-body-size-invalid")
+}
+
+/// A figure within its bounds, or its refusal key (GQ2a).
+fn figure(value: i64, low: i64, high: i64, key: &'static str) -> Result<u32, &'static str> {
+    if (low..=high).contains(&value) {
+        Ok(value as u32)
+    } else {
+        Err(key)
+    }
+}
+
+/// A figure key of the file (GQ2a): a whole number, judged; a non-integer or
+/// a value out of the bounds is a refusal at the key's name.
+fn figure_key(
+    value: &str,
+    key: &str,
+    judge: fn(i64) -> Result<u32, &'static str>,
+) -> Result<u32, ConfigError> {
+    let number: i64 = value.parse().map_err(|_| refused(GATEWAY, key))?;
+    judge(number).map_err(|_| refused(GATEWAY, key))
 }
 
 /// A section or key that fails a rule. It names the section and the key,
@@ -83,6 +135,10 @@ struct Scanned {
     listen: SocketAddr,
     bind: Option<crate::bind::Bind>,
     port: Option<u16>,
+    in_flight: u32,
+    queue_length: u32,
+    queue_wait: u32,
+    body_size: u32,
 }
 
 /// The `[Gateway]` keys of an INI text, judged: a bad section or key is an
@@ -95,6 +151,11 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
         listen: DEFAULT_LISTEN,
         bind: None,
         port: None,
+        // The design's figures (GQ2a), the ones `Limits::DESIGN` holds.
+        in_flight: 32,
+        queue_length: 256,
+        queue_wait: 30,
+        body_size: 32,
     };
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {
@@ -119,6 +180,20 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
                 }
                 "Port" => {
                     out.port = Some(value.parse().map_err(|_| refused(GATEWAY, "Port"))?);
+                }
+                // The four figures of the limits (GQ2a), each judged; a
+                // value out of its bounds is refused at the key's name.
+                "InFlight" => {
+                    out.in_flight = figure_key(value, "InFlight", judge_in_flight)?;
+                }
+                "QueueLength" => {
+                    out.queue_length = figure_key(value, "QueueLength", judge_queue_length)?;
+                }
+                "QueueWait" => {
+                    out.queue_wait = figure_key(value, "QueueWait", judge_queue_wait)?;
+                }
+                "BodySize" => {
+                    out.body_size = figure_key(value, "BodySize", judge_body_size)?;
                 }
                 other => return Err(refused(GATEWAY, other)),
             }
@@ -160,6 +235,10 @@ fn parse_given(
         listen,
         source: scanned.source,
         bind: scanned.bind,
+        in_flight: scanned.in_flight,
+        queue_length: scanned.queue_length,
+        queue_wait: scanned.queue_wait,
+        body_size: scanned.body_size,
     })
 }
 

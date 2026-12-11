@@ -270,6 +270,15 @@ pub async fn serve_set(
         .map_err(|error| config_failure(&error, log.as_ref()))?;
     let limits = Limits {
         stop_grace: cadence.stop_grace,
+        // The file's four figures (GQ2a): the places, the queue over them,
+        // the wait for a place and the body's limit in bytes.
+        in_flight: config.in_flight as usize,
+        queue_length: config.queue_length as usize,
+        queue_wait: Duration::from_secs(u64::from(config.queue_wait)),
+        body_bytes: config.body_size as usize * 1024 * 1024,
+        // in_flight + queue_length + 32: the routes that take no place, like
+        // GET /v1/models and /health, get the 32 (GQ1, GQ2a).
+        connections: config.in_flight as usize + config.queue_length as usize + 32,
         ..Limits::DESIGN
     };
     let gateway = Arc::new(Gateway::new(log.clone()).with_limits(limits));

@@ -357,6 +357,10 @@ pub fn gateway_unit() -> String {
          # glibc's getifaddrs, which the bind choice reads, needs AF_NETLINK\n\
          # (ARCHITECTURE.md, the bind section's \"Linux units\").\n\
          RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
+         # At the file's bounds the connections and the upstream sockets pass\n\
+         # systemd's default soft limit of 1024 (ARCHITECTURE.md, \"The\n\
+         # connections cap follows\", GQ2a).\n\
+         LimitNOFILE=8192\n\
          Restart=on-failure\n\
          RestartSec=5\n\
          \n\

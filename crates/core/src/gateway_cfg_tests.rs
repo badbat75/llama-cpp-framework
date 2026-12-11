@@ -418,3 +418,154 @@ fn bl4_1_gateway_a_bind_on_port_zero_is_refused() {
         "port 0 in a choice is refused"
     );
 }
+
+/// GQ2a: a file without the four limit keys gives the design's defaults: 32
+/// places, a queue of 256, a 30 s wait and a 32 MiB body.
+#[test]
+fn gq2a_1_the_limits_default_when_their_keys_are_absent() {
+    let config = parse("[Gateway]\nListen = 127.0.0.1:23600\n").expect("parses");
+    assert_eq!(config.in_flight, 32, "InFlight defaults to 32");
+    assert_eq!(config.queue_length, 256, "QueueLength defaults to 256");
+    assert_eq!(config.queue_wait, 30, "QueueWait defaults to 30 s");
+    assert_eq!(config.body_size, 32, "BodySize defaults to 32 MiB");
+}
+
+/// GQ2a: `InFlight` takes 1 to 1024; the value on each bound is read, the value
+/// past either bound is refused, naming the key.
+#[test]
+fn gq2a_2_in_flight_takes_1_to_1024() {
+    assert_eq!(
+        parse("[Gateway]\nInFlight = 1\n")
+            .expect("1 parses")
+            .in_flight,
+        1
+    );
+    assert_eq!(
+        parse("[Gateway]\nInFlight = 1024\n")
+            .expect("1024 parses")
+            .in_flight,
+        1024
+    );
+    assert_eq!(
+        parse("[Gateway]\nInFlight = 0\n"),
+        Err(refused("Gateway", "InFlight"))
+    );
+    assert_eq!(
+        parse("[Gateway]\nInFlight = 1025\n"),
+        Err(refused("Gateway", "InFlight"))
+    );
+}
+
+/// GQ2a: `QueueLength` takes 0 to 4096 (0 is no queue); -1 and 4097 are refused.
+#[test]
+fn gq2a_3_queue_length_takes_0_to_4096() {
+    assert_eq!(
+        parse("[Gateway]\nQueueLength = 0\n")
+            .expect("0 parses")
+            .queue_length,
+        0
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueLength = 4096\n")
+            .expect("4096 parses")
+            .queue_length,
+        4096
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueLength = -1\n"),
+        Err(refused("Gateway", "QueueLength"))
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueLength = 4097\n"),
+        Err(refused("Gateway", "QueueLength"))
+    );
+}
+
+/// GQ2a: `QueueWait` takes whole seconds, 1 to 3600; 0 and 3601 are refused.
+#[test]
+fn gq2a_4_queue_wait_takes_1_to_3600_seconds() {
+    assert_eq!(
+        parse("[Gateway]\nQueueWait = 1\n")
+            .expect("1 parses")
+            .queue_wait,
+        1
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueWait = 3600\n")
+            .expect("3600 parses")
+            .queue_wait,
+        3600
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueWait = 0\n"),
+        Err(refused("Gateway", "QueueWait"))
+    );
+    assert_eq!(
+        parse("[Gateway]\nQueueWait = 3601\n"),
+        Err(refused("Gateway", "QueueWait"))
+    );
+}
+
+/// GQ2a: `BodySize` is whole MiB, 1 to 1024; 0 and 1025 are refused.
+#[test]
+fn gq2a_5_body_size_takes_whole_mib_from_1_to_1024() {
+    assert_eq!(
+        parse("[Gateway]\nBodySize = 1\n")
+            .expect("1 parses")
+            .body_size,
+        1
+    );
+    assert_eq!(
+        parse("[Gateway]\nBodySize = 1024\n")
+            .expect("1024 parses")
+            .body_size,
+        1024
+    );
+    assert_eq!(
+        parse("[Gateway]\nBodySize = 0\n"),
+        Err(refused("Gateway", "BodySize"))
+    );
+    assert_eq!(
+        parse("[Gateway]\nBodySize = 1025\n"),
+        Err(refused("Gateway", "BodySize"))
+    );
+}
+
+/// GQ2a: a figure that is not a whole number is refused, naming its key: a
+/// decimal, a word, a unit suffix.
+#[test]
+fn gq2a_6_a_non_integer_figure_is_refused_naming_its_key() {
+    for (key, bad) in [
+        ("InFlight", "2.5"),
+        ("QueueLength", "ten"),
+        ("QueueWait", "1.5"),
+        ("BodySize", "32M"),
+    ] {
+        assert_eq!(
+            parse(&format!("[Gateway]\n{key} = {bad}\n")),
+            Err(refused("Gateway", key)),
+            "{key} = {bad} is refused"
+        );
+    }
+}
+
+/// GQ2a: the judges the manager's save and the gateway's start share each
+/// refuse with their own key, and pass the value they are given.
+#[test]
+fn gq2a_7_each_figure_judge_refuses_with_its_own_key() {
+    assert_eq!(judge_in_flight(32), Ok(32));
+    assert_eq!(judge_in_flight(0), Err("gateway-in-flight-invalid"));
+    assert_eq!(judge_in_flight(1025), Err("gateway-in-flight-invalid"));
+    assert_eq!(judge_queue_length(256), Ok(256));
+    assert_eq!(judge_queue_length(-1), Err("gateway-queue-length-invalid"));
+    assert_eq!(
+        judge_queue_length(4097),
+        Err("gateway-queue-length-invalid")
+    );
+    assert_eq!(judge_queue_wait(30), Ok(30));
+    assert_eq!(judge_queue_wait(0), Err("gateway-queue-wait-invalid"));
+    assert_eq!(judge_queue_wait(3601), Err("gateway-queue-wait-invalid"));
+    assert_eq!(judge_body_size(32), Ok(32));
+    assert_eq!(judge_body_size(0), Err("gateway-body-size-invalid"));
+    assert_eq!(judge_body_size(1025), Err("gateway-body-size-invalid"));
+}

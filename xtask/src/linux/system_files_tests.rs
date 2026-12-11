@@ -4179,6 +4179,16 @@ fn gw4b_the_gateway_unit_bounds_its_starts_to_twelve_in_120_seconds() {
     assert!(unit_section.contains(&"StartLimitBurst=12"), "{unit}");
 }
 
+/// GQ2a: the gateway's file descriptors (its connections, its upstream sockets
+/// and its probes) pass systemd's default soft limit of 1024 at the bounds, so
+/// the unit raises it to 8192 (ARCHITECTURE.md, "The connections cap follows").
+#[test]
+fn gq2a_the_gateway_unit_raises_its_open_file_limit_to_8192() {
+    let unit = file(GATEWAY_UNIT);
+    let service = section(&unit, "[Service]");
+    assert!(service.contains(&"LimitNOFILE=8192"), "{unit}");
+}
+
 /// GW4b: the gateway waits for the network, the one that a LAN address needs.
 #[test]
 fn gw4b_the_gateway_unit_waits_for_the_network() {
