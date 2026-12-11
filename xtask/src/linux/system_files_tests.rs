@@ -891,6 +891,7 @@ fn sysusers_creates_the_service_user_in_the_gpu_groups_and_the_empty_group_pai()
             "m private-ai render",
             "m private-ai video",
             "g pai -",
+            "g pai-automation -",
         ],
         "{text}"
     );
@@ -983,7 +984,7 @@ fn polkit_lets_the_active_session_control_and_refuses_configure_where_no_rule_de
         ),
         "{text}"
     );
-    assert_eq!(text.matches("<action id=").count(), 2, "{text}");
+    assert_eq!(text.matches("<action id=").count(), 3, "{text}");
     assert_eq!(
         defaults(&text, "org.privateai.manager.control"),
         ("auth_admin".into(), "auth_admin".into(), "yes".into())
@@ -1001,12 +1002,22 @@ fn polkit_lets_the_active_session_control_and_refuses_configure_where_no_rule_de
 /// `null` when none does (`NOT_HANDLED`, so polkit falls back to the
 /// action's defaults).
 fn rules_answer(rules: &str, cases: &[(&str, &[&str])]) -> Vec<String> {
+    let in_session: Vec<(&str, &[&str], bool, bool)> = cases
+        .iter()
+        .map(|(id, groups)| (*id, *groups, true, true))
+        .collect();
+    rules_answer_in(rules, &in_session)
+}
+
+/// [`rules_answer`] for a caller in a given session: `local` is polkit's
+/// `subject.local`, `active` its `subject.active`.
+fn rules_answer_in(rules: &str, cases: &[(&str, &[&str], bool, bool)]) -> Vec<String> {
     use std::io::Write;
     let cases_js: Vec<String> = cases
         .iter()
-        .map(|(id, groups)| {
+        .map(|(id, groups, local, active)| {
             let g: Vec<String> = groups.iter().map(|g| format!("{g:?}")).collect();
-            format!("[{id:?}, [{}]]", g.join(", "))
+            format!("[{id:?}, [{}], {local}, {active}]", g.join(", "))
         })
         .collect();
     let script = format!(
@@ -1022,7 +1033,7 @@ fn rules_answer(rules: &str, cases: &[(&str, &[&str])]) -> Vec<String> {
              var cases = [{}];\n\
              cases.forEach(function (c) {{\n\
                var action = {{ id: c[0], lookup: function (k) {{ return undefined; }} }};\n\
-               var subject = {{ user: 'someone', local: true, active: true,\n\
+               var subject = {{ user: 'someone', local: c[2], active: c[3],\n\
                  isInGroup: function (g) {{ return c[1].indexOf(g) >= 0; }},\n\
                  isInNetGroup: function (g) {{ return false; }} }};\n\
                var r = null;\n\
@@ -1102,6 +1113,126 @@ fn polkit_rules_let_only_pai_members_configure_with_their_own_password() {
     assert!(
         rules.contains("Installed by the private-ai-framework-core package"),
         "{rules}"
+    );
+}
+
+// ── AU2: the group pai-automation and the right tune ────────────────
+
+/// `tune` is the third polkit action, `org.privateai.manager.tune`
+/// (ARCHITECTURE.md "Unattended clients", "The right: `tune`"): shipped
+/// with the defaults `no` `no` `no`, like `configure`, so a polkit that
+/// reads no rule refuses it. The design gives no description or message
+/// text for it: [`defaults`] pins only that both are non-empty.
+#[test]
+fn au2_the_policy_ships_tune_with_no_defaults() {
+    let text = polkit_policy();
+    assert_eq!(
+        defaults(&text, "org.privateai.manager.tune"),
+        ("no".into(), "no".into(), "no".into()),
+        "{text}"
+    );
+}
+
+/// A member of `pai-automation` holds `control` and `tune` from any
+/// session, active or not, with no password (ARCHITECTURE.md, "Who gets
+/// `tune`" and "`control`"): the rule answers `yes` for a local active,
+/// a local inactive and a remote caller alike.
+#[test]
+fn au2_a_pai_automation_member_holds_control_and_tune_from_any_session() {
+    let rules = polkit_rules();
+    let automation: &[&str] = &["pai-automation"];
+    let sessions = [(true, true), (true, false), (false, true), (false, false)];
+    let mut cases: Vec<(&str, &[&str], bool, bool)> = Vec::new();
+    for id in [
+        "org.privateai.manager.control",
+        "org.privateai.manager.tune",
+    ] {
+        for (local, active) in sessions {
+            cases.push((id, automation, local, active));
+        }
+    }
+    assert_eq!(
+        rules_answer_in(&rules, &cases),
+        vec!["yes"; cases.len()],
+        "{rules}"
+    );
+}
+
+/// The automation rule covers `control` and `tune` and no other action:
+/// a member gets no `configure` (it stays refused to everyone outside
+/// `pai`), and another action is left to the defaults (no value).
+#[test]
+fn au2_the_automation_rule_covers_control_and_tune_and_no_other_action() {
+    let rules = polkit_rules();
+    let cases: [(&str, &[&str]); 2] = [
+        ("org.privateai.manager.configure", &["pai-automation"]),
+        ("org.freedesktop.systemd1.manage-units", &["pai-automation"]),
+    ];
+    assert_eq!(rules_answer(&rules, &cases), ["no", "null"], "{rules}");
+}
+
+/// `tune` for a `pai` member asks for its own password and is kept, as
+/// `configure` is (`AUTH_SELF_KEEP`); every other caller is refused
+/// (`NO`), members of sudo, wheel or adm included.
+#[test]
+fn au2_tune_asks_a_pai_member_for_its_own_password_and_refuses_everyone_else() {
+    let rules = polkit_rules();
+    let tune = "org.privateai.manager.tune";
+    let cases: [(&str, &[&str]); 4] = [
+        (tune, &["pai"]),
+        (tune, &["alice", "adm", "pai", "plugdev"]),
+        (tune, &["sudo", "wheel", "adm"]),
+        (tune, &[]),
+    ];
+    assert_eq!(
+        rules_answer(&rules, &cases),
+        ["auth_self_keep", "auth_self_keep", "no", "no"],
+        "{rules}"
+    );
+}
+
+/// The `pai-automation` test comes before the `pai` one (ARCHITECTURE.md:
+/// "checked first, so a member of both groups ... gets no prompt"): a
+/// member of both holds `tune` and `control` with no prompt, while
+/// `configure` still asks its `pai` member for the password.
+#[test]
+fn au2_a_member_of_pai_and_pai_automation_gets_no_prompt_for_tune_and_control() {
+    let rules = polkit_rules();
+    let both: &[&str] = &["pai", "pai-automation"];
+    let cases: [(&str, &[&str]); 3] = [
+        ("org.privateai.manager.tune", both),
+        ("org.privateai.manager.control", both),
+        ("org.privateai.manager.configure", both),
+    ];
+    assert_eq!(
+        rules_answer(&rules, &cases),
+        ["yes", "yes", "auth_self_keep"],
+        "{rules}"
+    );
+}
+
+/// The group `pai-automation` is created empty: a sysusers.d group line
+/// after the group `pai` (the design says only "adds"; the position is
+/// this pin's assumption), and no member line names it.
+#[test]
+fn au2_sysusers_creates_the_empty_group_pai_automation_after_pai() {
+    let text = sysusers();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let pai = lines.iter().position(|l| *l == "g pai -");
+    let automation = lines.iter().position(|l| *l == "g pai-automation -");
+    let (Some(pai), Some(automation)) = (pai, automation) else {
+        panic!("no `g pai-automation -` line after `g pai -`:\n{text}");
+    };
+    assert!(automation > pai, "{text}");
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.starts_with("m ") && l.split_whitespace().nth(2) == Some("pai-automation")),
+        "the group pai-automation is shipped empty:\n{text}"
     );
 }
 

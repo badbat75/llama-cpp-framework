@@ -67,6 +67,9 @@ const ENGINE_DEFAULTS: &str = "/usr/share/private-ai/llama.cpp";
 /// The group of the administrators, who may change the configuration
 /// (`PAI_GROUP` in the manager).
 const ADMIN_GROUP: &str = "pai";
+/// The group of the unattended clients, who hold `control` and `tune` with
+/// no password from any session (ARCHITECTURE.md "Unattended clients").
+const AUTOMATION_GROUP: &str = "pai-automation";
 /// Asks the system bus to read its policies again.
 const RELOAD_BUS: &str =
     "busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig";
@@ -427,7 +430,7 @@ pub fn polkit_policy() -> String {
          <!--\n{}-->\n\
          <policyconfig>\n  \
            <vendor>Private AI Framework</vendor>\n\
-         {}{}\
+         {}{}{}\
          </policyconfig>\n",
         header(" "),
         action(
@@ -442,17 +445,26 @@ pub fn polkit_policy() -> String {
             "Authentication is required to change the configuration of the llama.cpp servers",
             ["no", "no", "no"],
         ),
+        action(
+            "tune",
+            "Tune the model profiles of the llama.cpp servers",
+            "Authentication is required to tune the model profiles of the llama.cpp servers",
+            ["no", "no", "no"],
+        ),
     )
 }
 
-/// The sysusers.d entry of the service user.
+/// The sysusers.d entry of the service user. The group `pai-automation`
+/// is created empty: its members are added by the administrator, never by
+/// a package (ARCHITECTURE.md "Unattended clients").
 pub fn sysusers() -> String {
     format!(
         "{}\n\
          u private-ai - \"Private AI Framework\" /var/lib/private-ai\n\
          m private-ai render\n\
          m private-ai video\n\
-         g {ADMIN_GROUP} -\n",
+         g {ADMIN_GROUP} -\n\
+         g {AUTOMATION_GROUP} -\n",
         header("#")
     )
 }
@@ -467,15 +479,32 @@ pub fn bff_sysusers() -> String {
     )
 }
 
-/// The polkit rules of the manager's actions: `configure` for the members of
-/// the administrators' group with their own password, refused to everyone
-/// else; any other action left to its defaults. ECMAScript 5, which polkit
-/// runs (polkit(8) "AUTHORIZATION RULES").
+/// The polkit rules of the manager's actions: a member of the automation
+/// group holds `control` and `tune` with no password, from any session
+/// (checked first, so a member of both groups is not prompted); `configure`
+/// for the members of the administrators' group with their own password and
+/// `tune` the same, refused to everyone else; any other action left to its
+/// defaults. ECMAScript 5, which polkit runs (polkit(8) "AUTHORIZATION
+/// RULES").
 pub fn polkit_rules() -> String {
     format!(
         "{}\n\
          polkit.addRule(function (action, subject) {{\n    \
+             if ((action.id == \"org.privateai.manager.control\"\n            \
+                     || action.id == \"org.privateai.manager.tune\")\n        \
+                 && subject.isInGroup(\"{AUTOMATION_GROUP}\")) {{\n        \
+                 return polkit.Result.YES;\n    \
+             }}\n\
+         }});\n\
+         polkit.addRule(function (action, subject) {{\n    \
              if (action.id == \"org.privateai.manager.configure\") {{\n        \
+                 return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
+                     ? polkit.Result.AUTH_SELF_KEEP\n            \
+                     : polkit.Result.NO;\n    \
+             }}\n\
+         }});\n\
+         polkit.addRule(function (action, subject) {{\n    \
+             if (action.id == \"org.privateai.manager.tune\") {{\n        \
                  return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
                      ? polkit.Result.AUTH_SELF_KEEP\n            \
                      : polkit.Result.NO;\n    \

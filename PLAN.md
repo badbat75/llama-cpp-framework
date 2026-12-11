@@ -157,7 +157,7 @@ run stays the agents' rule.
 
 - AU1 (manager): `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
   entry, the two instance profile reads); everything else stays `configure`.
-- AU2 (xtask): the polkit policy, rules and the sysusers line for the group, shipped empty.
+- AU2 built (the `tune` action, the `pai-automation` rule first, the empty group; its texts the coordinator's wording, the design gave none).
 - AU3 (manager): `account=<name>` in every manager record.
 - AU4 (Windows): the MSI group, `allowed`, the pipe ACE from the looked-up SID (type-checked, a CI
   install).
