@@ -29,7 +29,7 @@ Grounded in:
   same three states and the same reason; it differs on purpose only in not naming the instance inside
   the reason (the page and the tile already show the name beside it).
 
-Criterion ids: `67 SF.n` (BLs5), `67 DV.n` (DV2) and `67 DB.n` (DV2b, Part C); `67 DB.` is not used in `fe/src` today.
+Criterion ids: `67 SF.n` (BLs5), `67 DV.n` (DV2), `67 DB.n` (DV2b, Part C), `67 SC.n` and `67 SD.n` (BLs5c and BLs5d, Part D) and `67 DC.n` (DV2c, Part E).
 
 ---
 
@@ -594,3 +594,266 @@ Answered 2026-12-11: (a) to 1, 2 and 3 (the user); (a) to 4 (the coordinator, th
 5. **Stop of a starting instance (BLs5b)** needs no new verb on Linux (`StopUnit` with `replace`); the
    Windows CI step the design already plans should cover a Stop during `SERVICE_START_PENDING` before
    BLs5b ships there.
+
+---
+
+## Part D: BLs5c, the reason's place, its cap and the run it belongs to
+
+From the designer's BLs5a review, with the user's decisions of 2026-12-11. Criterion ids `67 SC.n`
+(web, BLs5c) and `67 SD.n` (bff and manager, BLs5d, which comes first); neither prefix is used in
+`fe/src`, `fe/ux` or `crates/` today. BLs5d is a backend slice; this part states only what the web
+needs from it.
+
+### D1. As built (measured 2026-12-11, `build/ux-review/bls5c-dv2c/measure.js`, Chromium)
+
+- **Instance page**: the reason sits 12 px under the state line and 4 px above the run buttons, at 1280
+  and 320 px alike: the state `p` keeps the body's `margin-bottom: var(--space-3)` and
+  `.instance-failure` has `margin: 0 0 var(--space-1)`. The reason reads as the buttons' caption, not
+  the state's.
+- **Tile**: the reason is whole. The bind line is 5 lines (132 px) in the 233 px tile at 1280 px;
+  SF.11's 300-character line is 16 lines (422 px), taller than the rest of the tile.
+- **The SF.7 gate** compares the reason (`sameFailure`): a retry that fails with the same line (the
+  port still taken, the user's case) is read as the old state until the 60 s deadline, then says
+  `run-timeout`. One minute of "Starting llama-server…" for a run that died in 200 ms.
+- **`run-failed`** is also the alert of a Stop whose read settles Failed (`InstancePage.tsx` ~280,
+  `Instances.tsx` ~780 take any action), so the user's new text "did not start" would be false there.
+
+### D2. What the user sees
+
+**1. The reason belongs to the state (page).** On the instance page the reason line sits **4 px or
+less** under the state line and **12 px or more** above whatever follows it (the stale-state Notice,
+the unfit Notice or the run buttons), at 1280 and 320 px. Build (measured by injection, three engines,
+1280 and 320 px, 100 % and 200 % text: 4 px and 12 px): the state paragraph gets the class
+`instance-state`; `.instance-state:has(+ .instance-failure) { margin-bottom: var(--space-1) }`;
+`.instance-failure`'s margin becomes `0 0 var(--space-3)`. With no reason line the state paragraph
+keeps its 12 px. (`:has()` is used in the sheet already: `.nav a:has(> .icon)`, `.check:has(...)`.)
+The tile is not changed: its reason already sits 4 px under the head row (`.tile-failure` margin-top
+`--space-1`) and the engine line or the facts' hairline follows.
+
+**2. The tile shows 3 lines at most.** `p.tile-failure` is cut after its third line with an ellipsis:
+`display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden`, beside
+the `overflow-wrap: anywhere; min-width: 0` it has. The prefixed trio is the form MDN documents as
+working together and staying supported; the unprefixed `line-clamp` is "not Baseline"
+(https://developer.mozilla.org/en-US/docs/Web/CSS/-webkit-line-clamp,
+https://developer.mozilla.org/en-US/docs/Web/CSS/line-clamp). Measured by injection: exactly 3 lines in
+Chromium, Firefox and WebKit at 1280 and 320 px, at 100 % and 200 % text and with the 1.4.12 spacing,
+no sideways scroll (`build/ux-review/bls5c-dv2c/inject.js`). The text in the DOM stays whole (only
+painting is cut), so a screen reader reads the whole reason on the tile. No tooltip, no "more" link: the
+tile's name is already the link to the instance page, where the line is whole. The instance page's
+line is not capped; the alert's visually hidden copy (SF.5) stays whole on both.
+
+**3. The new run is told apart by its run id.** The bff's row `failure` gains `run`, an opaque string
+naming the failed run (BLs5d, D4). At the click on Start, Stop or Restart the gate keeps the shown
+row's `failure` with its `run` (as today, and only when the row shows a reason). Then each read:
+- `failed` whose `failure.run` equals the gate's `run`: the old state; it settles nothing and the
+  reason line stays hidden (as today);
+- `failed` whose `failure.run` differs from the gate's: the new run failed; it settles at once, the
+  alert and the reason line show that read's reason, **even when the reason's key and args are the
+  same as the old one's** (the user's retry on a taken port);
+- **fallback, when the gate's `run` or the read's is absent** (an older bff, a manager that cannot
+  read an invocation: Windows answers no reason today, BLs6): today's rule, the same key and args are
+  the old state and anything else settles; a same-line retry then waits for the deadline, which
+  clears the gate and shows the line again under `run-timeout` (as built);
+- any other state ends the gate (as today).
+`run` is compared, never shown, never announced, and is not part of the reason's text.
+
+**4. The texts of the outcome.** The alert of a Start or Restart whose read settles Failed with a
+reason reads `run-failed` "llama-server did not start." (the user's choice), then the hidden reason.
+A Stop whose read settles Failed with a reason reads the new `run-stop-failed` "llama-server stopped
+with an error.", then the hidden reason (it would otherwise say "did not start" for a stop). With
+`failure` null every action keeps `run-ended-failed`. Page and tile alike.
+
+### D3. Strings
+
+| Key | English |
+| --- | --- |
+| `run-failed` (changed) | `llama-server did not start.` |
+| `run-stop-failed` (new) | `llama-server stopped with an error.` |
+
+### D4. What the bff and the manager must add (BLs5d, before BLs5c)
+
+The manager keys its reason cache by the unit's `InvocationID` already
+(`crates/manager/src/manager/service.rs` `failure_read` ~5599, `Service::invocation` ~307; on Linux the
+hex of the unit's `InvocationID` property, `crates/manager/src/manager/dbus.rs` ~2826). The web needs
+it on the row; the shape on the bus and the pipe is the architect's (`ARCHITECTURE.md` BLs), and the
+protocol version moves with it (`pipe.rs` ~68).
+
+- **67 SD.1** `InstanceFailure` (and its `As` form, bus and pipe) answers the run beside the reason:
+  the invocation the reason was read for, the same string the cache keys it by; none when the service
+  manager gives no invocation (the default `Service::invocation`, Windows today).
+- **67 SD.2** `GET /api/instances`: a failed row's `failure` is `{key, args, run}`, `run` that string;
+  with no invocation the object has no `run` member (not `null`, not `""`). Every other rule of
+  `failure` is unchanged (null for any other state and for a reason that cannot be read).
+- **67 SD.3** Two reads of one failed run answer the same `run`; a new run of the same unit that fails
+  with the same line answers another `run` (a fake `Service` whose invocation changes between the two).
+- Exposure: the value is no secret. Any local account reads a unit's `InvocationID` without a right
+  (`systemctl show -p InvocationID private-ai-manager.service` answered uid 1000 on this node,
+  2026-12-11), and the reason it rides with is already gated as `control`.
+
+### D5. Accessibility (WCAG 2.2 AA)
+
+- The cut tile keeps the whole reason reachable: the instance page, one link away, shows it whole,
+  which is the condition Understanding 1.4.12 sets for truncation ("so long as the content is still
+  available", the truncated text "revealed on the linked page",
+  https://www.w3.org/WAI/WCAG22/Understanding/text-spacing.html;
+  [1.4.12](https://www.w3.org/TR/WCAG22/#text-spacing)). The clamp counts lines, so 200 % text and
+  the 1.4.12 spacing give 3 taller lines, never a half-cut line
+  ([1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)), and nothing scrolls sideways at 320 px
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)): measured in D2.2.
+- The ellipsis says visually that the text goes on; the DOM text is whole, so a screen reader is
+  not cut ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)).
+- The reason's spacing ties it to the state it qualifies, by proximity
+  ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships); the grouping is visual, the reading
+  order is unchanged, [1.3.2](https://www.w3.org/TR/WCAG22/#meaningful-sequence)).
+- A same-line retry is now announced at once in the alert
+  ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages)), instead of a minute of "Starting".
+
+### D6. Acceptance criteria, BLs5c (prefix `67 SC.`)
+
+1. **67 SC.1** `failureIn` keeps `run` when it is a non-empty string, and the Failure has no `run`
+   otherwise (absent, not a string, empty); a `run` of any other type does not void the reason.
+2. **67 SC.2** Page, a row `failed` with line A and `run` `r1`; click Start; reads answer `failed`
+   line A `r1` (reason line hidden, status `run-starting`, verbs `aria-disabled`), then `failed` line
+   A `r2`: the status empties, the alert reads `run-failed` "llama-server did not start." with the
+   hidden `Reason: A`, and `p.instance-failure` shows A again; no more than 2 reads after the 204.
+3. **67 SC.3** Same as SC.2 on the Overview tile (its own follow, SF.8): the tile's alert and
+   `p.tile-failure` show at the `r2` read.
+4. **67 SC.4** Fallback: the same sequence with no `run` on either read keeps today's SF.7 rule (the
+   `failed` line A reads keep the line hidden and settle nothing until the deadline, which shows
+   `run-timeout` and the line); a row with `run` at the click and a read without it (or the reverse)
+   follows the same fallback.
+5. **67 SC.5** A Stop whose read settles `failed` with a reason: the alert reads `run-stop-failed`
+   with the hidden reason, never `run-failed`; with `failure` null it reads `run-ended-failed`.
+   (Amends the test of SF.5 that names "llama-server failed.": it takes the new text.)
+6. **67 SC.6** The state paragraph of the instance page has the class `instance-state`; the sheet holds
+   `.instance-state:has(+ .instance-failure)` with `margin-bottom: var(--space-1)` and
+   `.instance-failure` with `margin: 0 0 var(--space-3)` (a sheet test, as `HearthTokens.test.ts`
+   reads rules).
+7. **67 SC.7** The sheet's `.tile-failure` holds `display: -webkit-box`, `-webkit-box-orient: vertical`,
+   `-webkit-line-clamp: 3` and `overflow: hidden`; `.instance-failure` holds none of them.
+8. **67 SC.8** Strings: `run-failed` reads exactly "llama-server did not start."; `run-stop-failed`
+   exists with "llama-server stopped with an error."; `strings.test.ts` green.
+9. **67 SC.9** UX check (`fe/ux/check.js`, `fe/ux/stub.py`): the stub's `failure=` rows carry
+   `run` (`r1`); a new state `overview-failed-long` (`inst=failed&failure=long`, `#/`) with a probe
+   that reads `p.tile-failure`'s height at most 3 line heights plus 1 px and its `scrollHeight`
+   greater than its `clientHeight`; the `instance-failed` state gains a probe that reads the gap
+   from the state paragraph's bottom to the reason's top at most 4 px and from the reason's bottom
+   to the next element's top at least 12 px. Both pass axe-core, light and dark, three engines,
+   1280 and 320 px.
+
+### D7. Out of scope (BLs5c)
+
+- A gate when the row showed Failed with no reason at the click (`failure` null): as built, the first
+  `failed` read settles; on Windows that can be the old state until BLs6 gives reasons there.
+- Showing the run id, the start time of the run, or a "show more" on the tile.
+- The node page and Settings > Gateway.
+
+---
+
+## Part E: DV2c, the outside rows' names, one label span, the cpu note
+
+From the designer's DV2b review (2026-12-11). Criterion ids `67 DC.n`; the prefix is not used in
+`fe/src` or `fe/ux` today.
+
+### E1. As built (screenshots `build/ux-review/dv2b/`)
+
+- Under **set**, the rows' devices come from the limited probe (`limitedProbe`, the server profile's
+  GPUs only), so an outside row has no device: `CUDA0 (not among the server profile's GPUs)` with no
+  product name and no memory line, while the same GPU under **cpu** reads `CUDA0 NVIDIA GeForce RTX
+  5080 (not among ...)` and `15.9 GiB, 14.8 GiB free`. The user cannot tell which card CUDA0 is.
+- The label's name and suffix are bare text after `span.gpu-id`, an anonymous item of the wrapping
+  flex label: when it does not fit beside the id it drops whole under the box, so the sentence starts
+  under the checkbox at the row's left edge and the id sits alone on the first line.
+- The cpu note repeats the list: "CUDA0, ROCm0: the server profile runs on the CPU only, ...
+  Uncheck CUDA0, ROCm0 ...", while under cpu every row is outside and says so on its own line.
+- The set note is 358 px wide at 1280 px (the field grid's control column: the fieldset 622 px, the
+  label column 248 px).
+
+### E2. What the user sees
+
+**1. Every row's name and memory come from the node's probe.** A row's product name and memory line
+are the node's probe's (`nodeProbe`, the GPU card's own read), whichever case applies; the limited
+probe still decides which unchecked GPUs take a row (only the set's, Part C) and nothing else. So an
+outside row under set reads `CUDA0 NVIDIA GeForce RTX 5080 (not among the server profile's GPUs)` with
+its memory line, as under cpu. "(not detected)" keeps its rule: an inside id the node's probe, once
+answered, does not list. An outside id the node's probe does not list reads the id and the outside
+suffix only (no "(not detected)", C6).
+
+**2. The id, name and suffix are one inline span.** The label holds the checkbox and one
+`span.gpu-label`, which holds `span.gpu-id`, a space, the product name, a space and the suffix (each
+part only when present, single spaces between, none at the ends). The span is the label's flex item
+beside the box, `flex: 1 1 0; min-width: 0`, so the words wrap as one sentence after the box (a
+hanging indent: the second line starts under the id, not under the checkbox). The box sits on the
+first line: `.check-list.gpu-rows > li > .check { align-items: flex-start; flex-wrap: nowrap }` and
+the box `font: inherit; margin-top: calc((1lh - 1.25rem) / 2)` (`font: inherit` gives the input the
+body's line height; without it `1lh` is the control font's and the box sat 2 to 6 px high). Measured
+by DOM injection in Chromium, Firefox and WebKit at 1280 and 320 px, 100 % and 200 % text: the
+box's centre on the first line's centre within 0.1 px, the span 8 px after the box, no sideways
+scroll (`build/ux-review/bls5c-dv2c/label.js`, `label-1280.png`, `label-320.png`). The rule is
+written on `ul.gpu-rows`, the one GPU list (the entry's, through `EntryCards`); the accessible name is
+unchanged (the same words, in the same order).
+
+**3. The cpu note drops its leading list.** `instance-profile-entry-gpu-outside-note-cpu` becomes
+"The server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck
+{0} so this list matches what runs." The set note keeps its "{0}: " (there only some rows are
+outside, so the note says which).
+
+**4. The set note's width: dropped, measured.** A wider note would have to span the field grid's two
+columns (622 px instead of 358 px), leaving the control column the rest of the field keeps and
+sitting under the legend's column: it breaks the field's one left edge (`fe/DESIGN.md` 5.1, the
+label column) for a note that is shown only while a pin is outside. At 358 px it reads about 40
+characters a line, 5 lines for the longest set note at 1280 px; with E2.3 the cpu note loses its
+repeated list too. Not worth it (designer's judgement, a preference).
+
+### E3. Strings
+
+| Key | English |
+| --- | --- |
+| `instance-profile-entry-gpu-outside-note-cpu` (changed) | `The server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.` |
+
+### E4. Accessibility (WCAG 2.2 AA)
+
+- The product name on an outside row identifies the GPU the user is asked to uncheck
+  ([3.3.3 Error Suggestion](https://www.w3.org/TR/WCAG22/#error-suggestion),
+  [1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)); the memory line describes its box as
+  every row's does.
+- The label's words are the checkbox's accessible name, unchanged in order, so the visible label is
+  in the name ([2.5.3 Label in Name](https://www.w3.org/TR/WCAG22/#label-in-name)). The whole label
+  stays the box's click target ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
+- The span wraps at 320 px and at 200 % text without sideways scroll
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow), [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)).
+
+### E5. Acceptance criteria, DV2c (prefix `67 DC.`)
+
+The probe is the stub's (CUDA0 "NVIDIA GeForce RTX 5080", ROCm0, Vulkan0, answered with a moment).
+
+1. **67 DC.1** set `ROCm0,ROCm1`, entry `device = CUDA0,ROCm0`: the CUDA0 row's label reads `CUDA0
+   NVIDIA GeForce RTX 5080 (not among the server profile's GPUs)` (the suffix
+   `instance-profile-entry-gpu-outside`) and the row has its memory line, the box described by it;
+   no Vulkan0 row (unchecked and outside the set: Part C keeps it out).
+2. **67 DC.2** set `ROCm0`, entry `device = Gone9` (in no probe): the Gone9 row's label reads `Gone9
+   (not among the server profile's GPUs)`, no memory line, no "(not detected)".
+3. **67 DC.3** set `ROCm0,ROCm1` with ROCm1 not in the probe, entry `device = ROCm1`: the row reads
+   `ROCm1 (not detected)`, as today.
+4. **67 DC.4** In every GPU list row the label's element children are exactly the `input` and one
+   `span.gpu-label`, which holds `span.gpu-id`; the label's text is the id, the name and the suffix
+   joined by single spaces with none at the ends (cpu, set and all cases; the GPU list renders only
+   on the entry page today, through `EntryCards`).
+5. **67 DC.5** The sheet holds `.check-list.gpu-rows > li > .check` with `align-items: flex-start`
+   and `flex-wrap: nowrap`, its `input` with `font: inherit` and `margin-top: calc((1lh - 1.25rem) / 2)`,
+   and `.gpu-label` with `flex: 1 1 0` and `min-width: 0`.
+6. **67 DC.6** cpu, entry `device = CUDA0,ROCm0`: the Notice reads exactly
+   `instance-profile-entry-gpu-outside-note-cpu` with `{0}` `CUDA0, ROCm0`, and starts "The server
+   profile runs on the CPU only"; the set note is unchanged (DB.4). (Amends DB.4's cpu half and
+   DB.12's `instance-profile-entry-devices-cpu` expectation, which take the new text.)
+7. **67 DC.7** Strings: the changed text of E3, exactly; no new key.
+8. **67 DC.8** UX check: `instance-profile-entry-devices-outside` (`devices=pick`) expects the CUDA0
+   row's `span.gpu-label` to contain the stub's CUDA0 product name, and a probe that reads every
+   `ul.gpu-rows` box centre within 1 px of its label's first line centre (the span's top plus half
+   its line height) at 1280 and 320 px. Passes axe-core, light and dark, three engines.
+
+### E6. Out of scope (DV2c)
+
+- Widening the set note (E2.4).
+- The memory line's left edge (it stays at the row's edge, under the box, as every GPU row's).
+- Rows for set ids the probe lacks (C6), `device-draft`, `mmproj-device`, the server profile page.

@@ -703,8 +703,10 @@ Each is one React component, reused by every page.
   fieldset after the last row; the checked rows (the value) get `aria-invalid` and `aria-describedby`
   the error, and focus goes to the first checked row.
   - **GPU list** (the model profile page's GPU distribution, brief 14): a Checkbox list of the host's
-    GPUs whose rows are `li` of a `ul role="list"`; the label holds the id (monospace, weight 600)
-    and the product name, a `--muted` memory line describes the checkbox. Every row
+    GPUs whose rows are `li` of a `ul role="list"`; the label holds the checkbox and one inline span
+    with the id (monospace, weight 600), the product name and any suffix, wrapping as one sentence
+    after the box, the box on its first line (brief 67 DC); a `--muted` memory line describes the
+    checkbox. Every row
     (`ul.check-list.gpu-rows`, brief 32 L3) has the same lines from the same left edge: the name; the
     memory, with the Blocks or Weight group after it; the slider; its range and share; the Move
     buttons. Rows are `--space-4` apart, Auto and Even `--space-3` under the last. A checked row
@@ -825,9 +827,12 @@ Each is one React component, reused by every page.
   subject is that one state (Settings > Gateway) says a settled change once in its status line
   (section 6, Live state; brief 59). **Failure reason** (brief 67): a Failed instance whose list row
   carries a `failure` shows "Reason: ..." right after its state (the page's state line, the tile's
-  head row), body colour, the engine's line in `span.mono` and a keyed reason in the body font, whole
-  and wrapping (`overflow-wrap: anywhere; min-width: 0`), not live; it stays while the row says
-  Failed and is hidden from the user's own Start or Restart until that run's outcome. Under forced colours the
+  head row), body colour, the engine's line in `span.mono` and a keyed reason in the body font,
+  wrapping (`overflow-wrap: anywhere; min-width: 0`), not live; on the page it is whole, 4 px under the
+  state and 12 px above what follows, on the tile cut after 3 lines with an ellipsis (the page, one
+  link away, shows it whole; the DOM text stays whole); it stays while the row says Failed and is
+  hidden from the user's own Start, Stop or Restart until that run's outcome, a new run told apart by
+  the row's run id (brief 67 Part D). Under forced colours the
   shape opts out of the forced palette (`forced-color-adjust: none`) and paints itself in
   `CanvasText`, so the five shapes stay distinct in the user's own colours
   ([CSS Color Adjustment 1, 3.2](https://www.w3.org/TR/css-color-adjust-1/#forced-color-adjust-prop);
