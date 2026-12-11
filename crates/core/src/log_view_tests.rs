@@ -411,3 +411,182 @@ fn lv1c_a_gateway_key_next_to_multibyte_characters_is_masked() {
     assert!(!out.contains(&key), "{out}");
     assert!(out.contains("é***é ok"), "{out}");
 }
+
+/// LV1d: a JSON value with an escaped quote is masked to its real closing
+/// quote, the text after it kept.
+#[test]
+fn lv1d_an_escaped_quote_does_not_end_the_masked_value() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"Authorization\": \"tok\\\"LEAKone LEAKtwo\", \"next\": \"kept\"}\n",
+        true,
+    );
+    assert!(!out.contains("LEAKone"), "{out}");
+    assert!(!out.contains("LEAKtwo"), "{out}");
+    assert!(out.contains("\"Authorization\""), "{out}");
+    assert!(out.contains("\"next\": \"kept\""), "{out}");
+}
+
+/// LV1d: an escaped backslash before a quote does not escape it: the value
+/// ends there.
+#[test]
+fn lv1d_an_escaped_backslash_before_the_quote_ends_the_value() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"Authorization\": \"LEAKthree\\\\\", \"next\": \"kept\"}\n",
+        true,
+    );
+    assert!(!out.contains("LEAKthree"), "{out}");
+    assert!(out.contains("\"next\": \"kept\""), "{out}");
+}
+
+/// LV1d: an unquoted JSON value is masked up to the next `,`, `}` or
+/// whitespace, the name and the text after it kept.
+#[test]
+fn lv1d_an_unquoted_json_value_is_masked() {
+    let cases = [
+        (
+            "{\"api_key\": LEAKfour, \"model\": \"m\"}",
+            "\"model\": \"m\"",
+        ),
+        ("{\"token\":LEAKfive}", "\"token\""),
+        ("{\"api_key\": LEAKsix rest-kept", "rest-kept"),
+        ("{\"token\": LEAKseven}", "}"),
+    ];
+    for (body, kept) in cases {
+        let out = shown(&format!("0.00.184.151 I srv  body: {body}\n"), true);
+        assert!(!out.contains("LEAK"), "{body} -> {out}");
+        assert!(out.contains(kept), "{body} -> {out}");
+    }
+}
+
+/// LV1d: an unclosed value is masked to the end of the line, the text before
+/// it kept.
+#[test]
+fn lv1d_an_unclosed_value_is_masked_to_the_end_of_the_line() {
+    let out = shown(
+        "0.00.184.151 I srv  body: before-kept {\"Authorization\": \"LEAKeight and more LEAKnine\n",
+        true,
+    );
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(out.contains("before-kept"), "{out}");
+    assert!(out.contains("\"Authorization\""), "{out}");
+}
+
+/// LV1d: quotes of both kinds in one line: a single-quoted value holding a
+/// double quote ends at its single quote, a double-quoted one holding a
+/// single quote at its double quote.
+#[test]
+fn lv1d_mixed_quotes_end_each_value_at_its_own_kind() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {'authorization': 'LEAKten\"LEAKeleven', \"Authorization\": \"LEAKtwelve'LEAKthirteen\", \"next\": \"kept\"}\n",
+        true,
+    );
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(out.contains("\"next\": \"kept\""), "{out}");
+}
+
+/// LV1d: a tab between the name and its colon is masked like a space.
+#[test]
+fn lv1d_a_tab_before_the_colon_is_masked() {
+    let out = shown(
+        "0.00.184.151 I srv  body: {\"Authorization\"\t:\t\"LEAKfourteen\", \"next\": \"kept\"}\n",
+        true,
+    );
+    assert!(!out.contains("LEAKfourteen"), "{out}");
+    assert!(out.contains("\"Authorization\""), "{out}");
+    assert!(out.contains("\"next\": \"kept\""), "{out}");
+}
+
+/// LV1d: a 1 MiB line of secret-name fragments of every shape (escaped,
+/// unquoted, unclosed) is masked within a generous bound: the masking stays
+/// linear.
+#[test]
+fn lv1d_a_1_mib_line_of_key_fragments_is_masked_within_a_bound() {
+    let fragments = [
+        "\"api_key\":\"x\\\"y\",".repeat(1024 * 1024 / 16),
+        "\"token\":abc,".repeat(1024 * 1024 / 12),
+        "\"authorization\":\"a\\\"b".repeat(1024 * 1024 / 20),
+        "\"api_key\":\"".repeat(1024 * 1024 / 11),
+        "\\\"token\\\": \\\"a\\\\\\\"b,".repeat(1024 * 1024 / 18),
+        "\\\"token\\\": 12,".repeat(1024 * 1024 / 14),
+    ];
+    for line in fragments {
+        let started = std::time::Instant::now();
+        let out = display_lines(&line, false);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
+        assert_eq!(out.len(), 1);
+        assert!(out[0].chars().count() <= 2048);
+    }
+}
+
+/// LV1e: `mask_secrets` on one line, the guards of the JSON form.
+#[test]
+fn lv1e_a_json_api_key_is_masked_and_the_next_pair_kept() {
+    let out = mask_secrets("{\"api_key\": \"LEAK\", \"next\": \"kept\"}");
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(out.contains("***"), "{out}");
+    assert!(out.contains("\"next\": \"kept\""), "{out}");
+}
+
+#[test]
+fn lv1e_a_single_quoted_value_with_an_escaped_quote_is_masked() {
+    let out = mask_secrets("{'token': 'a\\'LEAK'}");
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(out.contains("***"), "{out}");
+}
+
+#[test]
+fn lv1e_an_unclosed_quoted_value_is_masked_to_the_end_of_the_line() {
+    let out = mask_secrets("before-kept \"password\": \"LEAK and more");
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(!out.contains("more"), "{out}");
+    assert!(out.starts_with("before-kept "), "{out}");
+}
+
+#[test]
+fn lv1e_a_value_ending_in_an_escaped_backslash_ends_there() {
+    let out = mask_secrets("{\"api_key\": \"x\\\\\", \"k\": \"kept\"}");
+    assert!(!out.contains("x\\"), "{out}");
+    assert!(out.contains("\"k\": \"kept\""), "{out}");
+}
+
+#[test]
+fn lv1e_an_empty_json_value_is_masked_like_an_empty_parameter() {
+    assert!(mask_secrets("token=").ends_with("***"));
+    let closed = mask_secrets("{\"token\":}");
+    assert!(closed.contains("***"), "{closed}");
+    assert!(closed.ends_with('}'), "{closed}");
+    let at_end = mask_secrets("{\"token\":");
+    assert!(at_end.ends_with("***"), "{at_end}");
+}
+
+#[test]
+fn lv1e_a_secret_name_inside_a_word_is_kept_in_the_json_form() {
+    for line in ["{\"size_key\": 5}", "{\"monkey\": \"x\"}"] {
+        assert_eq!(mask_secrets(line), line);
+    }
+}
+
+#[test]
+fn lv1e_a_secret_name_inside_a_word_is_kept_in_the_escaped_form() {
+    for line in ["{\\\"size_key\\\": 5}", "{\\\"monkey\\\": \\\"x\\\"}"] {
+        assert_eq!(mask_secrets(line), line);
+    }
+}
+
+/// LV1e: a log line that is itself a JSON string escapes its quotes.
+#[test]
+fn lv1e_an_escaped_quoted_json_value_is_masked_and_the_rest_kept() {
+    let out = mask_secrets("{\\\"token\\\": \\\"LEAK\\\", \\\"n\\\": \\\"kept\\\"}");
+    assert!(!out.contains("LEAK"), "{out}");
+    assert!(out.contains("***"), "{out}");
+    assert!(out.contains("\\\"n\\\": \\\"kept\\\""), "{out}");
+}
+
+#[test]
+fn lv1e_an_escaped_unquoted_json_value_is_masked() {
+    let out = mask_secrets("{\\\"token\\\": 123, \\\"n\\\": 7}");
+    assert!(!out.contains("123"), "{out}");
+    assert!(out.contains("***"), "{out}");
+    assert!(out.contains("\\\"n\\\": 7"), "{out}");
+}
