@@ -351,7 +351,12 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
   and errors sit under the control. Both the query and the column follow the browser's text size, so a
   form at 200 % is the form at 100 % scaled, or stacked when it does not fit: `em` in a query is the
   initial font size ([Media Queries 4](https://www.w3.org/TR/mediaqueries-4/#units),
-  [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)). A px column or query here breaks it.
+  [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)). A px column or query here breaks it. The query
+  does not see the page's own text size (a user style sheet, a text-only zoom), so the label column
+  is also at most 45 % of the field, `minmax(0, min(15.5rem, 45%))`, and the control keeps the rest:
+  at 200 % page text on a 1280 px window the GPU list was 0 px wide without it (brief 69 FG.1, the
+  `.field` and `.assets` grids alike; at 100 % every two-column field is at least 582 px, so the cap
+  never acts there).
 - Works at 320 CSS px wide and at 400% zoom with no horizontal scrolling, except the content of a
   code block and a data table, which scrolls inside its own box (Table, 5.2)
   ([1.4.10 Reflow](https://www.w3.org/TR/WCAG22/#reflow)); text resizable to 200%
@@ -706,7 +711,8 @@ Each is one React component, reused by every page.
     GPUs whose rows are `li` of a `ul role="list"`; the label holds the checkbox and one inline span
     with the id (monospace, weight 600), the product name and any suffix, wrapping as one sentence
     after the box, the box on its first line (brief 67 DC); a `--muted` memory line describes the
-    checkbox. Every row
+    checkbox and starts under the label's words, not under the box (brief 69 DV.7); whenever a row
+    shows memory, the as-of line of the node's probe dates it (brief 69 DV.2). Every row
     (`ul.check-list.gpu-rows`, brief 32 L3) has the same lines from the same left edge: the name; the
     memory, with the Blocks or Weight group after it; the slider; its range and share; the Move
     buttons. Rows are `--space-4` apart, Auto and Even `--space-3` under the last. A checked row
@@ -726,8 +732,10 @@ Each is one React component, reused by every page.
     which is also the default: with no row checked a line at body colour, first after the legend,
     names what the model gets (the server profile's GPUs by id, an id the probe lacks marked
     "(not detected)", every GPU when it names none, the CPU when it says none); under a CPU-only
-    server profile the list holds only the ids the entry already names, so they can be unchecked. An
-    id outside the set reads "(not among the server profile's GPUs)" on its row, checked or not; while
+    server profile the list holds only the ids the entry already names, so they can be unchecked, and
+    their rows carry no outside words (every row is outside; the Notice or default line says it once,
+    brief 69 DV.4). Under a set, an id outside it reads "(not among the server profile's GPUs)" on its
+    row, checked or not; while
     a checked one is outside, a Notice first in the fieldset says what runs (the render drops the
     whole pin) and that unchecking it makes the list match, claiming no refusal, and no row shows a
     split editor, share or Move, since none of them describes what runs. During a device refusal the
