@@ -59,8 +59,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ### Concurrency
 
-- The local model server, Strata on :8580 (`PARALLEL=4`): up to 3 OpenCode runs at once, 4 only briefly (user,
-  2026-11-19, once this session ran both sides); the reviewer, designer and architect are Claude and do
+- The local model server, Strata on :8580: up to 4 OpenCode runs at once (user, 2026-12-09); the reviewer, designer and architect are Claude and do
   not count. Count the live runs before launching (`pgrep -fc 'opencode run'`).
 - Launch every OpenCode agent with plain `opencode run` (owner rule, 2026-11-25): never `--standalone`,
   whose private server writes the same `~/.local/share/opencode/opencode.db` as the background service
@@ -118,6 +117,10 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :23601, a
   CSS rule or route the slice added, and that Strata on :8580 still answers. Report it in the slice's
   message.
+- At every commit and every deploy, before reporting, fill the free slots (user, 2026-12-11: "è lì che ti
+  perdi"): count the live OpenCode runs and Claude agents, then launch the next independent slices of
+  `PLAN.md` (tests, coders up to 4, a designer's brief, an architect's design), avoiding crates or fe/
+  files another chain is editing. A deploy is never a pause.
 - When a slice starts, mark it "In progress" on its PLAN.md item and move its card to the roadmap's Now
   in the same turn, then commit and publish; when it closes, the commit removes the mark and the card
   moves to Just closed.
