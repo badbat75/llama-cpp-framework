@@ -10034,7 +10034,9 @@ socket activation and the idle exit change with them.
     under `/sys/bus/pci/devices/<bdf>/` (0444; kernel docs, amdgpu "GPU Memory Usage Information",
     https://docs.kernel.org/gpu/amdgpu/driver-misc.html), with LM1's `host::vram` (64-byte cap, floored to MiB,
     `memory-read-failed` when missing, not a number or used above total); any other driver `memory-no-source`, as LM.
-    The device list is LM1's walk (`host::gpu_drivers`), re-walked every 60 s, never per second; at most `MAX_GPU_ROWS`.
+    The device list is LM1's walk (`host::gpu_drivers`), at most `MAX_GPU_ROWS`, walked at every sample as M1's `sample`
+    does (amended 2026-12-11: 74 PCI entries on this node, one `class` read each; a rebound card shows within a second, and
+    no cache to invalidate); if M2's measured CPU time per sample passes 1 ms, a walk kept 60 s comes back as a slice.
   - RAM: `/proc/meminfo` `MemTotal` and `MemAvailable`, used = total minus available (proc_meminfo(5),
     https://man7.org/linux/man-pages/man5/proc_meminfo.5.html).
   - CPU load: the aggregate `cpu` line of `/proc/stat`, busy = 1 minus (idle + iowait) over total, from the difference of two
@@ -10047,20 +10049,41 @@ socket activation and the idle exit change with them.
 - **Cadence: one sample a second**, on a thread of its own in the observer, independent of connections; its period kept by
   the deadline, not a sleep after the work. Cost: two small files per amdgpu card and two `/proc` files a second (13d's
   estimate: well under 1 ms; slice M2 reports the measured CPU time).
-- **Live**: the newest sample only, in memory (`{time, gpus: [{pci, total_mib, used_mib} | {pci, reason}], ram: {total_mib,
-  used_mib} | reason, cpu: {busy_permille} | reason}`). 13d's 15 min ring served an SSE catch-up that this design does not
+- **The clock** (amended 2026-12-11, before M2). Two clocks, each for one job. The period is kept on `Instant`, which is
+  `clock_gettime` with `CLOCK_MONOTONIC` on Linux (https://doc.rust-lang.org/std/time/struct.Instant.html), "not affected
+  by discontinuous jumps in the system time" (clock_gettime(2), https://man7.org/linux/man-pages/man2/clock_gettime.2.html):
+  a step never bunches or stalls the samples. Each sample is stamped with the wall clock, `SystemTime` whole seconds since
+  the Unix epoch (`CLOCK_REALTIME`, "affected by discontinuous jumps in the system time", same page), and that stamp is the
+  `time_s` handed to `History::add` and the Live sample's `time`: the page labels in wall time and the store (M4) outlives
+  reboots, which a boot-relative clock does not. **No guard**: the latest wall clock wins. `History` already judges every
+  slot by its `start` (`buckets` answers a gap for a slot whose start is not the one the read expects, M1), so:
+  - a step back by d: sampling goes on at once into the buckets of the new times; a bucket written before the step with
+    the same start folds both passes (its count may pass the step); slots left holding times now in the future read as
+    gaps and are overwritten as the clock reaches them. Up to d of history is misdated or lost, nothing stops;
+  - a step forward by d: the skipped buckets read as gaps, the older ones age out as usual;
+  - a stamp before the epoch: that sample is not folded; the Live sample still updates.
+
+  Weighed and rejected: (a) a guard skipping any stamp older than the newest written: after a step back by d the history
+  stops for d, and a machine whose clock ran ahead before NTP stepped it back (a bad RTC) stops for as long as the error,
+  days or years; (b) `CLOCK_BOOTTIME` plus the wall time read at the observer's start: every label of that run carries the
+  start's error (the observer starts at `multi-user.target`, not after a clock sync), and the store needs a re-anchoring
+  rule per reboot; more code, a worse failure. CPU load does not depend on either clock (jiffy differences).- **Live**: the newest sample only, in memory (its wire shape under "The wire"). 13d's 15 min ring served an SSE catch-up that this design does not
   have (the page polls, below), so it is not built.
 - **History: 13d's tiers, unchanged** (5 s for 1 h, 20 s for 4 h, 2 min for 24 h, 15 min for 7 days, 1 h for 30 days;
   min, average, max and count per bucket, count 0 a gap), the defaults fixed in code: 13d's `[Metrics] Tiers` key waits (the
   observer would need to read `manager.ini`, which no one has asked to edit). Series: `cpu`, `ram`, and one `vram:<pci>` per
-  card with a reading; at most 2 + `MAX_GPU_ROWS` (32) series. Memory bound: 5 tiers x at most 720 buckets x 34 series x 4
-  values x 8 bytes, under 4 MiB at the cap, about 0.6 MB on this node (five series), well inside `MemoryMax=256M`.
+  card with a reading; at most 2 + `MAX_GPU_ROWS` (32) series. Memory bound (corrected 2026-12-11 after M1's review): a
+  series holds 720 + 720 + 720 + 672 + 720 = 3 552 slots of 40 bytes (M1's `Slot`: start, min, max, sum, count, 8 bytes
+  each), 142 080 bytes; at the cap of 34 series 4 830 720 bytes, about 4.6 MiB; on this node (five series) about 0.7 MB.
+  Kept as built: it is under 2 % of `MemoryMax=256M`, and a narrower slot (32-bit fields) would save 2 MB at the cap only,
+  on a node with 32 cards.
 - **Where: in memory, and SQLite in the observer's `StateDirectory`** (`/var/lib/private-ai-observer/metrics.db`, mode 0700,
   owned by `private-ai-observer`; `ProtectSystem=strict` leaves a `StateDirectory=` writable, systemd.exec(5)), 13d's store
   as the user decided on 2026-11-21: one table per tier keyed by slot, overwritten in place, one commit a minute. `rusqlite`
   with `bundled` (already in `Cargo.lock` through `pai-app`) becomes a Linux-only dependency of `pai-manager`
   (`[target.'cfg(target_os = "linux")'.dependencies]`). Question 4 offers memory only.
-- **Across a restart**: the tiers come back from the store (buckets older than their tier's retention dropped); the live
+- **Across a restart**: the tiers come back from the store (buckets older than their tier's retention dropped, and any
+  whose start is after the restore's wall time, left by a clock that ran ahead, "The clock"); the live
   sample is empty until the first second; the time the observer was down reads as count-0 buckets, a gap. Up to a minute of
   folded data is lost at each stop (no commit at `SIGTERM`: preference, one less path; add one if the deploys' gaps show).
   A store that cannot be opened or written leaves the live sample and the in-memory tiers running, the failure logged.
@@ -10074,12 +10097,20 @@ socket activation and the idle exit change with them.
 Two requests on the observer's socket, the same framing, the same peer check (`SO_PEERCRED` = `private-ai-bff`), the same
 principal rule (a current `pai` member, else `{"error": "not-authorized"}`), one request per connection:
 
-- `{"Live": {"principal"}}` answers one frame `{"sample": <the newest sample> | null, "done": true}` (`null` before the first
-  sample), then closes.
+- `{"Live": {"principal": "<user>"}}` answers one frame `{"sample": <the newest sample> | null, "done": true}` (`null`
+  before the first sample), then closes. A sample, field names in the observer's snake case:
+  `{"time": <wall seconds since the epoch, integer>, "gpus": [{"pci": "0000:03:00.0", "total_mib": n, "used_mib": n} or
+  {"pci": "...", "reason": "<key>"}], "ram": {"total_mib": n, "used_mib": n} or {"reason": "<key>"}, "cpu":
+  {"busy_permille": n} or {"reason": "<key>"}}`, the cards in M1's bus order, the keys M1's (`memory-no-source`,
+  `memory-read-failed`, `ram-read-failed`, `cpu-read-failed`, `cpu-no-baseline`).
 - `{"History": {"principal", "range"}}`, `range` one of `"1h"`, `"4h"`, `"24h"`, `"7d"`, `"30d"` (the tiers' retentions;
   no free `from`/`to`, so no reply is ever larger than one tier), answers frames `{"step": <s>, "series": [{"name",
   "buckets": [[start, min, avg, max, count], ..]}]}` of at most 1 MiB each, the last with `"done": true`, as a tail does.
-- A refusal: `{"error": "metrics-bad-request"}` (an unknown request or range), `not-authorized`.
+  Each series is whole in one frame (about 30 KB at 720 buckets), the series in name order; `buckets` is `History::buckets`
+  for that tier at the observer's wall time, oldest first, count 0 a gap; `avg` a number, the others integers.
+- A refusal: `{"error": "metrics-bad-request"}` for a `Live` or `History` body whose arguments do not parse (a `principal`
+  that is no string, a `range` outside the five), then close; `not-authorized` as for logs. A body with none of the four
+  tags keeps LV's `log-bad-request`, so no log test changes.
 
 No `after` cursor and no stream: the page's live values are the newest sample, polled (question 3); a 1 s stream (13d slice
 2's SSE) can be added later as a third request without changing these two.
@@ -10145,9 +10176,14 @@ observer, observer to sysfs and `/proc`) and the bff's dependency on the manager
    sample, and the tier fold in memory. Red: two amdgpu cards and an `nvidia` row give two readings and `memory-no-source`;
    `MemAvailable` gives used; two `/proc/stat` reads give the per mille, the first read none; a missing file is that source's
    reason; 13d's fold cases (min, average, max, count, a gap as 0, each step a whole multiple). Done when they pass.
-5. **M2 (observer: sampler and `Live`).** The 1 s thread, the 60 s re-walk, `Live`, `metrics-bad-request`. Red over a socket
-   pair with a fake clock and fixture root: `Live` before any sample is `null`, after one is that sample; a non-member is
-   refused. Done when they pass and the CPU time per sample on this node is reported (an agent's measured read of the real
+5. **M2 (observer: sampler and `Live`).** The 1 s thread on an `Instant` deadline, each step taking M1's `sample` under the
+   root (`/` in production), stamping it with the wall clock, storing it as the newest and folding `series_values` into the
+   in-memory `History` (served by M3); `Live`; `metrics-bad-request`. The step is a function of the root and a wall time a
+   test calls directly, so no test waits on the thread. Red, over a socket pair with a fixture root and given wall times:
+   `Live` before any step is `{"sample": null, "done": true}`; after two steps it is the second sample in the shape above
+   (`time` the second stamp, `cpu` a per mille); a non-member gets `not-authorized`; `{"Live": {"principal": 7}}` gets
+   `metrics-bad-request`; a step back of 30 s still folds (the 5 s bucket of the earlier time counts the new value in its min, max and count) and a step
+   forward of 2 h leaves the buckets between as gaps (`History` level, `pai-core`). Done when they pass and the CPU time per sample on this node is reported (an agent's measured read of the real
    `/sys` needs the user's go-ahead, as 13d's `sample-cost`).
 6. **M3 (observer: `History`, in memory).** The ranges to tiers, frames under 1 MiB with a final `done`. Red: each range picks
    its tier; 34 series of 720 buckets split over frames; a bad range refused. Done when they pass.
