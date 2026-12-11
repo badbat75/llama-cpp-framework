@@ -32,13 +32,13 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   table: a `nohup` chain is invisible there (user, 2026-12-02).
 - After each run check `git status` for paths outside the allowed list before reading the report.
 - Give the coder one test file or one criterion group per run, tell it to run the tests and read only
-  failing assertions, and stop a run at 2 hours, relaunching from what it saved.
+  failing assertions (a working run is never stopped: user, 2026-12-11).
 - Bigger slices (user, 2026-11-19): one slice is one useful piece whole (a model profile's estimate,
   manager check and real probe in one tester/coder round), not a chain of sub-slices each with its full
   cycle.
 - Lighter reruns (user, 2026-11-19): the tester's rerun is incremental; `cargo clean -p` and a full rerun
   of every crate only once, when the slice closes. The end-of-task clean names workspace members only:
-  `cargo clean -p pai-core -p pai-app -p pai-manager -p pai-cli -p pai-bff -p xtask -p docs-site`.
+  the `cargo clean` line of the coordinator's role file.
   It cleans `CARGO_TARGET_DIR` (here `~/.cache/private-ai/cargo-target`), removes that profile's debug
   artifacts of those crates only, and keeps the third-party deps, the release build, the clone, the
   CMake tree and sccache (the user keeps sccache, 2026-11-30).
@@ -47,10 +47,6 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   without the input that shows it.
 - Never resume a coder on a file while the tester holds in-place mutants of it: the restore copies the old file
   over the fix and both report green (M5g's clock, 2026-12-03). Read the file before the commit.
-- A fe scratch copy for mutants needs a sibling `crates` symlink (tests read
-  `crates/core/strings/en_US.toml`) and a `node_modules` symlink.
-- Templates of every fe prompt used so far: git-ignored `build/oc/`; designer review stubs:
-  `build/ux-review/` (`stub9.py`, a per-route 401 switch `/__r401`).
 - Do not call the architect for a small change the user has already decided, even when it touches a trust
   boundary: read the code yourself, decide the minimal rule, and brief the tester. Keep the architect for
   a new component, protocol or permission model.
@@ -163,14 +159,13 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- Slipped three times on 2026-12-11: a coder started with `&` (even `( ... ) & disown`) inside another command; it must be its own `run_in_background` call, and a deploy command holds build, package, install and checks only, never a `cargo test` (the tester's job).
 - Never wrap `opencode run` in `timeout` (user, 2026-12-11: a working coder is not stopped); a stuck one shows as a log that stops growing. Killing the wrapper kills opencode too.
 - Never run `xtask build framework` while a web slice has uncommitted fe/ work: it runs `npm ci` (reinstalling fe/node_modules under the running coders and testers) and embeds the working tree's half-done fe/ into the bff; deploy only when fe/ is clean (2026-12-09).
 - A wait loop on `pgrep -f "<pattern>"` (a title, `node check.js`) never ends: its own shell's command line holds the pattern, so pgrep matches itself (lost hours on 2026-11-29 and 2026-12-08); wait on the PID (`while kill -0 <pid>`), on the task notification, or use `"[n]ode check.js"`; never `kill` a `pgrep -f` match blindly.
 - A slice that changes a wire shape across three or more crates (UL1b: manager, both transports, both clients, bff, cli, app)
   took six rounds: split it per crate group (manager and its transports; the core clients; bff, cli and app), each with its own
   Done when, and list in the brief every call site of a changed verb or refusal (grep them first), or the coder fixes only the ones it finds.
-- The local tester loses itself in the manager's huge test files on a broad brief (two 2-hour runs, 2026-12-01): give it an exact
-  checklist of file, line and expected value, and stop a run at 2 hours.
 - Before dictating an order of manager calls in a brief, read the manager's refusals for each call: IP7f's "entries before models.ini" was refused by add_instance_profile_model (no-model-profile-named), and a fake that accepts what the manager refuses hides it (2026-11-29).
 - `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
 - A growing log is not progress. Every 30 minutes also check that the agent's Write and Edit calls land in the repository (`grep -oE "(Write|Edit) [^ ]+" <log>` plus `git status`). IP6c's coder made 91 reads in 85 minutes, wrote nothing but a package.json in a private /tmp copy, and its log kept growing. For a front-end coder on a large module, brief it to work in the repository, start writing within 10 tool calls, and read only the line ranges it needs (2026-11-28).
@@ -184,13 +179,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Trouble with the local model (Strata :8580 stalls, out-of-memory, cut OpenCode runs) goes as a message, facts only, to the Claude agent working in `/mnt/data/git/strata-framework` (ListAgents), never a restart of Strata without the user (user, 2026-11-24).
 - A layout request ("a minus beside the status") can be read two ways; before briefing the tester, show the user the designer's layout as an ASCII preview in AskUserQuestion and build only on a yes (2026-11-24: 22D2 put the minus on the profile page, the user meant the list rows, a whole slice redone as 22D4).
 - The liveness check sees only OpenCode runs and stubs in the shell; a Claude subagent (designer, architect, reviewer) is invisible to `ps` and to TaskList. Its notification "is waiting on its own background work" means a command of its own still runs: note the time and, at the next check, stop it with TaskStop if it has not reported within 30 minutes (2026-11-24: a designer sat 11 h 50 min on a hung command, unnoticed).
-- An OpenCode brief with backticks or `<...>` inside a double-quoted shell argument is run as command
-  substitution: the run dies before opencode starts (no log, exit 1, nothing changed).
+- Brief an OpenCode run from a file (`"$(cat $B/<name>.txt)"`), never backticks or `<...>` in a double-quoted argument (run as command substitution, the run dies before it starts). Give the local tester on the manager's huge test files an exact checklist of file, line and expected value.
 - Exit code 0 does not mean the agent finished: now and then the local model writes a tool call as plain
   text (`<tool_call><function=bash>...`), OpenCode takes it for the final answer and ends the run,
   leaving the work half done in the tree. Rerun the same brief, telling the agent to read the
   uncommitted diff first and finish it.
-- A background command's exit code can come from its last, unrelated line, so the output is what counts.
 - OpenCode agents on the local model wander out of their brief when their context fills (one rewrote two
   `fe/` tests before dying at compaction), and a run can lose its task at a compaction and write an
   unrelated file at the repo root.
@@ -198,11 +191,10 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   a false lesson about the tree): have an independent agent grep every named path and identifier before
   committing it, and give the correction to a Claude agent.
 - A tester proving a flake fix may start CPU burners (16 `while :; do :; done` loops, its playbook's load harness) and leave them spinning beside Strata: say "no synthetic load" in follow-up briefs, and on a liveness check stop leftover burners by PID.
-- An agent may launch `find /` and leave it hanging in D state for many minutes: check `pgrep -x find` on liveness checks and stop it by PID; brief docs runs with the source URL so they need not search the disk.
-- A run can end with `Error: Failed to execute statement` (the store locked, from `--standalone` writers): the work so far is in the tree; relaunch the same brief with a CONTINUATION note.
 - An `opencode run` whose log has not grown in 15 minutes and that has no child process (only its `opencode-pty` daemon) is waiting on a model request that never comes back, while Strata serves the other agents (seen twice on 2026-11-28; the request never reached Strata). Stop it by PID with its children, and restart it with a brief to finish from its partial edits.
 - With several chains in one tree, one agent's `git checkout`/`restore`/`stash` of a shared file wipes another's uncommitted slice (IP6c lost its page on 2026-11-28, cause not traced). Every brief for a parallel chain says: never run `git checkout`, `git restore`, `git stash` or `git reset`.
 - A Claude subagent that put a run in the background can wait forever on a process already gone: on a liveness check, compare its output mtime with ps and tell it to run in the foreground, or stop it and give its files to a fresh one.
 - A slice that bumps LLAMA_CPP_REVISION stays on a branch until the engine's install go-ahead: the framework then requires that engine.
 - A review fix is briefed tester first, coder after: briefed together, the code lands before the red.
 - A web slice that touches `fe/src/index.css` breaks frozen-sheet pins in files its brief does not name (GK2a broke HearthH2b H2b.3 on main, 2026-12-10): the tester's rerun before the commit takes every sheet test (`src/Reflow.test.ts src/HearthTokens.test.ts src/Hearth*.test.ts src/ListColumns.test.tsx`), not only the slice's own files.
+- A worktree check of a commit (`git worktree add` in the scratchpad) must use its own `CARGO_TARGET_DIR`: on the shared one it leaves a pai-core built with the worktree's `CARGO_MANIFEST_DIR` baked in, and once the worktree is removed every binary of the real tree prints raw string keys (2026-12-11, cured with `cargo clean -p pai-core`).
