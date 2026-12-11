@@ -287,6 +287,17 @@ pub trait ServiceControl {
     fn remove(&self, _id: &str) -> Result<(), ServiceError> {
         Err(ServiceError("this service manager has no Remove".into()))
     }
+    /// BLs3: the reason of the instance's failed run, `None` for a unit that
+    /// is not failed. [`SystemdService`] (Linux) reads it from the unit and
+    /// its journal; a service manager that cannot answer yet refuses.
+    fn failure(
+        &self,
+        _id: &str,
+    ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
+        Err(ServiceError(
+            "this service manager has no failure read".into(),
+        ))
+    }
 }
 
 /// Why the manager refused or failed an operation.

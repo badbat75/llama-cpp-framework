@@ -79,6 +79,9 @@ pub mod strings;
 pub mod versions;
 // The Vulkan driver of each GPU, as the manager's child prints it, and its join.
 pub mod vulkan;
+// The reason of a failed instance run: the first error line of its journal, or the
+// keyed result of the unit (ARCHITECTURE.md, "BLs: a start that fails at once", BLs3).
+pub mod unit_failure;
 // The end-to-end test that runs every phase redirecting the data root
 // (src/tests/mod.rs); per-module unit tests stay inline in their own files.
 #[cfg(test)]

@@ -3984,6 +3984,12 @@ const JOB_PATH: &str = "/org/freedesktop/systemd1/job/1";
 struct FakeUnit {
     active: String,
     job: Option<String>,
+    invocation: Vec<u8>,
+    /// BLs2b: the path the `Job` property points at (a path nothing serves
+    /// answers no `JobType`).
+    job_path: String,
+    /// BLs2b: when set, the queued job stays queued until this flag is true.
+    gate: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
@@ -3998,11 +4004,24 @@ impl FakeUnit {
         self.active.clone()
     }
 
+    /// BLs3: the invocation the test gave the unit (empty: no journal run).
+    #[zbus(property, name = "InvocationID")]
+    fn invocation_id(&self) -> Vec<u8> {
+        self.invocation.clone()
+    }
+
     #[zbus(property)]
     fn job(&self) -> (u32, OwnedObjectPath) {
+        let released = self
+            .gate
+            .as_ref()
+            .is_some_and(|g| g.load(std::sync::atomic::Ordering::SeqCst));
         match self.job {
-            Some(_) => (1, OwnedObjectPath::try_from(JOB_PATH).unwrap()),
-            None => (0, OwnedObjectPath::try_from("/").unwrap()),
+            Some(_) if !released => (
+                1,
+                OwnedObjectPath::try_from(self.job_path.as_str()).unwrap(),
+            ),
+            _ => (0, OwnedObjectPath::try_from("/").unwrap()),
         }
     }
 }
@@ -4135,12 +4154,102 @@ fn unit_on(active: &str, job: Option<&str>) -> (Connection, SystemdService, Log)
     systemd_facts("disabled", None, None, active, job)
 }
 
+/// BLs3: the `org.freedesktop.systemd1.Service` properties of a unit whose
+/// last run failed: `Result`, `ExecMainStatus`, `ExecMainCode`.
+struct FakeServiceFacts {
+    result: String,
+    status: i32,
+    code: i32,
+}
+
+#[zbus::interface(name = "org.freedesktop.systemd1.Service")]
+impl FakeServiceFacts {
+    #[zbus(property)]
+    fn result(&self) -> String {
+        self.result.clone()
+    }
+
+    #[zbus(property)]
+    fn exec_main_status(&self) -> i32 {
+        self.status
+    }
+
+    #[zbus(property)]
+    fn exec_main_code(&self) -> i32 {
+        self.code
+    }
+}
+
 fn systemd_facts(
     state: &str,
     refuse: Option<&str>,
     refuse_reset: Option<&str>,
     active: &str,
     job: Option<&str>,
+) -> (Connection, SystemdService, Log) {
+    systemd_serving(
+        state,
+        refuse,
+        refuse_reset,
+        active,
+        job,
+        None,
+        Vec::new(),
+        JOB_PATH,
+        None,
+    )
+}
+
+/// BLs3: a stand-in whose one unit reads `active`, with the facts of its last
+/// run (`result`, `ExecMainStatus`, `ExecMainCode`).
+fn failed_unit(
+    active: &str,
+    result: &str,
+    status: i32,
+    code: i32,
+) -> (Connection, SystemdService, Log) {
+    failed_unit_invoked(active, result, status, code, Vec::new())
+}
+
+/// BLs3: a failed unit whose `InvocationID` is `invocation`.
+fn failed_unit_invoked(
+    active: &str,
+    result: &str,
+    status: i32,
+    code: i32,
+    invocation: Vec<u8>,
+) -> (Connection, SystemdService, Log) {
+    let facts = FakeServiceFacts {
+        result: result.to_string(),
+        status,
+        code,
+    };
+    systemd_serving(
+        "disabled",
+        None,
+        None,
+        active,
+        None,
+        Some(facts),
+        invocation,
+        JOB_PATH,
+        None,
+    )
+}
+
+/// BLs2b: the stand-in's unit, its queued job at `job_path` (served at
+/// [`JOB_PATH`] only), kept queued while `gate` is false.
+#[allow(clippy::too_many_arguments)]
+fn systemd_serving(
+    state: &str,
+    refuse: Option<&str>,
+    refuse_reset: Option<&str>,
+    active: &str,
+    job: Option<&str>,
+    facts: Option<FakeServiceFacts>,
+    invocation: Vec<u8>,
+    job_path: &str,
+    gate: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 ) -> (Connection, SystemdService, Log) {
     use std::os::unix::net::UnixStream;
     use zbus::blocking::connection::Builder;
@@ -4154,13 +4263,16 @@ fn systemd_facts(
     let unit = FakeUnit {
         active: active.to_string(),
         job: job.map(str::to_string),
+        invocation,
+        job_path: job_path.to_string(),
+        gate,
     };
     let queued = FakeJob {
         kind: job.unwrap_or_default().to_string(),
     };
     let (s0, s1) = UnixStream::pair().expect("socket pair");
     let server = std::thread::spawn(move || {
-        Builder::async_io_unix_stream(s0)
+        let builder = Builder::async_io_unix_stream(s0)
             .server(zbus::Guid::generate())
             .expect("server guid")
             .p2p()
@@ -4169,9 +4281,12 @@ fn systemd_facts(
             .serve_at(UNIT_PATH, unit)
             .expect("serve unit")
             .serve_at(JOB_PATH, queued)
-            .expect("serve job")
-            .build()
-            .expect("server connection")
+            .expect("serve job");
+        let builder = match facts {
+            Some(facts) => builder.serve_at(UNIT_PATH, facts).expect("serve facts"),
+            None => builder,
+        };
+        builder.build().expect("server connection")
     });
     let client = Builder::async_io_unix_stream(s1)
         .p2p()
@@ -5830,4 +5945,183 @@ fn bls2_a_start_answers_before_the_job_ends() {
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the start answered within 5 s, not after its job");
     assert_eq!(answer, Ok(()));
+}
+
+/// BLs2b: a path nothing serves, the `Job` of a unit whose job object is gone.
+const DANGLING_JOB_PATH: &str = "/org/freedesktop/systemd1/job/404";
+
+/// BLs2b (item 1): a start answers while its job is still queued. The stand-in
+/// keeps the start job queued until the test releases it, so the answer and
+/// the read after it can only come before the job ends. A start that waited
+/// for the job would never answer: the bounded wait fails, and the release is
+/// sent before the assertion, so the blocked thread is freed even then.
+#[test]
+fn bls2b_a_start_answers_while_its_job_is_still_queued() {
+    let released = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (_server, service, _log) = systemd_serving(
+        "disabled",
+        None,
+        None,
+        "inactive",
+        Some("start"),
+        None,
+        Vec::new(),
+        JOB_PATH,
+        Some(released.clone()),
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let answer = service.start("e3c2f44b");
+        let queued = service.status("e3c2f44b");
+        let _ = tx.send((answer, queued));
+    });
+    let got = rx.recv_timeout(std::time::Duration::from_secs(5));
+    released.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (answer, queued) = got.expect("the start answered while its job was still queued");
+    assert_eq!(answer, Ok(()));
+    assert_eq!(queued, Ok(UnitState::Activating));
+}
+
+/// BLs2b (item 2): a unit whose `Job` points at an object that answers no
+/// `JobType` fails closed: the read takes no job, and the state is the unit's
+/// own `ActiveState`, not `Activating`.
+#[test]
+fn bls2b_a_job_path_that_answers_no_job_type_reads_the_active_state() {
+    for (active, want) in [
+        ("inactive", UnitState::Inactive),
+        ("failed", UnitState::Failed),
+    ] {
+        let (_server, service, _log) = systemd_serving(
+            "disabled",
+            None,
+            None,
+            active,
+            Some("start"),
+            None,
+            Vec::new(),
+            DANGLING_JOB_PATH,
+            None,
+        );
+        assert_eq!(
+            service.status("e3c2f44b"),
+            Ok(want),
+            "{active} with a dangling job"
+        );
+    }
+}
+
+/// BLs2b (item 3): a restart queued over a failed unit reads Activating on the
+/// bus, as a start does.
+#[test]
+fn bls2b_a_restart_queued_over_a_failed_unit_reads_activating_on_the_bus() {
+    let (_conn, service, _log) = unit_on("failed", Some("restart"));
+    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+}
+
+/// BLs2b (item 4): a start queued over a failed unit reads Activating on the
+/// bus, through the unit's `Job` and the job's `JobType`.
+#[test]
+fn bls2b_a_queued_start_over_a_failed_unit_reads_activating_on_the_bus() {
+    let (_conn, service, _log) = unit_on("failed", Some("start"));
+    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+}
+
+// ── BLs3: the reason of a failed run, read from the unit ──
+
+/// BLs3: a running unit carries no reason.
+#[test]
+fn bls3_a_running_unit_carries_no_reason() {
+    let (_conn, service, _log) = failed_unit("active", "success", 0, 0);
+    assert_eq!(service.failure("e3c2f44b"), Ok(None));
+}
+
+/// BLs3: a failed unit whose run exited with a status reads the exit-code
+/// key with the status (no invocation, so no journal line to read).
+#[test]
+fn bls3_a_failed_unit_that_exited_reads_the_exit_code() {
+    let (_conn, service, _log) = failed_unit("failed", "exit-code", 1, 1);
+    assert_eq!(
+        service.failure("e3c2f44b"),
+        Ok(Some(pai_core::unit_failure::FailureReason::Keyed {
+            key: "instance-failed-exit-code",
+            args: vec!["1".to_string()],
+        }))
+    );
+}
+
+/// BLs3 (assumed): a failed unit killed by a signal reads the signal key,
+/// the signal number (ExecMainStatus) among its arguments.
+#[test]
+fn bls3_a_failed_unit_killed_by_a_signal_reads_the_signal() {
+    let (_conn, service, _log) = failed_unit("failed", "signal", 9, 2);
+    let Ok(Some(pai_core::unit_failure::FailureReason::Keyed { key, args })) =
+        service.failure("e3c2f44b")
+    else {
+        panic!("a keyed reason for a signal");
+    };
+    assert_eq!(key, "instance-failed-signal");
+    assert_eq!(args, vec!["9".to_string()]);
+}
+
+/// BLs3: a journal read that records the invocations it is asked for and
+/// answers `line`.
+#[derive(Clone)]
+struct FakeJournal {
+    asked: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
+    line: String,
+}
+
+impl UnitJournal for FakeJournal {
+    fn error_line(&self, invocation: &[u8]) -> Option<String> {
+        self.asked.lock().unwrap().push(invocation.to_vec());
+        Some(self.line.clone())
+    }
+}
+
+/// BLs3 (brief 6): a failed unit with an `InvocationID` reads its first error
+/// line from the journal read, which is asked for exactly those bytes.
+#[test]
+fn bls3_6_a_failed_unit_with_an_invocation_reads_the_journal_line() {
+    let invocation = vec![0xe3, 0xc2, 0xf4, 0x4b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let journal = FakeJournal {
+        asked: Default::default(),
+        line: "srv  start: couldn't bind".to_string(),
+    };
+    let (_conn, service, _log) =
+        failed_unit_invoked("failed", "exit-code", 1, 1, invocation.clone());
+    let service = service.with_journal(journal.clone());
+    assert_eq!(
+        service.failure("e3c2f44b"),
+        Ok(Some(pai_core::unit_failure::FailureReason::Line(
+            "srv  start: couldn't bind".to_string()
+        )))
+    );
+    assert_eq!(*journal.asked.lock().unwrap(), vec![invocation]);
+}
+
+/// BLs3 (brief 6): a failed unit with an empty `InvocationID` reads no journal:
+/// the journal read is never called, the reason is the unit's keyed result.
+#[test]
+fn bls3_6_a_failed_unit_with_no_invocation_reads_no_journal() {
+    let journal = FakeJournal {
+        asked: Default::default(),
+        line: "srv  start: couldn't bind".to_string(),
+    };
+    let (_conn, service, _log) = failed_unit("failed", "exit-code", 1, 1);
+    let service = service.with_journal(journal.clone());
+    assert_eq!(
+        service.failure("e3c2f44b"),
+        Ok(Some(pai_core::unit_failure::FailureReason::Keyed {
+            key: "instance-failed-exit-code",
+            args: vec!["1".to_string()],
+        }))
+    );
+    assert!(journal.asked.lock().unwrap().is_empty());
+}
+
+/// BLs3 (brief 7): the production journal read runs journalctl by its absolute
+/// path, not a PATH lookup.
+#[test]
+fn bls3_7_the_journal_read_runs_the_absolute_journalctl() {
+    assert_eq!(journal_program(), "/usr/bin/journalctl");
 }

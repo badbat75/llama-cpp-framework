@@ -17,6 +17,7 @@ use super::service::{
     Action, Affected, Authority, Caller, HostNodeFacts, Manager, ManagerError, Principal,
     ProbedGpus, Requester, Resolver, ServiceControl, ServiceError, SystemResolver, UnitState,
 };
+use pai_core::unit_failure::{failure_reason, FailureReason, UnitFailure};
 use std::sync::Arc;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::OwnedObjectPath;
@@ -2393,6 +2394,90 @@ where
     }
 }
 
+/// BLs3: the seam of the unit journal read (ARCHITECTURE.md, "BLs: a start
+/// that fails at once is reported as failed", decision 4): asked the
+/// `InvocationID` of one run, it answers the first error line of that run's
+/// journal, `None` when the read fails or the journal has no error line. The
+/// production implementation runs `journalctl` as a child; a test implements
+/// it in-process, as [`super::download::DownloadChild`] is faked.
+pub trait UnitJournal: Send + Sync {
+    fn error_line(&self, invocation: &[u8]) -> Option<String>;
+}
+
+/// The bound of the journal read: past it the child is killed rather than
+/// waited on forever (ARCHITECTURE.md, BLs decision 4: at most 2 s).
+const JOURNAL_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
+/// How much of the journal one read keeps, and how long its reader is picked
+/// up after the child is gone before the read answers nothing.
+const JOURNAL_CAP: u64 = 64 << 10;
+const JOURNAL_PICKUP: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// BLs3: the program the production journal read runs.
+pub(crate) fn journal_program() -> &'static str {
+    "/usr/bin/journalctl"
+}
+
+/// The production journal read: `journalctl _SYSTEMD_INVOCATION_ID=<hex>
+/// -o cat --no-pager`, the run's text, the first error line of it.
+struct Journalctl;
+
+impl UnitJournal for Journalctl {
+    fn error_line(&self, invocation: &[u8]) -> Option<String> {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+
+        let hex: String = invocation
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let mut child = Command::new(journal_program())
+            .arg(format!("_SYSTEMD_INVOCATION_ID={hex}"))
+            .arg("-o")
+            .arg("cat")
+            .arg("--no-pager")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let Some(stdout) = child.stdout.take() else {
+            // The child is killed and reaped rather than left running.
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        };
+        // The text is read to its end on its own thread, kept to the cap, so
+        // a child writing more than a pipe buffer is never stopped by the
+        // full pipe.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stdout.take(JOURNAL_CAP).read_to_end(&mut text);
+            let _ = tx.send(text);
+        });
+        // The child is waited with a bound and killed past it, then reaped.
+        let at = std::time::Instant::now();
+        let done = loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break true,
+                Ok(None) if at.elapsed() < JOURNAL_BOUND => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                _ => break false,
+            }
+        };
+        if !done {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        // The child is gone, so its end of the pipe is closed and the reader
+        // ends; past the pickup grace the reader is left detached and the
+        // read answers nothing.
+        let text = rx.recv_timeout(JOURNAL_PICKUP).ok()?;
+        pai_core::unit_failure::first_error_line(&String::from_utf8_lossy(&text))
+    }
+}
+
 /// [`ServiceControl`] over systemd's D-Bus API (`org.freedesktop.systemd1.Manager`
 /// `StartUnit` / `StopUnit` / `RestartUnit` / `TryRestartUnit`, mode "replace",
 /// on the unit named: an instance's `llama.cpp@<id>.service`, a framework
@@ -2405,11 +2490,24 @@ where
 /// call from a method handler would stall that connection's own executor.
 pub struct SystemdService {
     conn: Connection,
+    /// BLs3: the journal read of a failed run's error line, [`Journalctl`]
+    /// unless wired otherwise.
+    journal: Arc<dyn UnitJournal>,
 }
 
 impl SystemdService {
     pub fn new(conn: Connection) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            journal: Arc::new(Journalctl),
+        }
+    }
+
+    /// BLs3: the journal read wired in place of the [`Journalctl`] child (a
+    /// test wires its fake).
+    pub fn with_journal(mut self, journal: impl UnitJournal + 'static) -> Self {
+        self.journal = Arc::new(journal);
+        self
     }
 
     /// A unit job (`StartUnit`, `StopUnit`, `RestartUnit`, `TryRestartUnit`,
@@ -2622,6 +2720,56 @@ impl ServiceControl for SystemdService {
             .map_err(service_error)?;
         let _ = manager.call::<_, _, ()>("ResetFailedUnit", &(unit.as_str(),));
         Ok(())
+    }
+
+    /// BLs3: the reason of the instance's failed run, `None` for a unit that
+    /// is not failed: the unit's `Result`, `ExecMainStatus` and `ExecMainCode`
+    /// of the `org.freedesktop.systemd1.Service` interface, with the first
+    /// error line of the run's journal, read through [`UnitJournal`] for the
+    /// unit's `InvocationID` only; an empty `InvocationID` reads no journal.
+    fn failure(&self, id: &str) -> Result<Option<FailureReason>, ServiceError> {
+        let unit = format!("llama.cpp@{id}.service");
+        let path: OwnedObjectPath = self
+            .manager()?
+            .call("LoadUnit", &(unit.as_str(),))
+            .map_err(service_error)?;
+        let proxy = Proxy::new(
+            &self.conn,
+            "org.freedesktop.systemd1",
+            path.clone(),
+            "org.freedesktop.systemd1.Unit",
+        )
+        .map_err(service_error)?;
+        let state: String = proxy.get_property("ActiveState").map_err(service_error)?;
+        if state != "failed" {
+            return Ok(None);
+        }
+        let service = Proxy::new(
+            &self.conn,
+            "org.freedesktop.systemd1",
+            path,
+            "org.freedesktop.systemd1.Service",
+        )
+        .map_err(service_error)?;
+        let result: String = service.get_property("Result").map_err(service_error)?;
+        let status: i32 = service
+            .get_property("ExecMainStatus")
+            .map_err(service_error)?;
+        let code: i32 = service
+            .get_property("ExecMainCode")
+            .map_err(service_error)?;
+        let invocation: Vec<u8> = proxy.get_property("InvocationID").map_err(service_error)?;
+        let line = if invocation.is_empty() {
+            None
+        } else {
+            self.journal.error_line(&invocation)
+        };
+        Ok(Some(failure_reason(&UnitFailure {
+            result,
+            status,
+            code,
+            line,
+        })))
     }
 }
 

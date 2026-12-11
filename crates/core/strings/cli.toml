@@ -814,3 +814,12 @@ bind-set-back = "the bind choice has an address again: the service listens on it
 # of one interface, its addresses' class is the manager's, not the line's.
 node-interfaces-up = "up"
 node-interfaces-down = "down"
+
+# The reason of a failed instance run when its journal has no error line
+# (BLs3, ARCHITECTURE.md "BLs: a start that fails at once is reported as
+# failed"): the unit's result. {0} is the exit status or the signal number,
+# or the result itself; `instance-failed-timeout` carries no value.
+instance-failed-exit-code = "the instance exited with status {0}"
+instance-failed-signal = "the instance was killed by signal {0}"
+instance-failed-timeout = "the instance did not answer within its start timeout"
+instance-failed-other = "the instance failed with result {0}"
