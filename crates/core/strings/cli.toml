@@ -855,6 +855,13 @@ observer-sample-panicked = "The metrics sampler failed one step; sampling goes o
 # failure streak on stderr, the sampling and the live sample go on.
 observer-store-failed = "The metrics store could not be written ({0}); sampling goes on."
 
+# M4e: the store's two failure texts, read from here like every other (the
+# two literals they replace lived in store.rs): a panicked commit whose
+# payload is no text, and the rename of a store to be set aside failing
+# (M4d's review); {0} is the OS error of the rename.
+observer-commit-panicked = "the commit panicked"
+observer-store-aside-failed = "setting the store aside failed: {0}"
+
 # The gateway's four figures as `pai node show` prints them (GQ4,
 # ARCHITECTURE.md "Waiting for a place"): one line each, the figure in use,
 # the unit a literal of the text. {0} is the figure in use.

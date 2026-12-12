@@ -3,7 +3,9 @@
 //! observer's `StateDirectory`".
 
 use super::super::sampler::{Reader, Sampler};
-use super::super::store::{commit_due, load, save, Committer, Outcome, StreakLog, COMMIT_EVERY_S};
+use super::super::store::{
+    commit_due, load, save, Committer, Outcome, StreakLog, BUSY_TIMEOUT_MS, COMMIT_EVERY_S,
+};
 use pai_core::node_sample::Bucket;
 use pai_core::node_sample::{GpuSample, History, RamUse, Sample, TIERS};
 use std::time::{Duration, SystemTime};
@@ -612,7 +614,15 @@ fn m4d_a_locked_store_is_not_set_aside() {
     save(tmp.path(), &h).unwrap();
     let other = rusqlite::Connection::open(tmp.path().join("metrics.db")).unwrap();
     other.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    let _ = save(tmp.path(), &filled(1200));
+    let started = std::time::Instant::now();
+    let saved = save(tmp.path(), &filled(1200));
+    eprintln!("M4E locked-store save took {:?}", started.elapsed());
+    assert!(saved.is_err(), "a locked store is a failed save");
+    assert!(
+        started.elapsed() < Duration::from_millis(BUSY_TIMEOUT_MS + 1500),
+        "{:?}",
+        started.elapsed()
+    );
     assert!(!tmp.path().join("metrics.db.bad").exists());
     drop(other);
     same_buckets(&h, &load(tmp.path(), T0 + 900), T0 + 900);
@@ -636,4 +646,254 @@ fn m4d_a_store_with_corrupt_data_pages_is_recovered() {
     save(tmp.path(), &h).expect("the save recovers");
     assert!(tmp.path().join("metrics.db.bad").exists());
     same_buckets(&h, &load(tmp.path(), T0 + 900), T0 + 900);
+}
+
+// ---- M4e: the low-priority follow-ups of M4d's review ----
+
+/// 1: one connection across commits: the store is opened once and
+/// `quick_check` runs once per open, however many commits follow.
+#[test]
+fn m4e_the_store_is_opened_once_across_commits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sampler = seeded_sampler();
+    let mut c = Committer::new(tmp.path(), T0);
+    for t in 0..600u64 {
+        sampler.step(at(T0 + t));
+        c.tick(&sampler, T0 + t);
+    }
+    assert_eq!(c.opens(), 1, "nine commits, one open");
+    assert_eq!(c.quick_checks(), 1, "one check per open");
+}
+
+/// 1: a set-aside store is reopened and checked once more, and then the
+/// connection stays: the counts do not grow with later commits.
+#[test]
+fn m4e_a_set_aside_reopens_then_the_connection_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("metrics.db"), b"not a database at all").unwrap();
+    let sampler = seeded_sampler();
+    let mut c = Committer::new(tmp.path(), T0);
+    let due = T0 + COMMIT_EVERY_S;
+    sampler.step(at(due));
+    assert_eq!(c.tick(&sampler, due), Outcome::Committed);
+    assert!(tmp.path().join("metrics.db.bad").exists());
+    let (opens, checks) = (c.opens(), c.quick_checks());
+    assert!(opens >= 1 && checks >= 1, "{opens} {checks}");
+    for t in 1..300u64 {
+        sampler.step(at(due + t));
+        c.tick(&sampler, due + t);
+    }
+    assert_eq!((c.opens(), c.quick_checks()), (opens, checks));
+}
+
+fn page_size(path: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("PRAGMA page_size", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// 2: a new store is created with 1024-byte pages.
+#[test]
+fn m4e_a_new_store_has_1024_byte_pages() {
+    let tmp = tempfile::tempdir().unwrap();
+    save(tmp.path(), &filled(900)).unwrap();
+    assert_eq!(page_size(&tmp.path().join("metrics.db")), 1024);
+}
+
+/// 2: an existing store keeps its page size (a day-one guard: no VACUUM).
+#[test]
+fn m4e_an_existing_store_keeps_its_page_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("metrics.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.pragma_update(None, "page_size", 4096).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE buckets (series TEXT NOT NULL, tier INTEGER NOT NULL, \
+             slot INTEGER NOT NULL, start INTEGER NOT NULL, min INTEGER NOT NULL, \
+             avg REAL NOT NULL, max INTEGER NOT NULL, count INTEGER NOT NULL, \
+             PRIMARY KEY (series, tier, slot)) WITHOUT ROWID",
+        )
+        .unwrap();
+    }
+    assert_eq!(page_size(&path), 4096);
+    save(tmp.path(), &filled(900)).unwrap();
+    assert_eq!(page_size(&path), 4096);
+    assert!(!tmp.path().join("metrics.db.bad").exists());
+}
+
+/// 3: the store sets a short, non-zero busy timeout.
+#[test]
+fn m4e_the_busy_timeout_is_short_but_set() {
+    let ms = std::hint::black_box(BUSY_TIMEOUT_MS);
+    assert!(ms > 0 && ms <= 500, "{ms}");
+}
+
+/// 4: the two error texts live in cli.toml, behind keys, not in store.rs.
+#[test]
+fn m4e_the_store_error_texts_are_in_the_strings_file() {
+    let src = include_str!("store.rs");
+    let prod = src.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+    assert!(!prod.contains("\"the commit panicked\""));
+    assert!(!prod.contains("setting the store aside failed"));
+    let strings = include_str!("../../../core/strings/cli.toml");
+    let panicked = strings
+        .lines()
+        .find(|l| l.starts_with("observer-commit-panicked"))
+        .expect("key observer-commit-panicked");
+    assert!(panicked.contains("the commit panicked"), "{panicked}");
+    let aside = strings
+        .lines()
+        .find(|l| l.starts_with("observer-store-aside-failed"))
+        .expect("key observer-store-aside-failed");
+    assert!(
+        aside.contains("setting the store aside failed: {0}"),
+        "{aside}"
+    );
+}
+
+/// 4: a panic with a payload that is no text gives the keyed text.
+#[test]
+fn m4e_a_non_text_panic_reads_as_the_keyed_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sampler = seeded_sampler();
+    sampler.step(at(T0));
+    let mut c = Committer::with_saver(tmp.path(), T0, Box::new(|| std::panic::panic_any(7u32)));
+    assert_eq!(c.tick_guarded(&sampler, T0 + 60), Outcome::Failed);
+    assert_eq!(c.last_error(), Some("the commit panicked"));
+}
+
+/// 4: a store that cannot be set aside fails with the keyed text and the
+/// OS error in its slot.
+#[test]
+fn m4e_a_failed_set_aside_reads_as_the_keyed_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("metrics.db"), b"garbage").unwrap();
+    // A non-empty directory where the `.bad` name goes: the rename fails.
+    let bad = tmp.path().join("metrics.db.bad");
+    std::fs::create_dir(&bad).unwrap();
+    std::fs::write(bad.join("keep"), b"x").unwrap();
+    let e = save(tmp.path(), &filled(900)).expect_err("the set-aside fails");
+    assert!(
+        e.to_string()
+            .starts_with("setting the store aside failed: "),
+        "{e}"
+    );
+}
+
+// ---- M4e2: the held connection and the path it was opened on ----
+
+/// A committer started at `T0` that has committed once, at `T0 + 60`.
+fn committed_once(dir: &std::path::Path) -> (Committer, Sampler) {
+    let sampler = seeded_sampler();
+    let mut c = Committer::new(dir, T0);
+    commit_at(&mut c, &sampler, T0 + COMMIT_EVERY_S);
+    assert_eq!(c.opens(), 1);
+    (c, sampler)
+}
+
+fn commit_at(c: &mut Committer, sampler: &Sampler, t: u64) {
+    sampler.step(at(t));
+    assert_eq!(c.tick(sampler, t), Outcome::Committed, "commit at {t}");
+}
+
+/// The newest tier-0 bucket start the store at `path` holds.
+fn newest_start(path: &std::path::Path) -> Option<i64> {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("SELECT MAX(start) FROM buckets WHERE tier = 0", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+/// M4e2 (a): a store removed with its WAL files is created again by the
+/// next commit, which holds the new rows.
+#[test]
+fn m4e2_a_removed_store_and_its_wal_files_come_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut c, sampler) = committed_once(tmp.path());
+    for f in ["metrics.db", "metrics.db-wal", "metrics.db-shm"] {
+        let _ = std::fs::remove_file(tmp.path().join(f));
+    }
+    let second = T0 + 2 * COMMIT_EVERY_S;
+    commit_at(&mut c, &sampler, second);
+    assert_eq!(c.opens(), 2);
+    assert_eq!(
+        newest_start(&tmp.path().join("metrics.db")),
+        Some(second as i64)
+    );
+}
+
+/// M4e2 (b): another store renamed over the path under the held connection:
+/// the next commit lands in the file at the path, not in the unlinked inode.
+#[test]
+fn m4e2_a_store_replaced_under_the_connection_gets_the_next_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut c, sampler) = committed_once(tmp.path());
+    let other = tempfile::tempdir().unwrap();
+    save(other.path(), &filled(30)).unwrap();
+    let path = tmp.path().join("metrics.db");
+    std::fs::rename(other.path().join("metrics.db"), &path).unwrap();
+    // The replacement carries no WAL: the old store's files go with it.
+    for f in ["metrics.db-wal", "metrics.db-shm"] {
+        let _ = std::fs::remove_file(tmp.path().join(f));
+    }
+    assert!(
+        newest_start(&path) < Some((T0 + COMMIT_EVERY_S) as i64),
+        "the replacement, not the first commit"
+    );
+    let second = T0 + 2 * COMMIT_EVERY_S;
+    commit_at(&mut c, &sampler, second);
+    assert_eq!(
+        newest_start(&path),
+        Some(second as i64),
+        "the commit is in the file at the path"
+    );
+    assert_eq!(c.opens(), 2);
+}
+
+/// M4e2 (b): the same when the file is deleted and created again by a
+/// store of another origin.
+#[test]
+fn m4e2_a_store_deleted_and_recreated_gets_the_next_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut c, sampler) = committed_once(tmp.path());
+    let path = tmp.path().join("metrics.db");
+    std::fs::remove_file(&path).unwrap();
+    save(tmp.path(), &filled(30)).unwrap();
+    let second = T0 + 2 * COMMIT_EVERY_S;
+    commit_at(&mut c, &sampler, second);
+    assert_eq!(newest_start(&path), Some(second as i64));
+    assert_eq!(c.opens(), 2);
+}
+
+/// M4e2 (c): a write that fails (another connection holds the write lock),
+/// then a commit once the cause is gone: one more open, the rows in the store.
+#[test]
+fn m4e2_a_commit_after_a_failed_write_opens_once_more() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut c, sampler) = committed_once(tmp.path());
+    let path = tmp.path().join("metrics.db");
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let failed = T0 + 2 * COMMIT_EVERY_S;
+    sampler.step(at(failed));
+    assert_eq!(c.tick(&sampler, failed), Outcome::Failed);
+    drop(other);
+    let third = T0 + 3 * COMMIT_EVERY_S;
+    commit_at(&mut c, &sampler, third);
+    assert_eq!(c.opens(), 2);
+    assert_eq!(newest_start(&path), Some(third as i64));
+}
+
+/// M4e2 (d): the WAL is bounded by `PRAGMA journal_size_limit` of 1 MiB on
+/// the committer's connection, read through the accessor (a file size is
+/// load dependent: the WAL only shrinks at the next checkpoint).
+#[test]
+fn m4e2_the_wal_is_bounded_to_one_mib() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, _sampler) = committed_once(tmp.path());
+    assert_eq!(c.journal_size_limit(), Some(1_048_576));
 }

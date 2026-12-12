@@ -11,7 +11,25 @@ use super::sampler::Sampler;
 use pai_core::node_sample::{Bucket, History, TIERS};
 use rusqlite::{params, Connection, ErrorCode};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The busy timeout in ms the store's connection waits on a store another
+/// connection holds: short enough that a locked store fails the commit
+/// instead of stalling the observer, set so a momentary lock does not fail
+/// it (M4d's review).
+pub const BUSY_TIMEOUT_MS: u64 = 250;
+
+/// The page size a new store is created with: the pragma runs before the
+/// first page is written (M4e). An existing store keeps its own size: the
+/// pragma changes nothing there, the size changing only under a VACUUM,
+/// which never runs.
+const PAGE_SIZE: i64 = 1024;
+
+/// The journal bound in bytes a store's connection carries (M4e2), set by
+/// [`set_journal_bound`] once the state is known.
+const JOURNAL_SIZE_LIMIT: i64 = 1_048_576;
 
 /// Seconds between two commits.
 pub const COMMIT_EVERY_S: u64 = 60;
@@ -84,7 +102,8 @@ pub fn save(dir: &Path, history: &History) -> io::Result<()> {
 /// the store corrupt or not a database sets it aside and writes once more
 /// into a fresh store; any other failure leaves the store as it is.
 fn write_rows(dir: &Path, rows: &[Row], fresh: bool) -> io::Result<()> {
-    let mut conn = open_store(dir)?;
+    let mut stats = OpenStats::default();
+    let mut conn = open_store(dir, &mut stats)?;
     match insert_rows(&mut conn, rows, fresh) {
         Ok(()) => Ok(()),
         Err(e) if is_bad_store(&e) => {
@@ -94,7 +113,7 @@ fn write_rows(dir: &Path, rows: &[Row], fresh: bool) -> io::Result<()> {
             // the store as it stands, before the rename.
             drop(conn);
             set_aside(dir)?;
-            let mut conn = open_store(dir)?;
+            let mut conn = open_store(dir, &mut stats)?;
             insert_rows(&mut conn, rows, fresh).map_err(store_error)
         }
         Err(e) => Err(store_error(e)),
@@ -135,30 +154,28 @@ fn insert_rows(conn: &mut Connection, rows: &[Row], fresh: bool) -> rusqlite::Re
     Ok(())
 }
 
-/// Opens `<dir>/metrics.db` for writing. A file that is not a database,
-/// whose `buckets` table holds another schema, or whose data pages fail
-/// `PRAGMA quick_check` is set aside as `metrics.db.bad` (an older `.bad`
-/// gives way, and the WAL files go with the store they belong to) and a
-/// fresh store takes its place, so the save writes into this version's
-/// schema. A path that cannot be opened at all (a file where the directory
-/// should be, a read-only directory), or a check that itself fails, is an
-/// error and leaves the store as it is.
-fn open_store(dir: &Path) -> io::Result<Connection> {
-    let path = dir.join(FILE);
-    let mut conn = Connection::open(&path).map_err(store_error)?;
-    match store_state(&conn) {
-        StoreState::Good => {}
-        // Not a database, another schema, or corrupt data: set aside, a
-        // fresh store takes its place.
-        StoreState::Replace => {
-            drop(conn);
-            set_aside(dir)?;
-            conn = Connection::open(&path).map_err(store_error)?;
-        }
-        // The check itself failed (the store locked by another connection,
-        // an I/O error): the store stays, the failure is plain.
-        StoreState::Failed(e) => return Err(store_error(e)),
-    }
+/// The opens and `PRAGMA quick_check` runs a store's open path makes: the
+/// committer counts them (M4e: one open and one check per open), the free
+/// [`save`] path discards them.
+#[derive(Default)]
+struct OpenStats {
+    opens: usize,
+    quick_checks: usize,
+}
+
+/// Opens `<dir>/metrics.db` for writing: the busy timeout, the page size of
+/// a new store ([`set_page_size`]) and the journal bound
+/// ([`set_journal_bound`]), then the journal mode. A file that is
+/// not a database, whose `buckets` table holds another schema, or whose data
+/// pages fail `PRAGMA quick_check` is set aside as `metrics.db.bad` (an
+/// older `.bad` gives way, and the WAL files go with the store they belong
+/// to) and a fresh store takes its place, checked once more like every open,
+/// so the save writes into this version's schema. A path that cannot be
+/// opened at all (a file where the directory should be, a read-only
+/// directory), or a check that itself fails, is an error and leaves the
+/// store as it is.
+fn open_store(dir: &Path, stats: &mut OpenStats) -> io::Result<Connection> {
+    let conn = open_checked(dir, stats)?;
     // WAL with synchronous NORMAL: the commit is a minute's figures, a crash
     // may lose the last one, and the store never fsyncs on every commit.
     conn.pragma_update(None, "journal_mode", "WAL")
@@ -166,6 +183,70 @@ fn open_store(dir: &Path) -> io::Result<Connection> {
     conn.pragma_update(None, "synchronous", "NORMAL")
         .map_err(store_error)?;
     Ok(conn)
+}
+
+/// Opens `<dir>/metrics.db` with the busy timeout and reads its state
+/// ([`store_state`]), the page size of a new store set once the state is
+/// known ([`set_page_size`]) and the journal bound set the same way
+/// ([`set_journal_bound`]). A store to set aside is set aside and replaced
+/// by a fresh one, checked once more like every open: the Replace path runs
+/// the check twice, on the store and then on the fresh one. The fresh store
+/// that somehow still needs replacing is left to the write's own recovery,
+/// which sets a store aside once more.
+fn open_checked(dir: &Path, stats: &mut OpenStats) -> io::Result<Connection> {
+    let conn = Connection::open(dir.join(FILE)).map_err(store_error)?;
+    stats.opens += 1;
+    // The busy timeout before the first statement: a store another
+    // connection holds is waited on, not failed at once.
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
+        .map_err(store_error)?;
+    match store_state(&conn, stats) {
+        StoreState::Good => {
+            set_page_size(&conn)?;
+            set_journal_bound(&conn)?;
+        }
+        // Not a database, another schema, or corrupt data: set aside, a
+        // fresh store takes its place.
+        StoreState::Replace => {
+            drop(conn);
+            set_aside(dir)?;
+            let conn = Connection::open(dir.join(FILE)).map_err(store_error)?;
+            stats.opens += 1;
+            conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
+                .map_err(store_error)?;
+            // The fresh store is checked once more, as every open is: a
+            // check that itself fails is the error.
+            match store_state(&conn, stats) {
+                StoreState::Failed(e) => return Err(store_error(e)),
+                StoreState::Good | StoreState::Replace => {}
+            }
+            set_page_size(&conn)?;
+            set_journal_bound(&conn)?;
+            return Ok(conn);
+        }
+        // The check itself failed (the store locked by another connection,
+        // an I/O error): the store stays, the failure is plain.
+        StoreState::Failed(e) => return Err(store_error(e)),
+    }
+    Ok(conn)
+}
+
+/// The page size a new store is created with, set after the state reads it
+/// and before any page is written, the journal mode of [`open_store`]
+/// included: switching to WAL writes the header that fixes the size. On an
+/// existing store the pragma changes nothing (see [`PAGE_SIZE`]).
+fn set_page_size(conn: &Connection) -> io::Result<()> {
+    conn.pragma_update(None, "page_size", PAGE_SIZE)
+        .map_err(store_error)
+}
+
+/// The journal bound of a store whose state check passed (M4e2): the pragma
+/// reads the database, so it runs once the state is known, where
+/// [`set_page_size`] also runs. In WAL mode the WAL is truncated to the
+/// bound after a checkpoint, so the store's WAL file never grows past it.
+fn set_journal_bound(conn: &Connection) -> io::Result<()> {
+    conn.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT)
+        .map_err(store_error)
 }
 
 /// What the state of an open store says: a database of this version's schema
@@ -182,12 +263,12 @@ enum StoreState {
 /// The state of `conn`: the `buckets` table is absent (a fresh store takes
 /// the schema above) or its creating statement is `TABLE` as SQLite holds it
 /// (`TABLE_HELD`), and the data pages pass `PRAGMA quick_check`, run once per
-/// open: [`StoreState::Good`]. The file is not a database, the table holds
+/// call: [`StoreState::Good`]. The file is not a database, the table holds
 /// another schema, or the check answers anything but `ok`:
 /// [`StoreState::Replace`], set aside. A check that itself fails (the store
 /// locked by another connection, an I/O error): [`StoreState::Failed`], the
 /// store left as it is.
-fn store_state(conn: &Connection) -> StoreState {
+fn store_state(conn: &Connection, stats: &mut OpenStats) -> StoreState {
     match conn.query_row(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'buckets'",
         [],
@@ -205,6 +286,7 @@ fn store_state(conn: &Connection) -> StoreState {
         // Locked, or an I/O error: the store stays as it is.
         Err(e) => return StoreState::Failed(e),
     }
+    stats.quick_checks += 1;
     match conn.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0)) {
         Ok(text) if text == "ok" => StoreState::Good,
         Ok(_) => StoreState::Replace,
@@ -220,8 +302,9 @@ fn set_aside(dir: &Path) -> io::Result<()> {
     let _ = std::fs::remove_file(dir.join(FILE_BAD));
     let _ = std::fs::remove_file(dir.join(FILE_WAL));
     let _ = std::fs::remove_file(dir.join(FILE_SHM));
-    std::fs::rename(dir.join(FILE), dir.join(FILE_BAD))
-        .map_err(|e| io::Error::other(format!("setting the store aside failed: {e}")))?;
+    std::fs::rename(dir.join(FILE), dir.join(FILE_BAD)).map_err(|e| {
+        io::Error::other(crate::strings::fill("observer-store-aside-failed", &[&e]))
+    })?;
     Ok(())
 }
 
@@ -309,6 +392,15 @@ fn store_error(e: rusqlite::Error) -> io::Error {
     io::Error::other(e.to_string())
 }
 
+/// The identity of the file at `path`, `(dev, ino)` (M4e2): the identity
+/// taken at the open is compared against the path's current metadata before
+/// a held connection is reused, so a store replaced under the connection
+/// drops it.
+fn file_ident(path: &Path) -> io::Result<(u64, u64)> {
+    let m = std::fs::metadata(path)?;
+    Ok((m.dev(), m.ino()))
+}
+
 /// What one `tick` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -320,6 +412,14 @@ pub enum Outcome {
 /// A replacement for the store's write, a test seam: called after the rows
 /// are exported, its error is the commit's failure.
 pub type Saver = Box<dyn Fn() -> io::Result<()> + Send>;
+
+/// The store's connection held across commits (M4e), with the identity of
+/// the store file as taken at the open (M4e2), `(dev, ino)`: the connection
+/// is reused only while the path still names that file.
+struct Held {
+    conn: Connection,
+    ident: (u64, u64),
+}
 
 /// Commits the sampler's history to `dir` once a minute.
 pub struct Committer {
@@ -335,6 +435,13 @@ pub struct Committer {
     saver: Option<Saver>,
     /// The last failed commit's error text, for the streak's line.
     last_error: Option<String>,
+    /// The store's connection with the file's identity, held across commits
+    /// (M4e): opened at the first due tick, dropped after a failed write or
+    /// once the path stops naming the file it was opened on (M4e2), so the
+    /// next commit opens afresh.
+    held: Option<Held>,
+    /// The opens and checks this committer's store opens made (M4e).
+    stats: OpenStats,
 }
 
 /// Prints a failure once per streak. `note` is given each tick's outcome and
@@ -382,6 +489,8 @@ impl Committer {
             wrote_all: false,
             saver: None,
             last_error: None,
+            held: None,
+            stats: OpenStats::default(),
         }
     }
 
@@ -412,6 +521,28 @@ impl Committer {
                 Outcome::Failed
             }
         }
+    }
+
+    /// How many times this committer opened the store (M4e).
+    pub fn opens(&self) -> usize {
+        self.stats.opens
+    }
+
+    /// How many `PRAGMA quick_check` runs this committer's opens made (M4e):
+    /// one per open, two on the Replace path, where the store is checked,
+    /// set aside and the fresh store checked once more.
+    pub fn quick_checks(&self) -> usize {
+        self.stats.quick_checks
+    }
+
+    /// `PRAGMA journal_size_limit` on the held connection, None while no
+    /// connection is held (M4e2).
+    pub fn journal_size_limit(&self) -> Option<i64> {
+        self.held.as_ref().and_then(|held| {
+            held.conn
+                .query_row("PRAGMA journal_size_limit", [], |row| row.get(0))
+                .ok()
+        })
     }
 
     /// The rows the last commit wrote to the store.
@@ -453,9 +584,12 @@ impl Committer {
                 .collect()
         });
         let written = rows.len();
-        let result = match &self.saver {
+        // The seam stands in for the store's write, borrowed so a panic in
+        // it leaves the seam in place; the store's write runs on the
+        // committer, the held connection being its.
+        let result = match self.saver.as_ref() {
             Some(saver) => saver(),
-            None => write_rows(&self.dir, &rows, write_all),
+            None => self.write(&rows, write_all),
         };
         match result {
             Ok(()) => {
@@ -474,17 +608,80 @@ impl Committer {
             }
         }
     }
+
+    /// Writes `rows` through the held connection, opening the store when no
+    /// connection is held. The held connection is reused only while the
+    /// path still names the file it was opened on: the file's identity,
+    /// `(dev, ino)` taken at the open, matching the path's current metadata
+    /// (M4e2). A store removed, or another store renamed over the path,
+    /// drops the connection, and the next commit opens the file at the path
+    /// afresh. A failed write lets the connection go, so the next commit
+    /// opens afresh. A store that turns out corrupt or not a database is set
+    /// aside, a fresh store takes its place and the write runs once more.
+    fn write(&mut self, rows: &[Row], fresh: bool) -> io::Result<()> {
+        let path = self.dir.join(FILE);
+        // The path gone, or naming another file, drops the held connection:
+        // the next commit opens the file at the path afresh (M4e2).
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|held| file_ident(&path).ok() != Some(held.ident))
+        {
+            self.held = None;
+        }
+        let (mut conn, ident) = match self.held.take() {
+            Some(Held { conn, ident }) => (conn, ident),
+            None => {
+                let conn = open_store(&self.dir, &mut self.stats)?;
+                (conn, file_ident(&path)?)
+            }
+        };
+        match insert_rows(&mut conn, rows, fresh) {
+            Ok(()) => {
+                self.held = Some(Held { conn, ident });
+                Ok(())
+            }
+            Err(e) if is_bad_store(&e) => {
+                // The store is corrupt or not a database after all: set it
+                // aside, a fresh store takes its place, the write runs once
+                // more. The old connection goes first: its close cleans the
+                // WAL files of the store as it stands, before the rename.
+                drop(conn);
+                set_aside(&self.dir)?;
+                let mut reopened = open_store(&self.dir, &mut self.stats)?;
+                let reopened_ident = file_ident(&path)?;
+                match insert_rows(&mut reopened, rows, fresh) {
+                    Ok(()) => {
+                        self.held = Some(Held {
+                            conn: reopened,
+                            ident: reopened_ident,
+                        });
+                        Ok(())
+                    }
+                    Err(e) => {
+                        self.held = None;
+                        Err(store_error(e))
+                    }
+                }
+            }
+            Err(e) => {
+                self.held = None;
+                Err(store_error(e))
+            }
+        }
+    }
 }
 
 /// A panic's payload as the last error's text: the message of a `&str` or
-/// `String` panic, a fixed text for any other payload.
+/// `String` panic, the `observer-commit-panicked` text of the strings file
+/// for any other payload.
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(text) = payload.downcast_ref::<&str>() {
         (*text).to_string()
     } else if let Some(text) = payload.downcast_ref::<String>() {
         text.clone()
     } else {
-        "the commit panicked".to_string()
+        crate::strings::t("observer-commit-panicked")
     }
 }
 
