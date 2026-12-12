@@ -257,8 +257,12 @@ test('16 17a.1: a bad escape in the id is the not-found page, and nothing is rea
     level: 1,
     name: en('not-found'),
   })
-  expect(document.title).toBe(en('page-title', en('not-found')))
-  expect(document.activeElement, 'the not-found h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.title).toBe(en('page-title', en('not-found'))),
+  )
+  await waitFor(() =>
+    expect(document.activeElement, 'the not-found h1 takes the focus').toBe(h1),
+  )
   await quiet(bff)
   expect(
     bff.calls.filter((c) => c.path.startsWith('/api/profiles/server/')),

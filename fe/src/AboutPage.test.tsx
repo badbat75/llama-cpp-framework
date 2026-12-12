@@ -104,8 +104,11 @@ function ddClasses(list: HTMLElement): Array<[boolean, boolean]> {
 
 test('13 N.7: at #/about the document title is About with the app name, the h1 reads About and takes the focus on arrival', async () => {
   await open()
-  expect(document.title, 'the page name and the app name, as every page').toBe(
-    en('page-title', en('about-title')),
+  await waitFor(() =>
+    expect(
+      document.title,
+      'the page name and the app name, as every page',
+    ).toBe(en('page-title', en('about-title'))),
   )
   const h1 = screen.getByRole('heading', { level: 1, name: en('about-title') })
   expect(

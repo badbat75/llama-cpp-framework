@@ -262,8 +262,10 @@ for (const h of HOSTS) {
       expect(screen.queryByRole('dialog', { name: T.title })).toBeNull(),
     )
     await within(root).findByText(en('session-ended-retry'))
-    expect(document.activeElement).toBe(
-      within(root).getByRole('button', { name: en('session-sign-in') }),
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(root).getByRole('button', { name: en('session-sign-in') }),
+      ),
     )
   })
 
@@ -578,7 +580,7 @@ test('38 S.8: an answer with spec set opens step 2 on that repo with its one lis
   })
   await search(d, `https://huggingface.co/${HF_REPO}`)
   const h3 = await within(d).findByRole('heading', { level: 3, name: HF_REPO })
-  expect(document.activeElement).toBe(h3)
+  await waitFor(() => expect(document.activeElement).toBe(h3))
   expect(listings(bff)).toHaveLength(1)
   expect(param(listings(bff)[0]!.path, 'repo')).toBe(HF_REPO)
   expect(searches(bff)).toHaveLength(1)

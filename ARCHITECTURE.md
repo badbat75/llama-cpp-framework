@@ -75,7 +75,7 @@ Linux system files in `xtask/src/linux/system_files.rs`.
 | `private-ai-bff` / `NT SERVICE\private-ai-bff` | No file but `bff.ini`; the manager's unauthenticated reads; no right of its own | Reads; asking the manager to check a password (`Authenticate`); naming the signed-in user on guarded calls (the `As` methods), the manager re-checking that user's `pai` membership at each call. The manager answers both only to this account ("Acting for a signed-in user") |
 | A desktop user | Their own tree (`settings.ini`, `bench.db`) | `control` (start, stop, restart) in the active session without a password (Linux), as an interactive user (Windows) |
 | An administrator | | `configure` (write a file, start at boot, read the API key) |
-| `private-ai-observer` (designed 2026-12-11, not built: "LV") | The system journal, read only (`systemd-journal`); no network, no device | Answering the bff alone (socket group, `SO_PEERCRED`) the four logs, masked, for a current `pai` member |
+| `private-ai-observer` (designed 2026-12-11, "LV"; built 2026-12-11 and 12: LV2 and LV3 83bb97c0, LV2f aae09710; the bff's side LV4 499c978a, LV5 1543d5c3, LV6 57c9d10f; the web screen LV7 not built) | The system journal, read only (`systemd-journal`); no network, no device | Answering the bff alone (socket group, `SO_PEERCRED`) the four logs, masked, for a current `pai` member |
 | A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (model profiles: write, create, copy, delete the section; an instance profile's per-model entries: write, add, remove) with no password, from any session |
 
 **Who is an administrator** (user, 2026-11-15, `PLAN.md` step 10 slice 6): a member of the group `pai`,
@@ -7192,7 +7192,7 @@ A phase that still fails intermittently alone (the `Err(Unavailable)` seen near 
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m onward not built; the queue for a place (GQ1) designed 2026-12-11, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d)
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -7425,7 +7425,7 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
   (`profile_ids::check_name`): trimmed, 1 to 64 characters, no control character, `;` or `#`; blank refused; names need not be unique. A blank `Listen` is refused, as `[Bff] Listen`.
 - A wrong, missing or unknown key is one 401; no lockout against a 2^256 guess. No cookie, no CORS header, `OPTIONS` 405 (after the key); no `Host` guard, there being no ambient authority.
 
-### No key, no header (user, 2026-12-11): designed 2026-12-11, not built
+### No key, no header (user, 2026-12-11): designed 2026-12-11, built 2026-12-11 and 12 (NK1 6999c8c6, NK2 a0f0fe91, NK3 0e8f1d0e, NK4 in babc4c9a, NK5 51d8d5cd, NK6 2c7bac05)
 
 **User, 2026-12-11:** "remove the mandatory header when no key is set". While the node has **no gateway key**, the routes that need a key answer without one;
 once one key exists, every request needs a valid key, as above. Read at c1cbf4d7: `crates/gateway/src/{auth.rs,router.rs,state.rs,lib.rs}`, `crates/manager/src/manager/{gateway.rs,api_keys.rs}`,
@@ -7454,9 +7454,9 @@ A client configured with a key that was since deleted keeps working. While there
 affinity scope, quotas, a per-key metric) treats `None` as one anonymous caller, and an absent id cannot collide with a key's or be mistaken for one in a log search. Metrics carry no key id already.
 
 **Telling the user** (requirements for the designer and the CLI, not wording). The state that needs telling is **open to the network**: the gateway enabled, the node with no key, and at least one address it listens on not a loopback one (`Bind = all`, an interface, a LAN address; `IpAddr::is_loopback` false, the wildcard included). Keyless on loopback only is not warned: any local user reaches the instances' own ports without a key anyway ("Trust boundaries").
-- **One fact, computed by the manager**: `NodeSettings`' `gateway` object (`GatewayUnit`) gains **`open`**: `"no"` (a key exists, the record does not parse, or the gateway is not installed), `"loopback"` (no key, every effective address of `gateway.listen` loopback) or `"network"` (no key, any other address, **or a listen the manager cannot resolve**: unknown errs toward the warning). It uses the same keyless rule as `GatewayConfig` (one function), so the page and the command never disagree with what the gateway enforces. `NodeSettings` asks no right; "this node has no key" is nothing a local user cannot learn by sending a request to the port.
+- **One fact, computed by the manager**: `NodeSettings`' `gateway` object (`GatewayUnit`) gains **`open`**: `"no"` (a key exists, the record does not parse, or the gateway is not installed), `"loopback"` (no key, every effective address of `gateway.listen` loopback) or `"network"` (no key, any other address, **or a listen the manager cannot resolve**, **or a key record it cannot read at all**, an I/O error, which answers `"network"` rather than failing the read: unknown errs toward the warning; as built, NK2 review fix a0f0fe91, `service.rs` `node_settings`, `gateway_open`). It uses the same keyless rule as `GatewayConfig` (one function), so the page and the command never disagree with what the gateway enforces. `NodeSettings` asks no right; "this node has no key" is nothing a local user cannot learn by sending a request to the port.
 - **Settings > Gateway** shows, while `open` is `"network"` and the unit is enabled, a persistent warning beside the switch and the address section: anyone who reaches the address uses every model with no key; the two ways out, create a key (the keys card, on the same page) or listen on loopback. It goes away by itself when either is done. While `"loopback"`, the page says requests need no key, without alarm. The keys card's delete of the **last** key says, in its confirmation, that the gateway will then answer without a key (and to whom: the network when `open` would become `"network"`).
-- **`pai`**: `pai gateway on`, `pai key delete <id>` and `pai node set gateway.listen` print the same warning, once, after their own line, when the state they leave is `"network"` with the unit enabled (read back from the same `NodeSettings` the command already reads, `cli.rs` `run_gateway`); `pai node show` prints `open` on its gateway line. Texts in `cli.toml` and `en_US.json`.
+- **`pai`**: `pai gateway on`, `pai key delete <id>`, `pai node set gateway-listen` and `pai node set gateway` (GQ4) print the same warning, once, after their own line, when the state they leave is `"network"` with the unit enabled (read back from the same `NodeSettings` the command already reads, `cli.rs` `run_gateway`); `pai node show` prints `open` on its gateway line. Texts in `cli.toml` and `en_US.json`.
 - **Logging**: the **gateway** logs it, being the one that enforces it: one line when the mode of the installed answer changes, the first answer included, `{"event":"auth","mode":"keys"|"open"}`; its start line already names the addresses it listens on. The **manager** adds no line: computing the answer each 5 s it would only repeat the gateway's, and the act that opens it (the delete of the last key) is already in its action record with `CreatedBy`'s rule (the caller or the principal).
 
 **What an attacker on each side can do.** On the network, while the node has no key and the gateway is not on loopback: everything a key holder can (every model, autoload evictions, switching marked instances, 32 places), with no record of who; that is the user's choice and the reason for the warning. With keys: as before. A local user who could write the record could open the gateway by emptying it, but the record is root only (0600; SYSTEM and Administrators), so that user is already root. A compromised manager could answer `keyless`; it can already answer any hash. Nothing a client sends can make an answer keyless.
@@ -7464,7 +7464,7 @@ affinity scope, quotas, a per-key metric) treats `None` as one anonymous caller,
 **Slices (each test first; the gateway's behaviour lands last, so the node never opens before the warning exists).** This node runs the gateway enabled on `Bind = all`: whether its record holds a key is not known to the architect (the file is root only); the coordinator checks `pai key list` before NK5's deploy.
 - **NK1, `keyless` in `GatewayConfig`** (pai-core, pai-manager). Done when: no record and an empty record answer `keyless: true`; a record with a key, one that does not parse and one that is not UTF-8 answer `false`; a folder in the record's place fails the call; `gateway_config_of` reads an absent field as `false` and refuses a string; the field crosses D-Bus and the pipe and changes the revision.
 - **NK2, `open` in `NodeSettings`** (pai-core, pai-manager, pai-bff's `/api/settings` relaying it). Done when: a key gives `"no"`; no key with `Bind = all` gives `"network"`, with `127.0.0.1` and `::1` `"loopback"`; a gateway not installed `"no"`; an unresolvable listen with no key `"network"`; an unparsable record `"no"`.
-- **NK3, the CLI warning** (pai-cli). Done when: `gateway on`, `key delete` and `node set gateway.listen` print the warning exactly when the read-back is `"network"` and enabled, never otherwise; `node show` prints `open`; every text from `cli.toml`.
+- **NK3, the CLI warning** (pai-cli). Done when: `gateway on`, `key delete` and `node set gateway-listen` print the warning exactly when the read-back is `"network"` and enabled, never otherwise; `node show` prints `open`; every text from `cli.toml`.
 - **NK4, the web warning** (fe, designer's brief first). Done when: the brief's states (network and enabled, loopback, keys, the last key's delete) render as briefed, with the UX check.
 - **NK5, the gateway honours `keyless`** (pai-gateway). Done when, with a stub source: a keyless answer serves `/v1/models` and a relay request with no header, with a wrong key and with a repeated header, its line with no `key`; an answer with a key is 401 without one as today; a keyless answer with a key is a bad answer and the last good stays; an answer with no `keyless` field and no keys is 401; no answer yet is 503; a failed pull keeps the keyless answer; one `auth` line per mode change. Then on this node, after the coordinator's check above: one request without a key from the LAN.
 - **NK6, docs** (docs agent): `crates/README.md` "The gateway", `crates/bff/README.md`, the AGENTS.md line on the gateway, the relay's guide if it states "every request needs a key".
@@ -7524,7 +7524,7 @@ Waiting until asked: a switch to require keys with none (the gateway off is that
 - **Order of the checks**: the head's size 431; `GET /health`; no answer from the source yet 503 for every other request; key 401 (skipped while the answer is keyless); loop guard 508; route 404, method 405; a place, else the queue (GQ1), 429 `too_many_requests` when it is full, 429 `queue_timeout` when the wait ends; body 408, 413, 400; model 404, 503.
   So an unknown route without a key is 401, and nothing about the routes is learned without one; `OPTIONS` without a key is 401 too.
 
-### Waiting for a place (GQ1, user 2026-12-11): designed 2026-12-11, not built
+### Waiting for a place (GQ1, user 2026-12-11): designed 2026-12-11, GQ1 to GQ5 built 2026-12-11 and 12 (GQ1a 673c8c88, GQ1b 097e321d, GQ2a 1ebd4b3c, GQ2b bf5004d9, GQ2c b2a8294d, GQ3 045a46a1, GQ4 4ba7fb7f, GQ5a in babc4c9a and a2f3c0cf, GQ5b 75f512cc and 5a0e0610, GQ5c 7aed6b63), GQ6 (docs) not done
 
 **User, 2026-12-11:** Open WebUI's ingestion sent more than 50 embeddings at once and got 19 429s in 25 ms. Over the cap a request **waits in a FIFO queue, at most 256, up to 30 s each, and goes on when a place frees**; 429 only when the queue is full or the wait ends.
 The same day, later: **the cap (32), the queue length (256), the wait (30 s) and the body size (32 MiB) are settings**, written only through the manager like `Bind` and `Port`; the gateway's address moves to Settings > Gateway, whose one Save writes the address and the four figures as one atomic write; a save restarts a running gateway at once; the end of the wait is its own 429 code.
@@ -9762,7 +9762,7 @@ All behind the session, the `Host` guard; `{log}` is `instance/{id}`, `gateway`,
   observer's `not-authorized` frame; 502 `client-other` for any other error frame, an unreadable frame (no JSON, over
   1 MiB, no `lines` array of `{text: string}`), or a close before the `done` frame (the 17th connection the observer closes
   at accept included); the observer's detail never in the body. `log-bad-cursor` is 400 on the stream only (LV5): the
-  tail sends no cursor. The keys in `checks.rs`'s list, both strings files.
+  tail sends no cursor. As built (LV4, LV5): raw wire keys of the bff (`logs.rs`, `logs_file.rs`), in neither `checks.rs`'s list nor the strings files.
 - **Where and how long.** The socket path is a constant in the bff, `/run/private-ai-observer.sock` (the socket unit's
   `ListenStream=`), never a `bff.ini` key; the bound is 10 s for the whole answer, connect to `done` (the observer kills
   a tail child at 5 s and then answers its partial, `truncated`; a 5 s bound in the bff would race that kill and turn a
@@ -10142,7 +10142,7 @@ principal rule (a current `pai` member, else `{"error": "not-authorized"}`), one
 No `after` cursor and no stream: the page's live values are the newest sample, polled (question 3); a 1 s stream (13d slice
 2's SSE) can be added later as a third request without changing these two.
 
-**The bff** (`crates/bff/src/node.rs`), both behind the session and the `Host` guard:
+**The bff** (`crates/bff/src/metrics.rs`), both behind the session and the `Host` guard:
 
 | Route | Session | Answer |
 | --- | --- | --- |

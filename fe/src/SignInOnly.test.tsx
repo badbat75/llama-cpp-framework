@@ -464,7 +464,9 @@ test.each(HASHES)(
   async (hash) => {
     const main = open(noSessionBff(), hash)
     await signInForm(main)
-    expect(document.title, hash).toBe(en('page-title', en('signin-title')))
+    await waitFor(() =>
+      expect(document.title, hash).toBe(en('page-title', en('signin-title'))),
+    )
     const h1 = [...document.querySelectorAll('h1')]
     expect(h1, `${hash}: one h1`).toHaveLength(1)
     expect(text(h1[0]!), `${hash}: the h1`).toBe(en('signin-title'))

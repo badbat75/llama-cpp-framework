@@ -318,8 +318,11 @@ test('18 AN.5: the route #/node is the node page, and #/node/ and #/node/x are n
 
 test('18 AN.5: at #/node the document title is Node info with the app name, the h1 reads node-title and takes the focus on arrival', async () => {
   await open()
-  expect(document.title, 'the page name and the app name, as every page').toBe(
-    en('page-title', en('nav-this-node')),
+  await waitFor(() =>
+    expect(
+      document.title,
+      'the page name and the app name, as every page',
+    ).toBe(en('page-title', en('nav-this-node'))),
   )
   const h1 = screen.getByRole('heading', {
     level: 1,

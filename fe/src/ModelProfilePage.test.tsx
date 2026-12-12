@@ -959,7 +959,7 @@ test('2d.63: once read, the h1 and the title take the id of the reply, the file 
   })
   const h1 = await heading1(main, ID)
   expect(h1.getAttribute('tabindex')).toBe('-1')
-  expect(document.title).toBe(en('page-title', ID))
+  await waitFor(() => expect(document.title).toBe(en('page-title', ID)))
 })
 
 test('2d.63: focus goes to the h1 from the address bar, from Back and from Forward', async () => {

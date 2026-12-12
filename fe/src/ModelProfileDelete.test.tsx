@@ -420,7 +420,9 @@ test('22 D.3: after a delete of one profile the address of another is read and s
   // A new address: the page of another profile, read from its own file.
   navigate(OTHER_HASH)
   const h1 = await within(main).findByRole('heading', { level: 1, name: OTHER })
-  expect(document.activeElement, 'its h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'its h1 takes the focus').toBe(h1),
+  )
   // The read of the new profile has landed when its card and its delete show.
   await within(main).findByRole('heading', {
     level: 3,

@@ -596,7 +596,9 @@ test('5b.8: starting at #/models rewrites the address to #/profiles/model with n
   )
   const t = await table(main)
   expect(t).toBeTruthy()
-  expect(document.title).toBe(en('page-title', en('model-profiles-title')))
+  await waitFor(() =>
+    expect(document.title).toBe(en('page-title', en('model-profiles-title'))),
+  )
   expect(document.activeElement, 'the first load does not move the focus').toBe(
     document.body,
   )
