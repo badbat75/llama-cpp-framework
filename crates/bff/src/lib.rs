@@ -1112,17 +1112,12 @@ async fn instances(
                 (id, failure_value(read))
             });
         }
-        let reasons = tokio::time::timeout_at(deadline, async {
-            let mut reasons = Vec::new();
-            while let Some(answer) = set.join_next().await {
-                if let Ok(pair) = answer {
-                    reasons.push(pair);
-                }
+        let mut reasons = Vec::new();
+        while let Ok(Some(answer)) = tokio::time::timeout_at(deadline, set.join_next()).await {
+            if let Ok(pair) = answer {
+                reasons.push(pair);
             }
-            reasons
-        })
-        .await
-        .unwrap_or_default();
+        }
         for (id, failure) in reasons {
             if let Some(row) = list.iter_mut().find(|row| row["id"] == id.as_str()) {
                 row["failure"] = failure;
