@@ -709,7 +709,7 @@ mod m2;
 #[path = "m3_tests.rs"]
 mod m3;
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[path = "m4_tests.rs"]
 mod m4;
 

@@ -18,8 +18,8 @@ use std::time::Duration;
 
 pub mod sampler;
 
-#[cfg(unix)]
-pub mod store; // M4: the observer's SQLite store
+#[cfg(target_os = "linux")]
+pub mod store; // M4: the observer's SQLite store (rusqlite is a Linux-only dependency)
 
 #[cfg(test)]
 mod tests;

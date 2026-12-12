@@ -48,21 +48,23 @@ pub fn probe_folder(folder: &Path) -> bool {
 /// The bound of the probe child (NS6a rule 4): past it the child is killed
 /// rather than waited on forever (a hung network mount), which keeps the save
 /// inside the bff's 15 s write bound.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const PROBE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The production probe: `exe probe-models-dir <folder>` run as the instance
 /// account with the privilege drop CM's downloads use, the environment cleared.
 /// The child answers its exit code: 0 when [`probe_folder`] passes. A spawn or
 /// a drop that fails, a non-zero exit or the bound is `false`, which the save
-/// refuses `node-models-dir-no-access`.
-#[cfg(unix)]
+/// refuses `node-models-dir-no-access`. The privilege drop (the group list of
+/// the account) is a Linux feature: nix has no `getgrouplist` or `setgroups`
+/// off Linux, so the spawner exists there only as the stand-in below.
+#[cfg(target_os = "linux")]
 pub struct ModelsDirProbeSpawner {
     exe: PathBuf,
     account: String,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl ModelsDirProbeSpawner {
     /// A spawner that runs `exe` as `account`.
     pub fn new(exe: impl Into<PathBuf>, account: &str) -> Self {
@@ -73,7 +75,7 @@ impl ModelsDirProbeSpawner {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl ModelsDirProbe for ModelsDirProbeSpawner {
     fn probe(&self, folder: &Path) -> bool {
         use nix::unistd::{getgrouplist, setgid, setgroups, setuid, Gid, Group, User};
@@ -170,22 +172,24 @@ impl ModelsDirProbe for ModelsDirProbeSpawner {
     }
 }
 
-/// The production spawner on Windows: the save answers `not-on-this-os` before
-/// any probe runs (NS6a, the design's Windows decision), so the spawner exists
-/// only for the manager's default field, and its probe answers `false` should
-/// anything ever reach it.
-#[cfg(not(unix))]
+/// The production spawner off Linux (Windows, macOS): the save answers
+/// `not-on-this-os` before any probe runs on Windows (NS6a, the design's
+/// Windows decision), and the probe's privilege drop is a Linux feature, so
+/// the spawner exists only for the manager's default field, and its probe
+/// answers `false`, as for an account it cannot resolve, should anything ever
+/// reach it.
+#[cfg(not(target_os = "linux"))]
 pub struct ModelsDirProbeSpawner;
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 impl ModelsDirProbeSpawner {
-    /// The spawner on Windows ignores its arguments.
+    /// The spawner off Linux ignores its arguments.
     pub fn new(_exe: impl Into<PathBuf>, _account: &str) -> Self {
         Self
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 impl ModelsDirProbe for ModelsDirProbeSpawner {
     fn probe(&self, _folder: &Path) -> bool {
         false
