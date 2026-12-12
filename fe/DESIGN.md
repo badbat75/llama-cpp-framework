@@ -1337,7 +1337,11 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
   the fix, when the fix is known and the web can do it
   ([3.3.3 Error Suggestion](https://www.w3.org/TR/WCAG22/#error-suggestion)); the brief says so as a
   difference from the GUI (first: `api-model-profile-over-memory`, `fe/briefs/11-resource-refusals.md`).
-  Figures from the server are shown as sent, in the unit the API names (MiB), never converted.
+  Figures from the server are shown as sent, in the unit the API names (MiB), never converted. One
+  exception: an editable duration whose bounds span minutes to hours is typed and shown in minutes
+  when the conversion is exact for every value the page sends; a loaded value that minutes cannot
+  show exactly is shown rounded with its exact figure in a line under the field, and is not sent
+  unless the user changes it (`fe/briefs/75-affinity-ttl.md`, 75 AT.4).
 - A command the user is to type (`pai node set web-listen <address>`) is shown in `code.mono` and never
   breaks inside a word: each word before the argument is a `span.command-word` (`white-space: nowrap`),
   since a hyphen is a line-break opportunity of its own (UAX #14, class HY) and `web-` / `listen` reads
