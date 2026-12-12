@@ -631,7 +631,14 @@ Each is one React component, reused by every page.
     `aria-expanded` and `aria-controls` the wrapper. Hiding changes no value: the hidden fields keep
     their values, are saved as they are and count in the card's changed count. Ticking shows them
     again and moves no focus. A check or refusal on a hidden field shows the group while the error
-    stands, focuses the switch and names the field's error in the switch's `aria-describedby`. A group
+    stands, focuses the switch and names the field's error in the switch's `aria-describedby`. The
+    switch sits in the group's heading: a native checkbox inside a `label` in the `h4`, before the
+    group's name, its accessible name that name alone, with no separate "In use" row; an About of the
+    group goes after the `h4` on the same line, outside it (brief 74, NP.1 to NP.3). A group
+    whose switch is focused for a refused field shows, under the heading line, a `p.field-error`
+    saying a setting below was refused and what to do, named in the switch's description before the
+    field's error, while the switch is off and the error stands: a script focus after a mouse click
+    draws no ring, so the line is what tells a sighted user why the group opened (brief 74, NP.7). A group
     whose switch is elsewhere (the Draft model group, enabled from Assets) keeps the rule above: its
     disabled fields and its off note are what tell the user where to go.
     The same holds for a field that applies only under some values of the select just above it
