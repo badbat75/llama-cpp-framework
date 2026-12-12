@@ -2387,6 +2387,14 @@ input[type='radio'] {
   word-break: break-all;
 }
 
+/* The Copy button of the Client base URL stays on the URL's line (GQ5c, the
+   designer's re-check): the row does not wrap the button to its own line at
+   320 px, the URL shrinks and breaks anywhere first, as the span's rule
+   above allows. No other value list holds a field-control row. */
+.assets .field-control {
+  flex-wrap: nowrap;
+}
+
 /* The copy status of the Client base URL row (brief 60 CU.9): the `p` rule's
    bottom margin would leave the row taller than its content while the line is
    empty, and touch the URL line once it carries text. The empty line adds no

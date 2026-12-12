@@ -1724,7 +1724,7 @@ export const EN: Record<string, string> = {
   // settings-gateway-network, which no code reads after GQ5a1.
   'settings-gateway-settings-title': 'Address and limits',
   'settings-gateway-settings-intro':
-    'Where the gateway listens and how many requests it takes on (the [Gateway] section of gateway.ini). One Save writes them together.',
+    'Where the gateway listens and how many requests it takes on. One Save writes them together.',
   'settings-gateway-in-flight': 'Requests in flight',
   'settings-gateway-in-flight-hint':
     'How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.',

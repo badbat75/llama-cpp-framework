@@ -25,6 +25,19 @@ describe('ux/check.js strings keys', () => {
   })
 })
 
+// GQ5c: a state that shows the keyless Notice (gwopen=network) must list no
+// keys, else the table above contradicts it. The stub's empty list is
+// `gwkeys=empty` (stub.py), the brief's `none` is not a value it knows.
+describe('ux/check.js gateway keyless states (GQ5c)', () => {
+  test('every gwopen=network state also sets gwkeys=empty', () => {
+    const sets = [
+      ...checkJs.matchAll(/set: '([^']*gwopen=network[^']*)'/g),
+    ].map((m) => m[1]!)
+    expect(sets.length, 'the network states').toBeGreaterThanOrEqual(3)
+    expect(sets.filter((s) => !/(^|&)gwkeys=empty(&|$)/.test(s))).toEqual([])
+  })
+})
+
 // Brief 50 (CM7f, 50.11): the geometry state with a drafter picked. The stub's
 // folder holds the drafter (46.1), and the saved draft sits outside it.
 describe('ux/check.js picker drafter state (brief 50)', () => {

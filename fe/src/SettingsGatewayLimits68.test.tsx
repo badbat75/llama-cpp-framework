@@ -837,6 +837,15 @@ test('68 GQ.11: the keys no code reads after the move are gone from en_US.json',
     expect(key in file, key).toBe(false)
 })
 
+test('68 GQ5c: the section intro keeps its first sentence and names no file section', () => {
+  const file = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'strings/en_US.json'), 'utf8'),
+  ) as Record<string, string>
+  expect(file['settings-gateway-settings-intro']).toBe(
+    'Where the gateway listens and how many requests it takes on. One Save writes them together.',
+  )
+})
+
 // ── The review's defects (GQ5a1, GQ5a2) ─────────────────────────────────
 
 describe('68 GQ review', () => {

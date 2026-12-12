@@ -3553,7 +3553,7 @@ const STATES = [
     // 68 NK.1, NK.2: no key, the gateway open to the network and switched on:
     // the warning Notice and its Create a key button in the keyless region
     // under the Switch.
-    set: 'session=admin&settings=gwactive&gwopen=network',
+    set: 'session=admin&settings=gwactive&gwopen=network&gwkeys=empty',
     hash: '#/settings/gateway',
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
@@ -3566,7 +3566,7 @@ const STATES = [
     // 68 NK.3, decision 1: no key, the gateway open to the network but
     // switched off: the plain line before the click, no Notice and no button,
     // and the Switch's description names it last.
-    set: 'session=admin&settings=ok&gwopen=network',
+    set: 'session=admin&settings=ok&gwopen=network&gwkeys=empty',
     hash: '#/settings/gateway',
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
@@ -3594,7 +3594,7 @@ const STATES = [
     name: 'settings-gateway-open-create',
     // 68 NK.5: the warning's Create a key opens the keys card's form, the
     // focus on Name.
-    set: 'session=admin&settings=gwactive&gwopen=network',
+    set: 'session=admin&settings=gwactive&gwopen=network&gwkeys=empty',
     hash: '#/settings/gateway',
     opens: [
       { click: '#settings-gateway-open-create', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },

@@ -564,7 +564,7 @@
   "settings-gateway-started-by-hand": "It was started outside this page: it runs now but does not start with the system.",
   "settings-gateway-stopped-by-hand": "It was stopped outside this page: it starts again with the system.",
   "settings-gateway-settings-title": "Address and limits",
-  "settings-gateway-settings-intro": "Where the gateway listens and how many requests it takes on (the [Gateway] section of gateway.ini). One Save writes them together.",
+  "settings-gateway-settings-intro": "Where the gateway listens and how many requests it takes on. One Save writes them together.",
   "settings-gateway-in-flight": "Requests in flight",
   "settings-gateway-in-flight-hint": "How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.",
   "settings-gateway-queue-length": "Queue length",
