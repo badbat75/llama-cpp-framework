@@ -9683,8 +9683,9 @@ director and the helper, Part 2, "One binary, two roles").
     ends with exactly one `done` frame, an empty log included (`{"lines": [], "cursor": null, "truncated": false,
     "done": true}`).
   - `{"Follow": {"log", "principal", "after"}}` answers a frame `{"lines": [..], "cursor"}` per journal entry as it
-    arrives (at most 200 lines and 1 MiB a frame, an entry split over several), a `{"heartbeat": true}` frame every 15 s,
-    until either side closes, the membership is lost (a `not-authorized` frame) or the child ends. No batching and no
+    arrives (at most 200 lines and 1 MiB a frame, an entry split over several), a `{"heartbeat": true}` frame first,
+    before the first poll (LV5c, a3d7fbf0: the bff's stream waits at most its 10 s bound for a first frame, and a quiet log
+    whose first heartbeat came at 15 s answered 503), then one every 15 s on a quiet log, until either side closes, the membership is lost (a `not-authorized` frame) or the child ends. No batching and no
     `gap` in the observer: a slow bff blocks the observer's write and so `journalctl -f`'s pipe (bounded by both
     buffers); the 250 ms batching and the `gap` belong to the bff's SSE side (LV5).
   - A refusal is one frame `{"error": <key>}`, the key `log-bad-request`, `log-bad-cursor` or `not-authorized`.
@@ -9765,11 +9766,12 @@ All behind the session, the `Host` guard; `{log}` is `instance/{id}`, `gateway`,
 - **Where and how long.** The socket path is a constant in the bff, `/run/private-ai-observer.sock` (the socket unit's
   `ListenStream=`), never a `bff.ini` key; the bound is 10 s for the whole answer, connect to `done` (the observer kills
   a tail child at 5 s and then answers its partial, `truncated`; a 5 s bound in the bff would race that kill and turn a
-  slow journal into a 503). Tests pass both.
+  slow journal into a 503). The stream's bound is the same 10 s, connect to its first frame, which the observer's opening
+  heartbeat meets on a quiet log (LV5c, a3d7fbf0). Tests pass both.
 - **The gateway's log, Linux.** No 404 and no manager call: the bff asks the observer, and a gateway never installed reads
   an empty journal (one that was installed and removed keeps its old lines, which an administrator may want). Whether the
   page lists the gateway at all is the web UI's, from `GET /api/gateway`'s `installed` (the designer's brief). On Windows
-  `gateway` and `web` are 404 `log-unknown` until they have a file (below).
+  `gateway`, `manager` and `web` are 404 `log-unknown` (below).
 
 ### Windows (type-checked, CI where named)
 
@@ -9777,13 +9779,30 @@ No observer: on Windows the two logs that exist are files every local user alrea
 every web user is a local account (sign-in is `LogonUserW`), so the bff reading them itself widens nothing. The bff reads
 them read-only, sharing read and write so the writer is never blocked: tail = the last 500 lines of `.previous.log` then the
 current file; follow = a size check once a second per stream, the appended bytes read; the cursor is
-`<file id>:<offset>` (the file's index from `GetFileInformationByHandle`), so a new run's file (the old one renamed to
+`<file id>_<offset>[;d]` (the file's index from `GetFileInformationByHandle`; amended as built, the colon being outside
+the stream's `[A-Za-z0-9=;_-]`), so a new run's file (the old one renamed to
 `.previous.log` by `instance_main`) reads as `restarted` from offset 0. Lines go through the same `log_view` (the time
 `null`: llama.cpp's stamps are relative, `FileActionLog` writes none). Unverified: whether `NT SERVICE\private-ai-bff`'s
 token holds `BUILTIN\Users`; if not, the framework MSI grants that SID read on the two `logs\` folders with
 `util:PermissionEx` (the playbook's MSI pitfall). The gateway's log appears with GW8 (its folder then also granted to the
 bff's SID), the bff's own with a later slice (a `FileActionLog`-style file the bff writes, which needs a folder the bff's
 SID may write); until then the screen lists them as not on this node (404 `log-unknown`).
+
+**As built (LV6, LV6b, 57c9d10f; type-checked only, nothing ran on Windows).** `crates/bff/src/logs_file.rs` (the reader,
+not cfg-gated, tested on Linux) and the `cfg(windows)` routes of `crates/bff/src/logs.rs`: the bff reads an instance's two
+engine log files itself, the routes, answer shapes and session rules the observer's. The cursor is
+`<file id>_<offset>[;d]`, both decimal, the offset after the last complete line; `;d` means the read ended inside a debug
+body, so the next read from it drops its leading unprefixed lines (`pai_core::log_view::display_lines_state`), and a
+restart's file starts without it. A tail region that does not reach the file's start enters with the dropping on, for an
+engine log, since its leading unprefixed lines may belong to a body that began before it. Both read caps are 16 MiB (the
+tail's backward read, a follow's read); a follow reads a larger append in pieces, and a partial line longer than the cap is
+skipped past so later lines show. The follow reads from offset 0 and says `restarted` when the file id differs or the file
+shrank; `restarted` is its own SSE event (`event: restarted`, `data: {}`), sent ahead of `gap` and the batch's `lines`. A
+`NotFound` in the follow is retried at the next poll, as a quiet file; a heartbeat every 15 s of quiet, as the observer's.
+The gateway, manager and web logs answer 404 `log-unknown` on Windows: the manager's `FileActionLog` is not read yet. The
+debug drop is a display filter there, not an access control: the users who may sign in already read `logs\` on Windows.
+Open: LV6's Windows CI step (the read through `/api/logs/instance/{id}` and whether the bff's SID reads `logs\` without a
+grant).
 
 ### Who may read which log
 
@@ -10079,9 +10098,16 @@ socket activation and the idle exit change with them.
   on a node with 32 cards.
 - **Where: in memory, and SQLite in the observer's `StateDirectory`** (`/var/lib/private-ai-observer/metrics.db`, mode 0700,
   owned by `private-ai-observer`; `ProtectSystem=strict` leaves a `StateDirectory=` writable, systemd.exec(5)), 13d's store
-  as the user decided on 2026-11-21: one table per tier keyed by slot, overwritten in place, one commit a minute. `rusqlite`
+  as the user decided on 2026-11-21: one table, `buckets`, keyed by (series, tier, slot) `WITHOUT ROWID` (as built; designed
+  as one table per tier keyed by slot), overwritten in place, one commit a minute. `rusqlite`
   with `bundled` (already in `Cargo.lock` through `pai-app`) becomes a Linux-only dependency of `pai-manager`
-  (`[target.'cfg(target_os = "linux")'.dependencies]`). Question 4 offers memory only.
+  (`[target.'cfg(target_os = "linux")'.dependencies]`). Question 4 offers memory only. As built (M4e, M4e2, 9a404aca;
+  `crates/manager/src/observer/store.rs`): one connection is held across the commits, reopened only after a failed write,
+  after a set-aside, or when the file at the path is not the one it opened (its `(dev, ino)` taken at the open), and
+  `PRAGMA quick_check` runs once per open; `busy_timeout` 250 ms; a new store gets 1024-byte pages (an existing one keeps
+  its size); `journal_size_limit` 1 MiB, so after a checkpoint the store on disk is the database plus at most 1 MiB of
+  WAL. Its file size and bytes written an hour: the simulation `m4_one_simulated_hour_file_size_and_bytes_written`
+  (`crates/manager/src/observer/m4_tests.rs`, reported, not pinned).
 - **Across a restart**: the tiers come back from the store (buckets older than their tier's retention dropped, and any
   whose start is after the restore's wall time, left by a clock that ran ahead, "The clock"); the live
   sample is empty until the first second; the time the observer was down reads as count-0 buckets, a gap. Up to a minute of
