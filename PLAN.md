@@ -158,7 +158,7 @@ run stays the agents' rule.
 - AU1 done, committed with BLs4, its review's coverage pinned. Was: `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
   entry, the two instance profile reads); everything else stays `configure`.
 - AU2 built (the `tune` action, the `pai-automation` rule first, the empty group; its texts the coordinator's wording, the design gave none).
-- AU3 (manager): `account=<name>` in every manager record.
+- AU3 (manager): `account=<name>` in every manager record: done (2026-12-12); AU3b tests only, from its review: pin `account=-` on the hand-built render, migrate and sync lines and the resolved account on the `restart_component` record (ns5a), and ARCHITECTURE.md ~9597's record shape gains `account=..` (docs; the nss lookup per record is the same cost the manager's other per-call lookups already pay).
 - AU4 (Windows): the MSI group, `allowed`, the pipe ACE from the looked-up SID (type-checked, a CI
   install).
 - AU5 built, with its two regression guards.

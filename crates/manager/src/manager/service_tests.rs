@@ -6863,7 +6863,7 @@ pub(crate) fn manager_instance_tags_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_instance_tags" target="default" caller=":1.42" principal=- outcome=ok"#
+                r#"action="set_instance_tags" target="default" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string();
                 4
             ],
@@ -6916,14 +6916,14 @@ pub(crate) fn manager_instance_tags_e2e() {
         );
         assert_eq!(listing(), before, "and created no file");
         let mut want = vec![
-            r#"action="set_instance_tags" target="lan-3" caller=":1.42" principal=- outcome="NoInstance""#.to_string(),
-            r#"action="set_instance_tags" target="" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_tags" target="../x" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_tags" target="Default" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_tags" target="a_b" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_tags" target="lan-3" caller=":1.42" principal=- account="operator" outcome="NoInstance""#.to_string(),
+            r#"action="set_instance_tags" target="" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_tags" target="../x" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_tags" target="Default" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_tags" target="a_b" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
         ];
         want.extend(vec![
-            r#"action="set_instance_tags" target="default" caller=":1.42" principal=- outcome="Invalid""#.to_string();
+            r#"action="set_instance_tags" target="default" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string();
             6
         ]);
         assert_eq!(
@@ -6948,7 +6948,7 @@ pub(crate) fn manager_instance_tags_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_instance_tags" target="default" caller=":1.42" principal=- outcome=refused"#
+                r#"action="set_instance_tags" target="default" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "the guard's refusal is recorded"
@@ -7185,7 +7185,7 @@ pub(crate) fn manager_instance_label_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_instance_label" target="default" caller=":1.42" principal=- outcome=ok"#
+                r#"action="set_instance_label" target="default" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string();
                 5
             ],
@@ -7258,20 +7258,20 @@ pub(crate) fn manager_instance_label_e2e() {
         );
         assert_eq!(listing(), before, "and created no file");
         let mut want = vec![
-            r#"action="set_instance_label" target="lan-3" caller=":1.42" principal=- outcome="NoInstance""#.to_string(),
-            r#"action="set_instance_label" target="" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_label" target="../x" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_label" target="Default" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
-            r#"action="set_instance_label" target="a_b" caller=":1.42" principal=- outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_label" target="lan-3" caller=":1.42" principal=- account="operator" outcome="NoInstance""#.to_string(),
+            r#"action="set_instance_label" target="" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_label" target="../x" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_label" target="Default" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
+            r#"action="set_instance_label" target="a_b" caller=":1.42" principal=- account="operator" outcome="InvalidId""#.to_string(),
         ];
         want.extend(
             vec![
-                r#"action="set_instance_label" target="default" caller=":1.42" principal=- outcome="Invalid""#.to_string();
+                r#"action="set_instance_label" target="default" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string();
             12
             ],
         );
         want.push(
-            r#"action="set_instance_label" target="gpu-1" caller=":1.42" principal=- outcome=ok"#
+            r#"action="set_instance_label" target="gpu-1" caller=":1.42" principal=- account="operator" outcome=ok"#
                 .to_string(),
         );
         assert_eq!(
@@ -7348,16 +7348,16 @@ pub(crate) fn manager_instance_label_e2e() {
             records(&lines),
             {
                 let mut want = vec![
-                    r#"action="set_instance_label" target="gpu-1" caller=":1.42" principal=- outcome=ok"#
+                    r#"action="set_instance_label" target="gpu-1" caller=":1.42" principal=- account="operator" outcome=ok"#
                         .to_string();
                     2
                 ];
                 want.extend(vec![
-                    r#"action="set_instance_label" target="default" caller=":1.42" principal=- outcome="Invalid""#.to_string();
+                    r#"action="set_instance_label" target="default" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string();
                     3
                 ]);
                 want.push(
-                    r#"action="set_instance_label" target="lan-2" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
+                    r#"action="set_instance_label" target="lan-2" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
                 );
                 want
             },
@@ -7437,7 +7437,7 @@ pub(crate) fn manager_instance_label_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_instance_label" target="default" caller=":1.42" principal=- outcome=refused"#
+                r#"action="set_instance_label" target="default" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "the guard's refusal is recorded"
@@ -7787,16 +7787,16 @@ pub(crate) fn manager_server_profile_crud_e2e() {
         // pushed.
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut want = vec![
-            r#"action="create_server_profile" target="big" caller=":1.42" principal=- outcome=ok"#
+            r#"action="create_server_profile" target="big" caller=":1.42" principal=- account="operator" outcome=ok"#
                 .to_string(),
-            r#"action="create_server_profile" target="zero" caller=":1.42" principal=- outcome=ok"#
+            r#"action="create_server_profile" target="zero" caller=":1.42" principal=- account="operator" outcome=ok"#
                 .to_string(),
-            r#"action="create_server_profile" target="big" caller=":1.42" principal=- outcome="ServerProfileExists""#.to_string(),
-            r#"action="create_server_profile" target="default" caller=":1.42" principal=- outcome="ServerProfileExists""#.to_string(),
+            r#"action="create_server_profile" target="big" caller=":1.42" principal=- account="operator" outcome="ServerProfileExists""#.to_string(),
+            r#"action="create_server_profile" target="default" caller=":1.42" principal=- account="operator" outcome="ServerProfileExists""#.to_string(),
         ];
         #[cfg(unix)]
         want.push(
-            r#"action="create_server_profile" target="ghost" caller=":1.42" principal=- outcome="ServerProfileExists""#
+            r#"action="create_server_profile" target="ghost" caller=":1.42" principal=- account="operator" outcome="ServerProfileExists""#
                 .to_string(),
         );
         assert_eq!(
@@ -7844,13 +7844,13 @@ pub(crate) fn manager_server_profile_crud_e2e() {
             "the name rule holds: `../x` builds no path outside the engine's directory"
         );
         let want = vec![
-            r#"action="create_server_profile" target="fine-name" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="create_server_profile" target="../x" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="create_server_profile" target="X" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="create_server_profile" target="a_b" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="create_server_profile" target="" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
+            r#"action="create_server_profile" target="fine-name" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="create_server_profile" target="../x" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="create_server_profile" target="X" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="create_server_profile" target="a_b" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="create_server_profile" target="" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
             format!(
-                r#"action="create_server_profile" target="{long}" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="create_server_profile" target="{long}" caller=":1.42" principal=- account="operator" outcome="Invalid""#
             ),
         ];
         assert_eq!(
@@ -7910,18 +7910,18 @@ pub(crate) fn manager_server_profile_crud_e2e() {
             "a delete writes no record: a section is left naming a file, never the other way"
         );
         let mut want = vec![
-            r#"action="delete_server_profile" target="default" caller=":1.42" principal=- outcome="ServerProfileInUse""#.to_string(),
-            r#"action="delete_server_profile" target="lan-2" caller=":1.42" principal=- outcome="ServerProfileInUse""#.to_string(),
-            r#"action="delete_server_profile" target="noport" caller=":1.42" principal=- outcome=ok"#
+            r#"action="delete_server_profile" target="default" caller=":1.42" principal=- account="operator" outcome="ServerProfileInUse""#.to_string(),
+            r#"action="delete_server_profile" target="lan-2" caller=":1.42" principal=- account="operator" outcome="ServerProfileInUse""#.to_string(),
+            r#"action="delete_server_profile" target="noport" caller=":1.42" principal=- account="operator" outcome=ok"#
                 .to_string(),
-            r#"action="delete_server_profile" target="gone" caller=":1.42" principal=- outcome="NoServerProfile""#.to_string(),
+            r#"action="delete_server_profile" target="gone" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#.to_string(),
         ];
         want.extend(
             ["nope", "../x", "X", "a_b", ""]
                 .iter()
                 .map(|name| {
                     format!(
-                        r#"action="delete_server_profile" target="{name}" caller=":1.42" principal=- outcome="NoServerProfile""#
+                        r#"action="delete_server_profile" target="{name}" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#
                     )
                 }),
         );
@@ -8047,8 +8047,8 @@ pub(crate) fn manager_server_profile_crud_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="create_server_profile" target="new-one" caller=":1.42" principal=- outcome=refused"#.to_string(),
-                r#"action="delete_server_profile" target="spare" caller=":1.42" principal=- outcome=refused"#.to_string(),
+                r#"action="create_server_profile" target="new-one" caller=":1.42" principal=- account="operator" outcome=refused"#.to_string(),
+                r#"action="delete_server_profile" target="spare" caller=":1.42" principal=- account="operator" outcome=refused"#.to_string(),
             ],
             "the guard's refusals are recorded, the read of the list is not"
         );
@@ -10656,13 +10656,13 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             got,
             vec![
-                r#"action="start" target="default" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="stop" target="default" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="restart" target="default" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="set_boot_enabled" target="default" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file" target="models.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="read_file" target="models.ini" caller=":1.9" principal="alice" outcome=ok"#,
+                r#"action="start" target="default" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="stop" target="default" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="restart" target="default" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="set_boot_enabled" target="default" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file" target="models.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="read_file" target="models.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
             ],
             "one record per guarded call: action, target (id or file name), caller, principal, outcome, in this order, all values {{:?}}-quoted, ok unquoted"
         );
@@ -10727,15 +10727,15 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             got,
             vec![
-                r#"action="start" target="default" caller=":1.9" principal="bob" outcome=refused"#,
-                r#"action="write_file" target="models.ini" caller=":1.9" principal="bob" outcome=refused"#,
-                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="bob" outcome=refused"#,
-                r#"action="start" target="ghost" caller=":1.9" principal="alice" outcome="NoInstance""#,
-                r#"action="start" target="../x" caller=":1.9" principal="alice" outcome="InvalidId""#,
-                r#"action="write_file" target="nope.ini" caller=":1.9" principal="alice" outcome="BadFileName""#,
-                r#"action="start" target="default" caller=":1.9" principal="alice" outcome="Service""#,
-                r#"action="write_file" target="server@logtest.ini" caller=":1.9" principal="alice" outcome="AddressInUse""#,
-                r#"action="read_file" target="server@default.ini" caller=- principal=- outcome=refused"#,
+                r#"action="start" target="default" caller=":1.9" principal="bob" account="operator" outcome=refused"#,
+                r#"action="write_file" target="models.ini" caller=":1.9" principal="bob" account="operator" outcome=refused"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="bob" account="operator" outcome=refused"#,
+                r#"action="start" target="ghost" caller=":1.9" principal="alice" account="operator" outcome="NoInstance""#,
+                r#"action="start" target="../x" caller=":1.9" principal="alice" account="operator" outcome="InvalidId""#,
+                r#"action="write_file" target="nope.ini" caller=":1.9" principal="alice" account="operator" outcome="BadFileName""#,
+                r#"action="start" target="default" caller=":1.9" principal="alice" account="operator" outcome="Service""#,
+                r#"action="write_file" target="server@logtest.ini" caller=":1.9" principal="alice" account="operator" outcome="AddressInUse""#,
+                r#"action="read_file" target="server@default.ini" caller=- principal=- account=- outcome=refused"#,
             ],
             "a refusal is recorded too: `refused` for NotAuthorized, the error's own name (quoted) for a failure, with the target as requested and `caller=-` for a request with no requester"
         );
@@ -10768,10 +10768,10 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             got,
             vec![
-                r#"action="start" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="stop" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="read_file" target="server@default.ini" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="read_file" target="models.ini" caller=":1.42" principal=- outcome=ok"#,
+                r#"action="start" target="default" caller=":1.42" principal=- account="operator" outcome=ok"#,
+                r#"action="stop" target="default" caller=":1.42" principal=- account="operator" outcome=ok"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome=ok"#,
+                r#"action="read_file" target="models.ini" caller=":1.42" principal=- account="operator" outcome=ok"#,
             ],
             "a call with no principal is recorded with `principal=-`"
         );
@@ -10788,7 +10788,7 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="start" target="default" caller=":1.42" principal=- outcome=refused"#
+                r#"action="start" target="default" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "the refused call of a caller with no principal is recorded, refused"
@@ -10835,10 +10835,10 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             got,
             vec![
-                r#"action="write_file" target="models.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file" target="server@default.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file" target="models.ini" caller=":1.9" principal="bob" outcome=refused"#,
+                r#"action="write_file" target="models.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file" target="server@default.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file" target="models.ini" caller=":1.9" principal="bob" account="operator" outcome=refused"#,
             ]
         );
         for line in records(&lines) {
@@ -10942,7 +10942,7 @@ pub(crate) fn manager_action_log_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="start" target="default" caller=":1.9" principal="ali\"ce" outcome=refused"#
+                r#"action="start" target="default" caller=":1.9" principal="ali\"ce" account="operator" outcome=refused"#
                     .to_string()
             ],
             "the quote is escaped inside the quoted value: one line, one record"
@@ -11058,8 +11058,8 @@ pub(crate) fn manager_action_log_e2e() {
         let text = std::fs::read_to_string(&path).expect("the file the sink created");
         assert_eq!(
             text,
-            "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- outcome=ok\n\
-             action=\"restart\" target=\"default\" caller=\":1.42\" principal=- outcome=ok\n",
+            "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- account=\"operator\" outcome=ok\n\
+             action=\"restart\" target=\"default\" caller=\":1.42\" principal=- account=\"operator\" outcome=ok\n",
             "one record per guarded call, whole lines, appended in order"
         );
 
@@ -11078,7 +11078,9 @@ pub(crate) fn manager_action_log_e2e() {
         );
         assert_eq!(
             text.lines().last(),
-            Some(r#"action="stop" target="default" caller=":1.42" principal=- outcome=refused"#),
+            Some(
+                r#"action="stop" target="default" caller=":1.42" principal=- account="operator" outcome=refused"#
+            ),
             "the refusal is recorded with the answer the caller got: {text:?}"
         );
 
@@ -11093,7 +11095,7 @@ pub(crate) fn manager_action_log_e2e() {
         );
         assert!(
             text.starts_with(
-                "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- outcome=ok\n\
+                "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- account=\"operator\" outcome=ok\n\
                  action=\"restart\""
             ),
             "the first run's lines are still there: {text:?}"
@@ -11254,7 +11256,7 @@ pub(crate) fn manager_write_file_if_e2e() {
             names
                 .iter()
                 .map(|name| format!(
-                    "action=\"write_file_if\" target={name:?} caller=\":1.42\" principal=- outcome=refused"
+                    "action=\"write_file_if\" target={name:?} caller=\":1.42\" principal=- account=\"operator\" outcome=refused"
                 ))
                 .collect::<Vec<String>>(),
             "one record per refused call, naming the file as it was asked for"
@@ -11382,11 +11384,11 @@ pub(crate) fn manager_write_file_if_e2e() {
         assert_eq!(
             got,
             vec![
-                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="read_file" target="server@default.ini" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- outcome="Invalid""#,
-                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- outcome="Invalid""#,
-                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- outcome="Changed""#,
+                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome=ok"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome=ok"#,
+                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome="Invalid""#,
+                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- account="operator" outcome="Invalid""#,
+                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- account="operator" outcome="Changed""#,
             ],
             "one record per call, under the method's own name, the outcome the error's own name"
         );
@@ -11448,7 +11450,7 @@ pub(crate) fn manager_write_file_if_e2e() {
         assert_eq!(
             recs.first().map(String::as_str),
             Some(
-                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- outcome="Changed""#
+                r#"action="write_file_if" target="models.ini" caller=":1.42" principal=- account="operator" outcome="Changed""#
             ),
             "the record of a refused compare-and-swap: the outcome is Changed"
         );
@@ -11493,9 +11495,9 @@ pub(crate) fn manager_write_file_if_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- outcome="Changed""#
+                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome="Changed""#
                     .to_string(),
-                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- outcome="Changed""#
+                r#"action="write_file_if" target="server@default.ini" caller=":1.42" principal=- account="operator" outcome="Changed""#
                     .to_string(),
             ],
             "a missing file is recorded as Changed, not as a failure"
@@ -11618,12 +11620,12 @@ pub(crate) fn manager_write_file_if_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file_if" target="server@default.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="alice" outcome=ok"#,
-                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="alice" outcome="Changed""#,
-                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="bob" outcome=refused"#,
-                r#"action="write_file_if" target="models.ini" caller=":1.42" principal="alice" outcome=refused"#,
+                r#"action="read_file" target="server@default.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file_if" target="server@default.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="alice" account="operator" outcome=ok"#,
+                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="alice" account="operator" outcome="Changed""#,
+                r#"action="write_file_if" target="models.ini" caller=":1.9" principal="bob" account="operator" outcome=refused"#,
+                r#"action="write_file_if" target="models.ini" caller=":1.42" principal="alice" account="operator" outcome=refused"#,
             ],
             "a principal's compare-and-swap is recorded with its caller and its principal"
         );
@@ -14622,13 +14624,13 @@ pub(crate) fn manager_model_profile_create_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="create_model_profile" target="x" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="x" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string(),
-                r#"action="create_model_profile" target="hf-pair" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="create_model_profile" target="hf-pair" caller=":1.42" principal=- account="operator" outcome="Invalid""#
                     .to_string(),
-                r#"action="create_model_profile" target="hf-only" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="create_model_profile" target="hf-only" caller=":1.42" principal=- account="operator" outcome="Invalid""#
                     .to_string(),
-                r#"action="create_model_profile" target="nofile" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="nofile" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string(),
             ],
             "one record per call, the new profile as its target"
@@ -14745,13 +14747,13 @@ pub(crate) fn manager_model_profile_create_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="create_model_profile" target="x-clone" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="x-clone" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string(),
                 // A keyed refusal is `ManagerError::Invalid`: the record carries the
                 // error's own kind, quoted. `refused` is the bare `NotAuthorized`'s.
-                r#"action="create_model_profile" target="off-clone" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="create_model_profile" target="off-clone" caller=":1.42" principal=- account="operator" outcome="Invalid""#
                     .to_string(),
-                r#"action="create_model_profile" target="off-clone" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="off-clone" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string(),
             ],
             "one record per call: the refused clone, a keyed refusal, records the \
@@ -15269,7 +15271,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="create_model_profile" target="y" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="y" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string()
             ],
             "the create is recorded, as every guarded call is"
@@ -15303,7 +15305,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="create_model_profile" target="gate-1" caller=":1.42" principal=- outcome=refused"#
+                r#"action="create_model_profile" target="gate-1" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "the guard's refusal is recorded"
@@ -15629,8 +15631,8 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="delete_model_profile" target="repeated" caller=":1.42" principal=- outcome="Io""#.to_string(),
-                r#"action="delete_model_profile" target="*" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
+                r#"action="delete_model_profile" target="repeated" caller=":1.42" principal=- account="operator" outcome="Io""#.to_string(),
+                r#"action="delete_model_profile" target="*" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
             ],
             "the read's failure is recorded as every guarded call is"
         );
@@ -15745,7 +15747,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="delete_model_profile" target="repeated" caller=":1.42" principal=- outcome=ok"#
+                r#"action="delete_model_profile" target="repeated" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string()
             ],
             "one record, the profile as its target"
@@ -15888,7 +15890,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="delete_model_profile" target="on-one" caller=":1.42" principal=- outcome=ok"#
+                r#"action="delete_model_profile" target="on-one" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string()
             ],
             "one record for the accepted delete"
@@ -15915,7 +15917,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="delete_model_profile" target="star-served" caller=":1.42" principal=- outcome=refused"#
+                r#"action="delete_model_profile" target="star-served" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "the guard's refusal is recorded"
@@ -19137,7 +19139,7 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="copy_server_profile" target="team" caller=":1.42" principal=- outcome=ok"#
+                r#"action="copy_server_profile" target="team" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string()
             ],
             "one record for the whole call, the new profile as its target"
@@ -19203,19 +19205,19 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             "and never touches the pool"
         );
         let want = vec![
-            r#"action="copy_server_profile" target="no-engine" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="copy_server_profile" target="../x" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="copy_server_profile" target="X" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="copy_server_profile" target="a_b" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-            r#"action="copy_server_profile" target="" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
+            r#"action="copy_server_profile" target="no-engine" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="copy_server_profile" target="../x" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="copy_server_profile" target="X" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="copy_server_profile" target="a_b" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+            r#"action="copy_server_profile" target="" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
             format!(
-                r#"action="copy_server_profile" target="{long}" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="copy_server_profile" target="{long}" caller=":1.42" principal=- account="operator" outcome="Invalid""#
             ),
-            r#"action="copy_server_profile" target="default" caller=":1.42" principal=- outcome="ServerProfileExists""#.to_string(),
-            r#"action="copy_server_profile" target="lab" caller=":1.42" principal=- outcome="ServerProfileExists""#.to_string(),
-            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- outcome="NoServerProfile""#.to_string(),
-            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- outcome="NoServerProfile""#.to_string(),
-            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- outcome="NoServerProfile""#.to_string(),
+            r#"action="copy_server_profile" target="default" caller=":1.42" principal=- account="operator" outcome="ServerProfileExists""#.to_string(),
+            r#"action="copy_server_profile" target="lab" caller=":1.42" principal=- account="operator" outcome="ServerProfileExists""#.to_string(),
+            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#.to_string(),
+            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#.to_string(),
+            r#"action="copy_server_profile" target="team2" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#.to_string(),
         ];
         assert_eq!(
             records(&lines),
@@ -19303,7 +19305,7 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="copy_instance_profile" target="team" caller=":1.42" principal=- outcome=ok"#
+                r#"action="copy_instance_profile" target="team" caller=":1.42" principal=- account="operator" outcome=ok"#
                     .to_string()
             ],
             "one record for the whole call, the new profile as its target"
@@ -19345,13 +19347,13 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="copy_instance_profile" target="Bad Id" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-                r#"action="copy_instance_profile" target="a_b" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-                r#"action="copy_instance_profile" target="" caller=":1.42" principal=- outcome="Invalid""#.to_string(),
-                r#"action="copy_instance_profile" target="lab" caller=":1.42" principal=- outcome="InstanceProfileExists""#.to_string(),
-                r#"action="copy_instance_profile" target="team" caller=":1.42" principal=- outcome="InstanceProfileExists""#.to_string(),
-                r#"action="copy_instance_profile" target="t1" caller=":1.42" principal=- outcome="NoInstanceProfile""#.to_string(),
-                r#"action="copy_instance_profile" target="t1" caller=":1.42" principal=- outcome="NoInstanceProfile""#.to_string(),
+                r#"action="copy_instance_profile" target="Bad Id" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+                r#"action="copy_instance_profile" target="a_b" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+                r#"action="copy_instance_profile" target="" caller=":1.42" principal=- account="operator" outcome="Invalid""#.to_string(),
+                r#"action="copy_instance_profile" target="lab" caller=":1.42" principal=- account="operator" outcome="InstanceProfileExists""#.to_string(),
+                r#"action="copy_instance_profile" target="team" caller=":1.42" principal=- account="operator" outcome="InstanceProfileExists""#.to_string(),
+                r#"action="copy_instance_profile" target="t1" caller=":1.42" principal=- account="operator" outcome="NoInstanceProfile""#.to_string(),
+                r#"action="copy_instance_profile" target="t1" caller=":1.42" principal=- account="operator" outcome="NoInstanceProfile""#.to_string(),
             ],
             "one record per refused call"
         );
@@ -19383,8 +19385,8 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="copy_server_profile" target="spare-1" caller=":1.42" principal=- outcome=refused"#.to_string(),
-                r#"action="copy_instance_profile" target="spare-2" caller=":1.42" principal=- outcome=refused"#.to_string(),
+                r#"action="copy_server_profile" target="spare-1" caller=":1.42" principal=- account="operator" outcome=refused"#.to_string(),
+                r#"action="copy_instance_profile" target="spare-2" caller=":1.42" principal=- account="operator" outcome=refused"#.to_string(),
             ],
             "the guard's refusals are recorded"
         );
@@ -21000,7 +21002,7 @@ pub(crate) fn manager_server_profile_name_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_server_profile_name" target="lan-9" caller=":1.42" principal=- outcome="NoServerProfile""#
+                r#"action="set_server_profile_name" target="lan-9" caller=":1.42" principal=- account="operator" outcome="NoServerProfile""#
                     .to_string()
             ],
             "one record for the unknown profile"
@@ -21008,7 +21010,7 @@ pub(crate) fn manager_server_profile_name_e2e() {
         assert_eq!(
             records(&outsider_lines),
             vec![
-                r#"action="set_server_profile_name" target="default" caller=":1.42" principal=- outcome=refused"#
+                r#"action="set_server_profile_name" target="default" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "one record for the refused caller"
@@ -21239,7 +21241,7 @@ pub(crate) fn manager_model_profile_name_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_model_profile_name" target="Nope" caller=":1.42" principal=- outcome="Invalid""#
+                r#"action="set_model_profile_name" target="Nope" caller=":1.42" principal=- account="operator" outcome="Invalid""#
                     .to_string()
             ],
             "one record for the unknown model"
@@ -21247,7 +21249,7 @@ pub(crate) fn manager_model_profile_name_e2e() {
         assert_eq!(
             records(&outsider_lines),
             vec![
-                r#"action="set_model_profile_name" target="Qwen" caller=":1.42" principal=- outcome=refused"#
+                r#"action="set_model_profile_name" target="Qwen" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "one record for the refused caller"
@@ -21560,7 +21562,7 @@ pub(crate) fn manager_instance_profile_name_e2e() {
         assert_eq!(
             records(&lines),
             vec![
-                r#"action="set_instance_profile_name" target="zz" caller=":1.42" principal=- outcome="NoInstanceProfile""#
+                r#"action="set_instance_profile_name" target="zz" caller=":1.42" principal=- account="operator" outcome="NoInstanceProfile""#
                     .to_string()
             ],
             "one record for the unknown profile"
@@ -21568,7 +21570,7 @@ pub(crate) fn manager_instance_profile_name_e2e() {
         assert_eq!(
             records(&outsider_lines),
             vec![
-                r#"action="set_instance_profile_name" target="p" caller=":1.42" principal=- outcome=refused"#
+                r#"action="set_instance_profile_name" target="p" caller=":1.42" principal=- account="operator" outcome=refused"#
                     .to_string()
             ],
             "one record for the refused caller"
@@ -21839,7 +21841,7 @@ pub(crate) fn manager_n5_server_profile_create_e2e() {
     assert_eq!(
         lines.lock().unwrap().clone(),
         vec![format!(
-            r#"action="create_server_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+            r#"action="create_server_profile" target="{id}" caller=":1.42" principal=- account="operator" outcome=ok"#
         )],
         "N5: one action record, targeted at the drawn id"
     );
@@ -22044,7 +22046,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     assert_eq!(
         lines.lock().unwrap().clone(),
         vec![format!(
-            r#"action="create_instance_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+            r#"action="create_instance_profile" target="{id}" caller=":1.42" principal=- account="operator" outcome=ok"#
         )],
         "N5: one action record, targeted at the drawn id"
     );
@@ -22252,7 +22254,7 @@ pub(crate) fn manager_n5_model_profile_create_e2e() {
     assert_eq!(
         lines.lock().unwrap().clone(),
         vec![format!(
-            r#"action="create_model_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+            r#"action="create_model_profile" target="{id}" caller=":1.42" principal=- account="operator" outcome=ok"#
         )],
         "N5: one action record, targeted at the drawn id"
     );
@@ -24411,5 +24413,118 @@ pub(crate) fn au1_tune_grant_e2e() {
             .map(|_| ()),
         Ok(()),
         "tune grants a model profile create from a source"
+    );
+}
+
+// ── AU3: the account in the record (ARCHITECTURE.md "Unattended clients") ─
+
+/// An authority that grants or refuses everything and names every caller
+/// `account` (None: the name does not resolve).
+#[cfg(test)]
+struct Au3Authority {
+    allow: bool,
+    account: Option<String>,
+}
+
+#[cfg(test)]
+impl Authority for Au3Authority {
+    fn is_authorized(&self, _caller: &Caller, _action: Action) -> bool {
+        self.allow
+    }
+    fn is_authorized_quietly(&self, _caller: &Caller, _action: Action) -> bool {
+        self.allow
+    }
+    fn is_bff(&self, _caller: &Caller) -> bool {
+        false
+    }
+    fn is_gateway(&self, _caller: &Caller) -> bool {
+        false
+    }
+    fn account_name(&self, _caller: &Caller) -> Option<String> {
+        self.account.clone()
+    }
+}
+
+/// The records of one `start` of `default` by `:1.42` against an authority
+/// that grants (or not) and names the caller `account`.
+#[cfg(test)]
+fn au3_records(allow: bool, account: Option<&str>) -> Vec<String> {
+    let log = fakes::FakeActionLog::new();
+    let lines = log.lines.clone();
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        Au3Authority {
+            allow,
+            account: account.map(str::to_string),
+        },
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_log(log);
+    let _ = m.start(&Caller(":1.42".into()), "default");
+    let out = lines.lock().unwrap().clone();
+    out
+}
+
+#[test]
+fn au3_a_granted_record_carries_the_account() {
+    let lines = au3_records(true, Some("alice"));
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].contains(r#" account="alice" "#),
+        "the record names the account, quoted: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains(r#"caller=":1.42""#),
+        "the caller stays: {}",
+        lines[0]
+    );
+}
+
+#[test]
+fn au3_a_refused_record_carries_the_account() {
+    let lines = au3_records(false, Some("alice"));
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].contains("outcome=refused"),
+        "refused: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains(r#" account="alice" "#),
+        "a refused record names the account too: {}",
+        lines[0]
+    );
+}
+
+#[test]
+fn au3_an_unresolved_account_is_a_bare_dash() {
+    // The design's fallback: `-` when the name does not resolve.
+    let lines = au3_records(true, None);
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].contains(" account=- "),
+        "an unresolved account is a bare dash: {}",
+        lines[0]
+    );
+}
+
+#[test]
+fn au3_a_hostile_account_name_forges_no_second_record_or_field() {
+    let name = "mallory\" outcome=ok\naction=\"start\" account=\"root";
+    let lines = au3_records(true, Some(name));
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    let line = &lines[0];
+    assert!(!line.contains('\n'), "no raw newline: {line:?}");
+    assert!(
+        line.contains(&format!(" account={name:?} ")),
+        "the name is Rust-quoted whole: {line:?}"
+    );
+    let quoted = format!(" account={name:?}");
+    let rest = &line[line.find(&quoted).expect("the quoted account") + quoted.len()..];
+    assert!(
+        rest.starts_with(" outcome=") && rest.matches(" outcome=").count() == 1,
+        "after the quoted name only the real outcome field follows: {rest:?}"
     );
 }

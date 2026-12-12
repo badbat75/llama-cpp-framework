@@ -412,19 +412,22 @@ fn error_kind(e: &ManagerError) -> &'static str {
 /// The record line of one call, rendered for [`ActionLog::record`]: the
 /// `action` (the method's own name, or for a scheduled restart its own name),
 /// the `target` (the instance id, file name or service name), the caller, the
-/// principal (a bare `-` when absent) and `answer`'s outcome: `ok` when it ran,
-/// `refused` for [`ManagerError::NotAuthorized`], the error's own name for any
-/// other failure. Each name is written with Rust's `{:?}` quoting, so a caller
-/// or principal carrying a quote, a newline or a NUL forges no second record.
-/// Never a password, never file contents: a write names only the file it wrote.
-/// Rendered by [`Manager::record_action`] and by the thread a listen write
-/// schedules the restart on ([`Manager::schedule_component_restart`]), which
-/// records after the call has answered.
+/// principal (a bare `-` when absent), the account name the caller resolves to
+/// (a bare `-` when it does not resolve) and `answer`'s outcome: `ok` when it
+/// ran, `refused` for [`ManagerError::NotAuthorized`], the error's own name for
+/// any other failure. Each name is written with Rust's `{:?}` quoting, so a
+/// caller, a principal or an account name carrying a quote, a newline or a NUL
+/// forges no second record. Never a password, never file contents: a write names
+/// only the file it wrote. Rendered by [`Manager::record_action`] and by the
+/// thread a listen write schedules the restart on
+/// ([`Manager::schedule_component_restart`]), which records after the call has
+/// answered.
 fn action_line<T>(
     action: &str,
     target: &str,
     who: Option<&Requester>,
     answer: &Result<T, ManagerError>,
+    account: Option<&str>,
 ) -> String {
     let quoted = |name: Option<&str>| match name {
         Some(name) => format!("{name:?}"),
@@ -440,8 +443,9 @@ fn action_line<T>(
         who.and_then(|who| who.principal.as_ref())
             .map(|principal| principal.0.as_str()),
     );
+    let account = quoted(account);
     format!(
-        "action={action:?} target={target:?} caller={caller} principal={principal} outcome={outcome}"
+        "action={action:?} target={target:?} caller={caller} principal={principal} account={account} outcome={outcome}"
     )
 }
 
@@ -2865,6 +2869,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let components = self.components.clone();
         let log = self.action_log.clone();
         let grace = self.component_grace;
+        // The restart thread carries no authority, so the account name is
+        // resolved here and moved in with the rest of the record's facts.
+        let account = self.authority.account_name(&who.caller);
         let target = match component {
             Component::Bff => BFF_NAME,
             Component::Gateway => GATEWAY_NAME,
@@ -2881,6 +2888,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     target,
                     Some(&who),
                     &answer,
+                    account.as_deref(),
                 ));
             });
     }
@@ -5864,17 +5872,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// One record per render that did not land, in the action log's own
-    /// format: the action is `render`, the target is the instance, the caller
-    /// and the principal are the bare `-` (this is the manager acting for
-    /// itself at its start, no one asked it), the outcome is the failure's
-    /// kind name, quoted as a failed guarded call quotes it. The line goes to
-    /// the log the service installed (on Linux stderr, which the unit sends
-    /// to the journal; on Windows the service's log file). A log, like the
+    /// format: the action is `render`, the target is the instance, the caller,
+    /// the principal and the account are the bare `-` (this is the manager
+    /// acting for itself at its start, no one asked it), the outcome is the
+    /// failure's kind name, quoted as a failed guarded call quotes it. The line
+    /// goes to the log the service installed (on Linux stderr, which the unit
+    /// sends to the journal; on Windows the service's log file). A log, like the
     /// action records: the manager's own words, not user text.
     pub fn report_render_failures(&self, failures: &[(String, ManagerError)]) {
         for (id, err) in failures {
             self.action_log.record(&format!(
-                "action=\"render\" target={id:?} caller=- principal=- outcome={:?}",
+                "action=\"render\" target={id:?} caller=- principal=- account=- outcome={:?}",
                 error_kind(err)
             ));
         }
@@ -6410,13 +6418,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// One record for each migration failure that stopped the start, so a tree
     /// left half-migrated is not silent: the action is `migrate`, the target
     /// the file, the outcome the io kind. The manager acts for itself at its
-    /// start, so caller and principal are the bare `-`, as with a render
-    /// failure. A log, like the action records: the manager's own words, not
-    /// user text.
+    /// start, so caller, principal and account are the bare `-`, as with a
+    /// render failure. A log, like the action records: the manager's own words,
+    /// not user text.
     fn report_migrations(&self, failures: &[MigrationFailure]) {
         for failure in failures {
             self.action_log.record(&format!(
-                "action=\"migrate\" target={:?} caller=- principal=- outcome={:?}",
+                "action=\"migrate\" target={:?} caller=- principal=- account=- outcome={:?}",
                 failure.name, failure.error
             ));
         }
@@ -6430,13 +6438,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// instance, which a read that failed must never do, and a record that
     /// names none is treated like it. The action is `sync`, the target the
     /// record's name, the outcome the io kind the caller passes (a listing
-    /// that read whole passes `InvalidData`, as no read failed); caller and
-    /// principal are the bare `-` (the manager acting for itself at its
-    /// start), as with a render failure. A log, like the action records: the
-    /// manager's own words, not user text.
+    /// that read whole passes `InvalidData`, as no read failed); caller,
+    /// principal and account are the bare `-` (the manager acting for itself
+    /// at its start), as with a render failure. A log, like the action
+    /// records: the manager's own words, not user text.
     pub fn sync_report(&self, why: &std::io::Error) {
         self.action_log.record(&format!(
-            "action=\"sync\" target={INSTANCES_FILE:?} caller=- principal=- outcome={:?}",
+            "action=\"sync\" target={INSTANCES_FILE:?} caller=- principal=- account=- outcome={:?}",
             why.kind()
         ));
     }
@@ -7180,8 +7188,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// hands the whole line to [`ActionLog::record`], once per call, done or
     /// refused. The record names the `action` (the method's own name), the
     /// `target` (the instance id or file name as it was asked for), the caller,
-    /// the principal (a bare `-` when absent) and `answer`'s outcome. Never a
-    /// password, never file contents: a write names only the file it wrote.
+    /// the principal (a bare `-` when absent), the account name the caller
+    /// resolves to (a bare `-` when it does not resolve) and `answer`'s outcome.
+    /// Never a password, never file contents: a write names only the file it wrote.
     pub(super) fn record_action<T>(
         &self,
         action: &str,
@@ -7189,8 +7198,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: Option<&Requester>,
         answer: &Result<T, ManagerError>,
     ) {
-        self.action_log
-            .record(&action_line(action, target, who, answer));
+        let account = who.and_then(|who| self.authority.account_name(&who.caller));
+        self.action_log.record(&action_line(
+            action,
+            target,
+            who,
+            answer,
+            account.as_deref(),
+        ));
     }
 
     fn authorize(&self, caller: &Caller, action: Action) -> Result<(), ManagerError> {

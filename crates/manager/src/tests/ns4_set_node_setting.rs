@@ -401,7 +401,7 @@ pub(crate) fn ns4_the_save_is_recorded_with_the_action_record_phase() {
     let lines = log.0.lock().expect("log").clone();
     assert!(
         lines.contains(
-            &r#"action="set_node_setting" target="gateway.listen" caller=":1.42" principal=- outcome=ok"#
+            &r#"action="set_node_setting" target="gateway.listen" caller=":1.42" principal=- account="operator" outcome=ok"#
                 .to_string()
         ),
         "NS4 7: one record line for the save: {lines:?}"

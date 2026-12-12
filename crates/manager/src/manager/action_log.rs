@@ -406,7 +406,7 @@ mod tests {
             String::from_utf8(bytes).expect("the records are UTF-8")
         };
         assert_eq!(
-            text, "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- outcome=ok\n",
+            text, "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- account=\"operator\" outcome=ok\n",
             "the whole record, one line"
         );
 
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(m.stop(&desktop, "default"), Ok(()));
         assert_eq!(
             std::fs::read_to_string(&file).expect("the file the log wrote"),
-            "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- outcome=ok\n",
+            "action=\"stop\" target=\"default\" caller=\":1.42\" principal=- account=\"operator\" outcome=ok\n",
             "the whole record, one line, in the file"
         );
     }
