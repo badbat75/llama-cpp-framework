@@ -311,7 +311,7 @@ test('66a BC.5: a saved name the list lacks shows as a ticked row saying it is n
   await loaded({ settings: row({ bind: 'eth9' }) })
   const eth9 = await gw.findByRole('checkbox', { name: 'eth9' })
   expect((eth9 as HTMLInputElement).checked, 'ticked').toBe(true)
-  expect(descOf(eth9)).toBe(en('bind-iface-missing'))
+  await waitFor(() => expect(descOf(eth9)).toBe(en('bind-iface-missing')))
 })
 
 test('66a BC.5: saving the missing name with a new port sends it as the bind', async () => {

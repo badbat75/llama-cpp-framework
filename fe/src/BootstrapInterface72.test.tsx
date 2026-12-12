@@ -453,3 +453,93 @@ test('BI72.10: the group is one Tab stop (the checked radio), Read again follows
   await act(async () => {})
   expect(bff.calls.length, 'a key sends nothing').toBe(before)
 })
+
+// ── BI72.8 review: the paths the first pass left unpinned ───────────────
+
+test('BI72.8: a 401 on the interfaces read signs the page out with signin-session-ended', async () => {
+  startAt('#/profiles/server/default')
+  fakeBff({
+    serverProfile: () =>
+      reply(200, serverProfileDoc({ NcclSocketIfname: null })),
+    interfaces: () => reply(401, { key: 'session-required' }),
+  })
+  render(<App />)
+  expect(await screen.findByText(en('signin-session-ended'))).toBeTruthy()
+  expect(
+    screen.queryByRole('group', { name: 'Bootstrap interface' }),
+  ).toBeNull()
+})
+
+test('BI72.8: a 403 session-not-administrator on the interfaces read signs the page out with session-revoked', async () => {
+  startAt('#/profiles/server/default')
+  fakeBff({
+    serverProfile: () =>
+      reply(200, serverProfileDoc({ NcclSocketIfname: null })),
+    interfaces: () =>
+      reply(403, { key: 'session-not-administrator', args: [] }),
+  })
+  render(<App />)
+  expect(await screen.findByText(en('session-revoked'))).toBeTruthy()
+  expect(
+    screen.queryByRole('group', { name: 'Bootstrap interface' }),
+  ).toBeNull()
+})
+
+test('BI72.8: an interfaces answer that lands after the page was left is dropped, a late 401 signs nobody out', async () => {
+  const read = deferred()
+  const { main } = await loaded(null, { interfaces: () => read.promise })
+  expect(within(main).getByText(en('bind-reading'))).toBeTruthy()
+  window.location.hash = '#/profiles/server'
+  await within(screen.getByRole('main')).findByRole('heading', {
+    level: 1,
+    name: en('server-profiles-title'),
+  })
+  await act(async () => {
+    read.resolve(reply(401, { key: 'session-required' }))
+  })
+  await act(async () => {})
+  expect(screen.queryByText(en('signin-session-ended'))).toBeNull()
+  expect(window.location.hash).toBe('#/profiles/server')
+  expect(
+    within(screen.getByRole('main')).getByRole('heading', {
+      level: 1,
+      name: en('server-profiles-title'),
+    }),
+  ).toBeTruthy()
+})
+
+test('BI72.8: a Read again that fails a second time leaves the focus on the Read again button', async () => {
+  const { main, bff } = await loaded('eno1', {
+    interfaces: () => reply(503, { key: 'client-unavailable', args: [] }),
+  })
+  await within(main).findByText(en('bind-read-failed'))
+  const again = within(main).getByRole('button', {
+    name: en('bind-read-again'),
+  })
+  again.focus()
+  fireEvent.click(again)
+  await waitFor(() => expect(bff.to(...IFACES)).toHaveLength(2))
+  await waitFor(() =>
+    expect(within(main).queryByText(en('bind-reading'))).toBeNull(),
+  )
+  await act(async () => {})
+  expect(within(main).getByText(en('bind-read-failed'))).toBeTruthy()
+  expect(document.activeElement).toBe(
+    within(main).getByRole('button', { name: en('bind-read-again') }),
+  )
+})
+
+test('BI72.4: a saved lo0 that the list carries only as loopback gets the missing row, checked', async () => {
+  const { main } = await loaded('lo0', {
+    interfaces: () =>
+      reply(200, [
+        ...INTERFACES,
+        { name: 'lo0', up: true, loopback: true, addresses: [] },
+      ]),
+  })
+  await rowsIn(main)
+  expect(names(main)).toEqual(['lo', 'eno1', 'wlan0', 'lo0'])
+  const r = radio(main, 'lo0')
+  expect(r.checked).toBe(true)
+  expect(describedBy(r)).toBe(en('server-nccl-ifname-missing'))
+})
