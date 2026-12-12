@@ -1058,7 +1058,7 @@ export const EN: Record<string, string> = {
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   'model-profile-assets-read-only':
-    'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
+    'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   'api-model-profile-projector-off':
     'None takes no projector, but this model profile still names {0}. Pick None again, or a projector.',
   // Brief 46 section A (19e-A): the Draft model picker lists only drafters.
@@ -1510,11 +1510,12 @@ export const EN: Record<string, string> = {
   // rewords the draft one: the Assets row it points to is "Draft model".
   'model-profile-draft-group-off':
     'Used only with a draft: a Draft model or a Drafter, and this model profile has neither (Assets).',
-  'model-profile-ngram-in-use': 'In use',
-  'model-profile-ngram-use-toggle': 'draft with {0}',
+  // Brief 74 (NP): the box moved into each group's h4; the refused line is new.
+  'model-profile-ngram-group-refused':
+    'A setting below was refused: tick {0} to correct it.',
   // Brief 43 1.1: the card's intro says this once, above every group.
   'model-profile-speculative-intro':
-    'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
+    'Draft model applies to the drafter picked in Assets. An n-gram drafter drafts from the context, needs no draft model and can run beside one: tick it to run it and show its settings; unticked, they are hidden and saved as they are.',
   'model-profile-ngram-cache-hint':
     "Drafts tokens from the text already in the context through llama.cpp's n-gram cache. It has no settings, and this page sets no cache files, so it learns from the context only.\nDefault: off.\nFlag: --spec-type ngram-cache",
   'model-profile-ngram-unknown-hint':
@@ -1722,7 +1723,7 @@ export const EN: Record<string, string> = {
   // settings-gateway-network, which no code reads after GQ5a1.
   'settings-gateway-settings-title': 'Address and limits',
   'settings-gateway-settings-intro':
-    'Where the gateway listens and how many requests it takes on. One Save writes them together.',
+    'Where the gateway listens, how many requests it takes on and how long it keeps a conversation on one instance. One Save writes them together.',
   'settings-gateway-in-flight': 'Requests in flight',
   'settings-gateway-in-flight-hint':
     'How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.',
@@ -1737,6 +1738,14 @@ export const EN: Record<string, string> = {
   'settings-gateway-body-size': 'Body size limit',
   'settings-gateway-body-size-hint':
     'The largest request body the gateway reads; a larger one is refused (413). llama-server itself refuses bodies over 100 MiB, so a limit above 100 only changes which of the two refuses.\nDefault: 32 MiB. From 1 to 1024 MiB.',
+  // Brief 75 (GW5d): the fifth limit, typed in minutes.
+  'settings-gateway-affinity-ttl': 'Conversation stickiness',
+  'settings-gateway-affinity-ttl-hint':
+    "How long, after a conversation's last turn, the gateway keeps sending its next turn to the same instance, which still holds its prompt in cache and need not read it again. A longer time keeps more conversations on their instance and holds more of them in memory (at most 4096, the oldest forgotten first). It only matters where two or more instances serve the same model.\nDefault: 60 min (1 hour). From 1 to 1440 min (24 hours).",
+  'settings-gateway-affinity-ttl-exact':
+    'The file holds {0} s, which is not a whole number of minutes; it is kept unless you change this field.',
+  'api-gateway-affinity-ttl-invalid':
+    'Enter a whole number of minutes from 1 to 1440 ({0} s was refused).',
   'settings-gateway-unit-requests': 'requests',
   'settings-gateway-memory':
     'Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each).',
@@ -1834,6 +1843,28 @@ export const EN: Record<string, string> = {
     'Live figures and their history are not available: the observer service did not answer. On Windows there is none yet.',
   'node-usage-failed': 'The live figures could not be read.',
   // Brief 70 part B (MT.14 to MT.27): the node page's Usage history.
+  'node-history-title': 'Usage history',
+  'node-history-range': 'Range',
+  'node-history-range-1h': '1 hour',
+  'node-history-range-4h': '4 hours',
+  'node-history-range-24h': '24 hours',
+  'node-history-range-7d': '7 days',
+  'node-history-range-30d': '30 days',
+  'node-history-loading': 'Reading the history…',
+  'node-history-empty':
+    'No history for this range yet: the observer keeps it from its first start.',
+  'node-history-failed': 'The history could not be read.',
+  'node-history-summary-cpu':
+    'Average {0} % busy, lowest {1} %, highest {2} %.',
+  'node-history-summary-mib':
+    'Average {0} MiB used, lowest {1} MiB, highest {2} MiB.',
+  'node-history-no-samples': 'No samples in this range.',
+  'node-history-figures': 'Figures',
+  'node-history-time': 'Time',
+  'node-history-min': 'Lowest ({0})',
+  'node-history-avg': 'Average ({0})',
+  'node-history-max': 'Highest ({0})',
+  'node-history-gap': 'No sample until {0}',
   'node-read-at': 'Read at {0}',
   'node-read-again-done': 'Read again at {0}.',
   'node-gpu-pci': 'PCI address',
@@ -1966,6 +1997,37 @@ export const EN: Record<string, string> = {
   'api-api-key-no-random':
     "The server's random source gave no bytes, so no key was made. Try again.",
   // Brief 71 (LV7 part A): the log screen.
+  'nav-logs': 'Logs',
+  'logs-title': '{0} log',
+  'logs-name-manager': 'Manager',
+  'logs-name-web': 'Web service',
+  'logs-name-gateway': 'Gateway',
+  'logs-name-instance-unknown': 'Instance',
+  'logs-intro':
+    "The newest lines of each service's log on this node. Passwords, keys and prompts are never shown.",
+  'logs-picker': 'Choose a log',
+  'logs-loading': 'Reading the log…',
+  'logs-lines': 'Lines of the {0} log',
+  'logs-empty': 'This log has no lines yet.',
+  'logs-truncated':
+    'Older lines could not be read in time: the log starts later than it should here.',
+  'logs-failed': 'The log could not be read.',
+  'api-log-unavailable':
+    'The log reader of this node did not answer. It starts with the manager; if the manager runs, restart it.',
+  'api-log-unknown': 'This log is not kept on this node.',
+  // Brief 71 (LV7 part B): the filter and Download.
+  'logs-filter-label': 'Filter lines',
+  'logs-filter-hint': 'Any part of a line; case does not matter.',
+  'logs-filter-clear': 'Clear filter',
+  'logs-filter-count': 'Lines shown: {0} of {1}.',
+  'logs-no-match': 'No line matches the filter.',
+  'logs-download': 'Download log',
+  'logs-download-pending': 'Preparing…',
+  'logs-download-done': 'Download started: {0}.',
+  'logs-download-filter-note':
+    'Download log saves the whole log, up to 10 000 lines or 5 MiB, not only the lines shown.',
+  'logs-download-failed': 'The log could not be downloaded. Try again.',
+  'instance-show-log': 'Show log',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -3273,6 +3335,7 @@ export type GatewayRow = {
   queueLength: GatewayFigure
   queueWait: GatewayFigure
   bodySize: GatewayFigure
+  affinityTtl: GatewayFigure
   revision: string
   reason: { key: string; args: string[] } | null
 }
@@ -3285,6 +3348,7 @@ export function gatewayRow(over: Partial<GatewayRow> = {}): SettingRow {
     queueLength: { effective: 256 },
     queueWait: { effective: 30 },
     bodySize: { effective: 32 },
+    affinityTtl: { effective: 3600 },
     revision: 'g1',
     reason: null,
     ...over,

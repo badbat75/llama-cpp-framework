@@ -6,7 +6,10 @@
 // for the Gateway row (64 LO.1). The read asks the manager, which may spawn its
 // Vulkan child, so the skeleton (17a.4) is seen. The Usage section (brief 70)
 // reads the live figures from GET /api/node/metrics and polls them every 5 s
-// while the tab is visible and the Live updates switch is on.
+// while the tab is visible and the Live updates switch is on. The Usage
+// history section (brief 70 part B) reads its range from
+// GET /api/node/metrics/history at arrival, at a range change and at Read
+// again, never on a timer.
 import {
   Fragment,
   useCallback,
@@ -26,6 +29,7 @@ import {
   type NodeBackend,
   type NodeGpu,
   type NodeGpuVulkan,
+  type NodeHistoryRead,
   type NodeInfo,
   type NodeMetricsCard,
   type NodeMetricsRead,
@@ -34,6 +38,10 @@ import {
   type NodeVulkan,
 } from './node.ts'
 import HfAccount from './HfAccount.tsx'
+import NodeHistory, {
+  type HistoryRange,
+  type HistoryView,
+} from './NodeHistory.tsx'
 import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
@@ -446,27 +454,26 @@ function UsageGpuRow({
  * failed, the read answered nothing and the page holds none. */
 type ProbeState = 'none' | 'reading' | 'done' | 'failed'
 
-/** The probe read's loading state (MT.7): the status line at once, and the
- * three skeleton lines 300 ms in, as the page's skeleton waits (17a.3). */
+/** The probe read's skeleton lines (MT.7): the three lines 300 ms in, as the
+ * page's skeleton waits (17a.3). The status line is the Usage section's own
+ * and never this one's (M6Af), so the lines come and go with the read while
+ * the region stays the same element. */
 function ProbeLoading() {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 300)
     return () => clearTimeout(timer)
   }, [])
-  return (
-    <>
-      <p role="status">{t('node-usage-probe-loading')}</p>
-      {slow && <Lines n={3} />}
-    </>
-  )
+  return slow ? <Lines n={3} /> : null
 }
 
 /** The engine's probe's part (MT.7, MT.9, MT.10): the probe line with the
  * moment it ran, the rows, the none sentence for an empty probe, the loading
  * state while its read runs with no probe held, and the page's failure with
  * Read again for a probe read that answered nothing. `readFailed` puts the
- * live-failed sentence before the part (MT.7). */
+ * live-failed sentence before the part (MT.7). The status line is the Usage
+ * section's, not this part's (M6Af): the section holds it from its first
+ * render, so the region never remounts with the read. */
 function ProbePart({
   readFailed,
   probe,
@@ -478,10 +485,11 @@ function ProbePart({
   probeState: ProbeState
   onRead: () => Promise<void>
 }) {
+  const reading = probeState === 'reading' && probe === null
   return (
     <>
       {readFailed && <p>{t('node-gpu-memory-live-failed')}</p>}
-      {probeState === 'reading' && probe === null ? (
+      {reading ? (
         <ProbeLoading />
       ) : probe === null ? (
         // Only the failed state says the page failed: none holds nothing yet.
@@ -552,7 +560,14 @@ function UsageGpus({
 /** The Usage section (MT.3): the h2, then the state's own words. Live: the
  * Updated line and the Live updates switch on one row, the Stale state line,
  * the CPU and RAM rows and the GPU part. No sample yet: one sentence.
- * Unavailable or failed: the sentence and the probe's rows. */
+ * Unavailable or failed: the sentence and the probe's rows. The section is
+ * also the probe's live region's home (M6Af): the region is one keyed element
+ * the section holds from its first render, in the DOM and empty before the
+ * probe read is sent, carrying the loading text only while the read runs, so
+ * it stays the same element through the read, a failure and a Read again. The
+ * section is left out when the node reply is a failure (18 AN.9: the failure
+ * words take the page then), and holds the heading and the empty, exposed
+ * region alone while the reads are open (MT.2, M6Af). */
 function Usage({
   view,
   node,
@@ -563,8 +578,12 @@ function Usage({
   onToggle,
   onRead,
 }: {
-  view: MetricsView
-  node: NodeInfo
+  /** The metrics view, undefined while the reads are open (MT.2): the heading
+   * and the empty, exposed region only. */
+  view: MetricsView | undefined
+  /** The node reply: undefined while its read is open, null when it failed
+   * (the section is left out then). */
+  node: NodeInfo | null | undefined
   probe: GpuProbe | null
   probeState: ProbeState
   liveOn: boolean
@@ -572,70 +591,91 @@ function Usage({
   onToggle: (on: boolean) => void
   onRead: () => Promise<void>
 }) {
-  if (view.kind === 'no-sample')
+  if (node === null) return null
+  // The reads are open (MT.2): the heading and the region, and nothing else.
+  // The region is exposed and empty here, not hidden: a live region must be
+  // present and exposed before its text changes (MDN, ARIA live regions), so
+  // it sits here from the first render and carries the probe's text once the
+  // content is up; the page's own loading status (18 AN.9) stays the only
+  // role="status" with text while the skeleton shows.
+  if (node === undefined || view === undefined)
     return (
       <section>
         <h2>{t('node-usage-title')}</h2>
-        <p>{t('node-usage-no-sample')}</p>
+        <p role="status" key="probe-status" />
       </section>
     )
-  if (view.kind === 'unavailable' || view.kind === 'failed')
-    return (
-      <section>
-        <h2>{t('node-usage-title')}</h2>
-        <p>
-          {view.kind === 'unavailable'
-            ? t('node-usage-unavailable')
-            : t('node-usage-failed')}
-        </p>
-        <ProbePart
-          readFailed={false}
-          probe={probe}
-          probeState={probeState}
-          onRead={onRead}
-        />
-      </section>
-    )
-  const { sample } = view
-  const at = sample.readAt
+  const reading = probeState === 'reading' && probe === null
   return (
     <section>
       <h2>{t('node-usage-title')}</h2>
-      <div className="usage-updated">
-        {/* A readAt that does not parse leaves the Updated line out entirely
-            (MT.11): no raw text of the value shows. */}
-        {at !== null && !Number.isNaN(Date.parse(at)) && (
+      {view.kind === 'no-sample' ? (
+        <p>{t('node-usage-no-sample')}</p>
+      ) : view.kind === 'unavailable' || view.kind === 'failed' ? (
+        <>
           <p>
-            <WithTime
-              text={t('node-usage-updated')}
-              iso={at}
-              at={clock(new Date(at))}
-            />
+            {view.kind === 'unavailable'
+              ? t('node-usage-unavailable')
+              : t('node-usage-failed')}
           </p>
-        )}
-        <label className="check" data-copy="skip">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={liveOn}
-            onChange={(e) => onToggle(e.target.checked)}
+          <ProbePart
+            readFailed={false}
+            probe={probe}
+            probeState={probeState}
+            onRead={onRead}
           />
-          {t('node-usage-live')}
-          <span aria-hidden="true">
-            {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
-          </span>
-        </label>
-      </div>
-      <StaleLine since={stale} />
-      <CpuRow sample={sample} />
-      <RamRow sample={sample} />
-      <UsageGpus
-        sample={sample}
-        node={node}
-        probe={probe}
-        probeState={probeState}
-        onRead={onRead}
-      />
+        </>
+      ) : (
+        <>
+          <div className="usage-updated">
+            {/* A readAt that does not parse leaves the Updated line out
+                entirely (MT.11): no raw text of the value shows. */}
+            {view.sample.readAt !== null &&
+              !Number.isNaN(Date.parse(view.sample.readAt)) && (
+                <p>
+                  <WithTime
+                    text={t('node-usage-updated')}
+                    iso={view.sample.readAt}
+                    at={clock(new Date(view.sample.readAt))}
+                  />
+                </p>
+              )}
+            <label className="check" data-copy="skip">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={liveOn}
+                onChange={(e) => onToggle(e.target.checked)}
+              />
+              {t('node-usage-live')}
+              <span aria-hidden="true">
+                {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
+              </span>
+            </label>
+          </div>
+          <StaleLine since={stale} />
+          <CpuRow sample={view.sample} />
+          <RamRow sample={view.sample} />
+          <UsageGpus
+            sample={view.sample}
+            node={node}
+            probe={probe}
+            probeState={probeState}
+            onRead={onRead}
+          />
+        </>
+      )}
+      {/* M6Af: the live region, the section's last element in every view that
+          reads the probe, keyed so it is the one element from the skeleton on:
+          some screen readers do not announce text a live region carries when
+          it mounts (MDN, ARIA live regions: have the region in the markup
+          before its content changes). The no-sample view reads no probe and
+          holds no region (MT.8). */}
+      {view.kind !== 'no-sample' && (
+        <p role="status" key="probe-status">
+          {reading ? t('node-usage-probe-loading') : null}
+        </p>
+      )}
     </section>
   )
 }
@@ -663,6 +703,23 @@ export default function NodePage({
   // The kind of the view the page last showed (MT.9): the poll's callbacks
   // read it from the ref, and an unavailable view starts no poll.
   const viewKind = useRef<MetricsView['kind'] | null>(null)
+  // The Usage history section's view (MT.14 to MT.25): the read the section
+  // shows; the loading view holds until the arrival's answer lands (MT.16).
+  const [history, setHistory] = useState<HistoryView>({
+    kind: 'loading',
+    n: 0,
+    boxes: 2,
+  })
+  // The range the picker has checked (MT.14): 24 h at every arrival. The state
+  // is what the picker shows, the ref what the reads take.
+  const [historyRange, setHistoryRange] = useState<HistoryRange>('24h')
+  const historyRangeRef = useRef<HistoryRange>('24h')
+  // Orders the history reads (MT.15): an answer whose number the counter has
+  // moved past is dropped, as the page's own reads are.
+  const historySeq = useRef(0)
+  // The section's element, for the focus the section's unavailability takes
+  // with it (MT.24).
+  const historySection = useRef<HTMLElement>(null)
   // The probe of the engine's devices, null when its read answered nothing
   // (23 A5.1), and the moment both reads were made (23 A10.1).
   const [probe, setProbe] = useState<GpuProbe | null>(null)
@@ -830,6 +887,58 @@ export default function NodePage({
     }
   })
 
+  /** Takes one history read (MT.15, MT.23 to MT.25): the loading view while
+   * the read runs, then the answer. A later read's number drops this one's
+   * answer, and a read that lands after the page left touches nothing.
+   * `unavailable` leaves the section out (MT.24), and the focus moves to the
+   * page's h1 only when the focus was in the section. The session's two
+   * answers sign out as the page's own read does (MT.25). A failure after a
+   * range change or the section's Read again is an alert (MT.23). */
+  const takeHistory = useCallback(
+    (
+      read: Promise<NodeHistoryRead>,
+      why: 'arrival' | 'range' | 'again' | 'page',
+    ): Promise<void> => {
+      const n = ++historySeq.current
+      setHistory((last) => ({
+        kind: 'loading',
+        n,
+        boxes: last.kind === 'ok' ? last.series.length : 2,
+      }))
+      return read.then((res) => {
+        if (!mounted.current || historySeq.current !== n) return
+        if (res.kind === 'ended') {
+          onSignedOut('ended')
+          return
+        }
+        if (res.kind === 'revoked') {
+          onSignedOut('revoked')
+          return
+        }
+        if (res.kind === 'unavailable') {
+          if (historySection.current?.contains(document.activeElement))
+            focusHeading()
+          setHistory({ kind: 'unavailable' })
+          return
+        }
+        if (res.kind === 'failed') {
+          setHistory({
+            kind: 'failed',
+            alert: why === 'range' || why === 'again',
+          })
+          return
+        }
+        setHistory({
+          kind: 'ok',
+          series: res.history.series,
+          range: res.history.range,
+          step: res.history.step,
+        })
+      })
+    },
+    [onSignedOut],
+  )
+
   /** The page's reads (MT.2, MT.13): the node, the gateway, the metrics and
    * the history go out together, before any answers; the node, the gateway and
    * the metrics are set as they answer and the probe is read only after them,
@@ -843,7 +952,12 @@ export default function NodePage({
       try {
         const gw = readGateway()
         const m = readMetrics()
-        void readHistory('24h')
+        // MT.2, MT.13: the history goes out with them, at the range the picker
+        // has checked (24 h at the arrival); its answer is the section's.
+        void takeHistory(
+          readHistory(historyRangeRef.current),
+          again ? 'page' : 'arrival',
+        )
         const r = readNode()
         const km = await m
         if (!mounted.current || readSeq.current !== seq) return null
@@ -890,8 +1004,11 @@ export default function NodePage({
         // MT.2, MT.7: the probe is read now, only when the GPU part needs it,
         // and its answer is not awaited: the page renders on the node, the
         // gateway and the metrics, and the probe fills the GPU rows when it
-        // lands. A sample that leaves the GPU part live resets the probe state
-        // to none, so the turn back to probe mode reads the probe once.
+        // lands. The Usage section holds the probe's status region, empty, in
+        // the DOM from the page's first render (M6Af), so the region is there
+        // before this read is sent. A sample that leaves the GPU part live
+        // resets the probe state to none, so the turn back to probe mode reads
+        // the probe once.
         if (needsProbe(km)) readProbe(again)
         else setProbeState('none')
         return now
@@ -899,7 +1016,7 @@ export default function NodePage({
         readsInFlight.current -= 1
       }
     },
-    [onSignedOut, schedulePoll, good, readProbe, showMetrics],
+    [onSignedOut, schedulePoll, good, readProbe, showMetrics, takeHistory],
   )
 
   // MT.2: the arrival sends the four reads together; the skeleton holds for
@@ -935,6 +1052,24 @@ export default function NodePage({
     if (pollable()) pollRead.current()
     else if (readsInFlight.current > 0) schedulePoll()
   }
+
+  /** The range picker's change (MT.14, MT.15): the check moves and the history
+   * reads with it; a failure after it is an alert (MT.23). */
+  const changeHistoryRange = useCallback(
+    (range: HistoryRange) => {
+      historyRangeRef.current = range
+      setHistoryRange(range)
+      void takeHistory(readHistory(range), 'range')
+    },
+    [takeHistory],
+  )
+
+  /** The section's Read again (MT.23): the history alone, at the checked
+   * range; a failure after it is an alert. */
+  const readHistoryAgain = useCallback(
+    () => takeHistory(readHistory(historyRangeRef.current), 'again'),
+    [takeHistory],
+  )
 
   /** Read again (23 A10.1, 52.9, MT.13): the page stays on screen while the
    * read runs, a second press while one runs sends none, and a status line says
@@ -974,11 +1109,6 @@ export default function NodePage({
               await readAgain()
               focusHeading()
             }}
-          />
-          <HfAccount
-            key="hf-account"
-            onSignedOut={onSignedOut}
-            rereads={rereads}
           />
         </>
       ) : (
@@ -1022,16 +1152,55 @@ export default function NodePage({
               <dd className="muted">{t('node-gateway-not-installed')}</dd>
             )}
           </dl>
-          <Usage
-            view={metrics}
-            node={node}
-            probe={probe}
-            probeState={probeState}
-            liveOn={liveOn}
-            stale={stale}
-            onToggle={toggleLive}
-            onRead={readAgain}
+        </>
+      )}
+      {/* The Usage section stands on its own, at one place in the tree in
+          every state (M6Af): the page renders it while the reads are open too,
+          holding its heading and its empty live region, exposed and not hidden
+          (a live region must be exposed before its text changes), so the
+          region is in the DOM before the probe read is sent and stays the same
+          element through the read. It leaves itself out when the node reply is
+          a failure. */}
+      <Usage
+        view={
+          node === undefined || gateway === undefined || metrics === undefined
+            ? undefined
+            : metrics
+        }
+        node={node}
+        probe={probe}
+        probeState={probeState}
+        liveOn={liveOn}
+        stale={stale}
+        onToggle={toggleLive}
+        onRead={readAgain}
+      />
+      {/* The Hugging Face section stands at this one place in the tree in both
+          the failed and the loaded state (33 E1.1), so the read that carries
+          the node from failed to loaded keeps its fiber, not a remount. */}
+      {node === undefined ||
+      gateway === undefined ||
+      metrics === undefined ? null : node === null ? (
+        <>
+          <HfAccount
+            key="hf-account"
+            onSignedOut={onSignedOut}
+            rereads={rereads}
           />
+        </>
+      ) : (
+        <>
+          {metrics.kind !== 'unavailable' && (
+            <NodeHistory
+              view={history}
+              range={historyRange}
+              gpus={node.gpus}
+              sample={metrics.kind === 'live' ? metrics.sample : null}
+              onRange={changeHistoryRange}
+              onReadAgain={readHistoryAgain}
+              sectionRef={historySection}
+            />
+          )}
           <HfAccount
             key="hf-account"
             onSignedOut={onSignedOut}

@@ -1311,6 +1311,15 @@ tr:last-child td {
   min-width: 0;
 }
 
+/* The instance's log link (brief 71 LG.12, D6): the icon beside the words,
+   and the room above it the run group's lines end at. */
+.instance-show-log {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 /* The instance page's title row (16 17f2.1): the heading and the pencil that
    opens its display name form, on one line while the name fits and on two when
    it wraps (17f2.9). The room between them is the one token the brief gives,
@@ -2390,9 +2399,22 @@ input[type='radio'] {
 /* The Copy button of the Client base URL stays on the URL's line (GQ5c, the
    designer's re-check): the row does not wrap the button to its own line at
    320 px, the URL shrinks and breaks anywhere first, as the span's rule
-   above allows. No other value list holds a field-control row. */
+   above allows. The row aligns to its top (brief 76, 76 UB.3): the button
+   belongs to the value's first line, as a radio belongs to the first line of
+   its label (DESIGN.md 5.2), where a URL too long for the column wraps to a
+   second line. No other value list holds a field-control row. */
 .assets .field-control {
   flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+/* The URL takes the half-difference the label of the row already has for a
+   one-line value (the `dt` rule in the 45em block below, brief 60 CU.9), so
+   its first line sits at the button's centre whether the URL is one line or
+   wraps (brief 76, 76 UB.3). Padding, not a size, so the sheet's frozen size
+   list is unchanged. */
+.assets .field-control > .mono {
+  padding-top: calc((2.5rem - 1lh) / 2);
 }
 
 /* The copy status of the Client base URL row (brief 60 CU.9): the `p` rule's
@@ -2463,12 +2485,12 @@ input[type='radio'] {
     grid-column: 2;
   }
 
-  /* The label of a row whose value holds the 40 px Copy button (brief 60
-     CU.9, the Client base URL row): the 40 px button makes the dd taller
-     than one text line, so the dt's first line is lowered by half the
-     button over one line, and the two share a centre. Padding, not a size,
-     so the sheet's frozen size list is unchanged; `+ dd .ot-add` matches
-     this row alone. */
+  /* The label of a row whose value holds the Copy button (brief 60
+     CU.9, the Client base URL row): the 2.5rem button (.ot-add, 80 px at
+     200 % text, brief 76 UB.3) makes the dd taller than one text line, so
+     the dt's first line is lowered by half the button over one line, and
+     the two share a centre. Padding, not a size, so the sheet's frozen
+     size list is unchanged; `+ dd .ot-add` matches this row alone. */
   .assets dt:has(+ dd .ot-add) {
     padding-top: calc((2.5rem - 1lh) / 2);
   }
@@ -2862,13 +2884,14 @@ ul.check-list {
   min-height: 24px;
 }
 
-/* The bind row's address line (brief 66, 66a review): a line of its own under
-   the name, indented to the name's text (the box's width plus the label's gap,
-   the design's 20 px box of DESIGN.md 5.1), not pushed to the row's far edge by
-   the label that grows. The GPU list's rows hold no address line, so the
-   `> li > p` child reaches the bind rows alone and the other devices-rows list
-   is unchanged. The line breaks at its `.`, `:` and `]` (BindLine's wbr), so
-   a long address wraps inside it at 320 px. */
+/* The address line (brief 66, 66a review; brief 76, 76 UB.1): a line of its
+   own under the name, indented to the name's text (the box's width plus the
+   label's gap, the design's 20 px box of DESIGN.md 5.1), not pushed to the
+   row's far edge by the label that grows. The GPU list's rows hold no address
+   line, so the `> li > p` child reaches the bind rows and the Bootstrap
+   interface rows alone. Both lists render the line through BindLine, which
+   breaks at its `.`, `:` and `]` (its wbr), so a long address wraps inside it
+   at 320 px. */
 .check-list.devices-rows > li > p {
   flex-basis: 100%;
   margin-inline-start: calc(1.25rem + var(--space-2));
@@ -3868,6 +3891,20 @@ html:has(.save-bar) {
     color: HighlightText;
   }
 
+  /* The log screen's picker keeps its current log the same way (brief 71
+     LG.4, D3): the pill's fill and label take the system highlight, and the
+     bolder label of the top-level rule stays the cue that needs no colour.
+     It joins this block, the nav entry's own, because the token guards pin
+     the count of the sheet's forced-colours blocks. The selector names the
+     pill through the picker (D3): this block sits before the base rule in
+     the sheet and a media query adds no specificity, so only the more
+     specific selector (0,3,0 over 0,2,0) wins the cascade. */
+  .logs-picker .logs-pick[aria-current] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
   /* The jump list's index entry (08-hearth-h9-jump.md H9a.5): with no border it
      reads as the link it looks like, so it takes the link colour of the forced
      palette. Only the colour is forced: the underline stays (CSS Color
@@ -4501,6 +4538,26 @@ html:has(.save-bar) {
   .signin-art {
     display: none;
   }
+
+  /* The history charts' marks (brief 70 MT.19): the average and the band's
+     edges take the system colours (CanvasText and GrayText), and the band has
+     no fill, so the edges stand against the page with nothing of the author's
+     between. Each names the plot's class first: the base rules of the marks
+     come later with the same specificity, and a @media adds none, so an
+     unprefixed rule here would lose the cascade. The rules join this block
+     because the token guard pins the count of the sheet's forced-colours
+     blocks, as the sign-in drawing's above. */
+  .node-history-plot .node-history-avg {
+    stroke: CanvasText;
+  }
+
+  .node-history-plot .node-history-edge {
+    stroke: GrayText;
+  }
+
+  .node-history-plot .node-history-band {
+    fill: none;
+  }
 }
 
 /* ── Skeleton (DESIGN.md 5.2) ─────────────────────────────────────────── */
@@ -4693,4 +4750,497 @@ div.field > div > p.muted {
 
 .download-panel progress:indeterminate::-moz-progress-bar {
   background: transparent;
+}
+
+/* ── The log screen (fe/briefs/71-log-screen.md, part A) ─────────────────
+   The toolbar row (LG.5), the status and alert lines under it, the box with
+   its lift (LG.7, the table box's look) and the lines inside it (LG.8, LG.9).
+   Parts B and C add the row's controls and their own rules. */
+
+/* LG.5: one row between the picker and the box, --space-4 below the picker.
+   The row's controls align to the filter field's bottom, its label above and
+   its hint below the field (section 8); Follow joins the row in part C's
+   slice. */
+.logs-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+/* LG.13: the filter field is the toolbar's first control: it grows (flex: 1 1
+   16rem, min-width: 0) and holds the label above, the row of the search icon,
+   the field and the Clear button, and the hint below, as the Model profiles
+   filter (brief 02 2b.4). */
+.logs-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.logs-filter label {
+  font-weight: 600;
+}
+
+/* 71 LG.13, review 2026-12-12: the row wraps, and the field keeps a 10rem
+   basis, so at 320 px the Clear button drops to its own line instead of
+   squeezing the field. */
+.logs-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  position: relative;
+}
+
+/* The search icon inside the field (08-hearth-h8-icons.md H8b.4): the row is
+   the positioned box, and the icon leaves its flow and sits at the field's own
+   padding, so the field keeps its full width and a click on the drawing
+   reaches the field. The row wraps at 320 px (the Clear button drops to its
+   own line), so align-self and a top pin the icon to the field's line instead
+   of centring it across both lines. It takes no tint of its own, so forced
+   colours need no rule for it (H8b.4's tint needs one, and the token guards
+   pin the count of the sheet's forced-colours blocks). */
+.logs-filter-row > .icon {
+  position: absolute;
+  left: var(--space-3);
+  align-self: flex-start;
+  top: calc((var(--control-h) - 1.25em) / 2);
+  pointer-events: none;
+}
+
+.logs-filter-row input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font: inherit;
+  min-height: var(--control-h);
+  padding: var(--space-1) var(--space-2);
+  /* Written after the shorthand, so it has the say on the left side: the field
+     padding, the icon box (the .icon of H8a.4), and a space between, so the
+     typed text starts past the icon. */
+  padding-left: calc(var(--space-3) + 1.25em + var(--space-2));
+  color: var(--text);
+  background: var(--field);
+  border: var(--border-w) solid var(--control);
+  border-radius: var(--radius);
+}
+
+.logs-filter-row input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.logs-filter-row button {
+  white-space: nowrap;
+}
+
+.logs-filter-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* LG71c: the hint is the filter's last child, so below 45em the filter's
+   column flows it under the field. From 45em the toolbar becomes a grid and
+   the filter's children join it: the label and the field row in the first
+   column, Download beside the field on the control row, and the hint on the
+   row under them across the toolbar's width, the wide look of the review's
+   LG.5 kept. The gaps carry what the flex layout gave: --space-1 between the
+   filter's own lines, --space-3 between the filter's column and Download. */
+@media (min-width: 45em) {
+  .logs-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .logs-filter {
+    display: contents;
+  }
+
+  .logs-filter label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .logs-filter-row {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  /* Download is the toolbar's last child, so it joins the filter on the
+     control row; alone in the toolbar (no field) it keeps the first cell. */
+  .logs-tools > button:not(:first-child) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .logs-filter-hint {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+
+/* LG.17: the Download button holds its icon beside the words, as every verb
+   does (08-hearth-h8-icons.md H8b.5, the run row's rule). */
+.logs-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* LG.20: while the filter holds text, the Download button's note sits between
+   the toolbar row and the status line, in the muted small text. */
+.logs-download-note {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* LG.4: the picker is a wrapping row of pills, --space-2 apart, never a
+   bulleted list: the links are the row, the list only holds them. */
+.logs-picker ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* 71 D2: the item holds the cap, not the link: min-width 0 lets it shrink
+   below its content, and the cap is the smaller of 16rem and the row, so a
+   long instance name ellipsises inside the row at 200 % text (1.4.10). */
+.logs-picker li {
+  min-width: 0;
+  max-width: min(16rem, 100%);
+}
+
+/* LG.4, 71 D1 and D4: a link is a pill of the nav's look, at least 32 px
+   high (2.5.8) and padded --space-1 --space-3 (the review's "keep pills,
+   tighter"): the text colour and no underline at rest, the nav's links'
+   own look, the underline under the pointer alone. An instance name is one
+   line with an ellipsis: the li caps it and the title holds it whole (as
+   the nav, brief 37). */
+.logs-pick {
+  display: block;
+  border-radius: var(--radius-pill);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 71 D1: the underline only under the pointer, as the nav's links. */
+.logs-pick:hover {
+  text-decoration: underline;
+}
+
+/* LG.4: the current log takes the nav's current style; the weight is the cue
+   that stays when forced colours drop the fill (1.4.1), and the sheet's
+   forced-colours block gives the fill the system highlight. */
+.logs-pick[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* LG.5: the two lines under the row, always in the DOM; the status holds its
+   height empty so a line written to it does not move the box. */
+.logs-status {
+  min-height: 1lh;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.logs-alert {
+  color: var(--danger);
+}
+
+/* The refusal's icon (71 review LG.19): as the field error's (H8b.6), the
+   shared circle-alert before the words, taking the text's colour and keeping
+   the space the drawn icon's rule gave it. */
+.logs-alert > .icon {
+  margin-right: var(--space-1);
+  vertical-align: -0.25em;
+}
+
+/* 71 LG.37: the tail's refusal takes the toolbar's place under the picker,
+   and the toolbar's space above it. */
+.logs-message {
+  margin-top: var(--space-4);
+}
+
+/* LG.7: the box takes the table box's lift (the look of .table-scroll), with
+   the lines' area for a height; the review of 2026-12-12 (r717074) measures the
+   page's chrome at 25rem, so the box takes what is left of the viewport
+   (section 7). The focus ring insets so the card's edge does not clip it; the
+   box is a Tab stop of its own, so it scrolls by keyboard. */
+.logs-box {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow);
+  height: max(16rem, 100dvh - 25rem);
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* 71 LG.35: the box is the container the lines answer to. */
+  container-type: inline-size;
+}
+
+.logs-box:focus-visible {
+  outline-offset: calc(-1 * var(--ring-w));
+}
+
+/* 71 D5: the pending placeholder stands in the box's place and size: the
+   box's height (not the generic .skeleton-box's 8rem), its corner and its
+   transparent border; no shadow, which no placeholder carries. */
+.logs-skeleton {
+  display: block;
+  height: max(16rem, 100dvh - 25rem);
+  max-width: 100%;
+  background: var(--bg);
+  border: var(--border-w) solid transparent;
+  border-radius: var(--radius-card);
+}
+
+/* LG.8: a line is a grid of the 8ch time column and the text. The text span
+   keeps its own break points, so a wrapped line continues under its own text,
+   not under the time. */
+.log-line {
+  display: grid;
+  grid-template-columns: 8ch 1fr;
+  gap: var(--space-3);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.log-line time {
+  color: var(--muted);
+}
+
+.log-line span {
+  min-width: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 71 LG.35: the time stacks only at large text: under 16rem of the box the
+   two columns are one, the time above the text, so the line keeps its
+   width at 200 % text and 320 px (1.4.4, 1.4.10). */
+@container (width < 16rem) {
+  .log-line {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* LG.9: the date row before the first timed line and before each change of
+   local date, --space-2 above it and none above the first. */
+.log-day {
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.log-day:first-child {
+  margin-top: 0;
+}
+
+/* The first date row takes no top margin also when a note opens the box
+   (71 LG.10): the note's own bottom margin places it. */
+.logs-note + .log-day {
+  margin-top: 0;
+}
+
+/* LG.10: the notes first in the box, and the empty log's Message; the body
+   font, the p margin already in place. */
+.logs-note {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* ── The n-gram groups' head lines (fe/briefs/74-ngram-card-polish.md, NP.1) ─
+   The group's switch is its head line: the box in the h4, ngram-cache's About
+   after the heading. One wrapping flex row at the heading's own height, the
+   type following the box at --space-2 (the .check gap), the About after the
+   h4 at the same gap; the line's bottom keeps the 4 px the Draft model group's
+   h4 keeps above its first field. The head line is no field (the box is the
+   group's switch, not a field of it, 74 NP.1), so it draws its own changed bar
+   (NP.5), spanning the line's whole height. */
+
+.group-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.group-head h4 {
+  display: flex;
+  margin: 0;
+}
+
+/* The changed bar (NP.5): the same border in the card's side padding as the
+   .field.changed rule draws, but spanning the head line's whole height (the
+   line, not a field with its --space-3 insets). */
+.group-head.changed {
+  position: relative;
+}
+
+.group-head.changed::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--space-3));
+  border-inline-start: var(--ring-w) solid var(--accent);
+}
+
+/* The design review of 74 (D4 and the spacing): the ngram-cache hint panel's
+   lines stand --space-1 apart, the gap a field's hint paragraphs take
+   (.field-hint p), and the refused line (NP.7) keeps --space-2 below it
+   before the wrapper it opens. */
+.group-head + [role='group'] > .field-hint > div + div {
+  margin-top: var(--space-1);
+}
+
+.subgroup [id$='-refused'] {
+  margin-bottom: var(--space-2);
+}
+
+/* ── Usage history (brief 70, MT.18 to MT.26) ─────────────────────────── */
+
+/* The charts sit in a grid (MT.26): as many columns of at least 20rem as the
+   column holds, two at 1280 px in the 880 px column and one at 320 px, and the
+   skeleton boxes of the loading state stand in the same grid (MT.16). The
+   fieldset's own padding ends the picker; the grid takes --space-4 after it. */
+.node-history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+/* One chart: a grid item, so it shrinks and a GPU label of 256 unbroken
+   characters wraps inside it (MT.26). Its parts stand --space-2 apart, whatever
+   margins the sheet's headings and paragraphs carry. */
+.node-history-chart {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.node-history-chart > * {
+  margin: 0;
+}
+
+.node-history-chart > * + * {
+  margin-top: var(--space-2);
+}
+
+/* The drawing (MT.19, history review D2): the axis labels stand in their own
+   column left of the plot, the top one over the bottom one, and the svg takes
+   the rest of the column's width at 6rem high, so no label sits over a line;
+   the two moments of the range stand under it at its ends. */
+.node-history-plot {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, auto) 1fr;
+}
+
+.node-history-plot > svg {
+  grid-area: 1 / 2 / 3 / 3;
+  display: block;
+  width: 100%;
+  height: 6rem;
+}
+
+.node-history-axis-top,
+.node-history-axis-zero {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.node-history-axis-top {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: start;
+}
+
+.node-history-axis-zero {
+  grid-area: 2 / 1;
+  align-self: end;
+  justify-self: start;
+}
+
+.node-history-times {
+  grid-column: 2;
+  grid-row: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* The marks (MT.19): the average as the accent line, the band's two edges as
+   the control's, the band's fill between them decoration, and the two lines at
+   y 0 and 100 the sheet's line colour. Every stroke keeps its width under the
+   stretched viewBox (vector-effect in the markup). */
+.node-history-band {
+  fill: var(--accent-soft);
+  stroke: none;
+}
+
+.node-history-edge {
+  fill: none;
+  stroke: var(--control);
+  stroke-width: 1;
+}
+
+.node-history-avg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.node-history-rule {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* The Figures (MT.21): the summary is a 24 px target (2.5.8), and the table's
+   three figure columns align right on their tabular figures. The table's box is
+   the sheet's .table-scroll, the focusable region the brief names; the history
+   review caps the open table at 20rem so a 720-point range scrolls inside it,
+   and its figures keep their words whole (the chart's break does not reach
+   them). */
+.node-history-figures > summary {
+  min-height: 24px;
+}
+
+.node-history-figures .table-scroll {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.node-history-table {
+  overflow-wrap: normal;
+}
+
+.node-history-table th:not(:first-child),
+.node-history-table td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

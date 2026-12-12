@@ -272,7 +272,7 @@ export function cardAboutToggle(card: Card): string | null {
 }
 
 /** The About toggles of a card's fields; the Speculative decoding card also
- *  holds ngram-cache's `About In use` (43 1.1, 43.2: a known In use box has no
+ *  holds ngram-cache's `About ngram-cache` (43.2, NP.3: a known box has no
  *  About of its own), last. A field of an n-gram group the read leaves
  *  unticked is hidden with its About (43 1.4), so it is no button of the read. */
 function cardFieldButtons(
@@ -289,7 +289,7 @@ function cardFieldButtons(
     if (type !== undefined && !specGroupEnabled(type, values)) continue
     out.push(about(field))
   }
-  out.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
+  out.push(`${en('field-about')} ngram-cache`)
   return out
 }
 
@@ -535,17 +535,16 @@ export function fieldTabStops(values: Record<string, string>): string[] {
     if (card.heading !== 'model-profile-assets') stops.push(en(card.heading))
     const about = cardAboutToggle(card)
     if (about !== null) stops.push(about)
-    // 42 NG.1, 43 1.1: each n-gram group opens with its In use box, the
-    // checkbox `draft with <type>` (43.2: a known box has no About of its
-    // own), before its fields; ngram-cache has no field, so its About and box
-    // are the last stops of the card.
+    // 74 NP.1: each n-gram group opens with its box in the h4, the checkbox
+    // named `<type>` (43.2: a known box has no About of its own), before its
+    // fields; ngram-cache has no field, so its box then its About (74 section
+    // 6, tab order: the box, the About) are the last stops of the card.
     const isSpec = card.heading === 'model-profile-speculative-decoding'
     const inUse = new Set<string>()
     const inUseStops = (type: string) => {
       inUse.add(type)
-      if (type === 'ngram-cache')
-        stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
-      stops.push(en('model-profile-ngram-use-toggle', type))
+      stops.push(type)
+      if (type === 'ngram-cache') stops.push(`${en('field-about')} ${type}`)
     }
     for (const field of card.fields) {
       const type = isSpec && keyed(field) ? ngramTypeOf(field.key) : undefined

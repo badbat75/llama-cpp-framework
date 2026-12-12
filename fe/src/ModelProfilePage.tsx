@@ -2090,6 +2090,9 @@ function Content({
         factsRead(undefined),
       )
       // 42 NG.6: a field of an unticked n-gram group is answered at its box.
+      // 74 NP.7: the group shows the refused line (the strings key
+      // model-profile-ngram-group-refused) under its head line, and the box
+      // describes it before the field's error.
       const box = locked ? ngramBoxKeyOf(first[0].key) : undefined
       if (box !== undefined) focusControl(fieldControl(box))
       else focusFailure(first[0], locked)

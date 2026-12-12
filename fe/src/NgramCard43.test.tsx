@@ -147,20 +147,14 @@ async function clash(
   return { bff, main }
 }
 
-const groupOf = (main: HTMLElement, name: string) =>
-  within(main).getByRole('group', { name })
-/** The In use box of an n-gram group: the checkbox `draft with <type>`. */
+/** The box of an n-gram group: the checkbox named `<type>` in its h4
+ * (AMENDED by 74 NP.1: was `draft with <type>` in an `In use` fieldset). */
 const boxOf = (main: HTMLElement, type: string) =>
-  within(
-    within(groupOf(main, type)).getByRole('group', {
-      name: S('model-profile-ngram-in-use'),
-    }),
-  ).getByRole('checkbox', {
-    name: S('model-profile-ngram-use-toggle', type),
-  }) as HTMLInputElement
-/** The field of an In use box: the fieldset its control sits in. */
+  within(main).getByRole('checkbox', { name: type }) as HTMLInputElement
+/** The head line of a box (74 NP.1): the `.group-head` its control sits in
+ * (AMENDED: was the box's fieldset). */
 const boxField = (type: string) =>
-  control(`spec-type:${type}`).closest('fieldset') as HTMLElement
+  control(`spec-type:${type}`).closest('.group-head') as HTMLElement
 /** The wrapper of a group's fields (43 4), which must exist. */
 function wrapOf(type: string): HTMLElement {
   const el = document.getElementById(`model-profile-group-${type}-fields`)
@@ -224,7 +218,7 @@ test('43.1: the card body opens with the intro as its first paragraph, the card 
 // ── 43.2 ────────────────────────────────────────────────────────────────────
 
 test.each(KNOWN.map((type) => ({ type })))(
-  '43.2: draft with $type has no About button in its field and no hint id in its aria-describedby',
+  '43.2: the $type box has no About button on its head line and no hint id in its aria-describedby',
   async ({ type }) => {
     const { main } = await form({ 'spec-type': 'ngram-mod' })
     const box = boxOf(main, type)
@@ -242,12 +236,13 @@ test.each(KNOWN.map((type) => ({ type })))(
   },
 )
 
-test('43.2: draft with ngram-cache keeps its About, and its aria-describedby names model-profile-ngram-cache-hint', async () => {
+test('43.2: the ngram-cache box keeps its About, and its aria-describedby names model-profile-ngram-cache-hint', async () => {
   const { main } = await form({ 'spec-type': 'ngram-mod' })
   const box = boxOf(main, 'ngram-cache')
   expect(
+    // AMENDED by 74 NP.3: the About is on the head line, named for the type.
     within(boxField('ngram-cache')).getByRole('button', {
-      name: `${en('field-about')} ${en('model-profile-ngram-in-use')}`,
+      name: `${en('field-about')} ngram-cache`,
     }),
   ).toBeTruthy()
   // The hint's first line: the rest of its text is drawn on lines of its own.
@@ -258,7 +253,7 @@ test('43.2: draft with ngram-cache keeps its About, and its aria-describedby nam
 
 // ── 43.3 ────────────────────────────────────────────────────────────────────
 
-test('43.3: an unknown entry shows its note as a p.note after its h4 and before its box, the box names the note first, and its field has no About', async () => {
+test('43.3 (amended by 74 NP.4): an unknown entry shows its note as a p.note after its head line (the box is in its h4), the box names the note first, and its head line has no About', async () => {
   const { main } = await form({ 'spec-type': 'ngram-mod,ngram-foo' })
   const h4 = within(main).getByRole('heading', { level: 4, name: 'ngram-foo' })
   const note = document.getElementById('model-profile-group-ngram-foo-note')!
@@ -271,9 +266,10 @@ test('43.3: an unknown entry shows its note as a p.note after its h4 and before 
     h4.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
     'the note after the h4',
   ).toBeTruthy()
+  expect(h4.contains(box), 'the box is inside the h4').toBe(true)
   expect(
-    note.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'the box after the note',
+    box.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'the note after the box (the box is in the h4)',
   ).toBeTruthy()
   expect(
     (box.getAttribute('aria-describedby') ?? '').split(/\s+/)[0],
@@ -353,7 +349,7 @@ test('43.4: the Draft model group keeps its off note and disabled fields when no
 
 // ── 43.5 ────────────────────────────────────────────────────────────────────
 
-test('43.5: ticking draft with ngram-simple shows its wrapper and sets aria-expanded true, unticking hides it again; the focus stays on the box both times and no request is sent', async () => {
+test('43.5: ticking the ngram-simple box shows its wrapper and sets aria-expanded true, unticking hides it again; the focus stays on the box both times and no request is sent', async () => {
   const { bff, main, rerender } = await form({ 'spec-type': 'ngram-mod' })
   const box = boxOf(main, 'ngram-simple')
   const wrap = wrapOf('ngram-simple')
@@ -511,8 +507,9 @@ test('43.10: the three keys of brief section 3 have the brief texts in en_US.jso
   expect(table['model-profile-draft-model-group']).toBe('Draft model')
   // AMENDED by 46.11 (19e-A): the intro's first sentence names the drafters.
   // Was: "...the draft model or drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-simple)."
+  // AMENDED by 74 NP.6: the drafter list and "In use" are gone.
   expect(table['model-profile-speculative-intro']).toBe(
-    'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
+    'Draft model applies to the drafter picked in Assets. An n-gram drafter drafts from the context, needs no draft model and can run beside one: tick it to run it and show its settings; unticked, they are hidden and saved as they are.',
   )
   expect(table['model-profile-ngram-unknown-hint']).toBe(
     'llama.cpp knows no speculative type of this name, so the model cannot load while spec-type lists it. Untick it and save to remove it.',

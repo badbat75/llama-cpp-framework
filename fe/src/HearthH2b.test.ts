@@ -485,6 +485,7 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
       '.card',
       '.dialog',
       '.hint-tip',
+      '.logs-box',
       '.save-bar',
       '.signin-panel',
       '.tile',
@@ -521,6 +522,8 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
     '.tile-id:hover',
     '.ot-add:not(.inactive):hover',
     '.ot-add.ot-delete:not(.inactive):hover',
+    // Brief 71 LV7A3 D1: a picker link underlines under the pointer, as the nav's.
+    '.logs-pick:hover',
   ])
 })
 

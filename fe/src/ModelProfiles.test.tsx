@@ -508,6 +508,7 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
     en('nav-settings-system'),
     en('nav-settings-gateway'),
     // 13 N.6: About, last.
+    en('nav-logs'),
     en('nav-about'),
   ])
   expect(list.contains(models)).toBe(false)
@@ -537,6 +538,7 @@ test('2a.1: a failed instances read leaves out the instance links, not Model pro
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })
@@ -787,6 +789,7 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('nav-settings-system'),
     en('nav-settings-gateway'),
     // 13 N.6: About, last, both before the page.
+    en('nav-logs'),
     en('nav-about'),
     en('model-profiles-filter-label'),
     en('model-profiles-column-name'),

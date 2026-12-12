@@ -3,10 +3,11 @@
 // fe/briefs/59-gateway-live-state.md, slice GL2;
 // fe/briefs/60-gateway-client-url.md, slice CU;
 // fe/briefs/63-stale-state.md, slice SL1; fe/briefs/68-gateway-settings.md,
-// slice GQ5a): the gateway's on/off Switch, its state beside it, the outcome
-// said in place, Source read only, the Client base URL of the address with its
-// Copy button (brief 60), and the Address and limits section (GatewayBindSection)
-// that reads and saves the Bind, the Port and the four limits in one Save. The
+// slice GQ5a; fe/briefs/75-affinity-ttl.md, slice GW5d): the gateway's on/off
+// Switch, its state beside it, the outcome said in place, Source read only,
+// the Client base URL of the address with its Copy button (brief 60), and the
+// Address and limits section (GatewayBindSection) that reads and saves the
+// Bind, the Port and the five limits in one Save. The
 // Switch writes at once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's
 // state replaces the page's, and a transitional one is read back every second
 // until it settles or a minute passes. While the page is shown,
@@ -57,7 +58,7 @@ type Gateway = {
    * `Bind` (brief 66, 2.4), the section's base and its Notice. */
   revision: string
   legacy: string | null
-  /** The `gateway` row's four limits and its revision, the section's Save
+  /** The `gateway` row's five limits and its revision, the section's Save
    * sending the revision as `expected` (brief 68 GQ.2, GQ.5). */
   figures: Figures
   gatewayRevision: string
@@ -95,9 +96,9 @@ function gatewayIn(body: unknown): Gateway | null {
   )
     return null
   const fields = bindFieldsOf(body.settings['gateway.listen'])
-  // The `gateway` row of the four limits (brief 68 GQ.1, GQ.2): a missing row
-  // or one whose figures are not figures fails the read, as a missing
-  // `gateway.listen` row does.
+  // The `gateway` row of the five limits (brief 68 GQ.1, GQ.2, 75 AT.2): a
+  // missing row or one whose figures are not figures fails the read, as a
+  // missing `gateway.listen` row does.
   const figures = figuresOf(body.settings['gateway'])
   const gatewayRow = body.settings['gateway']
   if (
@@ -1115,7 +1116,7 @@ function GatewayBody({
         )}
       </dl>
       {/* The Address and limits section (brief 68 GQ.1): the Bind choice and
-          the Port of brief 66a and the four limits, one Save. The Value list
+          the Port of brief 66a and the five limits, one Save. The Value list
           keeps Source and Client base URL; the section's reach line says the
           exposure the old Address row and its link named, live (68 GQ.1). */}
       <GatewayBindSection

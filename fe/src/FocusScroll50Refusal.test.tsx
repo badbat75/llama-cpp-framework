@@ -13,9 +13,10 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import strings from './strings/en_US.json'
 import { fieldId } from './ModelProfileCards.tsx'
 import {
   type BffOptions,
@@ -111,12 +112,6 @@ test('CM7g (page, n-gram 422): a refusal naming an n-gram field scrolls the page
 // scrollIntoView({block:'nearest'}) and the Save-bar measure run (72 px above
 // the bar, as in the test above). The focused element is the one the page
 // focused, read as document.activeElement when the rects are asked.
-const S = (key: string, ...args: string[]): string =>
-  (strings as Record<string, string>)[key]!.replace(
-    /\{(\d+)\}/g,
-    (whole, n: string) => args[Number(n)] ?? whole,
-  )
-
 /** The model profile page with `values` read and the Speculative card open. */
 async function speculativePage(
   values: Record<string, string>,
@@ -139,15 +134,41 @@ async function speculativePage(
   return main
 }
 
-/** The In use checkbox of an n-gram group (`draft with <type>`). */
+/** The box of an n-gram group, in its h4 (74 NP.1): the checkbox named `<type>`. */
 function boxOf(main: HTMLElement, type: string): HTMLInputElement {
-  return within(
-    within(within(main).getByRole('group', { name: type })).getByRole('group', {
-      name: S('model-profile-ngram-in-use'),
-    }),
-  ).getByRole('checkbox', {
-    name: S('model-profile-ngram-use-toggle', type),
-  }) as HTMLInputElement
+  return within(main).getByRole('checkbox', { name: type }) as HTMLInputElement
+}
+
+/** Brief 74 NP.1 (WCAG 2.4.11): the box is in a .group-head, no .field, so
+ *  focusControl takes the plain focus and takes no scroll of its own: the sheet's
+ *  `html:has(.save-bar) { scroll-padding-bottom }` keeps the focused box clear of
+ *  the sticky Save bar. jsdom applies no sheet, so the rule is read as text and
+ *  the bar it names is on the page. */
+function expectPlainFocusUnderScrollPadding(
+  box: HTMLElement,
+  scrollBy: ReturnType<typeof vi.fn>,
+  intoView: ReturnType<typeof vi.fn>,
+) {
+  expect(document.activeElement, 'the box has the focus').toBe(box)
+  expect(box.closest('.field'), 'the box is in no .field (74 NP.1)').toBeNull()
+  expect(
+    box.closest('.group-head'),
+    'the box is in the head line',
+  ).not.toBeNull()
+  expect(intoView, 'no field scroll: the plain focus').not.toHaveBeenCalled()
+  expect(scrollBy, 'no window scroll: the plain focus').not.toHaveBeenCalled()
+  expect(
+    document.querySelector('.save-bar'),
+    'the Save bar the scroll-padding rule names is on the page',
+  ).not.toBeNull()
+  const css = readFileSync(join(__dirname, 'index.css'), 'utf8')
+  const top = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  expect(
+    /(^|\n)html:has\(\.save-bar\)\s*\{[^}]*scroll-padding-bottom:\s*calc\(max\(var\(--save-bar-height/.test(
+      top,
+    ),
+    'the sheet pads the scroll at the bottom by the Save bar height when the page has a Save bar',
+  ).toBe(true)
 }
 
 /** Stubs the rects by what holds the focus at measure time: the bar at 500, the
@@ -175,7 +196,7 @@ function stubFocusedLayout() {
   return { scrollBy, intoView }
 }
 
-test('CM7g (page, spec-type 422): a refusal of spec-type focuses its box through focusControl, scrolling the field into view and above the Save bar', async () => {
+test('CM7g (page, spec-type 422): a refusal of spec-type focuses its box (74 NP.1: in no .field, the plain focus, the Save bar cleared by the sheet scroll-padding)', async () => {
   const main = await speculativePage(
     { 'spec-type': 'ngram-mod' },
     {
@@ -193,23 +214,16 @@ test('CM7g (page, spec-type 422): a refusal of spec-type focuses its box through
   })
   fireEvent.click(within(main).getByRole('button', { name: en('save-button') }))
   await waitFor(() =>
-    expect(
-      document.activeElement?.closest('.field') ?? null,
-      'the box',
-    ).not.toBeNull(),
+    expect(document.activeElement).toBe(boxOf(main, 'ngram-mod')),
   )
-  expect(intoView, 'the field scrolled into view').toHaveBeenCalledWith({
-    block: 'nearest',
-  })
-  expect(
-    scrollBy.mock.calls.map(
-      (args: unknown[]) => (args[0] as ScrollToOptions).top,
-    ),
-    'scrolled by the overlap above the bar',
-  ).toEqual([72])
+  expectPlainFocusUnderScrollPadding(
+    boxOf(main, 'ngram-mod'),
+    scrollBy,
+    intoView,
+  )
 })
 
-test('CM7g (page, unticked group, check before Save): a failing field of an unticked n-gram group focuses its box through focusControl, scrolling it above the Save bar', async () => {
+test('CM7g (page, unticked group, check before Save): a failing field of an unticked n-gram group focuses its box (74 NP.1: in no .field, the plain focus, the Save bar cleared by the sheet scroll-padding)', async () => {
   const main = await speculativePage({
     'spec-type': 'ngram-mod',
     'spec-ngram-mod-n-min': '2',
@@ -224,18 +238,14 @@ test('CM7g (page, unticked group, check before Save): a failing field of an unti
   await waitFor(() =>
     expect(document.activeElement).toBe(boxOf(main, 'ngram-mod')),
   )
-  expect(intoView, 'the box scrolled into view').toHaveBeenCalledWith({
-    block: 'nearest',
-  })
-  expect(
-    scrollBy.mock.calls.map(
-      (args: unknown[]) => (args[0] as ScrollToOptions).top,
-    ),
-    'scrolled by the overlap above the bar',
-  ).toEqual([72])
+  expectPlainFocusUnderScrollPadding(
+    boxOf(main, 'ngram-mod'),
+    scrollBy,
+    intoView,
+  )
 })
 
-test('CM7g (page, unticked group, 422): a refusal of a field of an unticked n-gram group focuses its box through focusControl, scrolling it above the Save bar', async () => {
+test('CM7g (page, unticked group, 422): a refusal of a field of an unticked n-gram group focuses its box (74 NP.1: in no .field, the plain focus, the Save bar cleared by the sheet scroll-padding)', async () => {
   const main = await speculativePage(
     { 'spec-type': 'ngram-simple', 'spec-ngram-mod-n-match': '101' },
     {
@@ -255,13 +265,9 @@ test('CM7g (page, unticked group, 422): a refusal of a field of an unticked n-gr
   await waitFor(() =>
     expect(document.activeElement).toBe(boxOf(main, 'ngram-mod')),
   )
-  expect(intoView, 'the box scrolled into view').toHaveBeenCalledWith({
-    block: 'nearest',
-  })
-  expect(
-    scrollBy.mock.calls.map(
-      (args: unknown[]) => (args[0] as ScrollToOptions).top,
-    ),
-    'scrolled by the overlap above the bar',
-  ).toEqual([72])
+  expectPlainFocusUnderScrollPadding(
+    boxOf(main, 'ngram-mod'),
+    scrollBy,
+    intoView,
+  )
 })

@@ -27,7 +27,7 @@ import { CheckboxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { addressOfRow } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
-import { instanceProfileHref } from './route.ts'
+import { instanceLogHref, instanceProfileHref } from './route.ts'
 import { unfitText } from './unfit.ts'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
@@ -666,6 +666,16 @@ export default function InstancePage({
                   {t('session-sign-in')}
                 </button>
               )}
+              {/* The instance's log, one click from the page (71 LG.12): the
+                  instance's Failed reason and the log's lines are one click
+                  apart, in every state of the instance. The review's D6 moves
+                  it past the run group's lines: after the run status, the run
+                  alert and the Remove reason, never between Remove and its
+                  reason; the confirm stays over Start at boot (16 17c.7a). */}
+              <a className="instance-show-log" href={instanceLogHref(id)}>
+                <Icon name="scroll-text" />
+                {t('instance-show-log')}
+              </a>
               {/* The confirm the Remove opens, on its own line under the row
                   and above Start at boot (16 17c.7a). */}
               {removing && (

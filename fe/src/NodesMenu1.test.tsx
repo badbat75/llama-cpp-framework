@@ -334,8 +334,8 @@ test('20 N.3: signed in, the nav is the Overview list, the Nodes label and its l
   ).toBe(false)
   expect(
     Array.from(last.querySelectorAll('a')).map((a) => a.getAttribute('href')),
-    'and holds About only',
-  ).toEqual(['#/about'])
+    'and holds Logs, then About (71 LG.2)',
+  ).toEqual(['#/logs', '#/about'])
 
   expect(
     nav.querySelectorAll('button').length,
@@ -421,6 +421,7 @@ test('20 N.4: before the host read answers the label is "This node", and when th
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })
@@ -638,6 +639,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   cleanup()
@@ -658,6 +660,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   cleanup()
@@ -676,6 +679,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })

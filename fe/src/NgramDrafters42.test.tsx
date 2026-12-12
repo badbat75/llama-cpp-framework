@@ -120,15 +120,10 @@ async function form(
 
 const groupOf = (main: HTMLElement, name: string) =>
   within(main).getByRole('group', { name })
-/** The In use box of an n-gram group: the checkbox `draft with <type>`. */
+/** The box of an n-gram group: the checkbox named `<type>`, in the group's h4
+ * (AMENDED by 74 NP.1: was `draft with <type>` in an `In use` fieldset). */
 const boxOf = (main: HTMLElement, type: string) =>
-  within(
-    within(groupOf(main, type)).getByRole('group', {
-      name: S('model-profile-ngram-in-use'),
-    }),
-  ).getByRole('checkbox', {
-    name: S('model-profile-ngram-use-toggle', type),
-  }) as HTMLInputElement
+  within(main).getByRole('checkbox', { name: type }) as HTMLInputElement
 /** A field's control, by the id of its row. */
 function control(key: string): HTMLInputElement {
   const el = document.getElementById(`${fieldId(key)}-control`)
@@ -162,7 +157,7 @@ const tick = (main: HTMLElement, type: string) =>
 
 // ── 42 NG.1 ─────────────────────────────────────────────────────────────────
 
-test('42 NG.1: the card has the n-gram groups in order, each with In use and its checkbox as the first field, ngram-cache with no other field, and only the listed type checked', async () => {
+test('42 NG.1 (amended by 74 NP.1): the card has the n-gram groups in order, each with its checkbox as the only control of its h4, no In use fieldset, ngram-cache with no other control, and only the listed type checked', async () => {
   const { main } = await form({ 'spec-type': 'ngram-mod,draft-mtp' })
   const headings = within(main)
     .getAllByRole('heading', { level: 4 })
@@ -174,24 +169,28 @@ test('42 NG.1: the card has the n-gram groups in order, each with In use and its
   ).toBe(true)
   expect(at).toEqual([...at].sort((a, b) => a - b))
   for (const type of NG_TYPES) {
-    const g = groupOf(main, type)
     const box = boxOf(main, type)
+    const h4 = within(main).getByRole('heading', { level: 4, name: type })
     expect(
-      g.querySelector('input'),
-      `${type}: the box is the first field`,
-    ).toBe(box)
+      [...h4.querySelectorAll('input, select, textarea')],
+      `${type}: the box is the h4's only control`,
+    ).toEqual([box])
+    expect(
+      within(main).queryByRole('group', { name: 'In use' }),
+      `${type}: no In use fieldset`,
+    ).toBeNull()
     expect(box.checked, `${type} checked`).toBe(type === 'ngram-mod')
   }
   const cache = groupOf(main, 'ngram-cache')
   expect(
     cache.querySelectorAll('input, select, textarea'),
-    'ngram-cache: the box alone',
-  ).toHaveLength(1)
+    'ngram-cache: its group division holds no control',
+  ).toHaveLength(0)
 })
 
 // ── 42 NG.2 ─────────────────────────────────────────────────────────────────
 
-test('42 NG.2: ticking draft with ngram-simple enables its default boxes at once with no request, each input stays disabled while its default box is ticked, the focus stays on the box, no value changes, and the off note is gone', async () => {
+test('42 NG.2: ticking ngram-simple enables its default boxes at once with no request, each input stays disabled while its default box is ticked, the focus stays on the box, no value changes, and the off note is gone', async () => {
   const { bff, main } = await form({ 'spec-type': '' })
   const keys = ['spec-ngram-simple-size-n', 'spec-ngram-simple-size-m']
   const defaultBox = (k: string) => {
@@ -333,7 +332,7 @@ test('42 NG.6: unticking ngram-mod after editing its Match length sends the edit
   expect(values).toHaveProperty('spec-type', null)
 })
 
-test('42 NG.6: a check failure on a field of an unticked group focuses draft with ngram-mod and sends nothing', async () => {
+test('42 NG.6: a check failure on a field of an unticked group focuses the ngram-mod box and sends nothing', async () => {
   const { bff, main } = await form({
     'spec-type': 'ngram-mod',
     'spec-ngram-mod-n-min': '2',
@@ -551,8 +550,9 @@ test('42 NG.9 round 2 (2): with the Speculative decoding card closed, a 422 on s
 
 test('42 NG.11: the six new or changed texts are in en_US.json word for word', () => {
   const raw = (key: string) => (strings as Record<string, string>)[key]
-  expect(raw('model-profile-ngram-in-use')).toBe('In use')
-  expect(raw('model-profile-ngram-use-toggle')).toBe('draft with {0}')
+  // AMENDED by 74 NP.10: the two box keys are gone with the In use row.
+  expect(raw('model-profile-ngram-in-use'), 'retired by 74').toBeUndefined()
+  expect(raw('model-profile-ngram-use-toggle'), 'retired by 74').toBeUndefined()
   // Brief 43 1.1: the About of each known In use box is retired with its key.
   expect(
     raw('model-profile-ngram-use-hint'),
@@ -565,7 +565,7 @@ test('42 NG.11: the six new or changed texts are in en_US.json word for word', (
     'llama.cpp knows no speculative type of this name, so the model cannot load while spec-type lists it. Untick it and save to remove it.',
   )
   expect(raw('model-profile-assets-read-only')).toBe(
-    'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
+    'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   )
   expect(raw('model-profile-ngram-off'), 'the removed note').toBeUndefined()
 })
@@ -586,11 +586,7 @@ test('42 NG.11: the instance profile model entry page shows no In use group and 
   render(<App />)
   const main = screen.getByRole('main')
   await within(main).findByRole('heading', { level: 1 })
-  expect(
-    within(main).queryByRole('group', {
-      name: S('model-profile-ngram-in-use'),
-    }),
-  ).toBeNull()
+  expect(within(main).queryByRole('group', { name: 'In use' })).toBeNull()
   expect(
     within(main).queryByRole('heading', { level: 4, name: 'ngram-mod' }),
   ).toBeNull()

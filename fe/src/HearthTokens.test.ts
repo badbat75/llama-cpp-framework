@@ -669,6 +669,11 @@ test('H1a.12 guard: the four forced-colours blocks stay, with system colours onl
       // display: none is not a colour either, so it joins the named pair,
       // property and value together, keeping the scan honest.
       if (m[1] === 'display' && m[2].trim() === 'none') continue
+      // MT.19 (M6B2c): the node history's band is drawn with `fill: none`
+      // in forced colours so the system colours show through; `none` there
+      // is the absence of a paint, not a colour, so it joins display: none,
+      // property and value together.
+      if (m[1] === 'fill' && m[2].trim() === 'none') continue
       if (m[1] !== 'forced-color-adjust' && !allowed(m[2].trim()))
         off.push(`${m[1]}: ${m[2].trim()}`)
     }
@@ -935,6 +940,25 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // list line in the Repo file list takes min-width 0 in the flex column, so
     // a long file name wraps inside 320 px (40 section 5, 1.4.10).
     '.hf-quants .field-control > p: min-width: 0',
+    // Brief 71 LG.5 (log screen): the status line under the toolbar holds one
+    // line empty, so a line written to it does not move the box. LG.8: the text
+    // span of a log line shrinks in its grid column and wraps under its own text.
+    // Brief 71 LG.4: a picker link is a pill at least 32 px high. The sheet
+    // order assumed: the picker's rules before the log block's.
+    // Brief 71 LG.13 (the filter field grows and shrinks in the toolbar, its
+    // input is --control-h high and shrinks in the row) and LV7A3 D2 (the item
+    // holds the cap, not the link). Sheet order: filter, then the picker.
+    '.logs-filter: min-width: 0',
+    '.logs-filter-row input: min-height: var(--control-h)',
+    '.logs-filter-row input: min-width: 0',
+    '.logs-picker li: min-width: 0',
+    '.logs-pick: min-height: 32px',
+    '.logs-status: min-height: 1lh',
+    '.log-line span: min-width: 0',
+    // Brief 70 MT.26: the chart is a grid item that shrinks (a 256-character GPU
+    // label wraps inside it), and the Figures summary is a 24 px target (MT.21).
+    '.node-history-chart: min-width: 0',
+    '.node-history-figures > summary: min-height: 24px',
     // Brief 16, slice 17e (17e.4, the 17e check) reserved a line for the
     // section's status so the table under it would not jump; the 17e amendment
     // 17e.12 moved that status AFTER the table and took the `min-height` away,

@@ -16,6 +16,7 @@ const path = require('path')
 const zlib = require('zlib')
 const { AxeBuilder } = require('@axe-core/playwright')
 const pw = require('playwright')
+const { coveredOnlyBySaveBar } = require('./obscured.js')
 
 // The pages' own words, read from the strings file so a state's expect is what
 // the app shows.
@@ -2675,6 +2676,90 @@ const STATES = [
     ],
   },
   {
+    // Brief 70 (MT.9, MT.24, MT.27): the observer down (`metrics=down`,
+    // `history=down`): the Usage section says so with the probe's rows and no
+    // poll runs, and the Usage history section is left out entirely, its h2
+    // included.
+    name: 'node-usage-unavailable',
+    set: 'session=admin&metrics=down&history=down&probe=node',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-usage-title'] },
+      { selector: 'p', text: S['node-usage-unavailable'] },
+      { selector: '[role="meter"]', count: 3, message: 'the probe rows' },
+      {
+        selector: `h2:has-text("${S['node-history-title']}")`,
+        absent: true,
+        message: 'the history section is left out (MT.24)',
+      },
+    ],
+  },
+  {
+    // Brief 70 (MT.14 to MT.21, MT.27): node=live with `history=ok`, the
+    // stub's five series (cpu, ram and a vram series per card of the node),
+    // each a chart with its h3, its summary, its drawing and its closed
+    // Figures, the range picker above with 24 h checked at arrival.
+    name: 'node-history',
+    set: 'session=admin&node=live&history=ok',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-history-title'] },
+      { selector: 'input[type="radio"]', count: 5, message: 'the range picker' },
+      { selector: 'input[type="radio"]:checked', count: 1, message: '24 h checked at arrival' },
+      { selector: '.node-history-chart', count: 5, message: 'one chart per series of the answer' },
+      { selector: 'h3', text: S['node-usage-cpu'] },
+      { selector: '.node-history-chart p', count: 5, message: 'the summary under each h3' },
+      { selector: '.node-history-chart svg', count: 5, message: 'the drawing of each chart' },
+      { selector: '.node-history-figures summary', text: S['node-history-figures'], count: 5, message: 'each chart closes its Figures' },
+      { selector: 'main .node-history-table', absent: true, message: 'the table renders only while open' },
+    ],
+  },
+  {
+    // Brief 70 (MT.22, MT.27): `history=empty`, the stub answers no series:
+    // the empty sentence under the picker and no chart.
+    name: 'node-history-empty',
+    set: 'session=admin&node=live&history=empty',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-history-title'] },
+      { selector: 'p', text: S['node-history-empty'] },
+      { selector: '.node-history-chart', absent: true },
+    ],
+  },
+  {
+    // Brief 70 (MT.23, MT.27): `history=failed`, the stub answers the 502
+    // client-other: the failure paragraph under the picker and the page's Read
+    // again, which re-reads the history only.
+    name: 'node-history-failed',
+    set: 'session=admin&node=live&history=failed',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-history-title'] },
+      { selector: 'p', text: S['node-history-failed'] },
+      {
+        selector: `main button:has-text("${S['read-again']}")`,
+        message: 'Read again follows the failure',
+      },
+    ],
+  },
+  {
+    // Brief 70 (MT.21, MT.27): the CPU chart's Figures opened by a click on
+    // its summary: the table shows once open, and only then (the closed state
+    // proves it absent above the click).
+    name: 'node-history-figures',
+    set: 'session=admin&node=live&history=ok',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-history-title'] },
+      { selector: '.node-history-figures summary', text: S['node-history-figures'], count: 5, message: 'each chart closes its Figures' },
+      { selector: 'main .node-history-table', absent: true, message: 'the table renders only while open' },
+    ],
+    open: {
+      click: 'main section.node-history-chart:first-of-type summary',
+      then: 'main .node-history-table',
+    },
+  },
+  {
     // Brief 33, slice E1 (fe/briefs/33-hf-account.md, section 3 and 8): the
     // Hugging Face section of the node page, one state per row of its table. The
     // section sits after the host list; its h2 is the marker. `hf=` sets the
@@ -3627,9 +3712,9 @@ const STATES = [
   },
   {
     name: 'settings-gateway-settings',
-    // 68 GQ.2, GQ.3: the limits section at rest, the file holding no line:
-    // the four Default boxes ticked over the figures in use, the memory line
-    // 32 x 32 = 1 GiB.
+    // 68 GQ.2, GQ.3, 75 AT.3: the limits section at rest, the file holding no
+    // line: the five Default boxes ticked over the figures in use (the
+    // stickiness showing 60 min), the memory line 32 x 32 = 1 GiB.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
     expect: [
@@ -3639,6 +3724,8 @@ const STATES = [
       { selector: '#gateway-settings-queue-length-box:checked', count: 1 },
       { selector: '#gateway-settings-queue-wait-box:checked', count: 1 },
       { selector: '#gateway-settings-body-size-box:checked', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-box:checked', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-control[value="60"]', count: 1 },
       { selector: '#gateway-settings-memory', text: '1 GiB' },
       { selector: '#gateway-settings-queue-off', absent: true },
     ],
@@ -3657,9 +3744,9 @@ const STATES = [
   },
   {
     name: 'settings-gateway-settings-set',
-    // 68 GQ.2, GQ.3: the file holding lines (`gwrow=set`): the four boxes
-    // unticked over them, the queue-off line over the 0, the memory line
-    // 48 x 64 = 3 GiB.
+    // 68 GQ.2, GQ.3, 75 AT.3: the file holding lines (`gwrow=set`): the five
+    // boxes unticked over them (the stickiness 7200 s reading 120 min), the
+    // queue-off line over the 0, the memory line 48 x 64 = 3 GiB.
     set: 'session=admin&settings=ok&gwrow=set',
     hash: '#/settings/gateway',
     expect: [
@@ -3668,6 +3755,8 @@ const STATES = [
       { selector: '#gateway-settings-queue-length-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-queue-wait-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-body-size-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-control[value="120"]', count: 1 },
       { selector: '#gateway-settings-queue-off', text: S['settings-gateway-queue-off'] },
       { selector: '#gateway-settings-memory', text: '3 GiB' },
     ],
@@ -3703,6 +3792,56 @@ const STATES = [
       { click: '#gateway-settings-save', then: '#gateway-settings-in-flight-error' },
       { wait: '#gateway-settings-in-flight-error:has-text("2000")' },
       { wait: '#gateway-settings-in-flight-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-affinity-ttl-odd',
+    // 75 AT.4: the file holding a stickiness line that is not a whole number
+    // of minutes (`gwrow=odd`, 90 s): the box unticked, the input showing 2
+    // (90 s rounded to minutes), and the exact line under it naming the 90 s.
+    set: 'session=admin&settings=ok&gwrow=odd',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#gateway-settings-affinity-ttl-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-control[value="2"]', count: 1 },
+      { selector: '#gateway-settings-affinity-ttl-exact', text: S['settings-gateway-affinity-ttl-exact'].replace('{0}', '90') },
+    ],
+  },
+  {
+    name: 'settings-gateway-affinity-ttl-check',
+    // 75 AT.6: 2000 typed over the stickiness, past the 1440 bound: Save marks
+    // the field with the number error and the section's alert, the focus on the
+    // input, and nothing is sent.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-affinity-ttl-box', then: '#gateway-settings-affinity-ttl-control:not([disabled])' },
+      { fill: '#gateway-settings-affinity-ttl-control', value: '2000', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-affinity-ttl-error' },
+      { wait: `main p[role="alert"]:has-text("${S['save-invalid'].slice(0, 20)}")` },
+      { wait: '#gateway-settings-affinity-ttl-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-affinity-ttl-refused',
+    // 75 AT.7: the save refused 422 gateway-affinity-ttl-invalid (the stub's
+    // fixed refusal of 60000 s): the error under Conversation stickiness with
+    // the refused seconds, the focus on its input, nothing saved.
+    set: 'session=admin&settings=ok&gqput=ttl',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-affinity-ttl-box', then: '#gateway-settings-affinity-ttl-control:not([disabled])' },
+      { fill: '#gateway-settings-affinity-ttl-control', value: '1000', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-affinity-ttl-error' },
+      { wait: '#gateway-settings-affinity-ttl-error:has-text("60000")' },
+      { wait: '#gateway-settings-affinity-ttl-control:focus' },
     ],
     expect: [
       { selector: '#gateway-settings-memory', text: '1 GiB' },
@@ -3993,6 +4132,125 @@ const STATES = [
       { wait: '#settings-gateway-client-url-copy:focus' },
     ],
     expect: [],
+  },
+  {
+    // Brief 71 (LV7U, fe/briefs/71-log-screen.md section 6): the log screen
+    // over its lines (`logs=lines`, the stub's LOG_LINES): the heading naming
+    // the log, the picker with the widest pill of the list (`list=many`), the
+    // box with the table's six lines, each a time cell and the text.
+    name: 'logs-lines',
+    set: 'session=admin&list=many&logs=lines',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', OWNED_LABEL) },
+      { selector: '.logs-pick', text: LONG_LABEL, message: 'the 64-character name inside its pill' },
+      { selector: '.logs-box' },
+      { selector: '.log-line', count: 6, message: 'the six lines of LOG_LINES' },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Truncated): `logs=truncated` answers the lines with
+    // the flag on, the note first in the box.
+    name: 'logs-truncated',
+    set: 'session=admin&logs=truncated',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: '.logs-note', text: S['logs-truncated'] },
+      { selector: '.logs-box' },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Empty log): `logs=empty` answers no lines, the
+    // empty words in the box.
+    name: 'logs-empty',
+    set: 'session=admin&logs=empty',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: '.logs-box .muted', text: S['logs-empty'] },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Unknown log), LG.1: a rest that is no log of this
+    // node: the words alone, and the bff is asked nothing.
+    name: 'logs-unknown-route',
+    set: 'session=admin',
+    hash: '#/logs/zzz',
+    expect: [
+      { selector: '#page-heading', text: S['nav-logs'] },
+      { selector: 'main p', text: S['api-log-unknown'] },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Unknown log), LG.11: the 404 log-unknown of a log
+    // the node does not keep: the words in place of the tail, no Read again.
+    name: 'logs-404',
+    set: 'session=admin&logs=404',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: 'main p', text: S['api-log-unknown'] },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Reader down): the 503 log-unavailable: the words and
+    // the Read again.
+    name: 'logs-unavailable',
+    set: 'session=admin&logs=unavailable',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: 'main p', text: S['api-log-unavailable'] },
+      {
+        selector: `main button:has-text("${S['read-again']}")`,
+        message: 'Read again follows the refusal',
+      },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Failed): the read failed (the stub's 502): the words
+    // and the Read again.
+    name: 'logs-failed',
+    set: 'session=admin&logs=failed',
+    hash: '#/logs/instance/default',
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: 'main p', text: S['logs-failed'] },
+      {
+        selector: `main button:has-text("${S['read-again']}")`,
+        message: 'Read again follows the refusal',
+      },
+    ],
+  },
+  {
+    // Brief 71 section 6 (Loading): `logs=held` keeps the tail read open, so
+    // the page is the toolbar with its aria-disabled Download, the loading text
+    // in the DOM and, 300 ms in, the box's skeleton.
+    name: 'logs-loading',
+    set: 'session=admin&logs=held',
+    hash: '#/logs/instance/default',
+    hold: true,
+    expect: [
+      { selector: '#page-heading', text: S['logs-title'].replace('{0}', DEFAULT_NAME) },
+      { selector: '.logs-tools button[aria-disabled="true"]', text: S['logs-download'] },
+      { selector: '[role="status"]', text: S['logs-loading'] },
+      { selector: 'main .logs-skeleton' },
+    ],
+  },
+  {
+    // Brief 71 LG.12: the instance page links to its log, "Show log", one
+    // click from the page, in every state of the instance.
+    name: 'instance-show-log',
+    set: 'session=admin',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading' },
+      {
+        selector: 'main a[href="#/logs/instance/default"]',
+        text: S['instance-show-log'],
+      },
+    ],
   },
 ]
 
@@ -5299,7 +5557,7 @@ async function draftRows(page, width) {
   }, width)
 }
 
-/** Brief 43 (42 NG.12, 43.4, 43.8): the Speculative decoding card's n-gram groups. */
+/** Brief 43 (43.4, 43.8) amended by brief 74 (NP.11): the Speculative decoding card's n-gram groups. */
 async function ngramCard(page, width) {
   return page.evaluate((w) => {
     const found = []
@@ -5308,6 +5566,11 @@ async function ngramCard(page, width) {
     const first = body.querySelector('p')
     if (!first || !first.classList.contains('intro'))
       found.push('ngram: the first paragraph of the card is not p.intro (43 1)')
+    if (w === 1280 && first) {
+      const lh = parseFloat(getComputedStyle(first).lineHeight)
+      const lines = Math.round(first.getBoundingClientRect().height / lh)
+      if (lines > 3) found.push(`ngram: the intro runs ${lines} lines at 1280 px, not 3 (74 NP.11)`)
+    }
     // The page's rhythm (42 NG.12): an n-gram group's h4 sits over its first
     // box as the unchanged Draft model group's h4 does, within 1 px.
     const draftH4 = [...body.querySelectorAll('h4')].find((x) => x.textContent.trim() === 'Draft model')
@@ -5315,31 +5578,50 @@ async function ngramCard(page, width) {
     const draftGap = draftH4 && draftField ? draftField.getBoundingClientRect().top - draftH4.getBoundingClientRect().bottom : NaN
     if (Number.isNaN(draftGap)) found.push('ngram: no Draft model group to measure the h4 gap against (42 NG.12)')
     for (const cb of body.querySelectorAll('input[type="checkbox"][id^="model-profile-spec-type:"][id$="-control"]')) {
-      const field = cb.closest('fieldset')
       const group = cb.closest('.subgroup')
-      const h4 = group?.querySelector('h4')
-      if (!field || !group || !h4) continue
-      const label = field.querySelector('.field-label')
-      if (w === 1280 && label) {
-        const a = label.getBoundingClientRect()
+      const h4 = cb.closest('h4')
+      const head = cb.closest('.group-head')
+      if (!group || !h4 || !head) {
+        found.push(`ngram: ${cb.id} is not in an h4 inside a .group-head (74 NP.1)`)
+        continue
+      }
+      if (w === 1280) {
+        // 74 NP.11 (replaces 42 NG.12's label check): the box is centred on its h4
+        // and starts where the Draft model h4 starts.
+        const a = h4.getBoundingClientRect()
         const b = cb.getBoundingClientRect()
         const dy = Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)
-        if (dy > 1) found.push(`ngram: ${cb.id} label and checkbox ${dy.toFixed(1)} px apart at 1280 px (42 NG.12)`)
+        if (dy > 1) found.push(`ngram: ${cb.id} centre is ${dy.toFixed(1)} px off its h4's centre at 1280 px (74 NP.11)`)
+        if (draftH4) {
+          const dx = Math.abs(b.left - draftH4.getBoundingClientRect().left)
+          if (dx > 1) found.push(`ngram: ${cb.id} starts ${dx.toFixed(1)} px from the Draft model h4's left edge (74 NP.11)`)
+        }
       }
       const note = group.querySelector('p.note')
       if (note) {
-        if (!(h4.getBoundingClientRect().top < note.getBoundingClientRect().top && note.getBoundingClientRect().top < field.getBoundingClientRect().top))
-          found.push(`ngram: ${cb.id} order is not h4, note, box (43 3)`)
-      } else if (w === 1280 && !Number.isNaN(draftGap)) {
-        const dist = field.getBoundingClientRect().top - h4.getBoundingClientRect().bottom
-        if (Math.abs(dist - draftGap) > 1)
-          found.push(`ngram: ${cb.id} sits ${dist.toFixed(1)} px under its h4, not the Draft model group's ${draftGap.toFixed(1)} px (42 NG.12)`)
+        // 74 NP.4 (replaces 43 3's order): the head line, then the note.
+        if (!(head.getBoundingClientRect().top < note.getBoundingClientRect().top))
+          found.push(`ngram: ${cb.id} order is not head line, note (74 NP.4)`)
+      }
+      const wrap = group.querySelector('[id$="-fields"]')
+      // 74 NP.11: a refused save leaves the refused line between the head line
+      // and the wrapper (74 NP.7): the gap below would measure across it, so
+      // the check skips while that line stands.
+      const refused = group.querySelector('[id$="-refused"]')
+      if (wrap && !wrap.hidden && w === 1280 && !refused && !Number.isNaN(draftGap)) {
+        // 74 NP.11 (replaces 42 NG.12's gap): head line bottom to the first fieldset.
+        const first = wrap.querySelector('fieldset')
+        if (first) {
+          const dist = first.getBoundingClientRect().top - head.getBoundingClientRect().bottom
+          if (Math.abs(dist - draftGap) > 1)
+            found.push(`ngram: ${cb.id} first fieldset sits ${dist.toFixed(1)} px under its head line, not the Draft model group's ${draftGap.toFixed(1)} px (74 NP.11)`)
+        }
       }
     }
     for (const el of body.querySelectorAll('[id$="-fields"]')) {
       if (!el.hidden) continue
       if (getComputedStyle(el).display !== 'none') found.push(`ngram: ${el.id} is hidden but displayed (43 4)`)
-      if (el.querySelector('[id^="model-profile-spec-type:"]')) found.push(`ngram: ${el.id} holds an In use box (43 4)`)
+      if (el.querySelector('[id^="model-profile-spec-type:"]')) found.push(`ngram: ${el.id} holds a box (43 4)`)
     }
     for (const box of body.querySelectorAll('input[type="checkbox"][aria-expanded]')) {
       const target = document.getElementById(box.getAttribute('aria-controls') ?? '')
@@ -5353,12 +5635,24 @@ async function ngramCard(page, width) {
     }
     if (document.getElementById('model-profile-spec-ngram-simple-size-n-error')) {
       const box = document.getElementById('model-profile-spec-type:ngram-simple-control')
-      if (document.activeElement !== box) found.push('ngram: focus is not on draft with ngram-simple after its error (43 8)')
+      if (document.activeElement !== box) found.push('ngram: focus is not on the ngram-simple box after its error (43 8)')
       const bar = document.querySelector('main .save-bar')
       if (box && bar) {
         const a = box.getBoundingClientRect()
         const b = bar.getBoundingClientRect()
         if (a.bottom > b.top && a.top < b.bottom) found.push('ngram: the focused box is under the sticky Save bar (2.4.11)')
+      }
+      // 74 NP.11: the refused line is shown under the head line, above the wrapper, inside the card body.
+      const line = document.getElementById('model-profile-group-ngram-simple-refused')
+      const head = box?.closest('.group-head')
+      const wrap = document.getElementById('model-profile-group-ngram-simple-fields')
+      if (!line || getComputedStyle(line).display === 'none') found.push('ngram: no refused line under ngram-simple after its error (74 NP.7)')
+      else if (head && wrap) {
+        const r = line.getBoundingClientRect()
+        const bodyRect = body.getBoundingClientRect()
+        if (!(r.top >= head.getBoundingClientRect().bottom - 1 && r.bottom <= wrap.getBoundingClientRect().top + 1))
+          found.push('ngram: the refused line is not between the head line and the wrapper (74 NP.11)')
+        if (r.right > bodyRect.right + 1) found.push('ngram: the refused line runs past the card body (74 NP.11)')
       }
     }
     if (w === 320) {
@@ -6131,9 +6425,11 @@ async function probed(page, state, width) {
  *  state for tags=long, the loading ones for load=session or load=slow and the
  *  node states for node=down or node=long, the blocks state for split=layer,
  *  the placement state for ot=1, the delete state for used=1, the in-use state
- *  for instuse=race, the two restart offer states for restart2=1, and a state that
- *  ran before them leaves none of them behind for the pages after it. A hash
- *  change does not reload the app, so every state starts from a blank page. */
+ *  for instuse=race, the two restart offer states for restart2=1, the log states
+ *  for their logs= value, the history states for their history= value, and a
+ *  state that ran before them leaves none of them behind for the pages after
+ *  it. A hash change does not reload the app, so every state starts from a blank
+ *  page. */
 const CARDS_FORGOTTEN = new WeakSet()
 
 async function load(page, state, base) {
@@ -6144,7 +6440,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&gqput=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
@@ -6204,15 +6500,78 @@ async function sideways(page, width) {
   return []
 }
 
-/** What is wrong with the page as it stands: the axe rule ids, a wide page. */
+/** What is wrong with the page as it stands: the axe rule ids, a wide page.
+ *
+ * A `target-size` node is left out of the report when all three hold, read in
+ * the page (brief 76, 76 UB.6): its own box is at least 24 by 24 px, its
+ * `target-size` check's message is `partiallyObscured`, and it holds at least
+ * one related node, every one of them inside the sticky Save bar. The "at
+ * least one" part fails closed: `[].every(...)` is true, so an empty list
+ * alone would drop a node with no covering node at all. A control slides
+ * partly under the bar at some scroll positions and one scroll brings it
+ * whole, so the overlap is not the page's defect; the node's second
+ * `target-offset` message goes with it. Every other node is reported, and so
+ * is every other rule; the count of a rule reads the nodes kept. */
 async function problems(page, width) {
   const found = []
   const report = await new AxeBuilder({ page }).withTags(TAGS).analyze()
-  if (report.violations.length > 0) {
-    found.push(
-      'axe: ' +
-        report.violations.map((v) => `${v.id} x${v.nodes.length}`).join(' '),
-    )
+  const lines = []
+  for (const v of report.violations) {
+    let nodes = v.nodes
+    if (v.id === 'target-size') {
+      // The decision is the pure fe/ux/obscured.js function (its header holds
+      // the three conditions); the page answers the selectors, one
+      // querySelector each: every node's own target and its checks' covering
+      // targets (each a target array whose LAST element is the element's own
+      // selector), the box each reads and whether it lies inside the sticky
+      // Save bar. A target whose last element is not a string is one no
+      // querySelector can resolve; it is not asked for and the function fails
+      // closed on it.
+      const lastOf = (target) =>
+        Array.isArray(target) && typeof target[target.length - 1] === 'string'
+          ? target[target.length - 1]
+          : null
+      const selectors = new Set()
+      for (const n of v.nodes) {
+        const own = lastOf(n.target)
+        if (own !== null) selectors.add(own)
+        for (const c of n.any ?? [])
+          for (const r of c.relatedNodes ?? []) {
+            const sel = lastOf(r.target)
+            if (sel !== null) selectors.add(sel)
+          }
+      }
+      const facts = await page.evaluate(
+        (sels) => {
+          const out = {}
+          for (const sel of sels) {
+            const el = document.querySelector(sel)
+            if (el === null) {
+              out[sel] = null
+              continue
+            }
+            const box = el.getBoundingClientRect()
+            out[sel] = {
+              width: box.width,
+              height: box.height,
+              inSaveBar: el.closest('.save-bar') !== null,
+            }
+          }
+          return out
+        },
+        [...selectors],
+      )
+      const dropped = new Set(
+        v.nodes.filter((n) =>
+          coveredOnlyBySaveBar(n, (sel) => facts[sel] ?? null),
+        ),
+      )
+      nodes = v.nodes.filter((n) => !dropped.has(n))
+    }
+    if (nodes.length > 0) lines.push(`${v.id} x${nodes.length}`)
+  }
+  if (lines.length > 0) {
+    found.push('axe: ' + lines.join(' '))
   }
   found.push(...(await sideways(page, width)))
   return found

@@ -428,6 +428,8 @@ test('H1b guard: the stacks reach the page through the tokens only: body is var(
     // Brief 14, DESIGN.md 5.2 "GPU list": the row's id is monospace.
     '.check-list.gpu-id: var(--mono)',
     '.full-value: var(--mono)',
+    // Brief 71 LG.8: a log line is monospace.
+    '.log-line: var(--mono)',
     '.mono,input.mono: var(--mono)',
     'body: var(--font)',
   ])

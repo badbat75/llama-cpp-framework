@@ -50,8 +50,8 @@ const DRAFT_MODEL =
   '/var/lib/private-ai/.llama.cpp/models/Qwen3-27B-Q8_0-draft-tinyllama.gguf'
 /** The four n-gram groups, by name (191). */
 const NGRAMS = ['ngram-mod', 'ngram-simple', 'ngram-map-k', 'ngram-map-k4v']
-/** 42 NG.1: each n-gram group opens with its In use box, a field of its own: the
- * four groups of NGRAMS and ngram-cache. */
+/** 42 NG.1 (AMENDED by 74 NP.1: the box is in the group's h4, no field): the
+ * four groups of NGRAMS and ngram-cache each hold one. */
 const IN_USE_BOXES = [...NGRAMS, 'ngram-cache']
 
 /** The stub of criterion 115: every key of 112 set, each n-gram key a
@@ -135,7 +135,7 @@ const GROUPS: Group[] = [
       'spec-ngram-map-k4v-min-hits',
     ],
   },
-  // 42 NG.1: ngram-cache holds only its In use box, no field.
+  // 42 NG.1: ngram-cache holds only its box (in its h4), no field.
   { heading: 'ngram-cache', keys: [] },
 ]
 const DRAFT = GROUPS[0]!.heading
@@ -386,10 +386,10 @@ function cardTabStops(values: Record<string, string>): string[] {
   const openUse = (type: string) => {
     if (opened.has(type)) return
     opened.add(type)
-    // 43 1.1, 43.2: a known box has no About of its own; ngram-cache keeps it.
-    if (type === 'ngram-cache')
-      stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
-    stops.push(en('model-profile-ngram-use-toggle', type))
+    // 74 NP.1, NP.3: the box (named `<type>`) is the first stop of its group;
+    // a known box has no About of its own; ngram-cache's follows its box.
+    stops.push(type)
+    if (type === 'ngram-cache') stops.push(`${en('field-about')} ${type}`)
   }
   for (const f of FIELDS) {
     if (IN_USE_BOXES.includes(f.group)) openUse(f.group)
@@ -407,21 +407,17 @@ function cardTabStops(values: Record<string, string>): string[] {
   return stops
 }
 
-// ── The In use boxes of the n-gram groups (43 1.4) ──────────────────────
+// ── The boxes of the n-gram groups (43 1.4, 74 NP.1) ──────────────────────
 
-/** The In use box of an n-gram group: the checkbox `draft with <type>`, in the
- * group's In use fieldset. */
+/** The box of an n-gram group: the checkbox named `<type>` in the group's h4,
+ * before the group's division, not inside it (74 NP.1, NP.2). */
 function inUseBoxOf(main: HTMLElement, type: string): HTMLInputElement {
-  return within(
-    within(groupOf(card(main), type)).getByRole('group', {
-      name: en('model-profile-ngram-in-use'),
-    }),
-  ).getByRole('checkbox', {
-    name: en('model-profile-ngram-use-toggle', type),
+  return within(card(main)).getByRole('checkbox', {
+    name: type,
   }) as HTMLInputElement
 }
 
-/** Ticks the In use box of each n-gram group in `types` the read leaves
+/** Ticks the box of each n-gram group in `types` the read leaves
  * unticked, as a user does, so the group's fields are shown (43 1.4). Other
  * groups (the draft group, ngram-cache) have no such box. Returns the groups
  * it ticked, for `hideGroups`. */
@@ -749,7 +745,7 @@ test.each(FIELDS)(
   async (f) => {
     const doc = docOf(SET)
     const { main } = await loaded({ modelProfile: () => reply(200, doc) })
-    // 43 1.4: a user ticks the group's In use box to reach its fields; the
+    // 43 1.4: a user ticks the group's box to reach its fields; the
     // rule of 191 then holds on the form the user left (spec-type lists it).
     const edited = listed(doc.values, showGroups(main, [f.group]))
     const group = rowGroup(main, f)
@@ -986,8 +982,14 @@ test('2e.90a: each of the five groups of 112 is drawn as the Server page subgrou
   )
   for (const g of GROUPS) {
     const h4 = within(el).getByRole('heading', { level: 4, name: g.heading })
-    const sub = h4.parentElement
-    expect(sub, `${g.heading}: the h4 has a parent`).toBeTruthy()
+    // Brief 74 section 1.1: an n-gram group's h4 sits in a div.group-head,
+    // whose parent is the .subgroup; the other groups' h4 is still the
+    // .subgroup's first child.
+    const head = h4.parentElement
+    expect(head, `${g.heading}: the h4 has a parent`).toBeTruthy()
+    const inHead = head!.classList.contains('group-head')
+    const sub = inHead ? head!.parentElement : head
+    expect(sub, `${g.heading}: the .subgroup exists`).toBeTruthy()
     expect(sub!.tagName, `${g.heading}: the h4 sits in a div`).toBe('DIV')
     expect(
       String(sub!.className),
@@ -1002,7 +1004,10 @@ test('2e.90a: each of the five groups of 112 is drawn as the Server page subgrou
       kids.length,
       `${g.heading}: the .subgroup holds exactly two children`,
     ).toBe(2)
-    expect(kids[0], `${g.heading}: the first child is the h4`).toBe(h4)
+    expect(
+      kids[0],
+      `${g.heading}: the first child is the h4, or the .group-head holding it (74 NP.1)`,
+    ).toBe(inHead ? head : h4)
     expect(
       kids[1],
       `${g.heading}: the second child is the role=group division`,
@@ -1109,10 +1114,11 @@ test('2e.112, 2e.90: every field of 112 sits in the group its row names, in the 
   for (const g of GROUPS) {
     const group = groupOf(el, g.heading)
     const fields = [...group.querySelectorAll('.field')]
-    const box = IN_USE_BOXES.includes(g.heading) ? 1 : 0
+    // AMENDED by 74 NP.1: the box is in the h4, not a field of the group.
+    const box = 0
     expect(
       fields.length,
-      `${g.heading}: its ${g.keys.length} rows and its In use box`,
+      `${g.heading}: its ${g.keys.length} rows, no field for its box`,
     ).toBe(g.keys.length + box)
     g.keys.forEach((key, i) => {
       const f = row(key)
@@ -1124,7 +1130,7 @@ test('2e.112, 2e.90: every field of 112 sits in the group its row names, in the 
   }
   const all = [...el.querySelectorAll('.field')]
   expect(all.length, `${en(CARD)}: as many fields as the table has rows`).toBe(
-    FIELDS.length + IN_USE_BOXES.length,
+    FIELDS.length,
   )
   for (const field of all)
     expect(
@@ -1410,7 +1416,7 @@ test('2e.89, 2e.112: no field of 112 carries a unit, so the card holds no unit e
   ).toBe(0)
   const labels = [...el.querySelectorAll('.field-label')].map((l) => text(l))
   expect(labels.length, `${en(CARD)}: every field has a label`).toBe(
-    FIELDS.length + IN_USE_BOXES.length,
+    FIELDS.length,
   )
   for (const label of labels)
     expect(label, `${label}: no unit in the label`).not.toContain('MiB')
@@ -1434,7 +1440,7 @@ test('2e.86, 2e.81: a key the page does not show adds no field, so the Speculati
   showGroups(main, NGRAMS)
   const fields = [...el.querySelectorAll('.field')]
   expect(fields.length, `${en(CARD)}: one Field per row of its table`).toBe(
-    FIELDS.length + IN_USE_BOXES.length,
+    FIELDS.length,
   )
   // 81: the key adds no Field, so the card carries no id, no label and no
   // shown text for it. The ids are what a Field gives a control
@@ -1447,10 +1453,8 @@ test('2e.86, 2e.81: a key the page does not show adds no field, so the Speculati
         secret,
       )
   }
-  // 42 NG.1: each group's In use box is a field too, before its first row.
-  const keyed = fields.filter(
-    (f) => !f.textContent?.includes(en('model-profile-ngram-in-use')),
-  )
+  // AMENDED by 74 NP.1: a group's box is in its h4, so every field is keyed.
+  const keyed = fields
   for (let i = 0; i < FIELDS.length; i++)
     expect(
       // Scoped to the field's group of 112: "Lookup n-gram" and "Draft
@@ -1475,12 +1479,12 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
   // 43 1.4: the fields of the three groups this read leaves unticked are
   // hidden, so their About toggles are no stop. The shown ones are the draft
   // group's three and ngram-mod's three: each with its About and, since SET
-  // holds every key, its default box and its input (12 stops). The In use
+  // holds every key, its default box and its input (12 stops). The group
   // boxes are six stops: four boxes with no About (43.2), and ngram-cache's
-  // About and box. Card toggle, 6 + 12 + 6 + 1 = 25.
+  // box and About. Card toggle, 6 + 12 + 6 + 1 = 25.
   expect(
     stops.length,
-    `${en(CARD)}: the card's toggle (23 K.1), the About of the six shown fields, the box and the input of those six, and the In use boxes (43 1.1, 43 1.4)`,
+    `${en(CARD)}: the card's toggle (23 K.1), the About of the six shown fields, the box and the input of those six, and the group boxes (74 NP.1, 43 1.4)`,
   ).toBe(25)
   // The About toggles of the shown fields, in card and field order (91).
   const shownFields = FIELDS.filter(
@@ -1491,7 +1495,7 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
     stops.filter(
       (n) =>
         n.startsWith(`${en('field-about')} `) &&
-        !n.endsWith(en('model-profile-ngram-in-use')),
+        n !== `${en('field-about')} ngram-cache`,
     ),
     `${en(CARD)}: the About toggles of the shown fields in card and field order`,
   ).toEqual(fieldToggles)
@@ -1503,12 +1507,10 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
       ).length,
       `About ${en(key)}: none is a stop, its three fields sit in hidden groups (43 1.4)`,
     ).toBe(0)
-  // 43.2: only ngram-cache's In use keeps an About.
+  // 43.2, 74 NP.3: only ngram-cache's box keeps an About.
   expect(
-    stops.filter(
-      (n) => n === `${en('field-about')} ${en('model-profile-ngram-in-use')}`,
-    ).length,
-    "one About In use, ngram-cache's (43.2)",
+    stops.filter((n) => n === `${en('field-about')} ngram-cache`).length,
+    "one About ngram-cache, ngram-cache's (43.2)",
   ).toBe(1)
   // The whole page: the card's toggles are the tail of the tab order of 91,
   // which 2h.10's 197 starts with the back link and the ten jump buttons.

@@ -6,6 +6,7 @@
 // Gateway row reads the gateway's state from GET /api/gateway/enabled beside
 // it (fe/briefs/64-small-leftovers.md, 64 LO.1).
 import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'
+import type { HistoryRange } from './NodeHistory.tsx'
 
 /** One GPU backend package: its suffix, and its version, null when unknown. */
 export type NodeBackend = { name: string; version: string | null }
@@ -342,15 +343,118 @@ export function needsProbe(read: NodeMetricsRead): boolean {
   return read.kind === 'unavailable' || read.kind === 'failed'
 }
 
-/** The metrics history of one range (MT.1): `GET
- * /api/node/metrics/history?range=<range>`. Part A reads it at the arrival and
- * at Read again and shows none of its answer yet (part B draws it), so the
- * answer goes nowhere and the read never rejects. */
-export async function readHistory(range: string): Promise<void> {
+/** One bucket of a history series (MT.1): `t` the bucket's start in epoch
+ * seconds and the three figures in the series' unit, or `null` for a gap: no
+ * sample in that bucket. */
+export type NodeHistoryPoint = {
+  t: number
+  min: number
+  avg: number
+  max: number
+} | null
+
+/** One series of a history answer: its name (`cpu`, `ram` or `vram:<pci>`) and
+ * its buckets, oldest first. */
+export type NodeHistorySeries = { name: string; points: NodeHistoryPoint[] }
+
+/** The history of one range (MT.1): the bucket width in seconds, the series,
+ * in the reply's order, and the range the reply names: one of the five, null
+ * when the reply names none of them. */
+export type NodeHistory = {
+  step: number
+  series: NodeHistorySeries[]
+  range: HistoryRange | null
+}
+
+/** What GET /api/node/metrics/history answered (MT.1): the history,
+ * `unavailable` for the 503 of an observer that did not answer, `failed` for
+ * any other failure, and the session's two answers. */
+export type NodeHistoryRead =
+  | { kind: 'ok'; history: NodeHistory }
+  | { kind: 'unavailable' }
+  | { kind: 'failed' }
+  | { kind: 'ended' }
+  | { kind: 'revoked' }
+
+/** One bucket of the reply's body: the four finite numbers, or `null` for a
+ * gap: a `null` item and anything else are a gap (MT.1). */
+function pointIn(value: unknown): NodeHistoryPoint {
+  if (!isRecord(value)) return null
+  const { t, min, avg, max } = value
+  const finite = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v)
+  if (!finite(t) || !finite(min) || !finite(avg) || !finite(max)) return null
+  return { t, min, avg, max }
+}
+
+/** The series of the reply's body: the items with a text `name` and an array
+ * `points`, in the reply's order; the rest are left out (MT.1). */
+function seriesIn(value: unknown): NodeHistorySeries[] {
+  if (!Array.isArray(value)) return []
+  const series: NodeHistorySeries[] = []
+  for (const item of value) {
+    if (!isRecord(item)) continue
+    const name = textIn(item.name)
+    if (name === null || !Array.isArray(item.points)) continue
+    series.push({ name, points: item.points.map(pointIn) })
+  }
+  return series
+}
+
+/** The range the reply names: one of the picker's five, null for anything
+ * else, so a body that names no range of the five carries none. */
+function rangeIn(value: unknown): HistoryRange | null {
+  return value === '1h' ||
+    value === '4h' ||
+    value === '24h' ||
+    value === '7d' ||
+    value === '30d'
+    ? value
+    : null
+}
+
+/**
+ * The metrics history of one range (fe/briefs/70-node-metrics.md, MT.1):
+ * `GET /api/node/metrics/history?range=<range>`. `ended` and `revoked` are the
+ * session's two answers (401, 403 `session-not-administrator`); `unavailable`
+ * is the 503 `metrics-unavailable` of an observer that did not answer; `failed`
+ * is any other failure: another status or key (the 400 `metrics-bad-range`
+ * included), a body without a positive `step` or an array `series`, a network
+ * failure, the 15 s GET limit. The history carries the range the reply names
+ * when it is one of the five, null when the reply names none of them.
+ */
+export async function readHistory(range: string): Promise<NodeHistoryRead> {
   try {
-    await call(`/api/node/metrics/history?range=${encodeURIComponent(range)}`)
+    const reply = await call(
+      `/api/node/metrics/history?range=${encodeURIComponent(range)}`,
+    )
+    if (sessionEnded(reply)) return { kind: 'ended' }
+    if (sessionRevoked(reply)) return { kind: 'revoked' }
+    if (
+      reply.status === 503 &&
+      isRecord(reply.body) &&
+      reply.body.key === 'metrics-unavailable'
+    )
+      return { kind: 'unavailable' }
+    if (!reply.ok || !isRecord(reply.body)) return { kind: 'failed' }
+    const { step, series } = reply.body
+    if (
+      typeof step !== 'number' ||
+      !Number.isFinite(step) ||
+      step <= 0 ||
+      !Array.isArray(series)
+    )
+      return { kind: 'failed' }
+    return {
+      kind: 'ok',
+      history: {
+        step,
+        series: seriesIn(series),
+        range: rangeIn(reply.body.range),
+      },
+    }
   } catch {
-    // Part A shows no history: a failure stays quiet.
+    return { kind: 'failed' }
   }
 }
 

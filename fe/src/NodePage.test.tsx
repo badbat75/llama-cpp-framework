@@ -141,10 +141,13 @@ function engineH3s(main: HTMLElement): string[] {
     .map((el) => (el.textContent ?? '').trim())
 }
 
-/** The `h3`s of main, in order, as text: the engine headings then the GPU ones. */
+/** The `h3`s of main outside any `section`, in order, as text: the engine
+ * headings then the GPU ones. The Usage and Usage history sections (70 MT.3,
+ * MT.14) are `section`s with their own h3s, pinned in their own suites. */
 function h3s(main: HTMLElement): string[] {
   return within(main)
     .getAllByRole('heading', { level: 3 })
+    .filter((h) => h.closest('section') === null)
     .map((h) => (h.textContent ?? '').trim())
 }
 
@@ -443,19 +446,22 @@ test.each(NODE_OS_ANSWERS)(
 test('18 AN.8 (amended by 64 LO.2): the engines of the brief sit under an h2 Engines, as a h3 with the Version and the backend rows, before the h2 GPUs', async () => {
   const { main } = await open()
   await settled(main)
-  const order = Array.from(main.querySelectorAll('h2, h3, dl')).map((el) =>
-    [el.tagName, (el.textContent ?? '').trim()].join(' '),
-  )
+  // The charts' h3s of the history section (70 MT.17) are pinned in its suite.
+  const order = Array.from(main.querySelectorAll('h2, h3, dl'))
+    .filter((el) => el.tagName !== 'H3' || el.closest('section') === null)
+    .map((el) => [el.tagName, (el.textContent ?? '').trim()].join(' '))
   // The host list first (decision 4), the Hugging Face account section (33 E1.1)
   // after it, the engines between the two `h2`, and the GPUs heading: what sits
   // under it is AN.10's, pinned below.
   expect(
-    order.slice(0, 7),
+    order.slice(0, 8),
     'the page, in the order it reads, to the GPUs',
   ).toEqual([
     `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}${en('node-gateway')}${en('instance-state-inactive')}`,
     // 70 MT.3: the Usage h2 right after the host list, before the Hugging Face account.
     'H2 ' + en('node-usage-title'),
+    // 70 MT.14: the Usage history section right after Usage.
+    'H2 ' + en('node-history-title'),
     'H2 ' + en('hf-title'),
     'H2 ' + en('node-engines'),
     'H3 llama.cpp',
@@ -659,7 +665,22 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   expect(
     focusable.map((el) => el.tagName),
     'no link, the Live updates switch (70 MT.12) the one input, the h1 and the section h2 as the tabindexes, and only buttons besides',
-  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'INPUT', 'H2'])
+  ).toEqual([
+    'H1',
+    'BUTTON',
+    'BUTTON',
+    'INPUT',
+    // 70 M6B1 review: the history section's h2 has tabindex -1 (the Read again
+    // focus, MT.23), so it sits before the range group's radios.
+    'H2',
+    // 70 MT.14: the Usage history range group, five radios (one tab stop).
+    'INPUT',
+    'INPUT',
+    'INPUT',
+    'INPUT',
+    'INPUT',
+    'H2',
+  ])
   expect(
     focusable
       .filter((el) => el.tagName === 'BUTTON')
@@ -688,15 +709,35 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
       'assets',
       'boot-status',
       'check',
+      // 70 MT.14: the Usage history range group, the Radio group of DESIGN 5.2.
+      'field',
+      'field-control',
+      'field-label',
       'hf-account',
       'icon',
       'memory-row',
       'mono',
       'muted',
+      // 70 MT.26, MT.19, MT.18, MT.21: the history charts' grid, chart section,
+      // plot and its band, edges, avg line and two rules, the axis labels, the
+      // range times and the Figures details (the table is rendered only open).
+      'node-history-avg',
+      'node-history-axis-top',
+      'node-history-axis-zero',
+      'node-history-band',
+      'node-history-chart',
+      'node-history-edge',
+      'node-history-figures',
+      'node-history-grid',
+      'node-history-plot',
+      'node-history-rule',
+      'node-history-times',
       'page-actions',
       'secondary',
       'stale-state',
       'usage-updated',
+      // 70 MT.21: the chart's name in the Figures summary.
+      'visually-hidden',
     ]
       .filter((c) => c === 'boot-status' || classes.has(c))
       .sort(),
@@ -708,7 +749,15 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
 test('18 AN.9: while the read is open the page shows the loading words in a status paragraph and no list', async () => {
   const h = held()
   const { main } = await open({ node: h.answer })
-  const status = await within(main).findByRole('status')
+  // M6Af: the probe's empty, exposed live region sits in the Usage section
+  // too; the intent stays one status MESSAGE at a time, so only the status
+  // elements that carry text are counted.
+  await within(main).findByText(en('node-loading'))
+  const messages = within(main)
+    .getAllByRole('status')
+    .filter((e) => (e.textContent ?? '').trim() !== '')
+  expect(messages, 'one status message while the read is open').toHaveLength(1)
+  const status = messages[0]!
   expect(status.tagName, 'a paragraph').toBe('P')
   expect(status.textContent?.trim(), 'the loading words of section 2').toBe(
     en('node-loading'),

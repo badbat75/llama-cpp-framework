@@ -65,6 +65,11 @@ export type IconName =
   | 'waypoints'
   // 38 B.1 (fe/briefs/38-file-pickers.md): the Browse button of a model file field.
   | 'folder-open'
+  // 71 LG.2 (fe/briefs/71-log-screen.md): the Logs nav entry and the instance
+  // page's Show log link.
+  | 'scroll-text'
+  // 71 LG.17 (fe/briefs/71-log-screen.md): the log screen's Download log button.
+  | 'download'
 
 /** The children of the svg, the shapes of the brief's list, in its order. */
 const SHAPES: Record<IconName, ReactNode> = {
@@ -276,6 +281,26 @@ const SHAPES: Record<IconName, ReactNode> = {
     <>
       <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
       <path d="m15 5 4 4" />
+    </>
+  ),
+  // 71 LG.2: the Logs nav entry and the instance page's Show log link. The path
+  // data is lucide-static 1.74.0 icons/scroll-text.svg, in the order the package
+  // writes them.
+  'scroll-text': (
+    <>
+      <path d="M15 12h-5" />
+      <path d="M15 8h-5" />
+      <path d="M19 17V5a2 2 0 0 0-2-2H4" />
+      <path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3" />
+    </>
+  ),
+  // 71 LG.17: the log screen's Download log button. The path data is
+  // lucide-static 1.74.0 icons/download.svg, in the order the package writes it.
+  download: (
+    <>
+      <path d="M12 15V3" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
     </>
   ),
 }

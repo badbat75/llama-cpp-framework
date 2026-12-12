@@ -495,6 +495,7 @@ test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back
     en('nav-settings-system'),
     en('nav-settings-gateway'),
     // 13 N.6: About, last in the nav, before the page.
+    en('nav-logs'),
     en('nav-about'),
     ...pageTopTabStops(),
     ...CARD_TAB_STOPS,

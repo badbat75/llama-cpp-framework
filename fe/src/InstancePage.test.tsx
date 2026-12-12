@@ -1126,6 +1126,7 @@ const SHELL = [
   en('nav-settings-system'),
   en('nav-settings-gateway'),
   // Slice 13: About is the nav's last entry, so it precedes the page.
+  en('nav-logs'),
   en('nav-about'),
 ]
 
@@ -1144,6 +1145,8 @@ const TAB_PATH_INSTANCE = [
   en('run-start'),
   en('run-stop'),
   en('run-restart'),
+  // 71 LG.12: the Show log link follows the run actions row.
+  en('instance-show-log'),
   about(en('boot-label')),
   en('boot-toggle'),
   // fe/briefs/12-instance-tags.md, section 5, as fe/briefs/15-tag-chips.md

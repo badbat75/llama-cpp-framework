@@ -43,9 +43,11 @@ import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
 import {
+  ChangedText,
   CheckboxField,
   DefaultBoxField,
   type ElsewhereProp,
+  FieldError,
   Hint,
   HintToggle,
   SelectField,
@@ -273,11 +275,12 @@ type GroupRow = {
   offNote?: string
 }
 
-/** 42 NG.1: the In use box at the head of an n-gram group: the checkbox that
- * writes its type into `spec-type`. The page holds its state (`NgramBoxes`).
+/** 42 NG.1 (74 NP.1: the box sits in the group's h4, so it carries no label of
+ * its own): the switch at the head of an n-gram group, the checkbox that writes
+ * its type into `spec-type`. The page holds its state (`NgramBoxes`).
  * 43 1.1: a known box has no About (its `hint` absent); `note` is the id of the
  * line the box names first (43 1.3). */
-type NgramUseRow = Omit<RowBase, 'hint'> & {
+type NgramUseRow = Omit<RowBase, 'hint' | 'label'> & {
   kind: 'ngram'
   type: string
   hint?: string
@@ -293,13 +296,12 @@ export const NGRAM_TYPES = [
   'ngram-cache',
 ]
 
-/** 42 NG.1: the In use box of an n-gram group, its label the strings' own. */
+/** 42 NG.1 (74 NP.1: the box is named by the type alone, its visible text). */
 function ngramUse(type: string, hint?: string, note?: string): NgramUseRow {
   return {
     kind: 'ngram',
     key: `spec-type:${type}`,
     type,
-    label: t('model-profile-ngram-in-use'),
     hint,
     note,
   }
@@ -307,7 +309,8 @@ function ngramUse(type: string, hint?: string, note?: string): NgramUseRow {
 
 /** 42 NG.8: an n-gram entry llama.cpp does not know gets its own group, with
  * its note and only its box, after the known groups. 43 1.3: the note is on
- * screen, the box names it first, and the box has no About. */
+ * screen, the box names it first, and the box has no About. 74 NP.4: the head
+ * line (the box in the h4) comes first, the note after it. */
 function unknownNgramGroups(held: string[]): GroupRow[] {
   return held.map((type) => {
     const noteId = `model-profile-group-${type}-note`
@@ -316,13 +319,13 @@ function unknownNgramGroups(held: string[]): GroupRow[] {
       key: `ngram-unknown-${type}`,
       title: type,
       rows: [
+        ngramUse(type, undefined, noteId),
         {
           kind: 'note',
           key: `ngram-unknown-${type}-note`,
           id: noteId,
           text: t('model-profile-ngram-unknown-hint'),
         },
-        ngramUse(type, undefined, noteId),
       ],
     }
   })
@@ -347,6 +350,13 @@ function ngramGate(
     shown: ngram?.on(box.type) === true || errorIds.length > 0,
     errorIds,
   }
+}
+
+/** 74 NP.7: the id of the refused line under an n-gram group's head line: the
+ * line a save refused on a field of an unticked group shows, and the box names
+ * in its description before the field errors. */
+function ngramRefusedId(type: string): string {
+  return `model-profile-group-${type}-refused`
 }
 
 /** The page's In use boxes (42 NG.1 to NG.3): `on` is a box's state as edited,
@@ -2544,7 +2554,6 @@ function ModelProfileRow({
   tensor,
   changes,
   elsewhere,
-  gate,
 }: {
   row: Row
   values: Record<string, string>
@@ -2558,30 +2567,15 @@ function ModelProfileRow({
   tensor?: TensorCardProps
   changes?: Changes
   elsewhere?: Elsewhere
-  /** 43 1.4: the wrapper of the n-gram group whose In use box this row is. */
-  gate?: GroupGate
 }) {
   const ngram = useContext(NgramContext)
-  if (row.kind === 'ngram')
-    return (
-      <NgramField row={row} errors={errors} changes={changes} gate={gate} />
-    )
+  // 74 NP.3: ngram-cache's About, on its head line, opens the hint panel in
+  // the group's division, so the open state sits here, above both.
+  const [aboutOpen, setAboutOpen] = useState(false)
   if (row.kind === 'group') {
     const heading = `model-profile-group-${row.key}`
-    // 192: a group the rule of 190 or 191 leaves off says why, in a plain
-    // paragraph before its first field, inside the division the heading names.
-    // Shown only while the group is off, never a live region and never the
-    // description of anything (181).
-    const off =
-      row.enabledBy !== undefined && !specGroupOn(row.enabledBy, loaded)
-    // 43 1.4: an n-gram group's box heads it and its fields sit in one wrapper
-    // the box shows or hides; a group with no field (ngram-cache) has none.
     const [head, ...fields] = row.rows
-    const wrapped =
-      head?.kind === 'ngram' && fields.length > 0
-        ? { head, gate: ngramGate(head, fields, ngram, errors) }
-        : undefined
-    const rowOf = (nested: Row, nestedGate?: GroupGate) => (
+    const rowOf = (nested: Row) => (
       <ModelProfileRow
         key={nested.key}
         row={nested}
@@ -2596,9 +2590,91 @@ function ModelProfileRow({
         tensor={tensor}
         changes={changes}
         elsewhere={elsewhere}
-        gate={nestedGate}
       />
     )
+    // 74 NP.1: an n-gram group's head line is the group's switch: the box in
+    // the h4, ngram-cache's About after the heading. The group's rows sit in
+    // the division under the line; a known group's fields sit in the wrapper
+    // the box shows or hides (43 1.4), a held entry's note after the line
+    // (74 NP.4). 74 NP.7: a save refused on a field of an unticked group shows
+    // the refused line under the head line, before the wrapper.
+    if (head?.kind === 'ngram') {
+      const notes = fields.filter((one) => one.kind === 'note')
+      const boxedRows = fields.filter((one) => one.kind !== 'note')
+      const gate =
+        boxedRows.length > 0
+          ? ngramGate(head, boxedRows, ngram, errors)
+          : undefined
+      const checked = ngram?.on(head.type) === true
+      const changed = fieldChanged(head, changes)
+      const ownError = errors[head.key]
+      const refused =
+        gate !== undefined && gate.errorIds.length > 0 && !checked
+          ? ngramRefusedId(head.type)
+          : undefined
+      return (
+        <div className="subgroup">
+          <div className={`group-head${changed ? ' changed' : ''}`}>
+            <h4 id={heading}>
+              <NgramField
+                row={head}
+                errors={errors}
+                changes={changes}
+                gate={gate}
+                refused={refused}
+              />
+            </h4>
+            {head.hint !== undefined && (
+              <HintToggle
+                label={head.type}
+                open={aboutOpen}
+                hintId={`${fieldId(head.key)}-hint`}
+                onToggle={() => setAboutOpen(!aboutOpen)}
+              />
+            )}
+          </div>
+          <div role="group" aria-labelledby={heading}>
+            {head.hint !== undefined && (
+              // 74 NP.3: ngram-cache's hint panel, the first thing under the
+              // head line. One div per line rather than the Hint's paragraphs:
+              // the panel sits outside any field, and a paragraph here would be
+              // read as the group's reason line (42 NG.11), which it is not.
+              <div
+                id={`${fieldId(head.key)}-hint`}
+                className="field-hint"
+                hidden={!aboutOpen}
+              >
+                {head.hint.split('\n').map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+            )}
+            {notes.map((nested) => rowOf(nested))}
+            {ownError !== undefined && (
+              <FieldError id={`${fieldId(head.key)}-error`} text={ownError} />
+            )}
+            {refused !== undefined && (
+              <FieldError
+                id={refused}
+                text={t('model-profile-ngram-group-refused', head.type)}
+              />
+            )}
+            {changed && <ChangedText id={fieldId(head.key)} />}
+            {gate !== undefined && (
+              <div id={gate.id} hidden={!gate.shown}>
+                {boxedRows.map((nested) => rowOf(nested))}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
+    // 192: a group the rule of 190 or 191 leaves off says why, in a plain
+    // paragraph before its first field, inside the division the heading names.
+    // Shown only while the group is off, never a live region and never the
+    // description of anything (181).
+    const off =
+      row.enabledBy !== undefined && !specGroupOn(row.enabledBy, loaded)
     return (
       <div className="subgroup">
         <h4 id={heading}>{row.title}</h4>
@@ -2606,23 +2682,17 @@ function ModelProfileRow({
           {off && row.offNote !== undefined && (
             <p className="note">{row.offNote}</p>
           )}
-          {wrapped === undefined ? (
-            row.rows.map((nested) => rowOf(nested))
-          ) : (
-            <>
-              {rowOf(wrapped.head, wrapped.gate)}
-              <div id={wrapped.gate.id} hidden={!wrapped.gate.shown}>
-                {fields.map((nested) => rowOf(nested))}
-              </div>
-            </>
-          )}
+          {row.rows.map((nested) => rowOf(nested))}
         </div>
       </div>
     )
   }
+  // An n-gram row is a group's head, drawn in the head line by the group
+  // branch above (74 NP.1): every row that reaches here is one
+  // ModelProfileField takes.
   return (
     <ModelProfileField
-      row={row}
+      row={row as Exclude<FieldRow, NgramUseRow>}
       values={values}
       loaded={loaded}
       onEdit={onEdit}
@@ -2770,18 +2840,22 @@ export function fieldPlace(
   for (const card of CARDS) {
     for (const row of card.rows) {
       if (row.key === key) {
-        // A note, a facts line and a group carry no field: none has a label to
-        // name.
+        // A note, a facts line, a group and an n-gram group's switch carry no
+        // field: none has a label to name (74 NP.1: the box is the group's
+        // switch, named by the type, not a field of the bar).
         return row.kind === 'note' ||
           row.kind === 'facts' ||
-          row.kind === 'group'
+          row.kind === 'group' ||
+          row.kind === 'ngram'
           ? null
           : { card: card.title, label: row.label }
       }
       if (row.kind === 'group') {
         for (const inner of row.rows) {
           if (inner.key === key) {
-            return inner.kind === 'note' || inner.kind === 'facts'
+            return inner.kind === 'note' ||
+              inner.kind === 'facts' ||
+              inner.kind === 'ngram'
               ? null
               : { card: card.title, label: inner.label }
           }
@@ -2907,38 +2981,55 @@ export function fieldChanged(row: Row, changes?: Changes): boolean {
   return row.key in changes
 }
 
-/** 42 NG.1 to NG.3: the In use box of an n-gram group. Its state is the page's,
- * so a tick enables the group's fields at once and moves no focus. A box never
- * shows a line changed elsewhere (42 NG.9): the page takes the file's membership. */
+/** 42 NG.1 to NG.3 (74 NP.1: the box sits in the group's h4, named by the type
+ * alone): the switch of an n-gram group. Its state is the page's, so a tick
+ * enables the group's fields at once and moves no focus. A box never shows a
+ * line changed elsewhere (42 NG.9): the page takes the file's membership.
+ * 74 NP.7: the refused line's id, given as `refused`, is described before the
+ * field errors; the switch itself is never `aria-invalid` (it is the switch,
+ * not the field). */
 function NgramField({
   row,
   errors,
   changes,
   gate,
+  refused,
 }: {
   row: NgramUseRow
   errors: Partial<Record<string, string>>
   changes?: Changes
   gate?: GroupGate
+  refused?: string
 }) {
   const ngram = useContext(NgramContext)
+  const checked = ngram?.on(row.type) === true
+  const changed = fieldChanged(row, changes)
+  const ownError = errors[row.key]
+  const described = [
+    row.note,
+    ownError !== undefined ? `${fieldId(row.key)}-error` : undefined,
+    refused,
+    ...(gate?.errorIds ?? []),
+    changed ? `${fieldId(row.key)}-changed` : undefined,
+    row.hint !== undefined ? `${fieldId(row.key)}-hint` : undefined,
+  ].filter((one): one is string => one !== undefined)
   return (
-    <CheckboxField
-      id={fieldId(row.key)}
-      label={row.label}
-      hint={row.hint}
-      error={errors[row.key]}
-      changed={fieldChanged(row, changes)}
-      hinted={row.hint !== undefined}
-      note={row.note}
-      controls={
-        gate === undefined ? undefined : { id: gate.id, open: gate.shown }
-      }
-      extraErrors={gate?.errorIds}
-      toggle={t('model-profile-ngram-use-toggle', row.type)}
-      checked={ngram?.on(row.type) === true}
-      onChange={() => ngram?.tick(row.type)}
-    />
+    <label className="check">
+      <input
+        type="checkbox"
+        id={`${fieldId(row.key)}-control`}
+        checked={checked}
+        onChange={() => ngram?.tick(row.type)}
+        aria-describedby={
+          described.length > 0 ? described.join(' ') : undefined
+        }
+        aria-invalid={ownError === undefined ? undefined : true}
+        {...(gate === undefined
+          ? {}
+          : { 'aria-expanded': gate.shown, 'aria-controls': gate.id })}
+      />
+      {row.type}
+    </label>
   )
 }
 

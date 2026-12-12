@@ -274,7 +274,7 @@ export function firstTicked(
  * its dots, so a long one wraps inside the 320 px line (66a review) instead of
  * scrolling the page sideways. The text a screen reader says and what a copy
  * carries are unchanged: a wbr adds no characters. */
-function BindLine({ text }: { text: string }) {
+export function BindLine({ text }: { text: string }) {
   // The split keeps the break characters, so each renders and carries its wbr.
   const parts = text.split(/([:.\]])/)
   return (

@@ -1,10 +1,11 @@
 // The Address and limits section of the Gateway page (fe/briefs/68-gateway-settings.md,
-// slices GQ5a1 and GQ5a2; the Bind choice and the Port of
+// slices GQ5a1 and GQ5a2; the conversation stickiness of
+// fe/briefs/75-affinity-ttl.md, slice GW5d; the Bind choice and the Port of
 // fe/briefs/66-bind-choice.md, slice 66a): where the gateway listens and how
 // many requests it takes on, saved by one Save through PUT
 // /api/settings/gateway with the members that changed ({value: {bind, port?,
-// inFlight?, queueLength?, queueWait?, bodySize?}, expected: the gateway row's
-// revision}). A save whose choice includes a public address asks first
+// inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?}, expected: the
+// gateway row's revision}). A save whose choice includes a public address asks first
 // (decision 5): the confirm group names the public addresses and its verb sends.
 // After a 204 the section reads the settings again and says the gateway is
 // restarting or not running (BC.9, GQ.7). A 422 refusal lands under the field
@@ -250,20 +251,22 @@ export function refusalMark(
   return firstTicked(mode, rows, checked, savedNames)
 }
 
-/** One of the four limits of the `gateway` row (GQ.2): the file's line
- * (`value`, null when the line is absent) and the figure in use. */
+/** One of the five limits of the `gateway` row (GQ.2; the fifth, the
+ * conversation stickiness, 75 AT.2): the file's line (`value`, null when the
+ * line is absent) and the figure in use. */
 export type Figure = { value: number | null; effective: number }
 
-/** The four limits of the `gateway` row (GQ.2). */
+/** The five limits of the `gateway` row (GQ.2, 75 AT.2). */
 export type Figures = {
   inFlight: Figure
   queueLength: Figure
   queueWait: Figure
   bodySize: Figure
+  affinityTtl: Figure
 }
 
-/** The `gateway` row's four figures, null when the row or one of them is of
- * another shape (the page's read fails with it, GQ.1). */
+/** The `gateway` row's five figures, null when the row or one of them is of
+ * another shape (the page's read fails with it, GQ.1, 75 AT.2). */
 export function figuresOf(v: unknown): Figures | null {
   if (!isRecord(v)) return null
   const one = (x: unknown): Figure | null => {
@@ -281,18 +284,21 @@ export function figuresOf(v: unknown): Figures | null {
   const queueLength = one(v.queueLength)
   const queueWait = one(v.queueWait)
   const bodySize = one(v.bodySize)
+  const affinityTtl = one(v.affinityTtl)
   if (
     inFlight === null ||
     queueLength === null ||
     queueWait === null ||
-    bodySize === null
+    bodySize === null ||
+    affinityTtl === null
   )
     return null
-  return { inFlight, queueLength, queueWait, bodySize }
+  return { inFlight, queueLength, queueWait, bodySize, affinityTtl }
 }
 
-/** The four limits, in the order the section shows them (GQ.2). */
-type FigureName = 'inFlight' | 'queueLength' | 'queueWait' | 'bodySize'
+/** The five limits, in the order the section shows them (GQ.2, 75 AT.1). */
+type FigureName =
+  'inFlight' | 'queueLength' | 'queueWait' | 'bodySize' | 'affinityTtl'
 
 /** One limit's control state: the Default box ticked (the input disabled,
  * showing the figure in use) or not (the input holds the typed text). */
@@ -304,24 +310,29 @@ const FIGURE_IDS: Record<FigureName, string> = {
   queueLength: 'queue-length',
   queueWait: 'queue-wait',
   bodySize: 'body-size',
+  affinityTtl: 'affinity-ttl',
 }
 
 /** Each limit's bounds and default, the page's constants from the architecture's
- * table (the row carries none, GQ.2); the server checks again (principle 2). */
+ * table (the row carries none, GQ.2); the server checks again (principle 2).
+ * The stickiness's bounds are minutes (75 section 1); the file and the API
+ * carry its figure in whole seconds. */
 const FIGURE_BOUNDS: Record<FigureName, { min: number; max: number }> = {
   inFlight: { min: 1, max: 1024 },
   queueLength: { min: 0, max: 4096 },
   queueWait: { min: 1, max: 3600 },
   bodySize: { min: 1, max: 1024 },
+  affinityTtl: { min: 1, max: 1440 },
 }
 
-/** The four limits in the order the section shows them and the checks run in
- * (GQ.2, GQ.6). */
+/** The five limits in the order the section shows them and the checks run in
+ * (GQ.2, GQ.6, 75 AT.1, AT.6). */
 const FIGURE_NAMES: FigureName[] = [
   'inFlight',
   'queueLength',
   'queueWait',
   'bodySize',
+  'affinityTtl',
 ]
 
 /** Each limit's label, for the clash alert that names the clashing fields
@@ -332,20 +343,22 @@ const FIGURE_LABEL: Record<FigureName, () => string> = {
   queueLength: () => t('settings-gateway-queue-length'),
   queueWait: () => t('settings-gateway-queue-wait'),
   bodySize: () => t('settings-gateway-body-size'),
+  affinityTtl: () => t('settings-gateway-affinity-ttl'),
 }
 
 /** Each limit's unit, for the clash line's value with its unit (GQ.9). A
- * closure, as the labels above. The seconds and the MiB stay literals
+ * closure, as the labels above. The seconds, the MiB and the min stay literals
  * (AGENTS.md: units are not strings). */
 const FIGURE_UNIT: Record<FigureName, () => string> = {
   inFlight: () => t('settings-gateway-unit-requests'),
   queueLength: () => t('settings-gateway-unit-requests'),
   queueWait: () => 's',
   bodySize: () => 'MiB',
+  affinityTtl: () => 'min',
 }
 
 /** The area an error or a clash line lands in (GQ.6, GQ.9): the Bind choice,
- * the Port, or one of the four limits. */
+ * the Port, or one of the five limits. */
 type Area = 'bind' | 'port' | FigureName
 
 /** A field's error under it (GQ.6): the text and the control it marks, `all`,
@@ -375,15 +388,48 @@ const FIGURE_REFUSAL: Record<
     name: 'bodySize',
     text: (args) => t('api-gateway-body-size-invalid', ...args),
   },
+  'gateway-affinity-ttl-invalid': {
+    name: 'affinityTtl',
+    text: (args) => t('api-gateway-affinity-ttl-invalid', ...args),
+  },
+}
+
+/** The minutes the stickiness field shows for a figure in whole seconds (75
+ * section 1, AT.3, AT.4): the seconds rounded to the nearest minute, never
+ * below the bound's 1. The other four limits read the file's own unit and do
+ * not convert. */
+function figMinutes(seconds: number): number {
+  return Math.max(1, Math.round(seconds / 60))
+}
+
+/** The text the input shows while the Default box ticks: the figure in use
+ * (GQ.2), rounded to minutes for the stickiness (75 AT.3). */
+function figShown(name: FigureName, f: Figure): string {
+  return name === 'affinityTtl'
+    ? String(figMinutes(f.effective))
+    : String(f.effective)
+}
+
+/** The clash line's value words of one limit (GQ.9): the fresh figure with
+ * its unit. The stickiness reads the field's own unit (75 AT.8): whole minutes
+ * as minutes, else the file's seconds. */
+function clashWords(name: FigureName, value: number): string {
+  if (name === 'affinityTtl')
+    return value % 60 === 0 ? `${value / 60} min` : `${value} s`
+  return `${String(value)} ${FIGURE_UNIT[name]()}`
 }
 
 /** The control state a loaded figure reads: the box ticked and the input
  * showing the figure in use when the file holds no line, else the box unticked
- * and the input filled with the line (GQ.2). */
-function figState(f: Figure): FigureState {
+ * and the input filled with the line (GQ.2). The stickiness's figures are whole
+ * seconds and its field reads minutes (75 section 1): the text is the figure
+ * rounded to minutes, the exact seconds a line under the field names while the
+ * field stays clean (75 AT.4). */
+function figState(name: FigureName, f: Figure): FigureState {
+  const shown = f.value === null ? f.effective : f.value
   return {
     ticked: f.value === null,
-    text: f.value === null ? String(f.effective) : String(f.value),
+    text: name === 'affinityTtl' ? String(figMinutes(shown)) : String(shown),
   }
 }
 
@@ -479,7 +525,7 @@ export function GatewayBindSection({
   /** The read's row: the saved bind, port and revision, the refusal and the
    * legacy literal. */
   saved: Saved
-  /** The read's `gateway` row: the four limits and their figures in use. */
+  /** The read's `gateway` row: the five limits and their figures in use. */
   figures: Figures
   /** The `gateway` row's revision: the `expected` of the one Save (GQ.5). */
   gatewayRevision: string
@@ -514,12 +560,21 @@ export function GatewayBindSection({
   const [figures, setFigures] = useState<Figures>(initialFigures)
   const [figStates, setFigStates] = useState<Record<FigureName, FigureState>>(
     () => ({
-      inFlight: figState(initialFigures.inFlight),
-      queueLength: figState(initialFigures.queueLength),
-      queueWait: figState(initialFigures.queueWait),
-      bodySize: figState(initialFigures.bodySize),
+      inFlight: figState('inFlight', initialFigures.inFlight),
+      queueLength: figState('queueLength', initialFigures.queueLength),
+      queueWait: figState('queueWait', initialFigures.queueWait),
+      bodySize: figState('bodySize', initialFigures.bodySize),
+      affinityTtl: figState('affinityTtl', initialFigures.affinityTtl),
     }),
   )
+  // The stickiness field's own edit flag (75 GW5f, narrowed by GW5g): the
+  // field reads minutes while the file may hold a line that is not a whole
+  // number of minutes, so over such a line typing in the field is an edit
+  // even when the typed number is the one the field showed, while ticking
+  // and unticking the Default box is none. Set by typing alone (onFigText)
+  // and dropped when a read becomes the base (applyBase, the 409 rebase):
+  // the fresh line then reads as loaded.
+  const [ttlEdited, setTtlEdited] = useState(false)
   const [mode, setMode] = useState<BindMode>(() => initialMode(initial.bind))
   const [checked, setChecked] = useState<string[]>(() => names(initial.bind))
   const [portText, setPortText] = useState(() =>
@@ -575,14 +630,26 @@ export function GatewayBindSection({
 
   const list = interfaces.read === 'ok' ? interfaces.list : null
   const canonical = canonicalBind(mode, checked, list)
-  // Dirty is the Bind choice, the Port and the four limits (GQ.5): any control's
-  // state differs from the state it loaded in.
+  // Dirty is the Bind choice, the Port and the five limits (GQ.5, 75 AT.5):
+  // any control's state differs from the state it loaded in.
   const addressDirty =
     canonical !== (saved.bind ?? '') || portText !== String(saved.port ?? '')
   /** One limit dirty: its box or its input differs from the loaded figure's
-   * control state (GQ.5). */
-  const figDirty = (name: FigureName): boolean =>
-    figIsDirty(figStates[name], figState(figures[name]))
+   * control state (GQ.5). The stickiness carries one more way (75 GW5f): over
+   * a line that is not a whole number of minutes, an edit of the field stays
+   * dirty even when the typed number is the one the field showed, the user
+   * setting that many minutes rather than restoring the loaded state. The one
+   * place the send's figure list consults as well (sentFigures). */
+  const figDirty = (name: FigureName): boolean => {
+    const edited = figIsDirty(figStates[name], figState(name, figures[name]))
+    if (edited) return true
+    return (
+      name === 'affinityTtl' &&
+      ttlEdited &&
+      figures.affinityTtl.value !== null &&
+      figures.affinityTtl.value % 60 !== 0
+    )
+  }
   const dirty = addressDirty || FIGURE_NAMES.some(figDirty)
   // The unsaved-changes guard (GQ.5): closing the tab asks while any control
   // of the section differs from its loaded state, and the app holds a nav
@@ -712,19 +779,21 @@ export function GatewayBindSection({
   }
 
   /** Ticking a limit's Default box shows the figure in use and disables the
-   * input; unticking it enables the input over the text it held (GQ.2). */
+   * input; unticking it enables the input over the text it held (GQ.2). The
+   * stickiness shows the figure in use in minutes (75 AT.3). */
   const onFigTick = (name: FigureName, ticked: boolean) => {
     editFig(name)
     setFigStates((prev) => ({
       ...prev,
       [name]: ticked
-        ? { ticked: true, text: String(figures[name].effective) }
+        ? { ticked: true, text: figShown(name, figures[name]) }
         : { ticked: false, text: prev[name].text },
     }))
   }
 
   const onFigText = (name: FigureName, text: string) => {
     editFig(name)
+    if (name === 'affinityTtl') setTtlEdited(true)
     setFigStates((prev) => ({ ...prev, [name]: { ticked: false, text } }))
   }
 
@@ -757,6 +826,17 @@ export function GatewayBindSection({
       ? { inFlight: inFlightFigure, bodySize: bodySizeFigure, ram: ramMib }
       : null
 
+  // The stickiness's exact line (75 AT.4): the file's seconds while its line is
+  // not a whole number of minutes and the control is at the loaded state, the
+  // minutes the field shows rounding it. Null when the line is whole minutes or
+  // absent, or the field is dirty: a Save of other fields then keeps the file's
+  // seconds and the line stays away while the edit stands.
+  const ttlSeconds = figures.affinityTtl.value
+  const ttlExact =
+    ttlSeconds !== null && ttlSeconds % 60 !== 0 && !figDirty('affinityTtl')
+      ? ttlSeconds
+      : null
+
   // The GQ.4 restart note and the Save's verb follow the unit's state.
   const running =
     state === 'active' || state === 'activating' || state === 'reloading'
@@ -780,7 +860,7 @@ export function GatewayBindSection({
   }
 
   /** A read's rows become the base: the listen row, the `gateway` row's
-   * revision and the four limits, without touching the controls (55 NS4c.8's
+   * revision and the five limits, without touching the controls (55 NS4c.8's
    * read again: the values the user typed stay on screen). */
   const applyBase = (fresh: ReadBack) => {
     setSaved({
@@ -792,6 +872,9 @@ export function GatewayBindSection({
     })
     setGatewayRevision(fresh.gatewayRevision)
     setFigures(fresh.figures)
+    // The read becomes the base: the stickiness's edit flag drops with it,
+    // the fresh line reading as loaded (75 GW5f).
+    setTtlEdited(false)
   }
 
   /** A read after a 204 becomes the base and the controls (GQ.7: the section
@@ -805,7 +888,7 @@ export function GatewayBindSection({
     const next = { ...live }
     for (const name of FIGURE_NAMES)
       if (!figIsDirty(live[name], figStates[name]))
-        next[name] = figState(fresh.figures[name])
+        next[name] = figState(name, fresh.figures[name])
     setFigStates(next)
   }
 
@@ -828,7 +911,7 @@ export function GatewayBindSection({
     }
   }
 
-  /** The base a landed write makes of the four limits (GQ.7, GQ.10, GQ5a
+  /** The base a landed write makes of the five limits (GQ.7, GQ.10, GQ5a
    * review S1): each figure the write sent becomes the base as the file now
    * holds it, a null as the line it removed and the figure the control shows
    * its figure in use, a number as the line it wrote; the others keep their
@@ -842,7 +925,11 @@ export function GatewayBindSection({
       if (member === null)
         out[name] = {
           value: null,
-          effective: Number(figStatesLive.current[name].text.trim()),
+          // The control's text, in the file's unit: the stickiness reads
+          // minutes and the file holds seconds (75 section 1).
+          effective:
+            Number(figStatesLive.current[name].text.trim()) *
+            (name === 'affinityTtl' ? 60 : 1),
         }
       else if (typeof member === 'number')
         out[name] = { value: member, effective: member }
@@ -915,20 +1002,24 @@ export function GatewayBindSection({
       for (const name of FIGURE_NAMES) {
         const st = figStates[name]
         const now = live[name]
-        const base = figState(figures[name])
+        const base = figState(name, figures[name])
         const editedAtSend = figIsDirty(st, base)
         if (!editedAtSend && !figIsDirty(now, st)) {
           // The field kept the send's state and was not typed into during
           // the PUT: it takes the fresh value silently (GQ.9).
-          nextFigStates[name] = figState(landed.figures[name])
+          nextFigStates[name] = figState(name, landed.figures[name])
           continue
         }
         // The user's state stands, the send's edit or a value typed into the
         // PUT. Edited at the send, it clashes when the fresh line differs
-        // from both the old line and the user's figure (GQ.9).
+        // from both the old line and the user's figure (GQ.9). The user's
+        // figure joins the comparison in the file's unit: the stickiness reads
+        // minutes and the lines are seconds (75 section 1).
         if (editedAtSend) {
           const freshLine = landed.figures[name].value
-          const userLine = now.ticked ? null : Number(now.text.trim())
+          const userLine = now.ticked
+            ? null
+            : Number(now.text.trim()) * (name === 'affinityTtl' ? 60 : 1)
           if (freshLine !== figures[name].value && freshLine !== userLine)
             clashFigures.push(name)
         }
@@ -956,6 +1047,9 @@ export function GatewayBindSection({
       })
       setGatewayRevision(landed.gatewayRevision)
       setFigures(landed.figures)
+      // The fresh figures are the base: the stickiness's edit flag drops with
+      // them, the fresh line reading as loaded (75 GW5f).
+      setTtlEdited(false)
       setFigStates(nextFigStates)
       if (clashAddress || clashFigures.length > 0) {
         const labels: string[] = []
@@ -986,7 +1080,10 @@ export function GatewayBindSection({
         const stillDirty =
           addressDirty ||
           FIGURE_NAMES.some((name) =>
-            figIsDirty(nextFigStates[name]!, figState(landed.figures[name])),
+            figIsDirty(
+              nextFigStates[name]!,
+              figState(name, landed.figures[name]),
+            ),
           )
         // Nothing clashes: the user's kept edits decide whether anything is
         // left to save (55 NS4c.9's clean line).
@@ -1117,8 +1214,10 @@ export function GatewayBindSection({
   /** The figure members of the one Save's `value` (GQ.5): a figure whose box
    * ticks now while the file held a line as null; a figure unticked that the
    * file left at the default or holds another number, as its number; a figure
-   * at its loaded state not at all. The save's checks have run: every unticked
-   * box holds a whole number within its bounds. */
+   * at its loaded state not at all. The stickiness (75 AT.4, AT.5) joins only
+   * when its control differs from the loaded state, and then as whole seconds
+   * (`minutes x 60`): a clean odd line stays as the file holds it. The save's
+   * checks have run: every unticked box holds a whole number within its bounds. */
   const sentFigures = (): Partial<Record<FigureName, number | null>> => {
     const out: Partial<Record<FigureName, number | null>> = {}
     for (const name of FIGURE_NAMES) {
@@ -1126,6 +1225,12 @@ export function GatewayBindSection({
       const line = figures[name].value
       if (st.ticked) {
         if (line !== null) out[name] = null
+      } else if (name === 'affinityTtl') {
+        // The input reads minutes, the file holds seconds (75 section 1): the
+        // numbers of the two never compare, so the figure goes only when the
+        // control is dirty (figDirty, which carries the stickiness's own edit
+        // way over a line that is not whole minutes, 75 GW5f), as seconds.
+        if (figDirty(name)) out[name] = Number(st.text.trim()) * 60
       } else {
         const n = Number(st.text.trim())
         if (line === null || n !== line) out[name] = n
@@ -1243,9 +1348,9 @@ export function GatewayBindSection({
         next.port = { text: t('field-error-port'), invalid: 'port' }
       }
     }
-    // The four limits (GQ.6): an unticked empty box takes the required error,
-    // any other text that is not a whole number within the bounds takes the
-    // number error with the bounds.
+    // The five limits (GQ.6, 75 AT.6): an unticked empty box takes the
+    // required error, any other text that is not a whole number within the
+    // bounds takes the number error with the bounds.
     for (const name of FIGURE_NAMES) {
       const st = figStates[name]
       if (st.ticked) continue
@@ -1322,7 +1427,10 @@ export function GatewayBindSection({
    * where it is. */
   const takeFigureClash = (name: FigureName) => {
     flushSync(() => {
-      setFigStates((prev) => ({ ...prev, [name]: figState(figures[name]) }))
+      setFigStates((prev) => ({
+        ...prev,
+        [name]: figState(name, figures[name]),
+      }))
       setClash((c) =>
         c === null ? c : { ...c, figures: { ...c.figures, [name]: false } },
       )
@@ -1362,10 +1470,7 @@ export function GatewayBindSection({
         >
           {value === null
             ? t('field-changed-elsewhere-unset')
-            : t(
-                'field-changed-elsewhere',
-                `${String(value)} ${FIGURE_UNIT[name]()}`,
-              )}
+            : t('field-changed-elsewhere', clashWords(name, value))}
         </p>
         <button
           type="button"
@@ -1460,8 +1565,8 @@ export function GatewayBindSection({
           onChange={(e) => onPort(e.target.value)}
         />
       </GroupField>
-      {/* The four limits (GQ.2): between the Port and the Save, in the order
-          the checks run in (GQ.6). */}
+      {/* The five limits (GQ.2, 75 AT.1): between the Port and the Save, in
+          the order the checks run in (GQ.6). */}
       <DefaultBoxField
         id={`${id}-in-flight`}
         label={t('settings-gateway-in-flight')}
@@ -1557,6 +1662,33 @@ export function GatewayBindSection({
           t('settings-gateway-memory-incomplete')
         )}
       </p>
+      {/* The stickiness field (75 AT.1): last of the five, after the memory
+          line the four above it feed and before the restart note. Its input
+          reads minutes (75 section 1); the exact line under it names the
+          file's seconds while the field is clean over a line that is not a
+          whole number of minutes (75 AT.4). */}
+      <DefaultBoxField
+        id={`${id}-affinity-ttl`}
+        label={t('settings-gateway-affinity-ttl')}
+        hint={t('settings-gateway-affinity-ttl-hint')}
+        box={t('field-default')}
+        ticked={figStates.affinityTtl.ticked}
+        text={figStates.affinityTtl.text}
+        numeric
+        unit={'min'}
+        error={errors.affinityTtl?.text}
+        after={figureClash('affinityTtl')}
+        sectionNoteId={
+          ttlExact !== null ? `${id}-affinity-ttl-exact` : undefined
+        }
+        onTick={(ticked) => onFigTick('affinityTtl', ticked)}
+        onText={(text) => onFigText('affinityTtl', text)}
+      />
+      {ttlExact !== null && (
+        <p className="intro" id={`${id}-affinity-ttl-exact`}>
+          {t('settings-gateway-affinity-ttl-exact', String(ttlExact))}
+        </p>
+      )}
       {/* The GQ.4 restart note, right before the Save, in its description. */}
       {running && (
         <p className="intro" id={`${id}-restart-note`}>

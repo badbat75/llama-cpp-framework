@@ -921,7 +921,12 @@ Each is one React component, reused by every page.
   A value row that holds a button (the Client base URL's Copy, brief 60) puts the button on the
   value's FIRST line, not the middle of a wrapped value: the row aligns to the top and the value
   carries the half-difference padding `calc((2.5rem - 1lh) / 2)` the label already has, so the label,
-  the value's first line and the button share a centre at every length (brief 76 UB.4).
+  the value's first line and the button share a centre at every length (brief 76 UB.4). The half-difference
+  is taken from the button's own height: the Copy button is an icon button (`.ot-add`, `2.5rem` square,
+  80 px at 200 % text), so the rule says `2.5rem`, never `var(--control-h)` (a fixed 40 px), which leaves
+  the label and the value's first line 13.6 px above the button's centre at 200 % text (measured in
+  Chromium, Firefox and WebKit, 2026-12-12 final review). A row whose button is a 40 px text button
+  would take `var(--control-h)` instead.
   Several things of one kind (the node page's GPUs, brief 18) are one `h3` and one `dl` each, every
   row always present (a missing fact is a muted word), the `h3` numbered ("GPU 1: <name>") so
   identical names stay distinct headings.

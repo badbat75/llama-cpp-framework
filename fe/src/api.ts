@@ -38,6 +38,43 @@ export async function call(path: string, init?: RequestInit): Promise<Reply> {
   }
 }
 
+/** A GET whose body is a file, not JSON (the log download's plain text, 71
+ * LG.18): the same limit as `call`'s GET. The body rides as `text`, and
+ * `disposition` is the Content-Disposition header, null when the answer
+ * carries none. On a refusal the body is parsed as `call` parses it, so
+ * `sessionEnded` and `sessionRevoked` read the 401 and the 403 as they do
+ * on every other route. */
+export type FileReply = Reply & { text: string; disposition: string | null }
+
+export async function callFile(path: string): Promise<FileReply> {
+  const controller = new AbortController()
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('timed out', 'TimeoutError')),
+    GET_LIMIT_MS,
+  )
+  try {
+    const reply = await fetch(path, { signal: controller.signal })
+    const text = await reply.text()
+    let body: unknown
+    if (!reply.ok) {
+      try {
+        body = JSON.parse(text)
+      } catch {
+        body = undefined
+      }
+    }
+    return {
+      status: reply.status,
+      ok: reply.ok,
+      body,
+      text,
+      disposition: reply.headers.get('Content-Disposition'),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

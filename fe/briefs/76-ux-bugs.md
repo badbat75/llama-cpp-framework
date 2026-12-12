@@ -70,7 +70,10 @@ half-difference padding the label already has. Not chosen: shrinking the URL so 
 - **76 UB.3** The sheet declares, for the Value list's control row only:
   `.assets .field-control { align-items: flex-start; }` (beside the existing `flex-wrap: nowrap`
   at `index.css` 2403 to 2405) and `.assets .field-control > .mono { padding-top: calc((2.5rem -
-  1lh) / 2); }`. Padding, not a size, so `HearthTokens.test.ts` H1a.12's frozen size list is
+  1lh) / 2); }` (`2.5rem` is the Copy button's own height, `.ot-add`, which grows to 80 px at
+  200 % text; `var(--control-h)` is a fixed 40 px and would leave the URL and the label 13.6 px above
+  the button's centre at 200 % text, measured in the final review of 2026-12-12; the label's rule at
+  `index.css` 2495 takes `2.5rem` for the same reason). Padding, not a size, so `HearthTokens.test.ts` H1a.12's frozen size list is
   unchanged. Test: the sheet text (as the other sheet tests read it) holds both declarations under
   those selectors.
 - **76 UB.4** Probe (the check's existing `gateway-client-url-row`, `fe/ux/check.js` 6085, no

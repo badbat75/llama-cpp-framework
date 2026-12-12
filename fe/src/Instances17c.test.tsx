@@ -1357,8 +1357,8 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
   const at = names.indexOf(en('instance-name-edit'))
   expect(at, 'the pencil is a stop').toBeGreaterThan(-1)
   expect(
-    names.slice(at, at + 7),
-    'the head: the pencil, the Address link and Copy address (24 A4.1), the three verbs, Remove last',
+    names.slice(at, at + 8),
+    'the head: the pencil, the Address link and Copy address (24 A4.1), the three verbs, Remove, then the Show log link (71 D6)',
   ).toEqual([
     en('instance-name-edit'),
     'http://localhost:9090/',
@@ -1367,16 +1367,18 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
     en('run-stop'),
     en('run-restart'),
     en('instance-remove'),
+    en('instance-show-log'),
   ])
-  expect(names.slice(at + 7, at + 9), 'Start at boot follows the head').toEqual(
-    [`${en('field-about')} ${en('boot-label')}`, en('boot-toggle')],
-  )
+  expect(
+    names.slice(at + 8, at + 10),
+    'Start at boot follows the head',
+  ).toEqual([`${en('field-about')} ${en('boot-label')}`, en('boot-toggle')])
   const group = await openConfirm(main)
   const open = tabbable().map(nameOf)
   const opened = open.indexOf(en('instance-name-edit'))
   expect(
-    open.slice(opened, opened + 9),
-    'the group’s two buttons are the stops right after Remove, and the boot field follows them',
+    open.slice(opened, opened + 10),
+    'the Show log link (71 D6) follows Remove, then the group’s two buttons, and the boot field follows them',
   ).toEqual([
     en('instance-name-edit'),
     'http://localhost:9090/',
@@ -1385,6 +1387,7 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
     en('run-stop'),
     en('run-restart'),
     en('instance-remove'),
+    en('instance-show-log'),
     en('confirm-remove'),
     en('confirm-cancel'),
   ])

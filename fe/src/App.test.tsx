@@ -106,6 +106,7 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   expect(bff.to('GET', '/api/session')).toHaveLength(1)
@@ -141,6 +142,7 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })
@@ -356,6 +358,7 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   const overview = within(nav).getByRole('link', { name: en('nav-overview') })
@@ -522,11 +525,11 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   const removed = [
     // 29 F3c: the Models folder field leaves the server form (the folder is the node's).
     'server-models-folder',
+    // 72 BI72.11: the Bootstrap interface has no placeholder.
+    'server-nccl-ifname-default',
     'server-models-folder-hint',
     'server-read-only',
     'server-api-key-withheld',
-    // 72 BI72.11: the Bootstrap interface has no placeholder.
-    'server-nccl-ifname-default',
     'session-role-admin',
     'session-role-user',
     'model-profile-read-only',

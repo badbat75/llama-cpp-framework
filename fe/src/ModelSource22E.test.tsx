@@ -126,7 +126,7 @@ test('22 E.1: the card’s intro reads the changed model-profile-assets-read-onl
     within(
       document.getElementById('model-profile-card-assets')!.closest('section')!,
     ).getByText(
-      'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
+      'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
     ),
   ).not.toBeNull()
   expect(

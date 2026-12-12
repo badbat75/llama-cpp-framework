@@ -487,17 +487,18 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })
 
 // ── 13 N.6 (18 AN.6, now 20 N.9): the last list of the nav ──────────────────
 
-test('20 N.9: signed in, the nav last list holds the About link only, with its icon first, About still last', async () => {
+test('20 N.9 (amended by 71 LG.2): signed in, the nav last list holds the Logs and About links, with their icons first, About still last', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   const groups = Array.from(nav.querySelectorAll(':scope > ul'))
   const last = groups[groups.length - 1]
-  expect(last, 'About sits in the last list').not.toBeNull()
+  expect(last, 'Logs and About sit in the last list').not.toBeNull()
   expect(
     last.hasAttribute('aria-labelledby'),
     'and the list has no label: one entry is not a group of many',
@@ -505,13 +506,16 @@ test('20 N.9: signed in, the nav last list holds the About link only, with its i
   const links = Array.from(last.querySelectorAll('a'))
   expect(
     links.map((a) => a.textContent?.trim()),
-    'About alone (20 N.9: Node info moved into the host list, 20 N.7)',
-  ).toEqual([en('nav-about')])
+    'Logs first (71 LG.2), then About (20 N.9: Node info moved into the host list, 20 N.7)',
+  ).toEqual([en('nav-logs'), en('nav-about')])
   expect(
     links.map((a) => a.getAttribute('href')),
     'its address',
-  ).toEqual(['#/about'])
-  const pairs: [HTMLAnchorElement, string][] = [[links[0], en('nav-about')]]
+  ).toEqual(['#/logs', '#/about'])
+  const pairs: [HTMLAnchorElement, string][] = [
+    [links[0], en('nav-logs')],
+    [links[1], en('nav-about')],
+  ]
   for (const [link, name] of pairs) {
     const icon = link?.firstElementChild
     expect(
@@ -626,6 +630,7 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
     // Source code rows, after the shell.
@@ -674,6 +679,7 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   const about = navLinks(nav).at(-1)!

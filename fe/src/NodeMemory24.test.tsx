@@ -318,8 +318,11 @@ test('23 A10.1 (MT.13, probe mode): Read again reads the node and the metrics to
   await waitFor(() => expect(nodeReads()).toBe(n + 1))
   expect(probeReads(), 'the probe waits for the metrics’ answer').toBe(p)
   expect(
-    [...main.querySelectorAll('h3')].filter((h) =>
-      /^GPU \d/.test(h.textContent ?? ''),
+    // The GPUs section's h3s only (outside any section): the history charts
+    // (70 MT.17) repeat the labels.
+    [...main.querySelectorAll('h3')].filter(
+      (h) =>
+        h.closest('section') === null && /^GPU \d/.test(h.textContent ?? ''),
     ),
     'the three GPU blocks stay while the read runs',
   ).toHaveLength(3)
@@ -397,8 +400,11 @@ test('24 A10.1: a reread that fails keeps the last good page on screen, GPUs and
     await new Promise((r) => setTimeout(r, 0))
   })
   expect(
-    [...main.querySelectorAll('h3')].filter((h) =>
-      /^GPU \d/.test(h.textContent ?? ''),
+    // The GPUs section's h3s only (outside any section): the history charts
+    // (70 MT.17) repeat the labels.
+    [...main.querySelectorAll('h3')].filter(
+      (h) =>
+        h.closest('section') === null && /^GPU \d/.test(h.textContent ?? ''),
     ),
     'the GPUs stay',
   ).toHaveLength(3)

@@ -238,9 +238,10 @@ test('62 GE.4: without the entry the links run Network, System, About; with it, 
   const without = within(absent.nav)
     .getAllByRole('link')
     .map((a) => a.textContent?.trim())
-  expect(without.slice(-3), 'the last three links').toEqual([
+  expect(without.slice(-4), 'the last four links').toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
+    en('nav-logs'),
     en('nav-about'),
   ])
   cleanup()
@@ -249,10 +250,11 @@ test('62 GE.4: without the entry the links run Network, System, About; with it, 
   const withIt = within(shown.nav)
     .getAllByRole('link')
     .map((a) => a.textContent?.trim())
-  expect(withIt.slice(-4), 'the last four links').toEqual([
+  expect(withIt.slice(-5), 'the last five links').toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
     GATEWAY_LINK,
+    en('nav-logs'),
     en('nav-about'),
   ])
 })

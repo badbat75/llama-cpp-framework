@@ -443,7 +443,8 @@ test('46.11: en_US.json holds the 19e-A texts of brief 46 section A that brief 4
     'draft-plain-kept':
       'Kept as saved: {0} is a plain model, not a drafter, and this page no longer offers one. It still loads; pick a drafter or None to change it.',
     'model-profile-speculative-intro':
-      'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
+      // AMENDED by 74 NP.6: the drafter list and "In use" are gone.
+      'Draft model applies to the drafter picked in Assets. An n-gram drafter drafts from the context, needs no draft model and can run beside one: tick it to run it and show its settings; unticked, they are hidden and saved as they are.',
   }
   for (const [key, text] of Object.entries(TEXTS))
     expect(file[key], `strings/en_US.json ${key}`).toBe(text)

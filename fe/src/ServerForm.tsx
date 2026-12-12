@@ -16,7 +16,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
-import { type BindInterface, ifaceLine } from './BindChoice.tsx'
+import { BindLine, type BindInterface, ifaceLine } from './BindChoice.tsx'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import { CardControls, useCardMemory } from './CardControls.tsx'
@@ -1418,7 +1418,7 @@ export default function ServerForm({
                         </label>
                         {row.line !== '' && (
                           <p className="muted" id={lineId}>
-                            {row.line}
+                            <BindLine text={row.line} />
                           </p>
                         )}
                       </li>

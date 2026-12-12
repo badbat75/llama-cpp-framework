@@ -1016,6 +1016,12 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     // The Download panel's bar (brief 48 CM7b, 48.21): a native progress that
     // holds no text; its 0.75rem height is pinned in Downloads48b.test.tsx.
     '.download-panel progress',
+    // Brief 71 LV7A3 D5: the log skeleton is a drawn box with no text, and the
+    // log box holds its lines in a scroll box of that height.
+    '.logs-skeleton',
+    '.logs-box',
+    // Brief 70 MT.19: the node history's chart is an svg drawn at a fixed height.
+    '.node-history-plot > svg',
   ]
   const textFree = (flat: string): boolean =>
     flat

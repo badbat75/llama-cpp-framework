@@ -351,7 +351,7 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
   // 62 GE.2: the Gateway entry lands after the nav's read.
   await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
-    tabbableNames().slice(0, 16),
+    tabbableNames().slice(0, 17),
     'the shell in 20 N.10 order with Server profiles added before Model profiles',
   ).toEqual([
     en('skip-to-content'),
@@ -371,6 +371,7 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
     // Brief 36 (NS3b.1): System and Gateway follow Network.
     en('nav-settings-system'),
     en('nav-settings-gateway'),
+    en('nav-logs'),
     en('nav-about'),
   ])
 })

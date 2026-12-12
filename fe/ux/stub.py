@@ -134,6 +134,11 @@ STATE = {
     # cards whose driver reports no memory, `down` the observer not answering,
     # and `long` the 32 cards of node=long, each with its reading.
     "metrics": "live",
+    # Brief 70 part B (MT.27): GET /api/node/metrics/history, the node page's
+    # Usage history. `ok` (the default) the five series of 720 points, a run of
+    # 30 gaps in the middle, `step` 120; `empty` no series; `failed` the 502;
+    # `down` the observer not answering.
+    "history": "ok",
     # Brief 33 (the states `hf-*` of check.js; fe/briefs/33-hf-account.md,
     # section 8): the node's Hugging Face account, as GET /api/hf/account
     # answers it. `none` (the app id set, no account), `unconfigured` (no app
@@ -324,11 +329,13 @@ STATE = {
     # GET /api/settings and in the GET and the PUT 200 of
     # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
     # gives the `gateway` row the file's lines (inFlight 48, queueLength 0,
-    # queueWait 30, bodySize 64), the default carrying none. `ram=` shapes the
-    # `ramMib` of GET /api/node/devices: `ok` (65536, the default), `zero` (the
-    # host's "no figure") or `down` (503 for that route alone, 68 GQ.13).
-    # `gqput=` shapes PUT /api/settings/gateway for the limits' saves: `ok`
-    # (204), `inflight` (422 gateway-in-flight-invalid), `clash` (409
+    # queueWait 30, bodySize 64, affinityTtl 7200), `gwrow=odd` the same four
+    # with affinityTtl 90 (not whole minutes, 75 AT.4), the default carrying
+    # none. `ram=` shapes the `ramMib` of GET /api/node/devices: `ok` (65536,
+    # the default), `zero` (the host's "no figure") or `down` (503 for that
+    # route alone, 68 GQ.13). `gqput=` shapes PUT /api/settings/gateway for the
+    # limits' saves: `ok` (204), `inflight` (422 gateway-in-flight-invalid),
+    # `ttl` (422 gateway-affinity-ttl-invalid, 75 AT.7), `clash` (409
     # node-setting-changed, the read after it answering queueLength 512) or
     # `down` (503); `none` leaves the route to `settingsput=`. Every /__set
     # carrying gqput forgets the stored figures and the clash.
@@ -343,7 +350,29 @@ STATE = {
     # good state and shows the stale-state line. Every /__set carrying it
     # restarts the counts.
     "stale": "off",
+    # Brief 71 (LV7U, fe/briefs/71-log-screen.md sections 6 and 8): GET
+    # /api/logs/<log>, the log screen's tail and download. `lines` (the
+    # default) answers LOG_LINES, `truncated` the same lines with the flag on,
+    # `empty` no lines, `404` the 404 log-unknown, `unavailable` the 503
+    # log-unavailable, `failed` the 502 client-other, and `held` keeps the read
+    # open for HOLD_S, for the loading state.
+    "logs": "lines",
 }
+
+# Brief 71 (LV7U): the lines GET /api/logs/ answers (`logs=lines` and
+# `logs=truncated`), the shapes of crates/bff/src/logs.rs `tail_answer`: `{time,
+# text}` rows, a time the UTC text of whole seconds or null. The table carries a
+# line with no time (never a date row), two UTC dates (so the box shows its date
+# rows) and a model path of no space (so a line has to break inside the box at
+# 320 px).
+LOG_LINES = [
+    {"time": None, "text": "build: 7821 (7f4f8a2) with CUDA, Vulkan, ROCm"},
+    {"time": "2026-12-11T22:41:07Z", "text": "loading model: /var/lib/llama.cpp/models/qwen4-35b-a3b-ud/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00003.gguf"},
+    {"time": "2026-12-11T22:41:09Z", "text": "load_tensors: offloaded 65/65 layers to GPU"},
+    {"time": "2026-12-12T09:12:44Z", "text": "srv  listen host: 127.0.0.1 port: 9931"},
+    {"time": "2026-12-12T09:12:45Z", "text": "main: server is listening on http://127.0.0.1:9931"},
+    {"time": "2026-12-12T09:14:03Z", "text": "slot launch: n_ctx = 4096, n_parallel = 1"},
+]
 
 # Brief 61: the gateway's keys of `gwkeys=two`, and the ids a DELETE took out.
 GW_KEYS = [
@@ -376,9 +405,9 @@ GATEWAY_STORED = {}
 # The gateway row's line a `gqput=clash` write meets (brief 68 section 8.2):
 # queueLength as it changed elsewhere, stored by the first 409.
 GATEWAY_CONFLICT_STORED = {}
-# The gateway's four limits a PUT /api/settings/gateway stored (brief 68 GQ.5):
-# each figure's line as the file holds it (null: absent), over the read's; and
-# the `gateway` row's revision, bumped by every stored save.
+# The gateway's five limits a PUT /api/settings/gateway stored (brief 68 GQ.5,
+# 75 AT.5): each figure's line as the file holds it (null: absent), over the
+# read's; and the `gateway` row's revision, bumped by every stored save.
 GATEWAY_FIGS_STORED = {}
 GATEWAY_REV = ["g1"]
 # The default each row of GET /api/settings carries (55 NS4c.1).
@@ -474,9 +503,13 @@ def settings_read(body):
     # 68 GQ.5), the row's revision bumped with them.
     figs = out["settings"].get("gateway")
     if isinstance(figs, dict):
-        if STATE["gwrow"] == "set":
+        if STATE["gwrow"] in ("set", "odd"):
+            # Brief 75 section 8: `gwrow=odd` gives the stickiness a line that
+            # is not a whole number of minutes (90 s, AT.4), the other four as
+            # `gwrow=set`.
             for name, number in (
                 ("inFlight", 48), ("queueLength", 0), ("queueWait", 30), ("bodySize", 64),
+                ("affinityTtl", 90 if STATE["gwrow"] == "odd" else 7200),
             ):
                 fig = figs.get(name)
                 if isinstance(fig, dict):
@@ -1060,14 +1093,15 @@ SETTINGS = {
         "gateway.listen": {"value": "127.0.0.1:23600", "effective": "127.0.0.1:23600", "reason": None},
         "node.engine-ports": {"value": None, "effective": "23620-23699", "reason": None},
         "node.models-dir": {"value": None, "effective": "/var/lib/private-ai/models", "reason": None},
-        # Brief 68 GQ.2: the gateway's four limits, every line absent (the
-        # defaults in use); a PUT /api/settings/gateway stores the file's
+        # Brief 68 GQ.2, 75 AT.2: the gateway's five limits, every line absent
+        # (the defaults in use); a PUT /api/settings/gateway stores the file's
         # lines (GATEWAY_FIGS_STORED) and the row's revision.
         "gateway": {
             "inFlight": {"effective": 32},
             "queueLength": {"effective": 256},
             "queueWait": {"effective": 30},
             "bodySize": {"effective": 32},
+            "affinityTtl": {"effective": 3600},
             "revision": "g1",
             "reason": None,
         },
@@ -1640,10 +1674,46 @@ class Handler(SimpleHTTPRequestHandler):
             node = STATE["node"]
             cards = [] if node == "down" else METRICS_CARDS.get(node, METRICS_CARDS["ok"])
             return self.json(200, metrics_doc(cards))
-        # Brief 70 part B: the history read of the range; the part A page reads
-        # it and shows none of its answer yet.
+        # Brief 70 part B (MT.27): the Usage history read, shaped by `history=`
+        # (STATE above). The 200 shape is the bff's (crates/bff/src/metrics.rs
+        # `history_answer`): {range, step, series}, each point {t, min, avg,
+        # max} with t a Unix second and the figures as the observer wrote them
+        # (ARCHITECTURE.md M5 "The wire"), a bucket with no sample a null point.
         if p == "/api/node/metrics/history":
-            return self.json(200, {"range": "24h", "step": 120, "series": []})
+            mode = STATE["history"]
+            if mode == "failed":
+                return self.json(502, {"key": "client-other", "args": []})
+            if mode == "down":
+                return self.json(503, {"key": "metrics-unavailable", "args": []})
+            if mode == "empty":
+                return self.json(200, {"range": "24h", "step": 120, "series": []})
+            # mode "ok" (the default): the five series of node=live's cards
+            # (cpu, ram and a vram series per card), 720 points at step 120
+            # over the 24 h up to the live sample, a run of 30 gaps (the
+            # points 345 to 374) in the middle.
+            start = 1796980440  # 2026-12-11T09:14:00Z, the first bucket
+            rows = [("cpu", 100), ("ram", 20000)] + [
+                (f"vram:{card['pci']}", card["usedMib"])
+                for card in METRICS_CARDS["live"]
+            ]
+            series = [
+                {
+                    "name": name,
+                    "points": [
+                        None
+                        if 345 <= i < 375
+                        else {
+                            "t": start + i * 120,
+                            "min": base,
+                            "avg": base + 10,
+                            "max": base + 20,
+                        }
+                        for i in range(720)
+                    ],
+                }
+                for name, base in rows
+            ]
+            return self.json(200, {"range": "24h", "step": 120, "series": series})
         if p == "/api/hf/account":
             if STATE["hf"] == "down":
                 return self.json(503, {"key": "client-unavailable", "args": []})
@@ -1903,6 +1973,41 @@ class Handler(SimpleHTTPRequestHandler):
                         )
                     ]
             return self.json(200, {"jobs": jobs})
+        # Brief 71 (LV7U, sections 6 and 8 of fe/briefs/71-log-screen.md): the
+        # log screen's tail and download, shaped by `logs=` (STATE above). The
+        # 200 shapes are the bff's (crates/bff/src/logs.rs `tail_answer`); the
+        # download answers text/plain with an attachment disposition, one line
+        # per log line, `<UTC time> <text>` or the text alone.
+        if p.startswith("/api/logs/"):
+            mode = STATE["logs"]
+            if mode == "held":
+                time.sleep(HOLD_S)
+            if mode == "404":
+                return self.json(404, {"key": "log-unknown", "args": []})
+            if mode == "unavailable":
+                return self.json(503, {"key": "log-unavailable", "args": []})
+            if mode == "failed":
+                return self.json(502, {"key": "client-other", "args": []})
+            if p.endswith("/download"):
+                body = "\n".join(
+                    f'{line["time"]} {line["text"]}' if line["time"] else line["text"]
+                    for line in LOG_LINES
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header(
+                    "Content-Disposition",
+                    'attachment; filename="instance-default-20261212T091403Z.log"',
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if mode == "empty":
+                return self.json(200, {"lines": [], "cursor": None, "truncated": False})
+            if mode == "truncated":
+                return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": True})
+            return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": False})
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
@@ -2083,10 +2188,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, {"installed": True, "enabled": True, "state": "activating", "open": STATE["gwopen"]})
             GATEWAY_STORED.update({"installed": True, "enabled": on, "state": "active" if on else "inactive"})
             return self.json(200, {"installed": True, "enabled": on, "state": "activating" if on else "deactivating", "open": STATE["gwopen"]})
-        # Brief 68 section 8.2: `gqput=` shapes the limits' saves on their own
-        # (the state `settings-gateway-settings-refused` of check.js): `ok`
-        # (the bff's 204, the figures stored), `inflight` (the fixed 422 of a
-        # refused figure), `clash` (409 once, the fresh line stored, later
+        # Brief 68 section 8.2, 75 section 8: `gqput=` shapes the limits' saves
+        # on their own (the state `settings-gateway-settings-refused` of
+        # check.js): `ok` (the bff's 204, the figures stored), `inflight` (the
+        # fixed 422 of a refused figure), `ttl` (the fixed 422 of a refused
+        # stickiness, 75 AT.7), `clash` (409 once, the fresh line stored, later
         # writes landing) or `down` (503). `none` leaves the route to
         # `settingsput=`.
         if p == "/api/settings/gateway" and STATE["gqput"] != "none":
@@ -2095,6 +2201,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(503, {"key": "client-unavailable", "args": []})
             if mode == "inflight":
                 return self.json(422, {"key": "gateway-in-flight-invalid", "args": ["2000"], "field": "inFlight"})
+            if mode == "ttl":
+                return self.json(422, {"key": "gateway-affinity-ttl-invalid", "args": ["60000"], "field": "affinityTtl"})
             if mode == "clash" and "queueLength" not in GATEWAY_CONFLICT_STORED:
                 GATEWAY_CONFLICT_STORED["queueLength"] = 512
                 return self.json(409, {"key": "node-setting-changed", "args": []})
@@ -2104,7 +2212,7 @@ class Handler(SimpleHTTPRequestHandler):
                 value = {}
             if not isinstance(value, dict):
                 value = {}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"
@@ -2140,7 +2248,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(409, {"key": "node-setting-changed", "args": []})
             if isinstance(value.get("bind"), str) and isinstance(value.get("port"), int):
                 SETTINGS_STORED["gateway.listen"] = {"bind": value["bind"], "port": value["port"]}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"

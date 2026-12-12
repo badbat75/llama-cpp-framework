@@ -103,11 +103,16 @@ wrapping on two lines at most in the stacked layout.
   `settings-gateway-affinity-ttl-exact` with `{0}` the file's seconds, in the input's
   `aria-describedby` after the unit. The field is **clean** in that state (the loaded state is the
   shown text), so a Save of other fields does not send `affinityTtl` and the file keeps its `90`. The
-  line goes as soon as the input's text or the box differs from the loaded state, and comes back if
-  the user restores it. Same for an `effective` that is not whole minutes while ticked (not expected:
+  line goes as soon as the input's text or the box differs from the loaded state. Restoring the box
+  alone (ticking Default and unticking it again, with no typing) brings the line back and leaves the
+  field clean (GW5g). Typing into the input is an edit, even the shown number typed back (clearing
+  `2` and typing `2` over `90`): the field stays dirty and the line stays away, the user having set
+  that many minutes (GW5f). Same for an `effective` that is not whole minutes while ticked (not expected:
   the default is 3600), shown rounded, no line.
 - **75 AT.5, dirty and what is sent** (68 GQ.5 extended). The field is dirty by `figIsDirty` as the
-  others (the box differs, or the unticked input's number differs from the loaded text's number). The
+  others (the box differs, or the unticked input's number differs from the loaded text's number), and,
+  over a line that is not whole minutes, once the input has been typed into (AT.4, GW5f: the shown
+  number typed back sends `n * 60`, `120` for `2` over `90`; a tick and untick alone does not). The
   PUT's value holds `affinityTtl` only when it is dirty: `null` when the box is now ticked over a
   loaded line, else `Number(text) * 60` (an integer of seconds). Never a fraction, never the minutes.
   The unsaved-changes guard counts it as it counts the four.
