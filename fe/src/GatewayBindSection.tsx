@@ -1,11 +1,13 @@
 // The Address and limits section of the Gateway page (fe/briefs/68-gateway-settings.md,
 // slices GQ5a1 and GQ5a2; the conversation stickiness of
 // fe/briefs/75-affinity-ttl.md, slice GW5d; the Bind choice and the Port of
-// fe/briefs/66-bind-choice.md, slice 66a): where the gateway listens and how
-// many requests it takes on, saved by one Save through PUT
+// fe/briefs/66-bind-choice.md, slice 66a; the keepalive switch and its three
+// figures of fe/briefs/77-gateway-keepalive.md, slice KA2a): where the gateway
+// listens and how many requests it takes on, saved by one Save through PUT
 // /api/settings/gateway with the members that changed ({value: {bind, port?,
-// inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?}, expected: the
-// gateway row's revision}). A save whose choice includes a public address asks first
+// inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?, keepaliveIdle?,
+// keepaliveInterval?, keepaliveCount?}, expected: the gateway row's revision}).
+// A save whose choice includes a public address asks first
 // (decision 5): the confirm group names the public addresses and its verb sends.
 // After a 204 the section reads the settings again and says the gateway is
 // restarting or not running (BC.9, GQ.7). A 422 refusal lands under the field
@@ -36,7 +38,7 @@ import {
   type BindMode,
   type BindRow,
 } from './BindChoice.tsx'
-import { DefaultBoxField, GroupField } from './Field.tsx'
+import { Check, DefaultBoxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { Notice } from './Settings.tsx'
@@ -258,20 +260,33 @@ export function refusalMark(
  * string as its number and any other string is held as written (77 KA.1). */
 export type Figure = { value: number | string | null; effective: number }
 
-/** The five limits of the `gateway` row (GQ.2, 75 AT.2). */
+/** The five limits of the `gateway` row (GQ.2, 75 AT.2), the keepalive switch
+ * and its three figures (77 KA.2). */
 export type Figures = {
   inFlight: Figure
   queueLength: Figure
   queueWait: Figure
   bodySize: Figure
   affinityTtl: Figure
+  keepalive: KeepaliveSwitch
+  keepaliveIdle: Figure
+  keepaliveInterval: Figure
+  keepaliveCount: Figure
 }
 
-/** The `gateway` row's five figures, null when the row or one of them is of
- * another shape (the page's read fails with it, GQ.1, 75 AT.2). A figure's
- * `value` is read as the API sends it: null, absent, a number, or the file's
- * line as text, a whole-digits string reading as its number and any other
- * string held as written (77 KA.1). */
+/** The keepalive switch of the `gateway` row (77 KA.2): the file's line
+ * (`value`, a boolean, null when the file has no line or a line that is no
+ * boolean) and the state in use. Not a figure: the switch has its own row of
+ * controls (KA.3), kept apart from the nine figures. */
+export type KeepaliveSwitch = { value: boolean | null; effective: boolean }
+
+/** The `gateway` row's five figures, the keepalive switch and its three
+ * figures, null when the row or one of them is of another shape (the page's
+ * read fails with it, GQ.1, 75 AT.2, 77 KA.2). A figure's `value` is read as
+ * the API sends it: null, absent, a number, or the file's line as text, a
+ * whole-digits string reading as its number and any other string held as
+ * written (77 KA.1). The switch's `value` is a boolean, null or absent, and
+ * its `effective` a boolean; any other shape fails the read (KA.2). */
 export function figuresOf(v: unknown): Figures | null {
   if (!isRecord(v)) return null
   const one = (x: unknown): Figure | null => {
@@ -288,59 +303,112 @@ export function figuresOf(v: unknown): Figures | null {
       }
     return null
   }
+  const keepaliveSwitch = (x: unknown): KeepaliveSwitch | null => {
+    if (!isRecord(x)) return null
+    if (typeof x.effective !== 'boolean') return null
+    if (x.value === undefined || x.value === null)
+      return { value: null, effective: x.effective }
+    if (typeof x.value === 'boolean')
+      return { value: x.value, effective: x.effective }
+    return null
+  }
   const inFlight = one(v.inFlight)
   const queueLength = one(v.queueLength)
   const queueWait = one(v.queueWait)
   const bodySize = one(v.bodySize)
   const affinityTtl = one(v.affinityTtl)
+  const keepalive = keepaliveSwitch(v.keepalive)
+  const keepaliveIdle = one(v.keepaliveIdle)
+  const keepaliveInterval = one(v.keepaliveInterval)
+  const keepaliveCount = one(v.keepaliveCount)
   if (
     inFlight === null ||
     queueLength === null ||
     queueWait === null ||
     bodySize === null ||
-    affinityTtl === null
+    affinityTtl === null ||
+    keepalive === null ||
+    keepaliveIdle === null ||
+    keepaliveInterval === null ||
+    keepaliveCount === null
   )
     return null
-  return { inFlight, queueLength, queueWait, bodySize, affinityTtl }
+  return {
+    inFlight,
+    queueLength,
+    queueWait,
+    bodySize,
+    affinityTtl,
+    keepalive,
+    keepaliveIdle,
+    keepaliveInterval,
+    keepaliveCount,
+  }
 }
 
-/** The five limits, in the order the section shows them (GQ.2, 75 AT.1). */
+/** The five limits and the three keepalive figures, in the order the section
+ * shows them (GQ.2, 75 AT.1, 77 KA.3). The keepalive switch is not a figure:
+ * it is kept apart, with its own state and controls (KA.3). */
 type FigureName =
-  'inFlight' | 'queueLength' | 'queueWait' | 'bodySize' | 'affinityTtl'
+  | 'inFlight'
+  | 'queueLength'
+  | 'queueWait'
+  | 'bodySize'
+  | 'affinityTtl'
+  | 'keepaliveIdle'
+  | 'keepaliveInterval'
+  | 'keepaliveCount'
 
 /** One limit's control state: the Default box ticked (the input disabled,
  * showing the figure in use) or not (the input holds the typed text). */
 type FigureState = { ticked: boolean; text: string }
 
-/** The control id prefix of each limit (GQ.1): `gateway-settings-<id>`. */
+/** The keepalive switch's control state (77 KA.4): the Default box ticked,
+ * "On" disabled and showing the state in use, or not, "On" enabled over the
+ * state it holds. */
+type KeepaliveControl = { ticked: boolean; on: boolean }
+
+/** The control id prefix of each limit (GQ.1, 77 KA.3):
+ * `gateway-settings-<id>`. */
 const FIGURE_IDS: Record<FigureName, string> = {
   inFlight: 'in-flight',
   queueLength: 'queue-length',
   queueWait: 'queue-wait',
   bodySize: 'body-size',
   affinityTtl: 'affinity-ttl',
+  keepaliveIdle: 'keepalive-idle',
+  keepaliveInterval: 'keepalive-interval',
+  keepaliveCount: 'keepalive-count',
 }
 
 /** Each limit's bounds and default, the page's constants from the architecture's
- * table (the row carries none, GQ.2); the server checks again (principle 2).
- * The stickiness's bounds are minutes (75 section 1); the file and the API
- * carry its figure in whole seconds. */
+ * table (the row carries none, GQ.2, 77 section 0.3); the server checks again
+ * (principle 2). The stickiness's bounds are minutes (75 section 1); the file
+ * and the API carry its figure in whole seconds. The three keepalive figures
+ * read seconds (77 KA.3, decision 1d). */
 const FIGURE_BOUNDS: Record<FigureName, { min: number; max: number }> = {
   inFlight: { min: 1, max: 1024 },
   queueLength: { min: 0, max: 4096 },
   queueWait: { min: 1, max: 3600 },
   bodySize: { min: 1, max: 1024 },
   affinityTtl: { min: 1, max: 1440 },
+  keepaliveIdle: { min: 10, max: 7200 },
+  keepaliveInterval: { min: 1, max: 300 },
+  keepaliveCount: { min: 1, max: 127 },
 }
 
-/** The five limits in the order the section shows them and the checks run in
- * (GQ.2, GQ.6, 75 AT.1, AT.6). */
+/** The limits and the keepalive figures in the order the section shows them
+ * and the checks run in (GQ.2, GQ.6, 75 AT.1, AT.6, 77 KA.3, KA.7). The
+ * keepalive switch is not among them: it is not a figure (KA.3). */
 const FIGURE_NAMES: FigureName[] = [
   'inFlight',
   'queueLength',
   'queueWait',
   'bodySize',
   'affinityTtl',
+  'keepaliveIdle',
+  'keepaliveInterval',
+  'keepaliveCount',
 ]
 
 /** Each limit's label, for the clash alert that names the clashing fields
@@ -352,17 +420,24 @@ const FIGURE_LABEL: Record<FigureName, () => string> = {
   queueWait: () => t('settings-gateway-queue-wait'),
   bodySize: () => t('settings-gateway-body-size'),
   affinityTtl: () => t('settings-gateway-affinity-ttl'),
+  keepaliveIdle: () => t('settings-gateway-keepalive-idle'),
+  keepaliveInterval: () => t('settings-gateway-keepalive-interval'),
+  keepaliveCount: () => t('settings-gateway-keepalive-count'),
 }
 
 /** Each limit's unit, for the clash line's value with its unit (GQ.9). A
  * closure, as the labels above. The seconds, the MiB and the min stay literals
- * (AGENTS.md: units are not strings). */
+ * (AGENTS.md: units are not strings); the keepalive count's unit is the word
+ * `probes`, a string as `settings-gateway-unit-requests` is (77 KA.3). */
 const FIGURE_UNIT: Record<FigureName, () => string> = {
   inFlight: () => t('settings-gateway-unit-requests'),
   queueLength: () => t('settings-gateway-unit-requests'),
   queueWait: () => 's',
   bodySize: () => 'MiB',
   affinityTtl: () => 'min',
+  keepaliveIdle: () => 's',
+  keepaliveInterval: () => 's',
+  keepaliveCount: () => t('settings-gateway-unit-probes'),
 }
 
 /** The area an error or a clash line lands in (GQ.6, GQ.9): the Bind choice,
@@ -580,8 +655,22 @@ export function GatewayBindSection({
       queueWait: figState('queueWait', initialFigures.queueWait),
       bodySize: figState('bodySize', initialFigures.bodySize),
       affinityTtl: figState('affinityTtl', initialFigures.affinityTtl),
+      keepaliveIdle: figState('keepaliveIdle', initialFigures.keepaliveIdle),
+      keepaliveInterval: figState(
+        'keepaliveInterval',
+        initialFigures.keepaliveInterval,
+      ),
+      keepaliveCount: figState('keepaliveCount', initialFigures.keepaliveCount),
     }),
   )
+  // The keepalive switch's control state (77 KA.4): the Default box ticked or
+  // not; ticked, "On" is disabled and shows the state in use, unticked "On"
+  // is enabled over the state it holds. Loaded per KA.4: `value` null or
+  // absent ticks the box, a boolean unticks it and is the state "On" shows.
+  const [ka, setKa] = useState<KeepaliveControl>(() => ({
+    ticked: initialFigures.keepalive.value === null,
+    on: initialFigures.keepalive.value ?? initialFigures.keepalive.effective,
+  }))
   // The stickiness field's own edit flag (75 GW5f, narrowed by GW5g): the
   // field reads minutes while the file may hold a line that is not a whole
   // number of minutes, so over such a line typing in the field is an edit
@@ -812,6 +901,20 @@ export function GatewayBindSection({
     setFigStates((prev) => ({ ...prev, [name]: { ticked: false, text } }))
   }
 
+  /** The keepalive switch's Default box (77 KA.4): ticked, "On" is disabled
+   * and shows the state in use; unticked, "On" is enabled over the state in
+   * use it showed while ticked (Default box rule: ticking by mistake loses
+   * nothing). */
+  const onKaBox = (ticked: boolean) =>
+    setKa((prev) => ({
+      ticked,
+      on: ticked ? prev.on : figures.keepalive.effective,
+    }))
+
+  /** The keepalive switch's "On" checkbox (77 KA.4): enabled only while the
+   * Default box is unticked. */
+  const onKaOn = (on: boolean) => setKa((prev) => ({ ...prev, on }))
+
   // The memory line (GQ.3): the product of the in-flight and body size figures,
   // or the incomplete line while either does not hold a whole number in its
   // bounds. The no-queue line shows only while the queue length holds 0.
@@ -857,6 +960,11 @@ export function GatewayBindSection({
   // The GQ.4 restart note and the Save's verb follow the unit's state.
   const running =
     state === 'active' || state === 'activating' || state === 'reloading'
+
+  // The page's keepalive state (77 KA.5): the state in use while the Default
+  // box ticks, else the "On" checkbox's state. While it is off the three
+  // figures render disabled, keeping the state and text they hold.
+  const keepaliveOn = ka.ticked ? figures.keepalive.effective : ka.on
 
   /** The element a marked control is: `all` the All radio, `port` the port
    * input, any other name the row's checkbox, looked up by name in the rows
@@ -1706,6 +1814,76 @@ export function GatewayBindSection({
           {t('settings-gateway-affinity-ttl-exact', String(ttlExact))}
         </p>
       )}
+      {/* The keepalive fields (77 KA.3): after the stickiness field and its
+          exact line, before the restart note, in the order Keepalive, idle,
+          interval, count. The switch is a Default box and an "On" checkbox
+          (decision 1a: a Switch writes at once, this one is part of the one
+          Save); the three figures render disabled while keepalive is off
+          (KA.5), their state and text kept and their About toggles operable. */}
+      <GroupField
+        id={`${id}-keepalive`}
+        label={t('settings-gateway-keepalive')}
+        hint={t('settings-gateway-keepalive-hint')}
+      >
+        <Check
+          id={`${id}-keepalive-box`}
+          text={t('field-default')}
+          checked={ka.ticked}
+          onChange={onKaBox}
+        />
+        <Check
+          id={`${id}-keepalive-control`}
+          text={t('settings-gateway-keepalive-on')}
+          checked={ka.ticked ? figures.keepalive.effective : ka.on}
+          disabled={ka.ticked}
+          onChange={onKaOn}
+        />
+      </GroupField>
+      <DefaultBoxField
+        id={`${id}-keepalive-idle`}
+        label={t('settings-gateway-keepalive-idle')}
+        hint={t('settings-gateway-keepalive-idle-hint')}
+        box={t('field-default')}
+        ticked={figStates.keepaliveIdle.ticked}
+        text={figStates.keepaliveIdle.text}
+        numeric
+        unit={'s'}
+        error={errors.keepaliveIdle?.text}
+        after={figureClash('keepaliveIdle')}
+        disabled={!keepaliveOn}
+        onTick={(ticked) => onFigTick('keepaliveIdle', ticked)}
+        onText={(text) => onFigText('keepaliveIdle', text)}
+      />
+      <DefaultBoxField
+        id={`${id}-keepalive-interval`}
+        label={t('settings-gateway-keepalive-interval')}
+        hint={t('settings-gateway-keepalive-interval-hint')}
+        box={t('field-default')}
+        ticked={figStates.keepaliveInterval.ticked}
+        text={figStates.keepaliveInterval.text}
+        numeric
+        unit={'s'}
+        error={errors.keepaliveInterval?.text}
+        after={figureClash('keepaliveInterval')}
+        disabled={!keepaliveOn}
+        onTick={(ticked) => onFigTick('keepaliveInterval', ticked)}
+        onText={(text) => onFigText('keepaliveInterval', text)}
+      />
+      <DefaultBoxField
+        id={`${id}-keepalive-count`}
+        label={t('settings-gateway-keepalive-count')}
+        hint={t('settings-gateway-keepalive-count-hint')}
+        box={t('field-default')}
+        ticked={figStates.keepaliveCount.ticked}
+        text={figStates.keepaliveCount.text}
+        numeric
+        unit={t('settings-gateway-unit-probes')}
+        error={errors.keepaliveCount?.text}
+        after={figureClash('keepaliveCount')}
+        disabled={!keepaliveOn}
+        onTick={(ticked) => onFigTick('keepaliveCount', ticked)}
+        onText={(text) => onFigText('keepaliveCount', text)}
+      />
       {/* The GQ.4 restart note, right before the Save, in its description. */}
       {running && (
         <p className="intro" id={`${id}-restart-note`}>

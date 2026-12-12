@@ -2028,6 +2028,23 @@ export const EN: Record<string, string> = {
     'Download log saves the whole log, up to 10 000 lines or 5 MiB, not only the lines shown.',
   'logs-download-failed': 'The log could not be downloaded. Try again.',
   'instance-show-log': 'Show log',
+  // Brief 77 (fe/briefs/77-gateway-keepalive.md), slice KA2a: the keepalive
+  // fields of Settings > Gateway, the words of section 5 as the strings file
+  // holds them.
+  'settings-gateway-keepalive': 'Keepalive',
+  'settings-gateway-keepalive-hint':
+    'Sends a small probe on a connection that has been silent for a while, so a firewall or NAT between a client and the gateway, or between the gateway and an instance, does not forget the connection during a long silence, such as a long prompt being read. It also notices a client or instance that vanished without closing the connection, and frees its place. It applies to client and instance connections alike. A proxy that ends the connection (an HTTP reverse proxy) has its own idle timeout, which these probes do not reset.\nOff sends no probe; the three figures below are kept for when it is on again.\nDefault: on.',
+  'settings-gateway-keepalive-on': 'On',
+  'settings-gateway-keepalive-idle': 'Keepalive idle time',
+  'settings-gateway-keepalive-idle-hint':
+    'How long a connection stays silent before the first probe. Keep it below the shortest idle timeout of the firewalls and NATs on the path. A shorter time sends more probes, each a few bytes.\nDefault: 30 s. From 10 to 7200 s.',
+  'settings-gateway-keepalive-interval': 'Keepalive probe interval',
+  'settings-gateway-keepalive-interval-hint':
+    'How long to wait for an answer to a probe before sending the next one.\nDefault: 10 s. From 1 to 300 s.',
+  'settings-gateway-keepalive-count': 'Keepalive probe count',
+  'settings-gateway-keepalive-count-hint':
+    'How many probes in a row may go unanswered before the connection is closed. 1 closes it on a single lost probe, which a busy network can cause; 3 or more is safer.\nDefault: 3. From 1 to 127.',
+  'settings-gateway-unit-probes': 'probes',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -3326,21 +3343,31 @@ export const SETTINGS: SettingsBody = {
  * null when the line is) and the figure in use. */
 export type GatewayFigure = { value?: number | null; effective: number }
 
+/** The keepalive switch of the `gateway` row (77 KA.2): the file's line
+ * (`value`, a boolean, null when the file has no line or a line that is no
+ * boolean) and the state in use. */
+export type GatewaySwitch = { value?: boolean | null; effective: boolean }
+
 /** The `gateway` row of GET /api/settings (brief 68 GQ.2; ARCHITECTURE.md
- * "Waiting for a place"): the four figures, the section's `revision` the
- * page's one Save sends, and the first line the bounds refuse. The address
- * stays in the `gateway.listen` row. */
+ * "Waiting for a place"): the five limits, the four keepalive members (77
+ * KA.2), the section's `revision` the page's one Save sends, and the first
+ * line the bounds refuse. The address stays in the `gateway.listen` row. */
 export type GatewayRow = {
   inFlight: GatewayFigure
   queueLength: GatewayFigure
   queueWait: GatewayFigure
   bodySize: GatewayFigure
   affinityTtl: GatewayFigure
+  keepalive: GatewaySwitch
+  keepaliveIdle: GatewayFigure
+  keepaliveInterval: GatewayFigure
+  keepaliveCount: GatewayFigure
   revision: string
   reason: { key: string; args: string[] } | null
 }
 
-/** The `gateway` row with every line absent: the defaults in use. Typed as a
+/** The `gateway` row with every line absent: the defaults in use (77 KA.2:
+ * the keepalive on, the idle 30 s, the interval 10 s, the count 3). Typed as a
  * SettingRow so it sits in `SettingsBody.settings`. */
 export function gatewayRow(over: Partial<GatewayRow> = {}): SettingRow {
   const row: GatewayRow = {
@@ -3349,6 +3376,10 @@ export function gatewayRow(over: Partial<GatewayRow> = {}): SettingRow {
     queueWait: { effective: 30 },
     bodySize: { effective: 32 },
     affinityTtl: { effective: 3600 },
+    keepalive: { value: null, effective: true },
+    keepaliveIdle: { effective: 30 },
+    keepaliveInterval: { effective: 10 },
+    keepaliveCount: { effective: 3 },
     revision: 'g1',
     reason: null,
     ...over,

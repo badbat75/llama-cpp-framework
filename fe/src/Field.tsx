@@ -345,7 +345,7 @@ export function GroupField({
 }
 
 /** A checkbox with its text. */
-function Check({
+export function Check({
   id,
   text,
   checked,
