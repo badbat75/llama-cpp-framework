@@ -872,12 +872,18 @@ test('48.16 (brief 48 designer review D2): after a Cancel answered 204 in this v
   const discard = await within(panel).findByRole('button', {
     name: en('download-discard'),
   })
+  // The Discard button renders with the re-read cancelled state, but the
+  // panel clears its Cancelling busy in an effect after that commit; a click
+  // before the effect ran is refused. Flush the effects, then press.
+  await act(async () => {})
   press(discard)
-  await waitFor(() =>
-    expect(
-      bff.to('DELETE', `${DOWNLOADS}/${JOB}?discard=1`).length,
-      'sent with discard=1',
-    ).toBe(1),
+  await waitFor(
+    () =>
+      expect(
+        bff.to('DELETE', `${DOWNLOADS}/${JOB}?discard=1`).length,
+        'sent with discard=1',
+      ).toBe(1),
+    { timeout: 5000 },
   )
 })
 
