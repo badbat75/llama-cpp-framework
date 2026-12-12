@@ -12,6 +12,8 @@ use axum::http::header::USER_AGENT;
 use axum::http::request::Parts;
 use axum::response::Response;
 
+use crate::metrics::{self, Timings, Usage};
+use crate::router;
 use crate::{log, Shared};
 
 /// The status a line names when the client left before any status was sent.
@@ -33,6 +35,10 @@ pub(crate) struct RequestLine {
     pub first_byte_ms: Option<u128>,
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
+    /// The answer's `timings`, for the metrics (ARCHITECTURE.md, "Metrics").
+    pub timings: Option<Timings>,
+    /// The answer's `usage`, for the metrics.
+    pub usage: Usage,
     pub status: Option<u16>,
     /// Set when the answer reached its end; a line dropped before is a cut request.
     pub finished: bool,
@@ -66,6 +72,8 @@ impl RequestLine {
             first_byte_ms: None,
             prompt_tokens: None,
             completion_tokens: None,
+            timings: None,
+            usage: Usage::default(),
             status: None,
             finished: false,
             outcome: None,
@@ -114,5 +122,26 @@ impl Drop for RequestLine {
             completion_tokens: self.completion_tokens,
         });
         self.shared.log.line(&line);
+        // The scrape itself is no traffic: it feeds no series, or the collector's
+        // own requests would count in what they scrape.
+        if self.route != router::METRICS_ROUTE {
+            let first_byte = if self.stream == Some(true) {
+                self.first_byte_ms.map(|ms| ms as f64 / 1000.0)
+            } else {
+                None
+            };
+            self.shared.record(metrics::Record {
+                model: self.model.as_deref(),
+                backend: self.backend.as_deref(),
+                route: &self.route,
+                status: status.unwrap_or(0),
+                outcome,
+                seconds: self.started.elapsed().as_secs_f64(),
+                first_byte_seconds: first_byte,
+                timings: self.timings,
+                usage: self.usage,
+                retried: self.retried == Some(true),
+            });
+        }
     }
 }

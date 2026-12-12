@@ -26,6 +26,7 @@ use tokio::time::{Instant, Sleep};
 use crate::balance::{Choice, Slot};
 use crate::client::{self, Reply};
 use crate::line::RequestLine;
+use crate::metrics::{Timings, Usage};
 use crate::probe::Outcome;
 use crate::router::{refusal, LOOP_HEADER};
 use crate::Shared;
@@ -462,9 +463,11 @@ impl Drop for Relayed {
     fn drop(&mut self) {
         if self.ended || self.reply.body.is_end_stream() {
             self.line.finished = true;
-            let counts = self.sniff.counts();
+            let (counts, timings, usage) = self.sniff.answer();
             self.line.prompt_tokens = counts.prompt;
             self.line.completion_tokens = counts.completion;
+            self.line.timings = timings;
+            self.line.usage = usage;
         }
     }
 }
@@ -484,6 +487,27 @@ impl Counts {
     }
 }
 
+/// What one answer names: the log's token counts, and the metric facts of its
+/// `timings` and `usage` (ARCHITECTURE.md, "Metrics").
+#[derive(Default)]
+struct Facts {
+    counts: Counts,
+    timings: Option<Timings>,
+    usage: Usage,
+}
+
+impl Facts {
+    /// Takes the facts `newer` names over the ones held, each on its own: a
+    /// stream's last event that carries one wins.
+    fn take(&mut self, newer: Facts) {
+        self.counts.take(newer.counts);
+        self.timings = newer.timings.or(self.timings);
+        self.usage.prompt = newer.usage.prompt.or(self.usage.prompt);
+        self.usage.completion = newer.usage.completion.or(self.usage.completion);
+        self.usage.cached = newer.usage.cached.or(self.usage.cached);
+    }
+}
+
 /// What is kept of an answer to read its token counts and to tell its first byte:
 /// the whole of a JSON answer (up to a bound), the events of a stream one line at a
 /// time.
@@ -493,7 +517,7 @@ struct Sniff {
     kept: Vec<u8>,
     /// The JSON answer passed its bound, or the stream's line is being skipped.
     over: bool,
-    counts: Counts,
+    facts: Facts,
     /// A byte that is not part of an SSE comment has come.
     content: bool,
     /// The next byte starts a line, or the line in progress is a comment.
@@ -507,7 +531,7 @@ impl Sniff {
             events,
             kept: Vec::new(),
             over: false,
-            counts: Counts::default(),
+            facts: Facts::default(),
             content: false,
             at_start: true,
             in_comment: false,
@@ -557,7 +581,7 @@ impl Sniff {
             if let Some(data) = line.strip_prefix(b"data:") {
                 let holds = |word: &[u8]| data.windows(word.len()).any(|w| w == word);
                 if holds(b"usage") || holds(b"timings") {
-                    self.counts.take(counts_of(data));
+                    self.facts.take(facts_of(data));
                 }
             }
         }
@@ -566,27 +590,34 @@ impl Sniff {
         self.in_comment = false;
     }
 
-    /// The counts the answer named: a JSON answer's, or the stream's latest.
-    fn counts(&self) -> Counts {
+    /// What the answer named: the log's token counts, and the metric facts of its
+    /// `timings` and `usage`.
+    fn answer(&self) -> (Counts, Option<Timings>, Usage) {
         if self.events {
-            self.counts
+            (self.facts.counts, self.facts.timings, self.facts.usage)
         } else if self.over {
-            Counts::default()
+            (Counts::default(), None, Usage::default())
         } else {
-            counts_of(&self.kept)
+            let facts = facts_of(&self.kept);
+            (facts.counts, facts.timings, facts.usage)
         }
     }
 }
 
-/// The token counts of one JSON value: its `usage` (or the `usage` of its
-/// `response`, in the events of `/v1/responses`), in either spelling, else
-/// llama-server's `timings`.
-fn counts_of(json: &[u8]) -> Counts {
+/// The token counts and the metric facts of one JSON value: its `usage` (or the
+/// `usage` of its `response`, in the events of `/v1/responses`), in either
+/// spelling, and llama-server's `timings` (ARCHITECTURE.md, "Metrics", the
+/// v1.1.0 fields).
+fn facts_of(json: &[u8]) -> Facts {
     let Ok(value) = serde_json::from_slice::<Value>(json) else {
-        return Counts::default();
+        return Facts::default();
     };
+    // Token counts read only as JSON integers: a count written otherwise
+    // (`5.0`, `-3`, `1e30`) is absent, from the log as from the counters
+    // (ARCHITECTURE.md, "Metrics").
     let number =
         |object: &Value, keys: &[&str]| keys.iter().find_map(|key| object.get(*key)?.as_u64());
+    let mut facts = Facts::default();
     let usage = [
         value.get("usage"),
         value.get("response").and_then(|r| r.get("usage")),
@@ -594,18 +625,43 @@ fn counts_of(json: &[u8]) -> Counts {
     .into_iter()
     .flatten()
     .find(|usage| usage.is_object());
-    let mut counts = Counts::default();
     if let Some(usage) = usage {
-        counts.prompt = number(usage, &["prompt_tokens", "input_tokens"]);
-        counts.completion = number(usage, &["completion_tokens", "output_tokens"]);
+        facts.usage.prompt = number(usage, &["prompt_tokens", "input_tokens"]);
+        facts.usage.completion = number(usage, &["completion_tokens", "output_tokens"]);
+        facts.usage.cached = [
+            usage.get("prompt_tokens_details"),
+            usage.get("input_tokens_details"),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|details| number(details, &["cached_tokens"]));
     }
-    if let Some(timings) = value.get("timings") {
-        counts.prompt = counts.prompt.or_else(|| {
-            number(timings, &["prompt_n"])?.checked_add(number(timings, &["cache_n"]).unwrap_or(0))
-        });
-        counts.completion = counts
-            .completion
-            .or_else(|| number(timings, &["predicted_n"]));
+    if let Some(timings) = value.get("timings").filter(|timings| timings.is_object()) {
+        let timings = Timings {
+            prompt_n: number(timings, &["prompt_n"]),
+            prompt_ms: timings.get("prompt_ms").and_then(Value::as_f64),
+            cache_n: number(timings, &["cache_n"]),
+            predicted_n: number(timings, &["predicted_n"]),
+            predicted_ms: timings.get("predicted_ms").and_then(Value::as_f64),
+            draft_n: number(timings, &["draft_n"]),
+            draft_n_accepted: number(timings, &["draft_n_accepted"]),
+        };
+        // A `timings` object from which no field was read is no timings: the
+        // answer's `usage` feeds the untimed pair instead.
+        if !timings.is_empty() {
+            facts.timings = Some(timings);
+        }
     }
-    counts
+    // The log's counts, as they were: the usage wins, the timings the fallback
+    // (the prompt's own, cache included; checked, an overflowing answer keeps
+    // what it has).
+    facts.counts.prompt = facts.usage.prompt.or_else(|| {
+        let timings = facts.timings.as_ref()?;
+        timings.prompt_n?.checked_add(timings.cache_n.unwrap_or(0))
+    });
+    facts.counts.completion = facts
+        .usage
+        .completion
+        .or_else(|| facts.timings.as_ref().and_then(|t| t.predicted_n));
+    facts
 }

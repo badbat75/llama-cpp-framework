@@ -17,6 +17,13 @@ pub(crate) struct Load {
     last_served: u64,
 }
 
+impl Load {
+    /// The requests this gateway has in flight at the backend now.
+    pub(crate) fn in_flight(&self) -> usize {
+        self.in_flight
+    }
+}
+
 /// A request in flight at a backend: the count falls when the slot is dropped.
 pub(crate) struct Slot {
     shared: Arc<Shared>,

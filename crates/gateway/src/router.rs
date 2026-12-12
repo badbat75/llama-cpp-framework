@@ -16,14 +16,18 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use crate::line::RequestLine;
-use crate::{auth, relay, Shared, Waiter};
+use crate::{auth, metrics, relay, Shared, Waiter};
 
 /// The route `GET /v1/models` answers itself; the relay routes are below. The
 /// rest are 404.
 const MODELS_ROUTE: &str = "/v1/models";
 
+/// The metrics route (ARCHITECTURE.md, "Metrics"): `GET` only, behind the key
+/// rule of every route, like the models.
+pub(crate) const METRICS_ROUTE: &str = "/metrics";
+
 /// The routes a backend answers, `POST` with a JSON body.
-const RELAY_ROUTES: &[&str] = &[
+pub(crate) const RELAY_ROUTES: &[&str] = &[
     "/v1/chat/completions",
     "/v1/completions",
     "/v1/responses",
@@ -90,7 +94,7 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         ));
     }
     let path = parts.uri.path();
-    let (allowed, method) = if path == MODELS_ROUTE {
+    let (allowed, method) = if path == MODELS_ROUTE || path == METRICS_ROUTE {
         ("GET", Method::GET)
     } else if RELAY_ROUTES.contains(&path) {
         ("POST", Method::POST)
@@ -117,6 +121,9 @@ async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response
         return line.send(response);
     }
     if method == Method::GET {
+        if path == METRICS_ROUTE {
+            return line.send(metrics::answer(&shared));
+        }
         return line.send(models(&shared));
     }
     let permit = match shared.places.clone().try_acquire_owned() {

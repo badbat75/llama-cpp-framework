@@ -9,6 +9,7 @@ mod line;
 pub mod listener;
 mod log;
 pub mod manager;
+mod metrics;
 mod probe;
 mod relay;
 mod router;
@@ -120,6 +121,10 @@ struct Table {
     load: HashMap<String, Load>,
     /// Counts the choices made: the order in which backends were served.
     served: u64,
+    /// The metrics registry (ARCHITECTURE.md, "Metrics").
+    metrics: metrics::Registry,
+    /// When the source's answer was installed: the age of the configuration.
+    installed: Option<Instant>,
 }
 
 impl Gateway {
@@ -307,6 +312,7 @@ impl Shared {
             })
         });
         table.answer = Some(Arc::new(answer));
+        table.installed = Some(Instant::now());
         drop(table);
         *self.source_note.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if mode_changed {
@@ -323,6 +329,14 @@ impl Shared {
         if changed {
             self.log.line(&log::source(note));
         }
+    }
+
+    /// Feeds the metrics registry from an ended request's line: the same guard
+    /// that writes the log line feeds both, so a request is in the text or in
+    /// neither (ARCHITECTURE.md, "Metrics").
+    fn record(&self, rec: metrics::Record) {
+        let table = self.lock();
+        table.metrics.record(table.answer.as_deref(), rec);
     }
 
     /// The running backends to probe, each with the address and generation its

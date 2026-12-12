@@ -7192,7 +7192,7 @@ A phase that still fails intermittently alone (the `Err(Unavailable)` seen near 
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d)
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m built 2026-12-12 (uncommitted, the commit to follow; `failovers_total` in its fix round), GW5 onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d)
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -7448,7 +7448,7 @@ parse (`gateway_keys`, GW2b2). Only the first two may open. So:
 A client configured with a key that was since deleted keeps working. While there are keys, nothing changes: no key, a malformed, wrong, deleted or repeated one is the one 401 with `WWW-Authenticate: Bearer`.
 - **Order of the checks**: unchanged but for the key step, which is skipped when the installed answer is keyless: 431; `GET /health`; no answer yet 503; key 401 (**only when the answer is not keyless**); loop guard 508; route 404, method 405; a place, else the queue, 429 when it is full or the wait ends (GQ1); body; model.
   Keyless, an unknown route without a key is 404 and `OPTIONS` is 405: the routes are learned, as they are from any llama-server.
-- The same rule covers every route that needs a key, `GET /metrics` included when GW4m builds it: one rule, no second switch.
+- The same rule covers every route that needs a key, `GET /metrics` included (GW4m): one rule, no second switch.
 
 **The `key` after the check** (`RequestLine.key`, `line.rs`): `None` for a keyless request, so the log line has **no `key` field** ("unknown fields absent"), as a 401 line has none today. No synthetic id (`anonymous`, `-`) is drawn: a later per-key feature (GW5's
 affinity scope, quotas, a per-key metric) treats `None` as one anonymous caller, and an absent id cannot collide with a key's or be mistaken for one in a log search. Metrics carry no key id already.
@@ -7547,7 +7547,7 @@ Read at cd0cc56a: `crates/gateway/src/{lib.rs,router.rs,relay.rs,line.rs,listene
 
 **The request log.** One new field, `queued_ms`, present only when the request waited (the place came, the wait ended or the client left while waiting); `wait-timeout` gains the queue's expiry as its second cause, `code` telling which. The 429 of a full queue is `refused` with no `queued_ms`. No log line per waiter or per queue state: the request lines carry it, and a "queue full" line would repeat the 429s (`connections` keeps its own line).
 
-**What the in-flight counts and the manager see.** Nothing new. A waiter is at no backend: it has no `Slot`, so `Load.in_flight`, balancing, the metrics' `in_flight` gauge (GW4m) and the `in_flight` of a future `EngineSync` report count only requests that hold a place and chose a backend. A waiter is not in `wanted` either: its profile is unknown until its body is read, which is after its place. So the Switcher's drain ("none in flight there") is never held by the queue; a waiter that gets its place during a drain finds the backend `closed` and goes the switch's way. GW4m adds one gauge, `queued`, when it is built. GW7's held requests and the queue meet in one rule left to GW7 (the note in "In the gateway").
+**What the in-flight counts and the manager see.** Nothing new. A waiter is at no backend: it has no `Slot`, so `Load.in_flight`, balancing, the metrics' `in_flight` gauge (GW4m) and the `in_flight` of a future `EngineSync` report count only requests that hold a place and chose a backend. A waiter is not in `wanted` either: its profile is unknown until its body is read, which is after its place. So the Switcher's drain ("none in flight there") is never held by the queue; a waiter that gets its place during a drain finds the backend `closed` and goes the switch's way. GW4m added one gauge, `queued`, with no label: a waiter's model is unknown until its body is read (above), so a count per model cannot exist; it is not the table's `waiting`, which is GW7's. GW7's held requests and the queue meet in one rule left to GW7 (the note in "In the gateway").
 
 **The stop.** A waiter is a request in progress: the 5 s grace, then cut with a `shutdown` line, like the others. No 503 to the waiters at the stop: the grace is shorter than any wait.
 
@@ -7651,7 +7651,8 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 | `untimed_prompt_tokens_total`, `untimed_generated_tokens_total` | counters | `model`, `backend` |
 | `first_byte_seconds`, `request_seconds` | histograms | `model`, `backend` |
 | `in_flight` | gauge | `backend` |
-| `waiting` | gauge | `model` |
+| `queued` (waiting for a place, GQ1) | gauge | none |
+| `waiting` (GW7's held requests, waiting for a switch) | gauge | `model` |
 | `switches_total` (as the gateway saw them) | counter | `backend`, `outcome` |
 | `switch_seconds` (first `closed` or `starting` seen to ready), `queue_wait_seconds` | histograms | `backend` |
 | `backend_up` | gauge | `backend` |
@@ -7673,7 +7674,10 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
   relay's paths or empty. Never a key or its id, a client address, a User-Agent, a conversation, a prompt. A name or instance gone from the source keeps its series until the restart; model and backend are escaped by the text format's rule.
 - In memory, zero at each start (a counter reset is what `rate()` expects). Keeping history is the collector's, or 13d's later, which can read the same registry.
 - **Adding one** is one row in one table in `gateway/metrics.rs` (name, type, help, labels), the rendering read from it; names are stable, a changed meaning takes a new name. The help texts are the collector's, literal in the code as the units' descriptions are (read by programs).
-- Fed where the log line is written (the same guard), so a request is in both or in neither.
+- Fed where the log line is written (the same guard), so a request is in both or in neither, **but for the scrape itself**: a request to `/metrics` (its 401 and 405 included) is in the log only (decided 2026-12-12, GW4m). Counting it would make every scrape move what the next one reads, a series per collector status in `requests_total` and a `request_seconds` series for `model="", backend=""` that is the collector's own traffic; the log keeps who scraped and who was refused. A rejected option: counting it with `route=""` beside the refusals, which mixes the collector with the clients.
+- A request that sent no status (the gateway's shutdown) is `status="0"`, where its log line has no `status`; a client that left is 499, as in the log.
+- Token counts (`usage`'s and the `timings`' `_n` fields) are read only as JSON integers, as before GW4m: a count written otherwise (`5.0`, `-3`, `1e30`) is absent, from the log as from the counters (decided 2026-12-12). Only the `*_ms` timings are read as floats, and one that is negative or not finite moves no counter (a counter only grows; a lying backend must not make one fall or print `inf`).
+- `/metrics` follows the order of the checks as every route: 503 before the first answer, then the key. `backend_up` has a series per `running` backend of the installed answer; `in_flight` one per backend that ever held a place, gone ones kept until the restart as the other series.
 
 ### Trust boundaries
 
@@ -7703,7 +7707,7 @@ Every one is doable before the director.
   before the stub ends; the client's drop closes the stub's socket within 1 s before headers and mid-stream; two concurrent requests take two backends of one token; a refused connect and a 503 go to the second once, a 500
   and a cut stream do not; 404, 413, 429, 502, 503, 508; tokens from `usage` and `timings`; no prompt in any line; the 5 s stop; the unit disabled, the package requiring nothing. On this node: one real client
   against `embedding` (the user's go-ahead), and a check that the probes do not fill the instance's journal.
-- **GW4m, metrics** (after GW4; the switch and affinity rows come with GW7 and GW5). Done when: 401 without a key; the text parses by a reader in the test, every histogram ending in `+Inf` equal to its count; after two stub answers the token and second
+- **GW4m, metrics** (after GW4; the switch and affinity rows come with GW7 and GW5): built 2026-12-12, uncommitted, the commit to follow (`crates/gateway/src/metrics.rs`, fed from `line.rs`'s drop, the facts read in `relay.rs` `facts_of`), with `queued` (GQ1); its fix round adds `failovers_total`, a counter by `model`, one per request whose line has `retried: true` (done when a refused connect that goes to the second backend moves it by 1 and a first-try answer does not), token counts read as JSON integers only and the `*_ms` rule above. Done when: 401 without a key; the text parses by a reader in the test, every histogram ending in `+Inf` equal to its count; after two stub answers the token and second
   counters are the sums of their `timings`, cached apart from processed; an answer with `usage` alone moves the untimed pair and no seconds; a cancelled stream counts once and adds no token; 100 unknown model names add no series; no key id or address in the text.
 - **GW5, conversation affinity.** Done when: growing turns stay on one backend while another is idle, another first message goes to the other, a down one moves and sticks, the table is bounded.
 - **GW6a, the two keys** and their verbs, `pai instance group` and `gateway-start`, the boot rule, `startable` and `group` in the rows. Done when: a non-member is refused; an unmarked stopped instance is not startable; a second boot member is refused.
@@ -9822,7 +9826,7 @@ that need no root and no network:
 | --- | --- | --- |
 | 13d's live sampler and history (`pai-hwmon`: amdgpu sysfs, `/proc`, disk stats, NVML; the RRD tiers in SQLite) | designed in the manager, not built | **moved here** (13d already noted the sources need no root and proposed an unprivileged sampler as the fallback). `Metrics`, `MetricsHistory` become observer requests on the same socket; the store at `/var/lib/private-ai-observer/metrics.db` (`StateDirectory=private-ai-observer`, 0700) instead of the manager's. NVML needs `/dev/nvidia*`: then `PrivateDevices=no` with `DeviceAllow=` for those nodes only (systemd.resource-control(5)); amdgpu sysfs needs nothing |
 | LM's live VRAM (`NodeInfo` rows, sysfs 0444) | built, in the manager | **moves here** (user, 2026-12-11): the observer samples it with the node's RAM and CPU load; `NodeInfo` keeps its facts (driver, versions) and loses the reading, last ("Always running, and the node's metrics") |
-| The gateway's `GET /metrics` (GW4m) | designed, the gateway's own listener with an API key | **stays in the gateway**: its counters live in the relay; the observer neither scrapes nor proxies it |
+| The gateway's `GET /metrics` (GW4m) | built (GW4m), the gateway's own listener with an API key | **stays in the gateway**: its counters live in the relay; the observer neither scrapes nor proxies it |
 | Instances' `/slots`, `/metrics` (llama-server's own; `--metrics` off by default) | not read | **not now**: reading an instance's port needs the host's network, which would cost the observer `PrivateNetwork=yes` (a private namespace has its own loopback only, systemd.exec(5)). If wanted, a later decision: the gateway already sees every request's timings (GW4m) |
 | A Prometheus scrape of the node's own metrics | 13d slice 5, later | later, as a **second socket unit** on `127.0.0.1` (a `ListenStream=127.0.0.1:<port>` socket, passed in like the first, so the process keeps `PrivateNetwork=yes`), with its own authentication decided then; the bff-only socket is not opened to it |
 
