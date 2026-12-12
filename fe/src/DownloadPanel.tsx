@@ -105,6 +105,12 @@ export function offerStart(start: Start) {
 /** What the reads keep: the jobs seen running (id to name) and the watch. */
 type Pool = { seen: Record<string, string>; watch: Watch }
 
+/** The panel's state: the pool the reads keep and the in-flight action, if
+ *  any. One state, so a read's answer clears a Cancelling busy in the same
+ *  update that shows the job's new state (DP1): no commit shows Discard while
+ *  a busy is set, and a press there is never dropped silently. */
+type View = { pool: Pool; busy: 'cancel' | 'discard' | null }
+
 /** The states a job is shown in while it lives on the node. */
 const ACTIVE = new Set(['running', 'failed', 'cancelled'])
 
@@ -132,6 +138,14 @@ function nextPool(prev: Pool, jobs: Job[]): Pool {
     if (!jobs.some((j) => j.job === id))
       return { seen, watch: { kind: 'gone', name: seen[id] ?? '' } }
   return { seen, watch: { kind: 'none' } }
+}
+
+/** True when a watch leaves the job shown it was: another job, another state,
+ *  or no job at all. The change a Cancel answered 204 waits for before its
+ *  Cancelling busy clears (D2). */
+function movedWatch(prev: Watch, next: Watch): boolean {
+  if (prev.kind !== 'job' || next.kind !== 'job') return true
+  return prev.job.job !== next.job.job || prev.job.state !== next.job.state
 }
 
 /** The status sentence of a failed job: the reason by the job's error key
@@ -210,15 +224,15 @@ export default function DownloadPanel({
   const statusId = `${uid}-download-status`
   const heading = useRef<HTMLHeadingElement>(null)
   const discard = useRef<HTMLButtonElement>(null)
-  const [pool, setPool] = useState<Pool>({
-    seen: {},
-    watch: { kind: 'none' },
+  const [view, setView] = useState<View>({
+    pool: { seen: {}, watch: { kind: 'none' } },
+    busy: null,
   })
+  const { pool, busy } = view
   /** The start count a discard dismissed the panel at: a later start shows it
    *  again, the same one never does (48.16). */
   const [dismissedAt, setDismissedAt] = useState<number | null>(null)
   const [pollStopped, setPollStopped] = useState(false)
-  const [busy, setBusy] = useState<'cancel' | 'discard' | null>(null)
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
   )
@@ -237,6 +251,13 @@ export default function DownloadPanel({
   // The poll runs: mirrored for the read below, the one callback of the poll
   // and the actions' reads alike.
   const pollingLive = useRef(false)
+
+  /** The in-flight action of the panel, set by its action and cleared by its
+   *  answer or by the read that follows it (the read's answer clears it in the
+   *  same update that shows the job's new state, DP1). */
+  function setBusyState(next: View['busy']) {
+    setView((prev) => (prev.busy === next ? prev : { ...prev, busy: next }))
+  }
 
   /** The read of GET /api/downloads (the poll and the actions' read at once):
    *  a failed read keeps the panel as it was, silently (48.20); a 401 stops the
@@ -268,15 +289,27 @@ export default function DownloadPanel({
         const absorbing = offered !== null
         offered = null
         const jobs = jobsOf(reply.body)
-        setPool((prev) =>
-          nextPool(
+        setView((prev) => {
+          const base: Pool =
             absorbing &&
-              (prev.watch.kind === 'done' || prev.watch.kind === 'gone')
-              ? { ...prev, watch: { kind: 'none' } }
-              : prev,
-            jobs,
-          ),
-        )
+            (prev.pool.watch.kind === 'done' || prev.pool.watch.kind === 'gone')
+              ? { ...prev.pool, watch: { kind: 'none' } }
+              : prev.pool
+          const next = nextPool(base, jobs)
+          // The Cancelling busy of a Cancel answered 204 goes with this
+          // answer, in this same update (D2, DP1): it clears when the job
+          // shown moves (another job, another state, or none) or when the
+          // starting watch it was shown under is absorbed, the changes the
+          // state's change below used to clear it on. The commit that shows
+          // the new state, Discard included, is thus the first that shows it
+          // with no busy set, and a press there is never dropped silently.
+          const nextBusy =
+            prev.busy === 'cancel' &&
+            (absorbing || movedWatch(base.watch, next.watch))
+              ? null
+              : prev.busy
+          return { pool: next, busy: nextBusy }
+        })
       })
       .catch(() => {
         // A rejection ages the line as a failed status does (63 SL.10), and
@@ -337,21 +370,13 @@ export default function DownloadPanel({
   // The state's change under the panel: running (or the start the 202 showed)
   // to cancelled or failed moves the focus to Discard (48.13, brief 50,
   // 50.1); a job this visit saw running turns done, and the list's rows and names are
-  // read again in place (48.17); the busy of a Cancel answered 204 goes with
-  // the state's change (D2), so the Discard of the new state is not refused by
-  // a Cancelling that already answered.
+  // read again in place (48.17). The busy of a Cancel answered 204 does not go
+  // here: the read that answers it clears it in the same update that shows the
+  // state's change (D2, DP1), so no commit shows Discard while a busy is set.
   const before = useRef(shown)
   useEffect(() => {
     const prev = before.current
     before.current = shown
-    if (
-      busy === 'cancel' &&
-      (prev.kind !== 'job' ||
-        shown.kind !== 'job' ||
-        shown.job.job !== prev.job.job ||
-        shown.job.state !== prev.job.state)
-    )
-      setBusy(null)
     if (
       (prev.kind === 'starting' ||
         (prev.kind === 'job' && prev.job.state === 'running')) &&
@@ -362,7 +387,7 @@ export default function DownloadPanel({
     } else if (prev.kind !== 'done' && shown.kind === 'done') {
       rereadRows()
     }
-  }, [shown, rereadRows, busy])
+  }, [shown, rereadRows])
 
   // The poll: every 2 s while the job shown runs, or while the panel shows the
   // start a 202 offered (section B, brief 50, 50.1: a read that fails leaves
@@ -401,7 +426,7 @@ export default function DownloadPanel({
     reply: Reply | undefined,
     name: string,
   ) {
-    setBusy(null)
+    setBusyState(null)
     if (reply === undefined) {
       setAlert({ text: t('request-failed'), signIn: false })
       void read()
@@ -447,7 +472,7 @@ export default function DownloadPanel({
           ? { job: shown.job, name: shown.name }
           : null
     if (target === null) return
-    setBusy('cancel')
+    setBusyState('cancel')
     const reply = await call(
       `/api/downloads/${encodeURIComponent(target.job)}`,
       {
@@ -466,13 +491,13 @@ export default function DownloadPanel({
   async function discardJob(button: HTMLElement) {
     if (busy !== null || shown.kind !== 'job') return
     const { job } = shown
-    setBusy('discard')
+    setBusyState('discard')
     const reply = await call(
       `/api/downloads/${encodeURIComponent(job.job)}?discard=1`,
       { method: 'DELETE' },
     ).catch(() => undefined)
     if (reply !== undefined && reply.ok) {
-      setBusy(null)
+      setBusyState(null)
       setDismissedAt(signal.count)
       setAlert(null)
       onStatus(t('download-discarded', job.name))

@@ -887,6 +887,43 @@ test('48.16 (brief 48 designer review D2): after a Cancel answered 204 in this v
   )
 })
 
+test('48.16 (DP1): a Discard pressed in the commit it appears, before the effects ran, is never dropped silently: it sends DELETE discard=1 or the button is aria-disabled', async () => {
+  let state = 'running'
+  const { bff, main } = await loaded({
+    downloads: () => reply(200, { jobs: [job(state)] }),
+    downloadCancel: () => {
+      state = 'cancelled'
+      return reply(204)
+    },
+  })
+  const panel = await panelOf(main)
+  // A MutationObserver callback runs as a microtask right after the commit
+  // that adds the button, before React's passive effects (which clear busy).
+  let pressed: { disabled: string | null } | null = null
+  const observer = new MutationObserver(() => {
+    const button = within(panel).queryByRole('button', {
+      name: en('download-discard'),
+    })
+    if (button && !pressed) {
+      pressed = { disabled: button.getAttribute('aria-disabled') }
+      fireEvent.click(button)
+    }
+  })
+  observer.observe(panel, { childList: true, subtree: true })
+  press(buttonIn(panel, en('download-cancel')))
+  await waitFor(() => expect(pressed, 'Discard appeared').not.toBeNull(), {
+    timeout: 5000,
+  })
+  observer.disconnect()
+  await act(async () => {})
+  await tick()
+  const sent = bff.to('DELETE', `${DOWNLOADS}/${JOB}?discard=1`).length
+  expect(
+    sent === 1 || pressed!.disabled === 'true',
+    `the press sent ${sent} DELETE and the button had aria-disabled=${pressed!.disabled}`,
+  ).toBe(true)
+})
+
 test('48.8 (brief 48 designer review D5): after a 504 whose jobs read finds no job, no Download panel shows and the focus stays in the form', async () => {
   const { main } = await loaded({
     downloads: { jobs: [] },
