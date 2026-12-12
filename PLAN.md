@@ -146,30 +146,6 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   - **19e.** (A requirement change, user 2026-12-06, replacing 19c's "drafts both the attached sidecars and separate small models".) The Draft model picker lists only the drafters the manager recognises (MTP, DFlash, DSpark, Eagle3), from the repo and from the models folder (by the `mtp-`/`dflash-`/`dspark-`/`eagle3-` name rule, Browse's show-all escape removed, user 2026-12-06); plain models are hidden, so draft-simple with a separate small model is no longer offered there. A profile that already names a plain draft model keeps it and shows it. Brief 46 (slices 19e-A, 19e-B). 19e-A built 2026-12-06; 19e-B (a draft from another Hugging Face repo) dropped 2026-12-09 as obsolete: brief 49 took every Hugging Face choice off the page and the manager refuses `hf-repo-draft` on every write since CM4 (designer, brief 53's audit); its review leftovers, the list error and the `model-profile-repo-rebased` state, went with it, and these may still apply to the folder-only draft picker, unchecked: the list error named twice by the group's aria-describedby (gate it on `listEmpty`), the UX state `model-profile-repo-rebased` whose draft click is a no-op (click None), and the designer's advice: A model file reached from another saved source starts empty, a kept plain draft whose spec-type names a drafter kind says so, shorter kept lines, drafter rows by base name, the Assets Drafter row in words, and a "Drafter file" label on the draft's folder field. Done when the picker lists no plain model and a saved plain draft still shows.
   R (one real load on this node: the user's GPU go-ahead). Done when each pick saves, renders and loads.
 
-### 20. Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06)
-
-The user wants tests and tuning (benchmark sweeps of a model profile on the GPUs) to run unattended,
-driven by agents from a non-active session (a remote SSH or a boot-time service): today every `pai`
-verb answers "Not authorized" there (polkit: `control` allow_active only, `configure` AUTH_SELF_KEEP).
-The user chose a framework feature over a local polkit rule. Design: `ARCHITECTURE.md` "Unattended
-clients: the group `pai-automation` and the right `tune`" (architect, 2026-12-06). The go-ahead per
-run stays the agents' rule.
-
-- AU1 done, committed with BLs4, its review's coverage pinned. Was: `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
-  entry, the two instance profile reads); everything else stays `configure`.
-- AU2 built (the `tune` action, the `pai-automation` rule first, the empty group; its texts the coordinator's wording, the design gave none).
-- AU3 (manager): `account=<name>` in every manager record: done (2026-12-12); AU3b done (its tests); the docs done (the nss lookup per record is the same cost the manager's other per-call lookups already pay).
-- AU4 (Windows) built 2026-12-12 (the MSI group, `allowed`, the pipe ACE from the looked-up SID, the CI steps; type-checked, first run in the next Windows CI); AU4b done (a membership test with ENABLED and deny-only, 0x17, refused; the group is created before the services start, WiX's ConfigureGroups runs Before="InstallFiles", so the pipe ACE built at start is right after an install, repair or upgrade; docs done: installer/AGENTS.md).
-- AU5 built, with its two regression guards.
-- Deploy check, with the user's go-ahead to add the member: from an SSH session `pai instance list`
-  answers, `pai server set --port` is refused, the journal shows `account=`.
-
-The user's choices (2026-12-06): their own account `emiliano` joins `pai-automation`; `tune` is widened
-to creating, copying and deleting model profiles and adding or removing a model in an instance profile
-(design amended 0d0d5a45); no lease for now; agents tune copies of model profiles and delete only what they created (a working rule, not enforced by the manager); agents keep the account's `pai` file rights over the models folder.
-
-Done when AU1 to AU5 pass their tests and the deploy check passes on this node.
-
 ### 1. Run llama-server as a service under `private-ai-manager`
 
 Covers: R8. Built, installed and running on this Linux node; on Windows it has run only in CI with the minimal
