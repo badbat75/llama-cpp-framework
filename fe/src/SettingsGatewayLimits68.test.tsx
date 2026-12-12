@@ -1369,9 +1369,16 @@ describe('68 GQ5a7 review', () => {
       settingsPut: (init) => put.answer(init),
     })
     fireEvent.click(gw.getByRole('radio', { name: en('bind-all') }))
+    // Save opens the confirm only once the change has made the section dirty.
+    await waitFor(() =>
+      expect(save().getAttribute('aria-disabled')).not.toBe('true'),
+    )
     clickSave()
-    await waitFor(() => expect(verb()).not.toBeNull())
-    const button = verb()!
+    const button = await waitFor(() => {
+      const found = verb()
+      expect(found).not.toBeNull()
+      return found!
+    })
     fireEvent.click(button)
     fireEvent.click(button)
     await gw.findByText(en('save-saving'))
