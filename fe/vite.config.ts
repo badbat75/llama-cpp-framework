@@ -8,5 +8,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    // A waitFor may now wait 5 s (setup.ts): the test must outlast it.
+    testTimeout: 15000,
   },
 })

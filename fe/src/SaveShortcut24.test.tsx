@@ -261,7 +261,10 @@ test('23 A8.1 (round 2): with the bar’s Save switched off by a save that runs,
 
 test('23 A8.1 (round 2): after leaving the page for one with no Save bar, Ctrl+S is not prevented: the listener is gone', async () => {
   const { main } = await SERVER_PAGE.open()
-  expect(chord(document.body), 'prevented on the Save-bar page').toBe(false)
+  // The page's effect installs the listener after the commit: poll for it.
+  await waitFor(() =>
+    expect(chord(document.body), 'prevented on the Save-bar page').toBe(false),
+  )
   window.location.hash = '#/'
   await within(screen.getByRole('main')).findByRole('list')
   // The bar's keydown listener is removed in its passive effect cleanup, which
