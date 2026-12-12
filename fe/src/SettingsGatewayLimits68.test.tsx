@@ -345,6 +345,8 @@ test('68 GQ.3: the no-queue line shows only while the queue length holds 0, in t
 })
 
 const memory = () => document.getElementById('gateway-settings-memory')
+/** The designer's review (2026-12-12): a figure and its unit never break. */
+const nb = (words: string) => words.replace(' ', '\u00a0')
 
 test.each([
   ['32', '32', '1 GiB'],
@@ -358,7 +360,7 @@ test.each([
     set('inFlight', inFlight)
     set('bodySize', bodySize)
     expect(memory()?.textContent?.trim()).toBe(
-      en('settings-gateway-memory', words, inFlight, bodySize),
+      en('settings-gateway-memory', nb(words), inFlight, bodySize),
     )
   },
 )
@@ -366,7 +368,7 @@ test.each([
 test('68 GQ.3: ticked boxes count their figure in use: the defaults read 1 GiB', async () => {
   await loaded()
   expect(memory()?.textContent?.trim()).toBe(
-    en('settings-gateway-memory', '1 GiB', '32', '32'),
+    en('settings-gateway-memory', nb('1 GiB'), '32', '32'),
   )
 })
 
@@ -1381,5 +1383,180 @@ describe('68 GQ5a7 review', () => {
     put.resolve(reply(204))
     await waitFor(() => expect(bff.to('GET', GET).length).toBeGreaterThan(1))
     expect(puts(bff), 'still one PUT after the answer').toHaveLength(1)
+  })
+})
+
+// ── GQ5b: the memory line past the node's RAM (68 GQ.13) ────────────────
+// Not pinned: the control column's placement (the designer's review of
+// 2026-12-12) is CSS, which jsdom does not apply.
+
+describe('68 GQ5b', () => {
+  const DEVICES = '/api/node/devices'
+  const MAX = 1024 * 1024 // 1024 x 1024 in MiB, 1 TiB
+  const ram = (ramMib: unknown) => ({ probedAt: null, devices: [], ramMib })
+  const OVER = (ramWords: string, inFlight = '1024', bodySize = '1024') =>
+    en(
+      'settings-gateway-memory-over-ram',
+      nb('1 TiB'),
+      inFlight,
+      bodySize,
+      nb(ramWords),
+    )
+  const max = () => {
+    set('inFlight', '1024')
+    set('bodySize', '1024')
+  }
+
+  test('GQ.13: a worst case past the RAM draws the same element as a Notice with the over-RAM text', async () => {
+    await loaded({ devices: ram(65536) })
+    const before = memory()!
+    max()
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+    const m = memory()!
+    expect(m, 'the same element').toBe(before)
+    expect(m.tagName).toBe('P')
+    expect(m.textContent?.trim()).toBe(OVER('64 GiB'))
+    expect(m.querySelector('svg'), 'the triangle-alert icon').not.toBeNull()
+    expect(m.querySelectorAll(':scope > span'), 'one span').toHaveLength(1)
+    expect(m.classList.contains('intro'), 'a Notice, not an intro').toBe(false)
+  })
+
+  test('GQ.13: the Notice stays in both inputs descriptions and is no live region', async () => {
+    await loaded({ devices: ram(65536) })
+    max()
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+    const m = memory()!
+    expect(describedBy(input('inFlight'))).toContain(m.id)
+    expect(describedBy(input('bodySize'))).toContain(m.id)
+    expect(m.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull()
+  })
+
+  test('GQ.13: the worst case is greater than the RAM only strictly: equal is the plain line, one MiB less is the Notice', async () => {
+    await loaded({ devices: ram(MAX) })
+    max()
+    await act(async () => {})
+    expect(memory()!.classList.contains('notice'), 'equal').toBe(false)
+    expect(memory()!.classList.contains('intro')).toBe(true)
+    cleanup()
+    startAt('#/')
+    await loaded({ devices: ram(MAX - 1) })
+    max()
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+  })
+
+  test('GQ.13: the RAM is written in the same format, a GiB figure with the no-break space', async () => {
+    await loaded({ devices: ram(1536) })
+    set('inFlight', '64')
+    set('bodySize', '32') // 2 GiB > 1.5 GiB
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+    expect(memory()!.textContent?.trim()).toBe(
+      en(
+        'settings-gateway-memory-over-ram',
+        nb('2 GiB'),
+        '64',
+        '32',
+        nb('1.5 GiB'),
+      ),
+    )
+  })
+
+  test('GQ.13: the memory line number and unit are joined by a no-break space', async () => {
+    await loaded()
+    set('inFlight', '48')
+    set('bodySize', '32')
+    expect(memory()!.textContent).toContain('1.5\u00a0GiB')
+    expect(memory()!.textContent).not.toContain('1.5 GiB')
+  })
+
+  test.each([
+    ['a failed read (a rejected fetch)', undefined],
+    ['a 500', () => reply(500, { key: 'internal', args: [] })],
+    ['a body without ramMib', { probedAt: null, devices: [] }],
+    ['ramMib 0, the host has no figure', ram(0)],
+    ['a ramMib that is not whole', ram(1.5)],
+    ['a ramMib that is a string', ram('65536')],
+  ] as [string, BffOptions['devices']][])(
+    'GQ.13: %s leaves the plain line, nothing blocks',
+    async (_n, devices) => {
+      await loaded(devices === undefined ? {} : { devices })
+      max()
+      await act(async () => {})
+      expect(memory()!.classList.contains('notice')).toBe(false)
+      expect(memory()!.textContent?.trim()).toBe(
+        en('settings-gateway-memory', nb('1 TiB'), '1024', '1024'),
+      )
+      expect(gw.queryByRole('alert'), 'no error of its own').toBeNull()
+    },
+  )
+
+  test('GQ.13: while the read is pending the line is plain, then the Notice appears with no further edit', async () => {
+    const read = held()
+    await loaded({ devices: (init) => read.answer(init) })
+    max()
+    await act(async () => {})
+    expect(memory()!.classList.contains('notice'), 'pending').toBe(false)
+    read.resolve(reply(200, ram(65536)))
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+  })
+
+  test('GQ.13: the RAM is read once at arrival, not with each edit nor by the poll', async () => {
+    const { bff } = await loaded({ devices: ram(65536) })
+    await waitFor(() => expect(bff.to('GET', DEVICES)).toHaveLength(1))
+    max()
+    set('inFlight', '10')
+    set('bodySize', '50')
+    await act(async () => {})
+    expect(bff.to('GET', DEVICES), 'one read').toHaveLength(1)
+  })
+
+  test('GQ.13: back under the RAM the Notice returns to the plain line', async () => {
+    await loaded({ devices: ram(65536) })
+    max()
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+    set('inFlight', '32')
+    set('bodySize', '32')
+    expect(memory()!.classList.contains('notice')).toBe(false)
+    expect(memory()!.textContent?.trim()).toBe(
+      en('settings-gateway-memory', nb('1 GiB'), '32', '32'),
+    )
+  })
+
+  test('GQ.13: an incomplete figure shows the incomplete line whatever the RAM', async () => {
+    await loaded({ devices: ram(1) })
+    await act(async () => {})
+    set('inFlight', '')
+    expect(memory()!.textContent?.trim()).toBe(
+      en('settings-gateway-memory-incomplete'),
+    )
+    expect(memory()!.classList.contains('notice')).toBe(false)
+  })
+
+  test('GQ.13: nothing refuses the save past the RAM', async () => {
+    const { bff } = await loaded({ devices: ram(65536) })
+    max()
+    await waitFor(() =>
+      expect(memory()!.classList.contains('notice')).toBe(true),
+    )
+    clickSave()
+    await waitFor(() => expect(puts(bff)).toHaveLength(1))
+  })
+
+  test('GQ.13: a 401 of the RAM read ends the session as the poll does (GQ.10)', async () => {
+    await loaded({
+      devices: () => reply(401, { key: 'session-required', args: [] }),
+    })
+    await screen.findByRole('heading', { level: 1, name: en('signin-title') })
   })
 })

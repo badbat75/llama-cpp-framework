@@ -418,15 +418,17 @@ function figValue(
 
 /** The memory line's `{0}` (GQ.3): the product in MiB, written as MiB under
  * 1024, as GiB under 1 048 576, else as TiB, one decimal with a trailing `.0`
- * dropped. The units stay in the code (AGENTS.md: units are not strings). */
+ * dropped. The figure and its unit join with a no-break space (68 GQ5b: the
+ * pair never breaks across lines). The units stay in the code (AGENTS.md:
+ * units are not strings). */
 function memoryWords(mib: number): string {
   const rounded = (n: number): string => {
     const r = Math.round(n * 10) / 10
     return Number.isInteger(r) ? `${r}` : r.toFixed(1)
   }
-  if (mib < 1024) return `${rounded(mib)} MiB`
-  if (mib < 1048576) return `${rounded(mib / 1024)} GiB`
-  return `${rounded(mib / 1048576)} TiB`
+  if (mib < 1024) return `${rounded(mib)}\u00a0MiB`
+  if (mib < 1048576) return `${rounded(mib / 1024)}\u00a0GiB`
+  return `${rounded(mib / 1048576)}\u00a0TiB`
 }
 
 /** The gateway row and the unit's state of a read: null when the body is not
@@ -563,6 +565,13 @@ export function GatewayBindSection({
     setPrevRead(interfaces.read)
     if (rereading && prevRead === 'pending') setRereading(false)
   }
+  // The node's RAM in whole MiB (68 GQ.13), read once at the section's
+  // arrival: the memory line compares its worst case with it. null while the
+  // read is pending, and for good when it fails or answers anything but a
+  // whole positive `ramMib` (the host's "no figure" is 0): the line then
+  // stays plain. Nothing waits on the read: a cold manager's first GPU probe
+  // takes its bound.
+  const [ramMib, setRamMib] = useState<number | null>(null)
 
   const list = interfaces.read === 'ok' ? interfaces.list : null
   const canonical = canonicalBind(mode, checked, list)
@@ -595,6 +604,38 @@ export function GatewayBindSection({
   useEffect(() => {
     addressLive.current = { mode, checked, portText }
   }, [mode, checked, portText])
+
+  // The node's RAM (68 GQ.13): one read at the section's arrival, after the
+  // page's settings read; the page's poll does not read it. A failed read
+  // says nothing of its own and blocks nothing; a 401 or 403 of it ends the
+  // session as the poll's does (GQ.10).
+  useEffect(() => {
+    let live = true
+    const readRam = async () => {
+      let reply: Reply
+      try {
+        reply = await call('/api/node/devices')
+      } catch {
+        return
+      }
+      if (!live) return
+      if (sessionEnded(reply)) {
+        onSignedOut('ended')
+        return
+      }
+      if (sessionRevoked(reply)) {
+        onSignedOut('revoked')
+        return
+      }
+      const ram = isRecord(reply.body) ? reply.body.ramMib : undefined
+      if (typeof ram === 'number' && Number.isInteger(ram) && ram > 0)
+        setRamMib(ram)
+    }
+    void readRam()
+    return () => {
+      live = false
+    }
+  }, [onSignedOut])
 
   // The rows of the list for the state the read is in (2.3): a pending or
   // failed read keeps the saved and the ticked names with no line, so the rows
@@ -703,6 +744,18 @@ export function GatewayBindSection({
   const memoryComplete = inFlightFigure !== null && bodySizeFigure !== null
   const queueOff =
     !figStates.queueLength.ticked && figStates.queueLength.text.trim() === '0'
+  // Past the node's RAM (68 GQ.13): the worst case, the product of the two
+  // figures in MiB, strictly greater than the RAM the arrival read kept.
+  // Equal is under, the plain line. The figures and the RAM narrow together
+  // here; null keeps the plain line: no RAM read, an incomplete figure, or a
+  // product at or under the RAM.
+  const overRam =
+    ramMib !== null &&
+    inFlightFigure !== null &&
+    bodySizeFigure !== null &&
+    inFlightFigure * bodySizeFigure > ramMib
+      ? { inFlight: inFlightFigure, bodySize: bodySizeFigure, ram: ramMib }
+      : null
 
   // The GQ.4 restart note and the Save's verb follow the unit's state.
   const running =
@@ -1474,16 +1527,35 @@ export function GatewayBindSection({
         onText={(text) => onFigText('bodySize', text)}
       />
       {/* The memory line (GQ.3): after the body size field, in both inputs'
-          descriptions, no live region (it follows typing). */}
-      <p className="intro" id={`${id}-memory`}>
-        {memoryComplete && inFlightFigure !== null && bodySizeFigure !== null
-          ? t(
-              'settings-gateway-memory',
-              memoryWords(inFlightFigure * bodySizeFigure),
-              String(inFlightFigure),
-              String(bodySizeFigure),
-            )
-          : t('settings-gateway-memory-incomplete')}
+          descriptions, no live region (it follows typing). Past the node's
+          RAM (68 GQ.13) the same element draws as a Notice, still in both
+          descriptions and still no live region. */}
+      <p className={overRam === null ? 'intro' : 'notice'} id={`${id}-memory`}>
+        {overRam !== null ? (
+          <>
+            <Icon name="triangle-alert" />
+            <span>
+              {t(
+                'settings-gateway-memory-over-ram',
+                memoryWords(overRam.inFlight * overRam.bodySize),
+                String(overRam.inFlight),
+                String(overRam.bodySize),
+                memoryWords(overRam.ram),
+              )}
+            </span>
+          </>
+        ) : memoryComplete &&
+          inFlightFigure !== null &&
+          bodySizeFigure !== null ? (
+          t(
+            'settings-gateway-memory',
+            memoryWords(inFlightFigure * bodySizeFigure),
+            String(inFlightFigure),
+            String(bodySizeFigure),
+          )
+        ) : (
+          t('settings-gateway-memory-incomplete')
+        )}
       </p>
       {/* The GQ.4 restart note, right before the Save, in its description. */}
       {running && (

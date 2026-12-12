@@ -576,6 +576,7 @@
   "settings-gateway-body-size-hint": "The largest request body the gateway reads; a larger one is refused (413). llama-server itself refuses bodies over 100 MiB, so a limit above 100 only changes which of the two refuses.\nDefault: 32 MiB. From 1 to 1024 MiB.",
   "settings-gateway-unit-requests": "requests",
   "settings-gateway-memory": "Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each).",
+  "settings-gateway-memory-over-ram": "Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each), more than this node's {3} of RAM. Fully loaded, the gateway could be stopped by the system for lack of memory.",
   "settings-gateway-memory-incomplete": "Memory for request bodies: shown once Requests in flight and Body size limit hold valid numbers.",
   "settings-gateway-restart-note": "The gateway is running: saving restarts it, and requests in progress are cut after 5 seconds.",
   "settings-gateway-settings-save": "Save gateway settings",

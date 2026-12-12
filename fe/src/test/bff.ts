@@ -1742,6 +1742,8 @@ export const EN: Record<string, string> = {
   'settings-gateway-unit-requests': 'requests',
   'settings-gateway-memory':
     'Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each).',
+  'settings-gateway-memory-over-ram':
+    "Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each), more than this node's {3} of RAM. Fully loaded, the gateway could be stopped by the system for lack of memory.",
   'settings-gateway-memory-incomplete':
     'Memory for request bodies: shown once Requests in flight and Body size limit hold valid numbers.',
   'settings-gateway-restart-note':
