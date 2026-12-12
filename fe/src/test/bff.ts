@@ -1580,8 +1580,6 @@ export const EN: Record<string, string> = {
   'instance-bind-saved-noport': 'Saved: it listens on {0}.',
   'instance-bind-saved-restart':
     'Saved: restart it to listen on port {0} on {1}.',
-  'instance-bind-saved-restarting':
-    'Saved: it restarts to listen on port {0} on {1}.',
   'instance-bind-saved-same':
     'Saved: it already listens on port {0} on {1}, so nothing restarts.',
   'instance-bind-restart-question':

@@ -521,12 +521,13 @@ export function InstanceAddress({
       void onSaved()
     } else if (runningNow.includes(id)) {
       if (viaRestart) {
-        // The page's own Restart, exactly as a click on it (BI.6). A head
-        // action in flight or a state that refuses it (66c review D2): no
-        // restart is sent, and the line says restart it to apply, as a save
-        // made while stopped (BI.7, 56 RO.14).
+        // The page's own Restart, exactly as a click on it (BI.6): the restart
+        // is sent, no Saved line is shown and the page's head carries the run's
+        // own status (BL6r). A head action in flight or a state that refuses it
+        // (66c review D2): no restart is sent, and the line says restart it to
+        // apply, as a save made while stopped (BI.7, 56 RO.14).
         if (onRestart()) {
-          setStatus(t('instance-bind-saved-restarting', savedPort, words))
+          setStatus('')
           setRestartAt(null)
         } else {
           setStatus(t('instance-bind-saved-restart', savedPort, words))

@@ -407,7 +407,7 @@ async function confirmRestart(bff: ReturnType<typeof fakeBff>) {
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
 }
 
-test('66c BI.6: Save and restart sends one PUT, then (running names this id) one restart, the head saying run-restarting and the section instance-bind-saved-restarting; the group is closed and the focus is on Save', async () => {
+test('66c BI.6: Save and restart sends one PUT, then (running names this id) one restart, the head saying run-restarting and no Saved line left in the section; the group is closed and the focus is on Save', async () => {
   const bff = await open(item('active'), {
     instanceAddress: () =>
       reply(200, { running: ['default'], notConverged: [] }),
@@ -419,13 +419,8 @@ test('66c BI.6: Save and restart sends one PUT, then (running names this id) one
       within(screen.getByRole('main')).getByText(en('run-restarting')),
     ).toBeTruthy(),
   )
-  await address.findByText(
-    en(
-      'instance-bind-saved-restarting',
-      '8600',
-      `${en('bind-localhost')}, eno1`,
-    ),
-  )
+  await waitFor(() => expect(address.queryByText(QUESTION())).toBeNull())
+  expect(address.queryByText(/^Saved:/), 'no Saved line').toBeNull()
   expect(address.queryByText(QUESTION()), 'group closed').toBeNull()
   expect(document.activeElement, 'focus').toBe(save())
   expect(puts(bff)).toHaveLength(1)
@@ -848,7 +843,7 @@ describe('66c review', () => {
     const words = `${en('bind-localhost')}, eno1`
     await address.findByText(en('instance-bind-saved-restart', '8600', words))
     expect(
-      address.queryByText(en('instance-bind-saved-restarting', '8600', words)),
+      address.queryByText(/restarts to listen/),
       'no restarting claim',
     ).toBeNull()
     expect(restarts(bff), 'no restart sent').toHaveLength(0)
@@ -893,20 +888,14 @@ describe('66c review', () => {
     expect(address.getByText('192.168.50.210')).toBeTruthy()
   })
 
-  test('66c review D2: with the head idle, exactly one restart is sent and the section says restarting (66c review D2)', async () => {
+  test('66c review D2: with the head idle, exactly one restart is sent and the section shows no Saved line (66c review D2)', async () => {
     const bff = await open(item('active'), {
       instanceAddress: () => reply(200, RUNNING),
     })
     await confirmRestart(bff)
-    await address.findByText(
-      en(
-        'instance-bind-saved-restarting',
-        '8600',
-        `${en('bind-localhost')}, eno1`,
-      ),
-    )
     await waitFor(() => expect(restarts(bff)).toHaveLength(1))
     await quiet(bff)
+    expect(address.queryByText(/^Saved:/), 'no Saved line').toBeNull()
     expect(restarts(bff)).toHaveLength(1)
   })
 })
@@ -917,7 +906,7 @@ describe('66c Dynamic save: the status takes the answer port', () => {
   const OUTSIDE = { dynamicPort: false, port: 8581 }
   const WORDS = `${en('bind-localhost')}, eno1`
 
-  test('a Dynamic save and restart on a running instance outside the pool says the drawn port (restarting)', async () => {
+  test('a Dynamic save and restart on a running instance outside the pool sends the restart and shows no Saved line', async () => {
     const bff = await open(item('active', OUTSIDE), {
       instanceAddress: () =>
         reply(200, {
@@ -930,12 +919,8 @@ describe('66c Dynamic save: the status takes the answer port', () => {
     click(dynamic())
     await confirmRestart(bff)
     await waitFor(() => expect(restarts(bff)).toHaveLength(1))
-    await address.findByText(
-      en('instance-bind-saved-restarting', '23620', WORDS),
-    )
-    expect(
-      address.queryByText(en('instance-bind-saved-restarting', '8581', WORDS)),
-    ).toBeNull()
+    await quiet(bff)
+    expect(address.queryByText(/^Saved:/), 'no Saved line').toBeNull()
   })
 
   test('a Dynamic save made while stopped and running at the answer says the drawn port (restart)', async () => {
@@ -1021,5 +1006,23 @@ describe('BL6p2: the restart question names no instance', () => {
     const text = await ask(item('active', { dynamicPort: false, port: 8581 }))
     expect(text).toBe(TEXT)
     expect(text).not.toContain('Main')
+  })
+})
+
+describe('BL6r: the restarting line goes at the click on Restart', () => {
+  const RUNNING = { running: ['default'], notConverged: [] }
+
+  // The restart's answer is held for the whole test: the line must not wait
+  // for it. (The refused-restart guard is pinned by 66c review D2 above.)
+  test('Restart chosen: once the restart POST is sent, the section shows no Saved line', async () => {
+    const held = deferred()
+    const bff = await open(item('active'), {
+      instanceAddress: () => reply(200, RUNNING),
+      run: () => held.promise,
+    })
+    await confirmRestart(bff)
+    await waitFor(() => expect(restarts(bff)).toHaveLength(1))
+    await quiet(bff)
+    expect(address.queryByText(/^Saved:/), 'no Saved line').toBeNull()
   })
 })

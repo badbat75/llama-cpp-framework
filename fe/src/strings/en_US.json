@@ -219,7 +219,6 @@
   "instance-bind-saved": "Saved: it listens on port {0} on {1}.",
   "instance-bind-saved-noport": "Saved: it listens on {0}.",
   "instance-bind-saved-restart": "Saved: restart it to listen on port {0} on {1}.",
-  "instance-bind-saved-restarting": "Saved: it restarts to listen on port {0} on {1}.",
   "instance-bind-saved-same": "Saved: it already listens on port {0} on {1}, so nothing restarts.",
   "instance-bind-restart-question": "Save the new address and restart it? It stops answering while it starts again and reloads its models.",
   "instance-bind-restart-confirm": "Save and restart",
