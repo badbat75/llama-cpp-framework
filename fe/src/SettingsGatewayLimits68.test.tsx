@@ -1339,3 +1339,47 @@ describe('68 GQ5a6 review', () => {
     },
   )
 })
+
+describe('68 GQ5a7 review', () => {
+  /** The verb button of the public confirm. */
+  const verb = () =>
+    gw.queryByRole('button', { name: en('settings-gateway-confirm-save') })
+
+  test('D1 (GQ.5): the confirm verb pressed twice while its PUT is held sends one PUT and shows the saved state once (GQ5a7 review)', async () => {
+    const put = held()
+    const { bff } = await loaded({
+      settingsPut: (init) => put.answer(init),
+    })
+    fireEvent.click(gw.getByRole('radio', { name: en('bind-all') }))
+    clickSave()
+    await waitFor(() => expect(verb()).not.toBeNull())
+    const button = verb()!
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await gw.findByText(en('save-saving'))
+    // Let a second submit's fetch, if any, reach the fake.
+    await act(async () => {})
+    expect(puts(bff), 'one PUT while the first is in flight').toHaveLength(1)
+    put.resolve(reply(204))
+    await gw.findByText(en('settings-gateway-settings-saved-stopped'))
+    expect(puts(bff), 'still one PUT after the answer').toHaveLength(1)
+    gw.getByText(en('settings-gateway-settings-saved-stopped')) // throws on a second copy
+  })
+
+  test('D1b (GQ.5): the plain Save pressed twice while its PUT is held sends one PUT (GQ5a7 review)', async () => {
+    const put = held()
+    const { bff } = await loaded({
+      settingsPut: (init) => put.answer(init),
+    })
+    set('inFlight', '16')
+    const button = save()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await gw.findByText(en('save-saving'))
+    await act(async () => {})
+    expect(puts(bff), 'one PUT while the first is in flight').toHaveLength(1)
+    put.resolve(reply(204))
+    await waitFor(() => expect(bff.to('GET', GET).length).toBeGreaterThan(1))
+    expect(puts(bff), 'still one PUT after the answer').toHaveLength(1)
+  })
+})

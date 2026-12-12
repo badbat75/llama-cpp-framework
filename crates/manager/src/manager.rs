@@ -761,8 +761,9 @@ fn observer_role() -> Result<i32, (i32, String)> {
     // The read timeout: a peer that connects and sends no request would hold
     // its slot forever; past this wait the request read times out and the slot
     // is freed. The bff sends its request at once, so this only catches a peer
-    // that goes silent; 5 s matches the observer's answer bound (ARCHITECTURE.md,
-    // "The bff": the socket that does not answer within 5 s is 503).
+    // that goes silent; the observer's answer bound is `OBSERVER_TIMEOUT`
+    // (`crates/bff/src/lib.rs`): the socket that does not answer within it is
+    // 503.
     let read_timeout = Duration::from_secs(5);
     // The accept blocks: nothing else is checked between connections, the
     // observer always runs (ARCHITECTURE.md, "Always running, and the node's

@@ -24,9 +24,10 @@ use std::time::{Duration, Instant};
 mod runtime_tests;
 
 /// A served connection's write timeout: a peer that stops reading ends its
-/// connection past it, the 5 s the production read timeout carries
-/// (ARCHITECTURE.md, LV "The bff": the socket that does not answer within
-/// 5 s is 503).
+/// connection past it, the wait the production read timeout carries
+/// (`observer_role` in `crates/manager/src/manager.rs`); the bff's bound for
+/// the socket is `OBSERVER_TIMEOUT` (`crates/bff/src/lib.rs`): a socket that
+/// does not answer within it is 503.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The grace a tail's reader gets after the child is gone before the read

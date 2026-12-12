@@ -531,6 +531,13 @@ export function GatewayBindSection({
   // closes it and returns the focus to Save.
   const [askOpen, setAskOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The write's guard (68 GQ5a7 review D1, as InstanceAddress does for 66c's
+  // D1): a ref, set at `submit`'s entry before its first await, so a second
+  // press of the public confirm's verb (aria-disabled only while saving, its
+  // click still landing) or of Save lands nowhere even before the busy
+  // render; cleared in endSave, where the save ends on every path the
+  // section stays on.
+  const writing = useRef(false)
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<SectionAlert | null>(null)
   // The fresh row of a 409 (BC.10, GQ.9): which fields clashed, the address as
@@ -794,6 +801,7 @@ export function GatewayBindSection({
    * page's poll resumes 5 s later (59 GL.3). A revoked session leaves the
    * page without it, as the keys card's does (61 GK.11). */
   const endSave = () => {
+    writing.current = false
     setBusy(false)
     onAction(false)
   }
@@ -1078,6 +1086,11 @@ export function GatewayBindSection({
    * (BC.9, GQ.7). The value holds only what changed: the address when either
    * of its controls did, and the figures that moved (GQ.5). */
   const submit = async () => {
+    // 68 GQ5a7 review D1: the guard is set here, synchronously, so the verb
+    // of an open confirm group (or Save) sends one PUT however often it is
+    // pressed; endSave clears it when the save ends.
+    if (writing.current) return
+    writing.current = true
     const port = Number(portText.trim())
     const value: Record<string, unknown> = {}
     if (addressDirty) {
