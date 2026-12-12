@@ -7192,7 +7192,7 @@ A phase that still fails intermittently alone (the `Err(Unavailable)` seen near 
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m built 2026-12-12 (uncommitted, the commit to follow; `failovers_total` in its fix round), GW5 onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d)
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m built 2026-12-12 (0e1ddf16, `failovers_total` in its fix round), GW5 onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d)
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -7707,7 +7707,7 @@ Every one is doable before the director.
   before the stub ends; the client's drop closes the stub's socket within 1 s before headers and mid-stream; two concurrent requests take two backends of one token; a refused connect and a 503 go to the second once, a 500
   and a cut stream do not; 404, 413, 429, 502, 503, 508; tokens from `usage` and `timings`; no prompt in any line; the 5 s stop; the unit disabled, the package requiring nothing. On this node: one real client
   against `embedding` (the user's go-ahead), and a check that the probes do not fill the instance's journal.
-- **GW4m, metrics** (after GW4; the switch and affinity rows come with GW7 and GW5): built 2026-12-12, uncommitted, the commit to follow (`crates/gateway/src/metrics.rs`, fed from `line.rs`'s drop, the facts read in `relay.rs` `facts_of`), with `queued` (GQ1); its fix round adds `failovers_total`, a counter by `model`, one per request whose line has `retried: true` (done when a refused connect that goes to the second backend moves it by 1 and a first-try answer does not), token counts read as JSON integers only and the `*_ms` rule above. Done when: 401 without a key; the text parses by a reader in the test, every histogram ending in `+Inf` equal to its count; after two stub answers the token and second
+- **GW4m, metrics** (after GW4; the switch and affinity rows come with GW7 and GW5): built 2026-12-12, committed as 0e1ddf16 (`crates/gateway/src/metrics.rs`, fed from `line.rs`'s drop, the facts read in `relay.rs` `facts_of`), with `queued` (GQ1); its fix round adds `failovers_total`, a counter by `model`, one per request whose line has `retried: true` (done when a refused connect that goes to the second backend moves it by 1 and a first-try answer does not), token counts read as JSON integers only and the `*_ms` rule above. Done when: 401 without a key; the text parses by a reader in the test, every histogram ending in `+Inf` equal to its count; after two stub answers the token and second
   counters are the sums of their `timings`, cached apart from processed; an answer with `usage` alone moves the untimed pair and no seconds; a cancelled stream counts once and adds no token; 100 unknown model names add no series; no key id or address in the text.
 - **GW5, conversation affinity.** Done when: growing turns stay on one backend while another is idle, another first message goes to the other, a down one moves and sticks, the table is bounded.
 - **GW6a, the two keys** and their verbs, `pai instance group` and `gateway-start`, the boot rule, `startable` and `group` in the rows. Done when: a non-member is refused; an unmarked stopped instance is not startable; a second boot member is refused.
@@ -9070,9 +9070,11 @@ placement and the engine's device names.
   a fixture tree) joined by PCI address with the manager's own Vulkan child (`pai-manager vulkan-probe`, cached 600 s) by
   `pai_core::vulkan::join`. Each row (`vulkan::NodeGpu`) carries `pci`, `vendor`, `name` (the Vulkan device's on Linux, the
   device's own on Windows), `driver`, `version` and the Vulkan driver. D-Bus: `(s name, s version, s kernel, s vulkan,
-  a(sssssbssstt) gpus, t memory_read_at)` since LM3 (the row's last three fields are the live memory); the bff serves it
-  at `GET /api/node` (10 s bound), the page's GPUs section, and since LM4 sends each row's `memory` and `memoryReason`
-  and a top-level `memoryReadAt`. Read before LM3, the row was `a(sssssbss)`.
+  a(sssssbss) gpus)` (`dbus.rs` `NodeInfoRow`); the bff serves it at `GET /api/node` (10 s bound), the page's GPUs section.
+  LM3 and LM4 added the live memory to the row (`a(sssssbssstt)`, a top-level `memory_read_at`, the bff's `memory`,
+  `memoryReason` and `memoryReadAt`); M7 (1528e692, pipe `PROTOCOL` 12) took it out again, so the node read carries no GPU
+  memory and VRAM comes only from the observer (`/api/node/metrics` and its history, "Always running, and the node's
+  metrics").
 - amdgpu exposes `mem_info_vram_total` and `mem_info_vram_used`, each "the total amount of [currently used] VRAM in bytes", and
   `product_name`, "the product name as returned from the FRU", "only available for certain server cards" (kernel docs, amdgpu
   "GPU Memory Usage Information" and "product_name", https://docs.kernel.org/gpu/amdgpu/driver-misc.html). On this node they
