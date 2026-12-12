@@ -300,3 +300,27 @@ fn m3_a_body_with_no_known_tag_keeps_log_bad_request() {
     let st = ask(&sampler, &FakeMembers::always(), &json!({"Hist": {}}));
     assert_eq!(st.frames(), vec![json!({"error": "log-bad-request"})]);
 }
+
+/// M3: each range spans its duration, `step * buckets` seconds, read from the
+/// served frames alone (the step of the frame and the bucket count of a
+/// series): 1h, 4h, 24h, 7d and 30d. A reordered or retuned `TIERS` turns it red.
+#[test]
+fn m3_each_range_spans_its_duration() {
+    const SPANS: [(&str, u64); 5] = [
+        ("1h", 3_600),
+        ("4h", 14_400),
+        ("24h", 86_400),
+        ("7d", 604_800),
+        ("30d", 2_592_000),
+    ];
+    let sampler = seeded(1, 3);
+    for (range, span) in SPANS {
+        let st = ask(&sampler, &FakeMembers::always(), &req(json!(range)));
+        let frames = st.frames();
+        let series = flat(&frames);
+        assert!(!series.is_empty(), "{range}");
+        let step = frames[0]["step"].as_u64().expect("step");
+        let buckets = series[0].1["buckets"].as_array().expect("buckets").len() as u64;
+        assert_eq!(step * buckets, span, "{range}");
+    }
+}
