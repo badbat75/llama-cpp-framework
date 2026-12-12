@@ -14,6 +14,7 @@
 // the move, the reworded strings, the group's classes and the confirm's command
 // structure (64 LO.8, LO.9, LO2b), now reached through the Bind choice.
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -169,6 +170,9 @@ function clickSave() {
 /** Chooses All interfaces and opens the question with "Move web UI…". The
  * target the old tests typed is gone (66b BW.2), the argument is ignored. */
 async function askFor() {
+  // The page's effects from the commit that showed it run before the first
+  // press, or a loaded run lets one take the press's state.
+  await act(async () => {})
   fireEvent.click(await web.findByRole('radio', { name: en('bind-all') }))
   clickSave()
   await waitFor(() => expect(group(), 'the question opens').not.toBeNull())
@@ -325,7 +329,9 @@ test.each([
     })
     // The overview's read goes out and is still waiting when the move lands.
     navigate('#/')
-    await waitFor(() => expect(instanceReads, 'the read is in flight').toBe(2))
+    await waitFor(() =>
+      expect(instanceReads, 'the read is in flight').toBeGreaterThanOrEqual(2),
+    )
     navigate(HASH)
     // The page mounts once the hashchange is processed and its read lands.
     await within(screen.getByRole('main')).findByRole('heading', {

@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -94,6 +95,16 @@ function copyButton(main: HTMLElement): HTMLElement | null {
   return within(main).queryByRole('button', { name: COPY })
 }
 
+/** The Copy this page button once it is pressable: PageCopy marks itself
+ * mounted in an effect after the commit that adds the button, and an answer
+ * that lands before the effect ran is dropped, so the effects are flushed
+ * before any press (a press under load could land first and no Copied. came). */
+async function copyReady(main: HTMLElement): Promise<HTMLElement> {
+  const button = await within(main).findByRole('button', { name: COPY })
+  await act(async () => {})
+  return button
+}
+
 /** The status line of the copy button (17 U17f.8: the page's actions sit in one
  * div, and the copy's status line is the div's next sibling, outside it). */
 function statusOf(button: HTMLElement): HTMLElement | null {
@@ -179,7 +190,7 @@ test('17 U17f.1: en_US.json has the three keys of the copy, with the English of 
 
 test('17 U17f.2: About shows the button once the read answered, after the list, with a decorative copy icon and its status line empty', async () => {
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   const list = main.querySelector('dl')!
   expect(
     list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -197,7 +208,7 @@ test('17 U17f.2: About shows the button once the read answered, after the list, 
 test('17 U17f.2: Node info shows the button after Read again, before its status line, once the read answered', async () => {
   const { main } = await openNode()
   const again = within(main).getByRole('button', { name: 'Read again' })
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   expect(
     again.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
     'the button follows Read again',
@@ -214,7 +225,7 @@ test('17 U17f.2: no button while About reads, nor when its read fails', async ()
   await within(main).findByText('Loading the versions…')
   expect(copyButton(main), 'not while loading').toBeNull()
   pending.resolve(reply(200, VERSION_HOST))
-  await within(main).findByRole('button', { name: COPY })
+  await copyReady(main)
 
   cleanup()
   const { main: failed } = await openAbout({
@@ -230,7 +241,7 @@ test('17 U17f.2: no button while Node info reads, nor when its read fails', asyn
   await within(main).findByText("Loading the node's information…")
   expect(copyButton(main), 'not while loading').toBeNull()
   pending.resolve(reply(200, NODE))
-  await within(main).findByRole('button', { name: COPY })
+  await copyReady(main)
 
   cleanup()
   const { main: failed } = await openNode({
@@ -248,7 +259,7 @@ test('17 U17f.3: About: one writeText with the lines of the page, from About to 
   )
   stubClipboard(writeText)
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
   expect(writeText.mock.calls[0]).toEqual([ABOUT_TEXT])
@@ -262,7 +273,7 @@ test('17 U17f.4 (amended by 64 LO.6): Node info: one writeText with the host lis
   )
   stubClipboard(writeText)
   const { main } = await openNode()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   const [readAt, updated, asOf] = Array.from(
     main.querySelectorAll('time'),
     (el) => el.textContent ?? '',
@@ -300,7 +311,7 @@ test('64 LO.6: Copy this page writes Gateway: Not installed after the framework 
   navigate('#/node')
   const main = screen.getByRole('main')
   await within(main).findByRole('heading', { level: 1, name: NODE.name })
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
   const lines = writeText.mock.calls[0]![0].split('\n')
@@ -329,7 +340,7 @@ test("33 E1.8 (amended by 64 LO.6): Copy this page leaves the Hugging Face secti
   // The section has read its account: its name is on the page, so the copy
   // would carry it if the section were not left out.
   await findText(main, 'Connected as alice.')
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   const [readAt, updated, asOf] = Array.from(
     main.querySelectorAll('time'),
     (el) => el.textContent ?? '',
@@ -355,7 +366,7 @@ test('17 U17f.4: Node info: a fact the reply lacks is copied as its muted word, 
   const { main } = await openNode({
     node: reply(200, { ...NODE, os: null, vulkan: 'failed', gpus: [blank] }),
   })
-  fireEvent.click(await within(main).findByRole('button', { name: COPY }))
+  fireEvent.click(await copyReady(main))
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
   const lines = writeText.mock.calls[0]![0].split('\n')
   for (const line of [
@@ -389,7 +400,7 @@ test('17 U17f.5: after a copy the status reads Copied., the focus stays on the b
   })
   stubClipboard(writeText)
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   button.focus()
   fireEvent.click(button)
   await waitFor(() => expect(statusOf(button)?.textContent).toBe(COPIED))
@@ -412,7 +423,7 @@ test('17 U17f.5: after a copy the status reads Copied., the focus stays on the b
 test('17 U17f.6: no clipboard (plain HTTP): the facts are selected, the status says so, the focus stays on the button', async () => {
   Reflect.deleteProperty(navigator, 'clipboard')
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   button.focus()
   fireEvent.click(button)
   await waitFor(() => expect(statusOf(button)?.textContent).toBe(SELECTED))
@@ -427,7 +438,7 @@ test('17 U17f.6: no clipboard (plain HTTP): the facts are selected, the status s
 test('17 U17f.6: writeText rejecting: the same selection and status on Node info, no Copied.', async () => {
   stubClipboard(() => Promise.reject(new Error('denied')))
   const { main } = await openNode()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   button.focus()
   fireEvent.click(button)
   await waitFor(() => expect(statusOf(button)?.textContent).toBe(SELECTED))
@@ -442,7 +453,7 @@ test('17 U17f.6: writeText rejecting: the same selection and status on Node info
 test('17 U17f.6: with no clipboard, a second press empties the status before it sets it again, so the DOM changes and it is said again', async () => {
   Reflect.deleteProperty(navigator, 'clipboard')
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   fireEvent.click(button)
   await waitFor(() => expect(statusOf(button)?.textContent).toBe(SELECTED))
   const status = statusOf(button)!
@@ -465,7 +476,7 @@ test('17 U17f.6: with no clipboard, a second press empties the status before it 
 
 test('17 U17f.8: About: Copy alone in a div.page-actions, its status line right after the div and outside it', async () => {
   const { main } = await openAbout()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   const actions = button.parentElement as HTMLElement
   expect(actions.tagName, 'a div').toBe('DIV')
   expect(actions.className, 'the page actions').toBe('page-actions')
@@ -482,7 +493,7 @@ test('17 U17f.8: About: Copy alone in a div.page-actions, its status line right 
 
 test("17 U17f.8: Node info: Read again and Copy in one div.page-actions, Copy's status right after it, then Read again's status", async () => {
   const { main } = await openNode()
-  const button = await within(main).findByRole('button', { name: COPY })
+  const button = await copyReady(main)
   const actions = button.parentElement as HTMLElement
   expect(actions.className, 'the page actions').toBe('page-actions')
   expect(

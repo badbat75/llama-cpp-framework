@@ -406,6 +406,9 @@ test('48.16: Discard sends discard=1, reads Discarding while it runs, then the p
     downloadDiscard: () => gate.promise,
   })
   const panel = await panelOf(main)
+  // The panel's effects from the commit that showed the job run before the
+  // press (DP1's gap), or a loaded run drops it.
+  await act(async () => {})
   press(buttonIn(panel, en('download-discard')))
   await waitFor(() =>
     expect(
@@ -432,7 +435,7 @@ test('48.16: Discard sends discard=1, reads Discarding while it runs, then the p
       'the panel goes',
     ).toBeNull(),
   )
-  const line = within(main).getByText(en('download-discarded', JOB_NAME))
+  const line = await within(main).findByText(en('download-discarded', JOB_NAME))
   expect(line.closest('[role="status"]'), 'the list status line').not.toBeNull()
   await waitFor(() =>
     expect(document.activeElement, 'focus on the page heading').toBe(

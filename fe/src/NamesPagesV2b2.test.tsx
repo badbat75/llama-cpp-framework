@@ -542,6 +542,10 @@ test('28 V2b.1 (review item 2): Read again on an instance profile whose name was
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // The page's passive effects from the last commit run before the press: one
+  // pending inside the click's render takes the handler's flag without moving
+  // the focus (flushEffects, test/bff.ts), which a loaded run lets happen.
+  await act(async () => {})
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
@@ -888,6 +892,10 @@ test('28 V2b.1 (round 3 N2): Read again with only a reference unread moves the f
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // The page's passive effects from the last commit run before the press: one
+  // pending inside the click's render takes the handler's flag without moving
+  // the focus (flushEffects, test/bff.ts), which a loaded run lets happen.
+  await act(async () => {})
   again.focus()
   fireEvent.click(again)
   await act(async () => {
@@ -971,6 +979,10 @@ test('28 V2b.1 (round 4 F1): Read again in the Server profile picker, the curren
     name: en('read-again'),
   })
   const before = namesReads(bff)
+  // The page's passive effects from the last commit run before the press: one
+  // pending inside the click's render takes the handler's flag without moving
+  // the focus (flushEffects, test/bff.ts), which a loaded run lets happen.
+  await act(async () => {})
   again.focus()
   fireEvent.click(again)
   await waitFor(() => expect(namesReads(bff)).toBeGreaterThan(before))
