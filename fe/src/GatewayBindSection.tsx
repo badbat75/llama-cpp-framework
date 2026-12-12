@@ -253,8 +253,10 @@ export function refusalMark(
 
 /** One of the five limits of the `gateway` row (GQ.2; the fifth, the
  * conversation stickiness, 75 AT.2): the file's line (`value`, null when the
- * line is absent) and the figure in use. */
-export type Figure = { value: number | null; effective: number }
+ * line is absent) and the figure in use. The bff sends the line as the file
+ * holds it, so `value` may be a string: `figuresOf` reads a whole-digits
+ * string as its number and any other string is held as written (77 KA.1). */
+export type Figure = { value: number | string | null; effective: number }
 
 /** The five limits of the `gateway` row (GQ.2, 75 AT.2). */
 export type Figures = {
@@ -266,19 +268,25 @@ export type Figures = {
 }
 
 /** The `gateway` row's five figures, null when the row or one of them is of
- * another shape (the page's read fails with it, GQ.1, 75 AT.2). */
+ * another shape (the page's read fails with it, GQ.1, 75 AT.2). A figure's
+ * `value` is read as the API sends it: null, absent, a number, or the file's
+ * line as text, a whole-digits string reading as its number and any other
+ * string held as written (77 KA.1). */
 export function figuresOf(v: unknown): Figures | null {
   if (!isRecord(v)) return null
   const one = (x: unknown): Figure | null => {
     if (!isRecord(x)) return null
     if (typeof x.effective !== 'number') return null
-    if (
-      x.value !== undefined &&
-      x.value !== null &&
-      typeof x.value !== 'number'
-    )
-      return null
-    return { value: x.value ?? null, effective: x.effective }
+    if (x.value === undefined || x.value === null)
+      return { value: null, effective: x.effective }
+    if (typeof x.value === 'number')
+      return { value: x.value, effective: x.effective }
+    if (typeof x.value === 'string')
+      return {
+        value: /^\d+$/.test(x.value) ? Number(x.value) : x.value,
+        effective: x.effective,
+      }
+    return null
   }
   const inFlight = one(v.inFlight)
   const queueLength = one(v.queueLength)
@@ -412,10 +420,13 @@ function figShown(name: FigureName, f: Figure): string {
 
 /** The clash line's value words of one limit (GQ.9): the fresh figure with
  * its unit. The stickiness reads the field's own unit (75 AT.8): whole minutes
- * as minutes, else the file's seconds. */
-function clashWords(name: FigureName, value: number): string {
+ * as minutes, else the file's seconds. A line held as written (77 KA.1) reads
+ * as written, the stickiness's seconds with it. */
+function clashWords(name: FigureName, value: number | string): string {
   if (name === 'affinityTtl')
-    return value % 60 === 0 ? `${value / 60} min` : `${value} s`
+    return typeof value === 'number' && value % 60 === 0
+      ? `${value / 60} min`
+      : `${value} s`
   return `${String(value)} ${FIGURE_UNIT[name]()}`
 }
 
@@ -426,6 +437,10 @@ function clashWords(name: FigureName, value: number): string {
  * rounded to minutes, the exact seconds a line under the field names while the
  * field stays clean (75 AT.4). */
 function figState(name: FigureName, f: Figure): FigureState {
+  // A string value is a line the manager refuses, held as written
+  // (77 KA.1): the field loads it unticked, as written, the save's
+  // checks the one that says so.
+  if (typeof f.value === 'string') return { ticked: false, text: f.value }
   const shown = f.value === null ? f.effective : f.value
   return {
     ticked: f.value === null,
@@ -646,7 +661,7 @@ export function GatewayBindSection({
     return (
       name === 'affinityTtl' &&
       ttlEdited &&
-      figures.affinityTtl.value !== null &&
+      typeof figures.affinityTtl.value === 'number' &&
       figures.affinityTtl.value % 60 !== 0
     )
   }
@@ -833,7 +848,9 @@ export function GatewayBindSection({
   // seconds and the line stays away while the edit stands.
   const ttlSeconds = figures.affinityTtl.value
   const ttlExact =
-    ttlSeconds !== null && ttlSeconds % 60 !== 0 && !figDirty('affinityTtl')
+    typeof ttlSeconds === 'number' &&
+    ttlSeconds % 60 !== 0 &&
+    !figDirty('affinityTtl')
       ? ttlSeconds
       : null
 

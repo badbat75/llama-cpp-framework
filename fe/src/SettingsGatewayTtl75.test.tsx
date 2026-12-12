@@ -172,11 +172,6 @@ test.each([
     'an affinityTtl whose effective is a string',
     (row: Record<string, unknown>) => (row.affinityTtl = { effective: '3600' }),
   ],
-  [
-    'an affinityTtl whose value is a string',
-    (row: Record<string, unknown>) =>
-      (row.affinityTtl = { value: 'x', effective: 3600 }),
-  ],
 ])('75 AT.2: %s fails the Gateway page read', async (_n, mutate) => {
   const settings = body()
   mutate(settings.settings.gateway as unknown as Record<string, unknown>)
@@ -185,6 +180,18 @@ test.each([
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate('#/settings/gateway')
   await screen.findByText(en('settings-failed'))
+})
+
+// 77 KA.1: a string `value` no longer fails the read (it failed it before,
+// and this case pinned that): the string loads the field as written.
+test("77 KA.1: an affinityTtl whose value is the string 'x' loads as written, the read standing", async () => {
+  const settings = body()
+  ;(
+    settings.settings.gateway as unknown as Record<string, unknown>
+  ).affinityTtl = { value: 'x', effective: 3600 }
+  await loaded({ settings })
+  expect(box().checked, 'the box is unticked').toBe(false)
+  expect(input().value, 'the string loads as written').toBe('x')
 })
 
 // ── AT.3, AT.4: loaded ──────────────────────────────────────────────────

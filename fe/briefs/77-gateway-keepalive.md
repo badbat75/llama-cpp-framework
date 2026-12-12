@@ -125,7 +125,7 @@ At 200 % text the same, a label wrapping on two lines at most. No sideways scrol
   a figure's `value` as `null`, absent, a number, or a string. A string of whole digits reads as its
   number (`"7200"` as 7200: AT.3 and AT.4's minute logic, `sentFigures`, the clash line and every
   comparison see the number). Any other string (a hand-edited line the manager refuses, the row's
-  `reason` then set) loads the field unticked with the input holding the string as written, clean;
+  `reason` then set) loads the field unticked with the input holding the string as written, and it counts as changed (the existing GQ.6 rule), so Save can run its check and refuse it;
   the save's check (GQ.6) marks it `field-error-number` at the next Save, since every unticked box
   is checked. `effective` must still be a number. Applies to the nine figures alike. Tests: a row
   with `"48"` loads `48` unticked; `affinityTtl` `"90"` shows `2` and the exact line (AT.4); a save
