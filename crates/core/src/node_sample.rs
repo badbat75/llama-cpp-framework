@@ -325,6 +325,14 @@ impl History {
         self.series.len()
     }
 
+    /// The names of the series the history holds, in name order (the History
+    /// answer serves them so, ARCHITECTURE.md, "The wire").
+    pub fn series_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.series.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
     /// The tier's whole ring, oldest first, ending with the bucket holding
     /// `now_s`; an unknown series is an empty list. A slot that holds another
     /// generation, and a position before the first sample, are gaps.

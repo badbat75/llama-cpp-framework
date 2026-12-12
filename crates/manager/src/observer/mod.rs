@@ -8,6 +8,7 @@
 use pai_core::{
     client::pipe::{read_frame, write_frame, FrameError, MAX_FRAME},
     log_view::display_lines,
+    node_sample::TIERS,
     paths::valid_instance_id,
 };
 use serde_json::{json, Value};
@@ -214,16 +215,20 @@ enum Request {
     Follow { log: Log, after: Option<String> },
     // The node's live sample: the newest one, or null before the first step.
     Live,
+    // The history of one tier (index into `TIERS`).
+    History { tier: usize },
 }
 
 /// The request a frame's body holds, with the principal the bff vouches for.
-/// A `Live` body whose `principal` is no string, or which is no object naming
-/// one, is the metrics refusal ([`ObserverError::MetricsBadRequest`]),
-/// answered before any membership check (ARCHITECTURE.md, "The wire"); a
-/// body that is no JSON object of the known tags, a `log` the observer does
-/// not serve, a `principal` that is no string on a log request, or a `lines`
-/// that is no count of 1 to [`TAIL_LINES`] is [`ObserverError::BadRequest`].
-/// The instance id is checked where the argv is built, not here.
+/// A `Live` or `History` body whose arguments do not parse (a `principal`
+/// that is no string, a `History` whose `range` is outside the tiers' five
+/// retentions, or a body that is no object naming them) is the metrics
+/// refusal ([`ObserverError::MetricsBadRequest`]), answered before any
+/// membership check (ARCHITECTURE.md, "The wire"); a body that is no JSON
+/// object of the known tags, a `log` the observer does not serve, a
+/// `principal` that is no string on a log request, or a `lines` that is no
+/// count of 1 to [`TAIL_LINES`] is [`ObserverError::BadRequest`]. The
+/// instance id is checked where the argv is built, not here.
 fn parse_request(body: &[u8]) -> Result<(Request, String), ObserverError> {
     let v: Value = serde_json::from_slice(body).map_err(|_| ObserverError::BadRequest)?;
     if v.get("Live").is_some() {
@@ -232,6 +237,25 @@ fn parse_request(body: &[u8]) -> Result<(Request, String), ObserverError> {
             .and_then(Value::as_str)
             .ok_or(ObserverError::MetricsBadRequest)?;
         return Ok((Request::Live, principal.to_string()));
+    }
+    // A `History` body: the principal a string and the range one of the
+    // tiers' retentions in `TIERS` order, matched exactly; anything else the
+    // metrics refusal, before any membership check (ARCHITECTURE.md, "The
+    // wire").
+    if let Some(h) = v.get("History") {
+        let principal = h
+            .get("principal")
+            .and_then(Value::as_str)
+            .ok_or(ObserverError::MetricsBadRequest)?;
+        let tier = match h.get("range").and_then(Value::as_str) {
+            Some("1h") => 0,
+            Some("4h") => 1,
+            Some("24h") => 2,
+            Some("7d") => 3,
+            Some("30d") => 4,
+            _ => return Err(ObserverError::MetricsBadRequest),
+        };
+        return Ok((Request::History { tier }, principal.to_string()));
     }
     let tail = v.get("Tail").is_some();
     let args = v
@@ -370,6 +394,7 @@ pub fn serve_connection<S: Read + Write>(
             serve_follow(stream, &log, after.as_deref(), &principal, deps)
         }
         Request::Live => serve_live(stream, deps),
+        Request::History { tier } => serve_history(stream, tier, deps),
     }
 }
 
@@ -588,6 +613,77 @@ fn serve_follow<S: Write>(
 /// ends (ARCHITECTURE.md, "The wire").
 fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
     write_frame(stream, deps.sampler.live().to_string().as_bytes()).map_err(ObserverError::Io)
+}
+
+/// The `History` answer: the tier's buckets of every series, in name order,
+/// in frames of at most [`MAX_FRAME`] bytes each, a series whole in one
+/// frame, the last frame carrying `done`, then the connection ends
+/// (ARCHITECTURE.md, "The wire").
+fn serve_history<S: Write>(stream: &mut S, tier: usize, deps: &Deps) -> Result<(), ObserverError> {
+    let now = deps.clock.now_secs();
+    let (step, series) = deps.sampler.with_history(|h| {
+        let series: Vec<Value> = h
+            .series_names()
+            .iter()
+            .map(|name| {
+                let buckets: Vec<Value> = h
+                    .buckets(name, tier, now)
+                    .iter()
+                    .map(|b| json!([b.start, b.min, b.avg, b.max, b.count]))
+                    .collect();
+                json!({ "name": name, "buckets": buckets })
+            })
+            .collect();
+        (TIERS[tier].step_s, series)
+    });
+    for frame in history_frames(step, &series) {
+        write_frame(stream, frame.as_bytes()).map_err(ObserverError::Io)?;
+    }
+    Ok(())
+}
+
+/// The body of a History frame: `series` as wire values with the tier's
+/// `step`, and `done` when the frame is the last one (ARCHITECTURE.md, "The
+/// wire").
+fn history_body(step: u64, series: &[Value], done: bool) -> String {
+    if done {
+        json!({ "step": step, "series": series.to_vec(), "done": true }).to_string()
+    } else {
+        json!({ "step": step, "series": series.to_vec() }).to_string()
+    }
+}
+
+/// The History answer's frames: `series` in order, each whole in one frame,
+/// packed into frames of at most [`MAX_FRAME`] bytes of body once serialized,
+/// the last carrying `done`; a history with no series is one frame with an
+/// empty `series` (ARCHITECTURE.md, "The wire").
+fn history_frames(step: u64, series: &[Value]) -> Vec<String> {
+    // A series alone always fits a frame (at most 720 buckets of five
+    // numbers, ARCHITECTURE.md, "The wire"), so the byte cap splits a frame;
+    // it never drops a series. Every frame is counted as if it carried
+    // `done`, the largest body it can have.
+    let skeleton = history_body(step, &[], true).len();
+    let mut frames = Vec::new();
+    let mut chunk: Vec<Value> = Vec::new();
+    let mut used = skeleton;
+    for value in series {
+        let elem = value.to_string().len();
+        // A new frame starts when this series would push the body past the
+        // frame cap.
+        if !chunk.is_empty() && used + 1 + elem > MAX_FRAME as usize {
+            frames.push(history_body(step, &chunk, false));
+            chunk.clear();
+            used = skeleton;
+        }
+        chunk.push(value.clone());
+        used = if chunk.len() == 1 {
+            skeleton + elem
+        } else {
+            used + elem + 1
+        };
+    }
+    frames.push(history_body(step, &chunk, true));
+    frames
 }
 
 /// The body of a follow frame: `lines` as `{"text": ...}` elements and the

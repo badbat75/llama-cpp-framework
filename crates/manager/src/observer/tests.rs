@@ -736,3 +736,7 @@ fn lv2d_a_tail_of_escaped_characters_is_at_most_max_frame() {
 #[cfg(unix)]
 #[path = "m2_tests.rs"]
 mod m2;
+
+#[cfg(unix)]
+#[path = "m3_tests.rs"]
+mod m3;
