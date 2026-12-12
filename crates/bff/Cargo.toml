@@ -53,10 +53,17 @@ nix = { version = "0.31", features = ["hostname"] }
 
 # `pai-bff service` under the Windows service dispatcher (serve.rs), as
 # pai-manager's services, and the machine's DNS host name and domain
-# (`GetComputerNameExW`, listen.rs).
+# (`GetComputerNameExW`, listen.rs). The `Win32_Storage_FileSystem` and
+# `Win32_Foundation` features are the log reader's file id:
+# `GetFileInformationByHandle` (logs_file.rs, LV6), the version already in
+# the lock (pai-manager's and pai-core's).
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8.1"
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+] }
 
 [dev-dependencies]
 pai-core = { path = "../core", features = ["test-support"] }

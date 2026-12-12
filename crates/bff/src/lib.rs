@@ -9,8 +9,8 @@ pub mod hf_account;
 mod instance_pool;
 mod instances;
 pub mod listen;
-#[cfg(unix)]
 mod logs;
+pub mod logs_file;
 mod manager_errors;
 pub mod metrics;
 mod model_profiles;
@@ -743,9 +743,10 @@ fn metrics_routes(
 }
 
 /// The log routes of [`router_with_policy`]: the observer's socket, bound and
-/// the stream's tunables on Linux, where the observer serves them. No log
-/// route on the other operating systems until their reader lands (LV6,
-/// `ARCHITECTURE.md` "LV: the log screen", Windows).
+/// the stream's tunables on Linux, where the observer serves them; the bff's
+/// own file reader on Windows, where no observer serves and an instance's two
+/// log files are read directly (LV6, `ARCHITECTURE.md` "LV: the log screen",
+/// Windows). Neither serves the other operating systems.
 fn log_routes(
     connect: Connect,
     timeout: std::time::Duration,
@@ -765,7 +766,14 @@ fn log_routes(
             tuning,
         )
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // The file reader reads the log files itself; the observer's socket
+        // path is unix-only and unused here.
+        let _ = observer;
+        logs::file_routes(connect, timeout, sessions, observer_timeout, tuning)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (
             connect,

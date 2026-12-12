@@ -16,8 +16,19 @@ const LINE_CAP: usize = 2048;
 /// cleaned line, so a leading colour code, control character or tab does not
 /// hide a debug line or its continuation.
 pub fn display_lines(text: &str, engine: bool) -> Vec<String> {
+    display_lines_state(text, engine, false).0
+}
+
+/// [`display_lines`] entering with `dropping` already running: the text is the
+/// continuation of a log whose earlier piece ended on a debug line, so its
+/// leading unprefixed lines are the dropped body's and drop with it. Answers
+/// the shown lines and whether the dropping still runs at the text's end, so a
+/// reader of a file carries the state to its next piece. The state exists only
+/// for engine logs: with `engine` false it is ignored and the answer's state is
+/// false.
+pub fn display_lines_state(text: &str, engine: bool, dropping: bool) -> (Vec<String>, bool) {
     let mut out = Vec::new();
-    let mut dropping = false;
+    let mut dropping = dropping && engine;
     for line in text.lines() {
         let cleaned = clean(line);
         if engine {
@@ -36,7 +47,7 @@ pub fn display_lines(text: &str, engine: bool) -> Vec<String> {
         }
         out.push(mask(&cleaned).chars().take(LINE_CAP).collect());
     }
-    out
+    (out, dropping)
 }
 
 /// The llama.cpp level of a line: `I`, `W`, `E` or `D`, `None` when the line
