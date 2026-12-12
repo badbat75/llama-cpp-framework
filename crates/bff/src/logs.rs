@@ -504,6 +504,11 @@ enum ObserverFrame {
     /// `absorb`).
     #[cfg(windows)]
     Restarted(Vec<LogLine>, Value),
+    /// The Windows file reader skipped an over-cap partial line (LV6c): the
+    /// cursor moved past it, so those bytes were never read; the stream says
+    /// `gap`, its event of lines the client never saw (see `absorb`).
+    #[cfg(windows)]
+    Gap,
     /// The heartbeat, every 15 s: the observer's frame, or the Windows
     /// reader's on a quiet file (LV6).
     Heartbeat,
@@ -757,19 +762,30 @@ impl SseStream {
             }
             // The Windows file reader's restart (LV6): the lines were read
             // from offset 0 of a different (or shrunk) file, so the client's
-            // view is disjoint from the new run: the batch says `restarted`
-            // ahead of them, the stream's own event of a restart (not a
-            // `gap`: the restart is the file's, the gap the buffer's). It
-            // stays until a batch goes out, so a restart with no new lines
-            // marks the next.
+            // view is disjoint from the new run: the old run's batch and the
+            // gap it may have earned are dropped (LV6c), and the batch says
+            // `restarted` ahead of the restart's own lines, the stream's own
+            // event of a restart (not a `gap`: the restart is the file's, the
+            // gap the buffer's). It stays until a batch goes out, so a
+            // restart with no new lines marks the next.
             #[cfg(windows)]
             ObserverFrame::Restarted(lines, cursor) => {
+                self.batch.clear();
+                self.gap = false;
                 for line in lines {
                     self.push_line(line);
                 }
                 self.cursor = Some(cursor);
                 self.restarted = true;
                 self.open_window();
+                Absorbed::Batch
+            }
+            // The Windows file reader skipped an over-cap partial line
+            // (LV6c): the bytes were never read, so the next non-empty batch
+            // says `gap`. The frame carries no lines and opens no window.
+            #[cfg(windows)]
+            ObserverFrame::Gap => {
+                self.gap = true;
                 Absorbed::Batch
             }
             ObserverFrame::Heartbeat => {
@@ -886,6 +902,17 @@ impl Stream for SseStream {
                 }
                 self.sleep = None;
                 self.deadline = None;
+            }
+            // A restart that brought no lines still says `restarted`
+            // (LV6c): it is sent now, not held for the next batch.
+            #[cfg(windows)]
+            if self.restarted && self.batch.is_empty() {
+                if !self.alive() {
+                    self.finish();
+                    return Poll::Ready(None);
+                }
+                self.restarted = false;
+                return Poll::Ready(Some(Ok(Bytes::from_static(RESTARTED_CHUNK))));
             }
             // The window is over: the session still alive, the batch goes
             // out, the `restarted` event ahead of it when the file reader saw
@@ -1185,6 +1212,12 @@ pub(crate) fn download_filename(name: &str, host: &str, stamp: &str) -> String {
 const FILE_POLL: Duration = Duration::from_secs(1);
 #[cfg(windows)]
 const FILE_HEARTBEAT: Duration = Duration::from_secs(15);
+/// How long consecutive `NotFound` polls may last before the stream ends
+/// with `Failed` (LV6c), instead of waiting on the file forever; a
+/// successful read resets the count. The client reconnects and, while the
+/// file stays gone, gets a 404 `log-unknown`.
+#[cfg(windows)]
+const FILE_MISSING_MAX: Duration = Duration::from_secs(5 * 60);
 
 /// The Windows side of the log routes, shared by the three: the bound on one
 /// answer, the stream's slots and the stream's tunables (as [`ObserverLink`]
@@ -1345,7 +1378,9 @@ fn file_error(error: &crate::logs_file::LogFileError) -> Response {
 /// ([`FILE_POLL`]) and heartbeats every [`FILE_HEARTBEAT`] of quiet, as the
 /// observer does; a restart of the file ends nothing: its lines follow with
 /// the `restarted` event ahead of them (see [`ObserverFrame::Restarted`]), and
-/// a file missing for a moment is waited on, not the end of the stream.
+/// a file missing for a moment is waited on, not the end of the stream, unless
+/// it stays gone for [`FILE_MISSING_MAX`] of consecutive polls (LV6c), when the
+/// stream ends with `Failed`.
 #[cfg(windows)]
 async fn stream_files(
     connect: &Connect,
@@ -1402,6 +1437,7 @@ async fn stream_files(
         lines,
         cursor,
         restarted,
+        gap,
     } = first;
     // The first frame: a restart's lines say `restarted` (see `absorb`).
     let frame = if restarted {
@@ -1425,7 +1461,7 @@ async fn stream_files(
         pending: Some(frame),
         batch: Vec::new(),
         cursor: None,
-        gap: false,
+        gap,
         restarted: false,
         deadline: None,
         sleep: None,
@@ -1456,10 +1492,14 @@ fn file_lines(lines: Vec<String>) -> Vec<LogLine> {
 /// gone. A read that fails ends the stream, as the observer's close does (the
 /// first frame has already answered); a missing file is the one exception: a
 /// restart moves it for a moment, so the reader waits and reads it again on
-/// the next poll, the new run's lines then arriving as a restart.
+/// the next poll, the new run's lines then arriving as a restart. The wait is
+/// bounded (LV6c): a file missing for [`FILE_MISSING_MAX`] of consecutive
+/// polls ends the stream with `Failed`, the client reconnecting to a 404
+/// `log-unknown` while it stays gone.
 #[cfg(windows)]
 fn file_reader(current: &std::path::Path, mut cursor: String, tx: Sender<ObserverFrame>) {
     let mut last_heartbeat = Instant::now();
+    let mut missing_since: Option<Instant> = None;
     loop {
         if tx.is_closed() {
             return;
@@ -1467,6 +1507,15 @@ fn file_reader(current: &std::path::Path, mut cursor: String, tx: Sender<Observe
         match crate::logs_file::follow(current, &cursor, true) {
             Ok(followed) => {
                 cursor = followed.cursor;
+                // A successful read ends any streak of missing polls (LV6c).
+                missing_since = None;
+                // The follow skipped an over-cap partial line (LV6c): those
+                // bytes were never read, so the stream says `gap` with the
+                // next batch. A gap follow carries no lines; `gap` is read
+                // before `lines` is moved into a frame.
+                if followed.gap && !push_frame(&tx, ObserverFrame::Gap) {
+                    return;
+                }
                 if !followed.lines.is_empty() || followed.restarted {
                     let frame = if followed.restarted {
                         ObserverFrame::Restarted(
@@ -1486,7 +1535,15 @@ fn file_reader(current: &std::path::Path, mut cursor: String, tx: Sender<Observe
             }
             Err(crate::logs_file::LogFileError::NotFound) => {
                 // The file is gone for the moment: wait for the next poll and
-                // read it again, as a quiet file.
+                // read it again, as a quiet file. But not forever (LV6c): a
+                // streak past FILE_MISSING_MAX ends the stream with Failed,
+                // the client reconnecting to a 404 log-unknown while the file
+                // stays gone.
+                let missing = missing_since.get_or_insert_with(Instant::now);
+                if missing.elapsed() > FILE_MISSING_MAX {
+                    let _ = tx.try_send(ObserverFrame::Failed);
+                    return;
+                }
             }
             Err(_) => {
                 let _ = tx.try_send(ObserverFrame::Failed);

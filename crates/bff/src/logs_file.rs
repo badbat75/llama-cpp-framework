@@ -17,7 +17,10 @@
 //! from the cursor drops its leading unprefixed lines, the body's
 //! continuation, so the dropping runs across the reads. A follow's read fills
 //! its cap with one partial line and no complete line moves the cursor past
-//! the cap, so later complete lines show.
+//! the cap, so later complete lines show. On an engine log whose prefix is
+//! switched off the regions past the first show nothing: every region that does
+//! not reach the file's start enters with the dropping running, and a line with
+//! no prefix drops with it.
 
 #[cfg(test)]
 #[path = "logs_file_tests.rs"]
@@ -65,6 +68,9 @@ pub struct Followed {
     pub lines: Vec<String>,
     pub cursor: String,
     pub restarted: bool,
+    /// True when the read skipped an over-cap partial line: the cursor moved
+    /// past it, so those bytes are never shown and the client's view has a gap.
+    pub gap: bool,
 }
 
 /// The tail's cursor when the current file does not exist: no file is named,
@@ -175,16 +181,20 @@ pub fn follow(current: &Path, cursor: &str, engine: bool) -> Result<Followed, Lo
     let (shown, dropping) = display_lines_state(&text, engine, dropping && !restarted);
     // A read holding no complete line and filling the cap is one partial line
     // longer than the cap: the cursor moves past the cap, so later complete
-    // lines show (the partial line's tail shows once its newline arrives).
+    // lines show (the partial line's tail shows once its newline arrives). The
+    // cursor moving past the last complete line is the gap: those bytes are a
+    // partial line this read skipped, never shown.
     let end = if complete == 0 && bytes.len() == FOLLOW_READ_CAP {
         bytes.len()
     } else {
         complete
     };
+    let gap = end > complete;
     Ok(Followed {
         lines: shown,
         cursor: format_cursor(state.id, start + end as u64, dropping),
         restarted,
+        gap,
     })
 }
 

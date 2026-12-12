@@ -386,3 +386,117 @@ fn lv6_24_one_follow_reads_at_most_16_mib_and_the_next_continues_s2_review() {
     let second = follow(&p.current, &first.cursor, true).unwrap();
     assert_eq!(first.lines.len() + second.lines.len(), 17);
 }
+
+const I_LINE: &str = "1.00.000.002 I shown\n";
+
+#[test]
+fn lv6c_1_a_dropping_cursor_with_a_new_file_id_does_not_drop_the_new_files_leading_lines() {
+    let p = pair();
+    fs::write(&p.current, format!("banner without prefix\n{I_LINE}")).unwrap();
+    // A forged-looking but well-formed cursor naming another file, dropping.
+    let f = follow(&p.current, "999999999_5;d", true).unwrap();
+    assert!(f.restarted);
+    assert_eq!(f.lines, ["banner without prefix", "1.00.000.002 I shown"]);
+}
+
+#[test]
+fn lv6c_2_a_same_file_that_shrank_under_a_dropping_cursor_does_not_drop_either() {
+    let p = pair();
+    fs::write(&p.current, format!("{D_LINE}x\n")).unwrap();
+    let t = read(&p, 500);
+    assert!(t.cursor.ends_with(";d"), "{}", t.cursor);
+    fs::write(&p.current, "short\n").unwrap();
+    let f = follow(&p.current, &t.cursor, true).unwrap();
+    assert!(f.restarted);
+    assert_eq!(f.lines, ["short"]);
+}
+
+#[test]
+fn lv6c_3_a_forged_double_or_uppercase_dropping_suffix_is_a_bad_cursor() {
+    let p = pair();
+    fs::write(&p.current, I_LINE).unwrap();
+    for cursor in ["1_2;d;d", "1_2;D", "1_2;", "1_;d", "_2;d", "1_2;dd"] {
+        assert_eq!(
+            follow(&p.current, cursor, true).unwrap_err(),
+            LogFileError::BadCursor,
+            "{cursor}"
+        );
+    }
+}
+
+#[test]
+fn lv6c_4_a_tail_region_from_the_files_start_shows_a_leading_unprefixed_line() {
+    let p = pair();
+    fs::write(&p.current, format!("banner without prefix\n{I_LINE}")).unwrap();
+    let t = read(&p, 500);
+    assert_eq!(t.lines, ["banner without prefix", "1.00.000.002 I shown"]);
+    assert!(!t.cursor.ends_with(";d"), "{}", t.cursor);
+}
+
+#[test]
+fn lv6c_5_a_short_previous_file_also_shows_its_leading_unprefixed_line() {
+    let p = pair();
+    fs::write(&p.previous, format!("old banner\n{I_LINE}")).unwrap();
+    fs::write(&p.current, "1.00.000.003 I now\n").unwrap();
+    let t = read(&p, 500);
+    assert_eq!(
+        t.lines,
+        ["old banner", "1.00.000.002 I shown", "1.00.000.003 I now"]
+    );
+}
+
+#[test]
+fn lv6c_6_a_prefixed_line_right_after_a_regions_cut_shows() {
+    let p = pair();
+    // More than one backward chunk of prefixed lines, so the region is cut.
+    let mut text = String::new();
+    for n in 0..4000 {
+        text.push_str(&format!(
+            "1.00.000.001 I filler line number {n:05} padding padding\n"
+        ));
+    }
+    assert!(text.len() > 2 * 64 * 1024);
+    fs::write(&p.current, &text).unwrap();
+    let t = read(&p, 3000);
+    assert!(t.truncated || t.lines.len() == 3000);
+    assert_eq!(
+        t.lines.last().unwrap(),
+        "1.00.000.001 I filler line number 03999 padding padding"
+    );
+    assert!(
+        t.lines.len() >= 2900,
+        "lines after the cut dropped: {}",
+        t.lines.len()
+    );
+}
+
+#[test]
+fn lv6c_7_a_normal_follow_says_no_gap() {
+    let p = pair();
+    fs::write(&p.current, I_LINE).unwrap();
+    let t = read(&p, 500);
+    append(&p.current, "1.00.000.004 I more\n");
+    let f = follow(&p.current, &t.cursor, true).unwrap();
+    assert!(!f.gap);
+    assert_eq!(f.lines, ["1.00.000.004 I more"]);
+}
+
+#[test]
+fn lv6c_8_a_follow_that_skips_an_over_cap_partial_line_says_gap_s_a_review() {
+    // One 17 MiB fixture: no newline for more than the 16 MiB follow cap.
+    let p = pair();
+    fs::write(&p.current, I_LINE).unwrap();
+    let t = read(&p, 500);
+    let block = vec![b'x'; 1 << 20];
+    let mut f = fs::OpenOptions::new()
+        .append(true)
+        .open(&p.current)
+        .unwrap();
+    for _ in 0..17 {
+        f.write_all(&block).unwrap();
+    }
+    drop(f);
+    let step = follow(&p.current, &t.cursor, true).unwrap();
+    assert!(step.lines.is_empty());
+    assert!(step.gap, "the skipped partial line is not marked");
+}
