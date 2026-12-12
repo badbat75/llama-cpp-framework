@@ -18,6 +18,9 @@ use std::time::Duration;
 
 pub mod sampler;
 
+#[cfg(unix)]
+pub mod store; // M4: the observer's SQLite store
+
 #[cfg(test)]
 mod tests;
 
@@ -71,6 +74,18 @@ impl PartialEq for ObserverError {
 pub trait Journal {
     /// Run a tail to its end (the real one kills the child at 5 s) and give its stdout.
     fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>>;
+    /// The tail as the core serves it: the shown lines, the cursor of the last
+    /// entry read and whether the answer was cut (a cap or the 5 s kill, so a
+    /// killed child answers what it wrote with `truncated`; ARCHITECTURE.md,
+    /// LV2f). `lines` is the asked line count and `engine` the engine flag of
+    /// [`display_lines`], which the read needs to cap the shown text. The real
+    /// journal reads the child line by line and keeps only what the caps hold
+    /// (ARCHITECTURE.md "Amended after the built observer met LV4's tests");
+    /// the default parses and caps a journal that gives its output whole, with
+    /// no kill, as such a journal never kills.
+    fn tail_answer(&self, argv: &[String], lines: usize, engine: bool) -> io::Result<TailAnswer> {
+        Ok(answer_from_stdout(&self.tail(argv)?, lines, engine, false))
+    }
     /// Start a follow child and give its stdout, one JSON entry per line.
     fn follow(&self, argv: &[String]) -> io::Result<Box<dyn BufRead + Send>>;
     /// A follow's source for [`follow_loop`]. The default reads `follow`'s
@@ -105,9 +120,9 @@ pub struct Deps<'a> {
 }
 
 /// The most lines a tail answer holds (ARCHITECTURE.md, LV "Bounds").
-const TAIL_LINES: usize = 500;
+const TAIL_LINES: usize = 10_000;
 /// The most text bytes a tail answer holds (ARCHITECTURE.md, LV "Bounds").
-const TAIL_BYTES: usize = 512 * 1024;
+const TAIL_BYTES: usize = 5 * 1024 * 1024;
 /// The most lines one follow frame holds (ARCHITECTURE.md, LV "Protocol").
 const FOLLOW_LINES: usize = 200;
 /// How often a follow sends its heartbeat frame on a quiet log, in seconds of
@@ -305,13 +320,17 @@ fn parse_log(value: &Value) -> Option<Log> {
     Some(Log::Instance(value.get("instance")?.as_str()?.to_string()))
 }
 
-/// One journal entry of a `journalctl -o json` line: its cursor and its
-/// MESSAGE. journalctl gives MESSAGE as a string, or as an array of byte
-/// values when the text is not printable UTF-8; the array is decoded lossily
-/// (ARCHITECTURE.md, LV "The read").
+/// One journal entry of a `journalctl -o json` line: its cursor, its MESSAGE
+/// and its moment. journalctl gives MESSAGE as a string, or as an array of
+/// byte values when the text is not printable UTF-8; the array is decoded
+/// lossily (ARCHITECTURE.md, LV "The read"). `time` is the entry's
+/// `__REALTIME_TIMESTAMP`, a decimal string of microseconds (journalctl(1)
+/// `--output-fields`: it is always printed), in whole seconds; `None` when it
+/// is absent, not a number or negative.
 struct Entry {
     cursor: String,
     message: String,
+    time: Option<u64>,
 }
 
 fn parse_entry(line: &str) -> Option<Entry> {
@@ -328,7 +347,23 @@ fn parse_entry(line: &str) -> Option<Entry> {
         }
         _ => return None,
     };
-    Some(Entry { cursor, message })
+    let time = v
+        .get("__REALTIME_TIMESTAMP")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|micros| micros / 1_000_000);
+    Some(Entry {
+        cursor,
+        message,
+        time,
+    })
+}
+
+/// One shown line as its wire element: the text and the entry's moment in
+/// whole seconds, `null` when the entry carries none (ARCHITECTURE.md, LV
+/// "Protocol").
+fn line_element(text: &str, time: Option<u64>) -> Value {
+    json!({ "text": text, "time": time.map_or(Value::Null, Value::from) })
 }
 
 /// The error frame's wire word of a refusal the peer is told about. The
@@ -398,11 +433,76 @@ pub fn serve_connection<S: Read + Write>(
     }
 }
 
-/// The tail: the child's whole stdout, its entries through `display_lines`
-/// (the engine flag only for an instance's log), the answer one frame capped
-/// at [`TAIL_LINES`] lines and [`TAIL_BYTES`] bytes of text. A cap keeps the
-/// newest lines and drops the oldest, so the cursor stays the last entry's;
-/// `truncated` when a cap cut the answer.
+/// What a tail read answers: the shown lines oldest first, each with its
+/// entry's moment, the cursor of the last entry read (wherever the cut falls)
+/// and whether a cap or the kill cut the answer (ARCHITECTURE.md, LV2f).
+#[derive(Default)]
+pub struct TailAnswer {
+    /// The shown lines, oldest first, each with its entry's time.
+    pub lines: Vec<(String, Option<u64>)>,
+    /// The last entry read's cursor, `None` when no entry was read.
+    pub cursor: Option<String>,
+    /// True when a cap or the 5 s kill cut the answer.
+    pub truncated: bool,
+}
+
+/// The tail answer of a journal's whole stdout: every entry's lines through
+/// `display_lines` (the engine flag only for an instance's log), the caps
+/// cutting the oldest lines first.
+fn answer_from_stdout(out: &[u8], lines: usize, engine: bool, killed: bool) -> TailAnswer {
+    let stdout = String::from_utf8_lossy(out);
+    // Every shown line with its entry's time, oldest first: the caps cut from
+    // the front, so the newest lines stay. The cursor is the last entry read,
+    // wherever the cut falls.
+    let mut shown: Vec<(String, Option<u64>)> = Vec::new();
+    let mut cursor = None;
+    for entry_line in stdout.lines() {
+        let Some(entry) = parse_entry(entry_line) else {
+            continue;
+        };
+        cursor = Some(entry.cursor);
+        shown.extend(
+            display_lines(&entry.message, engine)
+                .into_iter()
+                .map(|text| (text, entry.time)),
+        );
+    }
+    let truncated = killed || cut_to_caps(&mut shown, lines);
+    TailAnswer {
+        lines: shown,
+        cursor,
+        truncated,
+    }
+}
+
+/// The caps on the shown lines, the oldest cut first: down to the asked
+/// `lines`, then to [`TAIL_BYTES`] of text. True when a line was cut.
+fn cut_to_caps(shown: &mut Vec<(String, Option<u64>)>, lines: usize) -> bool {
+    let mut cut = false;
+    if shown.len() > lines {
+        shown.drain(..shown.len() - lines);
+        cut = true;
+    }
+    let mut bytes: usize = shown.iter().map(|(text, _)| text.len()).sum();
+    let mut start = 0usize;
+    while start < shown.len() && bytes > TAIL_BYTES {
+        bytes -= shown[start].0.len();
+        start += 1;
+        cut = true;
+    }
+    if start > 0 {
+        shown.drain(..start);
+    }
+    cut
+}
+
+/// The tail: the journal's answer (its shown lines, the cursor and whether it
+/// was cut), in frames of at most [`MAX_FRAME`] bytes once escaped, the last
+/// carrying `cursor`, `truncated` and `"done": true`, an empty log one such
+/// frame. The caps keep the newest: the asked [`lines`], then [`TAIL_BYTES`]
+/// of text, applied where the child is read (ARCHITECTURE.md "Amended after
+/// the built observer met LV4's tests"); `truncated` when a cap or the 5 s
+/// kill cut the answer.
 fn serve_tail<S: Write>(
     stream: &mut S,
     log: &Log,
@@ -413,53 +513,21 @@ fn serve_tail<S: Write>(
         Ok(argv) => argv,
         Err(error) => return refuse(stream, error),
     };
-    let out = deps.journal.tail(&argv).map_err(ObserverError::Io)?;
     let engine = matches!(log, Log::Instance(_));
-    let stdout = String::from_utf8_lossy(&out);
-    // Every shown line, oldest first: the caps cut from the front, so the
-    // newest lines stay. The cursor is the last entry read, wherever the cut
-    // falls.
-    let mut shown: Vec<String> = Vec::new();
-    let mut cursor = Value::Null;
-    for entry_line in stdout.lines() {
-        let Some(entry) = parse_entry(entry_line) else {
-            continue;
-        };
-        cursor = Value::String(entry.cursor);
-        shown.extend(display_lines(&entry.message, engine));
-    }
-    let mut truncated = shown.len() > TAIL_LINES;
-    if truncated {
-        shown.drain(..shown.len() - TAIL_LINES);
-    }
-    // The byte cap drops the oldest lines until the rest fits.
-    let mut bytes: usize = shown.iter().map(|text| text.len()).sum();
-    let mut start = 0usize;
-    while start < shown.len() && bytes > TAIL_BYTES {
-        bytes -= shown[start].len();
-        start += 1;
-        truncated = true;
-    }
-    let mut shown: Vec<Value> = shown[start..]
+    let answer = deps
+        .journal
+        .tail_answer(&argv, lines, engine)
+        .map_err(ObserverError::Io)?;
+    let shown: Vec<Value> = answer
+        .lines
         .iter()
-        .map(|text| json!({ "text": text }))
+        .map(|(text, time)| line_element(text, *time))
         .collect();
-    // The body once escaped must fit a frame too (LV2d): the oldest lines
-    // go until it does. A line alone always fits (at most 2 048 characters,
-    // cut by `display_lines`), so at least one line stays; the cursor is
-    // the last entry's, wherever the cut falls.
-    let sizes: Vec<usize> = shown.iter().map(|line| line.to_string().len()).collect();
-    let mut total: usize = tail_skeleton(&cursor, truncated)
-        + sizes.iter().sum::<usize>()
-        + sizes.len().saturating_sub(1);
-    let mut cut = 0usize;
-    while total > MAX_FRAME as usize && cut + 1 < sizes.len() {
-        total -= sizes[cut] + 1;
-        cut += 1;
-        truncated = true;
+    let cursor = answer.cursor.map_or(Value::Null, Value::String);
+    for frame in tail_frames(&shown, &cursor, answer.truncated) {
+        write_frame(stream, frame.as_bytes()).map_err(ObserverError::Io)?;
     }
-    shown.drain(..cut);
-    write_frame(stream, tail_body(&shown, &cursor, truncated).as_bytes()).map_err(ObserverError::Io)
+    Ok(())
 }
 
 /// What a follow's source gave within the wait.
@@ -574,7 +642,11 @@ pub fn follow_loop<S: io::Write>(
             let Some(entry) = parse_entry(&line) else {
                 continue;
             };
-            for body in follow_frames(&display_lines(&entry.message, engine), &entry.cursor) {
+            for body in follow_frames(
+                &display_lines(&entry.message, engine),
+                entry.time,
+                &entry.cursor,
+            ) {
                 write_frame(stream, body.as_bytes()).map_err(ObserverError::Io)?;
             }
         }
@@ -694,60 +766,94 @@ fn history_frames(step: u64, series: &[String]) -> Vec<String> {
     frames
 }
 
-/// The body of a follow frame: `lines` as `{"text": ...}` elements and the
+/// The body of a follow frame: `lines` as `{"text", "time"}` elements and the
 /// entry's `cursor`, as the serializer writes it.
-fn follow_body(lines: &[&str], cursor: &str) -> String {
-    let shown: Vec<Value> = lines
-        .iter()
-        .map(|text| json!({ "text": text.to_string() }))
-        .collect();
-    json!({ "lines": shown, "cursor": cursor }).to_string()
+fn follow_body(cursor: &str, lines: &[&Value]) -> String {
+    json!({ "lines": lines, "cursor": cursor }).to_string()
 }
 
-/// The follow frame bodies of one entry's `shown` lines: frames of at most
-/// [`FOLLOW_LINES`] lines, and every body at most [`MAX_FRAME`] bytes once
-/// escaped. A line alone always fits (at most 2 048 characters, cut by
-/// [`display_lines`]), so the byte cap splits a frame; it never drops a
-/// line.
-fn follow_frames(shown: &[String], cursor: &str) -> Vec<String> {
-    let skeleton = follow_body(&[], cursor).len();
+/// The follow frame bodies of one entry's `shown` lines, each carrying the
+/// entry's `time`: frames of at most [`FOLLOW_LINES`] lines, and every body at
+/// most [`MAX_FRAME`] bytes once escaped. A line alone always fits (at most
+/// 2 048 characters, cut by [`display_lines`]), so the byte cap splits a
+/// frame; it never drops a line.
+fn follow_frames(shown: &[String], time: Option<u64>, cursor: &str) -> Vec<String> {
+    let elems: Vec<Value> = shown.iter().map(|text| line_element(text, time)).collect();
+    let sizes: Vec<usize> = elems.iter().map(|elem| elem.to_string().len()).collect();
+    let skeleton = follow_body(cursor, &[]).len();
     let mut frames = Vec::new();
-    let mut chunk: Vec<&str> = Vec::new();
+    let mut chunk: Vec<&Value> = Vec::new();
     let mut used = skeleton;
-    for line in shown {
-        let elem = json!({ "text": line }).to_string().len();
+    for (elem, size) in elems.iter().zip(&sizes) {
         // A new frame starts at the line cap or when this line would push
         // the escaped body past the frame cap.
         if !chunk.is_empty()
-            && (chunk.len() >= FOLLOW_LINES || used + 1 + elem > MAX_FRAME as usize)
+            && (chunk.len() >= FOLLOW_LINES || used + 1 + size > MAX_FRAME as usize)
         {
-            frames.push(follow_body(&chunk, cursor));
+            frames.push(follow_body(cursor, &chunk));
+            chunk.clear();
+            used = skeleton;
+        }
+        chunk.push(elem);
+        used = if chunk.len() == 1 {
+            skeleton + size
+        } else {
+            used + size + 1
+        };
+    }
+    if !chunk.is_empty() {
+        frames.push(follow_body(cursor, &chunk));
+    }
+    frames
+}
+
+/// The body of a tail frame that is not the last: the `lines` already as
+/// `{"text", "time"}` elements, as the serializer writes it (ARCHITECTURE.md,
+/// LV "The wire").
+fn tail_body(lines: &[&Value]) -> String {
+    json!({ "lines": lines }).to_string()
+}
+
+/// The body of the last tail frame: the `lines`, with the `cursor`,
+/// `truncated` and `"done": true`, as the serializer writes it.
+fn tail_done_body(lines: &[&Value], cursor: &Value, truncated: bool) -> String {
+    json!({
+        "lines": lines,
+        "cursor": cursor,
+        "truncated": truncated,
+        "done": true
+    })
+    .to_string()
+}
+
+/// The tail answer's frames: the `lines` in order, packed into frames of at
+/// most [`MAX_FRAME`] bytes of body once escaped, the last carrying `cursor`,
+/// `truncated` and `done`; an empty answer is one done frame (ARCHITECTURE.md,
+/// LV "The wire"). Every frame is packed as if it were the last, the largest
+/// body, so no frame goes over the cap. A line alone always fits (at most
+/// 2 048 characters, cut by [`display_lines`]), so no frame is empty.
+fn tail_frames(lines: &[Value], cursor: &Value, truncated: bool) -> Vec<String> {
+    let skeleton = tail_done_body(&[], cursor, truncated).len();
+    let mut frames = Vec::new();
+    let mut chunk: Vec<&Value> = Vec::new();
+    let mut used = skeleton;
+    for line in lines {
+        let size = line.to_string().len();
+        // A new frame starts when this line would push the body past the cap.
+        if !chunk.is_empty() && used + 1 + size > MAX_FRAME as usize {
+            frames.push(tail_body(&chunk));
             chunk.clear();
             used = skeleton;
         }
         chunk.push(line);
         used = if chunk.len() == 1 {
-            skeleton + elem
+            skeleton + size
         } else {
-            used + elem + 1
+            used + size + 1
         };
     }
-    if !chunk.is_empty() {
-        frames.push(follow_body(&chunk, cursor));
-    }
+    frames.push(tail_done_body(&chunk, cursor, truncated));
     frames
-}
-
-/// The body of a tail frame: the `lines` already as `{"text": ...}`
-/// elements, with the `cursor` and `truncated`, as the serializer writes it.
-fn tail_body(lines: &[Value], cursor: &Value, truncated: bool) -> String {
-    json!({ "lines": lines.to_vec(), "cursor": cursor, "truncated": truncated }).to_string()
-}
-
-/// The bytes of a tail frame body with no lines: the skeleton the lines'
-/// elements and their separators add to.
-fn tail_skeleton(cursor: &Value, truncated: bool) -> usize {
-    tail_body(&[], cursor, truncated).len()
 }
 
 /// At most `max` connections at once: the dispatcher takes a [`Permit`] per

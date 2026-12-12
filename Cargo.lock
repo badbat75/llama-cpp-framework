@@ -1123,6 +1123,7 @@ dependencies = [
  "getrandom 0.3.4",
  "nix",
  "pai-core",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha1",

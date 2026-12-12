@@ -636,8 +636,11 @@ pub(crate) fn instance_launch(
 /// systemd passed (LISTEN_PID, LISTEN_FDS, fd 3), checks every peer's uid
 /// against the bff's, and serves at most 16 connections at once; a thread of
 /// its own steps the node's sampler once a second ("The sampling"), and the
-/// `Live` request answers from it. The accept blocks and the role runs until
-/// the unit stops it. No test covers this wiring; LV3's deploy check runs it.
+/// `Live` request answers from it. That thread also keeps the history in the
+/// store (M4, "Across a restart"): the stored tiers come back at start and
+/// the sampling commits them once a minute. The accept blocks and the role
+/// runs until the unit stops it. No test covers this wiring; LV3's deploy
+/// check runs it.
 #[cfg(target_os = "linux")]
 fn observer_role() -> Result<i32, (i32, String)> {
     use crate::observer::runtime::{
@@ -645,6 +648,7 @@ fn observer_role() -> Result<i32, (i32, String)> {
         SystemMembers,
     };
     use crate::observer::sampler::{next_deadline, Sampler};
+    use crate::observer::store;
     use crate::observer::{check_euid, ConnLimit};
     use crate::strings;
     use std::io;
@@ -692,12 +696,12 @@ fn observer_role() -> Result<i32, (i32, String)> {
         // The tail child is killed at the bound (ARCHITECTURE.md, LV "The
         // read"); its partial output comes back as the tail.
         tail_kill: Duration::from_secs(5),
-        // Each child's output is capped (ARCHITECTURE.md, LV "Bounds"): the
-        // tail's answer is capped again at 512 KiB of text by the core.
-        out_max: 4 * 1024 * 1024,
-        // A follow line is a journalctl JSON line: 64 KiB covers a message far
-        // past the 2 048 characters the screen shows; a longer line is dropped
-        // whole by the bounded reader.
+        // Every child line is read within `line_max`, the tail's read and the
+        // follow's alike: the tail's caps live in the read, which parses the
+        // entries as they arrive (ARCHITECTURE.md, LV2g), not in a bound on
+        // the raw bytes. A follow line is a journalctl JSON line: 64 KiB
+        // covers a message far past the 2 048 characters the screen shows; a
+        // longer line is dropped whole by the bounded reader.
         line_max: 64 * 1024,
     });
     let members = Arc::new(SystemMembers {
@@ -715,10 +719,35 @@ fn observer_role() -> Result<i32, (i32, String)> {
     // it, as the limit does.
     let sampler: &'static Sampler =
         Box::leak(Box::new(Sampler::new(std::path::PathBuf::from("/"))));
+    // M4: the history survives restarts in the store (ARCHITECTURE.md,
+    // "Across a restart"): systemd's StateDirectory holds it, the stored
+    // tiers come back before the first step and the time the observer was
+    // down reads as gaps; the sampling thread commits them once a minute. A
+    // store that cannot be written leaves the live sample answering, with one
+    // line per failure streak.
+    let state_dir = std::env::var_os("STATE_DIRECTORY")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/var/lib/private-ai-observer"));
+    let started_s = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    sampler.restore(store::load(&state_dir, started_s));
+    let mut committer = store::Committer::new(&state_dir, started_s);
+    let mut streak = store::StreakLog::new();
     std::thread::spawn(move || {
         let mut next = Instant::now();
         loop {
             sampler.step_guarded(SystemTime::now());
+            // The commit of the minute, after the step: a commit that
+            // panics answers Failed like a failed write, and the streak's
+            // line carries the store's own error text, once per streak.
+            let now_s = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let outcome = committer.tick_guarded(sampler, now_s);
+            if let Some(line) = streak.note(&outcome, committer.last_error().unwrap_or("")) {
+                eprintln!("{line}");
+            }
             // The deadline, not a sleep after the work: a step that ran past
             // its deadline skips the sleep and steps again at once, and one
             // that ran a whole period past it moves the deadline to one

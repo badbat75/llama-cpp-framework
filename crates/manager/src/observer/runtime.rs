@@ -2,10 +2,13 @@
 //! socket systemd passes, the peer's uid, the real journal child, the real
 //! membership and the read and write timeouts. Linux only.
 
-use super::{serve_connection, Clock, Deps, Journal, Members, ObserverError};
+use super::{
+    parse_entry, serve_connection, Clock, Deps, Journal, Members, ObserverError, TailAnswer,
+};
 // The follow's source, schedule and loop live in the core (the production
 // dispatch runs them); re-exported as the runtime's API and for its tests.
 pub use super::{follow_loop, FollowSchedule, FollowSource, Polled, Tick};
+use pai_core::log_view::display_lines;
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::fd::RawFd;
@@ -89,11 +92,25 @@ pub fn uid_of_account(name: &str) -> Option<u32> {
 pub struct BoundedLines<R> {
     inner: R,
     max: usize,
+    /// The last `read_line` dropped a line over the bound whole: the tail's
+    /// read marks its answer `truncated` for it (ARCHITECTURE.md "Amended
+    /// after the built observer met LV4's tests").
+    dropped: bool,
 }
 
 impl<R: BufRead> BoundedLines<R> {
     pub fn new(inner: R, max: usize) -> Self {
-        BoundedLines { inner, max }
+        BoundedLines {
+            inner,
+            max,
+            dropped: false,
+        }
+    }
+
+    /// Whether the last `read_line` dropped a line over the bound whole (it
+    /// answers an empty line for it).
+    pub fn dropped_last(&self) -> bool {
+        self.dropped
     }
 }
 
@@ -137,9 +154,11 @@ impl<R: BufRead> BufRead for BoundedLines<R> {
         }
         if over {
             // The dropped line: an empty line, which the caller's parse skips.
+            self.dropped = true;
             buf.push('\n');
             return Ok(1);
         }
+        self.dropped = false;
         if held.is_empty() {
             return Ok(0);
         }
@@ -150,13 +169,12 @@ impl<R: BufRead> BufRead for BoundedLines<R> {
 
 /// The real journal: a child process. The program is `journalctl` in the
 /// role; a test names another. `prefix` is put before the argv. A tail child
-/// is killed at `tail_kill`; its stdout is bounded to `out_max` bytes and each
-/// follow line to `line_max` bytes.
+/// is killed at `tail_kill`; every stdout line, the tail's and the follow's
+/// alike, is read within `line_max` bytes.
 pub struct ChildJournal {
     pub program: PathBuf,
     pub prefix: Vec<String>,
     pub tail_kill: Duration,
-    pub out_max: usize,
     pub line_max: usize,
 }
 
@@ -174,31 +192,27 @@ impl ChildJournal {
         let stdout = child.stdout.take().expect("the child's stdout is piped");
         Ok((child, stdout))
     }
-}
 
-impl Journal for ChildJournal {
-    fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>> {
-        let out_max = self.out_max;
+    /// One tail child: its stdout read on its own thread by `read`, the child
+    /// waited with a bound and killed past it, then reaped, and the reader's
+    /// answer taken after the pickup grace. The child is waited so a child
+    /// writing more than a pipe buffer is never stopped by the full pipe (as
+    /// BLs3's journal read does). The child is gone at the kill, so its end of
+    /// the pipe is closed and the reader ends; past the pickup grace the
+    /// reader is left detached and the answer is the default. The kill, when
+    /// it happened, comes back beside the answer.
+    fn run_child<T: Send + Default + 'static>(
+        &self,
+        argv: &[String],
+        read: impl FnOnce(ChildStdout) -> T + Send + 'static,
+    ) -> io::Result<(T, bool)> {
         let (mut child, stdout) = self.spawn(argv)?;
-        // The text is read to its end on its own thread, kept to the cap, so
-        // a child writing more than a pipe buffer is never stopped by the
-        // full pipe (as BLs3's journal read does).
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut ring = Ring::new(out_max);
-            let mut buf = [0u8; 8192];
-            let mut stdout = stdout;
-            loop {
-                match stdout.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => ring.push(&buf[..n]),
-                }
-            }
-            let _ = tx.send(ring.finish());
+            let _ = tx.send(read(stdout));
         });
         // The child is waited with a bound and killed past it, then reaped;
-        // its partial output comes back as the tail (the coordinator's
-        // decision).
+        // its partial output comes back as the tail, marked killed.
         let at = Instant::now();
         let done = loop {
             match child.try_wait() {
@@ -213,10 +227,116 @@ impl Journal for ChildJournal {
             let _ = child.kill();
             let _ = child.wait();
         }
-        // The child is gone, so its end of the pipe is closed and the reader
-        // ends; past the pickup grace the reader is left detached and the
-        // tail answers nothing.
-        Ok(rx.recv_timeout(PICKUP).unwrap_or_default())
+        Ok((rx.recv_timeout(PICKUP).unwrap_or_default(), !done))
+    }
+}
+
+impl Journal for ChildJournal {
+    /// The child's raw stdout, every line within `line_max`, a longer one
+    /// dropped whole: the test seam of the real child. The production read is
+    /// [`tail_answer`](Journal::tail_answer).
+    fn tail(&self, argv: &[String]) -> io::Result<Vec<u8>> {
+        let line_max = self.line_max;
+        let (out, _killed) = self.run_child(argv, move |stdout| {
+            let mut reader = BoundedLines::new(BufReader::new(stdout), line_max);
+            let mut out = Vec::new();
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => out.extend_from_slice(line.as_bytes()),
+                }
+            }
+            out
+        })?;
+        Ok(out)
+    }
+
+    /// The tail as the core serves it (ARCHITECTURE.md "Amended after the
+    /// built observer met LV4's tests"): the child's stdout is read line by
+    /// line, one JSON entry per line, each entry parsed as it arrives and kept
+    /// only while the newest entries within the asked `lines` and the text cap
+    /// (`TAIL_BYTES`) fit, the oldest dropped on entry boundaries as the read
+    /// goes on and the entry straddling the caps cut at the end, as the
+    /// default path does, so the memory stays bounded by about the caps, never
+    /// by the journal's size. Any drop, a raw line over the bound included,
+    /// sets `truncated`; so does the kill at `tail_kill`, the killed child
+    /// answering what it wrote (ARCHITECTURE.md, LV2f).
+    fn tail_answer(&self, argv: &[String], lines: usize, engine: bool) -> io::Result<TailAnswer> {
+        let line_max = self.line_max;
+        let (mut answer, killed) = self.run_child(argv, move |stdout| {
+            let mut reader = BoundedLines::new(BufReader::new(stdout), line_max);
+            // The window: the newest entries within the caps, one entry's
+            // shown lines per slot.
+            let mut window: VecDeque<Vec<(String, Option<u64>)>> = VecDeque::new();
+            let mut shown_lines = 0usize;
+            let mut text_bytes = 0usize;
+            let mut cursor = None;
+            let mut dropped = false;
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if reader.dropped_last() {
+                    // A raw line over the bound was dropped whole.
+                    dropped = true;
+                }
+                let Some(entry) = parse_entry(&line) else {
+                    continue;
+                };
+                cursor = Some(entry.cursor);
+                let shown: Vec<(String, Option<u64>)> = display_lines(&entry.message, engine)
+                    .into_iter()
+                    .map(|text| (text, entry.time))
+                    .collect();
+                if shown.is_empty() {
+                    // An entry showing no line (an engine log's debug-only
+                    // entry, an empty message) cannot change the answer: its
+                    // cursor above stands and the window keeps no slot for it.
+                    continue;
+                }
+                shown_lines += shown.len();
+                text_bytes += shown.iter().map(|(text, _)| text.len()).sum::<usize>();
+                window.push_back(shown);
+                // The caps as the read goes on: the oldest entry goes whole
+                // only while what stays after it is still over the asked
+                // `lines` or the text cap, so an entry the caps would cut
+                // partly stays and the cut at the end brings it to fit, as
+                // the default path does.
+                while shown_lines > lines || text_bytes > super::TAIL_BYTES {
+                    let front = window.front().expect("the window is not empty");
+                    let front_lines = front.len();
+                    let front_bytes = front.iter().map(|(text, _)| text.len()).sum::<usize>();
+                    if shown_lines - front_lines < lines
+                        && text_bytes - front_bytes < super::TAIL_BYTES
+                    {
+                        // The entry straddles the cut: it stays for the
+                        // final cut to trim.
+                        break;
+                    }
+                    let old = window.pop_front().expect("the window is not empty");
+                    shown_lines -= old.len();
+                    text_bytes -= old.iter().map(|(text, _)| text.len()).sum::<usize>();
+                    dropped = true;
+                }
+            }
+            // The final fit: the shown lines cut to the caps, oldest first,
+            // as a stdout read whole would cut them.
+            let mut shown: Vec<(String, Option<u64>)> = window.into_iter().flatten().collect();
+            let cut = super::cut_to_caps(&mut shown, lines);
+            TailAnswer {
+                lines: shown,
+                cursor,
+                truncated: dropped || cut,
+            }
+        })?;
+        // The kill marks the answer, the killed child answering what it wrote.
+        answer.truncated |= killed;
+        Ok(answer)
     }
 
     fn follow(&self, argv: &[String]) -> io::Result<Box<dyn BufRead + Send>> {
@@ -243,7 +363,6 @@ impl Journal for ChildJournal {
             let line_max = self.line_max;
             std::thread::spawn(move || {
                 let mut reader = BoundedLines::new(BufReader::new(stdout), line_max);
-                let mut line = String::new();
                 loop {
                     // The backpressure: the reader stops reading the child's
                     // stdout while the queue is full, so the child blocks on
@@ -251,7 +370,8 @@ impl Journal for ChildJournal {
                     if queue.wait_room() {
                         break;
                     }
-                    line.clear();
+                    // The line is moved into the queue, not cloned.
+                    let mut line = String::new();
                     match reader.read_line(&mut line) {
                         Ok(0) => {
                             queue.push(Polled::End);
@@ -263,7 +383,7 @@ impl Journal for ChildJournal {
                             if line.ends_with('\n') {
                                 line.pop();
                             }
-                            queue.push(Polled::Line(line.clone()));
+                            queue.push(Polled::Line(line));
                         }
                         Err(_) => {
                             queue.push(Polled::End);
@@ -279,57 +399,6 @@ impl Journal for ChildJournal {
             reader: Some(reader),
             ended: false,
         }))
-    }
-}
-
-/// The newest `max` bytes of a stream: a fixed circular buffer, the oldest
-/// bytes overwritten as the stream goes on (a tail's answer keeps the newest
-/// entries, journalctl printing oldest first).
-struct Ring {
-    buf: Vec<u8>,
-    pos: usize,
-    filled: usize,
-}
-
-impl Ring {
-    fn new(max: usize) -> Self {
-        Ring {
-            buf: vec![0; max],
-            pos: 0,
-            filled: 0,
-        }
-    }
-
-    fn push(&mut self, bytes: &[u8]) {
-        let max = self.buf.len();
-        if bytes.len() >= max {
-            // The whole buffer at once: only the last `max` bytes stay.
-            self.buf.copy_from_slice(&bytes[bytes.len() - max..]);
-            self.pos = 0;
-            self.filled = max;
-            return;
-        }
-        let head = max - self.pos;
-        let first = head.min(bytes.len());
-        self.buf[self.pos..self.pos + first].copy_from_slice(&bytes[..first]);
-        if bytes.len() > first {
-            self.buf[..bytes.len() - first].copy_from_slice(&bytes[first..]);
-            self.pos = bytes.len() - first;
-        } else {
-            self.pos = (self.pos + first) % max;
-        }
-        self.filled = (self.filled + bytes.len()).min(max);
-    }
-
-    /// The bytes held, oldest first.
-    fn finish(self) -> Vec<u8> {
-        if self.filled < self.buf.len() {
-            return self.buf[..self.filled].to_vec();
-        }
-        let mut out = Vec::with_capacity(self.buf.len());
-        out.extend_from_slice(&self.buf[self.pos..]);
-        out.extend_from_slice(&self.buf[..self.pos]);
-        out
     }
 }
 
@@ -427,7 +496,9 @@ struct Queue {
 #[derive(Default)]
 struct QueueState {
     items: VecDeque<Polled>,
-    /// The bytes of the lines held (the end counts nothing).
+    /// The bytes of the lines held, every line counting as at least one
+    /// (the end counts nothing): a child writing only empty lines cannot
+    /// grow the queue without bound.
     bytes: usize,
     /// The source is gone: the reader's wait ends and the reader thread ends.
     closed: bool,
@@ -437,7 +508,7 @@ impl Queue {
     fn push(&self, item: Polled) {
         let mut state = self.items.lock().unwrap_or_else(|e| e.into_inner());
         if let Polled::Line(line) = &item {
-            state.bytes += line.len();
+            state.bytes += line.len().max(1);
         }
         state.items.push_back(item);
         self.cv.notify_one();
@@ -450,7 +521,7 @@ impl Queue {
         loop {
             if let Some(item) = state.items.pop_front() {
                 if let Polled::Line(line) = &item {
-                    state.bytes -= line.len();
+                    state.bytes -= line.len().max(1);
                 }
                 // Room freed: the reader thread may go on.
                 self.cv.notify_one();

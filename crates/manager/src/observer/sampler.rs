@@ -117,6 +117,14 @@ impl Sampler {
         json!({ "sample": sample, "done": true })
     }
 
+    /// Replaces the history by one restored from the store (M4,
+    /// ARCHITECTURE.md "Across a restart"): the newest sample is left alone,
+    /// so `Live` stays null until the first step, and the time the observer
+    /// was down reads as gaps.
+    pub fn restore(&self, history: History) {
+        lock(&self.state).history = history;
+    }
+
     /// Reads the history under the lock.
     pub fn with_history<R>(&self, f: impl FnOnce(&History) -> R) -> R {
         f(&lock(&self.state).history)

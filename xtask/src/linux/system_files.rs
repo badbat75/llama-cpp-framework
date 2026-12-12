@@ -555,6 +555,10 @@ pub fn observer_unit() -> String {
          NoNewPrivileges=yes\n\
          MemoryMax=256M\n\
          TasksMax=64\n\
+         # The metrics store lives here, private to the observer (M4, the\n\
+         # history store; systemd.exec(5)).\n\
+         StateDirectory=private-ai-observer\n\
+         StateDirectoryMode=0700\n\
          # Any exit but `systemctl stop` restarts it after 2 s; with no start\n\
          # limit a crash loop keeps retrying and never fails the unit for\n\
          # good (systemd.service(5)).\n\

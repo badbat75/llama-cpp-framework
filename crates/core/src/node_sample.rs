@@ -321,6 +321,76 @@ impl History {
         true
     }
 
+    /// Every bucket the history holds that has samples: the series' name, the
+    /// tier's index in `TIERS` and the bucket, for the store to write (M4). A
+    /// gap is a slot with no samples and is not stored: the store reads a
+    /// missing slot as a gap, as `buckets` does. The order is the series'
+    /// hash order, then the tiers, then the slots.
+    pub fn stored(&self) -> impl Iterator<Item = (&str, usize, Bucket)> + '_ {
+        self.series.iter().flat_map(|(name, series)| {
+            series
+                .rings
+                .iter()
+                .enumerate()
+                .flat_map(move |(tier, ring)| {
+                    ring.slots
+                        .iter()
+                        .filter(|slot| slot.count > 0)
+                        .map(move |slot| {
+                            (
+                                name.as_str(),
+                                tier,
+                                Bucket {
+                                    start: slot.start,
+                                    min: slot.min,
+                                    avg: slot.sum as f64 / slot.count as f64,
+                                    max: slot.max,
+                                    count: slot.count,
+                                },
+                            )
+                        })
+                })
+        })
+    }
+
+    /// Puts one stored bucket back: `series` at the tier with the index
+    /// `tier`, into the slot its `start` names, replacing whatever the slot
+    /// holds; a `count` of 0 leaves the slot a gap. False when the series is
+    /// new and `MAX_SERIES` are held, as `add` answers. The average comes
+    /// back as the sum the bucket was folded from: the round is exact for the
+    /// figures a tier holds, so a stored bucket reads back as it was stored.
+    pub fn insert(&mut self, series: &str, tier: usize, bucket: Bucket) -> bool {
+        let Some(t) = TIERS.get(tier) else {
+            return false;
+        };
+        let rings = match self.series.get_mut(series) {
+            Some(rings) => rings,
+            None => {
+                if self.series.len() >= MAX_SERIES {
+                    return false;
+                }
+                self.series.insert(series.to_string(), Series::new());
+                self.series
+                    .get_mut(series)
+                    .expect("the series was just inserted")
+            }
+        };
+        let number = bucket.start / t.step_s;
+        let slot = &mut rings.rings[tier].slots[number as usize % t.buckets];
+        *slot = if bucket.count == 0 {
+            Slot::default()
+        } else {
+            Slot {
+                start: bucket.start,
+                min: bucket.min,
+                max: bucket.max,
+                sum: (bucket.avg * bucket.count as f64).round() as u64,
+                count: bucket.count,
+            }
+        };
+        true
+    }
+
     pub fn series_count(&self) -> usize {
         self.series.len()
     }

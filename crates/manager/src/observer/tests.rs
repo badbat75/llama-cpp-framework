@@ -438,29 +438,6 @@ fn lv2_a_tail_is_capped_at_500_lines() {
 }
 
 #[test]
-fn lv2_a_tail_is_capped_at_512_kib() {
-    let big = "x".repeat(2000);
-    let out: Vec<String> = (1..=400)
-        .map(|i| entry(&format!("c{i}"), json!(big)))
-        .collect();
-    let j = FakeJournal {
-        tail_out: out.join("\n").into_bytes(),
-        ..Default::default()
-    };
-    let st = run(
-        &tail_req(json!("gateway"), 500),
-        &j,
-        &FakeMembers::always(),
-        clock(),
-    );
-    let f = &st.frames()[0];
-    let total: usize = texts(f).iter().map(|t| t.len()).sum();
-    assert!(total <= 512 * 1024, "{total}");
-    assert!(texts(f).len() < 400);
-    assert_eq!(f["truncated"], true);
-}
-
-#[test]
 fn lv2_a_line_is_cut_at_2048_characters() {
     let out = entry("c1", json!("y".repeat(3000)));
     let j = FakeJournal {
@@ -535,7 +512,7 @@ fn lv2_only_the_engine_log_drops_debug_lines() {
 
 #[test]
 fn lv2b_a_tail_line_count_out_of_bounds_is_refused_before_any_child() {
-    for lines in [0u64, 501, u64::MAX] {
+    for lines in [0u64, 10_001, u64::MAX] {
         let j = FakeJournal::default();
         let req = json!({"Tail": {"log": "gateway", "principal": "alice", "lines": lines}});
         let st = run(&req, &j, &FakeMembers::always(), clock());
@@ -588,29 +565,6 @@ fn lv2b_a_line_cut_keeps_the_newest_lines() {
     assert_eq!(t.first().unwrap(), "l101");
     assert_eq!(t.last().unwrap(), "l600");
     assert_eq!(f["cursor"], "c600");
-}
-
-#[test]
-fn lv2b_a_byte_cut_keeps_the_newest_lines() {
-    let big = "x".repeat(2000);
-    let out: Vec<String> = (1..=400)
-        .map(|i| entry(&format!("c{i}"), json!(format!("{i:04}{big}"))))
-        .collect();
-    let j = FakeJournal {
-        tail_out: out.join("\n").into_bytes(),
-        ..Default::default()
-    };
-    let st = run(
-        &tail_req(json!("gateway"), 500),
-        &j,
-        &FakeMembers::always(),
-        clock(),
-    );
-    let f = &st.frames()[0];
-    let t = texts(f);
-    assert_eq!(f["truncated"], true);
-    assert!(t.last().unwrap().starts_with("0400"), "{:?}", t.last());
-    assert_eq!(f["cursor"], "c400");
 }
 
 #[test]
@@ -724,12 +678,16 @@ fn lv2d_a_tail_of_escaped_characters_is_at_most_max_frame() {
             &FakeMembers::always(),
             clock(),
         );
+        // 256 lines of 2 048 escaped characters is over 1 MiB on the wire:
+        // the answer is several frames, each within the cap, no line lost
+        // (LV2f: the cap is 5 MiB of text), only the last `done`.
         let sizes = frame_sizes(&st);
-        assert_eq!(sizes.len(), 1, "{ch}: {sizes:?}");
-        assert!(sizes[0] <= max, "{ch}: {}", sizes[0]);
-        let f = &st.frames()[0];
-        assert_eq!(f["cursor"], "c1", "{ch}");
-        assert!(!texts(f).is_empty(), "{ch}");
+        assert!(sizes.len() >= 2, "{ch}: {sizes:?}");
+        assert!(sizes.iter().all(|&n| n <= max), "{ch}: {sizes:?}");
+        let f = st.frames();
+        assert_eq!(f.iter().flat_map(texts).count(), 256, "{ch}");
+        assert_eq!(f.last().unwrap()["cursor"], "c1", "{ch}");
+        assert_eq!(f.last().unwrap()["done"], true, "{ch}");
     }
 }
 
@@ -740,3 +698,11 @@ mod m2;
 #[cfg(unix)]
 #[path = "m3_tests.rs"]
 mod m3;
+
+#[cfg(unix)]
+#[path = "m4_tests.rs"]
+mod m4;
+
+#[cfg(unix)]
+#[path = "lv2f_tests.rs"]
+mod lv2f;

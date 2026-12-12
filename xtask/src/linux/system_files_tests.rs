@@ -4912,6 +4912,18 @@ fn lv3_the_observer_service_has_the_designed_hardening() {
     }
 }
 
+/// M4: the observer's store lives in its `StateDirectory`, private to it.
+#[test]
+fn m4_the_observer_unit_has_its_state_directory() {
+    let unit = file(OBSERVER_UNIT);
+    let service = section(&unit, "[Service]");
+    assert!(
+        service.contains(&"StateDirectory=private-ai-observer"),
+        "{unit}"
+    );
+    assert!(service.contains(&"StateDirectoryMode=0700"), "{unit}");
+}
+
 /// LV3: the account is never root and never in `pai`, `private-ai`, `render`
 /// or `video`: no `Group=` of those, no `m` line in its sysusers entry.
 #[test]

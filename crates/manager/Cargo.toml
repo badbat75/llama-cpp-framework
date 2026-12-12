@@ -41,6 +41,9 @@ getrandom = "0.3.4"
 # version already in the lock (accesskit, atspi, ashpd), so there is one zbus;
 # 5.x keeps the blocking API the synchronous core needs.
 [target.'cfg(target_os = "linux")'.dependencies]
+# The observer's metrics store (observer/store.rs): SQLite with the bundled
+# engine, as pai-app uses; Linux only, the observer is Linux only.
+rusqlite = { version = "0.41", features = ["bundled"] }
 zbus = "5.19"
 # Runs each D-Bus method's blocking core call off the connection's executor
 # thread (manager/dbus.rs); the version zbus already pulls into the lock.

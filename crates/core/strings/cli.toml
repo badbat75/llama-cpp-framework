@@ -850,6 +850,11 @@ manager-observer-failed = "the log observer cannot serve its clients: {0}"
 # running, and the node's metrics", "The sampling").
 observer-sample-panicked = "The metrics sampler failed one step; sampling goes on."
 
+# M4: the observer's store could not take a commit (ARCHITECTURE.md "Always
+# running, and the node's metrics", "Across a restart"); printed once per
+# failure streak on stderr, the sampling and the live sample go on.
+observer-store-failed = "The metrics store could not be written ({0}); sampling goes on."
+
 # The gateway's four figures as `pai node show` prints them (GQ4,
 # ARCHITECTURE.md "Waiting for a place"): one line each, the figure in use,
 # the unit a literal of the text. {0} is the figure in use.

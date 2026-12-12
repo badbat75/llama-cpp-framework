@@ -19,12 +19,11 @@ fn me() -> u32 {
 }
 
 /// A journal whose "journalctl" is `sh -c <script> sh <argv...>`.
-fn sh(script: &str, kill_ms: u64, out_max: usize, line_max: usize) -> ChildJournal {
+fn sh(script: &str, kill_ms: u64, line_max: usize) -> ChildJournal {
     ChildJournal {
         program: "sh".into(),
         prefix: vec!["-c".into(), script.into(), "sh".into()],
         tail_kill: Duration::from_millis(kill_ms),
-        out_max,
         line_max,
     }
 }
@@ -322,7 +321,7 @@ fn lv2c_the_follow_loop_frames_a_line_with_its_cursor_and_drops_engine_debug() {
 
 #[test]
 fn lv2c_a_tail_runs_the_program_with_the_argv_and_gives_its_stdout() {
-    let j = sh(r#"printf '%s\n' "$@""#, 5000, 1 << 20, 1 << 20);
+    let j = sh(r#"printf '%s\n' "$@""#, 5000, 1 << 20);
     let out = j.tail(&argv(&["-u", "a b", "-n", "3"])).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "-u\na b\n-n\n3\n");
 }
@@ -333,7 +332,6 @@ fn lv2c_a_missing_program_is_an_io_error() {
         program: "/nonexistent/journalctl-lv2c".into(),
         prefix: vec![],
         tail_kill: Duration::from_secs(1),
-        out_max: 1024,
         line_max: 1024,
     };
     assert!(j.tail(&argv(&["-n", "1"])).is_err());
@@ -342,7 +340,7 @@ fn lv2c_a_missing_program_is_an_io_error() {
 
 #[test]
 fn lv2c_a_tail_child_is_killed_at_the_bound_and_its_partial_output_comes_back() {
-    let j = sh("echo partial; exec sleep 30", 300, 1 << 20, 1 << 20);
+    let j = sh("echo partial; exec sleep 30", 300, 1 << 20);
     let t = Instant::now();
     let out = j.tail(&argv(&[])).unwrap();
     assert!(t.elapsed() < BOUND, "{:?}", t.elapsed());
@@ -354,34 +352,28 @@ fn lv2c_a_tail_child_is_killed_at_the_bound_and_its_partial_output_comes_back() 
     assert_eq!(String::from_utf8(out).unwrap(), "partial\n");
 }
 
-/// The contract of `Journal::tail`, pinned here for the real journal: the
-/// answer is at most `out_max` bytes whatever the child prints, however many
-/// entries and however huge each is; when it cuts, it keeps the NEWEST bytes
-/// (the stdout's end, journalctl prints oldest first), so the cursor of the
-/// answer is the newest entry's. The child's output is read as it comes, to
-/// that bound, never held whole. A cut may leave the first line partial.
+/// The streamed tail keeps the newest entries within the asked `lines`
+/// (ARCHITECTURE.md, LV2g): the read of the real child, line by line, drops
+/// the oldest as it goes and says `truncated`. (The 5 MiB text cut is
+/// `lv2g_raw_output_with_over_5_mib_of_text_*`.)
 #[test]
-fn lv2c_a_tail_keeps_the_newest_out_max_bytes() {
+fn lv2c_a_tail_answer_keeps_the_newest_entries_within_the_asked_lines() {
     let j = sh(
-        "i=1; while [ $i -le 1000 ]; do echo L$i; i=$((i+1)); done",
+        r#"i=1; while [ $i -le 1000 ]; do printf '{"__CURSOR":"c%d","MESSAGE":"L%d"}\n' $i $i; i=$((i+1)); done"#,
         5000,
-        200,
         1 << 20,
     );
-    let out = String::from_utf8(j.tail(&argv(&[])).unwrap()).unwrap();
-    assert!(out.len() <= 200, "{}", out.len());
-    assert!(out.len() >= 150, "{}", out.len());
-    assert!(out.ends_with("L1000\n"), "{out:?}");
+    let a = j.tail_answer(&argv(&[]), 100, false).unwrap();
+    assert_eq!(a.lines.len(), 100);
+    assert_eq!(a.lines.first().unwrap().0, "L901");
+    assert_eq!(a.lines.last().unwrap().0, "L1000");
+    assert_eq!(a.cursor.as_deref(), Some("c1000"));
+    assert!(a.truncated);
 }
 
 #[test]
 fn lv2c_a_huge_tail_stdout_is_bounded() {
-    let j = sh(
-        "head -c 20000000 /dev/zero | tr '\\0' x",
-        8000,
-        4096,
-        1 << 20,
-    );
+    let j = sh("head -c 20000000 /dev/zero | tr '\\0' x", 8000, 1 << 20);
     let t = Instant::now();
     let out = j.tail(&argv(&[])).unwrap();
     assert!(out.len() <= 4096, "{}", out.len());
@@ -391,7 +383,7 @@ fn lv2c_a_huge_tail_stdout_is_bounded() {
 #[test]
 fn lv2c_a_follow_reads_the_childs_lines_through_the_bounded_reader() {
     let script = r#"echo ok1; head -c 1000000 /dev/zero | tr '\0' x; echo; echo ok2"#;
-    let j = sh(script, 5000, 1 << 20, 100);
+    let j = sh(script, 5000, 100);
     let mut r = j.follow(&argv(&[])).unwrap();
     let mut got = Vec::new();
     loop {
@@ -424,7 +416,7 @@ fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
 fn lv2c_dropping_a_follow_kills_its_child() {
     let dir = tempfile::tempdir().unwrap();
     let pidfile = dir.path().join("pid");
-    let j = sh(r#"echo $$ > "$1"; exec sleep 30"#, 5000, 1 << 20, 1 << 20);
+    let j = sh(r#"echo $$ > "$1"; exec sleep 30"#, 5000, 1 << 20);
     let r = j.follow(&argv(&[pidfile.to_str().unwrap()])).unwrap();
     wait_for("pid file", || {
         std::fs::read_to_string(&pidfile)
@@ -443,7 +435,7 @@ fn lv2c_dropping_a_follow_kills_its_child() {
 
 #[test]
 fn lv2c_a_follow_source_says_quiet_then_the_line_then_end() {
-    let j = sh("sleep 0.4; echo late", 5000, 1 << 20, 1 << 20);
+    let j = sh("sleep 0.4; echo late", 5000, 1 << 20);
     let mut s = j.follow_source(&argv(&[])).unwrap();
     assert_eq!(
         s.next_line(Duration::from_millis(50)).unwrap(),
@@ -540,7 +532,7 @@ fn two_entries() -> String {
 #[test]
 fn lv2c_a_tail_end_to_end_over_a_socket_pair() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
-    let j = sh(&two_entries(), 5000, 1 << 20, 1 << 20);
+    let j = sh(&two_entries(), 5000, 1 << 20);
     let res = std::thread::scope(|s| {
         let h = s.spawn(|| {
             serve_unix_with_sampler(
@@ -573,7 +565,7 @@ fn lv2c_a_tail_end_to_end_over_a_socket_pair() {
 #[test]
 fn lv2c_a_follow_end_to_end_over_a_socket_pair_ends_with_the_child() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
-    let j = sh(&two_entries(), 5000, 1 << 20, 1 << 20);
+    let j = sh(&two_entries(), 5000, 1 << 20);
     let res = std::thread::scope(|s| {
         let h = s.spawn(|| {
             serve_unix_with_sampler(
@@ -608,7 +600,7 @@ fn lv2c_a_follow_end_to_end_over_a_socket_pair_ends_with_the_child() {
 #[test]
 fn lv2c_a_non_member_gets_the_not_authorized_frame_over_the_socket() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
-    let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
+    let j = sh("exit 7", 5000, 1 << 20);
     let res = std::thread::scope(|s| {
         let h = s.spawn(|| {
             serve_unix_with_sampler(
@@ -633,7 +625,7 @@ fn lv2c_a_non_member_gets_the_not_authorized_frame_over_the_socket() {
 #[test]
 fn lv2c_a_peer_of_another_uid_is_closed_unread_over_the_socket() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
-    let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
+    let j = sh("exit 7", 5000, 1 << 20);
     ask(
         &mut cli,
         &json!({"Tail": {"log": "gateway", "principal": "alice", "lines": 10}}),
@@ -657,7 +649,7 @@ fn lv2c_a_peer_of_another_uid_is_closed_unread_over_the_socket() {
 #[test]
 fn lv2c_a_silent_peer_times_out_and_frees_its_slot() {
     let (mut srv, _cli) = UnixStream::pair().unwrap();
-    let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
+    let j = sh("exit 7", 5000, 1 << 20);
     let t = Instant::now();
     let res = serve_unix_with_sampler(
         &mut srv,
@@ -711,7 +703,7 @@ fn lv2e_quiet_follow(
         let clock = clock.clone();
         std::thread::spawn(move || {
             let script = format!("printf '%s\\n' '{}'; exec sleep 30", entry("c1", "first"));
-            let journal = sh(&script, 5000, 1 << 20, 1 << 20);
+            let journal = sh(&script, 5000, 1 << 20);
             let clk = Clk(clock);
             let deps = Deps {
                 journal: &journal,
@@ -975,7 +967,7 @@ unsafe fn libc_dup_from_3(fd: i32) -> i32 {
 #[test]
 fn lv2e_serve_unix_sets_a_write_timeout_on_the_stream() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
-    let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
+    let j = sh("exit 7", 5000, 1 << 20);
     ask(
         &mut cli,
         &json!({"Tail": {"log": "gateway", "principal": "mallory", "lines": 10}}),
@@ -1000,7 +992,7 @@ fn lv2e_a_peer_that_stops_reading_ends_its_follow_within_a_bound() {
         // Entries of about 1.5 KiB, endlessly: the peer never reads.
         let big = "x".repeat(1500);
         let script = format!("while :; do printf '%s\\n' '{}'; done", entry("c", &big));
-        let j = sh(&script, 5000, 1 << 20, 1 << 20);
+        let j = sh(&script, 5000, 1 << 20);
         let r = serve_unix_with_sampler(
             &mut srv,
             me(),
@@ -1046,7 +1038,7 @@ fn lv2e_a_follow_nobody_reads_stops_its_child_at_a_bounded_queue_and_goes_on_whe
     let script = format!(
         "i=0; while [ $i -lt {total} ]; do printf '%s\\n' '{line}'; i=$((i+1)); echo $i > \"$1\"; done"
     );
-    let j = sh(&script, 5000, 1 << 20, 1 << 20);
+    let j = sh(&script, 5000, 1 << 20);
     let mut source = j
         .follow_source(&argv(&[counter.to_str().unwrap()]))
         .unwrap();
