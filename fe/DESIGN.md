@@ -1146,6 +1146,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   the paragraph margin, so it sits 20 px (the column's `--space-2` gap plus `--space-3`) above All
   interfaces, the same distance as between the All block (radio and hint) and Only these (66b
   review 3, measured in three engines).
+- **Interface pick** (one interface, not a listen choice: the server profile's Bootstrap interface,
+  brief 72): the Bind choice's rows and read states with native radios in place of the two modes and
+  the checkboxes. `lo` first and the default, then each non-loopback interface whose name the field
+  accepts, then the saved name the list lacks, picked, with a note of what its absence does. Exactly
+  one radio checked; checking writes nothing; going back to the saved row is clean again.
 - **Model source picker** (`ModelSource`, brief 22): on the New model profile form, a `fieldset` of
   radios, "A model file", "A Hugging Face repo" and "A copy of another model profile", then only the
   checked choice's controls; switching keeps each choice's text and moves no focus
