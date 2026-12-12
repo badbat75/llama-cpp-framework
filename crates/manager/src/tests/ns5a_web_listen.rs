@@ -618,6 +618,10 @@ pub(crate) fn ns5a_a_restart_that_succeeds_is_recorded_as_restart_component_ok_p
         record.contains("bff") && record.contains("outcome=ok"),
         "NS5a 6a: the record names the bff and its outcome ok: {record}"
     );
+    assert!(
+        record.contains(r#" account="operator" "#),
+        "NS5a 6a: the record names the caller's account, as the authority gives it: {record}"
+    );
 }
 
 /// 6b: a restart that fails is recorded with its outcome, not as ok.
@@ -642,6 +646,10 @@ pub(crate) fn ns5a_a_restart_that_fails_is_recorded_with_its_outcome_phase() {
     assert!(
         record.contains("bff") && !record.contains("outcome=ok"),
         "NS5a 6b: the record names the bff and a failed outcome: {record}"
+    );
+    assert!(
+        record.contains(r#" account="operator" "#),
+        "NS5a 6b: the failed restart's record names the caller's account too: {record}"
     );
 }
 

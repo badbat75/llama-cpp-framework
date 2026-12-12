@@ -24528,3 +24528,90 @@ fn au3_a_hostile_account_name_forges_no_second_record_or_field() {
         "after the quoted name only the real outcome field follows: {rest:?}"
     );
 }
+
+// ── AU3b: the hand-built records carry the bare account too ─────────────
+
+/// The records one `act` on a manager writes, its authority naming every
+/// caller `alice`: the render, migrate and sync records the manager writes for
+/// itself take no caller, so their account is the bare `-` whatever the
+/// authority would name.
+#[cfg(test)]
+fn au3b_lines(
+    act: impl FnOnce(&Manager<fakes::FakeService, Au3Authority, FakeResolver>),
+) -> Vec<String> {
+    let log = fakes::FakeActionLog::new();
+    let lines = log.lines.clone();
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        Au3Authority {
+            allow: true,
+            account: Some("alice".to_string()),
+        },
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_log(log);
+    act(&m);
+    let out = lines.lock().unwrap().clone();
+    out
+}
+
+#[test]
+fn au3b_a_render_failure_record_has_the_bare_account() {
+    let lines = au3b_lines(|m| {
+        m.report_render_failures(&[(
+            "default".to_string(),
+            ManagerError::Io(std::io::ErrorKind::PermissionDenied),
+        )]);
+    });
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].starts_with(r#"action="render" target="default" "#),
+        "the record is the render's: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains(" caller=- principal=- account=- outcome="),
+        "the manager acting for itself carries a bare account: {}",
+        lines[0]
+    );
+}
+
+#[test]
+fn au3b_a_migration_failure_record_has_the_bare_account() {
+    let lines = au3b_lines(|m| {
+        m.report_migrations(&[MigrationFailure {
+            name: "server@default.ini".to_string(),
+            error: std::io::ErrorKind::PermissionDenied,
+        }]);
+    });
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].starts_with(r#"action="migrate" target="server@default.ini" "#),
+        "the record is the migrate's: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains(" caller=- principal=- account=- outcome="),
+        "the manager acting for itself carries a bare account: {}",
+        lines[0]
+    );
+}
+
+#[test]
+fn au3b_a_sync_report_record_has_the_bare_account() {
+    let lines = au3b_lines(|m| {
+        m.sync_report(&std::io::ErrorKind::InvalidData.into());
+    });
+    assert_eq!(lines.len(), 1, "one record: {lines:?}");
+    assert!(
+        lines[0].starts_with(r#"action="sync" "#),
+        "the record is the sync's: {}",
+        lines[0]
+    );
+    assert!(
+        lines[0].contains(" caller=- principal=- account=- outcome="),
+        "the manager acting for itself carries a bare account: {}",
+        lines[0]
+    );
+}
