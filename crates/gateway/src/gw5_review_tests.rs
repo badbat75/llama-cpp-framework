@@ -177,7 +177,34 @@ fn gw5_a_failover_never_repicks_the_sticky_backend_review_c() {
     let second = pick(&shared, std::slice::from_ref(&first), None, Some(key));
     assert_ne!(first, second, "a tried backend is not chosen again");
     let third = pick(&shared, &[], None, Some(key));
-    assert_eq!(third, first, "the stored choice is still the first one");
+    assert_eq!(
+        third, second,
+        "the retry moved the entry to the backend it chose"
+    );
+}
+
+/// GW5h: a retry (a choice with `tried` naming the first backend) lands on
+/// another backend of the same profile, and the affinity entry for the key
+/// names the NEW backend, so the conversation's next first choice is sticky to
+/// it, not to the backend that failed. The retry takes no hold and its slot
+/// has no conversation, as now.
+#[test]
+fn gw5h_balance_a_retry_moves_the_affinity_entry_to_the_new_backend() {
+    let shared = two();
+    let key = distinct(&shared, 1);
+    let first = pick(&shared, &[], None, Some(key));
+    let second = pick(&shared, std::slice::from_ref(&first), None, Some(key));
+    assert_ne!(first, second, "the retry lands on the other backend");
+    assert_eq!(
+        shared.lock().affinity.get(key, Instant::now()).as_deref(),
+        Some(second.as_str()),
+        "the entry names the backend the retry chose, not the one that failed"
+    );
+    assert_eq!(
+        pick(&shared, &[], None, Some(key)),
+        second,
+        "the next first choice is sticky to the new backend"
+    );
 }
 
 #[test]

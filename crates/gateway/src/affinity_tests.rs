@@ -364,3 +364,27 @@ fn gw5e_the_entry_is_held_until_the_last_request_ends() {
         "200 s after the last use, nothing in flight: gone"
     );
 }
+
+/// GW5h guard: `set` on a key whose entry is held keeps the hold: the entry is
+/// still not expired by `get` past the TTL, and the release afterwards works as
+/// before.
+#[test]
+fn gw5h_affinity_a_set_on_a_held_entry_keeps_the_hold() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let t0 = Instant::now();
+    let k = distinct(&a, 1);
+    a.set(k, "a", t0);
+    a.hold(k);
+    a.set(k, "b", t0 + Duration::from_secs(10));
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(2000)),
+        Some("b".to_string()),
+        "held: the entry is not expired and names the new backend"
+    );
+    a.release(k, t0 + Duration::from_secs(2000));
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(2121)),
+        None,
+        "121 s after the release, nothing in flight: gone"
+    );
+}

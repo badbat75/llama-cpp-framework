@@ -122,17 +122,20 @@ impl Shared {
         };
         let group = profile.unwrap_or(first);
         // GW5 (ARCHITECTURE.md, "Balancing"): the conversation's stickiness, only
-        // for a first choice (a retry keeps the profile and skips what failed) and
-        // only when two or more backends serve the model under the profile: with
-        // one backend the usual choice lands there anyway.
+        // when two or more backends serve the model under the profile: with one
+        // backend the usual choice lands there anyway. A first choice (no `tried`)
+        // goes to the backend the conversation last chose; a retry keeps the
+        // profile, skips what failed, and re-stamps the entry on the backend it
+        // chose (GW5h).
+        let stickiness = serving
+            .iter()
+            .filter(|(_, profile)| *profile == group)
+            .count()
+            >= 2;
         let mut affinity = false;
         let mut sticky = None;
         if let Some(key) = key.filter(|_| tried.is_empty()) {
-            affinity = serving
-                .iter()
-                .filter(|(_, profile)| *profile == group)
-                .count()
-                >= 2;
+            affinity = stickiness;
             if affinity {
                 sticky = table.affinity.get(key, Instant::now()).filter(|name| {
                     serving
@@ -179,6 +182,12 @@ impl Shared {
             table.affinity.set(key, &name, Instant::now());
             // GW5e: the request holds the entry until its slot drops.
             table.affinity.hold(key);
+        } else if let Some(key) = key.filter(|_| !tried.is_empty() && stickiness) {
+            // GW5h: a retry re-stamps the entry on the backend it chose, so the
+            // conversation's next turn sticks to it. The retry takes no hold and
+            // its slot carries no conversation: it moves the entry, it does not
+            // open a new turn.
+            table.affinity.set(key, &name, Instant::now());
         }
         let generation = table
             .health
