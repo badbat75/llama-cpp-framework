@@ -1962,26 +1962,6 @@ export const EN: Record<string, string> = {
   'api-api-key-no-random':
     "The server's random source gave no bytes, so no key was made. Try again.",
   // Brief 71 (LV7 part A): the log screen.
-  'nav-logs': 'Logs',
-  'logs-title': '{0} log',
-  'logs-name-manager': 'Manager',
-  'logs-name-web': 'Web service',
-  'logs-name-gateway': 'Gateway',
-  'logs-name-instance-unknown': 'Instance',
-  'logs-intro':
-    "The newest lines of each service's log on this node. Passwords, keys and prompts are never shown.",
-  'logs-picker': 'Choose a log',
-  'logs-loading': 'Reading the log…',
-  'logs-lines': 'Lines of the {0} log',
-  'logs-empty':
-    'This log has no lines yet. Turn Follow on to see new ones as they are written.',
-  'logs-truncated':
-    'Older lines could not be read in time: the log starts later than it should here.',
-  'logs-failed': 'The log could not be read.',
-  'api-log-unavailable':
-    'The log reader of this node did not answer. It starts with the manager; if the manager runs, restart it.',
-  'api-log-unknown': 'This log is not kept on this node.',
-  'instance-show-log': 'Show log',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
