@@ -5135,9 +5135,16 @@ div.field > div > p.muted {
 }
 
 /* One chart: a grid item, so it shrinks and a GPU label of 256 unbroken
-   characters wraps inside it (MT.26). Its parts stand --space-2 apart, whatever
+   characters wraps inside it (MT.26); a subgrid of the history grid (NH1), so
+   its parts stand on the grid's own rows and the charts of one row keep the
+   same y whatever height their summary lines wrap to. The parts stand
+   --space-2 apart by the margin rule below (the row gap is 0), whatever
    margins the sheet's headings and paragraphs carry. */
 .node-history-chart {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  row-gap: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -5151,12 +5158,14 @@ div.field > div > p.muted {
 }
 
 /* The drawing (MT.19, history review D2): the axis labels stand in their own
-   column left of the plot, the top one over the bottom one, and the svg takes
-   the rest of the column's width at 6rem high, so no label sits over a line;
-   the two moments of the range stand under it at its ends. */
+   column left of the plot, --space-2 from it (NH1), the top one over the
+   bottom one, and the svg takes the rest of the column's width at 6rem high,
+   so no label sits over a line; the two moments of the range stand under it at
+   its ends. */
 .node-history-plot {
   display: grid;
   grid-template-columns: minmax(4.5rem, auto) 1fr;
+  column-gap: var(--space-2);
 }
 
 .node-history-plot > svg {

@@ -4,3 +4,5 @@ DESIGN.md
 briefs/
 # The UX check: its own npm package, checked by its own hand, not by Prettier.
 ux/
+# The vitest report folder, an artifact of every test run, not source.
+.vitest/

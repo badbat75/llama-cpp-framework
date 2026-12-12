@@ -16,6 +16,8 @@ resources/package-lock.json
 # the web UI's npm packages; its build output, fe/dist, is already caught by
 # dist/ above (xtask build runs npm ci and npm run build in fe/)
 fe/node_modules/
+# the vitest report folder fe/ writes on every test run
+fe/.vitest/
 
 # the project skills live in .agents/skills (shared across harnesses);
 # .claude/skills is a symlink to it; .claude/agents holds the Claude Code
