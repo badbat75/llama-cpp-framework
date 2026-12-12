@@ -27,9 +27,12 @@ impl Load {
 }
 
 /// A request in flight at a backend: the count falls when the slot is dropped.
+/// The conversation key of the request (GW5e), when the choice made one: the
+/// entry's clock restarts and its hold lifts when the slot is dropped.
 pub(crate) struct Slot {
     shared: Arc<Shared>,
     backend: String,
+    conversation: Option<ConversationKey>,
 }
 
 impl Drop for Slot {
@@ -37,6 +40,9 @@ impl Drop for Slot {
         let mut table = self.shared.lock();
         if let Some(load) = table.load.get_mut(&self.backend) {
             load.in_flight = load.in_flight.saturating_sub(1);
+        }
+        if let Some(key) = self.conversation {
+            table.affinity.release(key, Instant::now());
         }
     }
 }
@@ -72,6 +78,7 @@ impl Shared {
         Slot {
             shared: self.clone(),
             backend: backend.to_string(),
+            conversation: None,
         }
     }
 
@@ -170,6 +177,8 @@ impl Shared {
         };
         if let Some(key) = key.filter(|_| affinity) {
             table.affinity.set(key, &name, Instant::now());
+            // GW5e: the request holds the entry until its slot drops.
+            table.affinity.hold(key);
         }
         let generation = table
             .health
@@ -185,6 +194,7 @@ impl Shared {
             slot: Slot {
                 shared: self.clone(),
                 backend: name.clone(),
+                conversation: key.filter(|_| affinity),
             },
             name,
             address,

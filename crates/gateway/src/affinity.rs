@@ -31,10 +31,12 @@ impl std::fmt::Debug for ConversationKey {
     }
 }
 
-/// One entry: the backend the conversation last chose, and when it last chose one.
+/// One entry: the backend the conversation last chose, when it last chose one,
+/// and how many of its requests are in flight (GW5e).
 struct Entry {
     backend: String,
     last_used: Instant,
+    held: usize,
 }
 
 /// The sticky table. The key's hash state lives with `Shared`, outside the
@@ -95,10 +97,10 @@ impl Affinity {
     /// agree, or a later `set` pushes the key a second time and the stale copy
     /// drops a live entry at the cap).
     pub(crate) fn get(&mut self, key: ConversationKey, now: Instant) -> Option<String> {
-        let expired = self
-            .entries
-            .get(&key)
-            .is_some_and(|entry| now.duration_since(entry.last_used) >= self.ttl);
+        // GW5e: a request in flight holds the entry, however old it is.
+        let expired = self.entries.get(&key).is_some_and(|entry| {
+            entry.held == 0 && now.duration_since(entry.last_used) >= self.ttl
+        });
         if expired {
             self.entries.remove(&key);
             self.order.retain(|held| *held != key);
@@ -109,7 +111,9 @@ impl Affinity {
         Some(entry.backend.clone())
     }
 
-    /// Records the backend a conversation chose: its idle time starts now.
+    /// Records the backend a conversation chose: its idle time starts now. The
+    /// cap drops the oldest inserted entry, a held one included: the key stays a
+    /// key, a later request starts a new entry (GW5e).
     pub(crate) fn set(&mut self, key: ConversationKey, backend: &str, now: Instant) {
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.backend = backend.to_string();
@@ -121,6 +125,7 @@ impl Affinity {
             Entry {
                 backend: backend.to_string(),
                 last_used: now,
+                held: 0,
             },
         );
         self.order.push_back(key);
@@ -130,6 +135,31 @@ impl Affinity {
             };
             self.entries.remove(&oldest);
         }
+    }
+
+    /// Restarts the idle time of the key's entry at `now`, the moment a response
+    /// ends (GW5e); nothing for a key with no entry.
+    pub(crate) fn touch(&mut self, key: ConversationKey, now: Instant) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.last_used = now;
+        }
+    }
+
+    /// Marks one more request of the conversation in flight (GW5e): `get` never
+    /// expires the entry while one is. A key with no entry has no request.
+    pub(crate) fn hold(&mut self, key: ConversationKey) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.held += 1;
+        }
+    }
+
+    /// One request of the conversation ended at `now` (GW5e): one fewer in
+    /// flight, and the idle time restarts as [`touch`](Self::touch) does.
+    pub(crate) fn release(&mut self, key: ConversationKey, now: Instant) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.held = entry.held.saturating_sub(1);
+        }
+        self.touch(key, now);
     }
 
     /// The entries the table holds now.

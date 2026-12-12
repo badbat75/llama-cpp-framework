@@ -289,3 +289,78 @@ fn gw5c_a_long_ttl_keeps_an_entry_past_an_hour() {
         Some("a".to_string())
     );
 }
+
+/// GW5e: the idle time counts from the end of a response: an entry made at t0
+/// and touched at t0+200 s (a long answer ended) lives to t0+300 s, 100 s later,
+/// and is gone at t0+400 s, 200 s after the touch.
+#[test]
+fn gw5e_a_touch_at_the_end_of_a_response_restarts_the_clock() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let t0 = Instant::now();
+    let k = distinct(&a, 1);
+    a.set(k, "a", t0);
+    a.touch(k, t0 + Duration::from_secs(200));
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(300)),
+        Some("a".to_string()),
+        "100 s after the response ended, under 120"
+    );
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(420)),
+        None,
+        "120 s after that use, the entry is gone"
+    );
+}
+
+/// GW5e: a touch of a key with no entry makes none.
+#[test]
+fn gw5e_a_touch_of_an_unknown_key_makes_no_entry() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let k = distinct(&a, 1);
+    a.touch(k, Instant::now());
+    assert_eq!(a.len(), 0);
+}
+
+/// GW5e: an entry with a request in flight is never expired by `get`, however old.
+#[test]
+fn gw5e_an_entry_in_flight_is_not_expired() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let t0 = Instant::now();
+    let k = distinct(&a, 1);
+    a.set(k, "a", t0);
+    a.hold(k);
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(5000)),
+        Some("a".to_string()),
+        "5000 s old, a request in flight"
+    );
+}
+
+/// GW5e: two requests in flight hold the entry until both are released; the
+/// last release restarts the clock, then the entry idles out as usual.
+#[test]
+fn gw5e_the_entry_is_held_until_the_last_request_ends() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let t0 = Instant::now();
+    let k = distinct(&a, 1);
+    a.set(k, "a", t0);
+    a.hold(k);
+    a.hold(k);
+    a.release(k, t0 + Duration::from_secs(200));
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(1000)),
+        Some("a".to_string()),
+        "one request still in flight"
+    );
+    a.release(k, t0 + Duration::from_secs(1100));
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(1200)),
+        Some("a".to_string()),
+        "100 s after the last release, under 120"
+    );
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(1400)),
+        None,
+        "200 s after the last use, nothing in flight: gone"
+    );
+}
