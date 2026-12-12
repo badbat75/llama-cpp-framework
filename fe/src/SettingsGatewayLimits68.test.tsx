@@ -1568,4 +1568,36 @@ describe('68 GQ5b', () => {
     })
     await screen.findByRole('heading', { level: 1, name: en('signin-title') })
   })
+
+  test('GQ.13 (GQ5b2): a 403 session-not-administrator of the RAM read takes the revoked path', async () => {
+    await loaded({
+      devices: () => reply(403, { key: 'session-not-administrator', args: [] }),
+    })
+    await screen.findByRole('heading', { level: 1, name: en('signin-title') })
+    expect(screen.getByText(en('session-revoked'))).toBeTruthy()
+  })
+
+  test('GQ.13 (GQ5b2): a 401 that lands after the section is left is dropped, no sign-out and no Notice', async () => {
+    const read = held()
+    await loaded({ devices: (init) => read.answer(init) })
+    navigate('#/about')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: en('bind-legend') }),
+      ).toBeNull(),
+    )
+    read.resolve(reply(401, { key: 'session-required', args: [] }))
+    await act(async () => {
+      await new Promise((r) => setImmediate(r))
+    })
+    expect(
+      screen.queryByRole('heading', { level: 1, name: en('signin-title') }),
+      'still signed in',
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: en('session-sign-out') }),
+    ).toBeTruthy()
+    expect(screen.queryByText(en('session-revoked'))).toBeNull()
+    expect(screen.queryByText(en('session-ended'))).toBeNull()
+  })
 })
