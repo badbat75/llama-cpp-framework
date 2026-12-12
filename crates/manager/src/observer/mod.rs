@@ -621,35 +621,43 @@ fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError
 /// (ARCHITECTURE.md, "The wire").
 fn serve_history<S: Write>(stream: &mut S, tier: usize, deps: &Deps) -> Result<(), ObserverError> {
     let now = deps.clock.now_secs();
-    let (step, series) = deps.sampler.with_history(|h| {
-        let series: Vec<Value> = h
+    // The sampler's lock is shared with the 1 s step and `Live`, so it is
+    // held for the plain copy alone; the JSON is built after it is released.
+    let (step, rows) = deps.sampler.with_history(|h| {
+        let rows: Vec<(String, Vec<pai_core::node_sample::Bucket>)> = h
             .series_names()
             .iter()
-            .map(|name| {
-                let buckets: Vec<Value> = h
-                    .buckets(name, tier, now)
-                    .iter()
-                    .map(|b| json!([b.start, b.min, b.avg, b.max, b.count]))
-                    .collect();
-                json!({ "name": name, "buckets": buckets })
-            })
+            .map(|name| (name.clone(), h.buckets(name, tier, now)))
             .collect();
-        (TIERS[tier].step_s, series)
+        (TIERS[tier].step_s, rows)
     });
+    // Each series is serialized once here, and the frames are packed from
+    // those strings alone.
+    let series: Vec<String> = rows
+        .iter()
+        .map(|(name, buckets)| {
+            let buckets: Vec<Value> = buckets
+                .iter()
+                .map(|b| json!([b.start, b.min, b.avg, b.max, b.count]))
+                .collect();
+            json!({ "name": name, "buckets": buckets }).to_string()
+        })
+        .collect();
     for frame in history_frames(step, &series) {
         write_frame(stream, frame.as_bytes()).map_err(ObserverError::Io)?;
     }
     Ok(())
 }
 
-/// The body of a History frame: `series` as wire values with the tier's
-/// `step`, and `done` when the frame is the last one (ARCHITECTURE.md, "The
-/// wire").
-fn history_body(step: u64, series: &[Value], done: bool) -> String {
+/// The body of a History frame: the `series` strings, each one series' JSON,
+/// joined into the fixed skeleton with the tier's `step`, and `done` when the
+/// frame is the last one (ARCHITECTURE.md, "The wire").
+fn history_body(step: u64, series: &[&str], done: bool) -> String {
+    let joined = series.join(",");
     if done {
-        json!({ "step": step, "series": series.to_vec(), "done": true }).to_string()
+        format!("{{\"step\":{step},\"series\":[{joined}],\"done\":true}}")
     } else {
-        json!({ "step": step, "series": series.to_vec() }).to_string()
+        format!("{{\"step\":{step},\"series\":[{joined}]}}")
     }
 }
 
@@ -657,17 +665,17 @@ fn history_body(step: u64, series: &[Value], done: bool) -> String {
 /// packed into frames of at most [`MAX_FRAME`] bytes of body once serialized,
 /// the last carrying `done`; a history with no series is one frame with an
 /// empty `series` (ARCHITECTURE.md, "The wire").
-fn history_frames(step: u64, series: &[Value]) -> Vec<String> {
+fn history_frames(step: u64, series: &[String]) -> Vec<String> {
     // A series alone always fits a frame (at most 720 buckets of five
     // numbers, ARCHITECTURE.md, "The wire"), so the byte cap splits a frame;
     // it never drops a series. Every frame is counted as if it carried
     // `done`, the largest body it can have.
     let skeleton = history_body(step, &[], true).len();
     let mut frames = Vec::new();
-    let mut chunk: Vec<Value> = Vec::new();
+    let mut chunk: Vec<&str> = Vec::new();
     let mut used = skeleton;
-    for value in series {
-        let elem = value.to_string().len();
+    for text in series {
+        let elem = text.len();
         // A new frame starts when this series would push the body past the
         // frame cap.
         if !chunk.is_empty() && used + 1 + elem > MAX_FRAME as usize {
@@ -675,7 +683,7 @@ fn history_frames(step: u64, series: &[Value]) -> Vec<String> {
             chunk.clear();
             used = skeleton;
         }
-        chunk.push(value.clone());
+        chunk.push(text);
         used = if chunk.len() == 1 {
             skeleton + elem
         } else {
