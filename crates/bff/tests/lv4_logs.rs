@@ -771,7 +771,7 @@ async fn lv4_download_asks_the_observer_for_10000_lines_as_the_user() {
 async fn lv4_download_is_cut_at_10000_lines_with_a_last_line_saying_so() {
     let lines: Vec<String> = (0..10_050).map(|i| format!("line {i}")).collect();
     let app = app(Observer::listening(Play::Frames(download_frames(
-        &lines, 200,
+        &lines, 700,
     ))));
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
@@ -928,7 +928,7 @@ async fn lv4b_the_cut_notice_is_filled_from_the_caps() {
     assert!(entry.contains("{0}") && entry.contains("{1}"), "{entry}");
     let lines: Vec<String> = (0..10_050).map(|i| format!("line {i}")).collect();
     let app = app(Observer::listening(Play::Frames(download_frames(
-        &lines, 200,
+        &lines, 700,
     ))));
     let cookie = app.sign_in().await;
     let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
@@ -1070,7 +1070,7 @@ async fn lv4c_tail_keeps_the_newest_500_of_800_lines_the_observer_sends() {
 async fn lv4c_download_keeps_the_newest_10000_of_30000_lines_with_the_notice_last() {
     let lines: Vec<String> = (0..30_000).map(|i| format!("{i}")).collect();
     let app = app_with_bound(
-        Observer::listening(Play::Frames(download_frames(&lines, 500))),
+        Observer::listening(Play::Frames(download_frames(&lines, 2_000))),
         LV4C_BOUND,
     );
     let cookie = app.sign_in().await;
@@ -1091,4 +1091,81 @@ async fn lv4c_download_keeps_the_newest_10000_of_30000_lines_with_the_notice_las
         "the last line is not a data line: {:?}",
         got[10_000]
     );
+}
+
+// ── LV8a: one reply holds at most 16 frames and 8 MiB ───────────────────
+
+/// `n` frames of one short line each, the last carrying `done`.
+fn n_frames(n: usize) -> Vec<Value> {
+    let lines: Vec<String> = (0..n).map(|i| format!("l{i}")).collect();
+    download_frames(&lines, 1)
+}
+
+/// `n` frames of one ~950 kB line each (under the pipe's 1 MiB frame), the
+/// last carrying `done`: 9 of them are past 8 MiB in total.
+fn n_big_frames(n: usize) -> Vec<Value> {
+    let big = "z".repeat(950_000);
+    let lines: Vec<String> = (0..n).map(|_| big.clone()).collect();
+    download_frames(&lines, 1)
+}
+
+#[tokio::test]
+async fn lv8a_tail_with_17_frames_is_502_client_other() {
+    let app = app(Observer::listening(Play::Frames(n_frames(17))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager", Some(&cookie)).await;
+    rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
+}
+
+#[tokio::test]
+async fn lv8a_tail_with_frames_past_8_mib_is_502_client_other() {
+    let app = app(Observer::listening(Play::Frames(n_big_frames(9))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager", Some(&cookie)).await;
+    rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
+}
+
+/// Guard: exactly 16 small frames still answer, every line kept.
+#[tokio::test]
+async fn lv8a_tail_with_exactly_16_frames_is_200_with_every_line() {
+    let app = app(Observer::listening(Play::Frames(n_frames(16))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let doc = rep.json();
+    let texts: Vec<String> = doc["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|l| l["text"].as_str().expect("text").to_string())
+        .collect();
+    let want: Vec<String> = (0..16).map(|i| format!("l{i}")).collect();
+    assert_eq!(texts, want);
+}
+
+#[tokio::test]
+async fn lv8a_download_with_17_frames_is_502_client_other() {
+    let app = app(Observer::listening(Play::Frames(n_frames(17))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
+    rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
+}
+
+#[tokio::test]
+async fn lv8a_download_with_frames_past_8_mib_is_502_client_other() {
+    let app = app(Observer::listening(Play::Frames(n_big_frames(9))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
+    rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
+}
+
+/// Guard: exactly 16 small frames still download, every line kept.
+#[tokio::test]
+async fn lv8a_download_with_exactly_16_frames_is_200_with_every_line() {
+    let app = app(Observer::listening(Play::Frames(n_frames(16))));
+    let cookie = app.sign_in().await;
+    let rep = app.get("/api/logs/manager/download", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let want: Vec<String> = (0..16).map(|i| format!("l{i}")).collect();
+    assert_eq!(rep.body.lines().collect::<Vec<_>>(), want);
 }

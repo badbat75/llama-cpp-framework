@@ -16,6 +16,8 @@ pub mod metrics;
 mod model_profiles;
 mod names;
 pub mod node;
+#[cfg(unix)]
+mod observer;
 mod origin;
 pub mod serve;
 mod server;

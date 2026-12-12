@@ -31,9 +31,10 @@
 //! fails or the `done` frame has not arrived within the bound, 403
 //! `session-not-administrator` ending the session on the observer's
 //! `not-authorized` frame, 502 `client-other` for any other error frame, an
-//! unreadable frame or a close before `done`, the observer's detail never in
-//! the body. The socket path is a constant ([`crate::OBSERVER_SOCKET`]), the
-//! bound a parameter (production [`crate::OBSERVER_TIMEOUT`]).
+//! unreadable frame, a close before `done` or a frame past the gather's cap
+//! (16 frames or 8 MiB, LV8a), the observer's detail never in the body. The
+//! socket path is a constant ([`crate::OBSERVER_SOCKET`]), the bound a
+//! parameter (production [`crate::OBSERVER_TIMEOUT`]).
 //!
 //! The stream (LV5) is opened with `peeked`, so it never moves the idle
 //! deadline, and asked `{"Follow": {"log", "principal", "after"}}`, `after`
@@ -74,6 +75,8 @@ use tokio::sync::mpsc::{self, Sender};
 // The observer's transport (LV4, LV5): the pipe framing and the Unix socket
 // the Linux observer listens on. The Windows file reader (LV6) reads the log
 // files itself and needs neither.
+#[cfg(unix)]
+use crate::observer::{self, ObserverError};
 #[cfg(unix)]
 use pai_core::client::pipe::{read_frame, write_frame, FrameError};
 #[cfg(unix)]
@@ -982,24 +985,17 @@ struct TailAnswer {
     dropped: bool,
 }
 
-/// Why the observer's answer could not be used.
-#[cfg(unix)]
-enum ObserverError {
-    /// The connect failed, or no `done` frame arrived within the bound.
-    Unavailable,
-    /// The `not-authorized` frame: the principal left `pai`.
-    NotAuthorized,
-    /// Any other error frame, an unreadable frame, or a close before `done`.
-    BadFrame,
-}
-
 /// One request over one connection, the manager pipe's framing: connect, the
-/// request, then the frames read until `done`. The whole answer is bounded by
-/// `bound`, the connect to `done` alike: a read that runs past it ends the
-/// answer as [`ObserverError::Unavailable`], the design's "no `done` frame
-/// within the bound". The stream's read timeout bounds the worker itself; the
-/// handler's own timeout stands over it, so the answer goes out at the bound
-/// whatever the worker does.
+/// request, then the frames read until `done`, the gather loop the shared
+/// observer client runs (`crate::observer`, LV8a), with the tail's own
+/// gathering as the frame handler. The whole answer is bounded by `bound`,
+/// the connect to `done` alike: a read that runs past it ends the answer as
+/// [`ObserverError::Unavailable`], the design's "no `done` frame within the
+/// bound". The gather is capped as the shared client's is: at most 16 frames
+/// and 8 MiB of frame bytes, a frame past either cap ending the answer as
+/// [`ObserverError::BadFrame`]. The stream's read timeout bounds the worker
+/// itself; the handler's own timeout stands over it, so the answer goes out
+/// at the bound whatever the worker does.
 ///
 /// The gathering keeps only what the answer can use (LV4c): no more than
 /// `max_lines` lines and, when `max_bytes` is given, no more than `max_bytes`
@@ -1013,87 +1009,57 @@ fn converse(
     max_lines: usize,
     max_bytes: Option<usize>,
 ) -> Result<TailAnswer, ObserverError> {
-    let mut stream = UnixStream::connect(path).map_err(|_| ObserverError::Unavailable)?;
-    let deadline = Instant::now() + bound;
-    write_frame(&mut stream, request.to_string().as_bytes())
-        .map_err(|_| ObserverError::Unavailable)?;
     let mut lines: std::collections::VecDeque<LogLine> = std::collections::VecDeque::new();
     // The bytes the kept lines carry in the download's bound, and whether
     // the caps dropped any line (LV4c).
     let mut bytes = 0usize;
     let mut dropped = false;
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ObserverError::Unavailable);
-        }
-        stream
-            .set_read_timeout(Some(left))
-            .map_err(|_| ObserverError::Unavailable)?;
-        match read_frame(&mut stream) {
-            Ok(Some(body)) => {
-                let frame: Value =
-                    serde_json::from_slice(&body).map_err(|_| ObserverError::BadFrame)?;
-                if let Some(key) = frame.get("error").and_then(Value::as_str) {
-                    return Err(if key == NOT_AUTHORIZED {
-                        ObserverError::NotAuthorized
-                    } else {
-                        ObserverError::BadFrame
-                    });
-                }
-                let rows = frame
-                    .get("lines")
-                    .and_then(Value::as_array)
-                    .ok_or(ObserverError::BadFrame)?;
-                for row in rows {
-                    let text = row
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .ok_or(ObserverError::BadFrame)?;
-                    let line = LogLine {
-                        text: text.to_string(),
-                        time: row.get("time").and_then(Value::as_u64),
-                    };
-                    // What the line carries in the download's byte bound: its
-                    // text as the file holds it, and the newline after it.
-                    let cost = max_bytes.map_or(0, |_| download_text(&line).len() + 1);
-                    lines.push_back(line);
-                    bytes = bytes.saturating_add(cost);
-                    // The oldest end goes as newer lines arrive, until the
-                    // caps hold: the newest `max_lines` lines, and their
-                    // `max_bytes` bound alike (LV4c).
-                    while lines.len() > max_lines || max_bytes.is_some_and(|max| bytes > max) {
-                        let Some(front) = lines.pop_front() else {
-                            break;
-                        };
-                        bytes = bytes.saturating_sub(download_text(&front).len() + 1);
-                        dropped = true;
-                    }
-                }
-                if frame.get("done").and_then(Value::as_bool) == Some(true) {
-                    return Ok(TailAnswer {
-                        lines: lines.into(),
-                        cursor: frame.get("cursor").cloned().unwrap_or(Value::Null),
-                        truncated: frame
-                            .get("truncated")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                        dropped,
-                    });
-                }
+    // The done frame's cursor and `truncated`, read when the frame arrives.
+    let mut cursor = Value::Null;
+    let mut truncated = false;
+    observer::converse(path, bound, observer::MAX_FRAMES, request, |frame| {
+        let rows = frame
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or(ObserverError::BadFrame)?;
+        for row in rows {
+            let text = row
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or(ObserverError::BadFrame)?;
+            let line = LogLine {
+                text: text.to_string(),
+                time: row.get("time").and_then(Value::as_u64),
+            };
+            // What the line carries in the download's byte bound: its
+            // text as the file holds it, and the newline after it.
+            let cost = max_bytes.map_or(0, |_| download_text(&line).len() + 1);
+            lines.push_back(line);
+            bytes = bytes.saturating_add(cost);
+            // The oldest end goes as newer lines arrive, until the
+            // caps hold: the newest `max_lines` lines, and their
+            // `max_bytes` bound alike (LV4c).
+            while lines.len() > max_lines || max_bytes.is_some_and(|max| bytes > max) {
+                let Some(front) = lines.pop_front() else {
+                    break;
+                };
+                bytes = bytes.saturating_sub(download_text(&front).len() + 1);
+                dropped = true;
             }
-            // A close before the `done` frame, the 17th connection the
-            // observer closes at accept included, or a frame the framing
-            // cannot read: the answer is not whole.
-            Ok(None) => return Err(ObserverError::BadFrame),
-            Err(FrameError::Io(e))
-                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-            {
-                return Err(ObserverError::Unavailable)
-            }
-            Err(_) => return Err(ObserverError::BadFrame),
         }
-    }
+        cursor = frame.get("cursor").cloned().unwrap_or(Value::Null);
+        truncated = frame
+            .get("truncated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Ok(())
+    })?;
+    Ok(TailAnswer {
+        lines: lines.into(),
+        cursor,
+        truncated,
+        dropped,
+    })
 }
 
 /// The tail's answer: the lines in the observer's order (the newest the

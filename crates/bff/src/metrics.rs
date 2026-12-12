@@ -80,36 +80,20 @@ pub(crate) fn routes(
 /// (`crate::logs`, LV4), whose worker this module's [`converse`] mirrors.
 #[cfg(unix)]
 mod observer_routes {
+    use crate::observer::{ObserverError, MAX_FRAMES};
     use crate::session::{self, Sessions};
     use axum::extract::RawQuery;
     use axum::http::{HeaderMap, StatusCode};
     use axum::response::{IntoResponse, Response};
-    use pai_core::client::pipe::{read_frame, write_frame, FrameError};
     use serde_json::{json, Value};
-    use std::io::ErrorKind;
-    use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// The frames a Live answer gathers: exactly one. A frame without its
     /// `done` followed by another is the 502 of a frame the answer should
     /// not hold.
     const MAX_LIVE_FRAMES: usize = 1;
-
-    /// The most frames a History answer gathers: 16, the 16th carrying its
-    /// `done` whole; a frame past them is the 502 of a frame the answer
-    /// should not hold.
-    const MAX_HISTORY_FRAMES: usize = 16;
-
-    /// The most frame bytes a gathered answer holds in total: 8 MiB; a frame
-    /// past it is the 502 of a frame the answer should not hold, its `done`
-    /// included.
-    const MAX_GATHER_BYTES: usize = 8 * 1024 * 1024;
-
-    /// The observer's refusal word for a principal that left `pai`; the bff
-    /// answers it as every manager refusal, 403 ending the session.
-    const NOT_AUTHORIZED: &str = "not-authorized";
 
     /// The ranges the observer holds (ARCHITECTURE.md, M5 "The wire"): the
     /// tiers' retentions, no free `from`/`to`, so no answer is ever larger
@@ -193,7 +177,7 @@ mod observer_routes {
             &session,
             &observer,
             bound,
-            MAX_HISTORY_FRAMES,
+            MAX_FRAMES,
             &json!({ "History": { "principal": identity.user, "range": range } }),
             |frames| history_answer(range, frames),
         )
@@ -245,82 +229,24 @@ mod observer_routes {
         }
     }
 
-    /// Why the observer's answer could not be used.
-    enum ObserverError {
-        /// The connect failed, or no `done` frame arrived within the bound.
-        Unavailable,
-        /// The `not-authorized` frame: the principal left `pai`.
-        NotAuthorized,
-        /// Any other error frame, an unreadable frame, or a close before
-        /// `done`.
-        BadFrame,
-    }
-
-    /// One request over one connection, the manager pipe's framing: connect,
-    /// the request, then the frames read until the `done` frame, the done
-    /// frame included, every frame kept for the route to interpret. The whole
-    /// answer is bounded by `bound`, the connect to `done` alike: a read that
-    /// runs past it ends the answer as [`ObserverError::Unavailable`], frames
-    /// that keep coming with no `done` not extending it (ARCHITECTURE.md, M5
-    /// "The bff"). The gather is capped at `max_frames` frames and
-    /// [`MAX_GATHER_BYTES`] of frame bytes in total: a frame past either cap
-    /// ends the answer as [`ObserverError::BadFrame`], its `done` included.
-    /// The framing and the loop are the log routes' (LV4), whose gathering
-    /// this drops for the route's own interpretation.
+    /// One request over one connection, the gather loop the shared observer
+    /// client runs (`crate::observer`, LV8a), every frame kept for the route
+    /// to interpret. The gather's caps are the shared client's: `max_frames`
+    /// frames (16 for History, one for Live) and 8 MiB of frame bytes in
+    /// total, a frame past either cap ending the answer as
+    /// [`ObserverError::BadFrame`], its `done` included.
     fn converse(
         path: &Path,
         bound: Duration,
         max_frames: usize,
         request: &Value,
     ) -> Result<Vec<Value>, ObserverError> {
-        let mut stream = UnixStream::connect(path).map_err(|_| ObserverError::Unavailable)?;
-        let deadline = Instant::now() + bound;
-        write_frame(&mut stream, request.to_string().as_bytes())
-            .map_err(|_| ObserverError::Unavailable)?;
         let mut frames = Vec::new();
-        let mut total = 0usize;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(ObserverError::Unavailable);
-            }
-            stream
-                .set_read_timeout(Some(left))
-                .map_err(|_| ObserverError::Unavailable)?;
-            match read_frame(&mut stream) {
-                Ok(Some(body)) => {
-                    let frame: Value =
-                        serde_json::from_slice(&body).map_err(|_| ObserverError::BadFrame)?;
-                    if let Some(key) = frame.get("error").and_then(Value::as_str) {
-                        return Err(if key == NOT_AUTHORIZED {
-                            ObserverError::NotAuthorized
-                        } else {
-                            ObserverError::BadFrame
-                        });
-                    }
-                    // The gather's caps: a frame past either cap is the 502
-                    // of a frame the answer should not hold.
-                    if frames.len() >= max_frames || total + body.len() > MAX_GATHER_BYTES {
-                        return Err(ObserverError::BadFrame);
-                    }
-                    let done = frame.get("done").and_then(Value::as_bool) == Some(true);
-                    total += body.len();
-                    frames.push(frame);
-                    if done {
-                        return Ok(frames);
-                    }
-                }
-                // A close before the `done` frame, or a frame the framing
-                // cannot read: the answer is not whole.
-                Ok(None) => return Err(ObserverError::BadFrame),
-                Err(FrameError::Io(e))
-                    if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-                {
-                    return Err(ObserverError::Unavailable)
-                }
-                Err(_) => return Err(ObserverError::BadFrame),
-            }
-        }
+        crate::observer::converse(path, bound, max_frames, request, |frame| {
+            frames.push(frame);
+            Ok(())
+        })?;
+        Ok(frames)
     }
 
     /// The Live answer: the newest sample in the page's camel case. A frame

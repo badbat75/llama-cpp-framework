@@ -1,0 +1,103 @@
+//! The observer client the bff's log and metrics routes share (LV8a): one
+//! request over one connection to the observer's Unix socket, the manager
+//! pipe's framing, the frames read until the `done` frame and the gather's
+//! caps (ARCHITECTURE.md, LV "The bff: routes, follow, download", M5 "The
+//! bff"). The routes keep their own answers and failure mappings; [`converse`]
+//! answers [`ObserverError`] and each route turns it into its statuses.
+
+use pai_core::client::pipe::{read_frame, write_frame, FrameError};
+use serde_json::Value;
+use std::io::ErrorKind;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// The most frames a gathered answer holds: 16, the 16th carrying its `done`
+/// whole; a frame past them is the 502 of a frame the answer should not hold.
+pub(crate) const MAX_FRAMES: usize = 16;
+
+/// The most frame bytes a gathered answer holds in total: 8 MiB; a frame past
+/// it is the 502 of a frame the answer should not hold, its `done` included.
+const MAX_GATHER_BYTES: usize = 8 * 1024 * 1024;
+
+/// The observer's refusal word for a principal that left `pai`; the bff
+/// answers it as every manager refusal, 403 ending the session.
+const NOT_AUTHORIZED: &str = "not-authorized";
+
+/// Why the observer's answer could not be used.
+pub(crate) enum ObserverError {
+    /// The connect failed, or no `done` frame arrived within the bound.
+    Unavailable,
+    /// The `not-authorized` frame: the principal left `pai`.
+    NotAuthorized,
+    /// Any other error frame, an unreadable frame, or a close before `done`.
+    BadFrame,
+}
+
+/// One request over one connection, the manager pipe's framing: connect, the
+/// request, then the frames read until the `done` frame, the done frame
+/// included, each frame handed to `keep` as it passes the caps, so what the
+/// answer holds is the caller's. The whole answer is bounded by `bound`, the
+/// connect to `done` alike: a read that runs past it ends the answer as
+/// [`ObserverError::Unavailable`], frames that keep coming with no `done` not
+/// extending it. The gather is capped at `max_frames` frames and
+/// [`MAX_GATHER_BYTES`] of frame bytes in total: a frame past either cap ends
+/// the answer as [`ObserverError::BadFrame`], its `done` included, before
+/// `keep` sees it.
+pub(crate) fn converse(
+    path: &Path,
+    bound: Duration,
+    max_frames: usize,
+    request: &Value,
+    mut keep: impl FnMut(Value) -> Result<(), ObserverError>,
+) -> Result<(), ObserverError> {
+    let mut stream = UnixStream::connect(path).map_err(|_| ObserverError::Unavailable)?;
+    let deadline = Instant::now() + bound;
+    write_frame(&mut stream, request.to_string().as_bytes())
+        .map_err(|_| ObserverError::Unavailable)?;
+    let mut gathered = 0usize;
+    let mut total = 0usize;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ObserverError::Unavailable);
+        }
+        stream
+            .set_read_timeout(Some(left))
+            .map_err(|_| ObserverError::Unavailable)?;
+        match read_frame(&mut stream) {
+            Ok(Some(body)) => {
+                let frame: Value =
+                    serde_json::from_slice(&body).map_err(|_| ObserverError::BadFrame)?;
+                if let Some(key) = frame.get("error").and_then(Value::as_str) {
+                    return Err(if key == NOT_AUTHORIZED {
+                        ObserverError::NotAuthorized
+                    } else {
+                        ObserverError::BadFrame
+                    });
+                }
+                // The gather's caps: a frame past either cap is the 502
+                // of a frame the answer should not hold.
+                if gathered >= max_frames || total + body.len() > MAX_GATHER_BYTES {
+                    return Err(ObserverError::BadFrame);
+                }
+                let done = frame.get("done").and_then(Value::as_bool) == Some(true);
+                keep(frame)?;
+                total += body.len();
+                gathered += 1;
+                if done {
+                    return Ok(());
+                }
+            }
+            // A close before the `done` frame, or a frame the framing
+            // cannot read: the answer is not whole.
+            Ok(None) => return Err(ObserverError::BadFrame),
+            Err(FrameError::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+            {
+                return Err(ObserverError::Unavailable)
+            }
+            Err(_) => return Err(ObserverError::BadFrame),
+        }
+    }
+}
