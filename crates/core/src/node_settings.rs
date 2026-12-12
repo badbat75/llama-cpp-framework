@@ -81,8 +81,8 @@ pub fn apply(text: &str, setting: Setting, value: &str) -> String {
 }
 
 /// The one setting that writes the gateway's address and its four figures in
-/// one save (GQ2b, ARCHITECTURE.md "Waiting for a place"): `gateway.ini`'s
-/// `[Gateway]` section, the seven lines [`gateway_cfg::setting_revision`]
+/// one save (GQ2b, GW5c, ARCHITECTURE.md "Waiting for a place"): `gateway.ini`'s
+/// `[Gateway]` section, the eight lines [`gateway_cfg::setting_revision`]
 /// covers. Its name is not in [`Setting`]'s closed list until the `gateway`
 /// row joins `NodeSettings` (GQ2c and GQ3); until then the manager routes the
 /// name to its own write and the read is [`gateway_cfg::figures`].
@@ -109,6 +109,9 @@ pub struct GatewayFigures {
     pub queue_length: Figure,
     pub queue_wait: Figure,
     pub body_size: Figure,
+    /// The stickiness idle time, `AffinityTtl` (GW5c): the fifth figure, the
+    /// gateway's own default when the line is absent or refused.
+    pub affinity_ttl: Figure,
     pub revision: String,
     pub reason: Option<crate::client::Reason>,
 }

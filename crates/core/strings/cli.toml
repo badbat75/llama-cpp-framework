@@ -832,7 +832,8 @@ gateway-in-flight-invalid = "the gateway's in-flight cap is a whole number of pl
 gateway-queue-length-invalid = "the gateway's queue length is a whole number from 0 to 4096: {0} is not (0 refuses at once every request past the cap)"
 gateway-queue-wait-invalid = "the gateway's queue wait is a whole number of seconds from 1 to 3600: {0} is not"
 gateway-body-size-invalid = "the gateway's body size is a whole number of MiB from 1 to 1024: {0} is not"
-gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait and bodySize: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
+gateway-affinity-ttl-invalid = "the gateway's stickiness TTL is a whole number of seconds from 60 to 86400: {0} is not"
+gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize and affinityTtl: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
 
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
 gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."
@@ -873,6 +874,8 @@ node-show-gateway-queue-length = "Queue length: {0}"
 node-show-gateway-queue-wait = "Queue wait: {0} s"
 # `pai node show`'s body size line (GQ4); the unit is MiB.
 node-show-gateway-body-size = "Body size limit: {0} MiB"
+# `pai node show`'s stickiness TTL line (GW5c); the unit is seconds.
+node-show-gateway-affinity-ttl = "Stickiness: {0} s"
 # The line `pai node set gateway` (and the bind form of `pai node set
 # gateway-listen`) prints once when the gateway was active and the write
 # restarts it (GQ4).

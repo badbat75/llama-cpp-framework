@@ -1781,6 +1781,7 @@ fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_jso
         "queueLength": figure(&figures.queue_length),
         "queueWait": figure(&figures.queue_wait),
         "bodySize": figure(&figures.body_size),
+        "affinityTtl": figure(&figures.affinity_ttl),
         "revision": figures.revision,
         "reason": figures.reason.as_ref().map_or(
             serde_json::Value::Null,
@@ -1881,6 +1882,16 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                 queue_length: figure("queueLength")?,
                 queue_wait: figure("queueWait")?,
                 body_size: figure("bodySize")?,
+                // GW5c: the fifth figure, optional in a reply from an older
+                // manager (GQ2c's row predates it): absent, it reads as the
+                // gateway's own default, never as no row.
+                affinity_ttl: match row.get("affinityTtl") {
+                    None => crate::node_settings::Figure {
+                        value: None,
+                        effective: crate::gateway_cfg::DEFAULT_AFFINITY_TTL,
+                    },
+                    Some(_) => figure("affinityTtl")?,
+                },
                 revision: row.get("revision")?.as_str()?.to_string(),
                 reason,
             })

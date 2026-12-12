@@ -824,3 +824,63 @@ pub(crate) fn gq2b_an_address_save_onto_a_listen_file_removes_listen_phase() {
     assert!(!text.contains("Listen"), "GQ2b: Listen removed: {text}");
     assert_eq!(parsed().bind, Some(Bind::All), "GQ2b: Bind = all");
 }
+
+// ── GW5c: the fifth figure, `affinityTtl` ────────────────────────────────
+
+/// `affinityTtl` refuses 59 and 86401 with its own key and leaves the file as
+/// it was, and takes 60 and 86400 (written as `AffinityTtl`, read back by the
+/// gateway's own parse).
+pub(crate) fn gw5c_affinity_ttl_refuses_past_its_bounds_and_takes_them_phase() {
+    let _dir = fresh_root();
+    for bad in [59_i64, 86401] {
+        write_system("gateway.ini", BASE);
+        let m = mgr(FakeAuthority::new(true), FakeComponents::active());
+        let mut value = full();
+        value["affinityTtl"] = bad.into();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(
+            is_refused_with(&answer, "gateway-affinity-ttl-invalid"),
+            "GW5c: affinityTtl = {bad}: {answer:?}"
+        );
+        assert_eq!(
+            read_system("gateway.ini"),
+            BASE,
+            "GW5c: {bad} writes nothing"
+        );
+    }
+    for good in [60_u32, 86400] {
+        write_system("gateway.ini", BASE);
+        let m = mgr(FakeAuthority::new(true), FakeComponents::active());
+        let mut value = full();
+        value["affinityTtl"] = good.into();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(answer.is_ok(), "GW5c: affinityTtl = {good}: {answer:?}");
+        assert_eq!(parsed().affinity_ttl, good, "GW5c: {good} is written");
+    }
+}
+
+/// A `null` `affinityTtl` removes its line (the default applies again), and a
+/// save that leaves the member out keeps the line.
+pub(crate) fn gw5c_affinity_ttl_null_removes_and_absent_keeps_phase() {
+    let _dir = fresh_root();
+    let seeded = format!("{BASE}AffinityTtl = 7200\n");
+    write_system("gateway.ini", &seeded);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::active());
+    assert_eq!(parsed().affinity_ttl, 7200, "GW5c: the seed is read");
+    let answer = save(&m, &full(), &revision(&m));
+    assert!(answer.is_ok(), "GW5c: {answer:?}");
+    assert_eq!(
+        parsed().affinity_ttl,
+        7200,
+        "GW5c: an absent member keeps its line"
+    );
+    let mut value = full();
+    value["affinityTtl"] = serde_json::Value::Null;
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GW5c: {answer:?}");
+    assert!(
+        !read_system("gateway.ini").contains("AffinityTtl"),
+        "GW5c: null removes the line"
+    );
+    assert_eq!(parsed().affinity_ttl, 3600, "GW5c: the default applies");
+}

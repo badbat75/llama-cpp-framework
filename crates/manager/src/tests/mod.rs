@@ -4695,6 +4695,23 @@ fn bl5u_1e_an_earlier_hostname_literal_gives_its_url() {
     );
 }
 
+// GW5c: the gateway's fifth figure `affinityTtl` (isolated phases in `gq2b_gateway_setting.rs`).
+#[test]
+fn gw5c_affinity_ttl_refuses_past_its_bounds_and_takes_them() {
+    isolated(
+        "tests::gw5c_affinity_ttl_refuses_past_its_bounds_and_takes_them",
+        crate::tests::gq2b_gateway_setting::gw5c_affinity_ttl_refuses_past_its_bounds_and_takes_them_phase,
+    );
+}
+
+#[test]
+fn gw5c_affinity_ttl_null_removes_and_absent_keeps() {
+    isolated(
+        "tests::gw5c_affinity_ttl_null_removes_and_absent_keeps",
+        crate::tests::gq2b_gateway_setting::gw5c_affinity_ttl_null_removes_and_absent_keeps_phase,
+    );
+}
+
 // GQ2b: `SetNodeSetting("gateway")` and the figures' reading (one isolated phase per test in `gq2b_gateway_setting.rs`).
 #[test]
 fn gq2b_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created() {

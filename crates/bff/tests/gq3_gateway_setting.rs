@@ -141,6 +141,10 @@ impl ManagerClient for FakeManager {
                     value: Some("64".into()),
                     effective: 64,
                 },
+                affinity_ttl: pai_core::node_settings::Figure {
+                    value: Some("7200".into()),
+                    effective: 7200,
+                },
                 revision: "rev-1".into(),
                 reason: None,
             }),
@@ -618,4 +622,60 @@ async fn gq3_a_body_missing_value_or_expected_is_400_and_the_manager_is_not_aske
         );
     }
     assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+/// GW5c: `GET /api/settings` carries the fifth figure beside the four, as
+/// `{value, effective}` (the fake's line is 7200, no default).
+#[tokio::test]
+async fn gw5c_the_settings_read_carries_the_affinity_ttl() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let doc = app.get_settings_body(&cookie).await;
+    assert_eq!(
+        doc["settings"]["gateway"]["affinityTtl"],
+        json!({"value": "7200", "effective": 7200}),
+        "{doc}"
+    );
+}
+
+/// GW5c: a save with `affinityTtl` reaches the manager as the key `gateway`,
+/// the member kept in the JSON text (a day-one guard: the route passes the
+/// object on as it is).
+#[tokio::test]
+async fn gw5c_a_save_passes_the_affinity_ttl_to_the_manager() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":{"affinityTtl":86400},"expected":"rev-1"}"#;
+    let r = app.put("gateway", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(
+        gateway_calls(&app),
+        vec![(
+            "gateway".to_string(),
+            json!({"affinityTtl": 86400}),
+            "rev-1".to_string()
+        )]
+    );
+}
+
+/// GW5c: the manager's refusal of the TTL is 422 with its key and the field
+/// `affinityTtl`.
+#[tokio::test]
+async fn gw5c_a_refused_affinity_ttl_names_its_field() {
+    let app = app();
+    app.refuse_with(ClientError::Invalid(Refusal {
+        key: "gateway-affinity-ttl-invalid",
+        values: vec!["59".into()],
+    }));
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":{"affinityTtl":59},"expected":"rev-1"}"#;
+    let r = app.put("gateway", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json()["key"],
+        "gateway-affinity-ttl-invalid",
+        "{}",
+        r.body
+    );
+    assert_eq!(r.json()["field"], "affinityTtl", "{}", r.body);
 }

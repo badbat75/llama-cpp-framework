@@ -58,6 +58,9 @@ pub struct Limits {
     pub stop_grace: Duration,
     /// How long a write to a client may make no progress before its connection ends.
     pub stall: Duration,
+    /// The idle time after which a conversation's sticky entry is forgotten
+    /// (`AffinityTtl`, GW5c).
+    pub affinity_ttl: Duration,
 }
 
 impl Limits {
@@ -76,6 +79,7 @@ impl Limits {
         connections: 32 + 256 + 32,
         stop_grace: Duration::from_secs(5),
         stall: Duration::from_secs(30),
+        affinity_ttl: Duration::from_secs(3600),
     };
 }
 
@@ -164,6 +168,13 @@ impl Gateway {
         shared.limits = limits;
         shared.places = Arc::new(tokio::sync::Semaphore::new(limits.in_flight));
         shared.queue = Arc::new(tokio::sync::Semaphore::new(limits.queue_length));
+        // GW5c: the sticky table idles out at the limits' TTL, the file's
+        // `AffinityTtl`; the table is empty here, so rebuilding it loses none.
+        shared
+            .table
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .affinity = Affinity::with_ttl(limits.affinity_ttl);
         self
     }
 

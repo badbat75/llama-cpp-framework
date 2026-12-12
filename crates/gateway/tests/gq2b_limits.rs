@@ -41,3 +41,19 @@ fn gq2b_connections_are_in_flight_plus_queue_length_plus_32() {
         limits_from(&parse("[Gateway]\nInFlight = 5\nQueueLength = 9\n").expect("the file parses"));
     assert_eq!(limits.connections, 5 + 9 + 32);
 }
+
+/// GW5c: the design's sticky idle time is one hour, so nothing changes unasked,
+/// and a file without `AffinityTtl` carries it.
+#[test]
+fn gw5c_the_affinity_ttl_defaults_to_one_hour() {
+    assert_eq!(Limits::DESIGN.affinity_ttl, Duration::from_secs(3600));
+    let limits = limits_from(&parse("").expect("an empty file parses"));
+    assert_eq!(limits.affinity_ttl, Duration::from_secs(3600));
+}
+
+/// GW5c: `AffinityTtl` is whole seconds: 7200 is two hours.
+#[test]
+fn gw5c_the_affinity_ttl_is_read_in_seconds() {
+    let limits = limits_from(&parse("[Gateway]\nAffinityTtl = 7200\n").expect("the file parses"));
+    assert_eq!(limits.affinity_ttl, Duration::from_secs(7200));
+}

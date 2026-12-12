@@ -25,13 +25,17 @@ pub const SERVICE_NAME: &str = "private-ai-gateway";
 /// The one section the file may hold.
 const GATEWAY: &str = "Gateway";
 
-/// The four figures' defaults (GQ2a): the design's figures, the ones
+/// The figures' defaults (GQ2a): the design's figures, the ones
 /// `Limits::DESIGN` holds (GQ1a). A file without a key takes its default, and
 /// so does the read of a line the bounds refuse ([`figures`]).
 const DEFAULT_IN_FLIGHT: u32 = 32;
 const DEFAULT_QUEUE_LENGTH: u32 = 256;
 const DEFAULT_QUEUE_WAIT: u32 = 30;
 const DEFAULT_BODY_SIZE: u32 = 32;
+
+/// The stickiness idle time's default (GW5c): one hour, the TTL the
+/// `AffinityTtl` key takes when the file has none.
+pub const DEFAULT_AFFINITY_TTL: u32 = 3600;
 
 /// Where the gateway takes its backends from. `Manager` alone until step 14
 /// adds `director`, which is refused until then.
@@ -58,6 +62,15 @@ pub struct Config {
     pub queue_wait: u32,
     /// The body's limit, in MiB (`BodySize`, 1 to 1024, GQ2a).
     pub body_size: u32,
+    /// The idle time of a conversation's sticky entry, in seconds
+    /// (`AffinityTtl`, 60 to 86400, GW5c).
+    pub affinity_ttl: u32,
+}
+
+/// The judge of `AffinityTtl` (GW5c): whole seconds, 60 to 86400, else its
+/// refusal key.
+pub fn judge_affinity_ttl(value: i64) -> Result<u32, &'static str> {
+    figure(value, 60, 86400, "gateway-affinity-ttl-invalid")
 }
 
 /// The judge of `InFlight` (GQ2a), called by the gateway's start and the
@@ -104,10 +117,11 @@ fn figure_key(
     judge(number).map_err(|_| refused(GATEWAY, key))
 }
 
-/// The seven key lines the one setting `gateway` covers (GQ2b,
-/// ARCHITECTURE.md "Waiting for a place"): the address and the four figures,
-/// in this order. The section revision runs over them and nothing else.
-const SETTING_KEYS: [&str; 7] = [
+/// The eight key lines the one setting `gateway` covers (GQ2b, GW5c,
+/// ARCHITECTURE.md "Waiting for a place"): the address, the four figures and
+/// the stickiness TTL, in this order. The section revision runs over them and
+/// nothing else.
+const SETTING_KEYS: [&str; 8] = [
     "Bind",
     "Port",
     "Listen",
@@ -115,12 +129,13 @@ const SETTING_KEYS: [&str; 7] = [
     "QueueLength",
     "QueueWait",
     "BodySize",
+    "AffinityTtl",
 ];
 
 /// The revision of the one setting `gateway` (GQ2b): the SHA-256, lowercase
-/// hex, of the seven lines of [`SETTING_KEYS`] as the section holds them, in
+/// hex, of the eight lines of [`SETTING_KEYS`] as the section holds them, in
 /// this order, as `key=value` lines; a line the section does not hold is left
-/// out, and a line outside the seven (a comment, another key) moves no
+/// out, and a line outside the eight (a comment, another key) moves no
 /// revision. The `gateway` save judges its `expected` against this and the
 /// figures' read ([`figures`]) answers it.
 pub fn setting_revision(text: &str) -> String {
@@ -189,11 +204,14 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
     reason = reason.or(next);
     let (body_size, next) = read("BodySize", DEFAULT_BODY_SIZE, judge_body_size);
     reason = reason.or(next);
+    let (affinity_ttl, next) = read("AffinityTtl", DEFAULT_AFFINITY_TTL, judge_affinity_ttl);
+    reason = reason.or(next);
     crate::node_settings::GatewayFigures {
         in_flight,
         queue_length,
         queue_wait,
         body_size,
+        affinity_ttl,
         revision: setting_revision(text),
         reason,
     }
@@ -253,6 +271,7 @@ struct Scanned {
     queue_length: u32,
     queue_wait: u32,
     body_size: u32,
+    affinity_ttl: u32,
 }
 
 /// The `[Gateway]` keys of an INI text, judged: a bad section or key is an
@@ -265,11 +284,13 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
         listen: DEFAULT_LISTEN,
         bind: None,
         port: None,
-        // The design's figures (GQ2a), the ones `Limits::DESIGN` holds.
+        // The figures of the limits (GQ2a, GW5c), each judged; a
+        // value out of its bounds is refused at the key's name.
         in_flight: DEFAULT_IN_FLIGHT,
         queue_length: DEFAULT_QUEUE_LENGTH,
         queue_wait: DEFAULT_QUEUE_WAIT,
         body_size: DEFAULT_BODY_SIZE,
+        affinity_ttl: DEFAULT_AFFINITY_TTL,
     };
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {
@@ -295,7 +316,7 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
                 "Port" => {
                     out.port = Some(value.parse().map_err(|_| refused(GATEWAY, "Port"))?);
                 }
-                // The four figures of the limits (GQ2a), each judged; a
+                // The figures of the limits (GQ2a, GW5c), each judged; a
                 // value out of its bounds is refused at the key's name.
                 "InFlight" => {
                     out.in_flight = figure_key(value, "InFlight", judge_in_flight)?;
@@ -308,6 +329,9 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
                 }
                 "BodySize" => {
                     out.body_size = figure_key(value, "BodySize", judge_body_size)?;
+                }
+                "AffinityTtl" => {
+                    out.affinity_ttl = figure_key(value, "AffinityTtl", judge_affinity_ttl)?;
                 }
                 other => return Err(refused(GATEWAY, other)),
             }
@@ -353,6 +377,7 @@ fn parse_given(
         queue_length: scanned.queue_length,
         queue_wait: scanned.queue_wait,
         body_size: scanned.body_size,
+        affinity_ttl: scanned.affinity_ttl,
     })
 }
 

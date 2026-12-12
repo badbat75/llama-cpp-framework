@@ -809,6 +809,7 @@ fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
         "gateway-queue-length-invalid" => Some("queueLength"),
         "gateway-queue-wait-invalid" => Some("queueWait"),
         "gateway-body-size-invalid" => Some("bodySize"),
+        "gateway-affinity-ttl-invalid" => Some("affinityTtl"),
         "node-listen-invalid" | "node-port-in-engine-range" => Some("port"),
         _ if refusal.key.starts_with("bind-") => Some("bind"),
         _ => None,

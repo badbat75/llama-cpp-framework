@@ -2618,17 +2618,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(())
     }
 
-    /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, ARCHITECTURE.md
-    /// "Waiting for a place"), under the `writing` lock: the gateway's address
-    /// and its four figures in one save of `gateway.ini`. The value is a JSON
-    /// object of `bind`, `port`, `inFlight`, `queueLength`, `queueWait` and
-    /// `bodySize`, every member optional: absent keeps the file's line, `null`
+    /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, GW5c,
+    /// ARCHITECTURE.md "Waiting for a place"), under the `writing` lock: the
+    /// gateway's address and its five figures in one save of `gateway.ini`.
+    /// The value is a JSON object of `bind`, `port`, `inFlight`,
+    /// `queueLength`, `queueWait`, `bodySize` and `affinityTtl`, every member
+    /// optional: absent keeps the file's line, `null`
     /// removes it, a value sets it; `bind` and `port` come together or not at
     /// all. In order, nothing written before the last step: no `gateway.ini`
     /// is `gateway-not-installed`; the value's shape
     /// ([`parse_gateway_value`]); the address, when present and not the file's
     /// own choice, judged as [`Self::judge_listen_choice`] judges a choice;
-    /// the four figures present, in the table's order, each with its own judge
+    /// the five figures present, in the table's order, each with its own judge
     /// ([`pai_core::gateway_cfg::judge_in_flight`] and its twins), the first
     /// refusal answering; `expected` against the section revision
     /// ([`pai_core::gateway_cfg::setting_revision`]); the address probe
@@ -2662,9 +2663,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ),
             _ => None,
         };
-        // The four figures, in the table's order: the first refusal answers,
+        // The five figures, in the table's order: the first refusal answers,
         // its value the argument.
-        let judges: [FigureEntry; 4] = [
+        let judges: [FigureEntry; 5] = [
             (value.in_flight, pai_core::gateway_cfg::judge_in_flight),
             (
                 value.queue_length,
@@ -2672,6 +2673,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ),
             (value.queue_wait, pai_core::gateway_cfg::judge_queue_wait),
             (value.body_size, pai_core::gateway_cfg::judge_body_size),
+            (
+                value.affinity_ttl,
+                pai_core::gateway_cfg::judge_affinity_ttl,
+            ),
         ];
         for (figure, judge) in judges {
             if let Some(Some(number)) = figure {
@@ -2683,7 +2688,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 })?;
             }
         }
-        // The revision: the section's seven lines as they are.
+        // The revision: the section's eight lines as they are.
         if expected != pai_core::gateway_cfg::setting_revision(&text) {
             return Err(ManagerError::Changed);
         }
@@ -2706,6 +2711,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ("QueueLength", value.queue_length),
             ("QueueWait", value.queue_wait),
             ("BodySize", value.body_size),
+            ("AffinityTtl", value.affinity_ttl),
         ] {
             match figure {
                 Some(Some(number)) => {
@@ -7697,6 +7703,7 @@ struct GatewayValue {
     queue_length: Option<Option<i64>>,
     queue_wait: Option<Option<i64>>,
     body_size: Option<Option<i64>>,
+    affinity_ttl: Option<Option<i64>>,
 }
 
 /// One figure of a [`GatewayValue`] beside the judge of its bounds
@@ -7705,15 +7712,16 @@ struct GatewayValue {
 /// against it.
 type FigureEntry = (Option<Option<i64>>, fn(i64) -> Result<u32, &'static str>);
 
-/// The `gateway` save's value read (GQ2b): a JSON object of `bind`, `port`,
-/// `inFlight`, `queueLength`, `queueWait` and `bodySize`, every member
-/// optional and no other member: `bind` and `port` together or not at all (a
-/// string `bind` and a whole `port` set them, both `null` remove them), each
-/// figure a whole number setting its line or `null` removing it. A non-object,
-/// a member outside the six, `bind` without its `port` or the other way round,
-/// a figure that is no whole number and no field at all are
-/// `gateway-setting-invalid`, nothing written; a figure inside i64 but past
-/// its bounds is judged by the save, not here.
+/// The `gateway` save's value read (GQ2b, GW5c): a JSON object of `bind`,
+/// `port`, `inFlight`, `queueLength`, `queueWait`, `bodySize` and
+/// `affinityTtl`, every member optional and no other member: `bind` and
+/// `port` together or not at all (a string `bind` and a whole `port` set
+/// them, both `null` remove them), each figure a whole number setting its
+/// line or `null` removing it. A non-object, a member outside the seven,
+/// `bind` without its `port` or the other way round, a figure that is no
+/// whole number and no field at all are `gateway-setting-invalid`, nothing
+/// written; a figure inside i64 but past its bounds is judged by the save,
+/// not here.
 fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
     let invalid = || one_value_refusal("gateway-setting-invalid", value);
     let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| invalid())?;
@@ -7730,6 +7738,7 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
         queue_length: None,
         queue_wait: None,
         body_size: None,
+        affinity_ttl: None,
     };
     let mut fields = 0;
     for (name, member) in members {
@@ -7740,6 +7749,7 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
             "queueLength" => out.queue_length = Some(figure(member)?),
             "queueWait" => out.queue_wait = Some(figure(member)?),
             "bodySize" => out.body_size = Some(figure(member)?),
+            "affinityTtl" => out.affinity_ttl = Some(figure(member)?),
             _ => return Err(invalid()),
         }
     }

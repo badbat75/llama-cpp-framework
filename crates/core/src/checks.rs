@@ -86,6 +86,7 @@ pub const KEYS: &[&str] = &[
     "gateway-queue-length-invalid",
     "gateway-queue-wait-invalid",
     "gateway-body-size-invalid",
+    "gateway-affinity-ttl-invalid",
     "node-listen-unavailable",
     "node-setting-unknown",
     "profile-bad-name",
@@ -249,6 +250,9 @@ impl Refusal {
             }
             "gateway-queue-wait-invalid" => strings::fill("gateway-queue-wait-invalid", &[&v(0)]),
             "gateway-body-size-invalid" => strings::fill("gateway-body-size-invalid", &[&v(0)]),
+            "gateway-affinity-ttl-invalid" => {
+                strings::fill("gateway-affinity-ttl-invalid", &[&v(0)])
+            }
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),
             "node-setting-unknown" => strings::fill("node-setting-unknown", &[&v(0)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),

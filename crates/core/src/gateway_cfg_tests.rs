@@ -614,3 +614,98 @@ fn gq2b_each_figure_refusal_key_has_a_text_in_cli_toml() {
         );
     }
 }
+
+/// GW5c: a file without `AffinityTtl` gives one hour (3600 s), so nothing
+/// changes unasked.
+#[test]
+fn gw5c_1_the_affinity_ttl_defaults_to_one_hour() {
+    let config = parse("[Gateway]\nListen = 127.0.0.1:23600\n").expect("parses");
+    assert_eq!(config.affinity_ttl, 3600, "AffinityTtl defaults to 3600 s");
+}
+
+/// GW5c: `AffinityTtl` takes whole seconds, 60 to 86400; 59 and 86401 are
+/// refused naming the key.
+#[test]
+fn gw5c_2_the_affinity_ttl_takes_60_to_86400_seconds() {
+    for (text, want) in [("60", 60), ("86400", 86400), ("7200", 7200)] {
+        assert_eq!(
+            parse(&format!("[Gateway]\nAffinityTtl = {text}\n"))
+                .unwrap_or_else(|e| panic!("{text} parses: {e:?}"))
+                .affinity_ttl,
+            want
+        );
+    }
+    for bad in ["59", "0", "86401", "-5"] {
+        assert_eq!(
+            parse(&format!("[Gateway]\nAffinityTtl = {bad}\n")),
+            Err(refused("Gateway", "AffinityTtl")),
+            "AffinityTtl = {bad} is refused"
+        );
+    }
+}
+
+/// GW5c: a value that is not a whole number, past the range, or empty is
+/// refused naming the key.
+#[test]
+fn gw5c_3_a_bad_affinity_ttl_is_refused_naming_its_key() {
+    for bad in ["1.5", "an hour", "1h", "99999999999999999999", ""] {
+        assert_eq!(
+            parse(&format!("[Gateway]\nAffinityTtl = {bad}\n")),
+            Err(refused("Gateway", "AffinityTtl")),
+            "AffinityTtl = {bad:?} is refused"
+        );
+    }
+}
+
+/// GW5c: the judge the manager's save and the gateway's start share.
+#[test]
+fn gw5c_4_the_affinity_ttl_judge_has_its_own_key_and_bounds() {
+    assert_eq!(judge_affinity_ttl(3600), Ok(3600));
+    assert_eq!(judge_affinity_ttl(60), Ok(60));
+    assert_eq!(judge_affinity_ttl(86400), Ok(86400));
+    assert_eq!(judge_affinity_ttl(59), Err("gateway-affinity-ttl-invalid"));
+    assert_eq!(
+        judge_affinity_ttl(86401),
+        Err("gateway-affinity-ttl-invalid")
+    );
+}
+
+/// GW5c: the figures' read answers the fifth figure like the four: the line
+/// as written and the effective value (the default when the line is absent or
+/// refused, with the keyed reason).
+#[test]
+fn gw5c_5_the_figures_read_carries_the_affinity_ttl() {
+    let set = figures("[Gateway]\nAffinityTtl = 7200\n");
+    assert_eq!(set.affinity_ttl.value.as_deref(), Some("7200"));
+    assert_eq!(set.affinity_ttl.effective, 7200);
+    let absent = figures("[Gateway]\nInFlight = 32\n");
+    assert_eq!(absent.affinity_ttl.value, None);
+    assert_eq!(absent.affinity_ttl.effective, 3600);
+    let bad = figures("[Gateway]\nAffinityTtl = 59\n");
+    assert_eq!(bad.affinity_ttl.value.as_deref(), Some("59"));
+    assert_eq!(bad.affinity_ttl.effective, 3600);
+    assert_eq!(
+        bad.reason.map(|r| r.key),
+        Some("gateway-affinity-ttl-invalid".to_string())
+    );
+}
+
+/// GW5c: the section revision covers the `AffinityTtl` line, so a save over a
+/// changed TTL is `Changed`; a line that is not one of the keys moves nothing.
+#[test]
+fn gw5c_6_the_revision_covers_the_affinity_ttl_line() {
+    let a = setting_revision("[Gateway]\nPort = 23600\nAffinityTtl = 3600\n");
+    let b = setting_revision("[Gateway]\nPort = 23600\nAffinityTtl = 3601\n");
+    assert_ne!(a, b, "AffinityTtl is in the revision");
+}
+
+/// GW5c: the refusal key has a text in `cli.toml`.
+#[test]
+fn gw5c_7_the_affinity_ttl_refusal_key_has_a_text_in_cli_toml() {
+    let cli = include_str!("../strings/cli.toml");
+    assert!(
+        cli.lines()
+            .any(|l| l.starts_with("gateway-affinity-ttl-invalid = ")),
+        "gateway-affinity-ttl-invalid has no text in cli.toml"
+    );
+}

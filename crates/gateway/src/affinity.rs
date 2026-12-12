@@ -2,7 +2,7 @@
 //! "The gateway", "The conversation's key"): a SipHash of the API key's id, the
 //! model, the route and the raw bytes that start the conversation, mapped to the
 //! backend each conversation last chose. Held in memory only: bounded, idle out
-//! after an hour, never logged.
+//! after the table's own TTL (GW5c), never logged.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 /// The most entries the table keeps.
 pub(crate) const MAX_ENTRIES: usize = 4096;
 
-/// How long an entry may go unused before it is gone.
+/// How long an entry may go unused before it is gone, in a table built
+/// without [`Affinity::with_ttl`] (GW5c: the running service builds its table
+/// with the file's `AffinityTtl`).
 const IDLE: Duration = Duration::from_secs(3600);
 
 /// The most bytes of a `prompt`, or of a string `input`, the key takes: the
@@ -44,6 +46,9 @@ pub(crate) struct Affinity {
     entries: HashMap<ConversationKey, Entry>,
     /// The keys in the order they were inserted, for the drop of the oldest.
     order: VecDeque<ConversationKey>,
+    /// How long an entry may go unused before it is gone (GW5c): the table's
+    /// own TTL, the file's `AffinityTtl` in the running service.
+    ttl: Duration,
 }
 
 impl Default for Affinity {
@@ -60,6 +65,15 @@ impl Affinity {
             hasher: RandomState::new(),
             entries: HashMap::new(),
             order: VecDeque::new(),
+            ttl: IDLE,
+        }
+    }
+
+    /// A table whose entries idle out after `ttl` (GW5c).
+    pub(crate) fn with_ttl(ttl: Duration) -> Affinity {
+        Affinity {
+            ttl,
+            ..Affinity::new()
         }
     }
 
@@ -76,15 +90,15 @@ impl Affinity {
     }
 
     /// The backend the conversation last chose, while its entry is there: the
-    /// entry's idle time restarts at `now`; an entry idle past an hour is gone,
-    /// key and insertion order entry both (GW5 review: the two must agree, or a
-    /// later `set` pushes the key a second time and the stale copy drops a live
-    /// entry at the cap).
+    /// entry's idle time restarts at `now`; an entry idle past the table's TTL
+    /// is gone, key and insertion order entry both (GW5 review: the two must
+    /// agree, or a later `set` pushes the key a second time and the stale copy
+    /// drops a live entry at the cap).
     pub(crate) fn get(&mut self, key: ConversationKey, now: Instant) -> Option<String> {
         let expired = self
             .entries
             .get(&key)
-            .is_some_and(|entry| now.duration_since(entry.last_used) >= IDLE);
+            .is_some_and(|entry| now.duration_since(entry.last_used) >= self.ttl);
         if expired {
             self.entries.remove(&key);
             self.order.retain(|held| *held != key);

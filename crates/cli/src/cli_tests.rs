@@ -7195,6 +7195,10 @@ fn gq4_reply() -> pai_core::client::NodeSettingsReply {
             value: Some("65".into()),
             effective: 65,
         },
+        affinity_ttl: Figure {
+            value: None,
+            effective: 3600,
+        },
         revision: "gq4-rev".into(),
         reason: None,
     });
@@ -7465,6 +7469,58 @@ fn gq4_node_show_without_a_gateway_row_prints_no_figures() {
         ] {
             assert!(!out.contains(label), "GQ4: no {label:?} line: {out}");
         }
+    }
+}
+
+/// GW5c (written after the code, green on day one): `--affinity-ttl` sends the
+/// member `affinityTtl` alone, and `default` sends `null`.
+#[test]
+fn gw5c_affinity_ttl_flag_sends_the_member() {
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--affinity-ttl", "7200"]),
+        "gateway|{\"affinityTtl\":7200}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--affinity-ttl", "default"]),
+        "gateway|{\"affinityTtl\":null}|gq4-rev"
+    );
+}
+
+/// GW5c (written after the code, green on day one): `node show` prints the
+/// stickiness line with the effective seconds; 7201 is no default.
+#[test]
+fn gw5c_node_show_prints_the_stickiness_line() {
+    const PATH: &str = "cli::tests::gw5c_node_show_prints_the_stickiness_line";
+    let run = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        reply.gateway_row.as_mut().unwrap().affinity_ttl.effective = 7201;
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("GW5c: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, run) {
+        assert!(
+            out.lines().any(|l| l.trim() == "Stickiness: 7201 s"),
+            "GW5c: the stickiness line: {out}"
+        );
+    }
+}
+
+/// GW5c (written after the code, green on day one): the flag alone is a change
+/// that needs the gateway's restart line.
+#[test]
+fn gw5c_the_affinity_ttl_flag_alone_prints_the_restart_line() {
+    const PATH: &str = "cli::tests::gw5c_the_affinity_ttl_flag_alone_prints_the_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--affinity-ttl", "7200"],
+        )
+        .expect("GW5c: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(out.contains(GQ4_RESTARTED), "GW5c: restart line: {out}");
     }
 }
 

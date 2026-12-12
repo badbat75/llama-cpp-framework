@@ -153,8 +153,8 @@ pub struct ListenValue {
     pub port: Option<u16>,
 }
 
-/// `pai node set gateway`'s value (GQ4): the gateway's address and its four
-/// figures. Each flag is one member of the value the write sends; the flags
+/// `pai node set gateway`'s value (GQ4, GW5c): the gateway's address and its
+/// five figures. Each flag is one member of the value the write sends; the flags
 /// left out are left out of the value, so the file's lines stay.
 #[derive(Args, Debug)]
 #[command(group(
@@ -168,6 +168,7 @@ pub struct ListenValue {
             "queue_length",
             "queue_wait",
             "body_size",
+            "affinity_ttl",
         ])
 ))]
 pub struct GatewayValue {
@@ -195,6 +196,10 @@ pub struct GatewayValue {
     /// The request body's size in MiB: a whole number, or `default`.
     #[arg(long, value_parser = figure_flag)]
     pub body_size: Option<FigureFlag>,
+    /// Seconds a conversation stays on the backend it chose: a whole number,
+    /// or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub affinity_ttl: Option<FigureFlag>,
 }
 
 /// One of the gateway's figures as `pai node set gateway` takes it (GQ4): a
@@ -1079,7 +1084,7 @@ fn run_node(c: NodeCmd) -> Result<()> {
 /// file's value where no effective one is, `-` where there is none, and the
 /// file's refusal when the file's value is refused), a listen row holding a
 /// bind printing its bind, its port and its urls instead (BL5n), then the
-/// gateway's installed, enabled and state, one line, then the gateway's four
+/// gateway's installed, enabled and state, one line, then the gateway's
 /// figures in use, one line each, only while the gateway row is there (GQ4).
 fn run_node_show(b: &server_control::Backend) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
@@ -1125,7 +1130,7 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
             &[installed, enabled, g.state.clone(), g.open.clone()]
         )
     );
-    // GQ4: the gateway's four figures in use, one line each, only while the
+    // GQ4: the gateway's figures in use, one line each, only while the
     // gateway row is there (a node without the gateway has no figures).
     if let Some(figures) = &reply.gateway_row {
         println!(
@@ -1154,6 +1159,13 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
             strings::fill(
                 "node-show-gateway-body-size",
                 &[&figures.body_size.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-affinity-ttl",
+                &[&figures.affinity_ttl.effective]
             )
         );
     }
@@ -1207,6 +1219,7 @@ fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<
         a.queue_length,
         a.queue_wait,
         a.body_size,
+        a.affinity_ttl,
     );
     let changed = gateway_flags_change_something(
         &reply,
@@ -1216,6 +1229,7 @@ fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<
         a.queue_length,
         a.queue_wait,
         a.body_size,
+        a.affinity_ttl,
     );
     write_gateway(b, &reply, &value, changed)
 }
@@ -1228,11 +1242,12 @@ fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<
 fn run_node_set_gateway_listen(b: &server_control::Backend, a: ListenValue) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     if let (Some(bind), Some(port)) = (&a.bind, a.port) {
-        let value = gateway_value(Some(bind), Some(port), None, None, None, None);
+        let value = gateway_value(Some(bind), Some(port), None, None, None, None, None);
         let changed = gateway_flags_change_something(
             &reply,
             Some(bind.as_str()),
             Some(port),
+            None,
             None,
             None,
             None,
@@ -1307,9 +1322,10 @@ fn write_gateway(
     Ok(())
 }
 
-/// The `gateway` value the write sends (GQ4): one JSON text, the members in
-/// the order bind, port, inFlight, queueLength, queueWait, bodySize, only the
-/// flags given, a figure's `default` as `null` (no serde_json in this crate:
+/// The `gateway` value the write sends (GQ4, GW5c): one JSON text, the members
+/// in the order bind, port, inFlight, queueLength, queueWait, bodySize,
+/// affinityTtl, only the flags given, a figure's `default` as `null` (no
+/// serde_json in this crate:
 /// the text is built by hand as the bind form builds it, the bind text
 /// escaped). The address comes as one choice (BL2), so its two members go
 /// together.
@@ -1320,6 +1336,7 @@ fn gateway_value(
     queue_length: Option<FigureFlag>,
     queue_wait: Option<FigureFlag>,
     body_size: Option<FigureFlag>,
+    affinity_ttl: Option<FigureFlag>,
 ) -> String {
     let mut members: Vec<String> = Vec::new();
     if let (Some(bind), Some(port)) = (bind, port) {
@@ -1331,6 +1348,7 @@ fn gateway_value(
         ("queueLength", queue_length),
         ("queueWait", queue_wait),
         ("bodySize", body_size),
+        ("affinityTtl", affinity_ttl),
     ] {
         let value = match figure {
             Some(FigureFlag::Number(n)) => n.to_string(),
@@ -1348,6 +1366,7 @@ fn gateway_value(
 /// `gateway.listen` row's saved `bind` and `port`, a row with none counting as
 /// a change (as the BL5s web.listen moved check reads it). The value is sent
 /// in every case; the manager judges it.
+#[allow(clippy::too_many_arguments)]
 fn gateway_flags_change_something(
     reply: &pai_core::client::NodeSettingsReply,
     bind: Option<&str>,
@@ -1356,6 +1375,7 @@ fn gateway_flags_change_something(
     queue_length: Option<FigureFlag>,
     queue_wait: Option<FigureFlag>,
     body_size: Option<FigureFlag>,
+    affinity_ttl: Option<FigureFlag>,
 ) -> bool {
     if let (Some(bind), Some(port)) = (bind, port) {
         // The address: the `gateway.listen` row holds the saved choice as its
@@ -1389,12 +1409,14 @@ fn gateway_flags_change_something(
                 || queue_length.is_some()
                 || queue_wait.is_some()
                 || body_size.is_some()
+                || affinity_ttl.is_some()
         }
     };
     figure_changed(in_flight, &figures.in_flight)
         || figure_changed(queue_length, &figures.queue_length)
         || figure_changed(queue_wait, &figures.queue_wait)
         || figure_changed(body_size, &figures.body_size)
+        || figure_changed(affinity_ttl, &figures.affinity_ttl)
 }
 
 /// Whether one figure flag changes the figure's saved `value` (GQ4b):

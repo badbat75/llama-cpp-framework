@@ -249,3 +249,43 @@ fn gw5_an_entry_idle_over_an_hour_is_gone_and_use_keeps_it() {
         "over an hour idle"
     );
 }
+
+/// GW5c: an entry idles out at the table's own TTL, not at one hour: a 120 s
+/// table forgets at 120 s, keeps at 119 s, and a use restarts the clock.
+#[test]
+fn gw5c_an_entry_expires_at_the_tables_ttl() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(120));
+    let t0 = Instant::now();
+    let (idle, used) = (distinct(&a, 1), distinct(&a, 2));
+    a.set(idle, "a", t0);
+    a.set(used, "b", t0);
+    assert_eq!(
+        a.get(used, t0 + Duration::from_secs(100)),
+        Some("b".to_string()),
+        "100 s idle, under 120"
+    );
+    assert_eq!(
+        a.get(used, t0 + Duration::from_secs(200)),
+        Some("b".to_string()),
+        "100 s after its last use: the use restarted the clock"
+    );
+    assert_eq!(
+        a.get(idle, t0 + Duration::from_secs(121)),
+        None,
+        "121 s idle, over 120"
+    );
+    assert_eq!(a.order_len(), a.len(), "the order forgets it too");
+}
+
+/// GW5c: a long TTL keeps an entry past the old one hour.
+#[test]
+fn gw5c_a_long_ttl_keeps_an_entry_past_an_hour() {
+    let mut a = Affinity::with_ttl(Duration::from_secs(86400));
+    let t0 = Instant::now();
+    let k = distinct(&a, 1);
+    a.set(k, "a", t0);
+    assert_eq!(
+        a.get(k, t0 + Duration::from_secs(7200)),
+        Some("a".to_string())
+    );
+}

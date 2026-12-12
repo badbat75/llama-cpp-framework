@@ -1092,6 +1092,10 @@ fn gq2c_figures() -> crate::node_settings::GatewayFigures {
             value: Some("64".into()),
             effective: 64,
         },
+        affinity_ttl: Figure {
+            value: None,
+            effective: 3600,
+        },
         revision: "abc123".into(),
         reason: Some(Reason {
             key: "gateway-queue-wait-invalid".into(),
@@ -1115,6 +1119,7 @@ fn gq2c_the_row_is_written_as_the_design_shape() {
             "queueLength": {"value": null, "effective": 256},
             "queueWait": {"value": "0", "effective": 30},
             "bodySize": {"value": "64", "effective": 64},
+            "affinityTtl": {"value": null, "effective": 3600},
             "revision": "abc123",
             "reason": {"key": "gateway-queue-wait-invalid", "args": ["0"]},
         }),
