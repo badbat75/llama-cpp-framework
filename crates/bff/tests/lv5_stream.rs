@@ -783,6 +783,24 @@ async fn lv5_a_batch_that_fits_the_buffer_says_no_gap() {
 // ── Peeked, alive, the heartbeat ────────────────────────────────────────
 
 #[tokio::test]
+async fn lv5c_a_heartbeat_as_the_observers_first_frame_opens_the_stream_with_a_comment() {
+    let (obs, script) = Observer::scripted();
+    let app = app(obs);
+    let cookie = app.sign_in().await;
+    script.send(json!({"heartbeat": true}));
+    let opened = app.stream(&cookie).await;
+    assert_eq!(opened.status, StatusCode::OK);
+    let ctype = opened.headers.get(header::CONTENT_TYPE).expect("type");
+    assert!(
+        ctype.to_str().unwrap().starts_with("text/event-stream"),
+        "{ctype:?}"
+    );
+    let mut events = opened.events();
+    let block = events.next_block().await.expect("a block");
+    assert!(block.comment, "{block:?}");
+}
+
+#[tokio::test]
 async fn lv5_a_heartbeat_frame_is_an_sse_comment() {
     let (_app, script, _cookie, mut events) =
         opened_with(lines_frame(&["x"], "c1"), StreamTuning::production()).await;

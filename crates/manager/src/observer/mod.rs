@@ -610,11 +610,15 @@ impl FollowSchedule {
     }
 }
 
-/// The follow loop with heartbeats: every line's entry out as the frames,
-/// `{"heartbeat": true}` every [`HEARTBEAT_SECS`] of the clock on a quiet
-/// log, the membership re-checked every [`RECHECK_SECS`] of the clock (a
-/// quiet log too), a `not-authorized` frame and Err(NotAuthorized) when it
-/// drops; Ok when the source ends.
+/// The follow loop with heartbeats: one `{"heartbeat": true}` opening frame
+/// before the first poll, so a follow on a quiet log has a frame the bff
+/// reads while it waits for its first line (LV5c); then every line's entry
+/// out as the frames, `{"heartbeat": true}` every [`HEARTBEAT_SECS`] of the
+/// clock on a quiet log, the membership re-checked every [`RECHECK_SECS`] of
+/// the clock (a quiet log too), a `not-authorized` frame and
+/// Err(NotAuthorized) when it drops; Ok when the source ends. The opening
+/// frame is the cadence's own frame and does not reset or count toward the
+/// schedule, which starts at the start clock.
 pub fn follow_loop<S: io::Write>(
     stream: &mut S,
     source: &mut dyn FollowSource,
@@ -623,6 +627,10 @@ pub fn follow_loop<S: io::Write>(
     deps: &Deps,
 ) -> Result<(), ObserverError> {
     let mut schedule = FollowSchedule::new(deps.clock.now_secs());
+    // The opening heartbeat, written before the first poll of the source
+    // (LV5c).
+    write_frame(stream, json!({ "heartbeat": true }).to_string().as_bytes())
+        .map_err(ObserverError::Io)?;
     loop {
         let polled = source.next_line(POLL_WAIT).map_err(ObserverError::Io)?;
         // The end ends the loop before the schedule runs: the last poll does

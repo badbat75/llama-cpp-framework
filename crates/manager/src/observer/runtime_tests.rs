@@ -251,7 +251,7 @@ fn drive(
 
 #[test]
 fn lv2c_a_quiet_log_gets_a_heartbeat_frame_every_15s() {
-    // Polls at 15, 30, 45 are quiet, the last at 46 ends the child.
+    // The opening heartbeat, then polls at 15, 30, 45 are quiet, the next ends the child.
     let mut answers = vec![Polled::Quiet; 3];
     answers.push(Polled::End);
     let clock = Arc::new(AtomicU64::new(0));
@@ -274,15 +274,8 @@ fn lv2c_a_quiet_log_gets_a_heartbeat_frame_every_15s() {
     let mut out = Vec::new();
     follow_loop(&mut out, &mut src, false, "alice", &deps).unwrap();
     let f = frames_of(&out);
-    assert_eq!(f.len(), 3, "{f:?}");
+    assert_eq!(f.len(), 4, "{f:?}");
     assert!(f.iter().all(|fr| fr["heartbeat"] == true), "{f:?}");
-}
-
-#[test]
-fn lv2c_no_heartbeat_before_15s() {
-    let (r, f, _) = drive(14, vec![Polled::Quiet], false, true);
-    assert!(r.is_ok());
-    assert!(f.is_empty(), "{f:?}");
 }
 
 #[test]
@@ -312,9 +305,10 @@ fn lv2c_the_follow_loop_frames_a_line_with_its_cursor_and_drops_engine_debug() {
     ];
     let (r, f, _) = drive(1, lines, true, true);
     assert!(r.is_ok());
-    assert_eq!(f.len(), 1, "{f:?}");
-    assert_eq!(f[0]["cursor"], "c2");
-    assert_eq!(f[0]["lines"][0]["text"], "0.00.002.000 I kept");
+    assert_eq!(f.len(), 2, "{f:?}");
+    assert_eq!(f[0]["heartbeat"], true, "{f:?}");
+    assert_eq!(f[1]["cursor"], "c2");
+    assert_eq!(f[1]["lines"][0]["text"], "0.00.002.000 I kept");
 }
 
 // ---- the real journal child, over a fake program
@@ -722,6 +716,8 @@ fn lv2e_quiet_follow(
             .as_bytes(),
     )
     .unwrap();
+    let opening = read_json(&mut cli).expect("the opening heartbeat");
+    assert_eq!(opening["heartbeat"], true, "{opening:?}");
     let first = read_json(&mut cli).expect("the first entry's frame");
     assert_eq!(first["cursor"], "c1", "{first:?}");
     (cli, clock, handle)
@@ -1120,4 +1116,112 @@ fn lv2e_a_clock_that_skips_the_exact_second_still_sends_the_heartbeat_and_rechec
     let t = s.tick(61);
     assert!(t.recheck, "no recheck at 61 after skipping 60");
     assert!(!s.tick(62).recheck, "the recheck fired twice");
+}
+
+// ---- LV5c: a follow says it is alive before anything else
+
+/// A writer the test can read while the loop still owns it.
+#[derive(Clone, Default)]
+struct Shared(Arc<std::sync::Mutex<Vec<u8>>>);
+impl io::Write for Shared {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// On its first poll, a source copies what the loop had written by then;
+/// it then gives its canned answers (the clock never moves).
+struct Snapshot {
+    out: Shared,
+    seen: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    answers: std::vec::IntoIter<Polled>,
+}
+impl FollowSource for Snapshot {
+    fn next_line(&mut self, _: Duration) -> io::Result<Polled> {
+        let mut seen = self.seen.lock().unwrap();
+        if seen.is_none() {
+            *seen = Some(self.out.0.lock().unwrap().clone());
+        }
+        Ok(self.answers.next().unwrap_or(Polled::End))
+    }
+}
+
+/// What the loop had written when it first asked its source for a line.
+fn written_before_first_poll(answers: Vec<Polled>) -> Vec<Value> {
+    let out = Shared::default();
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let mut src = Snapshot {
+        out: out.clone(),
+        seen: seen.clone(),
+        answers: answers.into_iter(),
+    };
+    let members = Pai {
+        yes: std::cell::Cell::new(true),
+        asked: std::cell::Cell::new(0),
+    };
+    let clk = Clk(Arc::new(AtomicU64::new(0)));
+    let deps = Deps {
+        journal: &NoJournal,
+        members: &members,
+        clock: &clk,
+        sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+    };
+    let mut w = out;
+    follow_loop(&mut w, &mut src, false, "alice", &deps).unwrap();
+    let bytes = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the source was never polled");
+    frames_of(&bytes)
+}
+
+#[test]
+fn lv5c_a_follow_on_a_quiet_log_sends_a_heartbeat_before_its_first_wait() {
+    let f = written_before_first_poll(vec![Polled::Quiet]);
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(f[0]["heartbeat"], true, "{f:?}");
+}
+
+#[test]
+fn lv5c_a_follow_with_lines_waiting_still_sends_the_heartbeat_first() {
+    let f = written_before_first_poll(vec![Polled::Line(entry("c1", "0.00.001.000 I hi"))]);
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(f[0]["heartbeat"], true, "{f:?}");
+}
+
+#[test]
+fn lv5c_the_lines_follow_the_first_heartbeat() {
+    let (r, f, _) = drive(
+        1,
+        vec![Polled::Line(entry("c1", "0.00.001.000 I hi"))],
+        false,
+        true,
+    );
+    assert!(r.is_ok());
+    assert_eq!(f.len(), 2, "{f:?}");
+    assert_eq!(f[0]["heartbeat"], true, "{f:?}");
+    assert_eq!(f[1]["cursor"], "c1", "{f:?}");
+}
+
+#[test]
+fn lv5c_the_first_heartbeat_does_not_repeat_before_15s() {
+    // One poll at 14 s: only the opening heartbeat is out.
+    let (r, f, _) = drive(14, vec![Polled::Quiet], false, true);
+    assert!(r.is_ok());
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(f[0]["heartbeat"], true, "{f:?}");
+}
+
+#[test]
+fn lv5c_the_cadence_after_the_first_heartbeat_is_every_15s() {
+    // Quiet polls at 15, 30, 45: the opening heartbeat plus one each.
+    let (r, f, _) = drive(15, vec![Polled::Quiet; 3], false, true);
+    assert!(r.is_ok());
+    assert_eq!(f.len(), 4, "{f:?}");
+    assert!(f.iter().all(|fr| fr["heartbeat"] == true), "{f:?}");
 }

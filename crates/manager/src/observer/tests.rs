@@ -595,7 +595,12 @@ fn lv2b_an_over_long_follow_line_is_cut_for_display_and_the_stream_goes_on() {
     };
     let req = json!({"Follow": {"log": "gateway", "principal": "alice", "after": null}});
     let st = run(&req, &j, &FakeMembers::always(), clock());
-    let f = st.frames();
+    // The opening heartbeat (LV5c) is not a line frame.
+    let f: Vec<_> = st
+        .frames()
+        .into_iter()
+        .filter(|fr| fr.get("heartbeat").is_none())
+        .collect();
     assert_eq!(f.len(), 2, "{f:?}");
     let first_bytes: usize = texts(&f[0]).iter().map(|t| t.len()).sum();
     assert!(first_bytes <= 512 * 1024, "{first_bytes}");
@@ -615,7 +620,12 @@ fn lv2b_a_debug_entry_of_an_engine_follow_adds_no_line() {
     let req =
         json!({"Follow": {"log": {"instance": "a1b2c3d4"}, "principal": "alice", "after": null}});
     let st = run(&req, &j, &FakeMembers::always(), clock());
-    let f = st.frames();
+    // The opening heartbeat (LV5c) is not a line frame.
+    let f: Vec<_> = st
+        .frames()
+        .into_iter()
+        .filter(|fr| fr.get("heartbeat").is_none())
+        .collect();
     assert_eq!(f.len(), 1, "a debug-only entry must emit no frame: {f:?}");
     for fr in &f {
         assert!(fr["lines"].is_array(), "{fr:?}");
