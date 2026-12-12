@@ -1968,7 +1968,6 @@ fn gpu_row(
             driver: Some(driver.to_string()),
             info: Some(info.to_string()),
         }),
-        memory: Err("memory-no-source"),
     }
 }
 
@@ -2010,7 +2009,6 @@ fn node_document() -> pai_core::client::NodeInfoReply {
                 Some(("RADV", "Mesa 25.1.0")),
             ),
         ],
-        memory_read_at: None,
     }
 }
 
@@ -3882,7 +3880,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 11,
+            protocol: 12,
         })),
         "the protocol the pipe client reads"
     );
@@ -4961,63 +4959,6 @@ pub(crate) fn ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal(
             values: vec!["localhost:23605".into()],
         })),
         "NS4: a host name is decoded as its refusal"
-    );
-    hang_up(server, client);
-}
-
-// ── Live GPU memory over the stream (LM3, ARCHITECTURE.md "Live GPU memory on
-// the node page", (2)) ─────────────────────────────────────────────────────
-
-/// LM3: a card's reading crosses the stream as `memory` `{total_mib, used_mib}`,
-/// a card with a reason as `memory_reason` and `memory` null, and the reply's
-/// read moment as `memory_read_at`. The client hands back the same values: a
-/// round trip of a reading and of a reason in one answer.
-#[test]
-fn the_pipe_client_reads_a_live_reading_and_a_reason() {
-    let mut seam = node_facts();
-    seam.rows[0].memory = Ok(pai_core::host::LiveMemory {
-        total_mib: 32 * 1024,
-        used_mib: 1024,
-    });
-    let (c, _asked) = node_info_core_of(seam, true);
-    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
-    let got = client.node_info().expect("the node's info");
-    assert_eq!(
-        got.gpus[0].memory,
-        Ok(pai_core::host::LiveMemory {
-            total_mib: 32 * 1024,
-            used_mib: 1024,
-        }),
-        "the amdgpu card's reading crosses the wire"
-    );
-    let at = got.memory_read_at.expect("a card was read, so a moment");
-    let mut want = node_document();
-    want.gpus[0].memory = Ok(pai_core::host::LiveMemory {
-        total_mib: 32 * 1024,
-        used_mib: 1024,
-    });
-    want.memory_read_at = Some(at);
-    assert_eq!(
-        got, want,
-        "the amdgpu card's reading and the read moment; the nvidia card keeps its reason"
-    );
-    hang_up(server, client);
-}
-
-/// LM3: an answer with no card reading carries `memory_read_at` null, which
-/// reads back as `None`, and the card's reason crosses.
-#[test]
-fn the_pipe_client_reads_no_moment_when_no_card_has_a_reading() {
-    let mut seam = node_facts();
-    seam.rows[0].memory = Err("memory-read-failed");
-    let (c, _asked) = node_info_core_of(seam, true);
-    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
-    let mut want = node_document();
-    want.gpus[0].memory = Err("memory-read-failed");
-    assert_eq!(
-        client.node_info(),
-        Ok(want),
-        "the reason crosses, and the reply's read moment is none"
     );
     hang_up(server, client);
 }

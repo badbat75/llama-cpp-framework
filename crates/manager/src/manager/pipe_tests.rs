@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 11}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 12}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1869,7 +1869,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 11}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 12}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1945,7 +1945,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 11,
+            protocol: 12,
         })),
         "the version this manager answers"
     );
@@ -3120,25 +3120,6 @@ fn cm8_1_instance_row_carries_no_warning_key() {
     );
 }
 
-/// LM3: the wire of the node read changed (the memory fields of the GPU rows
-/// and the reply's read moment), so the protocol was 8. NS4 adds
-/// `SetNodeSetting`, so the protocol was 9. NS7b adds `SetGatewayEnabled` and
-/// `SetGatewayEnabledAs`, so the protocol was 10: a client of 9 reads this manager
-/// as one of another protocol, the `Version` answer and the D-Bus `Version` both
-/// carry this constant. BLs4 adds `InstanceFailure` and its `As` form, so the
-/// protocol is 11.
-#[test]
-fn the_protocol_is_ten_with_the_gateway_switch() {
-    assert_eq!(super::PROTOCOL, 11);
-}
-
-/// BLs4: the failure read is a new verb on both transports, so the protocol is
-/// eleven. (The pin above moves with it: the coder amends it in the same commit.)
-#[test]
-fn bls4_the_protocol_is_eleven_with_the_failure_read() {
-    assert_eq!(super::PROTOCOL, 11);
-}
-
 /// BLs4: `InstanceFailure` answers a controller, `null` for a unit that is not
 /// failed; a caller without control is refused and no journal is read.
 #[test]
@@ -3573,4 +3554,29 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
         }})],
         "67 SD.1: no invocation, no run member"
     );
+}
+
+/// M7: the protocol is twelve, the node info having lost its memory fields.
+#[test]
+fn m7_the_protocol_is_twelve_with_the_memory_fields_gone() {
+    assert_eq!(super::PROTOCOL, 12);
+}
+
+/// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
+/// `memory` or `memory_reason`: the node's live memory is the observer's.
+#[test]
+fn m7_the_node_info_reply_has_no_memory_fields() {
+    let (result, replies) = serve(
+        &core(true),
+        alice(),
+        requests(&[json!({"method": "NodeInfo"})]),
+    );
+    result.expect("served");
+    let doc = &replies[0]["ok"];
+    assert!(doc.is_object(), "an ok document: {replies:?}");
+    assert!(doc.get("memory_read_at").is_none(), "{doc}");
+    for row in doc["gpus"].as_array().expect("rows") {
+        assert!(row.get("memory").is_none(), "{row}");
+        assert!(row.get("memory_reason").is_none(), "{row}");
+    }
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::checks::Refusal;
 use crate::client::NodeInfoReply;
-use crate::host::{LiveMemory, OsInfo};
+use crate::host::OsInfo;
 use crate::vulkan::{NodeGpu, Status};
 use serde_json::{json, Value};
 use std::io::{Cursor, ErrorKind};
@@ -667,16 +667,13 @@ fn node_info_document() -> Value {
         "gpus": [
             {"pci": "0000:03:00.0", "vendor": "1002", "name": "AMD Radeon AI PRO R9700",
              "driver": "amdgpu", "version": "2.5.0",
-             "vulkan": {"driver": "RADV", "info": "Mesa 25.2.0"},
-             "memory": {"total_mib": 32768, "used_mib": 1024}, "memory_reason": null},
+             "vulkan": {"driver": "RADV", "info": "Mesa 25.2.0"}},
             {"pci": "0000:08:00.0", "vendor": "10de", "name": null, "driver": "nvidia",
-             "version": null, "vulkan": null, "memory": null, "memory_reason": "memory-no-source"},
+             "version": null, "vulkan": null},
             {"pci": null, "vendor": null, "name": "NVIDIA GeForce RTX 4070 SUPER",
              "driver": null, "version": null,
-             "vulkan": {"driver": "NVIDIA", "info": "560.35.03"},
-             "memory": null, "memory_reason": "memory-no-source"},
+             "vulkan": {"driver": "NVIDIA", "info": "560.35.03"}},
         ],
-        "memory_read_at": 1765000000,
     })
 }
 
@@ -709,10 +706,6 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                         driver: Some("RADV".into()),
                         info: Some("Mesa 25.2.0".into()),
                     }),
-                    memory: Ok(LiveMemory {
-                        total_mib: 32768,
-                        used_mib: 1024,
-                    }),
                 },
                 NodeGpu {
                     pci: Some("0000:08:00.0".into()),
@@ -721,7 +714,6 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                     driver: Some("nvidia".into()),
                     version: None,
                     vulkan: None,
-                    memory: Err("memory-no-source"),
                 },
                 NodeGpu {
                     pci: None,
@@ -733,10 +725,8 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                         driver: Some("NVIDIA".into()),
                         info: Some("560.35.03".into()),
                     }),
-                    memory: Err("memory-no-source"),
                 },
             ],
-            memory_read_at: Some(1765000000),
         },
         "every field of the document, in the manager's order, the reading and the read moment included (LM3)"
     );
@@ -763,7 +753,6 @@ fn the_three_vulkan_words_and_their_nulls_are_answers() {
             "os": {"name": null, "version": null, "kernel": null},
             "vulkan": word,
             "gpus": [],
-            "memory_read_at": null,
         }})]));
         let info = client.node_info().expect("the empty node info");
         assert_eq!(info.vulkan, status, "`{word}` is the word of the contract");
@@ -853,8 +842,7 @@ fn a_node_info_reply_of_the_wrong_shape_is_other() {
     }
     // One row, and the `vulkan` pair of a row.
     let good_row = json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null,
-                         "driver": "amdgpu", "version": null, "vulkan": null,
-                         "memory": null, "memory_reason": "memory-no-source"});
+                         "driver": "amdgpu", "version": null, "vulkan": null});
     let keys = |v: &Value| -> Vec<String> {
         let mut k: Vec<String> = v
             .as_object()
@@ -891,10 +879,6 @@ fn a_node_info_reply_of_the_wrong_shape_is_other() {
         json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null, "version": null, "vulkan": null}),
         json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null, "driver": "amdgpu", "vulkan": null}),
         json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null, "driver": "amdgpu", "version": null}),
-        // The memory pair (LM3): both keys are always there, the reading or null
-        // and the reason or null, so one of them missing is no row of the manager.
-        json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null, "driver": "amdgpu", "version": null, "vulkan": null, "memory_reason": "memory-no-source"}),
-        json!({"pci": "0000:03:00.0", "vendor": "1002", "name": null, "driver": "amdgpu", "version": null, "vulkan": null, "memory": null}),
         // A text that is neither a string nor null.
         json!({"pci": 3, "vendor": "1002", "name": null, "driver": "amdgpu", "version": null, "vulkan": null}),
         json!({"pci": "0000:03:00.0", "vendor": 0x1002, "name": null, "driver": "amdgpu", "version": null, "vulkan": null}),
@@ -928,7 +912,6 @@ fn an_acting_client_asks_the_node_info_for_the_signed_in_user() {
         "os": {"name": null, "version": null, "kernel": null},
         "vulkan": "none",
         "gpus": [],
-        "memory_read_at": null,
     }})]));
     let bound = client.acting_for("alice");
     assert_eq!(
@@ -2949,62 +2932,23 @@ fn ns2_a_node_settings_reply_with_no_gateway_is_an_error() {
     assert!(client.node_settings().is_err());
 }
 
-// ── LM3 guards: the memory pair of a row (ARCHITECTURE.md "Live GPU memory on
-// the node page", (2)) ──────────────────────────────────────────────────────
+// ── M7: no memory fields on the node info ────────────────────────────
 
-/// A node answer of one GPU row whose memory pair is `memory` and
-/// `memory_reason` as given.
-fn one_row_answer(memory: Value, memory_reason: Value) -> Value {
-    json!({"ok": {
+/// M7 pins the absence of the memory fields: the manager's answer has no
+/// `memory`, `memory_reason` or `memory_read_at` (the node's live memory is
+/// the observer's), and the client must read the answer without them. Their
+/// absence is the manager's shape, not a refusal.
+#[test]
+fn m7_a_node_answer_with_no_memory_fields_is_read() {
+    let (client, _) = client_on(input(&[json!({"ok": {
         "os": {"name": null, "version": null, "kernel": null},
         "vulkan": "ok",
         "gpus": [{"pci": "0000:03:00.0", "vendor": "1002", "name": null,
-                  "driver": "amdgpu", "version": null, "vulkan": null,
-                  "memory": memory, "memory_reason": memory_reason}],
-        "memory_read_at": null,
-    }})
-}
-
-/// LM3 guard: a reason key the client does not name reads as the generic
-/// failure, the way an unknown Vulkan word reads as `failed`, so a manager of a
-/// later build never breaks the page.
-#[test]
-fn an_unknown_memory_reason_reads_as_read_failed() {
-    let (client, _) = client_on(input(&[one_row_answer(
-        Value::Null,
-        json!("memory-from-a-later-build"),
-    )]));
-    let info = client.node_info().expect("the node's info");
-    assert_eq!(
-        info.gpus[0].memory,
-        Err("memory-read-failed"),
-        "a key the contract does not name is the generic failure"
-    );
-}
-
-/// LM3 guard: a row with neither a reading nor a reason is no row the manager
-/// answers, so it is refused, not read as a card with no value.
-#[test]
-fn a_row_with_no_memory_and_no_reason_is_refused() {
-    let (client, _) = client_on(input(&[one_row_answer(Value::Null, Value::Null)]));
-    assert!(
-        matches!(client.node_info(), Err(ClientError::Other(_))),
-        "neither the reading nor the reason: the shape of no manager"
-    );
-}
-
-/// LM3 guard: a row with both a reading and a reason is no row the manager
-/// answers (it answers exactly one), so it is refused.
-#[test]
-fn a_row_with_a_memory_and_a_reason_is_refused() {
-    let (client, _) = client_on(input(&[one_row_answer(
-        json!({"total_mib": 32768, "used_mib": 1024}),
-        json!("memory-no-source"),
-    )]));
-    assert!(
-        matches!(client.node_info(), Err(ClientError::Other(_))),
-        "both the reading and the reason: the shape of no manager"
-    );
+                  "driver": "amdgpu", "version": null, "vulkan": null}],
+    }})]));
+    let info = client.node_info().expect("the node's info, no memory keys");
+    assert_eq!(info.gpus.len(), 1);
+    assert_eq!(info.gpus[0].driver.as_deref(), Some("amdgpu"));
 }
 
 // ── NS7b: the gateway switch over the pipe ─────────────────────────

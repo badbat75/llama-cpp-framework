@@ -56,7 +56,7 @@ fn the_devices_reply_is_the_list_with_the_inventory() {
 
 /// The row of the node's GPU list (AN3, `ARCHITECTURE.md` "About and node
 /// info"): `(s pci, s vendor, s name, s driver, s version, b has_vulkan,
-/// s v_driver, s v_info, s memory_reason, t total_mib, t used_mib)`, the list `a(sssssbssstt)`. Every text is `s` and
+/// s v_driver, s v_info)`, the list `a(sssssbss)`. Every text is `s` and
 /// never a variant: the bus has no null, so the empty string carries "the
 /// host did not answer this", and the Vulkan pair needs its own `b`
 /// because an empty driver name is not the same as no Vulkan device.
@@ -64,20 +64,20 @@ fn the_devices_reply_is_the_list_with_the_inventory() {
 fn the_node_gpu_row_is_the_struct_of_the_wire() {
     assert_eq!(
         <NodeGpuRow as Type>::SIGNATURE.to_string(),
-        "(sssssbssstt)",
-        "the five texts, the Vulkan flag, the Vulkan driver and its info, then the memory reason and the total and used MiB (LM3)"
+        "(sssssbss)",
+        "the five texts, the Vulkan flag, then the Vulkan driver and its info: no memory fields (M7)"
     );
 }
 
 /// The whole `NodeInfo()` reply: `(s name, s version, s kernel,
-/// s vulkan, a(sssssbssstt) gpus, t memory_read_at)`. The three OS texts, the one Vulkan word
+/// s vulkan, a(sssssbss) gpus)`. The three OS texts, the one Vulkan word
 /// (`ok`, `none` or `failed`), then the rows in the manager's order.
 #[test]
 fn the_node_info_reply_is_the_document_of_the_wire() {
     assert_eq!(
         <NodeInfoRow as Type>::SIGNATURE.to_string(),
-        "(ssssa(sssssbssstt)t)",
-        "the OS, the Vulkan word, the GPU rows, then the read moment (LM3)"
+        "(ssssa(sssssbss))",
+        "the OS, the Vulkan word, then the GPU rows: no read moment (M7)"
     );
 }
 

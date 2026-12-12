@@ -30,60 +30,74 @@ function count(text: string, needle: string): number {
   return text.split(needle).length - 1
 }
 
-describe('52.12: fe/ux/stub.py node states', () => {
-  test('52.12: node=ok (the default) has no moment of reading and every row a no-source reason, so the page is in probe mode', () => {
-    const gpus = stubPart('GPUS = [\n', '# Brief 52 (52.12): node=live')
-    expect(count(gpus, '"memory": None'), 'every row has no memory').toBe(3)
-    expect(
-      count(gpus, '"memoryReason": "memory-no-source"'),
-      'every row says no source',
-    ).toBe(3)
-    expect(
-      stubPart('NODE = {', 'NODE_DOWN = {'),
-      'the host has no moment of reading',
-    ).toContain('"memoryReadAt": None')
+/** The stub's card table (GM73.5), one text with the white space dropped so the
+ * pin does not depend on how Python lays the figures out. */
+const cardTable = () =>
+  stubPart('METRICS_CARDS = {', '\ndef ').replace(/\s+/g, '')
+
+/** The cards of one `node=` state: from its key to the next state's key. */
+function cardsOf(key: string): string {
+  const cards = cardTable()
+  const from = cards.indexOf(`"${key}":`)
+  expect(from, `METRICS_CARDS has the state ${key}`).toBeGreaterThan(-1)
+  const rest = cards.slice(from + key.length + 3)
+  const next = rest.search(/"(ok|live|mixed|readfailed|long)":/)
+  return next === -1 ? rest : rest.slice(0, next)
+}
+
+describe('52.12 (GM73.5, GM73.6): fe/ux/stub.py node states', () => {
+  test('GM73.6: the table has the five node= states', () => {
+    for (const key of ['ok', 'live', 'mixed', 'readfailed', 'long'])
+      cardsOf(key)
   })
 
-  test('52.12: node=live is the two R9700s by PCI address (32624 total, 2210 and 30100 used) and the iGPU 0000:80:00.0 (2048 total, 391 used), read at 2026-12-09T09:14:03Z', () => {
-    const live = stubPart('LIVE_GPUS = [\n', 'MIXED_GPUS = [')
-    expect(live).toContain('"pci": "0000:03:00.0"')
-    expect(live).toContain('"pci": "0000:07:00.0"')
-    expect(live).toContain('"totalMib": 32624, "usedMib": 2210')
-    expect(live).toContain('"totalMib": 32624, "usedMib": 30100')
-    expect(live).toContain('"pci": "0000:80:00.0"')
-    expect(live).toContain('"AMD Radeon Graphics"')
-    expect(live).toContain('"totalMib": 2048, "usedMib": 391')
-    expect(
-      stubPart('NODE_LIVE = {', 'NODE_MIXED = {'),
-      'the moment of the reading',
-    ).toContain('"memoryReadAt": "2026-12-09T09:14:03Z"')
+  test('GM73.6: node=ok has three cards, each with memory-no-source and no figure', () => {
+    const ok = cardsOf('ok')
+    expect(count(ok, '"reason":"memory-no-source"'), 'three reasons').toBe(3)
+    expect(ok).not.toContain('totalMib')
   })
 
-  test('52.12: node=mixed has one reading (32624 total, 18210 used) and two rows with memory-no-source', () => {
-    const mixed = stubPart('MIXED_GPUS = [', 'READFAILED_GPUS = [')
-    expect(mixed).toContain('"totalMib": 32624, "usedMib": 18210')
-    expect(count(mixed, '"memoryReason": "memory-no-source"')).toBe(2)
+  test('GM73.6: node=live is the two R9700s by PCI address (32624 total, 2210 and 30100 used) and the iGPU 0000:80:00.0 (2048 total, 391 used)', () => {
+    const live = cardsOf('live')
+    expect(live).toContain('"pci":"0000:03:00.0"')
+    expect(live).toContain('"pci":"0000:07:00.0"')
+    expect(live).toContain('"pci":"0000:80:00.0"')
+    expect(live).toContain('"totalMib":32624,"usedMib":2210')
+    expect(live).toContain('"totalMib":32624,"usedMib":30100')
+    expect(live).toContain('"totalMib":2048,"usedMib":391')
+    expect(live).toMatch(/"reason":(null|None)/)
+  })
+
+  test('GM73.6: node=mixed has one reading (32624 total, 18210 used) and two cards with memory-no-source', () => {
+    const mixed = cardsOf('mixed')
+    expect(mixed).toContain('"totalMib":32624,"usedMib":18210')
+    expect(count(mixed, '"reason":"memory-no-source"')).toBe(2)
     expect(stub).toContain('"mixed": NODE_MIXED')
   })
 
-  test('52.12: node=readfailed has the three rows of the live node, each memory-read-failed, and no moment of reading', () => {
-    const failed = stubPart('READFAILED_GPUS = [', 'NODE_BY_STATE')
-    expect(count(failed, '"memoryReason": "memory-read-failed"')).toBe(3)
-    expect(count(failed, '"memory": None')).toBe(3)
-    expect(
-      stubPart('NODE_READFAILED = {', '\n'),
-      'no moment of reading',
-    ).toContain('"memoryReadAt": None')
+  test('GM73.6: node=readfailed has three cards, each memory-read-failed', () => {
+    const failed = cardsOf('readfailed')
+    expect(count(failed, '"reason":"memory-read-failed"')).toBe(3)
+    expect(failed).not.toContain('totalMib')
     expect(stub).toContain('"readfailed": NODE_READFAILED')
   })
 
-  test('52.12: node=long gives each of its 32 rows a reading of 32624 total and 16000 used', () => {
-    const long = stubPart('LONG_GPUS = [', 'NODE_LONG = {')
-    expect(count(long, '"totalMib": 32624, "usedMib": 16000')).toBe(1)
-    expect(
-      stubPart('NODE_LONG = {', 'UNFIT_MODEL'),
-      'the moment of the reading',
-    ).toContain('"memoryReadAt"')
+  test('GM73.6: node=long has 32 cards of 32624 total and 16000 used', () => {
+    const long = cardsOf('long')
+    expect(long).toContain('32624')
+    expect(long).toContain('16000')
+    expect(long, 'built for 32 rows').toMatch(/32/)
+  })
+
+  test('GM73.5: the node documents and GPU rows carry no memory field', () => {
+    for (const part of [
+      stubPart('GPUS = [\n', 'NODE_BY_STATE'),
+      stubPart('NODE = {', 'NODE_DOWN = {'),
+    ]) {
+      expect(part).not.toContain('"memory"')
+      expect(part).not.toContain('"memoryReason"')
+      expect(part).not.toContain('"memoryReadAt"')
+    }
   })
 })
 

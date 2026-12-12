@@ -6787,22 +6787,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let kernel_rows = self.node.gpus();
         let probe = self.node.vulkan();
         let gpus = pai_core::vulkan::join(&kernel_rows, &probe);
-        // The one read moment of the answer (LM2, ARCHITECTURE.md "Live GPU
-        // memory on the node page"): the second the host's cards were read,
-        // `None` when no row carries a live reading. The cards are read on
-        // every call, never cached, so the next call answers the memory as it
-        // is now.
-        let memory_read_at = gpus.iter().any(|row| row.memory.is_ok()).then(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("after the epoch")
-                .as_secs()
-        });
+        // No memory read moment (M7, ARCHITECTURE.md "Always running, and the
+        // node's metrics"): the observer samples the node's live memory, and
+        // the reply carries the node's facts only.
         Ok(pai_core::client::NodeInfoReply {
             os,
             vulkan: probe.status,
             gpus,
-            memory_read_at,
         })
     }
 

@@ -596,11 +596,6 @@ pub struct NodeInfoReply {
     pub os: OsInfo,
     pub vulkan: Status,
     pub gpus: Vec<NodeGpu>,
-    /// The one read moment of the answer, in Unix seconds (LM2,
-    /// `ARCHITECTURE.md` "Live GPU memory on the node page"): the second the
-    /// host's cards were read. `None` when no row carries a live reading,
-    /// the answer having read none.
-    pub memory_read_at: Option<u64>,
 }
 
 /// One model file of the node's models folder, as the file list of

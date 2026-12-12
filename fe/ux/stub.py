@@ -129,10 +129,10 @@ STATE = {
     "load": "fast",
     "node": "ok",
     # Brief 70 (MT.27): GET /api/node/metrics, the node page's Usage section.
-    # `live` (the default) answers the node state's rows as the observer's
-    # cards, `nosample` the observer with no sample yet, `nvidia` cards whose
-    # driver reports no memory, `down` the observer not answering, and `long`
-    # the 32 rows of node=long, each with its reading.
+    # `live` (the default) answers the observer's cards of the node state
+    # (METRICS_CARDS), `nosample` the observer with no sample yet, `nvidia`
+    # cards whose driver reports no memory, `down` the observer not answering,
+    # and `long` the 32 cards of node=long, each with its reading.
     "metrics": "live",
     # Brief 33 (the states `hf-*` of check.js; fe/briefs/33-hf-account.md,
     # section 8): the node's Hugging Face account, as GET /api/hf/account
@@ -1183,8 +1183,6 @@ GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": None,
-        "memoryReason": "memory-no-source",
     },
     {
         "pci": "0000:0a:00.0",
@@ -1193,8 +1191,6 @@ GPUS = [
         "driver": "nvidia",
         "version": "580.95.05",
         "vulkan": {"driver": "NVIDIA", "info": "580.95.05"},
-        "memory": None,
-        "memoryReason": "memory-no-source",
     },
     {
         "pci": "0000:0f:00.0",
@@ -1203,13 +1199,10 @@ GPUS = [
         "driver": "xe",
         "version": None,
         "vulkan": None,
-        "memory": None,
-        "memoryReason": "memory-no-source",
     },
 ]
 
-# Brief 52 (52.12): node=live, two R9700s by PCI address and the iGPU, whose
-# total is its carve-out (2048 MiB).
+# Brief 52 (52.12): node=live's rows, two R9700s by PCI address and the iGPU.
 LIVE_GPUS = [
     {
         "pci": "0000:03:00.0",
@@ -1218,8 +1211,6 @@ LIVE_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": {"totalMib": 32624, "usedMib": 2210},
-        "memoryReason": None,
     },
     {
         "pci": "0000:07:00.0",
@@ -1228,8 +1219,6 @@ LIVE_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": {"totalMib": 32624, "usedMib": 30100},
-        "memoryReason": None,
     },
     {
         "pci": "0000:80:00.0",
@@ -1238,13 +1227,12 @@ LIVE_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": {"totalMib": 2048, "usedMib": 391},
-        "memoryReason": None,
     },
 ]
 
-# Brief 52 (52.12): node=mixed, the R9700 with a reading and the NVIDIA and the
-# Intel with no source.
+# Brief 52 (52.12): node=mixed's rows, the R9700, the NVIDIA and the Intel;
+# the card table (METRICS_CARDS) gives the first a reading and the other two
+# no source.
 MIXED_GPUS = [
     {
         "pci": "0000:03:00.0",
@@ -1253,8 +1241,6 @@ MIXED_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": {"totalMib": 32624, "usedMib": 18210},
-        "memoryReason": None,
     },
     {
         "pci": "0000:0a:00.0",
@@ -1263,8 +1249,6 @@ MIXED_GPUS = [
         "driver": "nvidia",
         "version": "580.95.05",
         "vulkan": {"driver": "NVIDIA", "info": "580.95.05"},
-        "memory": None,
-        "memoryReason": "memory-no-source",
     },
     {
         "pci": "0000:0f:00.0",
@@ -1273,12 +1257,11 @@ MIXED_GPUS = [
         "driver": "xe",
         "version": None,
         "vulkan": None,
-        "memory": None,
-        "memoryReason": "memory-no-source",
     },
 ]
 
-# Brief 52 (52.12): node=readfailed, the three rows of LIVE_GPUS, each read failed.
+# Brief 52 (52.12): node=readfailed's rows, the three of LIVE_GPUS; the card
+# table gives each a failed read.
 READFAILED_GPUS = [
     {
         "pci": "0000:03:00.0",
@@ -1287,8 +1270,6 @@ READFAILED_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": None,
-        "memoryReason": "memory-read-failed",
     },
     {
         "pci": "0000:07:00.0",
@@ -1297,8 +1278,6 @@ READFAILED_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": None,
-        "memoryReason": "memory-read-failed",
     },
     {
         "pci": "0000:80:00.0",
@@ -1307,8 +1286,6 @@ READFAILED_GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
-        "memory": None,
-        "memoryReason": "memory-read-failed",
     },
 ]
 
@@ -1335,11 +1312,10 @@ NODE = {
     "os": OS,
     "vulkan": "ok",
     "gpus": GPUS,
-    "memoryReadAt": None,
 }
-NODE_LIVE = {**NODE, "gpus": LIVE_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
-NODE_MIXED = {**NODE, "gpus": MIXED_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
-NODE_READFAILED = {**NODE, "gpus": READFAILED_GPUS, "memoryReadAt": None}
+NODE_LIVE = {**NODE, "gpus": LIVE_GPUS}
+NODE_MIXED = {**NODE, "gpus": MIXED_GPUS}
+NODE_READFAILED = {**NODE, "gpus": READFAILED_GPUS}
 
 # node=down: the manager did not answer within 10 s. The reply is still 200,
 # `os`, `vulkan` and `gpus` are null and `nodeInfo` says why (brief 18 section
@@ -1366,12 +1342,10 @@ LONG_GPUS = [
         "driver": LONG_TEXT,
         "version": LONG_TEXT,
         "vulkan": {"driver": LONG_TEXT, "info": LONG_TEXT},
-        "memory": {"totalMib": 32624, "usedMib": 16000},
-        "memoryReason": None,
     }
     for index in range(32)
 ]
-NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
+NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS}
 
 UNFIT_MODEL = "model-" + "a" * 58
 
@@ -1414,18 +1388,45 @@ NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG, "live": NODE_LIVE, "mixed
 # (each a reading's figures or its reason), the system memory and the CPU load.
 METRICS_READ_AT = "2026-12-12T09:14:03Z"
 
+# The JSON word for Python's None, so the card table below reads as JSON.
+null = None
 
-def metrics_cards(gpus):
-    # A node state's rows as the observer's cards: each row's memory as its
-    # reading and its reason as the card's.
-    cards = []
-    for row in gpus:
-        card = {"pci": row["pci"], "reason": row["memoryReason"]}
-        if row["memory"] is not None:
-            card["totalMib"] = row["memory"]["totalMib"]
-            card["usedMib"] = row["memory"]["usedMib"]
-        cards.append(card)
-    return cards
+# Brief 73 (GM73.5): the observer's cards. The readings no longer travel on the
+# node rows, so this table, keyed by the `node=` state, holds them with the
+# same figures as before: a card with a reading carries totalMib and usedMib,
+# one without carries only its reason. The 32 cards of node=long sit at the
+# rows' PCI addresses.
+METRICS_CARDS = {
+    "ok": [
+        {"pci": "0000:03:00.0", "reason": "memory-no-source"},
+        {"pci": "0000:0a:00.0", "reason": "memory-no-source"},
+        {"pci": "0000:0f:00.0", "reason": "memory-no-source"},
+    ],
+    "live": [
+        {"pci": "0000:03:00.0", "totalMib": 32624, "usedMib": 2210, "reason": null},
+        {"pci": "0000:07:00.0", "totalMib": 32624, "usedMib": 30100, "reason": null},
+        {"pci": "0000:80:00.0", "totalMib": 2048, "usedMib": 391, "reason": null},
+    ],
+    "mixed": [
+        {"pci": "0000:03:00.0", "totalMib": 32624, "usedMib": 18210, "reason": null},
+        {"pci": "0000:0a:00.0", "reason": "memory-no-source"},
+        {"pci": "0000:0f:00.0", "reason": "memory-no-source"},
+    ],
+    "readfailed": [
+        {"pci": "0000:03:00.0", "reason": "memory-read-failed"},
+        {"pci": "0000:07:00.0", "reason": "memory-read-failed"},
+        {"pci": "0000:80:00.0", "reason": "memory-read-failed"},
+    ],
+    "long": [
+        {
+            "pci": f"0000:{index:02x}:00.0",
+            "totalMib": 32624,
+            "usedMib": 16000,
+            "reason": null,
+        }
+        for index in range(32)
+    ],
+}
 
 
 def metrics_doc(cards, read_at=METRICS_READ_AT):
@@ -1633,9 +1634,12 @@ class Handler(SimpleHTTPRequestHandler):
                     ),
                 )
             if mode == "long":
-                return self.json(200, metrics_doc(metrics_cards(LONG_GPUS)))
-            rows = NODE_BY_STATE.get(STATE["node"], NODE)["gpus"]
-            return self.json(200, metrics_doc(metrics_cards(rows or [])))
+                return self.json(200, metrics_doc(METRICS_CARDS["long"]))
+            # Brief 73 (GM73.5): the cards of the node state's table; node=down
+            # has none, its /api/node answer carrying no GPUs.
+            node = STATE["node"]
+            cards = [] if node == "down" else METRICS_CARDS.get(node, METRICS_CARDS["ok"])
+            return self.json(200, metrics_doc(cards))
         # Brief 70 part B: the history read of the range; the part A page reads
         # it and shows none of its answer yet.
         if p == "/api/node/metrics/history":

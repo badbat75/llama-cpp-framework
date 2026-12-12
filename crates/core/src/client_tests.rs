@@ -774,9 +774,7 @@ fn node_info_is_a_verb_of_the_manager() {
                 driver: Some("RADV".into()),
                 info: Some("Mesa 25.2.0".into()),
             }),
-            memory: Err("memory-no-source"),
         }],
-        memory_read_at: None,
     };
     assert_eq!(info.os.name.as_deref(), Some("Ubuntu"));
     assert_eq!(info.os.version.as_deref(), Some("26.04"));
@@ -810,7 +808,6 @@ fn node_info_is_a_verb_of_the_manager() {
             },
             vulkan: status,
             gpus: Vec::new(),
-            memory_read_at: None,
         };
         assert_eq!(empty.os.name, None);
         assert!(empty.gpus.is_empty(), "{status:?}: no row");

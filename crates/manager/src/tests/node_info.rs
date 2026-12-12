@@ -136,7 +136,6 @@ fn row(
             driver: Some(driver.to_string()),
             info: Some(info.to_string()),
         }),
-        memory: Err("memory-no-source"),
     }
 }
 
@@ -179,7 +178,6 @@ fn joined() -> NodeInfoReply {
                 Some(("RADV", "Mesa 25.1.0")),
             ),
         ],
-        memory_read_at: None,
     }
 }
 
@@ -263,7 +261,6 @@ fn a_node_that_answers_nothing_is_a_hole_and_not_an_error() {
             },
             vulkan: Status::Failed,
             gpus: Vec::new(),
-            memory_read_at: None,
         }),
         "no seam: a hole, never an error, and no child"
     );
@@ -301,7 +298,6 @@ fn a_vulkan_read_of_none_answers_the_word_and_no_rows_vulkan() {
                 None,
                 None,
             )],
-            memory_read_at: None,
         }),
         "`none` says no Vulkan driver, and the kernel's row stands"
     );
@@ -343,7 +339,6 @@ fn a_vulkan_read_that_gives_nothing_to_trust_answers_failed_and_keeps_the_rows()
                 None,
                 None,
             )],
-            memory_read_at: None,
         }),
         "`failed` joins nothing and keeps what the kernel answered"
     );
@@ -443,169 +438,6 @@ fn an_as_read_for_a_malformed_principal_is_refused_and_reads_nothing() {
             *asked.lock().unwrap(),
             Vec::<String>::new(),
             "{name:?}: a refused read runs no Vulkan child"
-        );
-    }
-}
-
-/// LM2 (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)): the read
-/// of the host's cards, from a fixture sysfs tree the test writes. The node
-/// facts are the real reader (`pai_core::host::gpu_drivers`) on that tree, so
-/// a change in a card's `mem_info_vram_used` file is what the next read sees.
-#[cfg(target_os = "linux")]
-mod live_memory {
-    use super::{for_user, Core};
-    use crate::manager::service::fakes::{
-        FakeActionLog, FakeAuthority, FakePasswords, FakeResolver, FakeService,
-    };
-    use crate::manager::service::{Manager, NodeFacts};
-    use pai_core::client::NodeInfoReply;
-    use pai_core::host::{GpuDriver, LiveMemory, OsInfo};
-    use pai_core::vulkan::{Probe, Status};
-
-    const GIB: u64 = 1 << 30;
-
-    /// A node whose sysfs tree is a temporary directory the test fills.
-    struct TreeNode {
-        root: tempfile::TempDir,
-    }
-
-    impl NodeFacts for TreeNode {
-        fn os(&self) -> OsInfo {
-            OsInfo {
-                name: None,
-                version: None,
-                kernel: None,
-            }
-        }
-        fn gpus(&self) -> Vec<GpuDriver> {
-            pai_core::host::gpu_drivers(self.root.path())
-        }
-        fn vulkan(&self) -> Probe {
-            Probe {
-                status: Status::Failed,
-                devices: Vec::new(),
-            }
-        }
-    }
-
-    /// A tree with one amdgpu card at `0000:03:00.0`: 32 GiB of VRAM and
-    /// `used` bytes in use, written as sysfs writes them (a trailing newline).
-    fn tree_with_card(used: u64) -> TreeNode {
-        let root = tempfile::tempdir().expect("tempdir");
-        let dev = root.path().join("sys/bus/pci/devices/0000:03:00.0");
-        std::fs::create_dir_all(&dev).expect("mkdir");
-        std::fs::write(dev.join("class"), "0x030000\n").expect("class");
-        std::fs::write(dev.join("vendor"), "0x1002\n").expect("vendor");
-        std::fs::write(dev.join("mem_info_vram_total"), format!("{}\n", 32 * GIB)).expect("total");
-        std::fs::write(dev.join("mem_info_vram_used"), format!("{used}\n")).expect("used");
-        std::os::unix::fs::symlink("../../../bus/pci/drivers/amdgpu", dev.join("driver"))
-            .expect("driver link");
-        TreeNode { root }
-    }
-
-    /// The manager of `tree`, polkit answering the bff's read.
-    fn tree_core(tree: TreeNode) -> Core {
-        Manager::new(
-            FakeService::new(),
-            FakeAuthority::new(true).quietly(true).bff(&super::bff()),
-            FakeResolver::lan(),
-        )
-        .with_passwords(FakePasswords::new())
-        .with_log(FakeActionLog::new())
-        .with_node_facts(tree)
-    }
-
-    /// The memory of the one card the tree holds.
-    fn memory_of(answer: &NodeInfoReply) -> Result<LiveMemory, &'static str> {
-        answer.gpus[0].memory
-    }
-
-    /// LM2 (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)): one
-    /// read moment in Unix seconds for the whole answer, set between the two
-    /// clock readings the test takes around the call.
-    #[test]
-    fn the_answer_carries_one_read_moment_in_unix_seconds() {
-        let m = tree_core(tree_with_card(GIB));
-        let before = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("after the epoch")
-            .as_secs();
-        let answer = m.node_info(&for_user("alice")).expect("the read");
-        let after = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("after the epoch")
-            .as_secs();
-        let at = answer.memory_read_at.expect("a card was read, so a moment");
-        assert!(
-            (before..=after).contains(&at),
-            "the moment {at} lies between {before} and {after}"
-        );
-    }
-
-    /// LM2, the bug's pin (`ARCHITECTURE.md` "Live GPU memory on the node
-    /// page"): the card's used VRAM is read on every call, so a second read
-    /// after the file changed answers the new value, not the first one. The
-    /// page's Read again depends on it.
-    #[test]
-    fn a_second_read_answers_the_used_vram_as_it_is_now() {
-        let tree = tree_with_card(GIB);
-        let root = tree.root.path().to_path_buf();
-        let m = tree_core(tree);
-        let first = m.node_info(&for_user("alice")).expect("the first read");
-        assert_eq!(
-            memory_of(&first),
-            Ok(LiveMemory {
-                total_mib: 32 * 1024,
-                used_mib: 1024,
-            }),
-            "the first read sees 1 GiB in use"
-        );
-        std::fs::write(
-            root.join("sys/bus/pci/devices/0000:03:00.0/mem_info_vram_used"),
-            format!("{}\n", 20 * GIB),
-        )
-        .expect("the card's VRAM use moves");
-        let second = m.node_info(&for_user("alice")).expect("the second read");
-        assert_eq!(
-            memory_of(&second),
-            Ok(LiveMemory {
-                total_mib: 32 * 1024,
-                used_mib: 20 * 1024,
-            }),
-            "the second read sees the 20 GiB now in use, not the first reading"
-        );
-    }
-
-    /// LM2 guard (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)):
-    /// one read moment is set only when a row carries a reading. An amdgpu
-    /// card whose VRAM files are missing and an nvidia row give no reading, so
-    /// the answer's `memory_read_at` is `None`, not the clock.
-    #[test]
-    fn no_read_moment_when_no_row_has_a_reading() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let sys = root.path().join("sys/bus/pci/devices");
-        let amdgpu = sys.join("0000:03:00.0");
-        std::fs::create_dir_all(&amdgpu).expect("mkdir");
-        std::fs::write(amdgpu.join("class"), "0x030000\n").expect("class");
-        std::fs::write(amdgpu.join("vendor"), "0x1002\n").expect("vendor");
-        std::os::unix::fs::symlink("../../../bus/pci/drivers/amdgpu", amdgpu.join("driver"))
-            .expect("driver link");
-        let nvidia = sys.join("0000:08:00.0");
-        std::fs::create_dir_all(&nvidia).expect("mkdir");
-        std::fs::write(nvidia.join("class"), "0x030200\n").expect("class");
-        std::fs::write(nvidia.join("vendor"), "0x10de\n").expect("vendor");
-        std::os::unix::fs::symlink("../../../bus/pci/drivers/nvidia", nvidia.join("driver"))
-            .expect("driver link");
-        let m = tree_core(TreeNode { root });
-        let answer = m.node_info(&for_user("alice")).expect("the read");
-        assert_eq!(
-            answer.gpus.iter().map(|row| row.memory).collect::<Vec<_>>(),
-            vec![Err("memory-read-failed"), Err("memory-no-source")],
-            "neither row has a reading"
-        );
-        assert_eq!(
-            answer.memory_read_at, None,
-            "no reading, so no read moment, whatever the clock says"
         );
     }
 }

@@ -35,7 +35,7 @@
 //! The types and the caps below are the contract the tests of this file and of
 //! `pai-manager`'s `tests/vulkan_probe.rs` pin.
 
-use crate::host::{GpuDriver, LiveMemory, MAX_GPU_ROWS};
+use crate::host::{GpuDriver, MAX_GPU_ROWS};
 
 /// The most bytes of one document the parser reads: the child's stdout cap
 /// (`proc`'s stream cap), so what the reader keeps is a whole document or
@@ -144,11 +144,6 @@ pub struct NodeGpu {
     /// The Vulkan driver of this GPU, `None` when no Vulkan device was joined
     /// onto it, and on every row when the child answered `None` or `Failed`.
     pub vulkan: Option<Driver>,
-    /// The card's live VRAM (LM2, `ARCHITECTURE.md` "Live GPU memory on the
-    /// node page"): the kernel row's own reading, `Ok` of the total and used,
-    /// or `Err` of the keyed reason it carries none. A Vulkan-only row has no
-    /// kernel reading, so it answers `memory-no-source`.
-    pub memory: Result<LiveMemory, &'static str>,
 }
 
 /// Read the child's document. See the module header for the document, the caps
@@ -266,7 +261,6 @@ pub fn join(kernel: &[GpuDriver], probe: &Probe) -> Vec<NodeGpu> {
             driver: row.driver.clone(),
             version: row.version.clone(),
             vulkan: device.map(driver),
-            memory: row.memory,
         });
     }
     // A device no kernel row carries is a card of its own: the kernel reader
@@ -283,7 +277,6 @@ pub fn join(kernel: &[GpuDriver], probe: &Probe) -> Vec<NodeGpu> {
             driver: None,
             version: None,
             vulkan: Some(driver(device)),
-            memory: Err("memory-no-source"),
         });
     }
     // The page's one bound, the kernel reader's own cap: the appended devices
@@ -928,93 +921,5 @@ mod an2_vulkan_join {
                 "the device the cap cut out is named nowhere: {gone}"
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod lm2_live_memory_join {
-    use super::{join, Device, Probe, Status};
-    use crate::host::{GpuDriver, LiveMemory};
-
-    /// The kernel's row of one amdgpu card carrying `memory` (LM1's reading).
-    fn amdgpu(pci: &str, memory: Result<LiveMemory, &'static str>) -> GpuDriver {
-        GpuDriver {
-            pci: pci.to_string(),
-            vendor: Some("1002".to_string()),
-            name: None,
-            driver: Some("amdgpu".to_string()),
-            version: None,
-            memory,
-        }
-    }
-
-    /// A non-CPU Vulkan device on `pci`.
-    fn device(pci: &str) -> Device {
-        Device {
-            pci: Some(pci.to_string()),
-            name: Some("AMD Radeon AI PRO R9700".to_string()),
-            driver: Some("RADV".to_string()),
-            info: Some("Mesa 25.2.0".to_string()),
-            cpu: false,
-        }
-    }
-
-    /// A child that answered `ok` with `devices`.
-    fn ok(devices: Vec<Device>) -> Probe {
-        Probe {
-            status: Status::Ok,
-            devices,
-        }
-    }
-
-    /// LM2 (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)): the
-    /// kernel row's reading is carried onto the joined row unchanged.
-    #[test]
-    fn the_join_carries_the_kernel_rows_memory_onto_its_row() {
-        let reading = LiveMemory {
-            total_mib: 32752,
-            used_mib: 1024,
-        };
-        let rows = join(
-            &[amdgpu("0000:03:00.0", Ok(reading))],
-            &ok(vec![device("0000:03:00.0")]),
-        );
-        assert_eq!(rows.len(), 1, "one card, one row");
-        assert_eq!(
-            rows[0].memory,
-            Ok(reading),
-            "the reading the kernel row carried reaches the joined row"
-        );
-    }
-
-    /// LM2 (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)): a
-    /// device no kernel row carries is a row of its own with no live value,
-    /// `memory-no-source`, because no kernel file reads its memory.
-    #[test]
-    fn a_vulkan_only_row_answers_memory_no_source() {
-        let rows = join(&[], &ok(vec![device("0000:80:00.0")]));
-        assert_eq!(rows.len(), 1, "the Vulkan device is the node's one row");
-        assert_eq!(
-            rows[0].memory,
-            Err("memory-no-source"),
-            "a row with no kernel reading says why it has no meter"
-        );
-    }
-
-    /// LM2 guard (`ARCHITECTURE.md` "Live GPU memory on the node page", (2)):
-    /// a kernel row whose reading failed carries its reason through the join
-    /// unchanged, so the page can say why a meter is missing.
-    #[test]
-    fn a_failed_kernel_reading_is_carried_through_the_join_unchanged() {
-        let rows = join(
-            &[amdgpu("0000:03:00.0", Err("memory-read-failed"))],
-            &ok(vec![device("0000:03:00.0")]),
-        );
-        assert_eq!(rows.len(), 1, "one card, one row");
-        assert_eq!(
-            rows[0].memory,
-            Err("memory-read-failed"),
-            "the kernel row's reason reaches the joined row"
-        );
     }
 }

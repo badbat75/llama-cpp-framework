@@ -4,7 +4,7 @@
 // engine's probe otherwise. The tab-return re-read (52.10), the live line
 // (52.3) and "no timer" (52.11) went with brief 70: MT.11 and NodeUsage70.test.tsx
 // pin the poll and the Updated line. Criterion 52.1 is the reader
-// (NodeReply52.test.ts); 52.12 is the UX check (NodeLive52Ux.test.ts).
+// (NodeReader.test.ts, GM73.1); 52.12 is the UX check (NodeLive52Ux.test.ts).
 import {
   act,
   cleanup,
@@ -51,8 +51,8 @@ const LIVE_GPUS = [
     driver: 'amdgpu',
     version: '7.1.9.31600000',
     vulkan: { driver: 'radv', info: 'Mesa 25.2.0' },
-    memory: { totalMib: 32624, usedMib: 2210 },
-    memoryReason: null,
+    reading: { totalMib: 32624, usedMib: 2210 },
+    reason: null,
   },
   {
     pci: '0000:07:00.0',
@@ -61,8 +61,8 @@ const LIVE_GPUS = [
     driver: 'amdgpu',
     version: '7.1.9.31600000',
     vulkan: { driver: 'radv', info: 'Mesa 25.2.0' },
-    memory: { totalMib: 32624, usedMib: 30100 },
-    memoryReason: null,
+    reading: { totalMib: 32624, usedMib: 30100 },
+    reason: null,
   },
   {
     pci: '0000:80:00.0',
@@ -71,8 +71,8 @@ const LIVE_GPUS = [
     driver: 'amdgpu',
     version: '7.1.9.31600000',
     vulkan: { driver: 'radv', info: 'Mesa 25.2.0' },
-    memory: { totalMib: 2048, usedMib: 391 },
-    memoryReason: null,
+    reading: { totalMib: 2048, usedMib: 391 },
+    reason: null,
   },
 ]
 
@@ -99,19 +99,19 @@ const PROBE = {
 
 type Row = Record<string, unknown> & {
   pci: string
-  memory?: { totalMib: number; usedMib: number } | null
-  memoryReason?: string | null
+  reading?: { totalMib: number; usedMib: number } | null
+  reason?: string | null
 }
 
-/** The host: the rows without the memory fields (brief 70 MT.2: the page no
- * longer reads them). */
+/** The host: the rows without the readings (brief 73 GM73.4: /api/node carries
+ * no memory field; a card's reading goes through the metrics reply only). */
 function hostOf(rows: Row[]): Record<string, unknown> {
   return {
     ...NODE,
     gpus: rows.map((row) => {
       const gpu = { ...row }
-      delete gpu.memory
-      delete gpu.memoryReason
+      delete gpu.reading
+      delete gpu.reason
       return gpu
     }),
   }
@@ -124,9 +124,9 @@ function metricsOf(rows: Row[]): Record<string, unknown> {
     ...METRICS,
     readAt: READ_AT,
     gpus: rows.map((r) =>
-      r.memory
-        ? { pci: r.pci, ...r.memory, reason: null }
-        : { pci: r.pci, reason: r.memoryReason ?? null },
+      r.reading
+        ? { pci: r.pci, ...r.reading, reason: null }
+        : { pci: r.pci, reason: r.reason ?? null },
     ),
   }
 }
@@ -134,8 +134,8 @@ function metricsOf(rows: Row[]): Record<string, unknown> {
 /** The same cards, none with a reading: probe mode (MT.7). */
 const NO_READING: Row[] = LIVE_GPUS.map((gpu) => ({
   ...gpu,
-  memory: null,
-  memoryReason: 'memory-no-source',
+  reading: null,
+  reason: 'memory-no-source',
 }))
 
 async function open(options: BffOptions & { rows?: Row[] } = {}) {
@@ -193,9 +193,15 @@ function nameOf(el: HTMLElement): string {
 /** The block of one row: the closest ancestor of its meter, or of its label
  * when it has no meter, that holds the label. */
 function blockOf(main: HTMLElement, label: string): HTMLElement {
-  const holder = within(main).getByText(label)
+  // The Usage section only: the history section (70 MT.17) carries the same
+  // GPU labels in its chart headings.
+  const usage = within(main).getByRole('heading', {
+    level: 2,
+    name: en('node-usage-title'),
+  }).parentElement as HTMLElement
+  const holder = within(usage).getByText(label)
   let el: HTMLElement = holder
-  while (el.parentElement && el.parentElement.tagName !== 'MAIN') {
+  while (el.parentElement && el.parentElement !== usage) {
     el = el.parentElement
     if (el.querySelector('[role="meter"]') || el.querySelector('p.muted')) break
   }
@@ -236,8 +242,8 @@ test('52.2: a node that is live in some rows and not in others is live: no probe
   const { main } = await open({
     rows: [
       LIVE_GPUS[0],
-      { ...LIVE_GPUS[1], memory: null, memoryReason: 'memory-no-source' },
-      { ...LIVE_GPUS[2], memory: null, memoryReason: 'memory-read-failed' },
+      { ...LIVE_GPUS[1], reading: null, reason: 'memory-no-source' },
+      { ...LIVE_GPUS[2], reading: null, reason: 'memory-read-failed' },
     ],
   })
   expect(meters(main), 'one reading, one meter').toHaveLength(1)
@@ -298,8 +304,8 @@ test('52.4: one block per GPU row in the reply’s order, the free and total MiB
 test('52.4: free is never below 0 and used is held within the total: used above the total reads 0 free at a full meter; a total of 0 gives an empty fill', async () => {
   const { main } = await open({
     rows: [
-      { ...LIVE_GPUS[1], memory: { totalMib: 32624, usedMib: 40000 } },
-      { ...LIVE_GPUS[2], memory: { totalMib: 0, usedMib: 0 } },
+      { ...LIVE_GPUS[1], reading: { totalMib: 32624, usedMib: 40000 } },
+      { ...LIVE_GPUS[2], reading: { totalMib: 0, usedMib: 0 } },
       LIVE_GPUS[0],
     ],
   })
@@ -317,7 +323,7 @@ test('52.4: free is never below 0 and used is held within the total: used above 
 
 test('52.4: used above the total fills the meter to 100% and no further: the fill width is clamped', async () => {
   const { main } = await open({
-    rows: [{ ...LIVE_GPUS[1], memory: { totalMib: 32624, usedMib: 40000 } }],
+    rows: [{ ...LIVE_GPUS[1], reading: { totalMib: 32624, usedMib: 40000 } }],
   })
   const [meter] = meters(main)
   expect(meter!.firstElementChild?.getAttribute('style'), 'the fill').toContain(
@@ -353,8 +359,8 @@ test('52.6: a row with a reason and no reading shows its label, one muted senten
   const { main } = await open({
     rows: [
       LIVE_GPUS[0],
-      { ...LIVE_GPUS[1], memory: null, memoryReason: 'memory-no-source' },
-      { ...LIVE_GPUS[2], memory: null, memoryReason: 'memory-read-failed' },
+      { ...LIVE_GPUS[1], reading: null, reason: 'memory-no-source' },
+      { ...LIVE_GPUS[2], reading: null, reason: 'memory-read-failed' },
     ],
   })
   expect(meters(main), 'only the reading has a meter').toHaveLength(1)
@@ -389,8 +395,8 @@ test('52.6: a reason that is missing or not one the page knows reads as a failed
   const { main } = await open({
     rows: [
       LIVE_GPUS[0],
-      { ...LIVE_GPUS[1], memory: null, memoryReason: null },
-      { ...LIVE_GPUS[2], memory: null, memoryReason: 'memory-whatever' },
+      { ...LIVE_GPUS[1], reading: null, reason: null },
+      { ...LIVE_GPUS[2], reading: null, reason: 'memory-whatever' },
     ],
   })
   expect(meters(main)).toHaveLength(1)
@@ -453,8 +459,8 @@ test('52.7: when a row’s reason is memory-read-failed, the sentence that the l
   const { main } = await open({
     rows: LIVE_GPUS.map((gpu) => ({
       ...gpu,
-      memory: null,
-      memoryReason: 'memory-read-failed',
+      reading: null,
+      reason: 'memory-read-failed',
     })),
     devices: PROBE,
   })
@@ -471,8 +477,8 @@ test('52.7: a row whose reason is memory-no-source (no failed read) shows no fai
   const { main } = await open({
     rows: LIVE_GPUS.map((gpu) => ({
       ...gpu,
-      memory: null,
-      memoryReason: 'memory-no-source',
+      reading: null,
+      reason: 'memory-no-source',
     })),
     devices: PROBE,
   })

@@ -73,8 +73,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// header"): an additive reply field, the number unchanged. 11 also carries
 /// the BLs5d change (brief 67 SD.1), the `InstanceFailure` reply's optional
 /// `run`, the invocation the reason was read for: an additive reply field,
-/// the number unchanged.
-pub const PROTOCOL: u32 = 11;
+/// the number unchanged. 12 carries the M7 change, the node info's memory
+/// fields gone: the GPU rows answer no `memory` and no `memory_reason` and
+/// the reply no `memory_read_at`, the observer sampling the node's live
+/// memory (ARCHITECTURE.md "Always running, and the node's metrics").
+pub const PROTOCOL: u32 = 12;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1332,15 +1335,12 @@ where
             }),
         // The node's own info, the document of the design: `os` its three
         // texts, `vulkan` the word the child answered, `gpus` one row per GPU
-        // with the kernel's driver and the Vulkan one joined onto it, and
-        // `memory_read_at` the one moment the host's cards were read. Every
+        // with the kernel's driver and the Vulkan one joined onto it. Every
         // text is a string or null, and the serializer writes every key: a
         // fact the host did not answer is `null`, and the row's `vulkan` is
-        // the pair or null, never a pair of nothing. Each row carries the
-        // card's live VRAM (LM3, ARCHITECTURE.md "Live GPU memory on the node
-        // page"): `memory` the `{total_mib, used_mib}` of a card that read,
-        // `memory_reason` the key of one that did not, and exactly one of the
-        // two is null on every row.
+        // the pair or null, never a pair of nothing. No memory fields (M7,
+        // ARCHITECTURE.md "Always running, and the node's metrics"): the
+        // observer samples the node's live memory.
         Request::NodeInfo(principal) => requester(caller, principal)
             .and_then(|who| manager.node_info(&who))
             .map(|reply| {
@@ -1364,14 +1364,8 @@ where
                                 "driver": d.driver,
                                 "info": d.info,
                             })),
-                            "memory": g.memory.as_ref().ok().map(|m| json!({
-                                "total_mib": m.total_mib,
-                                "used_mib": m.used_mib,
-                            })),
-                            "memory_reason": g.memory.as_ref().err().copied(),
                         }))
                         .collect::<Vec<_>>(),
-                    "memory_read_at": reply.memory_read_at,
                 })
             }),
         // The node's one models folder, the document of the design: `dir` the

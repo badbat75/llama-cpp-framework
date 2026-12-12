@@ -160,7 +160,7 @@ use super::{
     NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
-use crate::host::{LiveMemory, OsInfo};
+use crate::host::OsInfo;
 use crate::linked_files::{LinkedFile, Outcome};
 use crate::unit_failure::wire_reason;
 use crate::vulkan::{status_of, Driver, NodeGpu};
@@ -1562,45 +1562,10 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                     info: text(one.as_object().ok_or_else(&bad)?, "info")?,
                 }),
             };
-            // The card's live VRAM (LM3, ARCHITECTURE.md "Live GPU memory on
-            // the node page" (2)): `memory` the `{total_mib, used_mib}` of a
-            // card that read and `memory_reason` null, or `memory` null and
-            // the reason's key, exactly one of them there on every row. A key
-            // the contract does not name reads as the generic failure, the
-            // way an unknown Vulkan word reads as `failed`.
-            let memory = {
-                let reading = match row.get("memory") {
-                    None => return Err(bad()),
-                    Some(Value::Null) => None,
-                    Some(one) => Some(one),
-                };
-                let reason = match row.get("memory_reason") {
-                    None => return Err(bad()),
-                    Some(Value::Null) => None,
-                    Some(one) => Some(one.as_str().ok_or_else(&bad)?),
-                };
-                match (reading, reason) {
-                    (Some(one), None) => {
-                        let obj = one.as_object().ok_or_else(&bad)?;
-                        Ok(LiveMemory {
-                            total_mib: obj
-                                .get("total_mib")
-                                .and_then(Value::as_u64)
-                                .ok_or_else(&bad)?,
-                            used_mib: obj
-                                .get("used_mib")
-                                .and_then(Value::as_u64)
-                                .ok_or_else(&bad)?,
-                        })
-                    }
-                    (None, Some(reason)) => Err(match reason {
-                        "memory-no-source" => "memory-no-source",
-                        _ => "memory-read-failed",
-                    }),
-                    // Neither or both: the manager answers exactly one.
-                    _ => return Err(bad()),
-                }
-            };
+            // The row carries no live memory (M7, ARCHITECTURE.md "Always
+            // running, and the node's metrics"): the observer samples it, so
+            // the manager's answer has no `memory` and no `memory_reason` to
+            // read.
             gpus.push(NodeGpu {
                 pci: text(row, "pci")?,
                 vendor: text(row, "vendor")?,
@@ -1608,23 +1573,9 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                 driver: text(row, "driver")?,
                 version: text(row, "version")?,
                 vulkan,
-                memory,
             });
         }
-        // The reply's one read moment (LM3): a number is the second the host's
-        // cards were read, `null` the answer having read none. A missing key
-        // is the shape of no manager, refused as the other keys are.
-        let memory_read_at = match v.get("memory_read_at") {
-            None => return Err(bad()),
-            Some(Value::Null) => None,
-            Some(one) => Some(one.as_u64().ok_or_else(&bad)?),
-        };
-        Ok(NodeInfoReply {
-            os,
-            vulkan,
-            gpus,
-            memory_read_at,
-        })
+        Ok(NodeInfoReply { os, vulkan, gpus })
     }
     fn models_dir(&self) -> Result<String, ClientError> {
         // A plain read: the request carries no principal, whoever the caller

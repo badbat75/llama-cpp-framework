@@ -5004,7 +5004,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 11),
+            (env!("CARGO_PKG_VERSION").to_string(), 12),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -6184,4 +6184,17 @@ fn bls3_6_a_failed_unit_with_no_invocation_reads_no_journal() {
 #[test]
 fn bls3_7_the_journal_read_runs_the_absolute_journalctl() {
     assert_eq!(journal_program(), "/usr/bin/journalctl");
+}
+
+/// M7: the node's live memory is the observer's, so the manager's own
+/// `NodeInfo` row carries no memory reason and no total or used MiB, and the
+/// reply no read moment: `(sssssbss)` and `(ssssa(sssssbss))`.
+#[test]
+fn m7_the_node_info_signatures_carry_no_memory_fields() {
+    use zbus::zvariant::Type;
+    assert_eq!(<NodeGpuRow as Type>::SIGNATURE.to_string(), "(sssssbss)");
+    assert_eq!(
+        <NodeInfoRow as Type>::SIGNATURE.to_string(),
+        "(ssssa(sssssbss))"
+    );
 }
