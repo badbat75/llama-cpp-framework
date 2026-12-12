@@ -9594,7 +9594,7 @@ local node; the rest of that section stands, its sampler re-homed as proposed in
     found prints request text; not proven for every line of llama.cpp.
   - Gateway: one JSON line per request built by serde, key texts and 64-hex runs redacted, never the prompt, the reply or a
     key ("The request log"); it carries client addresses and user agents (personal data).
-  - Manager: `action=.. target=.. caller=.. principal=.. outcome=..` (`service.rs` 444, "never a password, never file
+  - Manager: `action=.. target=.. caller=.. principal=.. account=.. outcome=..` (`action_line` in `service.rs`; `account` is a quoted name, or a bare `-` when unresolved or for the caller-less render, migrate and sync lines, AU3; "never a password, never file
     contents"), plus error lines (paths, systemd texts).
   - bff: error lines and systemd's.
   - A grep of 7 days for `token=`, `key=`, `api_key`, `Authorization`, `Bearer`, `hf_<10+ chars>` and URL userinfo found
@@ -10003,7 +10003,7 @@ running, so nothing changes). dpkg configures `-core` before `-bff` (`-bff` depe
 - `-bff`: no script change; the units carry the dependency.
 
 **LV2e and the built code.** The idle exit is moot. Keep from LV2e: `accept_error_ends_the_role` (an interrupted or aborted
-accept never ends the role), the write timeout in `serve_unix` (`WRITE_TIMEOUT`), `listen_fds` marking fd 3 close-on-exec and
+accept never ends the role), the write timeout in `serve_unix_with_sampler` (`WRITE_TIMEOUT`), `listen_fds` marking fd 3 close-on-exec and
 removing the two variables, the slot freed on every exit of a connection thread (panic included), a failed thread spawn
 dropping the connection without a panic. Remove: `IDLE_EXIT_SECS`, `Idle`, `IdleClose`, the `idle` and `now` arguments of
 `handle_accept`, the non-blocking accept and its 100 ms sleep in `observer_role` (a blocking `accept` now: nothing else is
