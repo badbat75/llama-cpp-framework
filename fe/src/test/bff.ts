@@ -479,12 +479,16 @@ export const EN: Record<string, string> = {
   // Brief 47: the Bootstrap interface field under the AllReduce select.
   'server-nccl-ifname': 'Bootstrap interface',
   'server-nccl-ifname-hint':
-    'The network interface the collective library (RCCL, or NCCL on CUDA) uses to connect the GPUs when the instance starts.\nOn one node every GPU runs in one process, so lo, the loopback interface, always works, even at boot before the network card has an address. A network card with no address yet makes the library fail, and the engine falls back to the internal AllReduce without a warning.\nLeave it empty for lo.\nVariable: NCCL_SOCKET_IFNAME',
-  'server-nccl-ifname-default': 'unset: {0}',
+    'The network interface the collective library (RCCL, or NCCL on CUDA) uses to connect the GPUs when the instance starts.\nOn one node every GPU runs in one process, so lo, the loopback interface, always works, even at boot before the network card has an address. A network card with no address yet makes the library fail, and the engine falls back to the internal AllReduce without a warning.\nKeep lo unless you have a reason to choose another interface.\nVariable: NCCL_SOCKET_IFNAME',
+  // Brief 72: the Bootstrap interface is a radio list of the node's interfaces.
+  'server-nccl-ifname-loopback':
+    'loopback, the default: always works on one node, even at boot',
+  'server-nccl-ifname-missing':
+    'not on this machine now: the library cannot connect on it, and the engine falls back to the internal AllReduce',
   'field-error-nccl-ifname':
-    'Enter one interface name, such as lo or eth0: at most 15 letters, digits, dots, hyphens or underscores.',
+    'This is not one interface name, so it cannot be saved. Choose an interface from the list.',
   'api-nccl-ifname-bad':
-    '{0} is not one interface name: use at most 15 letters, digits, dots, hyphens or underscores, such as lo.',
+    '{0} is not one interface name. Choose an interface from the list.',
   'server-gpu-graphs': 'Disable GPU graphs',
   'server-gpu-graphs-toggle': 'launch kernels one by one',
   'server-kv-rotation': 'KV rotation',

@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
+import { type BindInterface, ifaceLine } from './BindChoice.tsx'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import { CardControls, useCardMemory } from './CardControls.tsx'
@@ -26,6 +27,7 @@ import {
   DefaultBoxField,
   fieldClass,
   FieldError,
+  GroupField,
   SecretField,
   SelectField,
   TextField,
@@ -68,6 +70,14 @@ export type ServerDoc = {
 /** Whether the bff withheld the API key from this session (27a). */
 export function withholdsKey(doc: ServerDoc): boolean {
   return Array.isArray(doc.withheld) && doc.withheld.includes('OpencodeApiKey')
+}
+
+/** The node's interfaces as the Bootstrap interface field shows them (brief
+ *  72, the read of brief 66 2.3): the read's state and its list. The page
+ *  reads them at arrival, beside the profile (brief 72 1.3). */
+export type IfaceRead = {
+  read: 'pending' | 'ok' | 'failed'
+  list: BindInterface[]
 }
 
 /** llama-server's log levels, by number (data, not text). */
@@ -564,6 +574,9 @@ export default function ServerForm({
   devices,
   devicesReading,
   onReadDevices,
+  ifaces,
+  ifacesReading,
+  onReadIfaces,
 }: {
   id: string
   doc: ServerDoc
@@ -592,6 +605,12 @@ export default function ServerForm({
   devicesReading: boolean
   /** Reads the GPUs again. */
   onReadDevices: () => void
+  /** The node's interfaces, read by the page at arrival (brief 72 1.3). */
+  ifaces: IfaceRead
+  /** Whether a Read again of the interfaces runs. */
+  ifacesReading: boolean
+  /** Reads the interfaces again. */
+  onReadIfaces: () => void
 }) {
   const fid = useId()
   const [loaded, setLoaded] = useState({
@@ -660,7 +679,8 @@ export default function ServerForm({
     ),
   })
   const values = merged(draft)
-  const saved = merged(fromValues(loaded.values, doc.defaults))
+  const savedDraft = fromValues(loaded.values, doc.defaults)
+  const saved = merged(savedDraft)
   const dirty = JSON.stringify(values) !== JSON.stringify(saved)
   // A field is changed when its value differs from the loaded one (17 U17e); a
   // card counts its changed fields, shown on its toggle while it is closed.
@@ -947,6 +967,83 @@ export default function ServerForm({
     else if (probe !== undefined)
       document.getElementById(`${fid}-Devices-${draft.Devices.mode}`)?.focus()
   }, [devicesReading, probe, fid, draft.Devices.mode])
+
+  // The Bootstrap interface's rows (brief 72 1.1): the loopback row first, in
+  // every read state; then the listed interfaces whose names pass brief 47's
+  // rule, once the read answered; then the saved name the list lacks, picked,
+  // its missing note only once the read answered. `taken` holds the names the
+  // rows carry, the loopback's own first, so no listed name takes a row twice
+  // and the saved name's row stands only when no listed row carries it.
+  const savedIfname = savedDraft.NcclSocketIfname
+  const ifnamePick =
+    v.NcclSocketIfname === '' || v.NcclSocketIfname === 'lo'
+      ? 'lo'
+      : v.NcclSocketIfname
+  const ifRows: { name: string; line: string }[] = [
+    { name: 'lo', line: t('server-nccl-ifname-loopback') },
+  ]
+  const taken = new Set<string>(['lo'])
+  if (ifaces.read === 'ok') {
+    for (const one of ifaces.list) {
+      if (one.loopback || taken.has(one.name) || !IFNAME.test(one.name))
+        continue
+      taken.add(one.name)
+      ifRows.push({ name: one.name, line: ifaceLine(one) })
+    }
+  }
+  if (
+    savedIfname !== null &&
+    savedIfname !== '' &&
+    savedIfname !== 'lo' &&
+    !taken.has(savedIfname)
+  ) {
+    ifRows.push({
+      name: savedIfname,
+      line: ifaces.read === 'ok' ? t('server-nccl-ifname-missing') : '',
+    })
+  }
+  // The read's line under the rows (brief 72 1.3): reading while the first
+  // read or a re-read runs, the failure's line when the read failed.
+  const ifacesLine =
+    ifaces.read === 'pending' || ifacesReading
+      ? t('bind-reading')
+      : ifaces.read === 'failed'
+        ? t('bind-read-failed')
+        : ''
+  /** A radio of the Bootstrap interface checked (brief 72 1.2): a listed row
+   * or the saved one sends its name; the loopback row sends what the file
+   * held when it was loopback, `lo`, and nothing when it held no name, so
+   * coming back to it is clean again. */
+  function pickIfname(name: string) {
+    edit(
+      'NcclSocketIfname',
+      name === 'lo' ? (savedIfname === 'lo' ? 'lo' : '') : name,
+    )
+  }
+  // Read again of the interfaces, and where the focus goes when it answers
+  // (brief 72 1.3, the GPUs' rule of 27 R5.5f): the checked radio on a read
+  // that works, Read again itself on one that fails again.
+  const ifAgainFocus = useRef(false)
+  const ifAgainButton = useRef<HTMLButtonElement>(null)
+  function readIfacesAgain() {
+    if (ifacesReading) return
+    ifAgainFocus.current = true
+    onReadIfaces()
+  }
+  useEffect(() => {
+    if (ifacesReading || !ifAgainFocus.current) return
+    ifAgainFocus.current = false
+    // The focus moves only from where the read left it: the button, or nowhere.
+    const active = document.activeElement
+    if (
+      active !== null &&
+      active !== ifAgainButton.current &&
+      active !== document.body
+    )
+      return
+    if (ifaces.read === 'failed') ifAgainButton.current?.focus()
+    else document.getElementById(`${fid}-NcclSocketIfname-control`)?.focus()
+  }, [ifacesReading, ifaces, fid])
 
   /** The GPU radios' one change: a click and an arrow key both go through it. */
   function pickMode(mode: DevicesDraft['mode']) {
@@ -1266,26 +1363,87 @@ export default function ServerForm({
               edit('CudaAllreduce', s)
             }}
           />
-          {/* Brief 47: the Bootstrap interface under the AllReduce choice: shown
-              at `nccl` and `default`, hidden under `internal` and `none`, where
-              the typed name stays in the draft; a check or refusal shows it and
-              keeps it shown until the select changes or a save succeeds (NS.9,
-              fe/DESIGN.md), never on a keystroke, which would take the input
-              from under the typing user. */}
+          {/* Brief 47, brief 72: the Bootstrap interface under the AllReduce
+              choice: shown at `nccl` and `default`, hidden under `internal`
+              and `none`, where the saved name stays in the draft; a check or
+              refusal shows it and keeps it shown until the select changes or
+              a save succeeds (NS.9, fe/DESIGN.md). The control is a radio
+              list of the node's interfaces (brief 72): the loopback row
+              first, then the listed interfaces whose names pass the rule,
+              then the saved name the list lacks. Checking a radio writes
+              nothing (3.2.2 On Input); the page's Save sends the document. */}
           {v.NcclSocketIfname !== null &&
             (v.CudaAllreduce === 'nccl' ||
               v.CudaAllreduce === 'default' ||
               ifnameRevealed) && (
-              <TextField
+              <GroupField
                 id={`${fid}-NcclSocketIfname`}
                 changed={isChanged('NcclSocketIfname')}
                 label={t('server-nccl-ifname')}
                 hint={t('server-nccl-ifname-hint')}
                 error={errors.NcclSocketIfname}
-                value={v.NcclSocketIfname}
-                placeholder={t('server-nccl-ifname-default', 'lo')}
-                onChange={(s) => edit('NcclSocketIfname', s)}
-              />
+              >
+                <ul className="check-list devices-rows" role="list">
+                  {ifRows.map((row, index) => {
+                    const checked = ifnamePick === row.name
+                    const marked =
+                      checked && errors.NcclSocketIfname !== undefined
+                    const lineId = `${fid}-NcclSocketIfname-line-${index}`
+                    return (
+                      <li key={row.name}>
+                        <label className="check">
+                          <input
+                            type="radio"
+                            name={`${fid}-NcclSocketIfname`}
+                            id={
+                              checked
+                                ? `${fid}-NcclSocketIfname-control`
+                                : undefined
+                            }
+                            value={row.name}
+                            checked={checked}
+                            tabIndex={checked ? 0 : -1}
+                            aria-invalid={marked ? 'true' : undefined}
+                            aria-describedby={
+                              [
+                                ...(row.line === '' ? [] : [lineId]),
+                                ...(marked
+                                  ? [`${fid}-NcclSocketIfname-error`]
+                                  : []),
+                              ].join(' ') || undefined
+                            }
+                            onChange={() => pickIfname(row.name)}
+                          />
+                          <span className="gpu-id">{row.name}</span>
+                        </label>
+                        {row.line !== '' && (
+                          <p className="muted" id={lineId}>
+                            {row.line}
+                          </p>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+                {ifacesLine !== '' && <p className="muted">{ifacesLine}</p>}
+                {/* The read answered with no listed row of its own: `taken`
+                    holds the loopback's name and the listed ones (brief 72
+                    1.3). */}
+                {ifaces.read === 'ok' && taken.size === 1 && (
+                  <p className="muted">{t('bind-none-found')}</p>
+                )}
+                {ifaces.read === 'failed' && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    ref={ifAgainButton}
+                    aria-disabled={ifacesReading || undefined}
+                    onClick={readIfacesAgain}
+                  >
+                    {t('bind-read-again')}
+                  </button>
+                )}
+              </GroupField>
             )}
           <CheckboxField
             id={`${fid}-CudaDisableGraphs`}

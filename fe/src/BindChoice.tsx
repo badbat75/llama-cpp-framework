@@ -119,8 +119,9 @@ function localhostLine(interfaces: BindInterface[] | null): string {
 
 /** The line of one interface row: its addresses but the link-local ones, in
  * read order, the public marked, `down` in front, `no address now` when it has
- * none left (2.1). */
-function ifaceLine(iface: BindInterface): string {
+ * none left (2.1). The Bootstrap interface field (brief 72) writes its rows
+ * with it. */
+export function ifaceLine(iface: BindInterface): string {
   const parts = iface.addresses
     .filter((a) => a.scope !== 'link-local')
     .map((a) => (a.scope === 'public' ? t('bind-address-public', a.ip) : a.ip))

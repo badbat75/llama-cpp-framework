@@ -257,6 +257,11 @@ STATE = {
     # sets the default profile's CudaAllreduce to nccl, so the Bootstrap
     # interface field shows; `default` leaves it unset.
     "allreduce": "default",
+    # Brief 72 (the states `server-profile-nccl-missing` and
+    # `server-profile-nccl-error` of check.js): `ifname=<value>` sets the
+    # default profile's NcclSocketIfname, the Bootstrap interface field's
+    # saved name; `none` (the default) leaves it unset, as the bff answers it.
+    "ifname": "none",
     # Brief 36 NS3 (the states `settings-network*` of check.js): GET
     # /api/settings as `ok` (a gateway on a loopback address and the range at
     # its default), `nogateway` (not installed), `refused` (a range the
@@ -1820,6 +1825,13 @@ class Handler(SimpleHTTPRequestHandler):
                     doc["values"] = dict(SERVER_DOC["values"], Devices="none")
                 if STATE["allreduce"] == "nccl":
                     doc["values"] = dict(doc["values"], CudaAllreduce="nccl")
+                if STATE["ifname"] != "none":
+                    # Brief 72: `ifname=<value>` saves a name in the
+                    # Bootstrap interface, so the field's row shows it: a
+                    # missing one when the interface list lacks it.
+                    doc["values"] = dict(
+                        doc["values"], NcclSocketIfname=STATE["ifname"]
+                    )
                 doc["instance"] = "default"
                 doc["usedBy"] = server_used_by("default")
                 doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid

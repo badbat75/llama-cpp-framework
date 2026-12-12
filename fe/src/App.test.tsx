@@ -525,6 +525,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'server-models-folder-hint',
     'server-read-only',
     'server-api-key-withheld',
+    // 72 BI72.11: the Bootstrap interface has no placeholder.
+    'server-nccl-ifname-default',
     'session-role-admin',
     'session-role-user',
     'model-profile-read-only',

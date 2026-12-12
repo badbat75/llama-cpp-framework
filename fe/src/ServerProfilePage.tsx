@@ -14,7 +14,14 @@ import {
   useState,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import {
+  apiError,
+  call,
+  isRecord,
+  sessionEnded,
+  sessionRevoked,
+} from './api.ts'
+import { interfacesIn } from './BindChoice.tsx'
 import Dialog from './Dialog.tsx'
 import { readGpuRead, type GpuRead } from './GpuSplit.tsx'
 import { Icon } from './Icon.tsx'
@@ -27,6 +34,7 @@ import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
 import { deleteRow } from './RowDelete.tsx'
 import SignIn from './SignIn.tsx'
 import ServerForm, {
+  type IfaceRead,
   type PageDelete,
   type Runs,
   type ServerDoc,
@@ -213,6 +221,61 @@ export default function ServerProfilePage({
       applyDevices(read)
     })
   }, [applyDevices])
+
+  // The node's interfaces, read beside the profile and never held back
+  // (brief 72 1.3): the Bootstrap interface field picks from them, the read
+  // happening once at arrival and by Read again alone. A 401 or a 403 ends
+  // the session as the profile read's does.
+  const [ifaces, setIfaces] = useState<IfaceRead>({
+    read: 'pending',
+    list: [],
+  })
+  const [ifacesReading, setIfacesReading] = useState(false)
+  /** One read of the interfaces: the state it leaves, or the session's end. */
+  const readIfaces = useCallback(async (): Promise<
+    { kind: 'read'; state: IfaceRead } | { kind: 'session'; revoked: boolean }
+  > => {
+    let reply
+    try {
+      reply = await call('/api/node/interfaces')
+    } catch {
+      return { kind: 'read', state: { read: 'failed', list: [] } }
+    }
+    if (sessionEnded(reply) || sessionRevoked(reply))
+      return { kind: 'session', revoked: sessionRevoked(reply) }
+    const list = interfacesIn(reply.body)
+    return {
+      kind: 'read',
+      state:
+        list === null ? { read: 'failed', list: [] } : { read: 'ok', list },
+    }
+  }, [])
+  useEffect(() => {
+    let live = true
+    readIfaces().then((read) => {
+      if (!live) return
+      if (read.kind === 'session') {
+        onSignedOut(read.revoked ? 'revoked' : 'ended')
+        return
+      }
+      setIfaces(read.state)
+    })
+    return () => {
+      live = false
+    }
+  }, [readIfaces, onSignedOut])
+  const readIfacesAgain = useCallback(() => {
+    setIfacesReading(true)
+    readIfaces().then((read) => {
+      if (!mounted.current) return
+      setIfacesReading(false)
+      if (read.kind === 'session') {
+        onSignedOut(read.revoked ? 'revoked' : 'ended')
+        return
+      }
+      setIfaces(read.state)
+    })
+  }, [readIfaces, onSignedOut])
 
   // The arrival focus (fe/DESIGN.md 2.3, 16 17a.5): the shell raises its focus
   // request on a navigation, and the session read that brings this page is an
@@ -672,6 +735,9 @@ export default function ServerProfilePage({
               devices={devices}
               devicesReading={devicesReading}
               onReadDevices={readDevicesAgain}
+              ifaces={ifaces}
+              ifacesReading={ifacesReading}
+              onReadIfaces={readIfacesAgain}
             />
           </section>
         </>
@@ -808,6 +874,9 @@ function Body({
   devices,
   devicesReading,
   onReadDevices,
+  ifaces,
+  ifacesReading,
+  onReadIfaces,
 }: {
   id: string
   answer: Answer | undefined
@@ -830,6 +899,12 @@ function Body({
   devicesReading: boolean
   /** Reads the GPUs again. */
   onReadDevices: () => void
+  /** The node's interfaces, read by the page at arrival (brief 72 1.3). */
+  ifaces: IfaceRead
+  /** Whether a Read again of the interfaces runs. */
+  ifacesReading: boolean
+  /** Reads the interfaces again. */
+  onReadIfaces: () => void
 }) {
   if (answer === undefined) {
     // The shape of the page to come (16 17a.6): the Used by row, and the card
@@ -871,6 +946,9 @@ function Body({
         devices={devices}
         devicesReading={devicesReading}
         onReadDevices={onReadDevices}
+        ifaces={ifaces}
+        ifacesReading={ifacesReading}
+        onReadIfaces={onReadIfaces}
       />
     )
   }

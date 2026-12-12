@@ -376,33 +376,83 @@ const STATES = [
     ],
   },
   {
-    // Brief 47 (NS.1, NS.3, NS.4): the Bootstrap interface field under the
-    // AllReduce select, shown at `nccl` (stub.py `allreduce`); its label names
-    // the field, which has no `-label` id of its own (Field.tsx: one control).
+    // Brief 47 (NS.1, NS.4), brief 72 (BI72.1 to BI72.3): the Bootstrap
+    // interface is a radio list of the node's interfaces under the AllReduce
+    // select (stub.py `allreduce`); its legend names the group and the
+    // loopback row is the checked one (the radios carry the names as their
+    // `value`).
     name: 'server-profile-nccl',
     set: 'session=admin&key=shown&allreduce=nccl',
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
       {
-        selector: 'label[for$="-NcclSocketIfname-control"]',
-        text: S['server-nccl-ifname'],
+        selector:
+          'fieldset:has(> legend :text-is("Bootstrap interface")) input[value="lo"]:checked',
+        message:
+          'the Bootstrap interface group with the checked loopback row (BI72.1, BI72.3)',
       },
     ],
   },
   {
-    // Brief 47 (NS.12): a name outside the rule, typed at `nccl`, refused by the
-    // client check with its error under the field; the field, the error and the
-    // Save bar must sit whole at 320 px and 200 % text, with no sideways scroll.
+    // Brief 72 (BI72.4): a saved name the machine lacks shows as a checked
+    // row after the listed ones, with the missing note (stub.py `ifname`;
+    // the stub's 31-character interface is outside the rule, so the
+    // long-name case is this 15-character one).
+    name: 'server-profile-nccl-missing',
+    set: 'session=admin&key=shown&allreduce=nccl&ifname=enp19s0f1np1x',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      {
+        selector:
+          'fieldset:has(> legend :text-is("Bootstrap interface")) input[value="enp19s0f1np1x"]:checked',
+        message: 'the saved name the list lacks, checked (BI72.4)',
+      },
+      {
+        selector:
+          'fieldset:has(> legend :text-is("Bootstrap interface")) li:has(input[value="enp19s0f1np1x"]) p.muted',
+        text: S['server-nccl-ifname-missing'],
+        message: 'the missing note under the row (BI72.4)',
+      },
+    ],
+  },
+  {
+    // Brief 72 (BI72.8): the interfaces read answers 503 (stub.py `ifaces`),
+    // so the field shows the failed read's line and the Read again button,
+    // and the saved row stays checked with no line.
+    name: 'server-profile-nccl-down',
+    set: 'session=admin&key=shown&allreduce=nccl&ifaces=down&ifname=eno1',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      {
+        selector:
+          'fieldset:has(> legend :text-is("Bootstrap interface")) p.muted',
+        text: S['bind-read-failed'],
+        message: 'the failed read\'s line in the field (BI72.8)',
+      },
+      {
+        selector: 'main button',
+        text: S['bind-read-again'],
+        message: 'Read the interfaces again (BI72.8)',
+      },
+    ],
+  },
+  {
+    // Brief 72 (BI72.9, NS.8): a saved name outside the rule at `nccl`
+    // (stub.py `ifname`), refused by the client check with its error under
+    // the field; the field, the error and the Save bar must sit whole at
+    // 320 px and 200 % text, with no sideways scroll.
     name: 'server-profile-nccl-error',
-    set: 'session=admin&key=shown&allreduce=nccl',
+    set: 'session=admin&key=shown&allreduce=nccl&ifname=^lo',
     hash: '#/profiles/server/default',
     expect: [{ selector: '#page-heading', text: 'default' }],
     opens: [
-      // The Save bar mounts with the first edit (a clean form has none).
+      // The Save bar mounts with the first edit (a clean form has none):
+      // the CUDA graphs checkbox is the edit.
       {
-        fill: '[id$="-NcclSocketIfname-control"]',
-        value: '^enp19s0-longname',
+        click: '[id$="-CudaDisableGraphs-control"]',
         then: 'main .save-bar',
       },
       {
@@ -6091,7 +6141,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&gqput=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&gqput=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
