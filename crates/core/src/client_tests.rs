@@ -1096,22 +1096,24 @@ fn gq2c_figures() -> crate::node_settings::GatewayFigures {
             value: None,
             effective: 3600,
         },
-        // GQ7a STUB: the four keepalive members, set by GQ7b.
+        // GQ7b: the four keepalive members with lines no default produces.
+        // The switch's `value` the line's boolean (the row's member is
+        // {value: bool | null, effective: bool}), the figures their text.
         keepalive: crate::node_settings::FlagFigure {
-            value: None,
-            effective: true,
+            value: Some(false),
+            effective: false,
         },
         keepalive_idle: Figure {
-            value: None,
-            effective: 30,
+            value: Some("37".into()),
+            effective: 37,
         },
         keepalive_interval: Figure {
-            value: None,
-            effective: 10,
+            value: Some("7".into()),
+            effective: 7,
         },
         keepalive_count: Figure {
-            value: None,
-            effective: 3,
+            value: Some("5".into()),
+            effective: 5,
         },
         revision: "abc123".into(),
         reason: Some(Reason {
@@ -1137,6 +1139,10 @@ fn gq2c_the_row_is_written_as_the_design_shape() {
             "queueWait": {"value": "0", "effective": 30},
             "bodySize": {"value": "64", "effective": 64},
             "affinityTtl": {"value": null, "effective": 3600},
+            "keepalive": {"value": false, "effective": false},
+            "keepaliveIdle": {"value": "37", "effective": 37},
+            "keepaliveInterval": {"value": "7", "effective": 7},
+            "keepaliveCount": {"value": "5", "effective": 5},
             "revision": "abc123",
             "reason": {"key": "gateway-queue-wait-invalid", "args": ["0"]},
         }),
@@ -1244,5 +1250,178 @@ fn gq2c_the_decoder_refuses_the_other_malformed_rows() {
         let mut doc = base.clone();
         edit(&mut doc);
         assert_eq!(node_settings_of(&doc), None, "GQ2c: {what}");
+    }
+}
+
+// ── GQ7b: the four keepalive members of the `gateway` row ────────────────
+
+/// GQ7b: the row is written with the four keepalive members after
+/// `affinityTtl`, each `{value, effective}`: the switch's `value` and
+/// `effective` JSON booleans (its member is `{value: bool | null,
+/// effective: bool}`, the line's boolean, null when the section holds no
+/// line), the three figures the line's text as written (a string, null when
+/// the section holds no line) beside the figure in use.
+#[test]
+fn gq7b_the_row_is_written_with_the_four_keepalive_members() {
+    let mut reply = nk2_reply("no");
+    reply.gateway_row = Some(gq2c_figures());
+    let doc = node_settings_json(&reply);
+    let row = &doc["settings"]["gateway"];
+    assert_eq!(
+        row["keepalive"],
+        json!({"value": false, "effective": false}),
+        "GQ7b: the switch's row: {row}"
+    );
+    assert_eq!(
+        row["keepaliveIdle"],
+        json!({"value": "37", "effective": 37}),
+        "GQ7b: the idle time's row: {row}"
+    );
+    assert_eq!(
+        row["keepaliveInterval"],
+        json!({"value": "7", "effective": 7}),
+        "GQ7b: the interval's row: {row}"
+    );
+    assert_eq!(
+        row["keepaliveCount"],
+        json!({"value": "5", "effective": 5}),
+        "GQ7b: the count's row: {row}"
+    );
+}
+
+/// GQ7b: the row reads back as written, the four keepalive members with the
+/// switch's boolean and the lines' text and the figures in use: a boolean
+/// `value` is well formed and decodes as written (`Some(false)` here).
+#[test]
+fn gq7b_the_four_members_read_back() {
+    let mut reply = nk2_reply("loopback");
+    reply.gateway_row = Some(gq2c_figures());
+    assert_eq!(node_settings_of(&node_settings_json(&reply)), Some(reply));
+}
+
+/// GQ7b: a reply from an older manager, a `gateway` row without the four
+/// members, decodes with the gateway's defaults, never as no row, as
+/// `affinityTtl` does. The defaults are pai_core's constants, which the
+/// test reads from them rather than from copies. (A day-one green guard:
+/// the decoder answers the defaults today, by the GQ7a stub.)
+#[test]
+fn gq7b_an_older_row_without_the_four_members_reads_the_defaults() {
+    let mut reply = nk2_reply("loopback");
+    reply.gateway_row = Some(gq2c_figures());
+    let mut doc = node_settings_json(&reply);
+    let row = doc["settings"]["gateway"]
+        .as_object_mut()
+        .expect("the gateway row");
+    for member in [
+        "keepalive",
+        "keepaliveIdle",
+        "keepaliveInterval",
+        "keepaliveCount",
+    ] {
+        row.remove(member);
+    }
+    let back = node_settings_of(&doc).expect("GQ7b: the older row still decodes");
+    let figures = back.gateway_row.expect("GQ7b: the row, never none");
+    assert_eq!(
+        figures.keepalive,
+        crate::node_settings::FlagFigure {
+            value: None,
+            effective: crate::gateway_cfg::DEFAULT_KEEPALIVE,
+        },
+        "GQ7b: the switch's default"
+    );
+    assert_eq!(
+        figures.keepalive_idle,
+        crate::node_settings::Figure {
+            value: None,
+            effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_IDLE,
+        },
+        "GQ7b: the idle time's default"
+    );
+    assert_eq!(
+        figures.keepalive_interval,
+        crate::node_settings::Figure {
+            value: None,
+            effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_INTERVAL,
+        },
+        "GQ7b: the interval's default"
+    );
+    assert_eq!(
+        figures.keepalive_count,
+        crate::node_settings::Figure {
+            value: None,
+            effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_COUNT,
+        },
+        "GQ7b: the count's default"
+    );
+    assert_eq!(
+        figures.in_flight.value.as_deref(),
+        Some("16"),
+        "GQ7b: the other members decode as the row holds them"
+    );
+}
+
+/// GQ7b: a member present but of another shape fails the whole row, as the
+/// other members' shapes do: the switch's `effective` no boolean, the
+/// switch's `value` a string (its member takes a boolean or null, never the
+/// line's text) or a number, a figure's `value` a number, a figure with no
+/// `effective`, a figure's `effective` a float.
+#[test]
+fn gq7b_a_present_but_malformed_member_fails_the_row() {
+    let mut reply = nk2_reply("loopback");
+    reply.gateway_row = Some(gq2c_figures());
+    type Edit = Box<dyn Fn(&mut serde_json::Value)>;
+    let cases: [(&str, Edit); 6] = [
+        (
+            "the switch's effective no boolean",
+            Box::new(|d| d["settings"]["gateway"]["keepalive"]["effective"] = json!("yes")),
+        ),
+        (
+            "the switch's value a string",
+            Box::new(|d| d["settings"]["gateway"]["keepalive"]["value"] = json!("false")),
+        ),
+        (
+            "the switch's value a number",
+            Box::new(|d| d["settings"]["gateway"]["keepalive"]["value"] = json!(5)),
+        ),
+        (
+            "the idle time's value a number",
+            Box::new(|d| d["settings"]["gateway"]["keepaliveIdle"]["value"] = json!(37)),
+        ),
+        (
+            "the interval with no effective",
+            Box::new(|d| d["settings"]["gateway"]["keepaliveInterval"] = json!({"value": "7"})),
+        ),
+        (
+            "the count's effective a float",
+            Box::new(|d| d["settings"]["gateway"]["keepaliveCount"]["effective"] = json!(2.5)),
+        ),
+    ];
+    for (what, edit) in cases {
+        let mut doc = node_settings_json(&reply);
+        // The row holds the four members, well formed, as the writer writes
+        // them (today it does not yet: the test seeds them, the edits then
+        // break one). The switch's `value` the line's boolean.
+        let row = doc["settings"]["gateway"]
+            .as_object_mut()
+            .expect("the gateway row");
+        row.insert(
+            "keepalive".into(),
+            json!({"value": false, "effective": false}),
+        );
+        row.insert(
+            "keepaliveIdle".into(),
+            json!({"value": "37", "effective": 37}),
+        );
+        row.insert(
+            "keepaliveInterval".into(),
+            json!({"value": "7", "effective": 7}),
+        );
+        row.insert(
+            "keepaliveCount".into(),
+            json!({"value": "5", "effective": 5}),
+        );
+        edit(&mut doc);
+        assert_eq!(node_settings_of(&doc), None, "GQ7b: {what}");
     }
 }

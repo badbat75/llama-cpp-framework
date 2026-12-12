@@ -827,7 +827,7 @@ fn gq7a_6_the_figures_read_carries_the_keepalive_members() {
     let set = figures(
         "[Gateway]\nKeepalive = false\nKeepaliveIdle = 37\nKeepaliveInterval = 7\nKeepaliveCount = 5\n",
     );
-    assert_eq!(set.keepalive.value.as_deref(), Some("false"));
+    assert_eq!(set.keepalive.value, Some(false));
     assert!(!set.keepalive.effective);
     assert_eq!(set.keepalive_idle.value.as_deref(), Some("37"));
     assert_eq!(set.keepalive_idle.effective, 37);

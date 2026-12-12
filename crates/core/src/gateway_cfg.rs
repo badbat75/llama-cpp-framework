@@ -39,11 +39,12 @@ pub const DEFAULT_AFFINITY_TTL: u32 = 3600;
 
 /// The keepalive defaults (GQ7a): the switch on, 30 s before the first probe,
 /// 10 s between probes, 3 probes. The design's figures, the ones
-/// `Limits::DESIGN` holds.
-const DEFAULT_KEEPALIVE: bool = true;
-const DEFAULT_KEEPALIVE_IDLE: u32 = 30;
-const DEFAULT_KEEPALIVE_INTERVAL: u32 = 10;
-const DEFAULT_KEEPALIVE_COUNT: u32 = 3;
+/// `Limits::DESIGN` holds. `pub` (GQ7b): the lenient decode of an older
+/// manager's row in `client.rs` reads them from here.
+pub const DEFAULT_KEEPALIVE: bool = true;
+pub const DEFAULT_KEEPALIVE_IDLE: u32 = 30;
+pub const DEFAULT_KEEPALIVE_INTERVAL: u32 = 10;
+pub const DEFAULT_KEEPALIVE_COUNT: u32 = 3;
 
 /// Where the gateway takes its backends from. `Manager` alone until step 14
 /// adds `director`, which is refused until then.
@@ -255,16 +256,21 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
                 None,
             ),
             Some(value) => match judge(&value) {
+                // The row's member is {value: bool | null, effective: bool}
+                // (ARCHITECTURE.md, the `client.rs` bullet): the line's
+                // boolean, the judge accepting `true` and `false` exactly, so
+                // the judged value IS the line's. A refused line holds no
+                // boolean: `value` null, the reason naming the key.
                 Ok(effective) => (
                     crate::node_settings::FlagFigure {
-                        value: Some(value),
+                        value: Some(effective),
                         effective,
                     },
                     None,
                 ),
                 Err(refused) => (
                     crate::node_settings::FlagFigure {
-                        value: Some(value.clone()),
+                        value: None,
                         effective: default,
                     },
                     Some(crate::client::Reason {

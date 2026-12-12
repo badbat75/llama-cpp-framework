@@ -1772,7 +1772,8 @@ fn listen_setting(name: &str) -> bool {
 }
 
 /// GQ2c: the `gateway` row's JSON: each figure `{value, effective}` (a null
-/// value when the section holds no line), the section revision and the keyed
+/// value when the section holds no line), the switch (GQ7b) `{value,
+/// effective}` of JSON booleans, the section revision and the keyed
 /// `reason`, null when every line passes.
 fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_json::Value {
     let figure = |f: &crate::node_settings::Figure| serde_json::json!({"value": f.value, "effective": f.effective});
@@ -1782,6 +1783,10 @@ fn gateway_row_json(figures: &crate::node_settings::GatewayFigures) -> serde_jso
         "queueWait": figure(&figures.queue_wait),
         "bodySize": figure(&figures.body_size),
         "affinityTtl": figure(&figures.affinity_ttl),
+        "keepalive": {"value": figures.keepalive.value, "effective": figures.keepalive.effective},
+        "keepaliveIdle": figure(&figures.keepalive_idle),
+        "keepaliveInterval": figure(&figures.keepalive_interval),
+        "keepaliveCount": figure(&figures.keepalive_count),
         "revision": figures.revision,
         "reason": figures.reason.as_ref().map_or(
             serde_json::Value::Null,
@@ -1865,6 +1870,21 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                     effective: u32::try_from(f.get("effective")?.as_u64()?).ok()?,
                 })
             };
+            // GQ7b: the switch's member, `{value: bool | null, effective:
+            // bool}`: the line's boolean, null when the section holds no
+            // line, and the switch in use. A member of another shape makes
+            // the reply no answer, as the figures' do.
+            let flag = |key: &str| {
+                let f = row.get(key)?;
+                Some(crate::node_settings::FlagFigure {
+                    value: match f.get("value")? {
+                        Value::Null => None,
+                        Value::Bool(b) => Some(*b),
+                        _ => return None,
+                    },
+                    effective: f.get("effective")?.as_bool()?,
+                })
+            };
             let reason = match row.get("reason")? {
                 Value::Null => None,
                 r => Some(Reason {
@@ -1892,24 +1912,37 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                     },
                     Some(_) => figure("affinityTtl")?,
                 },
-                // The four keepalive members (GQ7a): always the design's
-                // defaults; the row's members join the lenient decode in
-                // GQ7b.
-                keepalive: crate::node_settings::FlagFigure {
-                    value: None,
-                    effective: true,
+                // The four keepalive members (GQ7b), optional in a reply
+                // from an older manager (the row predates them): absent,
+                // they read as the gateway's own defaults, never as no row,
+                // as `affinityTtl` does.
+                keepalive: match row.get("keepalive") {
+                    None => crate::node_settings::FlagFigure {
+                        value: None,
+                        effective: crate::gateway_cfg::DEFAULT_KEEPALIVE,
+                    },
+                    Some(_) => flag("keepalive")?,
                 },
-                keepalive_idle: crate::node_settings::Figure {
-                    value: None,
-                    effective: 30,
+                keepalive_idle: match row.get("keepaliveIdle") {
+                    None => crate::node_settings::Figure {
+                        value: None,
+                        effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_IDLE,
+                    },
+                    Some(_) => figure("keepaliveIdle")?,
                 },
-                keepalive_interval: crate::node_settings::Figure {
-                    value: None,
-                    effective: 10,
+                keepalive_interval: match row.get("keepaliveInterval") {
+                    None => crate::node_settings::Figure {
+                        value: None,
+                        effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_INTERVAL,
+                    },
+                    Some(_) => figure("keepaliveInterval")?,
                 },
-                keepalive_count: crate::node_settings::Figure {
-                    value: None,
-                    effective: 3,
+                keepalive_count: match row.get("keepaliveCount") {
+                    None => crate::node_settings::Figure {
+                        value: None,
+                        effective: crate::gateway_cfg::DEFAULT_KEEPALIVE_COUNT,
+                    },
+                    Some(_) => figure("keepaliveCount")?,
                 },
                 revision: row.get("revision")?.as_str()?.to_string(),
                 reason,

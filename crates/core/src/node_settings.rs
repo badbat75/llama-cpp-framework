@@ -99,12 +99,12 @@ pub struct Figure {
 }
 
 /// The boolean member `Keepalive` (GQ7a) as the read answers it: the file's
-/// line, absent when the section holds none, and the switch in use (the
-/// design's `true` when there is no line, and when a line no boolean the read
-/// refuses).
+/// line as a boolean, absent when the section holds no line or the line is
+/// no boolean, and the switch in use (the design's `true` when there is no
+/// line, and when a line no boolean the read refuses).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlagFigure {
-    pub value: Option<String>,
+    pub value: Option<bool>,
     pub effective: bool,
 }
 

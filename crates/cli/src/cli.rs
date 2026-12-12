@@ -153,10 +153,11 @@ pub struct ListenValue {
     pub port: Option<u16>,
 }
 
-/// `pai node set gateway`'s value (GQ4, GW5c): the gateway's address and its
-/// five figures. Each flag is one member of the value the write sends; the flags
+/// `pai node set gateway`'s value (GQ4, GW5c, GQ7b): the gateway's address,
+/// its five figures, the keepalive switch and its three figures. Each flag is
+/// one member of the value the write sends; the flags
 /// left out are left out of the value, so the file's lines stay.
-#[derive(Args, Debug)]
+#[derive(Args, Debug, Default)]
 #[command(group(
     clap::ArgGroup::new("form")
         .required(true)
@@ -169,6 +170,10 @@ pub struct ListenValue {
             "queue_wait",
             "body_size",
             "affinity_ttl",
+            "keepalive",
+            "keepalive_idle",
+            "keepalive_interval",
+            "keepalive_count",
         ])
 ))]
 pub struct GatewayValue {
@@ -200,6 +205,19 @@ pub struct GatewayValue {
     /// or `default`.
     #[arg(long, value_parser = figure_flag)]
     pub affinity_ttl: Option<FigureFlag>,
+    /// The gateway's TCP keepalive on its sockets: `on`, `off`, or `default`.
+    #[arg(long, value_parser = switch_flag)]
+    pub keepalive: Option<SwitchFlag>,
+    /// Seconds before the first keepalive probe: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub keepalive_idle: Option<FigureFlag>,
+    /// Seconds between the keepalive probes: a whole number, or `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub keepalive_interval: Option<FigureFlag>,
+    /// Keepalive probes before a silent peer is dropped: a whole number, or
+    /// `default`.
+    #[arg(long, value_parser = figure_flag)]
+    pub keepalive_count: Option<FigureFlag>,
 }
 
 /// One of the gateway's figures as `pai node set gateway` takes it (GQ4): a
@@ -226,6 +244,32 @@ fn figure_flag(text: &str) -> Result<FigureFlag, String> {
         let alternative = FIGURE_DEFAULT.to_string();
         strings::fill("not-whole-number-or", &[&value, &alternative])
     })
+}
+
+/// The keepalive switch as `pai node set gateway` takes it (GQ7b): `on`,
+/// `off`, or [`FIGURE_DEFAULT`], which sends `null`, the file's line removed
+/// and the default then applying.
+#[derive(Clone, Copy, Debug)]
+pub enum SwitchFlag {
+    /// `on`: the switch's line `true`.
+    On,
+    /// `off`: the switch's line `false`.
+    Off,
+    /// `default`: the file's line removed.
+    Default,
+}
+
+/// A switch flag's text: `on`, `off`, or `default`.
+fn switch_flag(text: &str) -> Result<SwitchFlag, String> {
+    match text {
+        "on" => Ok(SwitchFlag::On),
+        "off" => Ok(SwitchFlag::Off),
+        FIGURE_DEFAULT => Ok(SwitchFlag::Default),
+        other => {
+            let value = other.to_string();
+            Err(strings::fill("not-on-off-or-default", &[&value]))
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -1168,6 +1212,37 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
                 &[&figures.affinity_ttl.effective]
             )
         );
+        // GQ7b: the keepalive switch and its three figures, one line each.
+        let switch = if figures.keepalive.effective {
+            strings::t("node-show-gateway-keepalive-on")
+        } else {
+            strings::t("node-show-gateway-keepalive-off")
+        };
+        println!(
+            "{}",
+            strings::fill("node-show-gateway-keepalive", &[&switch])
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-keepalive-idle",
+                &[&figures.keepalive_idle.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-keepalive-interval",
+                &[&figures.keepalive_interval.effective]
+            )
+        );
+        println!(
+            "{}",
+            strings::fill(
+                "node-show-gateway-keepalive-count",
+                &[&figures.keepalive_count.effective]
+            )
+        );
     }
     Ok(())
 }
@@ -1212,25 +1287,8 @@ fn run_node_set_line(b: &server_control::Backend, key: &str, value: &str) -> Res
 /// lines.
 fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
-    let value = gateway_value(
-        a.bind.as_deref(),
-        a.port,
-        a.in_flight,
-        a.queue_length,
-        a.queue_wait,
-        a.body_size,
-        a.affinity_ttl,
-    );
-    let changed = gateway_flags_change_something(
-        &reply,
-        a.bind.as_deref(),
-        a.port,
-        a.in_flight,
-        a.queue_length,
-        a.queue_wait,
-        a.body_size,
-        a.affinity_ttl,
-    );
+    let value = gateway_value(&a);
+    let changed = gateway_flags_change_something(&reply, &a);
     write_gateway(b, &reply, &value, changed)
 }
 
@@ -1242,17 +1300,14 @@ fn run_node_set_gateway(b: &server_control::Backend, a: GatewayValue) -> Result<
 fn run_node_set_gateway_listen(b: &server_control::Backend, a: ListenValue) -> Result<()> {
     let reply = b.node_settings().map_err(refused)?;
     if let (Some(bind), Some(port)) = (&a.bind, a.port) {
-        let value = gateway_value(Some(bind), Some(port), None, None, None, None, None);
-        let changed = gateway_flags_change_something(
-            &reply,
-            Some(bind.as_str()),
-            Some(port),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        // The address alone: the two fields, the flags left out of the value.
+        let flags = GatewayValue {
+            bind: Some(bind.clone()),
+            port: Some(port),
+            ..GatewayValue::default()
+        };
+        let value = gateway_value(&flags);
+        let changed = gateway_flags_change_something(&reply, &flags);
         return write_gateway(b, &reply, &value, changed);
     }
     let row = reply
@@ -1322,62 +1377,70 @@ fn write_gateway(
     Ok(())
 }
 
-/// The `gateway` value the write sends (GQ4, GW5c): one JSON text, the members
-/// in the order bind, port, inFlight, queueLength, queueWait, bodySize,
-/// affinityTtl, only the flags given, a figure's `default` as `null` (no
+/// The `gateway` value the write sends (GQ4, GW5c, GQ7b): one JSON text, the
+/// members in the order bind, port, inFlight, queueLength, queueWait,
+/// bodySize, affinityTtl, keepalive, keepaliveIdle, keepaliveInterval,
+/// keepaliveCount, only the flags given, a figure's `default` as `null` and
+/// the switch's `default` as `null` (no
 /// serde_json in this crate:
 /// the text is built by hand as the bind form builds it, the bind text
 /// escaped). The address comes as one choice (BL2), so its two members go
 /// together.
-fn gateway_value(
-    bind: Option<&str>,
-    port: Option<u16>,
-    in_flight: Option<FigureFlag>,
-    queue_length: Option<FigureFlag>,
-    queue_wait: Option<FigureFlag>,
-    body_size: Option<FigureFlag>,
-    affinity_ttl: Option<FigureFlag>,
-) -> String {
+fn gateway_value(a: &GatewayValue) -> String {
     let mut members: Vec<String> = Vec::new();
-    if let (Some(bind), Some(port)) = (bind, port) {
+    if let (Some(bind), Some(port)) = (a.bind.as_deref(), a.port) {
         members.push(format!("\"bind\":\"{}\"", json_escape(bind)));
         members.push(format!("\"port\":{port}"));
     }
-    for (name, figure) in [
-        ("inFlight", in_flight),
-        ("queueLength", queue_length),
-        ("queueWait", queue_wait),
-        ("bodySize", body_size),
-        ("affinityTtl", affinity_ttl),
-    ] {
-        let value = match figure {
+    let figure = |members: &mut Vec<String>, name: &str, flag: Option<FigureFlag>| {
+        let value = match flag {
             Some(FigureFlag::Number(n)) => n.to_string(),
             Some(FigureFlag::Default) => "null".to_string(),
-            None => continue,
+            None => return,
         };
         members.push(format!("\"{name}\":{value}"));
+    };
+    for (name, flag) in [
+        ("inFlight", a.in_flight),
+        ("queueLength", a.queue_length),
+        ("queueWait", a.queue_wait),
+        ("bodySize", a.body_size),
+        ("affinityTtl", a.affinity_ttl),
+    ] {
+        figure(&mut members, name, flag);
+    }
+    // The switch (GQ7b), after the figures' TTL: its word `true`, `false` or
+    // `null`.
+    if let Some(switch) = a.keepalive {
+        let value = match switch {
+            SwitchFlag::On => "true",
+            SwitchFlag::Off => "false",
+            SwitchFlag::Default => "null",
+        };
+        members.push(format!("\"keepalive\":{value}"));
+    }
+    for (name, flag) in [
+        ("keepaliveIdle", a.keepalive_idle),
+        ("keepaliveInterval", a.keepalive_interval),
+        ("keepaliveCount", a.keepalive_count),
+    ] {
+        figure(&mut members, name, flag);
     }
     format!("{{{}}}", members.join(","))
 }
 
 /// Whether the flags given change anything the CLI can see (GQ4b), so the
 /// write restarts an active gateway: each figure against the `gateway` row's
-/// saved `value` ([`figure_changed`]), the address against the
+/// saved `value` ([`figure_changed`]), the switch against the row's saved
+/// boolean ([`switch_changed`]), the address against the
 /// `gateway.listen` row's saved `bind` and `port`, a row with none counting as
 /// a change (as the BL5s web.listen moved check reads it). The value is sent
 /// in every case; the manager judges it.
-#[allow(clippy::too_many_arguments)]
 fn gateway_flags_change_something(
     reply: &pai_core::client::NodeSettingsReply,
-    bind: Option<&str>,
-    port: Option<u16>,
-    in_flight: Option<FigureFlag>,
-    queue_length: Option<FigureFlag>,
-    queue_wait: Option<FigureFlag>,
-    body_size: Option<FigureFlag>,
-    affinity_ttl: Option<FigureFlag>,
+    a: &GatewayValue,
 ) -> bool {
-    if let (Some(bind), Some(port)) = (bind, port) {
+    if let (Some(bind), Some(port)) = (a.bind.as_deref(), a.port) {
         // The address: the `gateway.listen` row holds the saved choice as its
         // canonical text and the saved port; a choice the manager would refuse
         // counts as a change.
@@ -1405,18 +1468,26 @@ fn gateway_flags_change_something(
         Some(figures) => figures,
         // No row, no saved figure to compare with: a figure given is a change.
         None => {
-            return in_flight.is_some()
-                || queue_length.is_some()
-                || queue_wait.is_some()
-                || body_size.is_some()
-                || affinity_ttl.is_some()
+            return a.in_flight.is_some()
+                || a.queue_length.is_some()
+                || a.queue_wait.is_some()
+                || a.body_size.is_some()
+                || a.affinity_ttl.is_some()
+                || a.keepalive.is_some()
+                || a.keepalive_idle.is_some()
+                || a.keepalive_interval.is_some()
+                || a.keepalive_count.is_some()
         }
     };
-    figure_changed(in_flight, &figures.in_flight)
-        || figure_changed(queue_length, &figures.queue_length)
-        || figure_changed(queue_wait, &figures.queue_wait)
-        || figure_changed(body_size, &figures.body_size)
-        || figure_changed(affinity_ttl, &figures.affinity_ttl)
+    figure_changed(a.in_flight, &figures.in_flight)
+        || figure_changed(a.queue_length, &figures.queue_length)
+        || figure_changed(a.queue_wait, &figures.queue_wait)
+        || figure_changed(a.body_size, &figures.body_size)
+        || figure_changed(a.affinity_ttl, &figures.affinity_ttl)
+        || switch_changed(a.keepalive, &figures.keepalive, figures.reason.as_ref())
+        || figure_changed(a.keepalive_idle, &figures.keepalive_idle)
+        || figure_changed(a.keepalive_interval, &figures.keepalive_interval)
+        || figure_changed(a.keepalive_count, &figures.keepalive_count)
 }
 
 /// Whether one figure flag changes the figure's saved `value` (GQ4b):
@@ -1428,6 +1499,25 @@ fn figure_changed(given: Option<FigureFlag>, saved: &pai_core::node_settings::Fi
             None => true,
         },
         Some(FigureFlag::Default) => saved.value.is_some(),
+        None => false,
+    }
+}
+
+/// Whether the switch flag changes the switch's saved `value` (GQ7b):
+/// `default` equals no saved line, unless the read refused the line (its
+/// reason naming the switch's key), which the write removes too; `on` the
+/// saved line `true`, `off` the saved line `false`.
+fn switch_changed(
+    given: Option<SwitchFlag>,
+    saved: &pai_core::node_settings::FlagFigure,
+    reason: Option<&pai_core::client::Reason>,
+) -> bool {
+    match given {
+        Some(SwitchFlag::On) => saved.value != Some(true),
+        Some(SwitchFlag::Off) => saved.value != Some(false),
+        Some(SwitchFlag::Default) => {
+            saved.value.is_some() || reason.is_some_and(|r| r.key == "gateway-keepalive-invalid")
+        }
         None => false,
     }
 }

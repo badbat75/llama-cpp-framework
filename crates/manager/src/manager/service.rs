@@ -2618,24 +2618,27 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(())
     }
 
-    /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, GW5c,
+    /// The `gateway` write of [`Self::set_node_setting`] (GQ2b, GW5c, GQ7b,
     /// ARCHITECTURE.md "Waiting for a place"), under the `writing` lock: the
-    /// gateway's address and its five figures in one save of `gateway.ini`.
-    /// The value is a JSON object of `bind`, `port`, `inFlight`,
-    /// `queueLength`, `queueWait`, `bodySize` and `affinityTtl`, every member
+    /// gateway's address, its five figures, the keepalive switch and its
+    /// three figures in one save of `gateway.ini`. The value is a JSON
+    /// object of `bind`, `port`, `inFlight`, `queueLength`, `queueWait`,
+    /// `bodySize`, `affinityTtl`, `keepalive`, `keepaliveIdle`,
+    /// `keepaliveInterval` and `keepaliveCount`, every member
     /// optional: absent keeps the file's line, `null`
     /// removes it, a value sets it; `bind` and `port` come together or not at
     /// all. In order, nothing written before the last step: no `gateway.ini`
     /// is `gateway-not-installed`; the value's shape
-    /// ([`parse_gateway_value`]); the address, when present and not the file's
-    /// own choice, judged as [`Self::judge_listen_choice`] judges a choice;
-    /// the five figures present, in the table's order, each with its own judge
-    /// ([`pai_core::gateway_cfg::judge_in_flight`] and its twins), the first
-    /// refusal answering; `expected` against the section revision
+    /// ([`parse_gateway_value`], the switch judged there); the address, when
+    /// present and not the file's own choice, judged as
+    /// [`Self::judge_listen_choice`] judges a choice;
+    /// the eight figures present, in the table's order, each with its own
+    /// judge ([`pai_core::gateway_cfg::judge_in_flight`] and its twins), the
+    /// first refusal answering; `expected` against the section revision
     /// ([`pai_core::gateway_cfg::setting_revision`]); the address probe
     /// ([`Self::probe_bind_choice`]), only when the address changes; the
     /// edited text written whole, every other byte kept ([`bind_form`] for the
-    /// address, [`pai_core::ini::text`] for the figure lines); and one
+    /// address, [`pai_core::ini::text`] for the member lines); and one
     /// try-restart of an active gateway, an inactive one staying stopped to run
     /// the new settings at its next start. A value equal to the file's lines
     /// writes nothing and restarts nothing.
@@ -2663,9 +2666,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ),
             _ => None,
         };
-        // The five figures, in the table's order: the first refusal answers,
-        // its value the argument.
-        let judges: [FigureEntry; 5] = [
+        // The eight figures, in the table's order: the first refusal answers,
+        // its value the argument. The switch is judged at the parse
+        // ([`parse_gateway_value`]), not here.
+        let judges: [FigureEntry; 8] = [
             (value.in_flight, pai_core::gateway_cfg::judge_in_flight),
             (
                 value.queue_length,
@@ -2676,6 +2680,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             (
                 value.affinity_ttl,
                 pai_core::gateway_cfg::judge_affinity_ttl,
+            ),
+            (
+                value.keepalive_idle,
+                pai_core::gateway_cfg::judge_keepalive_idle,
+            ),
+            (
+                value.keepalive_interval,
+                pai_core::gateway_cfg::judge_keepalive_interval,
+            ),
+            (
+                value.keepalive_count,
+                pai_core::gateway_cfg::judge_keepalive_count,
             ),
         ];
         for (figure, judge) in judges {
@@ -2688,7 +2704,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 })?;
             }
         }
-        // The revision: the section's eight lines as they are.
+        // The revision: the section's twelve lines as they are.
         if expected != pai_core::gateway_cfg::setting_revision(&text) {
             return Err(ManagerError::Changed);
         }
@@ -2696,8 +2712,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if let Some((bind, port)) = &address {
             self.probe_bind_choice(bind, *port, pai_core::gateway_cfg::listen_at(&path))?;
         }
-        // The write: `bind_form` for the address, the figure lines set or
-        // removed, every other byte kept.
+        // The write: `bind_form` for the address, the member lines set or
+        // removed, every other byte kept. The figures as their numbers, the
+        // switch (GQ7b) as its word `true` or `false`, in the table's order.
         let mut written = text.clone();
         if let Some((bind, port)) = &address {
             written = bind_form(&written, "Gateway", bind, *port);
@@ -2706,17 +2723,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             written = pai_core::ini::text::remove_key(&written, "Gateway", "Bind");
             written = pai_core::ini::text::remove_key(&written, "Gateway", "Port");
         }
+        let line = |held: Option<Option<i64>>| held.map(|number| number.map(|n| n.to_string()));
         for (key, figure) in [
-            ("InFlight", value.in_flight),
-            ("QueueLength", value.queue_length),
-            ("QueueWait", value.queue_wait),
-            ("BodySize", value.body_size),
-            ("AffinityTtl", value.affinity_ttl),
+            ("InFlight", line(value.in_flight)),
+            ("QueueLength", line(value.queue_length)),
+            ("QueueWait", line(value.queue_wait)),
+            ("BodySize", line(value.body_size)),
+            ("AffinityTtl", line(value.affinity_ttl)),
+            (
+                "Keepalive",
+                value.keepalive.map(|held| held.map(|b| b.to_string())),
+            ),
+            ("KeepaliveIdle", line(value.keepalive_idle)),
+            ("KeepaliveInterval", line(value.keepalive_interval)),
+            ("KeepaliveCount", line(value.keepalive_count)),
         ] {
             match figure {
-                Some(Some(number)) => {
-                    written =
-                        pai_core::ini::text::set_key(&written, "Gateway", key, &number.to_string());
+                Some(Some(text)) => {
+                    written = pai_core::ini::text::set_key(&written, "Gateway", key, &text);
                 }
                 Some(None) => {
                     written = pai_core::ini::text::remove_key(&written, "Gateway", key);
@@ -7692,11 +7716,12 @@ fn bind_form(text: &str, section: &str, bind: &pai_core::bind::Bind, port: u16) 
 }
 
 /// The one `gateway` setting's value as [`parse_gateway_value`] read it
-/// (GQ2b): the address as a pair and the four figures, each member in one of
-/// three states: absent (the file's line stays), `null` (the line goes) or a
-/// value. `address` is `Some(Some(..))` when the value sets the pair,
-/// `Some(None)` when both members are `null` (the pair's removal) and `None`
-/// when neither is in the value.
+/// (GQ2b, GQ7b): the address as a pair, the five figures, the keepalive
+/// switch and its three figures, each member in one of three states: absent
+/// (the file's line stays), `null` (the line goes) or a value. `address` is
+/// `Some(Some(..))` when the value sets the pair, `Some(None)` when both
+/// members are `null` (the pair's removal) and `None` when neither is in the
+/// value.
 struct GatewayValue {
     address: Option<Option<(String, u64)>>,
     in_flight: Option<Option<i64>>,
@@ -7704,6 +7729,10 @@ struct GatewayValue {
     queue_wait: Option<Option<i64>>,
     body_size: Option<Option<i64>>,
     affinity_ttl: Option<Option<i64>>,
+    keepalive: Option<Option<bool>>,
+    keepalive_idle: Option<Option<i64>>,
+    keepalive_interval: Option<Option<i64>>,
+    keepalive_count: Option<Option<i64>>,
 }
 
 /// One figure of a [`GatewayValue`] beside the judge of its bounds
@@ -7712,16 +7741,18 @@ struct GatewayValue {
 /// against it.
 type FigureEntry = (Option<Option<i64>>, fn(i64) -> Result<u32, &'static str>);
 
-/// The `gateway` save's value read (GQ2b, GW5c): a JSON object of `bind`,
-/// `port`, `inFlight`, `queueLength`, `queueWait`, `bodySize` and
-/// `affinityTtl`, every member optional and no other member: `bind` and
+/// The `gateway` save's value read (GQ2b, GW5c, GQ7b): a JSON object of
+/// `bind`, `port`, `inFlight`, `queueLength`, `queueWait`, `bodySize`,
+/// `affinityTtl`, `keepalive`, `keepaliveIdle`, `keepaliveInterval` and
+/// `keepaliveCount`, every member optional and no other member: `bind` and
 /// `port` together or not at all (a string `bind` and a whole `port` set
 /// them, both `null` remove them), each figure a whole number setting its
-/// line or `null` removing it. A non-object, a member outside the seven,
-/// `bind` without its `port` or the other way round, a figure that is no
-/// whole number and no field at all are `gateway-setting-invalid`, nothing
-/// written; a figure inside i64 but past its bounds is judged by the save,
-/// not here.
+/// line or `null` removing it, the switch a JSON boolean setting its line
+/// (`true` or `false`) or `null` removing it. A non-object, a member outside
+/// them, `bind` without its `port` or the other way round, a figure that is
+/// no whole number, a keepalive that is no boolean and no field at all are
+/// `gateway-setting-invalid`, nothing written; a figure inside i64 but past
+/// its bounds is judged by the save, not here.
 fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
     let invalid = || one_value_refusal("gateway-setting-invalid", value);
     let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| invalid())?;
@@ -7732,6 +7763,22 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
             other => other.as_i64().map(Some).ok_or_else(invalid),
         }
     };
+    // The switch (GQ7b): the JSON boolean, judged as the file's own
+    // `Keepalive` line is ([`pai_core::gateway_cfg::judge_keepalive`]); a
+    // JSON boolean is exactly `true` or `false`, the two words the judge
+    // takes, so the judge only ever accepts it.
+    let flag = |member: &serde_json::Value| -> Result<Option<bool>, ManagerError> {
+        match member {
+            serde_json::Value::Null => Ok(None),
+            other => {
+                let held = other.as_bool().ok_or_else(invalid)?;
+                let word = held.to_string();
+                pai_core::gateway_cfg::judge_keepalive(&word)
+                    .map_err(|key| one_value_refusal(key, &word))?;
+                Ok(Some(held))
+            }
+        }
+    };
     let mut out = GatewayValue {
         address: None,
         in_flight: None,
@@ -7739,6 +7786,10 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
         queue_wait: None,
         body_size: None,
         affinity_ttl: None,
+        keepalive: None,
+        keepalive_idle: None,
+        keepalive_interval: None,
+        keepalive_count: None,
     };
     let mut fields = 0;
     for (name, member) in members {
@@ -7750,6 +7801,10 @@ fn parse_gateway_value(value: &str) -> Result<GatewayValue, ManagerError> {
             "queueWait" => out.queue_wait = Some(figure(member)?),
             "bodySize" => out.body_size = Some(figure(member)?),
             "affinityTtl" => out.affinity_ttl = Some(figure(member)?),
+            "keepalive" => out.keepalive = Some(flag(member)?),
+            "keepaliveIdle" => out.keepalive_idle = Some(figure(member)?),
+            "keepaliveInterval" => out.keepalive_interval = Some(figure(member)?),
+            "keepaliveCount" => out.keepalive_count = Some(figure(member)?),
             _ => return Err(invalid()),
         }
     }

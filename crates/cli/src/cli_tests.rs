@@ -7199,22 +7199,25 @@ fn gq4_reply() -> pai_core::client::NodeSettingsReply {
             value: None,
             effective: 3600,
         },
-        // GQ7a STUB: the four keepalive members, set by GQ7b.
+        // GQ7b: the four keepalive members with lines no default produces;
+        // the switch off, so `--keepalive on` is a change and `--keepalive
+        // off` is not. Its `value` the line's boolean (its row member is
+        // {value: bool | null, effective: bool}).
         keepalive: pai_core::node_settings::FlagFigure {
-            value: None,
-            effective: true,
+            value: Some(false),
+            effective: false,
         },
         keepalive_idle: Figure {
-            value: None,
-            effective: 30,
+            value: Some("37".into()),
+            effective: 37,
         },
         keepalive_interval: Figure {
-            value: None,
-            effective: 10,
+            value: Some("7".into()),
+            effective: 7,
         },
         keepalive_count: Figure {
-            value: None,
-            effective: 3,
+            value: Some("5".into()),
+            effective: 5,
         },
         revision: "gq4-rev".into(),
         reason: None,
@@ -7541,6 +7544,149 @@ fn gw5c_the_affinity_ttl_flag_alone_prints_the_restart_line() {
     }
 }
 
+// ── GQ7b: the keepalive flags, the show's four lines and the setting's text
+
+/// GQ7b: `--keepalive on|off|default` sends the member `keepalive` as
+/// `true`, `false` or `null`; `--keepalive-idle`, `--keepalive-interval` and
+/// `--keepalive-count` send their number or `null`, each flag alone under the
+/// row's revision.
+#[test]
+fn gq7b_the_keepalive_flags_send_the_members() {
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive", "on"]),
+        "gateway|{\"keepalive\":true}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive", "off"]),
+        "gateway|{\"keepalive\":false}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive", "default"]),
+        "gateway|{\"keepalive\":null}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-idle", "37"]),
+        "gateway|{\"keepaliveIdle\":37}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-idle", "default"]),
+        "gateway|{\"keepaliveIdle\":null}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-interval", "7"]),
+        "gateway|{\"keepaliveInterval\":7}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-interval", "default"]),
+        "gateway|{\"keepaliveInterval\":null}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-count", "5"]),
+        "gateway|{\"keepaliveCount\":5}|gq4-rev"
+    );
+    assert_eq!(
+        gq4_write(&["node", "set", "gateway", "--keepalive-count", "default"]),
+        "gateway|{\"keepaliveCount\":null}|gq4-rev"
+    );
+}
+
+/// GQ7b: a keepalive flag alone (no address flag) is a change that needs the
+/// gateway's restart line; the row holds `Keepalive = false` (gq4_reply), so
+/// `--keepalive on` changes it.
+#[test]
+fn gq7b_a_keepalive_flag_alone_prints_the_restart_line() {
+    const PATH: &str = "cli::tests::gq7b_a_keepalive_flag_alone_prints_the_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--keepalive", "on"],
+        )
+        .expect("GQ7b: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(out.contains(GQ4_RESTARTED), "GQ7b: restart line: {out}");
+    }
+}
+
+/// GQ7b: the flag the row already holds is no change, and prints no restart
+/// line: `--keepalive off` against the row's `Keepalive = false`.
+#[test]
+fn gq7b_a_keepalive_flag_matching_the_row_prints_no_restart_line() {
+    const PATH: &str = "cli::tests::gq7b_a_keepalive_flag_matching_the_row_prints_no_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--keepalive", "off"],
+        )
+        .expect("GQ7b: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(
+            !out.contains(GQ4_RESTARTED),
+            "GQ7b: no restart line for no change: {out}"
+        );
+    }
+}
+
+/// GQ7b: `node show` prints the four keepalive lines, each from its own key
+/// of `cli.toml` (the names pinned here, after `node-show-gateway-affinity-
+/// ttl`): the switch's line the word on or off, the figures their seconds and
+/// count in use. The row holds off, 37 s, 7 s and 5 (gq4_reply).
+#[test]
+fn gq7b_node_show_prints_the_four_keepalive_lines() {
+    const PATH: &str = "cli::tests::gq7b_node_show_prints_the_four_keepalive_lines";
+    let run = |g| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("GQ7b: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, run) {
+        let lines: [(&str, String); 4] = [
+            ("node-show-gateway-keepalive", "off".to_string()),
+            ("node-show-gateway-keepalive-idle", "37".to_string()),
+            ("node-show-gateway-keepalive-interval", "7".to_string()),
+            ("node-show-gateway-keepalive-count", "5".to_string()),
+        ];
+        for (key, arg) in lines {
+            let line = strings::fill(key, &[&arg]);
+            assert!(!line.starts_with(key), "cli.toml has no {key}: {line:?}");
+            assert!(
+                out.contains(line.as_str()),
+                "GQ7b: the {key} line in: {out}"
+            );
+        }
+    }
+}
+
+/// GQ7b: the `gateway-setting-invalid` text names the four keepalive members
+/// beside the seven it already names (the switch's name stands on its own,
+/// not only inside the three figures').
+#[test]
+fn gq7b_the_gateway_setting_text_names_the_four_keepalive_members() {
+    let text = strings::t("gateway-setting-invalid");
+    assert!(
+        !text.starts_with("gateway-setting-invalid"),
+        "cli.toml has the key"
+    );
+    for member in ["keepaliveIdle", "keepaliveInterval", "keepaliveCount"] {
+        assert!(
+            text.contains(member),
+            "GQ7b: gateway-setting-invalid names {member}: {text}"
+        );
+    }
+    let alone = text.match_indices("keepalive").any(|(at, _)| {
+        text[at + "keepalive".len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphabetic())
+    });
+    assert!(alone, "GQ7b: the switch itself is named: {text}");
+}
+
 // ── GQ4b: the review's follow-up. The restart line follows a change the CLI
 // can see (the figures against the `gateway` row's saved `value`s, the address
 // against the `gateway.listen` row's saved `bind` and `port`, the fields the
@@ -7734,5 +7880,127 @@ fn gq4b_the_literal_gateway_listen_prints_no_restart_line() {
     };
     if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
         assert!(!out.contains(GQ4_RESTARTED), "GQ4b: no restart line: {out}");
+    }
+}
+
+// ── GQ7c: the review's follow-ups on GQ7b. The show's switch word is text of
+// the strings file, and `--keepalive default` over a refused `Keepalive` line
+// is a change (the manager removes the line when the value holds
+// `keepalive: null`).
+
+/// GQ7c 1: the `node show` switch line holds its word from `cli.toml`
+/// (`node-show-gateway-keepalive-on` / `-off`), never a literal of the code:
+/// both keys are read from the file with its own parser (as the strings lint
+/// does), and the printed line of an on row holds the on key's value, of an
+/// off row the off key's value. Red today: the two keys are not in the file,
+/// and the read below panics on the first. One child per row, each running
+/// only its own body (distinct cases).
+#[test]
+fn gq7c_node_show_prints_the_keepalive_switch_word_from_the_strings_file() {
+    const PATH: &str =
+        "cli::tests::gq7c_node_show_prints_the_keepalive_switch_word_from_the_strings_file";
+    let table = strings::parse(include_str!("../../core/strings/cli.toml"));
+    let word = |key: &str| {
+        table
+            .get(key)
+            .unwrap_or_else(|| panic!("{key} missing from cli.toml"))
+            .clone()
+    };
+    let (on, off) = (
+        word("node-show-gateway-keepalive-on"),
+        word("node-show-gateway-keepalive-off"),
+    );
+    let show = |g, switch: bool| {
+        let mut reply = gq4_reply();
+        reply.gateway = g;
+        reply.gateway_row.as_mut().expect("GQ7c: the row").keepalive =
+            pai_core::node_settings::FlagFigure {
+                value: Some(switch),
+                effective: switch,
+            };
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("GQ7c: show answers");
+    };
+    if let Some(out) = nk3_stdout(PATH, "no", false, |g| show(g, true)) {
+        let line = strings::fill("node-show-gateway-keepalive", &[&on]);
+        assert!(
+            out.contains(line.as_str()),
+            "GQ7c: the on row's switch line holds the on word {on:?}: {out}"
+        );
+    }
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, |g| show(g, false)) {
+        let line = strings::fill("node-show-gateway-keepalive", &[&off]);
+        assert!(
+            out.contains(line.as_str()),
+            "GQ7c: the off row's switch line holds the off word {off:?}: {out}"
+        );
+    }
+}
+
+/// GQ7c 2: `--keepalive default` over a refused `Keepalive` line is a change:
+/// the manager removes the line when the value holds `keepalive: null` (a
+/// different text from the refused one), so an active gateway restarts and
+/// prints the restart line. The row is as `figures()` answers a refused line:
+/// the switch's `value` null, the design's `true` in use, and the reason
+/// naming the key with the refused text (built as the neighbouring tests build
+/// a refused row's reason).
+#[test]
+fn gq7c_a_keepalive_default_over_a_refused_line_prints_the_restart_line() {
+    const PATH: &str =
+        "cli::tests::gq7c_a_keepalive_default_over_a_refused_line_prints_the_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        let row = reply.gateway_row.as_mut().expect("GQ7c: the gateway row");
+        row.keepalive = pai_core::node_settings::FlagFigure {
+            value: None,
+            effective: true,
+        };
+        row.reason = Some(pai_core::client::Reason {
+            key: "gateway-keepalive-invalid".into(),
+            args: vec!["maybe".into()],
+        });
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--keepalive", "default"],
+        )
+        .expect("GQ7c: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(
+            out.contains(GQ4_RESTARTED),
+            "GQ7c: removing the refused line restarts: {out}"
+        );
+    }
+}
+
+/// GQ7c 2 guard (a day-one green guard): `--keepalive default` over a
+/// genuinely absent line (the switch's `value` null and no reason naming the
+/// key) is no change: the manager removes nothing, no restart line.
+#[test]
+fn gq7c_a_keepalive_default_over_an_absent_line_prints_no_restart_line() {
+    const PATH: &str =
+        "cli::tests::gq7c_a_keepalive_default_over_an_absent_line_prints_no_restart_line";
+    let run = |g| {
+        let mut reply = gq4b_reply();
+        reply.gateway = g;
+        reply
+            .gateway_row
+            .as_mut()
+            .expect("GQ7c: the gateway row")
+            .keepalive = pai_core::node_settings::FlagFigure {
+            value: None,
+            effective: true,
+        };
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway", "--keepalive", "default"],
+        )
+        .expect("GQ7c: the write answers ok");
+    };
+    if let Some(out) = nk3_stdout(PATH, "loopback", true, run) {
+        assert!(
+            !out.contains(GQ4_RESTARTED),
+            "GQ7c: no restart line for an absent line: {out}"
+        );
     }
 }

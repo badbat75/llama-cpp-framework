@@ -145,22 +145,24 @@ impl ManagerClient for FakeManager {
                     value: Some("7200".into()),
                     effective: 7200,
                 },
-                // GQ7a STUB: the four keepalive members, set by GQ7b.
+                // GQ7b: the four keepalive members with lines no default
+                // produces; the switch's `value` the line's boolean (its row
+                // member is {value: bool | null, effective: bool}).
                 keepalive: pai_core::node_settings::FlagFigure {
-                    value: None,
-                    effective: true,
+                    value: Some(false),
+                    effective: false,
                 },
                 keepalive_idle: pai_core::node_settings::Figure {
-                    value: None,
-                    effective: 30,
+                    value: Some("37".into()),
+                    effective: 37,
                 },
                 keepalive_interval: pai_core::node_settings::Figure {
-                    value: None,
-                    effective: 10,
+                    value: Some("7".into()),
+                    effective: 7,
                 },
                 keepalive_count: pai_core::node_settings::Figure {
-                    value: None,
-                    effective: 3,
+                    value: Some("5".into()),
+                    effective: 5,
                 },
                 revision: "rev-1".into(),
                 reason: None,
@@ -695,4 +697,102 @@ async fn gw5c_a_refused_affinity_ttl_names_its_field() {
         r.body
     );
     assert_eq!(r.json()["field"], "affinityTtl", "{}", r.body);
+}
+
+/// GQ7b: `GET /api/settings` carries the four keepalive members beside the
+/// figures, each `{value, effective}`, the switch's `value` and `effective`
+/// JSON booleans (its member is `{value: bool | null, effective: bool}`; the
+/// fake's lines are 37, 7 and 5, the switch off: no default).
+#[tokio::test]
+async fn gq7b_the_settings_read_carries_the_four_keepalive_rows() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let doc = app.get_settings_body(&cookie).await;
+    let row = &doc["settings"]["gateway"];
+    assert_eq!(
+        row["keepalive"],
+        json!({"value": false, "effective": false}),
+        "GQ7b: the switch's row: {doc}"
+    );
+    assert_eq!(
+        row["keepaliveIdle"],
+        json!({"value": "37", "effective": 37}),
+        "GQ7b: the idle time's row: {doc}"
+    );
+    assert_eq!(
+        row["keepaliveInterval"],
+        json!({"value": "7", "effective": 7}),
+        "GQ7b: the interval's row: {doc}"
+    );
+    assert_eq!(
+        row["keepaliveCount"],
+        json!({"value": "5", "effective": 5}),
+        "GQ7b: the count's row: {doc}"
+    );
+}
+
+/// GQ7b: each keepalive refusal is 422 with its key and the field it
+/// belongs to: `keepalive`, `keepaliveIdle`, `keepaliveInterval` or
+/// `keepaliveCount`.
+#[tokio::test]
+async fn gq7b_each_keepalive_refusal_names_its_field() {
+    let cases: [(&'static str, &str, &str); 4] = [
+        (
+            "gateway-keepalive-invalid",
+            "keepalive",
+            r#"{"value":{"keepalive":"maybe"},"expected":"rev-1"}"#,
+        ),
+        (
+            "gateway-keepalive-idle-invalid",
+            "keepaliveIdle",
+            r#"{"value":{"keepaliveIdle":9},"expected":"rev-1"}"#,
+        ),
+        (
+            "gateway-keepalive-interval-invalid",
+            "keepaliveInterval",
+            r#"{"value":{"keepaliveInterval":301},"expected":"rev-1"}"#,
+        ),
+        (
+            "gateway-keepalive-count-invalid",
+            "keepaliveCount",
+            r#"{"value":{"keepaliveCount":128},"expected":"rev-1"}"#,
+        ),
+    ];
+    for (key, field, body) in cases {
+        let app = app();
+        app.refuse_with(ClientError::Invalid(Refusal {
+            key,
+            values: vec!["x".into()],
+        }));
+        let cookie = app.sign_in().await;
+        let r = app.put("gateway", Some(&cookie), body).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{key}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["key"], key, "{}", r.body);
+        assert_eq!(r.json()["field"], field, "GQ7b: {key}: {}", r.body);
+    }
+}
+
+/// GQ7b: a save with the four keepalive members reaches the manager as the
+/// key `gateway`, the members kept in the JSON text, the boolean as a
+/// boolean (a day-one guard: the route passes the object on as it is).
+#[tokio::test]
+async fn gq7b_a_save_passes_the_keepalive_members_to_the_manager() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":{"keepalive":false,"keepaliveIdle":37,"keepaliveInterval":7,"keepaliveCount":5},"expected":"rev-1"}"#;
+    let r = app.put("gateway", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(
+        gateway_calls(&app),
+        vec![(
+            "gateway".to_string(),
+            json!({"keepalive": false, "keepaliveIdle": 37, "keepaliveInterval": 7, "keepaliveCount": 5}),
+            "rev-1".to_string()
+        )]
+    );
 }

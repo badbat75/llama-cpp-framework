@@ -252,6 +252,7 @@ not-an-object = "{0} is not an object"
 not-boolean-or = "`{0}` is not a boolean (true/false, or `{1}`)"
 not-json-object = "{0} is not a JSON object (a list of \"key\": value pairs in braces)"
 not-number-or = "`{0}` is not a number (or `{1}`)"
+not-on-off-or-default = "`{0}` is not on, off or default"
 not-one-of = "{0} = `{1}` is not one of: {2}"
 not-sweepable = "`{0}` is not a sweepable model profile key. Sweepable: {1}"
 not-whole-number-in-range = "{0} = `{1}` is not a whole number from {2} to {3}"
@@ -837,7 +838,7 @@ gateway-keepalive-invalid = "the gateway's keepalive switch is the word true or 
 gateway-keepalive-idle-invalid = "the gateway's keepalive idle time is a whole number of seconds from 10 to 7200: {0} is not"
 gateway-keepalive-interval-invalid = "the gateway's keepalive probe interval is a whole number of seconds from 1 to 300: {0} is not"
 gateway-keepalive-count-invalid = "the gateway's keepalive probe count is a whole number of probes from 1 to 127: {0} is not"
-gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize and affinityTtl: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
+gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize, affinityTtl, keepalive, keepaliveIdle, keepaliveInterval and keepaliveCount: a member outside them, a figure that is no whole number, a keepalive that is no true or false, a bind without its port or no field at all is no gateway setting"
 
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
 gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."
@@ -880,6 +881,18 @@ node-show-gateway-queue-wait = "Queue wait: {0} s"
 node-show-gateway-body-size = "Body size limit: {0} MiB"
 # `pai node show`'s stickiness TTL line (GW5c); the unit is seconds.
 node-show-gateway-affinity-ttl = "Stickiness: {0} s"
+# `pai node show`'s keepalive switch line (GQ7b); {0} is the word on or off.
+node-show-gateway-keepalive = "Keepalive: {0}"
+# The two words the keepalive switch line fills {0} with (GQ7b): the switch on
+# or off, read from here so no literal of the code prints them.
+node-show-gateway-keepalive-on = "on"
+node-show-gateway-keepalive-off = "off"
+# `pai node show`'s keepalive idle time line (GQ7b); the unit is seconds.
+node-show-gateway-keepalive-idle = "Keepalive idle: {0} s"
+# `pai node show`'s keepalive probe interval line (GQ7b); the unit is seconds.
+node-show-gateway-keepalive-interval = "Keepalive interval: {0} s"
+# `pai node show`'s keepalive probe count line (GQ7b); {0} is the count.
+node-show-gateway-keepalive-count = "Keepalive count: {0}"
 # The line `pai node set gateway` (and the bind form of `pai node set
 # gateway-listen`) prints once when the gateway was active and the write
 # restarts it (GQ4).

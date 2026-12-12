@@ -798,11 +798,11 @@ fn settings_failure(
 
 /// The answer to a `gateway` save's refusal (GQ3, ARCHITECTURE.md "Waiting for
 /// a place"): 422 with the key and its values, `field` the JSON member the key
-/// belongs to, the four figures' keys their members, the bind choice's keys
-/// `bind` and the address's two `port`; no `field` for the keys that name no
-/// member (the value's shape, the gateway not installed, and any other the map
-/// names none), as the instance routes answer a check with no control of the
-/// form to mark.
+/// belongs to, the figures' and the keepalive's keys their members, the bind
+/// choice's keys `bind` and the address's two `port`; no `field` for the keys
+/// that name no member (the value's shape, the gateway not installed, and any
+/// other the map names none), as the instance routes answer a check with no
+/// control of the form to mark.
 fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
     let field = match refusal.key {
         "gateway-in-flight-invalid" => Some("inFlight"),
@@ -810,6 +810,10 @@ fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
         "gateway-queue-wait-invalid" => Some("queueWait"),
         "gateway-body-size-invalid" => Some("bodySize"),
         "gateway-affinity-ttl-invalid" => Some("affinityTtl"),
+        "gateway-keepalive-invalid" => Some("keepalive"),
+        "gateway-keepalive-idle-invalid" => Some("keepaliveIdle"),
+        "gateway-keepalive-interval-invalid" => Some("keepaliveInterval"),
+        "gateway-keepalive-count-invalid" => Some("keepaliveCount"),
         "node-listen-invalid" | "node-port-in-engine-range" => Some("port"),
         _ if refusal.key.starts_with("bind-") => Some("bind"),
         _ => None,

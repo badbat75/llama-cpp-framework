@@ -4712,6 +4712,40 @@ fn gw5c_affinity_ttl_null_removes_and_absent_keeps() {
     );
 }
 
+// GQ7b: the four keepalive members of the `gateway` write (isolated phases in
+// `gq2b_gateway_setting.rs`).
+#[test]
+fn gq7b_the_keepalive_members_set_keep_and_remove() {
+    isolated(
+        "tests::gq7b_the_keepalive_members_set_keep_and_remove",
+        crate::tests::gq2b_gateway_setting::gq7b_the_keepalive_members_set_keep_and_remove_phase,
+    );
+}
+
+#[test]
+fn gq7b_a_non_boolean_keepalive_and_a_non_integer_figure_are_setting_invalid() {
+    isolated(
+        "tests::gq7b_a_non_boolean_keepalive_and_a_non_integer_figure_are_setting_invalid",
+        crate::tests::gq2b_gateway_setting::gq7b_a_non_boolean_keepalive_and_a_non_integer_figure_are_setting_invalid_phase,
+    );
+}
+
+#[test]
+fn gq7b_the_keepalive_figures_refuse_past_their_bounds_and_take_them() {
+    isolated(
+        "tests::gq7b_the_keepalive_figures_refuse_past_their_bounds_and_take_them",
+        crate::tests::gq2b_gateway_setting::gq7b_the_keepalive_figures_refuse_past_their_bounds_and_take_them_phase,
+    );
+}
+
+#[test]
+fn gq7b_a_keepalive_change_restarts_a_running_gateway_and_no_change_does_not() {
+    isolated(
+        "tests::gq7b_a_keepalive_change_restarts_a_running_gateway_and_no_change_does_not",
+        crate::tests::gq2b_gateway_setting::gq7b_a_keepalive_change_restarts_a_running_gateway_and_no_change_does_not_phase,
+    );
+}
+
 // GQ2b: `SetNodeSetting("gateway")` and the figures' reading (one isolated phase per test in `gq2b_gateway_setting.rs`).
 #[test]
 fn gq2b_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created() {

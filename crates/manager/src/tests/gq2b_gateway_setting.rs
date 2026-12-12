@@ -884,3 +884,271 @@ pub(crate) fn gw5c_affinity_ttl_null_removes_and_absent_keeps_phase() {
     );
     assert_eq!(parsed().affinity_ttl, 3600, "GW5c: the default applies");
 }
+
+// ── GQ7b: the four keepalive members of the `gateway` write ──────────────
+
+/// `keepalive`, `keepaliveIdle`, `keepaliveInterval` and `keepaliveCount`
+/// set their lines (`Keepalive = true` or `false`, the three figures as
+/// whole numbers), an absent member keeps its line and `null` removes it,
+/// the design's defaults then applying.
+pub(crate) fn gq7b_the_keepalive_members_set_keep_and_remove_phase() {
+    let _dir = fresh_root();
+    let seeded = format!(
+        "{BASE}Keepalive = false\nKeepaliveIdle = 37\nKeepaliveInterval = 7\nKeepaliveCount = 5\n"
+    );
+    write_system("gateway.ini", &seeded);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::active());
+    let seed = parsed();
+    assert!(!seed.keepalive, "GQ7b: the seed's switch is read");
+    assert_eq!(seed.keepalive_idle, 37, "GQ7b: the seed's idle time");
+    assert_eq!(seed.keepalive_interval, 7, "GQ7b: the seed's interval");
+    assert_eq!(seed.keepalive_count, 5, "GQ7b: the seed's count");
+    // An absent member keeps its line.
+    let answer = save(&m, &full(), &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: {answer:?}");
+    assert_eq!(read_system("gateway.ini"), seeded, "GQ7b: the lines stay");
+    // `null` removes all four, the defaults then apply.
+    let mut value = full();
+    value["keepalive"] = serde_json::Value::Null;
+    value["keepaliveIdle"] = serde_json::Value::Null;
+    value["keepaliveInterval"] = serde_json::Value::Null;
+    value["keepaliveCount"] = serde_json::Value::Null;
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: {answer:?}");
+    let text = read_system("gateway.ini");
+    for key in [
+        "Keepalive",
+        "KeepaliveIdle",
+        "KeepaliveInterval",
+        "KeepaliveCount",
+    ] {
+        assert!(!text.contains(key), "GQ7b: {key} removed: {text}");
+    }
+    let bare = parsed();
+    assert!(bare.keepalive, "GQ7b: the switch's default");
+    assert_eq!(bare.keepalive_idle, 30, "GQ7b: the idle time's default");
+    assert_eq!(bare.keepalive_interval, 10, "GQ7b: the interval's default");
+    assert_eq!(bare.keepalive_count, 3, "GQ7b: the count's default");
+    // A value sets the lines: `Keepalive = true`, the figures as written.
+    let mut value = full();
+    value["keepalive"] = true.into();
+    value["keepaliveIdle"] = 41.into();
+    value["keepaliveInterval"] = 11.into();
+    value["keepaliveCount"] = 6.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: {answer:?}");
+    let text = read_system("gateway.ini");
+    assert!(text.contains("Keepalive = true"), "GQ7b: {text}");
+    assert!(text.contains("KeepaliveIdle = 41"), "GQ7b: {text}");
+    assert!(text.contains("KeepaliveInterval = 11"), "GQ7b: {text}");
+    assert!(text.contains("KeepaliveCount = 6"), "GQ7b: {text}");
+    let set = parsed();
+    assert!(set.keepalive, "GQ7b: true is read");
+    assert_eq!(set.keepalive_idle, 41, "GQ7b: the idle time as written");
+    assert_eq!(set.keepalive_interval, 11, "GQ7b: the interval as written");
+    assert_eq!(set.keepalive_count, 6, "GQ7b: the count as written");
+}
+
+/// A `keepalive` that is no JSON boolean and a figure that is no whole
+/// number are `gateway-setting-invalid`, nothing written: the first boolean
+/// member refuses as a figure refuses. (A day-one green guard where the
+/// member is not read yet: the write refuses every unknown member already;
+/// the guard pins the shape refusals of the members the write will take.)
+pub(crate) fn gq7b_a_non_boolean_keepalive_and_a_non_integer_figure_are_setting_invalid_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", BASE);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::active());
+    for bad in [
+        serde_json::json!("false"),
+        serde_json::json!("true"),
+        serde_json::json!(1),
+        serde_json::json!([]),
+        serde_json::json!({}),
+    ] {
+        let mut value = full();
+        value["keepalive"] = bad.clone();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(
+            is_refused_with(&answer, "gateway-setting-invalid"),
+            "GQ7b: keepalive = {bad}: {answer:?}"
+        );
+    }
+    let figures: [(&str, serde_json::Value); 4] = [
+        ("keepaliveIdle", serde_json::json!(1.5)),
+        ("keepaliveIdle", serde_json::json!("30")),
+        ("keepaliveInterval", serde_json::json!([])),
+        ("keepaliveCount", serde_json::json!({})),
+    ];
+    for (member, bad) in figures {
+        let mut value = full();
+        let shown = bad.to_string();
+        value[member] = bad;
+        let answer = save(&m, &value, &revision(&m));
+        assert!(
+            is_refused_with(&answer, "gateway-setting-invalid"),
+            "GQ7b: {member} = {shown}: {answer:?}"
+        );
+    }
+    assert_eq!(read_system("gateway.ini"), BASE, "GQ7b: nothing written");
+}
+
+/// Each of the three figures refuses one below and one above its bounds with
+/// its own key, writes nothing and restarts nothing; the bounds themselves
+/// are taken and written. Two figures out, the first in the table's order
+/// answers; the stickiness TTL, before the keepalive members, answers first.
+pub(crate) fn gq7b_the_keepalive_figures_refuse_past_their_bounds_and_take_them_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", BASE);
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let cases: [(&str, i64, &str); 6] = [
+        ("keepaliveIdle", 9, "gateway-keepalive-idle-invalid"),
+        ("keepaliveIdle", 7201, "gateway-keepalive-idle-invalid"),
+        ("keepaliveInterval", 0, "gateway-keepalive-interval-invalid"),
+        (
+            "keepaliveInterval",
+            301,
+            "gateway-keepalive-interval-invalid",
+        ),
+        ("keepaliveCount", 0, "gateway-keepalive-count-invalid"),
+        ("keepaliveCount", 128, "gateway-keepalive-count-invalid"),
+    ];
+    for (member, bad, key) in cases {
+        let mut value = full();
+        value[member] = bad.into();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(
+            is_refused_with(&answer, key),
+            "GQ7b: {member} = {bad}: {answer:?}"
+        );
+        assert_eq!(
+            read_system("gateway.ini"),
+            BASE,
+            "GQ7b: {bad} writes nothing"
+        );
+    }
+    assert!(
+        !components
+            .asked()
+            .iter()
+            .any(|c| c.starts_with("try_restart")),
+        "GQ7b: a refused save restarts nothing"
+    );
+    // The bounds themselves are taken, each written and read back.
+    for (member, good) in [
+        ("keepaliveIdle", 10_i64),
+        ("keepaliveIdle", 7200),
+        ("keepaliveInterval", 1),
+        ("keepaliveInterval", 300),
+        ("keepaliveCount", 1),
+        ("keepaliveCount", 127),
+    ] {
+        write_system("gateway.ini", BASE);
+        let mut value = full();
+        value[member] = good.into();
+        let answer = save(&m, &value, &revision(&m));
+        assert!(answer.is_ok(), "GQ7b: {member} = {good}: {answer:?}");
+        let set = parsed();
+        let held = match member {
+            "keepaliveIdle" => set.keepalive_idle,
+            "keepaliveInterval" => set.keepalive_interval,
+            _ => set.keepalive_count,
+        };
+        assert_eq!(held, good as u32, "GQ7b: {member} = {good} is written");
+    }
+    // The table's order: the stickiness TTL answers before the keepalive
+    // members, and the idle time before the count.
+    let mut value = full();
+    value["affinityTtl"] = 59.into();
+    value["keepaliveIdle"] = 9.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(
+        is_refused_with(&answer, "gateway-affinity-ttl-invalid"),
+        "GQ7b: the TTL answers first: {answer:?}"
+    );
+    let mut value = full();
+    value["keepaliveInterval"] = 0.into();
+    value["keepaliveCount"] = 0.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(
+        is_refused_with(&answer, "gateway-keepalive-interval-invalid"),
+        "GQ7b: the interval before the count: {answer:?}"
+    );
+}
+
+/// A keepalive change restarts an active gateway once, the switch and a
+/// figure alike; a value equal to the file restarts nothing, and an inactive
+/// gateway is not restarted.
+pub(crate) fn gq7b_a_keepalive_change_restarts_a_running_gateway_and_no_change_does_not_phase() {
+    let _dir = fresh_root();
+    // The switch changed: an active gateway try-restarted once, never plainly.
+    write_system("gateway.ini", &format!("{BASE}Keepalive = false\n"));
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let mut value = full();
+    value["keepalive"] = true.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: the save answers ok: {answer:?}");
+    let asked = components.asked();
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|c| c.starts_with("try_restart"))
+            .count(),
+        1,
+        "GQ7b: try-restarted once: {asked:?}"
+    );
+    assert!(
+        !asked.iter().any(|c| c.starts_with("restart ")),
+        "GQ7b: no plain restart: {asked:?}"
+    );
+    // A figure changed restarts as well.
+    write_system("gateway.ini", &format!("{BASE}KeepaliveIdle = 37\n"));
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let mut value = full();
+    value["keepaliveIdle"] = 41.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: the save answers ok: {answer:?}");
+    assert_eq!(
+        components
+            .asked()
+            .iter()
+            .filter(|c| c.starts_with("try_restart"))
+            .count(),
+        1,
+        "GQ7b: a figure change try-restarts once: {:?}",
+        components.asked()
+    );
+    // The value equal to the file restarts nothing, even while active.
+    write_system("gateway.ini", &format!("{BASE}Keepalive = true\n"));
+    let components = FakeComponents::active();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let mut value = full();
+    value["keepalive"] = true.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: the save answers ok: {answer:?}");
+    assert!(
+        !components
+            .asked()
+            .iter()
+            .any(|c| c.starts_with("try_restart") || c.starts_with("restart ")),
+        "GQ7b: an unchanged value restarts nothing: {:?}",
+        components.asked()
+    );
+    // An inactive gateway is not restarted on a change.
+    write_system("gateway.ini", &format!("{BASE}Keepalive = false\n"));
+    let components = FakeComponents::inactive();
+    let m = mgr(FakeAuthority::new(true), components.clone());
+    let mut value = full();
+    value["keepalive"] = true.into();
+    let answer = save(&m, &value, &revision(&m));
+    assert!(answer.is_ok(), "GQ7b: the save answers ok: {answer:?}");
+    assert!(
+        !components
+            .asked()
+            .iter()
+            .any(|c| c.starts_with("try_restart")),
+        "GQ7b: an inactive gateway is not restarted"
+    );
+}
