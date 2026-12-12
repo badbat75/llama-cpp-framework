@@ -2518,20 +2518,21 @@ const STATES = [
     ],
   },
   {
-    // Brief 24 (24 A5.1, A5.2, A10.1): the node page with the GPU memory section:
-    // the probe's three rows (two identical cards and the first seen again by
-    // Vulkan, the last with a long name), each a label, the free text and a
-    // meter, with the probe's line under the section's heading and the page's
+    // Brief 24 (24 A5.1, A5.2, A10.1), as brief 70 (MT.3, MT.7) revises it: the
+    // node page's Usage section in probe mode (`metrics=nvidia`: no card of the
+    // sample has a reading), the probe's three rows (two identical cards and the
+    // first seen again by Vulkan, the last with a long name), each a label, the
+    // free text and a meter, with the probe's line before the rows and the page's
     // Read at line with its Read again, so the check reads the meter's fill
     // against its track in both themes and the rows at 320 px and 200 % text.
     // Brief 52 (52.7): the line says the figure is the probe's, not a live
     // reading, before the rows.
     name: 'node-gpu-memory',
-    set: 'session=admin&node=ok&probe=node',
+    set: 'session=admin&node=ok&probe=node&metrics=nvidia',
     hash: '#/node',
     expect: [
       { selector: '#page-heading', text: HOST },
-      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      { selector: 'h2', text: S['node-usage-title'] },
       {
         selector: 'p',
         text: S['node-gpu-memory-probed'].split('{0}')[0],
@@ -2545,29 +2546,26 @@ const STATES = [
     ],
   },
   {
-    // Brief 52 (52.12): node=live, the three cards of the host, each with its
-    // live reading: three meters, and the live line before the first row.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it: node=live with
+    // `metrics=live`, the three cards of the host each with its live reading in
+    // the Usage section: a meter per card, beside the CPU and the RAM meters.
     name: 'node-gpu-memory-live',
-    set: 'session=admin&node=live',
+    set: 'session=admin&node=live&metrics=live',
     hash: '#/node',
     expect: [
-      { selector: 'h2', text: S['node-gpu-memory-title'] },
-      {
-        selector: 'p',
-        text: S['node-gpu-memory-live'].split('{0}')[0],
-        message: 'the live line, its moment before {0}',
-      },
+      { selector: 'h2', text: S['node-usage-title'] },
       { selector: '[role="meter"]', count: 3 },
     ],
   },
   {
-    // Brief 52 (52.12): node=mixed, the R9700 with a reading and two cards with
-    // no source: one meter, and the two no-source sentences.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it: node=mixed with
+    // `metrics=live`, the R9700 with a reading and two cards with no source:
+    // one card meter, and the two no-source sentences.
     name: 'node-gpu-memory-mixed',
-    set: 'session=admin&node=mixed',
+    set: 'session=admin&node=mixed&metrics=live',
     hash: '#/node',
     expect: [
-      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      { selector: 'h2', text: S['node-usage-title'] },
       { selector: '[role="meter"]', count: 1 },
       {
         selector: 'p',
@@ -2578,13 +2576,14 @@ const STATES = [
     ],
   },
   {
-    // Brief 52 (52.12): node=readfailed with the probe: the three cards whose
-    // read failed, so the sentence says so before the probe's line and rows.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.7) revises it: node=readfailed
+    // with `metrics=live` and the probe: the three cards whose read failed, so
+    // the Usage section says so before the probe's line and rows.
     name: 'node-gpu-memory-read-failed',
-    set: 'session=admin&node=readfailed&probe=node',
+    set: 'session=admin&node=readfailed&probe=node&metrics=live',
     hash: '#/node',
     expect: [
-      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      { selector: 'h2', text: S['node-usage-title'] },
       {
         selector: 'p',
         text: S['node-gpu-memory-live-failed'],
@@ -2610,15 +2609,16 @@ const STATES = [
     // 18 AN.14: the widest the page takes, 32 GPUs of 256 unbroken characters
     // and a host name of 253. Every text has to break inside its block: the
     // check's own scrollWidth read, and the 200 % text pass, prove no sideways
-    // scroll at 320 px.
-    set: 'session=admin&node=long',
+    // scroll at 320 px. Brief 70 (MT.3): `metrics=long` gives each of the 32
+    // rows a live reading, so the Usage section holds 34 meters: the CPU, the
+    // RAM and one per row with a reading.
+    set: 'session=admin&node=long&metrics=long',
     hash: '#/node',
     expect: [
       { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'h3', count: 32, message: 'one heading per GPU row' },
-      // Brief 52 (52.12): each of the 32 rows has a live reading, so 32 meters.
-      { selector: '[role="meter"]', count: 32, message: 'one meter per GPU row with a reading' },
+      { selector: '[role="meter"]', count: 34, message: 'the CPU, the RAM and one meter per GPU row with a reading' },
     ],
   },
   {
@@ -2761,22 +2761,19 @@ const STATES = [
   },
   {
     name: 'settings-network',
-    // Brief 36 (36 NS3.6 to NS3.8): the Network page read: three sections, one
-    // (default) mark on the range and one loopback note after the gateway's
-    // address; the Settings group is in the nav, Network its current page.
+    // Brief 36 (36 NS3.6 to NS3.8), as 68 GQ.11 revises it: the Network page
+    // read: two sections, the web UI's address then the instances' range
+    // (the gateway's section moved to the Gateway page), one (default) mark
+    // on the range; the Settings group is in the nav, Network its current
+    // page.
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     expect: [
       { selector: '#page-heading', text: S['settings-network-title'] },
-      { selector: 'main h2', count: 3 },
-      // 57 WA.1: the three sections are fields now (no dl remains: a count
-      // here is a minimum, so the absence is Vitest's, SettingsWebMove57).
-      { selector: 'main fieldset', count: 4 },
-      {
-        selector: 'main p.intro',
-        text: S['instance-address-local'],
-        count: 1,
-      },
+      { selector: 'main h2', count: 2 },
+      // 57 WA.1: the sections are fields now (no dl remains: a count here is
+      // a minimum, so the absence is Vitest's, SettingsWebMove57).
+      { selector: 'main fieldset', count: 3 },
     ],
   },
   {
@@ -2865,7 +2862,7 @@ const STATES = [
     hash: '#/settings/network',
     probe: 'notice-spacing',
     expect: [
-      { selector: 'main h2', count: 3 },
+      { selector: 'main h2', count: 2 },
       { selector: 'main .notice', count: 1 },
       { selector: 'main .notice svg.icon', count: 1 },
       // 55 NS4c.2: the refused range is the field's text, its Notice inside
@@ -2878,29 +2875,27 @@ const STATES = [
     name: 'settings-network-edit',
     // 55 NS4c.2, NS4c.3: the two fields as loaded: the range at its default
     // (box ticked, input disabled with the default), both Saves aria-disabled.
+    // 68 GQ.11: the gateway's controls left the page.
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     expect: [
-      { selector: 'main fieldset', count: 4 },
+      { selector: 'main fieldset', count: 3 },
       { selector: '#settings-range-box:checked', count: 1 },
       { selector: '#settings-range-control:disabled[value="23620-23699"]', count: 1 },
-      { selector: '#settings-gateway-mode-only:checked', count: 1 },
-      { selector: '#settings-gateway-box-0:checked', count: 1 },
-      { selector: '#settings-gateway-box-1:not(:checked)', count: 1 },
-      { selector: '#settings-gateway-port-control[value="23600"]', count: 1 },
-      { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 3 },
+      { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 2 },
     ],
   },
   {
-    name: 'settings-network-gateway-saved',
-    // 55 NS4c.6: a running gateway saved on a new address: the status says
-    // it is restarting there.
+    name: 'settings-gateway-saved',
+    // 55 NS4c.6, as 68 GQ.1 moves the section to the Gateway page and GQ.7
+    // gives its answer: a running gateway saved on a new port: the status
+    // says it is restarting with the new settings.
     set: 'session=admin&settings=gwlocal&settingsput=ok',
-    hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    hash: '#/settings/gateway',
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="status"]:has-text("${S['settings-gateway-bind-saved-restarting'].split('{0}')[0]}")` },
+      { fill: '#gateway-settings-port-control', value: '23610', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: `main p[role="status"]:has-text("${S['settings-gateway-settings-saved-restarting'].slice(0, 30)}")` },
     ],
   },
   {
@@ -2909,7 +2904,7 @@ const STATES = [
     // field, the input marked and focused.
     set: 'session=admin&settings=ok&settingsput=hold',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { click: '#settings-range-box', then: '#settings-range-control:enabled' },
       { fill: '#settings-range-control', value: '23590-23610', then: '#settings-range-save:not([aria-disabled])' },
@@ -2918,118 +2913,126 @@ const STATES = [
     ],
   },
   {
-    name: 'settings-network-gateway-unavailable',
-    // 55 NS4c.7, NS4c.11: a long IPv6 address refused: the text wraps in the
-    // control column, no sideways scroll at 320 px.
+    name: 'settings-gateway-unavailable',
+    // 55 NS4c.7, NS4c.11, as 68 GQ.1 moves the section: a long IPv6 address
+    // refused: the text wraps in the control column, no sideways scroll at
+    // 320 px.
     set: 'session=admin&settings=ok&settingsput=unavailable',
-    hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    hash: '#/settings/gateway',
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: '#settings-gateway-port-error' },
+      { fill: '#gateway-settings-port-control', value: '23610', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-port-error' },
     ],
   },
   {
-    name: 'settings-network-clash',
-    // 55 NS4c.9: the gateway's line changed elsewhere: the clash line under
-    // the field with Use this value, the section's alert, the value kept.
+    name: 'settings-gateway-clash',
+    // 55 NS4c.9, as 68 GQ.1 moves the section and GQ.9 gives its answer: the
+    // gateway's line changed elsewhere: the clash line under the field with
+    // Use this value, the section's alert, the value kept.
     set: 'session=admin&settings=ok&settingsput=conflict',
-    hash: '#/settings/network',
+    hash: '#/settings/gateway',
     probe: 'clash-geometry',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: '#settings-gateway-elsewhere' },
-      { wait: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['settings-rebased'].slice(0, 20)}")` },
+      { fill: '#gateway-settings-port-control', value: '23610', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-elsewhere' },
+      { wait: `main p[role="alert"]:has-text("${S['save-rebased-clash'].slice(0, 20)}")` },
     ],
   },
   {
-    name: 'settings-network-save-alert',
-    // 55 NS4c.8: the manager did not answer the save: the section's alert.
+    name: 'settings-gateway-save-alert',
+    // 55 NS4c.8, as 68 GQ.1 moves the section and GQ.10 gives its answer: the
+    // manager did not answer the save: the section's alert.
     set: 'session=admin&settings=ok&settingsput=down',
-    hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    hash: '#/settings/gateway',
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
-      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['api-client-unavailable'].slice(0, 20)}")` },
+      { fill: '#gateway-settings-port-control', value: '23610', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: `main p[role="alert"]:has-text("${S['api-client-unavailable'].slice(0, 20)}")` },
     ],
   },
   {
-    name: 'settings-network-gateway-bind',
-    // 66a BC.1 to BC.5: the gateway's Bind choice with Only these, localhost
-    // and eno1 ticked: the three rows with their address lines (the long
-    // interface name and its long public IPv6 address among them: no sideways
-    // scroll at 320 px), the reach line for the network, Save enabled.
+    name: 'settings-gateway-bind',
+    // 66a BC.1 to BC.5, as 68 GQ.1 moves the section to the Gateway page: the
+    // gateway's Bind choice with Only these, localhost and eno1 ticked: the
+    // three rows with their address lines (the long interface name and its
+    // long public IPv6 address among them: no sideways scroll at 320 px), the
+    // reach line for the network, Save enabled.
     set: 'session=admin&settings=ok',
-    hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    hash: '#/settings/gateway',
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { click: '#settings-gateway-box-1', then: '#settings-gateway-box-1:checked' },
-      { wait: '#settings-gateway-box-0:checked' },
-      { wait: '#settings-gateway-box-2:not(:checked)' },
-      { wait: '#settings-gateway-save:not([aria-disabled])' },
-      { wait: `#settings-gateway-reach:has-text("${S['bind-reach-network'].slice(0, 25)}")` },
-      { wait: '#settings-gateway-line-1:has-text("192.168.50.210")' },
-      { wait: '#settings-gateway-line-2:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
+      { click: '#gateway-settings-box-1', then: '#gateway-settings-box-1:checked' },
+      { wait: '#gateway-settings-box-0:checked' },
+      { wait: '#gateway-settings-box-2:not(:checked)' },
+      { wait: '#gateway-settings-save:not([aria-disabled])' },
+      { wait: `#gateway-settings-reach:has-text("${S['bind-reach-network'].slice(0, 25)}")` },
+      { wait: '#gateway-settings-line-1:has-text("192.168.50.210")' },
+      { wait: '#gateway-settings-line-2:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
     ],
   },
   {
-    name: 'settings-network-gateway-public-confirm',
-    // 66a BC.8: a choice with a public address (the long interface): Save
-    // opens the confirm group naming it, the focus on Cancel.
+    name: 'settings-gateway-public-confirm',
+    // 66a BC.8, as 68 GQ.1 moves the section: a choice with a public address
+    // (the long interface): Save opens the confirm group naming it, the focus
+    // on Cancel.
     set: 'session=admin&settings=ok',
-    hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    hash: '#/settings/gateway',
+    expect: [{ selector: '#gateway-settings-port-control', count: 1 }],
     opens: [
-      { click: '#settings-gateway-box-2', then: '#settings-gateway-box-2:checked' },
-      { click: '#settings-gateway-save', then: '#settings-gateway-confirm' },
-      { wait: '#settings-gateway-confirm-public:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
-      { wait: '#settings-gateway-confirm-cancel:focus' },
+      { click: '#gateway-settings-box-2', then: '#gateway-settings-box-2:checked' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-confirm' },
+      { wait: '#gateway-settings-confirm-public:has-text("2001:db8:1234:5678:9abc:def0:1234:5678")' },
+      { wait: '#gateway-settings-confirm-cancel:focus' },
     ],
   },
   {
-    name: 'settings-network-gateway-read-failed',
-    // 66a 2.3, BC.11: the interface list could not be read: localhost with its
-    // fixed line, the failed text and Read the interfaces again.
+    name: 'settings-gateway-read-failed',
+    // 66a 2.3, BC.11, as 68 GQ.1 moves the section: the interface list could
+    // not be read: localhost with its fixed line, the failed text and Read
+    // the interfaces again.
     set: 'session=admin&settings=ok&ifaces=down',
-    hash: '#/settings/network',
+    hash: '#/settings/gateway',
     expect: [
-      { selector: 'main fieldset', count: 4 },
-      { selector: '#settings-gateway-box-0:checked', count: 1 },
+      { selector: '#gateway-settings-port-control', count: 1 },
+      { selector: '#gateway-settings-box-0:checked', count: 1 },
       { selector: 'main', text: S['bind-read-failed'] },
       { selector: `main button:has-text("${S['bind-read-again']}")`, count: 1 },
     ],
   },
   {
-    name: 'settings-network-gateway-all',
-    // 66a decision 1: All interfaces chosen: the boxes stay listed, disabled.
+    name: 'settings-gateway-all',
+    // 66a decision 1, as 68 GQ.1 moves the section: All interfaces chosen:
+    // the boxes stay listed, disabled.
     set: 'session=admin&settings=gwactive',
-    hash: '#/settings/network',
+    hash: '#/settings/gateway',
     expect: [
-      { selector: 'main fieldset', count: 4 },
-      { selector: '#settings-gateway-mode-all:checked', count: 1 },
-      { selector: '#settings-gateway-box-0:disabled', count: 1 },
-      { selector: '#settings-gateway-box-1:disabled', count: 1 },
-      { selector: '#settings-gateway-box-2:disabled', count: 1 },
-      { selector: '#settings-gateway-reach', text: S['bind-reach-network'] },
+      { selector: '#gateway-settings-mode-all:checked', count: 1 },
+      { selector: '#gateway-settings-box-0:disabled', count: 1 },
+      { selector: '#gateway-settings-box-1:disabled', count: 1 },
+      { selector: '#gateway-settings-box-2:disabled', count: 1 },
+      { selector: '#gateway-settings-reach', text: S['bind-reach-network'] },
     ],
   },
   {
     name: 'settings-network-web-confirm',
     // 57 WA.2, WA.4, WA.12 (66b BW.2, BW.3): the web UI saved on localhost
-    // moved to localhost and eno1 while the gateway's section is dirty: the
+    // moved to localhost and eno1 while the instances' range is dirty: the
     // confirm group in the control column with the network and the unsaved
-    // Notices, the focus on Cancel.
+    // Notices, the focus on Cancel. 68 GQ.11: the range is the section that
+    // makes the page dirty now.
     set: 'session=admin&settings=webpinned',
     hash: '#/settings/network',
     probe: 'web-confirm-geometry',
     expect: [
-      { selector: 'main fieldset', count: 4 },
+      { selector: 'main fieldset', count: 3 },
       { selector: '#settings-web-mode-only:checked', count: 1 },
       { selector: '#settings-web-box-0:checked', count: 1 },
     ],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-range-box', then: '#settings-range-control:enabled' },
+      { fill: '#settings-range-control', value: '23600-23650' },
       { click: '#settings-web-box-1', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
       { wait: '#settings-web-confirm #settings-web-confirm-network' },
@@ -3046,7 +3049,7 @@ const STATES = [
     set: 'session=admin&settings=webpinned',
     hash: '#/settings/network',
     expect: [
-      { selector: 'main fieldset', count: 4 },
+      { selector: 'main fieldset', count: 3 },
       { selector: '#settings-web-mode-only:checked', count: 1 },
     ],
     opens: [
@@ -3070,11 +3073,12 @@ const STATES = [
     probe: 'local-notice-geometry',
     textProbe: 'local-notice-text',
     expect: [
-      { selector: 'main fieldset', count: 4 },
+      { selector: 'main fieldset', count: 3 },
       { selector: '#settings-web-mode-all:checked', count: 1 },
     ],
     opens: [
-      { fill: '#settings-gateway-port-control', value: '23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-range-box', then: '#settings-range-control:enabled' },
+      { fill: '#settings-range-control', value: '23600-23650' },
       { click: '#settings-web-mode-only', then: '#settings-web-mode-only:checked' },
       { click: '#settings-web-box-0', then: '#settings-web-box-0:checked' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -3092,7 +3096,7 @@ const STATES = [
     set: 'session=admin&settings=ok&settingsput=moved',
     hash: '#/settings/network',
     probe: 'moved-panel-geometry',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-web-port-control', value: '23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -3119,7 +3123,7 @@ const STATES = [
     set: 'session=admin&settings=webv6&settingsput=moved',
     hash: '#/settings/network',
     probe: 'moved-panel-geometry',
-    expect: [{ selector: 'main fieldset', count: 4 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-web-port-control', value: '23611', then: '#settings-web-save:not([aria-disabled])' },
       { click: '#settings-web-save', then: '#settings-web-confirm' },
@@ -3286,10 +3290,11 @@ const STATES = [
   {
     name: 'settings-gateway',
     // 58 GS.1, GS.2, GS.9: the gateway off and stopped: the Switch unchecked
-    // with Off and Stopped beside it, three facts (Source, Address with its
-    // link to Network, the client base URL with Copy: 60 CU.1), the loopback
-    // note once. Brief 61 GK.1, GK.3: the API keys card last, in place of the
-    // keys line, its table of two keys.
+    // with Off and Stopped beside it, two facts (Source and the client base
+    // URL with Copy: 60 CU.1); 68 GQ.1: the Address row and its link are
+    // gone, the Address and limits section sits under the list. Brief 61
+    // GK.1, GK.3: the API keys card last, in place of the keys line, its
+    // table of two keys.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
     probe: 'gateway-switch-row',
@@ -3304,11 +3309,10 @@ const STATES = [
       { selector: '#settings-gateway-state', text: S['instance-state-inactive'] },
       { selector: '#settings-gateway-hint', text: S['settings-gateway-hint'] },
       { selector: 'main dl.assets', count: 1 },
-      { selector: 'main dt', count: 3 },
-      { selector: '#settings-gateway-address-change', text: S['settings-gateway-address-change'] },
+      { selector: 'main dt', count: 2 },
+      { selector: '#gateway-settings-reach', text: S['instance-address-local'] },
       { selector: '#settings-gateway-client-url', text: 'http://127.0.0.1:23600/v1' },
       { selector: '#settings-gateway-client-url-copy', count: 1 },
-      { selector: 'main p.intro', text: S['instance-address-local'], count: 1 },
       { selector: '#settings-gateway-note', absent: true },
       { selector: 'main h2', text: S['gateway-keys-title'], count: 1 },
       { selector: '#gateway-keys table.gateway-keys tbody tr', count: 2 },
@@ -3495,6 +3499,200 @@ const STATES = [
     expect: [{ selector: '#gateway-keys-new', count: 1 }],
   },
   {
+    name: 'settings-gateway-open-network',
+    // 68 NK.1, NK.2: no key, the gateway open to the network and switched on:
+    // the warning Notice and its Create a key button in the keyless region
+    // under the Switch.
+    set: 'session=admin&settings=gwactive&gwopen=network',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#settings-gateway-open p.notice', text: S['settings-gateway-open-network'] },
+      { selector: '#settings-gateway-open-create', text: S['settings-gateway-open-create'] },
+    ],
+  },
+  {
+    name: 'settings-gateway-open-network-off',
+    // 68 NK.3, decision 1: no key, the gateway open to the network but
+    // switched off: the plain line before the click, no Notice and no button,
+    // and the Switch's description names it last.
+    set: 'session=admin&settings=ok&gwopen=network',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#settings-gateway-open-note', text: S['settings-gateway-open-network-off'] },
+      { selector: '#settings-gateway-open p.notice', absent: true },
+      { selector: '#settings-gateway-open-create', absent: true },
+      { selector: '#settings-gateway-switch[aria-describedby$="settings-gateway-open-note"]', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-open-loopback',
+    // 68 NK.4: no key, the gateway on the loopback bind: the calm note, no
+    // Notice and no button, the Switch's description without the note.
+    set: 'session=admin&settings=ok&gwopen=loopback',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#settings-gateway-open-note', text: S['settings-gateway-open-loopback'] },
+      { selector: '#settings-gateway-open p.notice', absent: true },
+      { selector: '#settings-gateway-open-create', absent: true },
+      { selector: '#settings-gateway-switch[aria-describedby$="settings-gateway-open-note"]', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-open-create',
+    // 68 NK.5: the warning's Create a key opens the keys card's form, the
+    // focus on Name.
+    set: 'session=admin&settings=gwactive&gwopen=network',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#settings-gateway-open-create', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+    ],
+    expect: [
+      { selector: '#settings-gateway-open-create', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-key-delete-last',
+    // 68 NK.7: the one key's delete opened: the last key's question and the
+    // network Notice (the gateway's bind reaches beyond the machine) inside
+    // the confirm group.
+    set: 'session=admin&settings=gwactive&gwkeys=one',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-key-delete-3f2a9c01', then: '#gateway-keys tr.confirm-row' },
+      { wait: '#confirm-cancel:focus' },
+      { wait: `#gateway-keys [role="group"] p:has-text("${S['gateway-key-delete-last-question'].split('{0}')[0]}")` },
+      { wait: `#gateway-keys [role="group"] p.notice:has-text("${S['gateway-key-delete-last-network']}")` },
+    ],
+    // `expect` is read before `opens`: the one row proves the page loaded.
+    expect: [
+      { selector: '#gateway-keys table.gateway-keys tbody tr', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings',
+    // 68 GQ.2, GQ.3: the limits section at rest, the file holding no line:
+    // the four Default boxes ticked over the figures in use, the memory line
+    // 32 x 32 = 1 GiB.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: 'main h2', text: S['settings-gateway-settings-title'] },
+      { selector: '#gateway-settings-in-flight-box:checked', count: 1 },
+      { selector: '#gateway-settings-queue-length-box:checked', count: 1 },
+      { selector: '#gateway-settings-queue-wait-box:checked', count: 1 },
+      { selector: '#gateway-settings-body-size-box:checked', count: 1 },
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+      { selector: '#gateway-settings-queue-off', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-running',
+    // 68 GQ.4: the gateway running: the restart note before Save and Save's
+    // restart verb.
+    set: 'session=admin&settings=gwactive',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#gateway-settings-restart-note', text: S['settings-gateway-restart-note'] },
+      { selector: '#gateway-settings-save', text: S['settings-gateway-settings-save-restart'] },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-set',
+    // 68 GQ.2, GQ.3: the file holding lines (`gwrow=set`): the four boxes
+    // unticked over them, the queue-off line over the 0, the memory line
+    // 48 x 64 = 3 GiB.
+    set: 'session=admin&settings=ok&gwrow=set',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#gateway-settings-in-flight-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-queue-length-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-queue-wait-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-body-size-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-queue-off', text: S['settings-gateway-queue-off'] },
+      { selector: '#gateway-settings-memory', text: '3 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-check',
+    // 68 GQ.6: 5000 typed over Requests in flight, past the 1024 bound: Save
+    // marks the field with the number error and the section's alert, the
+    // focus on the input, and nothing is sent.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-in-flight-box', then: '#gateway-settings-in-flight-control:not([disabled])' },
+      { fill: '#gateway-settings-in-flight-control', value: '5000', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-in-flight-error' },
+      { wait: `main p[role="alert"]:has-text("${S['save-invalid'].slice(0, 20)}")` },
+      { wait: '#gateway-settings-in-flight-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-refused',
+    // 68 GQ.8: the save refused 422 gateway-in-flight-invalid (the stub's
+    // fixed refusal of 2000): the error under Requests in flight with the
+    // refused value, the focus on its input, nothing saved.
+    set: 'session=admin&settings=ok&gqput=inflight',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-in-flight-box', then: '#gateway-settings-in-flight-control:not([disabled])' },
+      { fill: '#gateway-settings-in-flight-control', value: '64', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-in-flight-error' },
+      { wait: '#gateway-settings-in-flight-error:has-text("2000")' },
+      { wait: '#gateway-settings-in-flight-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-max',
+    // 68 GQ.13: 1024 and 1024 typed, the memory line 1 TiB past the node's
+    // 64 GiB of RAM (the stub's `ram` at its default): the same element drawn
+    // as a Notice. The production read of GET /api/node/devices lands with
+    // GQ5b; until then the line stays plain and this state is red, as it asks.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-in-flight-box', then: '#gateway-settings-in-flight-control:not([disabled])' },
+      { fill: '#gateway-settings-in-flight-control', value: '1024', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-body-size-box', then: '#gateway-settings-body-size-control:not([disabled])' },
+      { fill: '#gateway-settings-body-size-control', value: '1024', then: '#gateway-settings-save:not([aria-disabled])' },
+      { wait: '#gateway-settings-memory.notice:has-text("1 TiB")' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-settings-ram-unknown',
+    // 68 GQ.13: the node's RAM unknown (`ram=zero`, the host's "no figure"):
+    // 1024 and 1024 typed, the memory line stays the plain one at 1 TiB, no
+    // Notice.
+    set: 'session=admin&settings=ok&ram=zero',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-in-flight-box', then: '#gateway-settings-in-flight-control:not([disabled])' },
+      { fill: '#gateway-settings-in-flight-control', value: '1024', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-body-size-box', then: '#gateway-settings-body-size-control:not([disabled])' },
+      { fill: '#gateway-settings-body-size-control', value: '1024', then: '#gateway-settings-save:not([aria-disabled])' },
+      { wait: '#gateway-settings-memory:not(.notice):has-text("1 TiB")' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
     name: 'settings-gateway-stale',
     // 63 SL.1 to SL.3, SL.12: the poll's first read answers, every later one
     // is 503: from the read 15 s after the last good answer the stale-state
@@ -3590,7 +3788,8 @@ const STATES = [
   {
     name: 'settings-gateway-active',
     // 58 GS.2, GS.9: on and running on a non-loopback address: the Switch
-    // checked, the network line in place of the loopback note.
+    // checked, the state Running. 68 GQ.1: the section's reach line says the
+    // exposure the old Address row and its network note named.
     set: 'session=admin&settings=gwactive',
     hash: '#/settings/gateway',
     probe: 'gateway-switch-row',
@@ -3598,7 +3797,7 @@ const STATES = [
       { selector: '#settings-gateway-switch:checked', count: 1 },
       { selector: '#settings-gateway-word', text: S['instances-boot-on'] },
       { selector: '#settings-gateway-state', text: S['instance-state-active'] },
-      { selector: 'main p.intro', text: S['settings-gateway-network'], count: 1 },
+      { selector: '#gateway-settings-reach', text: S['bind-reach-network'] },
       { selector: 'main p.intro', text: S['instance-address-local'], absent: true },
       // 60 CU.2: the wildcard 0.0.0.0 shown as the page's host (the check
       // serves on 127.0.0.1).
@@ -5892,7 +6091,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&gqput=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

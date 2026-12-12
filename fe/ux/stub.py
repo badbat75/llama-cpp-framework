@@ -128,6 +128,12 @@ STATE = {
     "pname": "short",
     "load": "fast",
     "node": "ok",
+    # Brief 70 (MT.27): GET /api/node/metrics, the node page's Usage section.
+    # `live` (the default) answers the node state's rows as the observer's
+    # cards, `nosample` the observer with no sample yet, `nvidia` cards whose
+    # driver reports no memory, `down` the observer not answering, and `long`
+    # the 32 rows of node=long, each with its reading.
+    "metrics": "live",
     # Brief 33 (the states `hf-*` of check.js; fe/briefs/33-hf-account.md,
     # section 8): the node's Hugging Face account, as GET /api/hf/account
     # answers it. `none` (the app id set, no account), `unconfigured` (no app
@@ -301,13 +307,30 @@ STATE = {
     "gwlive": "none",
     # Brief 61 section 5: GET and DELETE /api/gateway/keys as `two` (two keys,
     # the second with a 64-character name of no space; a DELETE 204 removes the
-    # row), `empty` (no key), `full` (as `two`; the create, GK2b, answers 409
+    # row), `one` (the list's first key alone, the last key's delete of 68
+    # NK.7), `empty` (no key), `full` (as `two`; the create, GK2b, answers 409
     # api-keys-full), `badname` (as `two`; the create answers 422
     # api-key-name-invalid on the field name) or `broken` (every route 502
     # api-key-record-invalid Sha256). A create of `two` answers 201 with a key
     # of 77 characters and the list then holds it. Every /__set carrying it
     # forgets the deletions and the creates.
     "gwkeys": "two",
+    # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
+    # GET /api/settings and in the GET and the PUT 200 of
+    # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
+    # gives the `gateway` row the file's lines (inFlight 48, queueLength 0,
+    # queueWait 30, bodySize 64), the default carrying none. `ram=` shapes the
+    # `ramMib` of GET /api/node/devices: `ok` (65536, the default), `zero` (the
+    # host's "no figure") or `down` (503 for that route alone, 68 GQ.13).
+    # `gqput=` shapes PUT /api/settings/gateway for the limits' saves: `ok`
+    # (204), `inflight` (422 gateway-in-flight-invalid), `clash` (409
+    # node-setting-changed, the read after it answering queueLength 512) or
+    # `down` (503); `none` leaves the route to `settingsput=`. Every /__set
+    # carrying gqput forgets the stored figures and the clash.
+    "gwopen": "no",
+    "gwrow": "default",
+    "ram": "ok",
+    "gqput": "none",
     # Brief 63 section 5: `stale=on` answers GET /api/gateway/enabled,
     # /api/instances, /api/downloads and /api/hf/account as today to the first
     # request of each after the /__set that carried it, and 503
@@ -345,6 +368,14 @@ CONFLICT_STORED = {
 }
 # The gateway unit a PUT /api/gateway/enabled left (brief 58), over the read's.
 GATEWAY_STORED = {}
+# The gateway row's line a `gqput=clash` write meets (brief 68 section 8.2):
+# queueLength as it changed elsewhere, stored by the first 409.
+GATEWAY_CONFLICT_STORED = {}
+# The gateway's four limits a PUT /api/settings/gateway stored (brief 68 GQ.5):
+# each figure's line as the file holds it (null: absent), over the read's; and
+# the `gateway` row's revision, bumped by every stored save.
+GATEWAY_FIGS_STORED = {}
+GATEWAY_REV = ["g1"]
 # The default each row of GET /api/settings carries (55 NS4c.1).
 SETTINGS_DEFAULTS = {
     "web.listen": "127.0.0.1:23601",
@@ -433,10 +464,39 @@ def settings_read(body):
                 row.pop(k, None)
         if key in ("web.listen", "gateway.listen") and "bind" not in row:
             bind_fields(row, stored)
+    # The gateway's limits row: the lines `gwrow=set` gives (brief 68 section
+    # 8.2), the line a `gqput=clash` stored and the lines a PUT stored (brief
+    # 68 GQ.5), the row's revision bumped with them.
+    figs = out["settings"].get("gateway")
+    if isinstance(figs, dict):
+        if STATE["gwrow"] == "set":
+            for name, number in (
+                ("inFlight", 48), ("queueLength", 0), ("queueWait", 30), ("bodySize", 64),
+            ):
+                fig = figs.get(name)
+                if isinstance(fig, dict):
+                    fig["value"] = number
+                    fig["effective"] = number
+        for name, number in GATEWAY_CONFLICT_STORED.items():
+            fig = figs.get(name)
+            if isinstance(fig, dict):
+                fig["value"] = number
+                fig["effective"] = number
+        for name, number in GATEWAY_FIGS_STORED.items():
+            fig = figs.get(name)
+            if isinstance(fig, dict):
+                fig["value"] = number
+                if number is not None:
+                    fig["effective"] = number
+        figs["revision"] = GATEWAY_REV[0]
     if GATEWAY_STORED:
         out["gateway"] = dict(GATEWAY_STORED)
         if not GATEWAY_STORED["installed"]:
             out["settings"]["gateway.listen"] = {"value": None, "effective": None, "reason": None, "default": SETTINGS_DEFAULTS["gateway.listen"]}
+    # The unit's `open` word (brief 68 NK2), shaped by `gwopen=`, last so it
+    # lands on a stored unit too.
+    if isinstance(out.get("gateway"), dict):
+        out["gateway"]["open"] = STATE["gwopen"]
     return out
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -995,6 +1055,17 @@ SETTINGS = {
         "gateway.listen": {"value": "127.0.0.1:23600", "effective": "127.0.0.1:23600", "reason": None},
         "node.engine-ports": {"value": None, "effective": "23620-23699", "reason": None},
         "node.models-dir": {"value": None, "effective": "/var/lib/private-ai/models", "reason": None},
+        # Brief 68 GQ.2: the gateway's four limits, every line absent (the
+        # defaults in use); a PUT /api/settings/gateway stores the file's
+        # lines (GATEWAY_FIGS_STORED) and the row's revision.
+        "gateway": {
+            "inFlight": {"effective": 32},
+            "queueLength": {"effective": 256},
+            "queueWait": {"effective": 30},
+            "bodySize": {"effective": 32},
+            "revision": "g1",
+            "reason": None,
+        },
     },
     "gateway": {"installed": True, "enabled": False, "state": "inactive"},
     "gatewaySource": "manager",
@@ -1333,6 +1404,35 @@ def failure_fields():
 
 NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG, "live": NODE_LIVE, "mixed": NODE_MIXED, "readfailed": NODE_READFAILED}
 
+# Brief 70 (MT.27): the node page's Usage section, GET /api/node/metrics. The
+# observer's latest sample: `readAt` the moment of it, the cards in bus order
+# (each a reading's figures or its reason), the system memory and the CPU load.
+METRICS_READ_AT = "2026-12-12T09:14:03Z"
+
+
+def metrics_cards(gpus):
+    # A node state's rows as the observer's cards: each row's memory as its
+    # reading and its reason as the card's.
+    cards = []
+    for row in gpus:
+        card = {"pci": row["pci"], "reason": row["memoryReason"]}
+        if row["memory"] is not None:
+            card["totalMib"] = row["memory"]["totalMib"]
+            card["usedMib"] = row["memory"]["usedMib"]
+        cards.append(card)
+    return cards
+
+
+def metrics_doc(cards, read_at=METRICS_READ_AT):
+    return {
+        "readAt": read_at,
+        "gpus": cards,
+        "ram": {"totalMib": 65536, "usedMib": 21000},
+        "ramReason": None,
+        "cpu": {"busyPermille": 250},
+        "cpuReason": None,
+    }
+
 # GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the body of
 # the state `hf=`, or None where the manager did not answer (the 503 route).
 HF_LONG_NAME = "a" * 96
@@ -1416,6 +1516,12 @@ class Handler(SimpleHTTPRequestHandler):
                 STATE[k] = v[0]
                 if k == "settingsput":
                     SETTINGS_STORED.clear()
+                    GATEWAY_FIGS_STORED.clear()
+                    GATEWAY_REV[0] = "g1"
+                if k == "gqput":
+                    GATEWAY_FIGS_STORED.clear()
+                    GATEWAY_REV[0] = "g1"
+                    GATEWAY_CONFLICT_STORED.clear()
                 if k == "gatewayput":
                     GATEWAY_STORED.clear()
                 if k == "gwlive":
@@ -1466,7 +1572,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(502, {"key": "api-key-record-invalid", "args": ["Sha256"]})
             if STATE["gwkeys"] == "empty":
                 return self.json(200, {"keys": []})
-            listed = GW_KEYS + GW_KEYS_ADDED
+            base = GW_KEYS[:1] if STATE["gwkeys"] == "one" else GW_KEYS
+            listed = base + GW_KEYS_ADDED
             return self.json(200, {"keys": [k for k in listed if k["id"] not in GW_KEYS_DELETED]})
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
@@ -1493,9 +1600,41 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/node/devices":
             if STATE["devicesfail"] == "503":
                 return self.json(503, {"key": "client-unavailable", "args": []})
-            if STATE["probe"] == "node":
-                return self.json(200, DEVICES_NODE)
-            return self.json(200, DEVICES)
+            # Brief 68 GQ.13, section 8.2: the host's RAM travels with the
+            # probe; `ram=zero` the host's "no figure" and `ram=down` the
+            # failed read, each leaving the Gateway page its plain memory
+            # line.
+            if STATE["ram"] == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            body = dict(DEVICES_NODE if STATE["probe"] == "node" else DEVICES)
+            body["ramMib"] = 0 if STATE["ram"] == "zero" else 65536
+            return self.json(200, body)
+        # Brief 70 (MT.27): the node page's Usage section reads the live
+        # figures from here, `metrics=` shaping the answer (STATE above).
+        if p == "/api/node/metrics":
+            mode = STATE["metrics"]
+            if mode == "down":
+                return self.json(503, {"key": "metrics-unavailable", "args": []})
+            if mode == "nosample":
+                return self.json(200, metrics_doc([], read_at=None))
+            if mode == "nvidia":
+                return self.json(
+                    200,
+                    metrics_doc(
+                        [
+                            {"pci": row["pci"], "reason": "memory-no-source"}
+                            for row in MIXED_GPUS
+                        ]
+                    ),
+                )
+            if mode == "long":
+                return self.json(200, metrics_doc(metrics_cards(LONG_GPUS)))
+            rows = NODE_BY_STATE.get(STATE["node"], NODE)["gpus"]
+            return self.json(200, metrics_doc(metrics_cards(rows or [])))
+        # Brief 70 part B: the history read of the range; the part A page reads
+        # it and shows none of its answer yet.
+        if p == "/api/node/metrics/history":
+            return self.json(200, {"range": "24h", "step": 120, "series": []})
         if p == "/api/hf/account":
             if STATE["hf"] == "down":
                 return self.json(503, {"key": "client-unavailable", "args": []})
@@ -1921,11 +2060,77 @@ class Handler(SimpleHTTPRequestHandler):
             if mode == "notinstalled":
                 GATEWAY_STORED.update({"installed": False, "enabled": False, "state": "inactive"})
                 return self.json(422, {"key": "gateway-not-installed", "args": []})
+            # The answer carries the unit's `open` word (brief 68 NK2, section
+            # 8.2), as the read's does.
             if mode == "failed":
                 GATEWAY_STORED.update({"installed": True, "enabled": True, "state": "failed"})
-                return self.json(200, {"installed": True, "enabled": True, "state": "activating"})
+                return self.json(200, {"installed": True, "enabled": True, "state": "activating", "open": STATE["gwopen"]})
             GATEWAY_STORED.update({"installed": True, "enabled": on, "state": "active" if on else "inactive"})
-            return self.json(200, {"installed": True, "enabled": on, "state": "activating" if on else "deactivating"})
+            return self.json(200, {"installed": True, "enabled": on, "state": "activating" if on else "deactivating", "open": STATE["gwopen"]})
+        # Brief 68 section 8.2: `gqput=` shapes the limits' saves on their own
+        # (the state `settings-gateway-settings-refused` of check.js): `ok`
+        # (the bff's 204, the figures stored), `inflight` (the fixed 422 of a
+        # refused figure), `clash` (409 once, the fresh line stored, later
+        # writes landing) or `down` (503). `none` leaves the route to
+        # `settingsput=`.
+        if p == "/api/settings/gateway" and STATE["gqput"] != "none":
+            mode = STATE["gqput"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "inflight":
+                return self.json(422, {"key": "gateway-in-flight-invalid", "args": ["2000"], "field": "inFlight"})
+            if mode == "clash" and "queueLength" not in GATEWAY_CONFLICT_STORED:
+                GATEWAY_CONFLICT_STORED["queueLength"] = 512
+                return self.json(409, {"key": "node-setting-changed", "args": []})
+            try:
+                value = json.loads(body or b"{}").get("value", {})
+            except ValueError:
+                value = {}
+            if not isinstance(value, dict):
+                value = {}
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize"):
+                if name in value:
+                    GATEWAY_FIGS_STORED[name] = value[name]
+            GATEWAY_REV[0] = "g2"
+            self.send_response(204)
+            self.end_headers()
+            return
+        # Brief 68 GQ.5: the Gateway page's one Save, PUT /api/settings/gateway.
+        # The value holds only what changed: the address (bind and port
+        # together) and the limits that moved. Shaped by `settingsput=` like
+        # the Network page's saves (55 NS4c.12); the success is the bff's 204
+        # with no body (68 GQ.7).
+        if p == "/api/settings/gateway" and STATE["settingsput"] != "none":
+            try:
+                value = json.loads(body or b"{}").get("value", {})
+            except ValueError:
+                value = {}
+            if not isinstance(value, dict):
+                value = {}
+            mode = STATE["settingsput"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "unavailable":
+                return self.json(422, {"key": "node-listen-unavailable", "args": [str(value.get("port", ""))], "field": "gateway.listen"})
+            if (
+                mode == "conflict"
+                and "gateway.listen" in CONFLICT_STORED
+                and "gateway.listen" not in SETTINGS_STORED
+            ):
+                # The clash (55 NS4c.9): the first write of a section that
+                # changes elsewhere answers the 409 and stores the fresh line;
+                # later ones store what was sent and answer the 204.
+                SETTINGS_STORED["gateway.listen"] = CONFLICT_STORED["gateway.listen"]
+                return self.json(409, {"key": "node-setting-changed", "args": []})
+            if isinstance(value.get("bind"), str) and isinstance(value.get("port"), int):
+                SETTINGS_STORED["gateway.listen"] = {"bind": value["bind"], "port": value["port"]}
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize"):
+                if name in value:
+                    GATEWAY_FIGS_STORED[name] = value[name]
+            GATEWAY_REV[0] = "g2"
+            self.send_response(204)
+            self.end_headers()
+            return
         # Brief 55 NS4c.12: a save of the Network page, shaped by `settingsput=`.
         if p.startswith("/api/settings/") and STATE["settingsput"] != "none":
             setting = p[len("/api/settings/"):]

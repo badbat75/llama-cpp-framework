@@ -1161,6 +1161,10 @@ async fn a_check_that_outlives_the_sign_in_timeout_is_unavailable() {
         "the reply came after {took:?}: the request waited for the answer \
          ({HANG:?}) instead of answering at the bound ({SIGN_IN_TIMEOUT:?})"
     );
+    wait_until("the check reached the authenticator", || {
+        a.auth.calls_for("sleepy") >= 1
+    })
+    .await;
     assert_eq!(a.auth.calls_for("sleepy"), 1, "asked once");
 }
 
