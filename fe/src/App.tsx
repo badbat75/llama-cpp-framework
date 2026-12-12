@@ -1180,8 +1180,16 @@ function Page({
     )
   }
   if (route.page === 'settings-gateway') {
-    // The gateway's state and address, read at every arrival (brief 36, NS3b.3).
-    return <SettingsGateway onSignedOut={onSignedOut} />
+    // The gateway's state and address, read at every arrival (brief 36, NS3b.3);
+    // the Address and limits section reports its unsaved changes and its
+    // sign-in dialog renews the session (brief 68 GQ.1, GQ.5).
+    return (
+      <SettingsGateway
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+        onDirty={onDirty}
+      />
+    )
   }
   if (route.page === 'about') {
     // The versions of this host, read again at every arrival (13 N.7).

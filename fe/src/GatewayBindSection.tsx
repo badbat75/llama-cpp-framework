@@ -1,23 +1,32 @@
-// The Gateway section of the Network page (fe/briefs/66-bind-choice.md, slice
-// 66a): the Bind choice and the Port field of the gateway's address, saved on
-// its own through PUT /api/settings/gateway.listen with the object the bff takes
-// for a Bind choice ({value: {bind, port}, expected: revision}). A save whose
-// choice includes a public address asks first (decision 5): the confirm group
-// names the public addresses and its verb sends. After a 204 the section reads
-// the settings again and says the gateway is restarting or not running (BC.9).
-// A 422 refusal lands under the field its key names, dispatching on the key and
-// not on the reply's `field`, which is the setting's name; a 409 rebases the
-// section on the fresh line with the clash line and its Use this value (BC.10).
-// The web UI's section and the range keep SaveSection; this is the gateway's own
-// (DESIGN.md 5.2 "Section save").
+// The Address and limits section of the Gateway page (fe/briefs/68-gateway-settings.md,
+// slices GQ5a1 and GQ5a2; the Bind choice and the Port of
+// fe/briefs/66-bind-choice.md, slice 66a): where the gateway listens and how
+// many requests it takes on, saved by one Save through PUT
+// /api/settings/gateway with the members that changed ({value: {bind, port?,
+// inFlight?, queueLength?, queueWait?, bodySize?}, expected: the gateway row's
+// revision}). A save whose choice includes a public address asks first
+// (decision 5): the confirm group names the public addresses and its verb sends.
+// After a 204 the section reads the settings again and says the gateway is
+// restarting or not running (BC.9, GQ.7). A 422 refusal lands under the field
+// its key or its `field` names; a 409 rebases the section on the fresh row, a
+// field the user edited that changed elsewhere keeping the clash line and its
+// Use this value (BC.10, GQ.9). The web UI's section keeps SaveSection and the
+// shared helpers below; this is the gateway's own (DESIGN.md 5.2 "Section
+// save").
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { apiError, call, isRecord, sessionRevoked, type Reply } from './api.ts'
+import {
+  apiError,
+  call,
+  isRecord,
+  sessionEnded,
+  sessionRevoked,
+  type Reply,
+} from './api.ts'
 import {
   BindChoice,
   bindFieldsOf,
   canonicalBind,
-  choiceWords,
   firstTicked,
   listedRows,
   pendingRows,
@@ -26,8 +35,9 @@ import {
   type BindMode,
   type BindRow,
 } from './BindChoice.tsx'
-import { GroupField } from './Field.tsx'
+import { DefaultBoxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
+import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { Notice } from './Settings.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
@@ -39,7 +49,9 @@ import { t } from './strings.ts'
  * (55 NS4c.2, 36 NS3.9: it follows the reach line), null when the read carries
  * none. `legacy` is the earlier literal while the file holds no `Bind` (brief
  * 66, 2.4), null once the row is a choice; the section's Notice names it with
- * the file (66b). */
+ * the file (66b). `revision` is the `gateway.listen` row's revision; the
+ * gateway's own Save sends the `gateway` row's revision instead (GQ.5), so this
+ * section carries it without sending it. */
 export type Saved = {
   bind: string | null
   port: number | null
@@ -60,15 +72,48 @@ export function reasonOf(v: unknown): { key: string; args: string[] } | null {
     : apiError(row.reason)
 }
 
-/** The gateway row and unit's state of a read after the save (BC.9). */
-type ReadBack = Saved & { state: string }
+/** The gateway row and unit's state of a read after the save (BC.9, GQ.7). */
+type ReadBack = {
+  bind: string | null
+  port: number | null
+  revision: string
+  reason: { key: string; args: string[] } | null
+  legacy: string | null
+  figures: Figures
+  gatewayRevision: string
+  state: string
+  /** The listen row's effective address (GQ5a5 review D1), null when the
+   * row carries none. */
+  effective: string | null
+  /** The read's `open` (68 NK4) when it carries one as a string (GQ5a5
+   * review D2b); absent when it carries none. */
+  open?: string
+}
+
+/** The row a landed read leaves, said to the page after the section's own
+ * read (GQ5a5 review D1, D2b): the saved address the last key's delete
+ * Notice follows, and the read's `open` when it carries one, which the
+ * keyless region follows. */
+export type Landed = {
+  bind: string | null
+  effective: string | null
+  /** The read's `open` (68 NK4) when it carries one; absent when it carries
+   * none, the page then keeping its last known value. */
+  open?: string
+}
 
 /** The section's alert after a failure with no field or a 409: `signIn` adds
  * the Sign in button, `error` the error colour (the rebased words are no
  * error), as SaveSection's (55 NS4c.8). */
 type SectionAlert = { text: string; signIn: boolean; error: boolean }
 
-const SETTING = 'gateway.listen'
+/** The row the address lives in, and the row the four limits live in (GQ.2). */
+const SETTING_LISTEN = 'gateway.listen'
+const SETTING_GATEWAY = 'gateway'
+
+/** The file the section's legacy Notice names: the path stays a literal, not a
+ * string (66b BW.7). */
+const FILE = 'gateway.ini'
 
 /** The names a bind carries, in its order. */
 export function names(bind: string | null): string[] {
@@ -84,22 +129,6 @@ export function names(bind: string | null): string[] {
 export function initialMode(bind: string | null): BindMode {
   if (bind === 'all') return 'all'
   return bind === null ? 'none' : 'only'
-}
-
-/** The gateway row and the unit's state of a read: null when the body is not
- * one. The write's own body is not read (55 NS4c.6). */
-function readBack(body: unknown): ReadBack | null {
-  if (!isRecord(body) || !isRecord(body.settings)) return null
-  const fields = bindFieldsOf(body.settings[SETTING])
-  const unit = body.gateway
-  return {
-    bind: fields.bind,
-    port: fields.port,
-    revision: fields.revision,
-    reason: reasonOf(body.settings[SETTING]),
-    legacy: fields.legacy,
-    state: isRecord(unit) && typeof unit.state === 'string' ? unit.state : '',
-  }
 }
 
 /** The words a bind names for the clash line: `all` says all interfaces, else
@@ -221,57 +250,295 @@ export function refusalMark(
   return firstTicked(mode, rows, checked, savedNames)
 }
 
+/** One of the four limits of the `gateway` row (GQ.2): the file's line
+ * (`value`, null when the line is absent) and the figure in use. */
+export type Figure = { value: number | null; effective: number }
+
+/** The four limits of the `gateway` row (GQ.2). */
+export type Figures = {
+  inFlight: Figure
+  queueLength: Figure
+  queueWait: Figure
+  bodySize: Figure
+}
+
+/** The `gateway` row's four figures, null when the row or one of them is of
+ * another shape (the page's read fails with it, GQ.1). */
+export function figuresOf(v: unknown): Figures | null {
+  if (!isRecord(v)) return null
+  const one = (x: unknown): Figure | null => {
+    if (!isRecord(x)) return null
+    if (typeof x.effective !== 'number') return null
+    if (
+      x.value !== undefined &&
+      x.value !== null &&
+      typeof x.value !== 'number'
+    )
+      return null
+    return { value: x.value ?? null, effective: x.effective }
+  }
+  const inFlight = one(v.inFlight)
+  const queueLength = one(v.queueLength)
+  const queueWait = one(v.queueWait)
+  const bodySize = one(v.bodySize)
+  if (
+    inFlight === null ||
+    queueLength === null ||
+    queueWait === null ||
+    bodySize === null
+  )
+    return null
+  return { inFlight, queueLength, queueWait, bodySize }
+}
+
+/** The four limits, in the order the section shows them (GQ.2). */
+type FigureName = 'inFlight' | 'queueLength' | 'queueWait' | 'bodySize'
+
+/** One limit's control state: the Default box ticked (the input disabled,
+ * showing the figure in use) or not (the input holds the typed text). */
+type FigureState = { ticked: boolean; text: string }
+
+/** The control id prefix of each limit (GQ.1): `gateway-settings-<id>`. */
+const FIGURE_IDS: Record<FigureName, string> = {
+  inFlight: 'in-flight',
+  queueLength: 'queue-length',
+  queueWait: 'queue-wait',
+  bodySize: 'body-size',
+}
+
+/** Each limit's bounds and default, the page's constants from the architecture's
+ * table (the row carries none, GQ.2); the server checks again (principle 2). */
+const FIGURE_BOUNDS: Record<FigureName, { min: number; max: number }> = {
+  inFlight: { min: 1, max: 1024 },
+  queueLength: { min: 0, max: 4096 },
+  queueWait: { min: 1, max: 3600 },
+  bodySize: { min: 1, max: 1024 },
+}
+
+/** The four limits in the order the section shows them and the checks run in
+ * (GQ.2, GQ.6). */
+const FIGURE_NAMES: FigureName[] = [
+  'inFlight',
+  'queueLength',
+  'queueWait',
+  'bodySize',
+]
+
+/** Each limit's label, for the clash alert that names the clashing fields
+ * (GQ.9). A closure, as the refusal texts below: the strings file is read at
+ * the call, not at the module's load. */
+const FIGURE_LABEL: Record<FigureName, () => string> = {
+  inFlight: () => t('settings-gateway-in-flight'),
+  queueLength: () => t('settings-gateway-queue-length'),
+  queueWait: () => t('settings-gateway-queue-wait'),
+  bodySize: () => t('settings-gateway-body-size'),
+}
+
+/** Each limit's unit, for the clash line's value with its unit (GQ.9). A
+ * closure, as the labels above. The seconds and the MiB stay literals
+ * (AGENTS.md: units are not strings). */
+const FIGURE_UNIT: Record<FigureName, () => string> = {
+  inFlight: () => t('settings-gateway-unit-requests'),
+  queueLength: () => t('settings-gateway-unit-requests'),
+  queueWait: () => 's',
+  bodySize: () => 'MiB',
+}
+
+/** The area an error or a clash line lands in (GQ.6, GQ.9): the Bind choice,
+ * the Port, or one of the four limits. */
+type Area = 'bind' | 'port' | FigureName
+
+/** A field's error under it (GQ.6): the text and the control it marks, `all`,
+ * `port` or a row name for the Bind choice and the Port; a figure marks its
+ * input, which the caller looks up by name. */
+type FieldError = { text: string; invalid: string }
+
+/** The server's refusal key of each limit's 422 and the text it reads (GQ.8):
+ * the key without the `api-` prefix the strings file adds. */
+const FIGURE_REFUSAL: Record<
+  string,
+  { name: FigureName; text: (args: string[]) => string }
+> = {
+  'gateway-in-flight-invalid': {
+    name: 'inFlight',
+    text: (args) => t('api-gateway-in-flight-invalid', ...args),
+  },
+  'gateway-queue-length-invalid': {
+    name: 'queueLength',
+    text: (args) => t('api-gateway-queue-length-invalid', ...args),
+  },
+  'gateway-queue-wait-invalid': {
+    name: 'queueWait',
+    text: (args) => t('api-gateway-queue-wait-invalid', ...args),
+  },
+  'gateway-body-size-invalid': {
+    name: 'bodySize',
+    text: (args) => t('api-gateway-body-size-invalid', ...args),
+  },
+}
+
+/** The control state a loaded figure reads: the box ticked and the input
+ * showing the figure in use when the file holds no line, else the box unticked
+ * and the input filled with the line (GQ.2). */
+function figState(f: Figure): FigureState {
+  return {
+    ticked: f.value === null,
+    text: f.value === null ? String(f.effective) : String(f.value),
+  }
+}
+
+/** One limit dirty over a loaded control state (GQ.5): the box's tick
+ * differs, or an unticked input holds another figure. The unticked figure
+ * compares as a number, so `05` over a loaded `5` is clean (GQ5a review
+ * S4); any other text is dirty, the save's checks say so (GQ.6). */
+function figIsDirty(st: FigureState, base: FigureState): boolean {
+  if (st.ticked !== base.ticked) return true
+  if (st.ticked) return st.text !== base.text
+  const text = st.text.trim()
+  if (!/^\d+$/.test(text)) return true
+  return Number(text) !== Number(base.text.trim())
+}
+
+/** The figure a control state reads for the memory line (GQ.3): the box's
+ * effective figure when ticked, else the input's number when it is a whole
+ * number within the bounds, null when it is not (the line then reads
+ * incomplete). */
+function figValue(
+  f: Figure,
+  st: FigureState,
+  bounds: { min: number; max: number },
+): number | null {
+  if (st.ticked) return f.effective
+  const trimmed = st.text.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  const n = Number(trimmed)
+  if (n < bounds.min || n > bounds.max) return null
+  return n
+}
+
+/** The memory line's `{0}` (GQ.3): the product in MiB, written as MiB under
+ * 1024, as GiB under 1 048 576, else as TiB, one decimal with a trailing `.0`
+ * dropped. The units stay in the code (AGENTS.md: units are not strings). */
+function memoryWords(mib: number): string {
+  const rounded = (n: number): string => {
+    const r = Math.round(n * 10) / 10
+    return Number.isInteger(r) ? `${r}` : r.toFixed(1)
+  }
+  if (mib < 1024) return `${rounded(mib)} MiB`
+  if (mib < 1048576) return `${rounded(mib / 1024)} GiB`
+  return `${rounded(mib / 1048576)} TiB`
+}
+
+/** The gateway row and the unit's state of a read: null when the body is not
+ * one or the `gateway` row carries no figures. The write's own body is not read
+ * (55 NS4c.6). */
+function readBack(body: unknown): ReadBack | null {
+  if (!isRecord(body) || !isRecord(body.settings)) return null
+  const fields = bindFieldsOf(body.settings[SETTING_LISTEN])
+  const unit = body.gateway
+  const figures = figuresOf(body.settings[SETTING_GATEWAY])
+  const row = body.settings[SETTING_GATEWAY]
+  if (figures === null || !isRecord(row) || typeof row.revision !== 'string')
+    return null
+  const listen = body.settings[SETTING_LISTEN]
+  const open =
+    isRecord(unit) && typeof unit.open === 'string' ? unit.open : undefined
+  return {
+    bind: fields.bind,
+    port: fields.port,
+    revision: fields.revision,
+    reason: reasonOf(body.settings[SETTING_LISTEN]),
+    legacy: fields.legacy,
+    figures,
+    gatewayRevision: row.revision,
+    state: isRecord(unit) && typeof unit.state === 'string' ? unit.state : '',
+    effective:
+      isRecord(listen) && typeof listen.effective === 'string'
+        ? listen.effective
+        : null,
+    ...(open === undefined ? {} : { open }),
+  }
+}
+
 export function GatewayBindSection({
-  id,
-  title,
-  intro,
-  file,
   saved: initial,
+  figures: initialFigures,
+  gatewayRevision: initialGatewayRevision,
+  state,
   interfaces,
   rereadInterfaces,
   onSignedOut,
   onRenewed,
-  onDirtyChange,
+  onNotInstalled,
+  onDirty,
+  onAction,
+  onSaved,
 }: {
-  /** The section's id: the controls' ids derive from it. */
-  id: string
-  title: string
-  intro: string
-  /** The file the row is written to, as the legacy Notice names it (66b
-   * BW.7): `gateway.ini` here; the path stays a literal, not a string. */
-  file: string
-  /** The read's row: the saved bind, port and revision. */
+  /** The read's row: the saved bind, port and revision, the refusal and the
+   * legacy literal. */
   saved: Saved
+  /** The read's `gateway` row: the four limits and their figures in use. */
+  figures: Figures
+  /** The `gateway` row's revision: the `expected` of the one Save (GQ.5). */
+  gatewayRevision: string
+  /** The page's unit state (the Switch's, following the poll): the GQ.4 restart
+   * note and the Save's verb follow it. */
+  state: string
   /** The page's interface read: its state and its list (2.3). */
   interfaces: { read: 'pending' | 'ok' | 'failed'; list: BindInterface[] }
   /** The page reads the interfaces again (2.3, BC.10). */
   rereadInterfaces: () => void
   onSignedOut: (reason: SignedOut) => void
   onRenewed: (session: Session) => boolean
-  onDirtyChange: (dirty: boolean) => void
+  /** A 422 `gateway-not-installed` on the save (GQ.8): the page takes the
+   * not-installed view, as the Switch's 422 does (58 GS.8). */
+  onNotInstalled: () => void
+  /** The section's unsaved changes, said to the app (GQ.5, 55 NS4c.3). */
+  onDirty: (dirty: boolean) => void
+  /** The section's write runs or ends (GQ.7, 59 GL.3): the page's poll waits
+   * for it, as the keys card holds the poll (61 GK.11). */
+  onAction: (running: boolean) => void
+  /** The read after the section's write landed a row (GQ5a5 review D1, D2b,
+   * GQ5a6 review): the 204's read-back, the 409's rebase read and the read
+   * after a write that may have landed say the landed address and the read's
+   * `open`, when it carries one, to the page, which follows them (the last
+   * key's delete Notice, the keyless region). */
+  onSaved: (landed: Landed) => void
 }) {
+  // The section's id: every control's id derives from it (GQ.1).
+  const id = 'gateway-settings'
   const [saved, setSaved] = useState<Saved>(initial)
+  const [gatewayRevision, setGatewayRevision] = useState(initialGatewayRevision)
+  const [figures, setFigures] = useState<Figures>(initialFigures)
+  const [figStates, setFigStates] = useState<Record<FigureName, FigureState>>(
+    () => ({
+      inFlight: figState(initialFigures.inFlight),
+      queueLength: figState(initialFigures.queueLength),
+      queueWait: figState(initialFigures.queueWait),
+      bodySize: figState(initialFigures.bodySize),
+    }),
+  )
   const [mode, setMode] = useState<BindMode>(() => initialMode(initial.bind))
   const [checked, setChecked] = useState<string[]>(() => names(initial.bind))
   const [portText, setPortText] = useState(() =>
     initial.port === null ? '' : String(initial.port),
   )
-  // The error under the field and the control it marks (2.2, BC.7, BC.10).
-  const [error, setError] = useState<{
-    text: string
-    area: 'bind' | 'port'
-    invalid: string
-  } | null>(null)
+  // The error under each field and the control it marks (2.2, BC.7, BC.10,
+  // GQ.6, GQ.8): the page's checks mark every failing field at once and a
+  // refusal lands under the field it names, so the marks are one map, not one.
+  const [errors, setErrors] = useState<Partial<Record<Area, FieldError>>>({})
   // The public confirm group is open (BC.8): its verb sends, Cancel or Escape
   // closes it and returns the focus to Save.
   const [askOpen, setAskOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<SectionAlert | null>(null)
-  // The fresh line of a 409 (BC.10), shown while the section is dirty.
+  // The fresh row of a 409 (BC.10, GQ.9): which fields clashed, the address as
+  // one field and each limit on its own; a clashed field shows its clash line
+  // while it is dirty.
   const [clash, setClash] = useState<{
-    bind: string | null
-    port: number | null
+    address: boolean
+    figures: Partial<Record<FigureName, boolean>>
   } | null>(null)
   const ask = useSignInDialog(`${id}-sign-in`)
   // A "Read the interfaces again" click waits for the answer to land the focus
@@ -292,11 +559,35 @@ export function GatewayBindSection({
 
   const list = interfaces.read === 'ok' ? interfaces.list : null
   const canonical = canonicalBind(mode, checked, list)
-  const dirty =
+  // Dirty is the Bind choice, the Port and the four limits (GQ.5): any control's
+  // state differs from the state it loaded in.
+  const addressDirty =
     canonical !== (saved.bind ?? '') || portText !== String(saved.port ?? '')
+  /** One limit dirty: its box or its input differs from the loaded figure's
+   * control state (GQ.5). */
+  const figDirty = (name: FigureName): boolean =>
+    figIsDirty(figStates[name], figState(figures[name]))
+  const dirty = addressDirty || FIGURE_NAMES.some(figDirty)
+  // The unsaved-changes guard (GQ.5): closing the tab asks while any control
+  // of the section differs from its loaded state, and the app holds a nav
+  // click behind its discard dialog (useDirtyReport, 55 NS4c.3).
+  useWarnOnLeave(dirty)
+  useDirtyReport(dirty, onDirty)
+  // The control states as the last render left them (GQ5a review S2): a save
+  // answers after its PUT, where the closure's figStates is the send's
+  // snapshot; the 409 rebase reads this ref, so a value typed into the PUT
+  // into a field the send saw clean is not overwritten.
+  const figStatesLive = useRef(figStates)
   useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
+    figStatesLive.current = figStates
+  }, [figStates])
+  // The address controls as the last render left them (GQ5a5 review D3b), as
+  // figStatesLive: a mode, a tick or a port typed into the PUT stands, and
+  // the 409 rebase takes the fresh row only into the controls untouched.
+  const addressLive = useRef({ mode, checked, portText })
+  useEffect(() => {
+    addressLive.current = { mode, checked, portText }
+  }, [mode, checked, portText])
 
   // The rows of the list for the state the read is in (2.3): a pending or
   // failed read keeps the saved and the ticked names with no line, so the rows
@@ -319,7 +610,7 @@ export function GatewayBindSection({
     document.getElementById(target)?.focus()
   }, [interfaces.read, interfaces.list, id, mode, rows, checked])
 
-  /** An edit of the choice or the port: the field error goes, an edit that
+  /** An edit of the choice or the port: the field errors go, an edit that
    * makes the section clean silently drops an alert that has no button (55
    * NS4c.8) and the clash line (NS4c.9), and an open confirm group closes
    * silently while no write runs (2.2, BC.8). `next` is the state the edit
@@ -329,13 +620,14 @@ export function GatewayBindSection({
     checked?: string[]
     port?: string
   }) => {
-    setError(null)
+    setErrors({})
     const nextMode = next.mode ?? mode
     const nextChecked = next.checked ?? checked
     const nextPort = next.port ?? portText
     const clean =
       canonicalBind(nextMode, nextChecked, list) === (saved.bind ?? '') &&
-      nextPort === String(saved.port ?? '')
+      nextPort === String(saved.port ?? '') &&
+      !FIGURE_NAMES.some(figDirty)
     if (clean) {
       setAlert((a) => (a !== null && !a.signIn ? null : a))
       setClash(null)
@@ -359,6 +651,56 @@ export function GatewayBindSection({
     setPortText(text)
   }
 
+  /** An edit of a limit (GQ.2), as an edit of the address (BC.8): its error
+   * goes and an open confirm group closes silently while no write runs. */
+  const editFig = (name: FigureName) => {
+    setErrors((prev) => {
+      if (prev[name] === undefined) return prev
+      const rest = { ...prev }
+      delete rest[name]
+      return rest
+    })
+    if (askOpen && !busy) setAskOpen(false)
+  }
+
+  /** Ticking a limit's Default box shows the figure in use and disables the
+   * input; unticking it enables the input over the text it held (GQ.2). */
+  const onFigTick = (name: FigureName, ticked: boolean) => {
+    editFig(name)
+    setFigStates((prev) => ({
+      ...prev,
+      [name]: ticked
+        ? { ticked: true, text: String(figures[name].effective) }
+        : { ticked: false, text: prev[name].text },
+    }))
+  }
+
+  const onFigText = (name: FigureName, text: string) => {
+    editFig(name)
+    setFigStates((prev) => ({ ...prev, [name]: { ticked: false, text } }))
+  }
+
+  // The memory line (GQ.3): the product of the in-flight and body size figures,
+  // or the incomplete line while either does not hold a whole number in its
+  // bounds. The no-queue line shows only while the queue length holds 0.
+  const inFlightFigure = figValue(
+    figures.inFlight,
+    figStates.inFlight,
+    FIGURE_BOUNDS.inFlight,
+  )
+  const bodySizeFigure = figValue(
+    figures.bodySize,
+    figStates.bodySize,
+    FIGURE_BOUNDS.bodySize,
+  )
+  const memoryComplete = inFlightFigure !== null && bodySizeFigure !== null
+  const queueOff =
+    !figStates.queueLength.ticked && figStates.queueLength.text.trim() === '0'
+
+  // The GQ.4 restart note and the Save's verb follow the unit's state.
+  const running =
+    state === 'active' || state === 'activating' || state === 'reloading'
+
   /** The element a marked control is: `all` the All radio, `port` the port
    * input, any other name the row's checkbox, looked up by name in the rows
    * (the ids take the row's index, brief 66 review D2). */
@@ -377,33 +719,97 @@ export function GatewayBindSection({
     save?.scrollIntoView?.({ block: 'nearest' })
   }
 
-  /** A best-effort read after a write that may have landed: the fresh row's
-   * bind, port and revision become the base (55 NS4c.8's read again). */
+  /** A read's rows become the base: the listen row, the `gateway` row's
+   * revision and the four limits, without touching the controls (55 NS4c.8's
+   * read again: the values the user typed stay on screen). */
+  const applyBase = (fresh: ReadBack) => {
+    setSaved({
+      bind: fresh.bind,
+      port: fresh.port,
+      revision: fresh.revision,
+      reason: fresh.reason,
+      legacy: fresh.legacy,
+    })
+    setGatewayRevision(fresh.gatewayRevision)
+    setFigures(fresh.figures)
+  }
+
+  /** A read after a 204 becomes the base and the controls (GQ.7: the section
+   * turns clean over the values the write landed). A figure typed into while
+   * the write ran keeps what is typed (GQ5a5 review D3a): the fresh control
+   * state lands only where the live state is still what the send saw, read
+   * from figStatesLive as the 409 rebase reads it. */
+  const applyRead = (fresh: ReadBack) => {
+    applyBase(fresh)
+    const live = figStatesLive.current
+    const next = { ...live }
+    for (const name of FIGURE_NAMES)
+      if (!figIsDirty(live[name], figStates[name]))
+        next[name] = figState(fresh.figures[name])
+    setFigStates(next)
+  }
+
+  /** A best-effort read after a write that may have landed: the fresh row
+   * becomes the base, the controls keep the values the user left (GQ.10).
+   * The page follows the fresh row as the 204's read-back and the 409's
+   * rebase say it (GQ5a6 review D1, D2). */
   const rereadSaved = async () => {
     try {
       const read = await call('/api/settings')
       if (read.ok) {
         const fresh = readBack(read.body)
-        if (fresh !== null)
-          setSaved({
-            bind: fresh.bind,
-            port: fresh.port,
-            revision: fresh.revision,
-            reason: fresh.reason,
-            legacy: fresh.legacy,
-          })
+        if (fresh !== null) {
+          applyBase(fresh)
+          onSaved(fresh)
+        }
       }
     } catch {
       // The base stays as it is.
     }
   }
 
-  /** One failure of the write (BC.10): the 422 refusal under the field its key
-   * names, the 409 rebase on the fresh line, or the section's alert. */
-  const fail = async (reply: Reply, port: number) => {
-    if (reply.status === 401) {
+  /** The base a landed write makes of the four limits (GQ.7, GQ.10, GQ5a
+   * review S1): each figure the write sent becomes the base as the file now
+   * holds it, a null as the line it removed and the figure the control shows
+   * its figure in use, a number as the line it wrote; the others keep their
+   * loaded base. The controls keep what the user typed, so the section is
+   * not dirty on what it wrote. */
+  const sentBase = (sent: Record<string, unknown>): Figures => {
+    const out: Figures = { ...figures }
+    for (const name of FIGURE_NAMES) {
+      if (!(name in sent)) continue
+      const member = sent[name]
+      if (member === null)
+        out[name] = {
+          value: null,
+          effective: Number(figStatesLive.current[name].text.trim()),
+        }
+      else if (typeof member === 'number')
+        out[name] = { value: member, effective: member }
+    }
+    return out
+  }
+
+  /** The save ends at every exit (GQ.7): the section's busy goes and the
+   * page's poll resumes 5 s later (59 GL.3). A revoked session leaves the
+   * page without it, as the keys card's does (61 GK.11). */
+  const endSave = () => {
+    setBusy(false)
+    onAction(false)
+  }
+
+  /** One failure of the write (BC.10, GQ.8, GQ.10): the 422 refusal under the
+   * field its key names, the 409 rebase on the fresh line, or the section's
+   * alert. `sent` is the value the write sent, for the base a landed write
+   * makes (GQ.10, GQ5a review S1). */
+  const fail = async (
+    reply: Reply,
+    port: number,
+    sent: Record<string, unknown>,
+  ) => {
+    if (sessionEnded(reply)) {
       setAlert({ text: t('session-ended-retry'), signIn: true, error: true })
-      setBusy(false)
+      endSave()
       return
     }
     if (sessionRevoked(reply)) {
@@ -425,46 +831,166 @@ export function GatewayBindSection({
           signIn: false,
           error: true,
         })
-        setBusy(false)
+        endSave()
         return
       }
-      setSaved({
-        bind: fresh.bind,
-        port: fresh.port,
-        revision: fresh.revision,
-        reason: fresh.reason,
-        legacy: fresh.legacy,
-      })
+      // The user's edits stay; the fresh rows become the base (GQ.9). A field
+      // the user edited whose fresh value differs from both the old base and
+      // the user's value clashes; a field the user did not edit takes the
+      // fresh value silently. The control states are read as the last render
+      // left them (figStatesLive, GQ5a review S2): a value typed into the PUT
+      // into a field the send saw clean stands, not the fresh value.
       const landed = fresh
-      if (
-        canonical === (landed.bind ?? '') &&
-        String(port) === String(landed.port ?? '')
-      ) {
-        // The section already holds the fresh value: nothing left to save
-        // (55 NS4c.9's clean line).
-        setClash(null)
-        setStatus(t('settings-rebased-clean'))
-      } else {
-        setClash({ bind: landed.bind, port: landed.port })
+      const clashAddress =
+        addressDirty &&
+        (landed.bind !== saved.bind || landed.port !== saved.port) &&
+        !(
+          canonical === (landed.bind ?? '') &&
+          portText === String(landed.port ?? '')
+        )
+      const clashFigures: FigureName[] = []
+      const live = figStatesLive.current
+      const nextFigStates = { ...live }
+      for (const name of FIGURE_NAMES) {
+        const st = figStates[name]
+        const now = live[name]
+        const base = figState(figures[name])
+        const editedAtSend = figIsDirty(st, base)
+        if (!editedAtSend && !figIsDirty(now, st)) {
+          // The field kept the send's state and was not typed into during
+          // the PUT: it takes the fresh value silently (GQ.9).
+          nextFigStates[name] = figState(landed.figures[name])
+          continue
+        }
+        // The user's state stands, the send's edit or a value typed into the
+        // PUT. Edited at the send, it clashes when the fresh line differs
+        // from both the old line and the user's figure (GQ.9).
+        if (editedAtSend) {
+          const freshLine = landed.figures[name].value
+          const userLine = now.ticked ? null : Number(now.text.trim())
+          if (freshLine !== figures[name].value && freshLine !== userLine)
+            clashFigures.push(name)
+        }
+      }
+      // The address controls take the fresh row only where the PUT found
+      // them untouched (GQ5a5 review D3b): a mode, a tick or a port typed
+      // into the write stands, read from the live ref as the figures'.
+      const liveAddress = addressLive.current
+      if (!addressDirty) {
+        if (liveAddress.mode === mode) setMode(initialMode(landed.bind))
+        if (
+          liveAddress.checked.length === checked.length &&
+          liveAddress.checked.every((one) => checked.includes(one))
+        )
+          setChecked(names(landed.bind))
+        if (liveAddress.portText === portText)
+          setPortText(landed.port === null ? '' : String(landed.port))
+      }
+      setSaved({
+        bind: landed.bind,
+        port: landed.port,
+        revision: landed.revision,
+        reason: landed.reason,
+        legacy: landed.legacy,
+      })
+      setGatewayRevision(landed.gatewayRevision)
+      setFigures(landed.figures)
+      setFigStates(nextFigStates)
+      if (clashAddress || clashFigures.length > 0) {
+        const labels: string[] = []
+        if (clashAddress) labels.push(t('bind-legend'))
+        for (const name of clashFigures) labels.push(FIGURE_LABEL[name]())
+        const flags: Partial<Record<FigureName, boolean>> = {}
+        for (const name of clashFigures) flags[name] = true
+        setClash({ address: clashAddress, figures: flags })
         flushSync(() => {
           setAlert({
-            text: t('settings-rebased'),
+            text: t('save-rebased-clash', labels.join(', ')),
             signIn: false,
             error: false,
           })
           setStatus('')
         })
-        // The words are in the DOM before the focus lands on the choice's
-        // first control.
-        document.getElementById(`${id}-mode-all`)?.focus()
+        // The words are in the DOM before the focus lands (55 NS4c.7): the
+        // first clashing field's first control, the address before the limits.
+        if (clashAddress) {
+          document.getElementById(`${id}-mode-all`)?.focus()
+        } else {
+          document
+            .getElementById(`${id}-${FIGURE_IDS[clashFigures[0]!]}-control`)
+            ?.focus()
+        }
+      } else {
+        setClash(null)
+        const stillDirty =
+          addressDirty ||
+          FIGURE_NAMES.some((name) =>
+            figIsDirty(nextFigStates[name]!, figState(landed.figures[name])),
+          )
+        // Nothing clashes: the user's kept edits decide whether anything is
+        // left to save (55 NS4c.9's clean line).
+        setStatus(stillDirty ? '' : t('save-rebased-clean'))
       }
-      setBusy(false)
+      // The page follows the fresh row the rebase took (GQ5a5 review D1,
+      // D2b): the saved address and the read's `open`.
+      onSaved(landed)
+      endSave()
       return
     }
     const refusal = apiError(reply.body)
     const key = refusal?.key ?? ''
     const args = refusal?.args ?? []
     if (reply.status === 422) {
+      // The gateway was removed while the page was shown (GQ.8, 58 GS.8): the
+      // page takes the not-installed view.
+      if (key === 'gateway-not-installed') {
+        onNotInstalled()
+        endSave()
+        return
+      }
+      // A limit's refusal lands under that limit (GQ.8).
+      const fig = FIGURE_REFUSAL[key]
+      if (fig !== undefined) {
+        const next: Partial<Record<Area, FieldError>> = {
+          [fig.name]: { text: fig.text(args), invalid: '' },
+        }
+        flushSync(() => setErrors(next))
+        document
+          .getElementById(`gateway-settings-${FIGURE_IDS[fig.name]}-control`)
+          ?.focus()
+        endSave()
+        return
+      }
+      const field =
+        isRecord(reply.body) && typeof reply.body.field === 'string'
+          ? reply.body.field
+          : ''
+      // A 422 with no field is the section's alert (GQ.8).
+      if (field === '') {
+        setAlert({
+          text:
+            key === 'gateway-setting-invalid'
+              ? t('api-gateway-setting-invalid')
+              : t('api-other', key),
+          signIn: false,
+          error: true,
+        })
+        focusSave()
+        endSave()
+        return
+      }
+      // A refusal with a key the page has no text for lands under its `field`
+      // with api-other (GQ.8): a limit's field takes its input.
+      if ((FIGURE_NAMES as string[]).includes(field)) {
+        const name = field as FigureName
+        const next: Partial<Record<Area, FieldError>> = {
+          [name]: { text: t('api-other', key), invalid: '' },
+        }
+        flushSync(() => setErrors(next))
+        document.getElementById(`${id}-${FIGURE_IDS[name]}-control`)?.focus()
+        endSave()
+        return
+      }
       const next = refusal422(key, args, port)
       if (next.area === 'bind')
         // The bind refusals mark the ticked box the refusal names when the
@@ -474,7 +1000,10 @@ export function GatewayBindSection({
         next.invalid = refusalMark(args, mode, rows, checked, savedNames)
       // The words are in the DOM and the control marked before the focus
       // lands (55 NS4c.7).
-      flushSync(() => setError(next))
+      const marks: Partial<Record<Area, FieldError>> = {
+        [next.area]: { text: next.text, invalid: next.invalid },
+      }
+      flushSync(() => setErrors(marks))
       markEl(next.invalid)?.focus()
       if (next.area === 'bind') {
         // Then the list is read again (BC.10): the focus lands first, and the
@@ -482,7 +1011,7 @@ export function GatewayBindSection({
         // (66a review BC.10).
         rereadInterfaces()
       }
-      setBusy(false)
+      endSave()
       return
     }
     let text: string
@@ -497,9 +1026,12 @@ export function GatewayBindSection({
         reread = true
         break
       case 'client-service-failed':
-        // The file was written; the gateway's restart failed (55 NS4c.8).
+        // The file was written; the gateway's restart failed (55 NS4c.8):
+        // the sent values become the base (GQ5a review S1), the row read
+        // again.
         text = t('settings-gateway-restart-failed')
         setSaved((prev) => ({ ...prev, bind: canonical, port }))
+        setFigures(sentBase(sent))
         reread = true
         break
       default:
@@ -510,7 +1042,7 @@ export function GatewayBindSection({
     // scrolled into view (66b review2, 66e, 66b-r3.3).
     focusSave()
     if (reread) await rereadSaved()
-    setBusy(false)
+    endSave()
   }
 
   /** A sign-in in the alert's dialog: the page stays only for the same user;
@@ -521,29 +1053,56 @@ export function GatewayBindSection({
     ask.close(`${id}-save`)
   }
 
-  /** The one PUT (BC.6), then the answer: the group closed before the outcome
+  /** The figure members of the one Save's `value` (GQ.5): a figure whose box
+   * ticks now while the file held a line as null; a figure unticked that the
+   * file left at the default or holds another number, as its number; a figure
+   * at its loaded state not at all. The save's checks have run: every unticked
+   * box holds a whole number within its bounds. */
+  const sentFigures = (): Partial<Record<FigureName, number | null>> => {
+    const out: Partial<Record<FigureName, number | null>> = {}
+    for (const name of FIGURE_NAMES) {
+      const st = figStates[name]
+      const line = figures[name].value
+      if (st.ticked) {
+        if (line !== null) out[name] = null
+      } else {
+        const n = Number(st.text.trim())
+        if (line === null || n !== line) out[name] = n
+      }
+    }
+    return out
+  }
+
+  /** The one PUT (GQ.5), then the answer: the group closed before the outcome
    * renders, a 204 reads the settings again and says the restart or the stop
-   * (BC.9). */
+   * (BC.9, GQ.7). The value holds only what changed: the address when either
+   * of its controls did, and the figures that moved (GQ.5). */
   const submit = async () => {
     const port = Number(portText.trim())
+    const value: Record<string, unknown> = {}
+    if (addressDirty) {
+      value.bind = canonical
+      value.port = port
+    }
+    Object.assign(value, sentFigures())
     setBusy(true)
     setStatus(t('save-saving'))
+    // The page's poll waits for the write (GQ.7, 59 GL.3), as the keys card
+    // holds it (61 GK.11).
+    onAction(true)
     let reply
     try {
-      reply = await call(`/api/settings/${SETTING}`, {
+      reply = await call('/api/settings/gateway', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          value: { bind: canonical, port },
-          expected: saved.revision,
-        }),
+        body: JSON.stringify({ value, expected: gatewayRevision }),
       })
     } catch {
       // A network failure or the time limit (55 NS4c.8). The failure has no
       // field: the focus rests on the section's Save button, scrolled into
       // view (66b review2, 66e, 66b-r3.3).
       flushSync(() => setAskOpen(false))
-      setBusy(false)
+      endSave()
       setStatus('')
       setAlert({ text: t('request-failed'), signIn: false, error: true })
       focusSave()
@@ -552,7 +1111,7 @@ export function GatewayBindSection({
     flushSync(() => setAskOpen(false))
     if (!reply.ok) {
       setStatus('')
-      await fail(reply, port)
+      await fail(reply, port, value)
       return
     }
     setClash(null)
@@ -567,84 +1126,95 @@ export function GatewayBindSection({
     if (landed === null) {
       // The write landed but the read did not answer: the sent value becomes
       // the base and the row is read again, so the next save carries a fresh
-      // revision instead of the stale one (brief 66 review).
+      // revision instead of the stale one (brief 66 review). The sent figures
+      // become the base too, so the section is not dirty on what it wrote
+      // (GQ5a review S1).
       setSaved((prev) => ({ ...prev, bind: canonical, port }))
+      setFigures(sentBase(value))
       setStatus(t('save-saved'))
       await rereadSaved()
     } else {
-      // The sent value becomes the base: the section turns clean (BC.9). The
-      // fresh row carries no legacy literal once the save converted it.
-      setSaved({
-        bind: canonical,
-        port,
-        revision: landed.revision,
-        reason: landed.reason,
-        legacy: landed.legacy,
-      })
-      const words = choiceWords(mode, checked, list)
+      // The read becomes the base: the section turns clean (GQ.7). The fresh
+      // row carries no legacy literal once the save converted it.
+      applyRead(landed)
+      // The page follows the landed row (GQ5a5 review D1, D2b): the saved
+      // address and the read's `open`.
+      onSaved(landed)
       setStatus(
         landed.state === 'active' ||
           landed.state === 'activating' ||
           landed.state === 'reloading'
-          ? t('settings-gateway-bind-saved-restarting', String(port), words)
-          : t('settings-gateway-bind-saved-stopped', String(port), words),
+          ? t('settings-gateway-settings-saved-restarting')
+          : t('settings-gateway-settings-saved-stopped'),
       )
     }
-    setBusy(false)
+    endSave()
   }
 
-  /** Save on a dirty section (BC.6 to BC.8): the page's checks in order, first
-   * failure winning, then the public confirm or the write. */
+  /** Save on a dirty section (BC.6 to BC.8, GQ.5, GQ.6): the page's checks in
+   * page order, every failing field marked at once, the focus on the first
+   * failing control, the section's alert saying save-invalid and nothing sent;
+   * then the public confirm or the write. */
   const save = () => {
     if (busy || !dirty) return
+    const next: Partial<Record<Area, FieldError>> = {}
     if (mode === 'none') {
-      const next = {
-        text: t('bind-error-choose'),
-        area: 'bind' as const,
-        invalid: 'all',
-      }
-      flushSync(() => setError(next))
-      markEl('all')?.focus()
-      return
-    }
-    if (mode === 'only' && checked.length === 0) {
-      const next = {
-        text: t('bind-error-none'),
-        area: 'bind' as const,
-        invalid: 'localhost',
-      }
-      flushSync(() => setError(next))
-      markEl('localhost')?.focus()
-      return
+      next.bind = { text: t('bind-error-choose'), invalid: 'all' }
+    } else if (mode === 'only' && checked.length === 0) {
+      next.bind = { text: t('bind-error-none'), invalid: 'localhost' }
     }
     const trimmed = portText.trim()
     if (trimmed === '') {
-      const next = {
-        text: t('field-error-required'),
-        area: 'port' as const,
-        invalid: 'port',
+      next.port = { text: t('field-error-required'), invalid: 'port' }
+    } else {
+      const port = Number(trimmed)
+      if (
+        !/^\d+$/.test(trimmed) ||
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535
+      ) {
+        next.port = { text: t('field-error-port'), invalid: 'port' }
       }
-      flushSync(() => setError(next))
-      markEl('port')?.focus()
+    }
+    // The four limits (GQ.6): an unticked empty box takes the required error,
+    // any other text that is not a whole number within the bounds takes the
+    // number error with the bounds.
+    for (const name of FIGURE_NAMES) {
+      const st = figStates[name]
+      if (st.ticked) continue
+      const text = st.text.trim()
+      const bounds = FIGURE_BOUNDS[name]
+      if (text === '') {
+        next[name] = { text: t('field-error-required'), invalid: '' }
+      } else if (
+        !/^\d+$/.test(text) ||
+        Number(text) < bounds.min ||
+        Number(text) > bounds.max
+      ) {
+        next[name] = {
+          text: t('field-error-number', String(bounds.min), String(bounds.max)),
+          invalid: '',
+        }
+      }
+    }
+    const failed = Object.keys(next) as Area[]
+    if (failed.length > 0) {
+      flushSync(() => {
+        setErrors(next)
+        setAlert({ text: t('save-invalid'), signIn: false, error: true })
+      })
+      // The focus goes to the first failing control in page order (GQ.6): the
+      // checks ran in that order, so the first key is the first.
+      const first = failed[0]!
+      const marked =
+        first === 'bind' || first === 'port'
+          ? markEl(next[first]!.invalid)
+          : document.getElementById(`${id}-${FIGURE_IDS[first]}-control`)
+      marked?.focus()
       return
     }
-    const port = Number(trimmed)
-    if (
-      !/^\d+$/.test(trimmed) ||
-      !Number.isInteger(port) ||
-      port < 1 ||
-      port > 65535
-    ) {
-      const next = {
-        text: t('field-error-port'),
-        area: 'port' as const,
-        invalid: 'port',
-      }
-      flushSync(() => setError(next))
-      markEl('port')?.focus()
-      return
-    }
-    setError(null)
+    setErrors({})
     setAlert(null)
     // No public check is possible while the list is unread (2.3).
     const pubs =
@@ -666,20 +1236,32 @@ export function GatewayBindSection({
     document.getElementById(`${id}-save`)?.focus()
   }
 
-  /** "Use this value" on the clash line (BC.10, 55 NS4c.9): the choice and the
-   * port take the fresh row, the line and the alert go, the focus on the Port
-   * input. */
+  /** "Use this value" on the address clash line (BC.10, GQ.9, 55 NS4c.9): the
+   * choice and the port take the fresh row (the base already holds it), the
+   * line's flag and the alert go, the focus on the Port input. */
   const takeClash = () => {
-    const next = clash
-    if (next === null) return
+    if (clash === null || !clash.address) return
     flushSync(() => {
-      setMode(initialMode(next.bind))
-      setChecked(names(next.bind))
-      setPortText(next.port === null ? '' : String(next.port))
-      setClash(null)
+      setMode(initialMode(saved.bind))
+      setChecked(names(saved.bind))
+      setPortText(saved.port === null ? '' : String(saved.port))
+      setClash((c) => (c === null ? c : { ...c, address: false }))
       setAlert((a) => (a !== null && !a.signIn ? null : a))
     })
     document.getElementById(`${id}-port-control`)?.focus()
+  }
+
+  /** "Use this value" on a limit's clash line (GQ.9): the limit takes the fresh
+   * figure (the base already holds it) and its flag goes; the focus stays
+   * where it is. */
+  const takeFigureClash = (name: FigureName) => {
+    flushSync(() => {
+      setFigStates((prev) => ({ ...prev, [name]: figState(figures[name]) }))
+      setClash((c) =>
+        c === null ? c : { ...c, figures: { ...c.figures, [name]: false } },
+      )
+      setAlert((a) => (a !== null && !a.signIn ? null : a))
+    })
   }
 
   const readAgain = () => {
@@ -698,10 +1280,43 @@ export function GatewayBindSection({
       ? publicAddresses(mode, checked, interfaces.list)
       : []
 
+  /** The clash line of one limit (GQ.9): the fresh figure it changed to
+   * elsewhere, in the field's own words and the button that takes it, while
+   * the limit is dirty. The value is one text node, the way ElsewhereLine
+   * writes it (the tests read the line's text whole). */
+  const figureClash = (name: FigureName) => {
+    if (clash === null || clash.figures[name] !== true || !figDirty(name))
+      return null
+    const value = figures[name].value
+    return (
+      <>
+        <p
+          className="field-elsewhere"
+          id={`${id}-${FIGURE_IDS[name]}-elsewhere`}
+        >
+          {value === null
+            ? t('field-changed-elsewhere-unset')
+            : t(
+                'field-changed-elsewhere',
+                `${String(value)} ${FIGURE_UNIT[name]()}`,
+              )}
+        </p>
+        <button
+          type="button"
+          className="secondary field-elsewhere-use"
+          aria-label={t('field-use-elsewhere-for', FIGURE_LABEL[name]())}
+          onClick={() => takeFigureClash(name)}
+        >
+          {t('field-use-elsewhere')}
+        </button>
+      </>
+    )
+  }
+
   return (
     <>
-      <h2>{title}</h2>
-      <p className="intro">{intro}</p>
+      <h2>{t('settings-gateway-settings-title')}</h2>
+      <p className="intro">{t('settings-gateway-settings-intro')}</p>
       <BindChoice
         id={id}
         rows={rows}
@@ -709,8 +1324,8 @@ export function GatewayBindSection({
         rereading={rereading}
         mode={mode}
         checked={checked}
-        error={error?.area === 'bind' ? error.text : null}
-        invalid={error?.area === 'bind' ? error.invalid : null}
+        error={errors.bind?.text ?? null}
+        invalid={errors.bind?.invalid ?? null}
         topNotice={
           saved.legacy !== null && (
             // The earlier literal the file still holds (66b BW.7): the
@@ -719,7 +1334,7 @@ export function GatewayBindSection({
             // the fieldset's description while it shows (66e, 66b-r3.2).
             <p className="notice" id={`${id}-legacy`}>
               <Icon name="triangle-alert" />
-              <span>{t('settings-bind-legacy', file, saved.legacy)}</span>
+              <span>{t('settings-bind-legacy', FILE, saved.legacy)}</span>
             </p>
           )
         }
@@ -732,72 +1347,32 @@ export function GatewayBindSection({
       <GroupField
         id={`${id}-port`}
         label={t('settings-port')}
-        error={error?.area === 'port' ? error.text : undefined}
+        error={errors.port?.text}
         errorAlert
         after={
-          <>
-            {clash !== null && dirty && (
-              <>
-                <p className="field-elsewhere" id={`${id}-elsewhere`}>
-                  {clash.bind === null || clash.port === null
-                    ? t('field-changed-elsewhere-unset')
-                    : t(
-                        'field-changed-elsewhere',
-                        t(
-                          'bind-clash-value',
-                          String(clash.port),
-                          bindWords(clash.bind),
-                        ),
-                      )}
-                </p>
-                <button
-                  type="button"
-                  className="secondary field-elsewhere-use"
-                  onClick={takeClash}
-                >
-                  {t('field-use-elsewhere')}
-                </button>
-              </>
-            )}
-            <button
-              id={`${id}-save`}
-              type="button"
-              className="secondary section-save"
-              aria-disabled={busy || !dirty ? 'true' : undefined}
-              onClick={save}
-            >
-              {t('settings-gateway-save')}
-            </button>
-            {askOpen && pubs.length > 0 && (
-              <PublicConfirm
-                id={id}
-                pubs={pubs}
-                busy={busy}
-                verb={t('settings-gateway-confirm-save')}
-                onSave={() => void submit()}
-                onCancel={closeAsk}
-              />
-            )}
-            <p role="status">{status}</p>
-            {alert !== null && (
-              <p
-                role="alert"
-                className={alert.error ? 'save-alert' : undefined}
-              >
-                {alert.text}
+          clash !== null && clash.address && addressDirty ? (
+            <>
+              <p className="field-elsewhere" id={`${id}-elsewhere`}>
+                {saved.bind === null || saved.port === null
+                  ? t('field-changed-elsewhere-unset')
+                  : t(
+                      'field-changed-elsewhere',
+                      t(
+                        'bind-clash-value',
+                        String(saved.port),
+                        bindWords(saved.bind),
+                      ),
+                    )}
               </p>
-            )}
-            {alert?.signIn === true && (
               <button
-                id={`${id}-sign-in`}
                 type="button"
-                className="secondary"
-                onClick={ask.open}
+                className="secondary field-elsewhere-use"
+                onClick={takeClash}
               >
-                {t('session-sign-in')}
+                {t('field-use-elsewhere')}
               </button>
-            )}
-          </>
+            </>
+          ) : null
         }
       >
         <input
@@ -807,16 +1382,142 @@ export function GatewayBindSection({
           inputMode="numeric"
           value={portText}
           aria-labelledby={`${id}-port-label`}
-          aria-invalid={error?.area === 'port' ? 'true' : undefined}
+          aria-invalid={errors.port === undefined ? undefined : 'true'}
           aria-describedby={
             [
-              ...(error?.area === 'port' ? [`${id}-port-error`] : []),
-              ...(clash !== null && dirty ? [`${id}-elsewhere`] : []),
+              ...(errors.port === undefined ? [] : [`${id}-port-error`]),
+              ...(clash !== null && clash.address && addressDirty
+                ? [`${id}-elsewhere`]
+                : []),
             ].join(' ') || undefined
           }
           onChange={(e) => onPort(e.target.value)}
         />
       </GroupField>
+      {/* The four limits (GQ.2): between the Port and the Save, in the order
+          the checks run in (GQ.6). */}
+      <DefaultBoxField
+        id={`${id}-in-flight`}
+        label={t('settings-gateway-in-flight')}
+        hint={t('settings-gateway-in-flight-hint')}
+        box={t('field-default')}
+        ticked={figStates.inFlight.ticked}
+        text={figStates.inFlight.text}
+        numeric
+        unit={t('settings-gateway-unit-requests')}
+        error={errors.inFlight?.text}
+        after={figureClash('inFlight')}
+        sectionNoteId={`${id}-memory`}
+        onTick={(ticked) => onFigTick('inFlight', ticked)}
+        onText={(text) => onFigText('inFlight', text)}
+      />
+      <DefaultBoxField
+        id={`${id}-queue-length`}
+        label={t('settings-gateway-queue-length')}
+        hint={t('settings-gateway-queue-length-hint')}
+        box={t('field-default')}
+        ticked={figStates.queueLength.ticked}
+        text={figStates.queueLength.text}
+        numeric
+        unit={t('settings-gateway-unit-requests')}
+        error={errors.queueLength?.text}
+        after={figureClash('queueLength')}
+        sectionNoteId={queueOff ? `${id}-queue-off` : undefined}
+        onTick={(ticked) => onFigTick('queueLength', ticked)}
+        onText={(text) => onFigText('queueLength', text)}
+      />
+      {queueOff && (
+        <p className="intro" id={`${id}-queue-off`}>
+          {t('settings-gateway-queue-off')}
+        </p>
+      )}
+      <DefaultBoxField
+        id={`${id}-queue-wait`}
+        label={t('settings-gateway-queue-wait')}
+        hint={t('settings-gateway-queue-wait-hint')}
+        box={t('field-default')}
+        ticked={figStates.queueWait.ticked}
+        text={figStates.queueWait.text}
+        numeric
+        unit={'s'}
+        error={errors.queueWait?.text}
+        after={figureClash('queueWait')}
+        onTick={(ticked) => onFigTick('queueWait', ticked)}
+        onText={(text) => onFigText('queueWait', text)}
+      />
+      <DefaultBoxField
+        id={`${id}-body-size`}
+        label={t('settings-gateway-body-size')}
+        hint={t('settings-gateway-body-size-hint')}
+        box={t('field-default')}
+        ticked={figStates.bodySize.ticked}
+        text={figStates.bodySize.text}
+        numeric
+        unit={'MiB'}
+        error={errors.bodySize?.text}
+        after={figureClash('bodySize')}
+        sectionNoteId={`${id}-memory`}
+        onTick={(ticked) => onFigTick('bodySize', ticked)}
+        onText={(text) => onFigText('bodySize', text)}
+      />
+      {/* The memory line (GQ.3): after the body size field, in both inputs'
+          descriptions, no live region (it follows typing). */}
+      <p className="intro" id={`${id}-memory`}>
+        {memoryComplete && inFlightFigure !== null && bodySizeFigure !== null
+          ? t(
+              'settings-gateway-memory',
+              memoryWords(inFlightFigure * bodySizeFigure),
+              String(inFlightFigure),
+              String(bodySizeFigure),
+            )
+          : t('settings-gateway-memory-incomplete')}
+      </p>
+      {/* The GQ.4 restart note, right before the Save, in its description. */}
+      {running && (
+        <p className="intro" id={`${id}-restart-note`}>
+          {t('settings-gateway-restart-note')}
+        </p>
+      )}
+      <button
+        id={`${id}-save`}
+        type="button"
+        className="secondary section-save"
+        aria-disabled={busy || !dirty ? 'true' : undefined}
+        aria-describedby={running ? `${id}-restart-note` : undefined}
+        onClick={save}
+      >
+        {running
+          ? t('settings-gateway-settings-save-restart')
+          : t('settings-gateway-settings-save')}
+      </button>
+      {askOpen && pubs.length > 0 && (
+        <PublicConfirm
+          id={id}
+          pubs={pubs}
+          busy={busy}
+          verb={t('settings-gateway-confirm-save')}
+          onSave={() => void submit()}
+          onCancel={closeAsk}
+        />
+      )}
+      {/* The status speaks only while it has words (58 GS.11: the page's four
+          live regions at load), the alert when it has one. */}
+      {status !== '' && <p role="status">{status}</p>}
+      {alert !== null && (
+        <p role="alert" className={alert.error ? 'save-alert' : undefined}>
+          {alert.text}
+        </p>
+      )}
+      {alert?.signIn === true && (
+        <button
+          id={`${id}-sign-in`}
+          type="button"
+          className="secondary"
+          onClick={ask.open}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
       {ask.asking && (
         <SignInDialog onSignedIn={signedIn} onClose={() => ask.close()} />
       )}

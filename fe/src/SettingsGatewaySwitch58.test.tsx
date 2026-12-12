@@ -151,6 +151,7 @@ test('58 GS.1 (amended by 61 GK.1, 63 SL.1): under the h1: the intro, the Switch
     'DIV',
     'P#settings-gateway-hint',
     'P#settings-gateway-status',
+    'DIV#settings-gateway-open',
     'DL',
   ])
   expect(rest[0]!.classList.contains('intro'), 'a p.intro').toBe(true)
@@ -159,13 +160,13 @@ test('58 GS.1 (amended by 61 GK.1, 63 SL.1): under the h1: the intro, the Switch
     rest[2]!.classList.contains('stale-state'),
     'div.stale-state (63 SL.1)',
   ).toBe(true)
-  expect(rest[5]!.classList.contains('assets'), 'dl.assets').toBe(true)
+  expect(rest[6]!.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(rest[0]!.textContent?.trim()).toBe(en('settings-gateway-page-intro'))
   expect(rest[3]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
   expect(
-    Array.from(main.querySelectorAll('h2')).map((h) => h.id),
-    'the only h2 is the keys card title (61 GK.1)',
-  ).toEqual(['gateway-keys-title'])
+    Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
+    'the Address and limits section, then the keys card title (68 GQ.1)',
+  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
 })
 
 test('58 GS.1: the status line is in the DOM, a role status, and empty while nothing changes', async () => {
@@ -546,8 +547,10 @@ test('58 GS.5: when the action ends the focus stays where the user moved it, not
       reply(200, { installed: true, enabled: true, state: 'active' }),
   })
   fireEvent.click(sw())
+  // 68 GQ.1: the Change on Network link is gone; the Copy button is the
+  // control that takes the focus.
   const link = main.querySelector<HTMLElement>(
-    'a#settings-gateway-address-change',
+    '#settings-gateway-client-url-copy',
   )!
   link.focus()
   await waitFor(() =>
@@ -749,33 +752,24 @@ test('58 GS.8: a write held past 120 s shows request-failed and puts the Switch 
 // ── GS.9: what On exposes ───────────────────────────────────────────────
 
 test.each([
-  ['127.0.0.1:23600', 'local'],
-  ['[::1]:23600', 'local'],
-  ['0.0.0.0:23600', 'network'],
-  ['192.168.1.5:23600', 'network'],
-  [null, 'none'],
+  ['127.0.0.1:23600'],
+  ['0.0.0.0:23600'],
+  ['192.168.1.5:23600'],
+  [null],
 ])(
-  '58 GS.9: the address %s before the click shows the %s line after the dl and no other exposure line',
-  async (address, kind) => {
+  '58 GS.9 (amended by 68 GQ.1): the address %s shows no exposure line after the dl: the reach line of the Address and limits section says it now',
+  async (address) => {
     const { main } = await loaded({
       settings: settingsWith({
         'gateway.listen': { value: address, effective: address },
       }),
     })
     const dl = main.querySelector('dl.assets')!
-    const next = dl.nextElementSibling
-    const local = en('instance-address-local')
-    const net = en('settings-gateway-network')
-    if (kind === 'local') {
-      expect(next?.textContent?.trim()).toBe(local)
-    } else if (kind === 'network') {
-      expect(next?.tagName).toBe('P')
-      expect(next?.classList.contains('intro')).toBe(true)
-      expect(next?.textContent?.trim()).toBe(net)
-    }
-    const text = main.textContent ?? ''
-    expect(text.includes(local), 'the local line').toBe(kind === 'local')
-    expect(text.includes(net), 'the network line').toBe(kind === 'network')
+    expect(dl.nextElementSibling?.tagName, 'a section follows').not.toBe('P')
+    // The retired key's text (68 GQ.1 moved the exposure to the reach line).
+    expect(main.textContent ?? '', 'no network exposure line').not.toContain(
+      'Reachable from other machines, over plain HTTP: the keys clients send cross the network unencrypted.',
+    )
   },
 )
 
@@ -811,18 +805,20 @@ test('58 GS.10 (amended by 61 GK.1): not installed has no Switch, hint, status, 
 
 // ── GS.11: keyboard order and the screen reader ─────────────────────────
 
-test('58 GS.11 (amended by 60 CU.4, 61 GK.6): in the tab order the Switch comes first, then Change on Network, then the Copy button, then the keys opener, and nothing else on the page', async () => {
+test('58 GS.11 (amended by 60 CU.4, 61 GK.6, 68 GQ.1): in the tab order the Switch comes first, then the Copy button, then the Address and limits section, then the keys opener; no Change on Network link', async () => {
   const { main } = await loaded({ gatewayKeys: () => reply(200, { keys: [] }) })
   await within(main).findByText(en('gateway-keys-empty'))
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   ).filter((el) => el.getAttribute('tabindex') !== '-1')
-  expect(focusable.map((el) => el.id)).toEqual([
+  const ids = focusable.map((el) => el.id)
+  expect(ids.slice(0, 2)).toEqual([
     'settings-gateway-switch',
-    'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
-    'gateway-keys-new',
   ])
+  expect(ids).not.toContain('settings-gateway-address-change')
+  expect(ids).toContain('gateway-settings-save')
+  expect(ids[ids.length - 1]).toBe('gateway-keys-new')
 })
 
 test('58 GS.11 (amended by 60 CU.1, 61 GK.1, 63 SL.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
@@ -837,6 +833,7 @@ test('58 GS.11 (amended by 60 CU.1, 61 GK.1, 63 SL.1): the state beside the Swit
   expect(live).toEqual([
     'stale-state',
     'settings-gateway-status',
+    'settings-gateway-open',
     'settings-gateway-client-url-status',
     'gateway-keys-status',
   ])
@@ -864,41 +861,24 @@ test('58 GS.12: index.css lays div.gateway-switch out as a wrapping flex row, ce
 
 // ── Address row: the facts list and the link ────────────────────────────
 
-test('58 GS.1 (amended by 60 CU.1): the dl keeps Source, Address and Client base URL, and the Address row holds the value and a Change on Network link', async () => {
+test('58 GS.1 (amended by 60 CU.1, 68 GQ.1): the dl keeps Source and Client base URL: no Address row, no Change on Network link', async () => {
   const { main } = await loaded()
   const dl = main.querySelector('dl.assets')!
   expect(
     Array.from(dl.querySelectorAll('dt')).map((dt) => dt.textContent?.trim()),
-  ).toEqual([en('settings-source'), en('settings-address'), 'Client base URL'])
-  const dds = Array.from(dl.querySelectorAll('dd'))
-  expect(dds.length, 'source, address value, link, client base URL').toBe(4)
-  expect(dds[1]!.textContent?.trim()).toBe('10.1.2.3:23600')
+  ).toEqual([en('settings-source'), 'Client base URL'])
+  expect(dl.querySelectorAll('dd').length, 'source, client base URL').toBe(2)
   expect(
-    dds[3]!.querySelector('span#settings-gateway-client-url'),
+    dl.querySelector('span#settings-gateway-client-url'),
+    'the URL',
   ).not.toBeNull()
-  const link = dds[2]!.querySelector('a')!
-  expect(link.id).toBe('settings-gateway-address-change')
-  expect(link.getAttribute('href')).toBe('#/settings/network')
-  expect(link.textContent?.trim()).toBe(en('settings-gateway-address-change'))
+  expect(main.querySelector('#settings-gateway-address-change')).toBeNull()
 })
 
 test("58 GS.1: Source keeps reading this node's manager", async () => {
   const { main } = await loaded()
   const source = Array.from(main.querySelectorAll('dl.assets dd'))[0]!
   expect(source.textContent?.trim()).toBe(en('settings-gateway-source-manager'))
-})
-
-test('58 GS.1: activating Change on Network opens the Network page', async () => {
-  const { main } = await loaded()
-  fireEvent.click(main.querySelector('a#settings-gateway-address-change')!)
-  // jsdom applies the fragment navigation in a queued task: the test ends only
-  // once the Network page has rendered, so that task cannot re-set the hash
-  // inside the next test's App.
-  await within(screen.getByRole('main')).findByRole('heading', {
-    level: 1,
-    name: en('settings-network-title'),
-  })
-  expect(window.location.hash).toBe('#/settings/network')
 })
 
 // ── GS.5: the read back, bounded and single-flight (review of NS7c) ──────

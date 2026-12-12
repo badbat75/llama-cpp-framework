@@ -22,6 +22,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
+  METRICS,
   NODE,
   before,
   deferred,
@@ -108,9 +109,17 @@ const PROBE: DeviceProbe = {
   ],
 }
 
+/** The sample of brief 70 MT.7: CPU and RAM read, no card with a reading, so the
+ * GPU part of the Usage section shows the engine's probe. */
+const PROBE_MODE = {
+  ...METRICS,
+  gpus: GPUS.map((g) => ({ pci: g.pci, reason: 'memory-no-source' })),
+}
+
 async function open(options: BffOptions = {}) {
   const bff = fakeBff({
     node: { ...NODE, gpus: GPUS },
+    metrics: PROBE_MODE,
     devices: PROBE,
     ...options,
   })
@@ -121,18 +130,22 @@ async function open(options: BffOptions = {}) {
   return { bff, main }
 }
 
-/** The GPU memory section: its h2 and what follows it up to the next h2. */
+/** The GPU part of the Usage section (MT.3, MT.7): what follows the RAM row up
+ * to the next h2. */
 function memorySection(main: HTMLElement): HTMLElement[] {
   const h2 = within(main).getByRole('heading', {
     level: 2,
-    name: 'GPU memory',
+    name: en('node-usage-title'),
   })
   const out: HTMLElement[] = []
   for (let el = h2.nextElementSibling; el; el = el.nextElementSibling) {
     if (el.tagName === 'H2') break
     out.push(el as HTMLElement)
   }
-  return out
+  const ram = out.findIndex(
+    (el) => el.querySelector('p')?.textContent === en('node-usage-ram'),
+  )
+  return out.slice(ram + 1)
 }
 
 function nameOf(el: HTMLElement): string {
@@ -147,13 +160,17 @@ function nameOf(el: HTMLElement): string {
   return (el.getAttribute('aria-label') ?? '').trim()
 }
 
+/** The GPU meters: the Usage section's CPU and RAM meters (MT.4, MT.5) are not
+ * among them. */
 function meters(main: HTMLElement): HTMLElement[] {
-  return [...main.querySelectorAll<HTMLElement>('[role="meter"]')]
+  return [...main.querySelectorAll<HTMLElement>('[role="meter"]')].filter(
+    (m) => ![en('node-usage-cpu'), en('node-usage-ram')].includes(nameOf(m)),
+  )
 }
 
 // ── 23 A5.1 (revised): the GPU memory section ───────────────────────────────
 
-test('52.7 (23 A5.1 revised): in probe mode, after the GPUs comes an h2 GPU memory, then `Measured by the engine’s probe at {time}: not a live reading.` in local time in a time element carrying the moment as sent, before the first row', async () => {
+test('52.7 (23 A5.1 revised, MT.3, MT.7): in probe mode, before the GPUs comes an h2 Usage, and its GPU part opens with `Measured by the engine’s probe at {time}: not a live reading.` in local time in a time element carrying the moment as sent, before the first row', async () => {
   const { main } = await open()
   const gpus = within(main).getByRole('heading', {
     level: 2,
@@ -161,9 +178,13 @@ test('52.7 (23 A5.1 revised): in probe mode, after the GPUs comes an h2 GPU memo
   })
   const h2 = within(main).getByRole('heading', {
     level: 2,
-    name: 'GPU memory',
+    name: en('node-usage-title'),
   })
-  expect(before(gpus, h2), 'after the GPUs').toBe(true)
+  expect(before(h2, gpus), 'before the GPUs (MT.3)').toBe(true)
+  expect(
+    within(main).queryByRole('heading', { name: 'GPU memory' }),
+    'the old section is gone (MT.3)',
+  ).toBeNull()
   const shown = new Date('2026-11-20T09:14:03Z').toLocaleString(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -284,19 +305,18 @@ test('23 A10.1: under the h1 the page says `Read at {time}` in local time and of
   expect(before(line!, button), 'the button follows the line').toBe(true)
 })
 
-test('23 A10.1 (52.9, probe mode): Read again reads both routes again, keeps the page on screen while it runs, and says `Read again at {time}.` in a status line when it is done', async () => {
+test('23 A10.1 (MT.13, probe mode): Read again reads the node and the metrics together, the probe after the metrics answered, keeps the page on screen while it runs, and says `Read again at {time}.` in a status line when it is done', async () => {
   const gate = deferred()
   let reads = 0
   const { bff, main } = await open({
-    node: () =>
-      ++reads === 2 ? gate.promise : reply(200, { ...NODE, gpus: GPUS }),
+    metrics: () => (++reads === 2 ? gate.promise : reply(200, PROBE_MODE)),
   })
   const nodeReads = () => bff.to('GET', '/api/node').length
   const probeReads = () => bff.to('GET', '/api/node/devices').length
   const [n, p] = [nodeReads(), probeReads()]
   fireEvent.click(within(main).getByRole('button', { name: 'Read again' }))
   await waitFor(() => expect(nodeReads()).toBe(n + 1))
-  expect(probeReads(), 'the probe waits for the node’s answer').toBe(p)
+  expect(probeReads(), 'the probe waits for the metrics’ answer').toBe(p)
   expect(
     [...main.querySelectorAll('h3')].filter((h) =>
       /^GPU \d/.test(h.textContent ?? ''),
@@ -308,9 +328,9 @@ test('23 A10.1 (52.9, probe mode): Read again reads both routes again, keeps the
     'the h1 stays',
   ).not.toBeNull()
   await act(async () => {
-    gate.resolve(reply(200, { ...NODE, gpus: GPUS }))
+    gate.resolve(reply(200, PROBE_MODE))
   })
-  // A probe-mode answer of the node is what reads the probe (52.9, design 5).
+  // A probe-mode answer of the metrics is what reads the probe (MT.7, MT.13).
   await waitFor(() =>
     expect(probeReads(), 'the probe is read again too').toBe(p + 1),
   )

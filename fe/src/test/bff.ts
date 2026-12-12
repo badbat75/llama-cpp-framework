@@ -230,13 +230,8 @@ export const EN: Record<string, string> = {
   'instance-address-copied': 'Copied.',
   'instance-address-copy-failed': 'Not copied: select the address and copy it.',
   'instance-address-local': 'Reachable only from the server machine itself.',
-  'instance-address-host': 'Host',
-  'instance-address-host-hint':
-    'The address it listens on: 127.0.0.1 for this machine only, 0.0.0.0 for every interface.',
   'instance-address-port': 'Port',
   'instance-address-save': 'Save address',
-  'instance-address-saved': 'Saved: it listens on {0}:{1}.',
-  'instance-address-saved-restart': 'Saved: restart it to listen on {0}:{1}.',
   // Brief 30 section 1 (NC N1): the notices of an instance whose settings did
   // not apply, and the save that answers unfit (N2 uses the last two).
   'unfit-tile': 'Latest settings not applied',
@@ -1537,19 +1532,15 @@ export const EN: Record<string, string> = {
   'settings-web-intro':
     'Where this web UI listens (Bind and Port in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
-  'settings-gateway-intro':
-    'Where the OpenAI-compatible gateway in front of the instances listens (Bind and Port in the [Gateway] section of gateway.ini).',
   'settings-gateway-not-installed':
     'The gateway is not installed on this node, so it has no address.',
   'settings-instances-title': 'Instances',
   'settings-instances-intro':
     'New instances take a free port from this range (EnginePorts in the [Node] section of manager.ini). An instance already outside it keeps its port.',
-  'settings-address': 'Address',
   'settings-port-range': 'Port range',
   'settings-default': '(default)',
   // Brief 55 (NS4c): the Gateway address and the Instances port range, saved on
   // their own. The texts mirror en_US.json (the App strings test checks them).
-  'settings-gateway-save': 'Save address',
   'bind-legend': 'Listens on',
   'bind-all': 'All interfaces',
   'bind-all-hint':
@@ -1573,6 +1564,29 @@ export const EN: Record<string, string> = {
     'Tick localhost or at least one interface, or choose All interfaces.',
   'bind-public-question': 'Save this address?',
   'bind-confirm-save': 'Save',
+  // Brief 66 slice 66c (criteria BI): the instance page's Address section.
+  'bind-public-instance':
+    'Public address in this choice: {0}. Unless a firewall or router blocks it, anyone on the internet can reach this instance over plain HTTP, and it answers without a key unless its server profile sets one.',
+  'instance-port-dynamic': 'Dynamic',
+  'instance-bind-legacy':
+    'Its address is still {0}, set by an earlier version. Choose where it listens and save to replace it.',
+  'instance-bind-from-profile':
+    "Its address comes from its server profile's Hostname. Choose where it listens and save to set it here.",
+  'instance-bind-saved': 'Saved: it listens on port {0} on {1}.',
+  'instance-bind-saved-noport': 'Saved: it listens on {0}.',
+  'instance-bind-saved-restart':
+    'Saved: restart it to listen on port {0} on {1}.',
+  'instance-bind-saved-restarting':
+    'Saved: it restarts to listen on port {0} on {1}.',
+  'instance-bind-saved-same':
+    'Saved: it already listens on port {0} on {1}, so nothing restarts.',
+  'instance-bind-restart-question':
+    'Save the new address and restart {0}? It stops answering while it starts again and reloads its models.',
+  'instance-bind-restart-confirm': 'Save and restart',
+  'instance-bind-no-free-port':
+    "Every port from {0} to {1}, the node's engine range, is taken, so no port could be drawn. Untick Dynamic and type a port, or widen the range on Settings > Network.",
+  'instance-address-none':
+    'It has no address right now: none of its interfaces has one.',
   'settings-gateway-confirm-save': 'Save with public address',
   'bind-public-gateway':
     'Public address in this choice: {0}. Unless a firewall or router blocks it, anyone on the internet can reach the gateway over plain HTTP, and the keys clients send cross it unencrypted.',
@@ -1601,10 +1615,6 @@ export const EN: Record<string, string> = {
   'settings-port-out-of-range': 'Enter a port from 1024 to 65535.',
   'settings-bind-unavailable':
     'Nothing can listen on port {0} at one of the chosen addresses: another program holds it there. Pick another port.',
-  'settings-gateway-bind-saved-restarting':
-    'Saved: the gateway is restarting to listen on port {0} on {1}.',
-  'settings-gateway-bind-saved-stopped':
-    'Saved: the gateway is not running; it listens on port {0} on {1} when it starts.',
   'settings-range-save': 'Save range',
   'settings-error-empty': 'Enter a value, or tick default to use the default.',
   'settings-gateway-restart-failed':
@@ -1699,12 +1709,55 @@ export const EN: Record<string, string> = {
     'It was started outside this page: it runs now but does not start with the system.',
   'settings-gateway-stopped-by-hand':
     'It was stopped outside this page: it starts again with the system.',
-  'settings-gateway-network':
-    'Reachable from other machines, over plain HTTP: the keys clients send cross the network unencrypted.',
   // Brief 61 (GK2a): the keys line that pointed at the shell is replaced by
   // the API keys card, so its two keys leave EN with the strings file
   // (61 section 1, decision 1).
-  'settings-gateway-address-change': 'Change on Network',
+  // Brief 68 (GQ5a): the gateway's address moves to Settings > Gateway with the
+  // four limits and one Save (the texts of the brief's section 6, GQ5). The
+  // four keys the move retires (settings-gateway-intro, -bind-saved-restarting,
+  // -bind-saved-stopped, -address-change) leave EN and join App.test.tsx's
+  // `removed`, with settings-gateway-save, settings-address and
+  // settings-gateway-network, which no code reads after GQ5a1.
+  'settings-gateway-settings-title': 'Address and limits',
+  'settings-gateway-settings-intro':
+    'Where the gateway listens and how many requests it takes on (the [Gateway] section of gateway.ini). One Save writes them together.',
+  'settings-gateway-in-flight': 'Requests in flight',
+  'settings-gateway-in-flight-hint':
+    'How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.',
+  'settings-gateway-queue-length': 'Queue length',
+  'settings-gateway-queue-length-hint':
+    'How many requests may wait for a place while all are in flight. A request that finds the queue full is refused at once (429).\nDefault: 256. From 0 to 4096; 0 means no queue.',
+  'settings-gateway-queue-off':
+    'No queue: a request over the in-flight limit is refused at once.',
+  'settings-gateway-queue-wait': 'Queue wait',
+  'settings-gateway-queue-wait-hint':
+    'How long a request waits for a place before it is refused (429).\nDefault: 30 s. From 1 to 3600 s.',
+  'settings-gateway-body-size': 'Body size limit',
+  'settings-gateway-body-size-hint':
+    'The largest request body the gateway reads; a larger one is refused (413). llama-server itself refuses bodies over 100 MiB, so a limit above 100 only changes which of the two refuses.\nDefault: 32 MiB. From 1 to 1024 MiB.',
+  'settings-gateway-unit-requests': 'requests',
+  'settings-gateway-memory':
+    'Memory for request bodies, at most: {0} ({1} requests of up to {2} MiB each).',
+  'settings-gateway-memory-incomplete':
+    'Memory for request bodies: shown once Requests in flight and Body size limit hold valid numbers.',
+  'settings-gateway-restart-note':
+    'The gateway is running: saving restarts it, and requests in progress are cut after 5 seconds.',
+  'settings-gateway-settings-save': 'Save gateway settings',
+  'settings-gateway-settings-save-restart': 'Save and restart gateway',
+  'settings-gateway-settings-saved-restarting':
+    'Saved: the gateway is restarting with the new settings.',
+  'settings-gateway-settings-saved-stopped':
+    'Saved: the gateway is not running; it uses the new settings when it starts.',
+  'api-gateway-in-flight-invalid':
+    'Enter a whole number from 1 to 1024 ({0} was refused).',
+  'api-gateway-queue-length-invalid':
+    'Enter a whole number from 0 to 4096 ({0} was refused).',
+  'api-gateway-queue-wait-invalid':
+    'Enter a whole number of seconds from 1 to 3600 ({0} was refused).',
+  'api-gateway-body-size-invalid':
+    'Enter a whole number of MiB from 1 to 1024 ({0} was refused).',
+  'api-gateway-setting-invalid':
+    'The manager could not read the settings sent. Reload the page and try again.',
   'about-title': 'About',
   // Brief 24 (LIC2): the licence and the source on the About page.
   'about-license': 'License',
@@ -1741,7 +1794,6 @@ export const EN: Record<string, string> = {
   'node-gpu-title-unnamed': 'GPU {0}',
   'node-gpu-vendor': 'Vendor',
   // Brief 24 (24 A5.1, A10.1): the probe's memory and the page's freshness.
-  'node-gpu-memory-title': 'GPU memory',
   'node-gpu-memory-device': '{0}: {1}',
   'node-gpu-memory': '{0} MiB free of {1} MiB',
   'node-gpu-memory-none': "No GPU was found by the engine's probe.",
@@ -1750,7 +1802,6 @@ export const EN: Record<string, string> = {
   // that say which kind of figure the section shows.
   'node-gpu-memory-host': 'GPU {0}: {1} ({2})',
   'node-gpu-memory-host-unnamed': 'GPU {0} ({1})',
-  'node-gpu-memory-live': 'Live reading at {0}',
   'node-gpu-memory-probed':
     "Measured by the engine's probe at {0}: not a live reading.",
   'node-gpu-memory-no-source':
@@ -1758,6 +1809,27 @@ export const EN: Record<string, string> = {
   'node-gpu-memory-read-failed': "This card's memory could not be read.",
   'node-gpu-memory-live-failed':
     "The cards' memory could not be read live, so the engine's probe is shown.",
+  // Brief 70 (M6, section 2): the node page's Usage section and its history.
+  'node-usage-title': 'Usage',
+  'node-usage-updated': 'Updated at {0}',
+  'node-usage-live': 'Live updates',
+  'node-usage-live-on': 'On',
+  'node-usage-live-off': 'Off',
+  'node-usage-cpu': 'CPU load',
+  'node-usage-cpu-busy': '{0} % busy',
+  'node-usage-cpu-no-baseline':
+    'Not measured yet: the load needs two readings a second apart.',
+  'node-usage-cpu-failed': 'The CPU load could not be read.',
+  'node-usage-ram': 'System memory (RAM)',
+  'node-usage-ram-failed': 'The system memory could not be read.',
+  'node-usage-gpu-pci': 'GPU at {0}',
+  'node-usage-no-sample':
+    'No figures yet: the observer service has just started. They appear within a few seconds.',
+  'node-usage-probe-loading': "Running the engine's probe…",
+  'node-usage-unavailable':
+    'Live figures and their history are not available: the observer service did not answer. On Windows there is none yet.',
+  'node-usage-failed': 'The live figures could not be read.',
+  // Brief 70 part B (MT.14 to MT.27): the node page's Usage history.
   'node-read-at': 'Read at {0}',
   'node-read-again-done': 'Read again at {0}.',
   'node-gpu-pci': 'PCI address',
@@ -1851,6 +1923,20 @@ export const EN: Record<string, string> = {
   'gateway-key-delete-question':
     'Delete the API key {0} ({1})? Every client that sends it is refused within 5 seconds. This cannot be undone.',
   'gateway-key-deleted': 'The API key {0} was deleted.',
+  // Brief 68 (NK4): the keyless warning and the last key's question.
+  'settings-gateway-open-network':
+    'No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key, or make the gateway listen on localhost only.',
+  'settings-gateway-open-create': 'Create a key',
+  'settings-gateway-open-network-off':
+    'Switched on, it answers without a key: the node has no API key and the gateway listens on the network.',
+  'settings-gateway-open-loopback':
+    'Requests need no key: the node has no API key, and the gateway listens on the server machine only.',
+  'gateway-key-delete-last-question':
+    'Delete the API key {0} ({1})? It is the last one: within 5 seconds the gateway stops asking for a key, and clients that still send this one keep working. This cannot be undone.',
+  'gateway-key-delete-last-network':
+    "With no key left, anyone who reaches the gateway's address from the network can use every model.",
+  'gateway-key-delete-last-loopback':
+    'With no key left, any program on the server machine can use every model without a key.',
   'api-api-key-unknown': 'This key was already deleted elsewhere.',
   'api-api-key-record-invalid':
     'The keys file on the server (gateway-keys.ini) is damaged in its {0} field: keys cannot be read or changed until it is repaired there.',
@@ -1875,6 +1961,27 @@ export const EN: Record<string, string> = {
     'This node keeps {0} keys at most: delete one, then create the new key.',
   'api-api-key-no-random':
     "The server's random source gave no bytes, so no key was made. Try again.",
+  // Brief 71 (LV7 part A): the log screen.
+  'nav-logs': 'Logs',
+  'logs-title': '{0} log',
+  'logs-name-manager': 'Manager',
+  'logs-name-web': 'Web service',
+  'logs-name-gateway': 'Gateway',
+  'logs-name-instance-unknown': 'Instance',
+  'logs-intro':
+    "The newest lines of each service's log on this node. Passwords, keys and prompts are never shown.",
+  'logs-picker': 'Choose a log',
+  'logs-loading': 'Reading the log…',
+  'logs-lines': 'Lines of the {0} log',
+  'logs-empty':
+    'This log has no lines yet. Turn Follow on to see new ones as they are written.',
+  'logs-truncated':
+    'Older lines could not be read in time: the log starts later than it should here.',
+  'logs-failed': 'The log could not be read.',
+  'api-log-unavailable':
+    'The log reader of this node did not answer. It starts with the manager; if the manager runs, restart it.',
+  'api-log-unknown': 'This log is not kept on this node.',
+  'instance-show-log': 'Show log',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -2006,6 +2113,14 @@ export type Instance = {
    * sets none: the page's address field is then empty. The default fixtures
    * leave it out. */
   hostname?: string | null | number
+  /** The Bind choice of the record (brief 66 P1): `all`, a canonical list
+   * such as `localhost, eno1`, or `""` for an earlier address the manager did
+   * not convert (then `hostname` says it). The default fixtures leave it out. */
+  bind?: string | null
+  /** Whether the manager draws the port (brief 66 P1). */
+  dynamicPort?: boolean
+  /** The URLs the record's bind answers on (brief 66 P2). */
+  urls?: string[]
   /** Whether the settings the list answers for this instance have applied
    * (brief 30 N1.2): `false` is unfit. The default fixtures leave it out. */
   converged?: boolean | string | null | number
@@ -2037,8 +2152,24 @@ export const instanceName = (item: {
 // so the shared fixtures carry a label equal to their id: their pages and tiles
 // keep the names the tests look for.
 export const INSTANCES: Instance[] = [
-  { id: 'default', engine: 'llama.cpp', state: 'active', label: 'default' },
-  { id: 'coder', engine: 'llama.cpp', state: 'inactive', label: 'coder' },
+  {
+    id: 'default',
+    engine: 'llama.cpp',
+    state: 'active',
+    label: 'default',
+    bind: 'all',
+    dynamicPort: false,
+    urls: [],
+  },
+  {
+    id: 'coder',
+    engine: 'llama.cpp',
+    state: 'inactive',
+    label: 'coder',
+    bind: 'all',
+    dynamicPort: false,
+    urls: [],
+  },
 ]
 
 /**
@@ -3102,7 +3233,13 @@ export type SettingRow = {
 /** What GET /api/settings answers (brief 36 section 2). */
 export type SettingsBody = {
   settings: Record<string, SettingRow>
-  gateway: { installed: boolean; enabled: boolean; state: string }
+  gateway: {
+    installed: boolean
+    enabled: boolean
+    state: string
+    /** Brief 68 (NK2): `no`, `loopback` or `network`. */
+    open?: string
+  }
   gatewaySource: string
 }
 
@@ -3123,6 +3260,7 @@ export const SETTINGS: SettingsBody = {
       port: 23600,
       revision: 'r1',
     },
+    gateway: gatewayRow(),
     'node.engine-ports': {
       value: null,
       effective: '23620-23699',
@@ -3136,6 +3274,38 @@ export const SETTINGS: SettingsBody = {
   },
   gateway: { installed: true, enabled: false, state: 'inactive' },
   gatewaySource: 'manager',
+}
+
+/** One figure of the `gateway` row (GQ5a): the file's line (`value`, absent or
+ * null when the line is) and the figure in use. */
+export type GatewayFigure = { value?: number | null; effective: number }
+
+/** The `gateway` row of GET /api/settings (brief 68 GQ.2; ARCHITECTURE.md
+ * "Waiting for a place"): the four figures, the section's `revision` the
+ * page's one Save sends, and the first line the bounds refuse. The address
+ * stays in the `gateway.listen` row. */
+export type GatewayRow = {
+  inFlight: GatewayFigure
+  queueLength: GatewayFigure
+  queueWait: GatewayFigure
+  bodySize: GatewayFigure
+  revision: string
+  reason: { key: string; args: string[] } | null
+}
+
+/** The `gateway` row with every line absent: the defaults in use. Typed as a
+ * SettingRow so it sits in `SettingsBody.settings`. */
+export function gatewayRow(over: Partial<GatewayRow> = {}): SettingRow {
+  const row: GatewayRow = {
+    inFlight: { effective: 32 },
+    queueLength: { effective: 256 },
+    queueWait: { effective: 30 },
+    bodySize: { effective: 32 },
+    revision: 'g1',
+    reason: null,
+    ...over,
+  }
+  return row as unknown as SettingRow
 }
 
 /** One interface as GET /api/node/interfaces sends it (brief 66 BL5). */
@@ -3276,6 +3446,18 @@ export type BffOptions = {
    * every other card stays as today (brief 14, section 6, decision 5).
    */
   devices?: DeviceProbe | Record<string, unknown> | Answer
+  /**
+   * GET /api/node/metrics (brief 70 MT.1, M5): the body to answer 200 with, or
+   * the reply. Default `METRICS`: the live sample of MT.27 (three cards, RAM
+   * 21000 of 65536 MiB, CPU 250 per mille).
+   */
+  metrics?: Record<string, unknown> | Answer
+  /**
+   * GET /api/node/metrics/history?range=<r> (brief 70 MT.15): the body to
+   * answer 200 with, or the reply (a function sees the request's init only:
+   * the range is on the call log's path). Default `HISTORY`.
+   */
+  metricsHistory?: Record<string, unknown> | Answer
   /**
    * GET /api/profiles/model/{id}/model-info (brief 19 section 0): the facts body
    * to answer 200 with, or the reply. A test names one (`MODEL_INFO`, no layer
@@ -3892,6 +4074,20 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof d === 'function' || d instanceof Response)
         return answer(d, init)
       return Promise.resolve(reply(200, d))
+    }
+    if (route === 'GET /api/node/metrics') {
+      const m = options.metrics
+      if (m === undefined) return Promise.resolve(reply(200, METRICS))
+      if (typeof m === 'function' || m instanceof Response)
+        return answer(m, init)
+      return Promise.resolve(reply(200, m))
+    }
+    if (method === 'GET' && path.startsWith('/api/node/metrics/history?')) {
+      const m = options.metricsHistory
+      if (m === undefined) return Promise.resolve(reply(200, HISTORY))
+      if (typeof m === 'function' || m instanceof Response)
+        return answer(m, init)
+      return Promise.resolve(reply(200, m))
     }
     if (route === 'GET /api/hf/account') {
       const a = options.hfAccount ?? HF_ACCOUNT
@@ -4808,3 +5004,49 @@ export function stubDialog(): {
 export function heavyTest(name: string, fn: () => void | Promise<void>) {
   test(name, { timeout: 40_000 }, fn)
 }
+
+/**
+ * What GET /api/node/metrics answers by default (brief 70 MT.27 `metrics=live`):
+ * the cards of `node=live` by PCI address, RAM 21000 of 65536 MiB, CPU 250 per
+ * mille.
+ */
+export const METRICS: Record<string, unknown> = {
+  readAt: '2026-12-12T09:14:03Z',
+  gpus: [
+    { pci: '0000:03:00.0', totalMib: 32624, usedMib: 2210, reason: null },
+    { pci: '0000:07:00.0', totalMib: 32624, usedMib: 30100, reason: null },
+    { pci: '0000:80:00.0', totalMib: 2048, usedMib: 391, reason: null },
+  ],
+  ram: { totalMib: 65536, usedMib: 21000 },
+  ramReason: null,
+  cpu: { busyPermille: 250 },
+  cpuReason: null,
+}
+
+/**
+ * What GET /api/node/metrics/history answers by default (brief 70 MT.27
+ * `history=ok`): five series of 720 points, a run of 30 gaps in the middle,
+ * `step` 120.
+ */
+export const HISTORY: Record<string, unknown> = (() => {
+  const start = Date.parse('2026-12-11T09:14:00Z') / 1000
+  const series = (name: string, base: number) => ({
+    name,
+    points: Array.from({ length: 720 }, (_, i) =>
+      i >= 345 && i < 375
+        ? null
+        : { t: start + i * 120, min: base, avg: base + 10, max: base + 20 },
+    ),
+  })
+  return {
+    range: '24h',
+    step: 120,
+    series: [
+      series('cpu', 100),
+      series('ram', 20000),
+      series('vram:0000:03:00.0', 2000),
+      series('vram:0000:07:00.0', 30000),
+      series('vram:0000:80:00.0', 300),
+    ],
+  }
+})()

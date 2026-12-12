@@ -457,9 +457,10 @@ test('63 SL.6: a poll a click overtook does not count as a failure: its late rej
   expect(region()!.children).toHaveLength(0)
 })
 
-// 3. The keys card's hold: nothing is read while the panel shows; the first
-// failed poll after Done shows the line at once.
-test("63 SL.6: while the keys card's panel holds the poll nothing is read; the first failed poll 5 s after Done shows the line at once", async () => {
+// 3. The keys card's hold: nothing is read while the panel shows; the read at
+// Done (68 NK.4, unconditional) fails and, 15 s or more after the last good
+// answer, shows the line at once; the 5 s cadence then continues.
+test("63 SL.6: while the keys card's panel holds the poll nothing is read; the failed read at Done shows the line at once, then the 5 s cadence continues (amended by 68 NK.4)", async () => {
   const { bff, main, drawn } = await open({
     gatewayKeys: () => reply(200, KEY_LIST),
     gatewayKeyCreate: () => reply(201, NEW_KEY),
@@ -488,11 +489,15 @@ test("63 SL.6: while the keys card's panel holds the poll nothing is read; the f
     within(main).getByRole('button', { name: en('gateway-key-done') }),
   )
   await settle()
+  expect(pollReads(bff), 'one read at once at Done (68 NK.4)').toBe(1)
+  expect(
+    noticeOf(),
+    'the failed read at Done shows the line at once',
+  ).not.toBeNull()
   await step(4999)
-  expect(pollReads(bff), 'not yet at 4 999 ms after Done').toBe(0)
+  expect(pollReads(bff), 'not yet at 4 999 ms after Done').toBe(1)
   await step(1)
-  expect(pollReads(bff), 'the poll at 5 000 ms after Done').toBe(1)
-  expect(noticeOf(), 'the failed poll shows the line at once').not.toBeNull()
+  expect(pollReads(bff), 'the poll at 5 000 ms after Done').toBe(2)
   expect(timeOf()!.getAttribute('dateTime')).toBe(drawn.toISOString())
 })
 

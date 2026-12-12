@@ -1,6 +1,10 @@
 // fe/src/BindChoice66a.test.tsx
 // Brief 66 (fe/briefs/66-bind-choice.md), slice 66a: the shared Bind choice
-// control, as the Gateway section of Settings > Network shows it. "66a BC.n" is
+// control, as the Gateway section shows it. Amended by 68 GQ5a (fe/briefs/
+// 68-gateway-settings.md, section 8.1): the section moved from Settings >
+// Network to Settings > Gateway ("Address and limits", ids `gateway-settings-*`),
+// its one Save writes `PUT /api/settings/gateway` with the gateway row's
+// revision and its saved lines are GQ.7's. "66a BC.n" is
 // the brief's criterion n (section 3). The control is reached through the page
 // that holds it: the Web UI's section (66b) and the instance's Address (66c) are
 // not here. The brief's new English is written as the harness's EN map holds it
@@ -22,6 +26,7 @@ import {
   deferred,
   en,
   fakeBff,
+  gatewayRow,
   INTERFACES,
   navigate,
   reply,
@@ -34,18 +39,16 @@ import {
 } from './test/bff.ts'
 import { section } from './test/bindSection.ts'
 
-const HASH = '#/settings/network'
+const HASH = '#/settings/gateway'
 const GET = '/api/settings'
 const IFACES = '/api/node/interfaces'
-const PUT = '/api/settings/gateway.listen'
+const PUT = '/api/settings/gateway'
 const ALL = en('bind-all')
 const ONLY = en('bind-some')
 const LEGEND = en('bind-legend')
 // 66b: the Web UI section holds a Bind choice too, so every query of this file
 // is limited to the Gateway section (test/bindSection.ts).
-const gw = section(en('settings-gateway-title'))
-const INTRO =
-  'Where the OpenAI-compatible gateway in front of the instances listens (Bind and Port in the [Gateway] section of gateway.ini).'
+const gw = section(en('settings-gateway-settings-title'))
 
 /** The loopback interface, and eno1 holding only a private address: a choice
  * that includes eno1 needs no public confirm (brief 66 decision 5). */
@@ -69,7 +72,9 @@ afterEach(() => {
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-/** The Network page's gateway row: the saved bind and port, its revision. */
+/** The Gateway page's rows: the address in `gateway.listen` (the saved bind and
+ * port, its revision) and the `gateway` row of the limits, whose revision (g1
+ * for r1, g2 for r2) is the `expected` of the one Save (68 GQ.5). */
 function row(
   over: Partial<SettingRow> = {},
   extra: Partial<SettingsBody> = {},
@@ -82,12 +87,15 @@ function row(
         revision: 'r1',
         ...over,
       },
+      gateway: gatewayRow({
+        revision: (over.revision ?? 'r1').replace('r', 'g'),
+      }) as Partial<SettingRow>,
     },
     extra,
   )
 }
 
-/** The app signed in, then the Network page, read at arrival. */
+/** The app signed in, then the Gateway page, read at arrival. */
 async function open(options: BffOptions = {}) {
   const bff = fakeBff({ settings: row(), ...options })
   render(<App />)
@@ -109,8 +117,13 @@ const box = (name: string) =>
   gw.getByRole('checkbox', { name }) as HTMLInputElement
 const port = () =>
   gw.getByRole('textbox', { name: en('settings-port') }) as HTMLInputElement
+// The verb is Save, or Save and restart while the gateway runs (68 GQ.4).
 const saveButton = () =>
-  gw.getByRole('button', { name: en('settings-gateway-save') })
+  gw.getByRole('button', {
+    name: new RegExp(
+      `^(${en('settings-gateway-settings-save')}|${en('settings-gateway-settings-save-restart')})$`,
+    ),
+  })
 
 /** The text of a control's description: its aria-describedby ids, joined. */
 function descOf(el: Element): string {
@@ -145,23 +158,29 @@ function clickSave() {
 
 // ── BC.1: the section and its read ──────────────────────────────────────
 
-test('66a BC.1: the Network page reads the interfaces once at arrival', async () => {
+test('66a BC.1: the Gateway page reads the interfaces once at arrival', async () => {
   const { bff } = await loaded()
   await gw.findByRole('checkbox', { name: 'eno1' })
   expect(bff.to('GET', IFACES), 'one read').toHaveLength(1)
 })
 
-test('66a BC.1: the Gateway section holds its heading, intro, the Listens on group, Port and Save address, in that order', async () => {
+test('66a BC.1 (amended by 68 GQ.1): the Gateway section holds its heading, intro, the Listens on group, Port, the four limits and Save, in that order', async () => {
   await loaded()
   const heading = screen.getByRole('heading', {
     level: 2,
-    name: en('settings-gateway-title'),
+    name: en('settings-gateway-settings-title'),
   })
-  const intro = gw.getByText(INTRO)
+  const intro = gw.getByText(en('settings-gateway-settings-intro'))
   const group = gw.getByRole('group', { name: LEGEND })
   const field = port()
+  const limits = [
+    'settings-gateway-in-flight',
+    'settings-gateway-queue-length',
+    'settings-gateway-queue-wait',
+    'settings-gateway-body-size',
+  ].map((key) => gw.getByRole('textbox', { name: en(key) }))
   const save = saveButton()
-  const order = [heading, intro, group, field, save]
+  const order = [heading, intro, group, field, ...limits, save]
   for (let i = 1; i < order.length; i++)
     expect(before(order[i - 1]!, order[i]!), `item ${i} after ${i - 1}`).toBe(
       true,
@@ -259,7 +278,11 @@ test('66a BC.3 (review D2): the Ethernet 2 checkbox is described by its address 
     settings: row({ bind: 'localhost, Ethernet 2' }),
   })
   await gw.findByRole('checkbox', { name: 'Ethernet 2' })
-  expect(descOf(box('Ethernet 2')), 'its description').toContain('192.168.1.20')
+  await waitFor(() =>
+    expect(descOf(box('Ethernet 2')), 'its description').toContain(
+      '192.168.1.20',
+    ),
+  )
 })
 
 // ── BC.4: the reach line follows the selection ──────────────────────────
@@ -312,7 +335,7 @@ test('66a BC.6: ticking eno1 then localhost sends the canonical bind, localhost 
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   expect(sent(puts(bff)[0]!)).toEqual({ bind: 'localhost, eno1', port: 23600 })
-  expect(puts(bff)[0]!.body.expected).toBe('r1')
+  expect(puts(bff)[0]!.body.expected).toBe('g1')
 })
 
 test('66a BC.6: All sends the bind all', async () => {
@@ -453,25 +476,21 @@ function savedWith(state: string): BffOptions {
   }
 }
 
-test('66a BC.9: after a 204 the section reads the settings again and says the gateway is restarting when it is running', async () => {
+test('66a BC.9 (amended by 68 GQ.7): after a 204 the section reads the settings again and says the gateway is restarting when it is running', async () => {
   const { bff } = await loaded(savedWith('active'))
   await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
-  await gw.findByText(
-    en('settings-gateway-bind-saved-restarting', '23600', 'localhost, eno1'),
-  )
+  await gw.findByText(en('settings-gateway-settings-saved-restarting'))
   expect(bff.to('GET', GET), 'read again').toHaveLength(2)
 })
 
-test('66a BC.9: after a 204 the section says the gateway is not running when its unit is inactive', async () => {
+test('66a BC.9 (amended by 68 GQ.7): after a 204 the section says the gateway is not running when its unit is inactive', async () => {
   await loaded(savedWith('inactive'))
   await gw.findByRole('checkbox', { name: 'eno1' })
   fireEvent.click(box('eno1'))
   clickSave()
-  await gw.findByText(
-    en('settings-gateway-bind-saved-stopped', '23600', 'localhost, eno1'),
-  )
+  await gw.findByText(en('settings-gateway-settings-saved-stopped'))
 })
 
 test('66a BC.9: a 204 whose read-back fails reads the row again, so the next save sends the fresh revision (brief 66 review)', async () => {
@@ -497,7 +516,7 @@ test('66a BC.9: a 204 whose read-back fails reads the row again, so the next sav
   changePort('23601')
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
-  expect(puts(bff)[0]!.body.expected, 'first save carries r1').toBe('r1')
+  expect(puts(bff)[0]!.body.expected, 'first save carries g1').toBe('g1')
   // The section's reread (the third GET) must land before the next save reads
   // its base; the flush lets its answer reach the section's state.
   await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
@@ -511,7 +530,7 @@ test('66a BC.9: a 204 whose read-back fails reads the row again, so the next sav
     bind: 'localhost',
     port: 23602,
   })
-  expect(puts(bff)[1]!.body.expected, 'the fresh revision, not r1').toBe('r2')
+  expect(puts(bff)[1]!.body.expected, 'the fresh revision, not g1').toBe('g2')
 })
 
 // ── BC.10: refusals ─────────────────────────────────────────────────────
@@ -611,7 +630,7 @@ test('66a BC.10: a 409 reads the section again and offers the fresh value with U
   await gw.findByRole('checkbox', { name: 'eno1' })
   changePort('23601')
   clickSave()
-  await gw.findByRole('button', { name: en('field-use-elsewhere') })
+  await gw.findByRole('button', { name: /^Use this value/ })
   expect(main.textContent, 'the fresh value').toContain(
     en(
       'field-changed-elsewhere',
@@ -637,7 +656,7 @@ async function clashLineAfter409(fresh: Partial<SettingRow>): Promise<string> {
   await gw.findByRole('checkbox', { name: 'eno1' })
   changePort('23601')
   clickSave()
-  await gw.findByRole('button', { name: en('field-use-elsewhere') })
+  await gw.findByRole('button', { name: /^Use this value/ })
   return document.querySelector('.field-elsewhere')?.textContent ?? ''
 }
 
@@ -940,13 +959,18 @@ test('66a BC.2 (designer review): an address line breaks after each dot as well 
     settings: row({ bind: 'localhost, eno1' }),
   })
   await gw.findByRole('checkbox', { name: 'eno1' })
-  const [lineId] = (box('eno1').getAttribute('aria-describedby') ?? '').split(
-    /\s+/,
+  const lineOf = () => {
+    const [lineId] = (box('eno1').getAttribute('aria-describedby') ?? '').split(
+      /\s+/,
+    )
+    return document.getElementById(lineId ?? '')
+  }
+  await waitFor(() =>
+    expect(lineOf()?.textContent, 'the line text').toBe(
+      '192.168.50.210, fd12:3456:789a:1::abcd',
+    ),
   )
-  const line = document.getElementById(lineId ?? '')
-  expect(line?.textContent, 'the line text').toBe(
-    '192.168.50.210, fd12:3456:789a:1::abcd',
-  )
+  const line = lineOf()
   expect(line?.innerHTML, 'break points').toBe(
     '192.<wbr>168.<wbr>50.<wbr>210, fd12:<wbr>3456:<wbr>789a:<wbr>1:<wbr>:<wbr>abcd',
   )

@@ -614,6 +614,27 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'model-profiles-status-off',
     // 57 NS5d: the Gateway section's copy of the bff text, retired.
     'settings-port-held-bff',
+    // 68 GQ.11 (GQ5a): the gateway's address leaves Network for Settings >
+    // Gateway, its own Save and saved lines with it.
+    'settings-gateway-intro',
+    'settings-gateway-bind-saved-restarting',
+    'settings-gateway-bind-saved-stopped',
+    'settings-gateway-address-change',
+    // No code reads these three after GQ5a1: the Address field of the Web UI,
+    // the gateway section's Save address and the exposure line.
+    'settings-address',
+    'settings-gateway-save',
+    'settings-gateway-network',
+    // 66c BI: the Host field of the instance page's Address section gave way to
+    // the Bind choice; its label, hint and two saved lines are retired.
+    'instance-address-host',
+    'instance-address-host-hint',
+    'instance-address-saved',
+    'instance-address-saved-restart',
+    // Brief 70 (MT.1, MT.3): the node page's old GPU memory section leaves
+    // for the Usage section; its title and live line are retired.
+    'node-gpu-memory-title',
+    'node-gpu-memory-live',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

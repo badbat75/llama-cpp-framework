@@ -58,3 +58,49 @@ export function addressOf(
   const host = urlHost(loopback || WILDCARD.includes(record) ? pageHost : given)
   return host === null ? null : { url: `http://${host}:${port}/` }
 }
+
+/** The answer of a row's address (fe/briefs/66-bind-choice.md, BI.11): a link,
+ * the localhost-only sentence, or the no-address sentence. */
+export type RowAddress = { url: string } | { local: true } | { none: true }
+
+/** A row's url as the visitor reaches it, null when it has no port. */
+function urlHostLoopback(url: string): boolean {
+  try {
+    return LOOPBACK.includes(bare(new URL(url).hostname))
+  } catch {
+    return true
+  }
+}
+
+/** The link of a list row (BI.11): `all` gives the page host and the row port
+ * (the wildcard rule of `addressOf`); a row with no bind keeps the hostname
+ * rule; a named bind takes the first url the page can use, the first of the
+ * row's urls on loopback, else the first whose host is not loopback, and with
+ * none the sentence the bind says: a bind with an interface of its own has no
+ * address right now, localhost alone is reachable from the server machine
+ * alone. */
+export function addressOfRow(item: {
+  /** The row's canonical bind, `""` when the record sets none. */
+  bind: string
+  /** The row's earlier host, kept for a bind the manager did not convert. */
+  hostname: string | null
+  port: number
+  /** The urls the row's bind answers on. */
+  urls: string[]
+}): RowAddress | null {
+  const bind = item.bind.trim()
+  if (bind === 'all') return addressOf('0.0.0.0', item.port)
+  if (bind === '') return addressOf(item.hostname, item.port)
+  if (item.port <= 0) return null
+  const onLoopback = LOOPBACK.includes(bare(window.location.hostname))
+  const candidates = onLoopback
+    ? item.urls
+    : item.urls.filter((url) => !urlHostLoopback(url))
+  const first = candidates[0]
+  if (first !== undefined) return { url: first }
+  const named = bind
+    .split(',')
+    .map((one) => one.trim())
+    .some((one) => one !== '' && one !== 'localhost')
+  return named ? { none: true } : { local: true }
+}

@@ -33,7 +33,10 @@ import { section } from './test/bindSection.ts'
 const HASH = '#/settings/network'
 const LEGEND = en('bind-legend')
 const web = section(en('settings-web-title'))
-const gw = section(en('settings-gateway-title'))
+// The gateway's address left Network for Settings > Gateway (brief 68 GQ.1,
+// GQ.11): its section is the one headed "Address and limits" there.
+const gw = section(en('settings-gateway-settings-title'))
+const GW_HASH = '#/settings/gateway'
 const PRIVATE_ONLY: InterfaceRow[] = [
   INTERFACES[0]!,
   {
@@ -99,6 +102,19 @@ async function open(options: BffOptions = {}) {
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate(HASH)
   await web.findByRole('checkbox', { name: 'eno1' })
+  return bff
+}
+
+/** The same fixtures on Settings > Gateway, where the gateway's section is. */
+async function openGateway(options: BffOptions = {}) {
+  const bff = fakeBff({
+    settings: CLEAN,
+    interfaces: () => reply(200, PRIVATE_ONLY),
+    ...options,
+  })
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(GW_HASH)
   await gw.findByRole('checkbox', { name: 'eno1' })
   return bff
 }
@@ -171,31 +187,32 @@ test('66b-r3.1: the notice-first rule comes after the label.check rule, so its p
 })
 
 test('66b-r3.1: with the legacy Notice the control column opens with a p.notice, without it with the All radio label', async () => {
-  await open({ settings: () => reply(200, LEGACY) })
-  for (const s of [web, gw]) {
-    const col = s
+  const first = (s: typeof web) =>
+    s
       .getByRole('group', { name: LEGEND })
-      .querySelector('.field-control.devices-control')!
-    expect(col.firstElementChild?.matches('p.notice')).toBe(true)
-  }
+      .querySelector('.field-control.devices-control')!.firstElementChild
+  await open({ settings: () => reply(200, LEGACY) })
+  expect(first(web)?.matches('p.notice')).toBe(true)
+  cleanup()
+  await openGateway({ settings: () => reply(200, LEGACY) })
+  expect(first(gw)?.matches('p.notice')).toBe(true)
   cleanup()
   await open()
-  for (const s of [web, gw]) {
-    const col = s
-      .getByRole('group', { name: LEGEND })
-      .querySelector('.field-control.devices-control')!
-    expect(col.firstElementChild?.matches('label.check')).toBe(true)
-  }
+  expect(first(web)?.matches('label.check')).toBe(true)
+  cleanup()
+  await openGateway()
+  expect(first(gw)?.matches('label.check')).toBe(true)
 })
 
 // ── 66b-r3.2: the Notice is the fieldset's description ──────────────────────
 
 test('66b-r3.2: the legacy Notice has an id the Bind choice fieldset names in aria-describedby, in both sections', async () => {
-  await open({ settings: () => reply(200, LEGACY) })
-  for (const [s, file, literal] of [
-    [web, 'bff.ini', '127.0.0.1:23601'],
-    [gw, 'gateway.ini', '10.1.2.3:23600'],
+  for (const [s, file, literal, opener] of [
+    [web, 'bff.ini', '127.0.0.1:23601', open],
+    [gw, 'gateway.ini', '10.1.2.3:23600', openGateway],
   ] as const) {
+    cleanup()
+    await opener({ settings: () => reply(200, LEGACY) })
     const field = s.getByRole('group', { name: LEGEND })
     const notice = s
       .getByText(en('settings-bind-legacy', file, literal))
@@ -208,8 +225,12 @@ test('66b-r3.2: the legacy Notice has an id the Bind choice fieldset names in ar
 })
 
 test('66b-r3.2: with no legacy Notice the fieldset names no Notice id', async () => {
-  await open()
-  for (const s of [web, gw]) {
+  for (const [s, opener] of [
+    [web, open],
+    [gw, openGateway],
+  ] as const) {
+    cleanup()
+    await opener()
     const field = s.getByRole('group', { name: LEGEND })
     const ids = (field.getAttribute('aria-describedby') ?? '')
       .split(/\s+/)
@@ -283,16 +304,20 @@ test('66b-r3.3: after a network failure the Web UI section Save is scrolled into
 })
 
 test('66b-r3.3: after a 5xx the Gateway section Save is focused and scrolled into view', async () => {
-  await open({
+  await openGateway({
     settingsPut: () => reply(502, { key: 'client-service-failed', args: [] }),
   })
   fireEvent.change(gw.getByRole('textbox', { name: en('settings-port') }), {
     target: { value: '23611' },
   })
   const spy = spyScroll()
-  fireEvent.click(gw.getByRole('button', { name: en('settings-gateway-save') }))
+  fireEvent.click(
+    gw.getByRole('button', { name: en('settings-gateway-settings-save') }),
+  )
   await gw.findByRole('alert')
-  const save = gw.getByRole('button', { name: en('settings-gateway-save') })
+  const save = gw.getByRole('button', {
+    name: en('settings-gateway-settings-save'),
+  })
   await waitFor(() => expect(document.activeElement).toBe(save))
   expect(spy).toHaveBeenCalledWith(nearest)
   expect(spy.mock.contexts).toContain(save)

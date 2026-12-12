@@ -798,7 +798,7 @@ test('61 GK.13: Done makes the + active, collapsed, with the focus on it, and re
   expect(keyReadsOf(bff), 'one read at arrival and one after Done').toBe(2)
 })
 
-test('61 GK.13: the poll resumes 5 s after Done: no read at 4 999 ms, one at 5 000 ms (amended by 62 GE.1)', async () => {
+test('61 GK.13: one read at once at Done, then the poll resumes 5 s after: none more at 4 999 ms, one at 5 000 ms (amended by 62 GE.1, 68 NK.4)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => reply(201, CREATED),
   })
@@ -811,17 +811,17 @@ test('61 GK.13: the poll resumes 5 s after Done: no read at 4 999 ms, one at 5 0
   expect(pollsOf(bff), 'held while the panel shows').toBe(0)
   fireEvent.click(doneOf(main))
   await settle()
-  expect(pollsOf(bff), 'none at Done').toBe(0)
+  expect(pollsOf(bff), 'one read at once at Done (68 NK.4)').toBe(1)
   await act(async () => {
     await vi.advanceTimersByTimeAsync(4999)
   })
   await settle()
-  expect(pollsOf(bff), 'not yet at 4 999 ms after Done').toBe(0)
+  expect(pollsOf(bff), 'not yet at 4 999 ms after Done').toBe(1)
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1)
   })
   await settle()
-  expect(pollsOf(bff), 'at 5 000 ms after Done').toBe(1)
+  expect(pollsOf(bff), 'at 5 000 ms after Done').toBe(2)
 })
 
 test('61 GK.11: a Switch write while the panel shows does not resume the poll: no read at 15 s with the key on screen (amended by 62 GE.1)', async () => {

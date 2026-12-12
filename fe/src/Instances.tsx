@@ -41,7 +41,7 @@ import {
   ACTION_MS,
   type Action,
 } from './run.ts'
-import { addressOf } from './instanceAddress.ts'
+import { addressOfRow } from './instanceAddress.ts'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
@@ -79,6 +79,15 @@ export type Instance = {
   instanceProfile: string | null
   /** The host its record listens on (26.14), null when it sets none. */
   hostname: string | null
+  /** The row's canonical bind (fe/briefs/66-bind-choice.md, BI.11): `all`, a
+   * canonical list such as `localhost, eno1`, or `""` for an earlier address
+   * the manager did not convert (then `hostname` says it). */
+  bind: string
+  /** Whether the manager draws the port (brief 66, BI.1). */
+  dynamicPort: boolean
+  /** The urls the row's bind answers on (brief 66 P2), empty when the row
+   * names none. */
+  urls: string[]
   /** The free label the user gave the instance (fe/briefs/16-server-profiles-and-instances.md,
    * 16 17f.1), null when it has none: `instanceName` is what every place shows. */
   label: string | null
@@ -203,6 +212,20 @@ function hostnameIn(item: Item): string | null {
   return typeof hostname === 'string' && hostname !== '' ? hostname : null
 }
 
+/** `bind` of an item: the canonical text, `""` when the row carries none or one
+ * of another shape (brief 66, BI.11). */
+function bindIn(item: Item): string {
+  return typeof item.bind === 'string' ? item.bind : ''
+}
+
+/** `urls` of an item: the list of strings, `[]` when the row carries none or
+ * one of another shape (brief 66 P2). */
+function urlsIn(item: Item): string[] {
+  return Array.isArray(item.urls)
+    ? item.urls.filter((one): one is string => typeof one === 'string')
+    : []
+}
+
 /** `label` of an item: the label as the manager gives it, null when the
  * instance has none (16 17f.1): missing, null, the empty string or not a
  * string is no label. A label of spaces is a label, kept as it is. */
@@ -228,6 +251,9 @@ function instanceOf(item: Item): Instance {
     serverProfile: serverProfileIn(item),
     instanceProfile: instanceProfileIn(item),
     hostname: hostnameIn(item),
+    bind: bindIn(item),
+    dynamicPort: item.dynamicPort === true,
+    urls: urlsIn(item),
     label: labelIn(item),
     removable: removableIn(item),
     unfit: item.converged === false,
@@ -878,19 +904,21 @@ function Tile({
               <dd>
                 {(() => {
                   // 23 A4.3: the same link as the page's, with no copy button.
-                  const address = addressOf(instance.hostname, port)
+                  const address = addressOfRow(instance)
                   if (address === null) return null
-                  return 'url' in address ? (
-                    <a
-                      href={address.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {address.url.replace(/\/$/, '')}
-                    </a>
-                  ) : (
-                    t('instance-address-local')
-                  )
+                  if ('url' in address)
+                    return (
+                      <a
+                        href={address.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {address.url.replace(/\/$/, '')}
+                      </a>
+                    )
+                  return 'none' in address
+                    ? t('instance-address-none')
+                    : t('instance-address-local')
                 })()}
               </dd>
             </div>

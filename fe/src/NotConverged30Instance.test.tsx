@@ -23,12 +23,14 @@ import {
   before,
   en,
   fakeBff,
+  INTERFACES,
   reply,
   startAt,
   stubDialog,
   type BffOptions,
   type Instance,
   type InstanceProfile,
+  type InterfaceRow,
   type ModelProfile,
   type ServerProfile,
 } from './test/bff.ts'
@@ -304,8 +306,29 @@ const ITEM: Instance = {
   port: 8100,
   label: NAME_DEFAULT,
   instanceProfile: 'office',
-  hostname: '127.0.0.1',
+  hostname: null,
+  // 66c: the record's choice (Only localhost) and a fixed port.
+  bind: 'localhost',
+  dynamicPort: false,
+  urls: ['http://127.0.0.1:8100/'],
   removable: true,
+}
+
+/** The loopback interface and eno1 holding only a private address: choosing
+ *  All interfaces then asks nothing on Save (66c BI.8). */
+const PRIVATE_ONLY: InterfaceRow[] = [
+  INTERFACES[0]!,
+  {
+    name: 'eno1',
+    up: true,
+    loopback: false,
+    addresses: [{ ip: '192.168.50.210', scope: 'private' }],
+  },
+]
+
+/** Chooses All interfaces in the Address section, once its choice is there. */
+async function chooseAll(s: HTMLElement) {
+  fireEvent.click(await within(s).findByRole('radio', { name: en('bind-all') }))
 }
 
 function openInstance(options: BffOptions = {}) {
@@ -317,6 +340,7 @@ function openInstance(options: BffOptions = {}) {
       { id: 'edge', server: 'default', models: [], usedBy: [] },
     ],
     serverProfiles: SERVERS,
+    interfaces: () => reply(200, PRIVATE_ONLY),
     ...options,
   })
   render(<App />)
@@ -390,10 +414,7 @@ test('30 N3.5 (as N2.8 amends it): the address save with a row for this instance
       reply(200, { running: [], notConverged: [row('default')] }),
   })
   const s = await section(main, 'instance-address-title')
-  const host = within(s).getByRole('textbox', {
-    name: en('instance-address-host'),
-  })
-  choose(host, '127.0.0.2')
+  await chooseAll(s)
   press(within(s).getByRole('button', { name: en('instance-address-save') }))
   await waitFor(() =>
     expect(
@@ -411,14 +432,17 @@ test('30 N3.5 (as N2.8 amends it): the address save with a row for this instance
 
 test('30 N2.8: an address save with a row for another instance keeps the address words under the status', async () => {
   const { bff, main } = await instanceLoaded({
-    instanceAddress: () =>
-      reply(200, { running: [], notConverged: [row('coder')] }),
+    instanceAddress: () => {
+      // The list read after the write shows the saved choice.
+      bff.setInstances([
+        { ...ITEM, bind: 'all', urls: [] },
+        { ...INSTANCES[1]!, id: 'coder', label: NAME_CODER },
+      ])
+      return reply(200, { running: [], notConverged: [row('coder')] })
+    },
   })
   const s = await section(main, 'instance-address-title')
-  choose(
-    within(s).getByRole('textbox', { name: en('instance-address-host') }),
-    '127.0.0.2',
-  )
+  await chooseAll(s)
   press(within(s).getByRole('button', { name: en('instance-address-save') }))
   await waitFor(() =>
     expect(
@@ -430,7 +454,7 @@ test('30 N2.8: an address save with a row for another instance keeps the address
   )
   await waitFor(() => expect(rowLines(s)).toHaveLength(1))
   expect(text(sectionStatus(s))).toBe(
-    en('instance-address-saved', '127.0.0.2', '8100'),
+    en('instance-bind-saved', '8100', en('bind-words-all')),
   )
   expect(rowLines(s)).toEqual([rowText(NAME_CODER)])
 })
@@ -521,10 +545,7 @@ test('30 N3.4: a row on the instance page is a p.notice of the icon and its whol
       reply(200, { running: [], notConverged: [row('coder')] }),
   })
   const s = await section(main, 'instance-address-title')
-  choose(
-    within(s).getByRole('textbox', { name: en('instance-address-host') }),
-    '127.0.0.2',
-  )
+  await chooseAll(s)
   press(within(s).getByRole('button', { name: en('instance-address-save') }))
   await waitFor(() =>
     expect(

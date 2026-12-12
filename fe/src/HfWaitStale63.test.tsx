@@ -135,6 +135,10 @@ const connectButton = (): HTMLElement | null =>
 const panelOf = (): HTMLElement | null =>
   main().querySelector<HTMLElement>('.hf-wait')
 
+/** The Hugging Face section: the Usage section (70 MT.3) holds a stale-state line of its own. */
+const hfSection = (): HTMLElement | null =>
+  main().querySelector<HTMLElement>('section.hf-account')
+
 /** The stale-state region of the panel: always present while it shows (SL.11). */
 const region = (): HTMLElement | null =>
   panelOf()?.querySelector<HTMLElement>('div.stale-state[role="status"]') ??
@@ -278,7 +282,7 @@ test('63 SL.11: Cancel closes the panel and takes the line with it', async () =>
   )
   await flush()
   expect(panelOf(), 'the panel closed').toBeNull()
-  expect(document.querySelector('.stale-state'), 'the line went').toBeNull()
+  expect(hfSection()?.querySelector('.stale-state'), 'the line went').toBeNull()
 })
 
 test.each<[string, Record<string, unknown>]>([
@@ -296,7 +300,7 @@ test.each<[string, Record<string, unknown>]>([
     await step(5000)
     expect(panelOf(), 'the panel closed').toBeNull()
     expect(
-      document.querySelector('.stale-state'),
+      hfSection()?.querySelector('.stale-state'),
       'the region went with it',
     ).toBeNull()
   },

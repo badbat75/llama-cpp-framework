@@ -41,7 +41,12 @@ const ITEM: Instance = {
   port: 8100,
   serverProfile: 'default',
   instanceProfile: 'default',
-  hostname: '127.0.0.1',
+  hostname: null,
+  // 66c: the record's choice (Only localhost: no public address to confirm)
+  // and its fixed port.
+  bind: 'localhost',
+  dynamicPort: false,
+  urls: ['http://127.0.0.1:8100/'],
   removable: true,
 }
 
@@ -108,16 +113,6 @@ function alertOf(root: HTMLElement, wanted: string): HTMLElement {
   return alert as HTMLElement
 }
 
-/** The field of the Field pattern whose label says `label`. */
-function fieldByLabel(root: HTMLElement, label: string): HTMLInputElement {
-  const labelEl = within(root).getByText(label, { selector: 'label' })
-  const id = labelEl.getAttribute('for')
-  expect(id, `the ${label} label names its field`).not.toBeNull()
-  const el = document.getElementById(id!)
-  expect(el, `the field of the ${label} label`).not.toBeNull()
-  return el as HTMLInputElement
-}
-
 /** Records what the Port says when the focus lands on it. */
 function watchFocus(el: HTMLElement) {
   const at = { focused: false }
@@ -153,8 +148,12 @@ async function addressSection(main: HTMLElement): Promise<HTMLElement> {
   return s as HTMLElement
 }
 
+/** The Port input: the only text box of the group named Port (66c BI.1). */
 function portField(s: HTMLElement): HTMLInputElement {
-  return fieldByLabel(s, en('instance-address-port'))
+  const group = within(s).getByRole('group', {
+    name: en('instance-address-port'),
+  })
+  return within(group).getByRole('textbox') as HTMLInputElement
 }
 
 function saveButton(s: HTMLElement): HTMLButtonElement {
@@ -169,16 +168,12 @@ function sentPut(bff: ReturnType<typeof fakeBff>): unknown[] {
     .map((c) => c.body)
 }
 
-/** Saves a host and a port the page accepts, and waits for the one write. */
+/** Saves a port the page accepts, and waits for the one write. */
 async function save(
   s: HTMLElement,
   bff: ReturnType<typeof fakeBff>,
   port: string,
 ) {
-  type(
-    within(s).getByRole('textbox', { name: en('instance-address-host') }),
-    '127.0.0.1',
-  )
   type(portField(s), port)
   press(saveButton(s))
   await waitFor(() => expect(sentPut(bff)).toHaveLength(1))

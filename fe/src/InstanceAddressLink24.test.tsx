@@ -273,16 +273,37 @@ test('23 A4.3: the Overview tile has an Address row, no Port row, whose value is
 // ── 23 A4.4: after an address save ──────────────────────────────────────────
 
 test('23 A4.4: after an address save the Address line shows the saved address', async () => {
+  // A legacy row (an earlier host, no bind: 66c BI.10) of a stopped instance:
+  // the save replaces it with a converted record, and the line follows.
+  const stopped: Instance = { ...ITEM, state: 'inactive' }
   const bff = fakeBff({
-    instances: [ITEM],
+    instances: [stopped],
+    interfaces: () =>
+      reply(200, [
+        {
+          name: 'lo',
+          up: true,
+          loopback: true,
+          addresses: [{ ip: '127.0.0.1', scope: 'loopback' }],
+        },
+      ]),
     instanceAddress: () => {
-      bff.setInstances([{ ...ITEM, hostname: '10.0.0.77', port: 9100 }])
+      bff.setInstances([
+        {
+          ...stopped,
+          hostname: null,
+          bind: 'all',
+          dynamicPort: false,
+          urls: [],
+          port: 9100,
+        },
+      ])
       return reply(200, { running: [], notConverged: [] })
     },
   })
   render(<App />)
   const main = screen.getByRole('main')
-  await within(main).findByRole('button', { name: en('run-stop') })
+  await within(main).findByRole('button', { name: en('run-start') })
   expect(addressLink(main)!.textContent).toBe('http://10.0.0.9:8580/')
   const section = (
     await within(main).findByRole('heading', {
@@ -290,20 +311,22 @@ test('23 A4.4: after an address save the Address line shows the saved address', 
       name: en('instance-address-title'),
     })
   ).closest('section') as HTMLElement
-  fireEvent.change(
-    within(section).getByRole('textbox', { name: en('instance-address-host') }),
-    { target: { value: '10.0.0.77' } },
+  fireEvent.click(
+    await within(section).findByRole('radio', { name: en('bind-all') }),
   )
   fireEvent.change(
-    within(section).getByRole('textbox', { name: en('instance-address-port') }),
+    within(
+      within(section).getByRole('group', { name: en('instance-address-port') }),
+    ).getByRole('textbox'),
     { target: { value: '9100' } },
   )
   fireEvent.click(
     within(section).getByRole('button', { name: en('instance-address-save') }),
   )
+  // `all` is the page's own host name (66c BI.11).
   await waitFor(() =>
     expect(addressLink(main)?.textContent, 'the saved address').toBe(
-      'http://10.0.0.77:9100/',
+      'http://localhost:9100/',
     ),
   )
 })

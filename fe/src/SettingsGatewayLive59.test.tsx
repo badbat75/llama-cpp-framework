@@ -393,7 +393,7 @@ test('59 GL.4: the focus stays on the link when a poll answer moves the Switch',
     gatewayEnabled: pollsSeq(unit(true, 'active')),
   })
   const link = m.querySelector<HTMLElement>(
-    'a#settings-gateway-address-change',
+    '#settings-gateway-client-url-copy',
   )!
   focusOn(link)
   await step(5000)
@@ -643,7 +643,7 @@ test('59 GL.9: with the focus on the Switch, the not-installed paragraph takes i
   expect(document.activeElement).toBe(p)
 })
 
-test('59 GL.9: with the focus on Change on Network, the not-installed paragraph takes it when the view removes the link', async () => {
+test('59 GL.9: with the focus on the Copy button, the not-installed paragraph takes it when the view removes the link', async () => {
   const { main: m } = await open({
     settings: ON,
     gatewayEnabled: pollsSeq({
@@ -652,7 +652,7 @@ test('59 GL.9: with the focus on Change on Network, the not-installed paragraph 
       state: 'inactive',
     }),
   })
-  focusOn(m.querySelector<HTMLElement>('a#settings-gateway-address-change')!)
+  focusOn(m.querySelector<HTMLElement>('#settings-gateway-client-url-copy')!)
   await step(5000)
   const p = screen.getByText(en('settings-gateway-not-installed'))
   expect(document.activeElement).toBe(p)

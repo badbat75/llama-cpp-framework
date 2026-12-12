@@ -23,6 +23,7 @@ import {
   findText,
   HF_ACCOUNT,
   held,
+  METRICS,
   navigate,
   NODE,
   reply,
@@ -66,7 +67,21 @@ async function openAbout(over: BffOptions = {}) {
 
 /** The app at `#/node`, its reads answered by `over` (the node and the probe by default); it returns at the h1, so a read still open is seen too. */
 async function openNode(over: BffOptions = {}) {
-  fakeBff({ version: VERSION_HOST, node: NODE, devices: DEVICES, ...over })
+  // Brief 70: the Usage section's GPU part shows the probe when no card of the
+  // sample has a reading (MT.7), the case this file's copy pins.
+  fakeBff({
+    version: VERSION_HOST,
+    node: NODE,
+    devices: DEVICES,
+    metrics: {
+      ...METRICS,
+      gpus: (NODE.gpus ?? []).map((g) => ({
+        pci: g.pci,
+        reason: 'memory-no-source',
+      })),
+    },
+    ...over,
+  })
   render(<App />)
   navigate('#/node')
   const main = screen.getByRole('main')
@@ -99,7 +114,7 @@ const ABOUT_TEXT = [
 /** The node page's copied text (its first line is the host name, 34 NL.6) for the two times the page shows (`Read at` and the probe's `Measured by`, 52.7),
  * which depend on the local time zone, so they are read from the page's time
  * elements. */
-function nodeText(readAt: string, asOf: string): string {
+function nodeText(readAt: string, updated: string, asOf: string): string {
   return [
     'gpu-box',
     `Read at ${readAt}`,
@@ -109,6 +124,21 @@ function nodeText(readAt: string, asOf: string): string {
     'Private AI Framework: 2.99.1',
     // 64 LO.6: the Gateway row is the last host row, after the framework line.
     'Gateway: Stopped',
+    // Brief 70 (MT.3, MT.13): the Usage section follows the host list; the
+    // switch row and the meters are left out of the copy.
+    'Usage',
+    `Updated at ${updated}`,
+    'CPU load',
+    '25 % busy',
+    'System memory (RAM)',
+    '44536 MiB free of 65536 MiB',
+    `Measured by the engine's probe at ${asOf}: not a live reading.`,
+    'CUDA0: NVIDIA GeForce RTX 5080',
+    '15200 MiB free of 16304 MiB',
+    'ROCm0: AMD Radeon AI PRO R9700',
+    '32420 MiB free of 32624 MiB',
+    'Vulkan0: Intel Arc Graphics',
+    '7900 MiB free of 8129 MiB',
     'Engines',
     'llama.cpp',
     'Version: 1:1.0.0+pai2',
@@ -131,14 +161,6 @@ function nodeText(readAt: string, asOf: string): string {
     'PCI address: 0000:0f:00.0',
     "Driver: xe (part of the kernel, so its version is the kernel's)",
     'Vulkan driver: Not seen by Vulkan',
-    'GPU memory',
-    `Measured by the engine's probe at ${asOf}: not a live reading.`,
-    'CUDA0: NVIDIA GeForce RTX 5080',
-    '15200 MiB free of 16304 MiB',
-    'ROCm0: AMD Radeon AI PRO R9700',
-    '32420 MiB free of 32624 MiB',
-    'Vulkan0: Intel Arc Graphics',
-    '7900 MiB free of 8129 MiB',
   ].join('\n')
 }
 
@@ -241,15 +263,16 @@ test('17 U17f.4 (amended by 64 LO.6): Node info: one writeText with the host lis
   stubClipboard(writeText)
   const { main } = await openNode()
   const button = await within(main).findByRole('button', { name: COPY })
-  const [readAt, asOf] = Array.from(
+  const [readAt, updated, asOf] = Array.from(
     main.querySelectorAll('time'),
     (el) => el.textContent ?? '',
   )
   expect(readAt, 'the Read at time is on the page').toBeTruthy()
+  expect(updated, 'the Updated time is on the page').toBeTruthy()
   expect(asOf, 'the probe time is on the page').toBeTruthy()
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-  expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])
+  expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, updated!, asOf!)])
 })
 
 // 64 LO.6 (added to 17f's copy pins): a node without a gateway copies the row
@@ -307,13 +330,13 @@ test("33 E1.8 (amended by 64 LO.6): Copy this page leaves the Hugging Face secti
   // would carry it if the section were not left out.
   await findText(main, 'Connected as alice.')
   const button = await within(main).findByRole('button', { name: COPY })
-  const [readAt, asOf] = Array.from(
+  const [readAt, updated, asOf] = Array.from(
     main.querySelectorAll('time'),
     (el) => el.textContent ?? '',
   )
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-  expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])
+  expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, updated!, asOf!)])
 })
 
 test('17 U17f.4: Node info: a fact the reply lacks is copied as its muted word, an unnamed GPU as GPU n', async () => {

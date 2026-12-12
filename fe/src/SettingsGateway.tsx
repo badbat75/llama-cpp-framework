@@ -2,19 +2,20 @@
 // slice NS3b; fe/briefs/58-gateway-switch.md, slice NS7c;
 // fe/briefs/59-gateway-live-state.md, slice GL2;
 // fe/briefs/60-gateway-client-url.md, slice CU;
-// fe/briefs/63-stale-state.md, slice SL1): the gateway's on/off Switch,
-// its state beside it, the outcome said in place, Source and Address read
-// only, the Client base URL of the address with its Copy button (brief 60),
-// and the address's exposure said before the click. The Switch writes at
-// once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's state replaces
-// the page's, and a transitional one is read back every second until it
-// settles or a minute passes. While the page is shown, GET /api/gateway/enabled
-// is read every 5 s (brief 59): the Switch, its word and the state follow every
-// answer silently, a settled change the page did not make is said once, and the
-// notes follow the unit shown. The address and the source stay the arrival
-// read's: one GET /api/settings at every arrival. The stale-state line (brief
-// 63) sits under the Switch: a read that fails 15 s or more after the last
-// good answer says since when the state could not be read.
+// fe/briefs/63-stale-state.md, slice SL1; fe/briefs/68-gateway-settings.md,
+// slice GQ5a): the gateway's on/off Switch, its state beside it, the outcome
+// said in place, Source read only, the Client base URL of the address with its
+// Copy button (brief 60), and the Address and limits section (GatewayBindSection)
+// that reads and saves the Bind, the Port and the four limits in one Save. The
+// Switch writes at once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's
+// state replaces the page's, and a transitional one is read back every second
+// until it settles or a minute passes. While the page is shown,
+// GET /api/gateway/enabled is read every 5 s (brief 59): the Switch, its word
+// and the state follow every answer silently, a settled change the page did not
+// make is said once, and the notes follow the unit shown. The source and the
+// address stay the arrival read's: one GET /api/settings at every arrival. The
+// stale-state line (brief 63) sits under the Switch: a read that fails 15 s or
+// more after the last good answer says since when the state could not be read.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -25,21 +26,23 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
-import { bindFieldsOf } from './BindChoice.tsx'
-import { bindWords } from './GatewayBindSection.tsx'
+import {
+  bindFieldsOf,
+  interfacesIn,
+  type BindInterface,
+} from './BindChoice.tsx'
+import {
+  figuresOf,
+  GatewayBindSection,
+  type Figures,
+  type Landed,
+} from './GatewayBindSection.tsx'
 import GatewayKeys from './GatewayKeys.tsx'
 import { Icon } from './Icon.tsx'
-import {
-  loopback,
-  Notice,
-  settingIn,
-  SettingsPage,
-  SettingDd,
-  type Setting,
-} from './Settings.tsx'
+import { loopback, settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
-import type { SignedOut } from './session.ts'
+import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { Value } from './Value.tsx'
 
@@ -50,14 +53,32 @@ type Gateway = {
   bind: string | null
   port: number | null
   urls: string[] | null
+  /** The listen row's revision and the earlier literal while the file holds no
+   * `Bind` (brief 66, 2.4), the section's base and its Notice. */
+  revision: string
+  legacy: string | null
+  /** The `gateway` row's four limits and its revision, the section's Save
+   * sending the revision as `expected` (brief 68 GQ.2, GQ.5). */
+  figures: Figures
+  gatewayRevision: string
   installed: boolean
   enabled: boolean
   state: string
+  /** The keyless answer (68 NK2, ARCHITECTURE.md "Telling the user"): `no`,
+   *  `loopback` or `network`, or null when the row carries no such string (an
+   *  answer without it keeps the last known value). */
+  open: string | null
   source: string
 }
 
-/** The unit half of the page: what the Switch shows and the state beside it. */
+/** The unit half of the page: what the Switch shows and the state beside it.
+ *  The keyless answer rides its own state, not this one (68 NK4, GQ5a5
+ *  review S3). */
 type Unit = { enabled: boolean; state: string }
+
+/** The node's interfaces as the Address and limits section shows them (brief
+ * 66, 2.3): the read's state and its list. */
+type IfaceRead = { read: 'pending' | 'ok' | 'failed'; list: BindInterface[] }
 
 /** `settings` and the gateway's unit read into the page's shape, null when one
  * of the parts it shows is missing or of another type. */
@@ -74,14 +95,30 @@ function gatewayIn(body: unknown): Gateway | null {
   )
     return null
   const fields = bindFieldsOf(body.settings['gateway.listen'])
+  // The `gateway` row of the four limits (brief 68 GQ.1, GQ.2): a missing row
+  // or one whose figures are not figures fails the read, as a missing
+  // `gateway.listen` row does.
+  const figures = figuresOf(body.settings['gateway'])
+  const gatewayRow = body.settings['gateway']
+  if (
+    figures === null ||
+    !isRecord(gatewayRow) ||
+    typeof gatewayRow.revision !== 'string'
+  )
+    return null
   return {
     listen,
     bind: fields.bind,
     port: fields.port,
     urls: fields.urls,
+    revision: fields.revision,
+    legacy: fields.legacy,
+    figures,
+    gatewayRevision: gatewayRow.revision,
     installed: unit.installed,
     enabled: unit.enabled,
     state: unit.state,
+    open: typeof unit.open === 'string' ? unit.open : null,
     source: body.gatewaySource,
   }
 }
@@ -100,12 +137,24 @@ function unitIn(body: unknown): Unit | null {
   return { enabled: unit.enabled, state: unit.state }
 }
 
+/** The answer's `open` (68 NK4): the string the answer's gateway carries,
+ * undefined when it carries none, the page then keeping its last known value
+ * (GQ5a5 review D2). */
+function openIn(body: unknown): string | undefined {
+  if (!isRecord(body)) return undefined
+  const unit = body.gateway === undefined ? body : body.gateway
+  return isRecord(unit) && typeof unit.open === 'string' ? unit.open : undefined
+}
+
 /** The unit half of the poll's 200 answer (brief 59 GL.1), the PUT's shape
  * with `installed` beside it: null for any other body, which the poll reads as
  * a failed read (GL.7). */
-function pollIn(
-  body: unknown,
-): { installed: boolean; enabled: boolean; state: string } | null {
+function pollIn(body: unknown): {
+  installed: boolean
+  enabled: boolean
+  state: string
+  open?: string
+} | null {
   if (!isRecord(body)) return null
   if (
     typeof body.installed !== 'boolean' ||
@@ -113,7 +162,12 @@ function pollIn(
     typeof body.state !== 'string'
   )
     return null
-  return { installed: body.installed, enabled: body.enabled, state: body.state }
+  return {
+    installed: body.installed,
+    enabled: body.enabled,
+    state: body.state,
+    ...(typeof body.open === 'string' ? { open: body.open } : {}),
+  }
 }
 
 /** The read-back (brief 58 GS.5): a read every second, the first 50 ms early
@@ -232,14 +286,34 @@ function clientUrlOf(urls: string[], page: string): string | null {
 function GatewayBody({
   gateway,
   onSignedOut,
+  onRenewed,
+  onDirty,
 }: {
   gateway: Gateway
   onSignedOut: (reason: SignedOut) => void
+  /** The Address and limits section's sign-in dialog: the app's answer, false
+   * for another user (55 NS4c.8). */
+  onRenewed: (session: Session) => boolean
+  /** The Address and limits section's unsaved changes, said to the app
+   * (68 GQ.5, 55 NS4c.3). */
+  onDirty: (dirty: boolean) => void
 }) {
   const [unit, setUnit] = useState<Unit>({
     enabled: gateway.enabled,
     state: gateway.state,
   })
+  // The keyless answer (brief 68 NK4): the last `open` the page saw, null
+  // until an answer carries one; the region under the Switch follows it, and
+  // an answer without `open` keeps the last known value.
+  const [open, setOpen] = useState<string | null>(gateway.open)
+  // The saved address as the last read after a write left it (GQ5a5 review
+  // D1): the Address and limits section says the row its read-back and its
+  // 409 rebase read landed on, and the last key's delete Notice follows it;
+  // the arrival read starts it.
+  const [landedAddress, setLandedAddress] = useState<{
+    bind: string | null
+    effective: string | null
+  }>({ bind: gateway.bind, effective: gateway.listen.effective })
   // The write or its follow-up runs: the Switch is aria-disabled meanwhile.
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -249,9 +323,11 @@ function GatewayBody({
   const [gone, setGone] = useState(false)
   const goneRef = useRef<HTMLParagraphElement>(null)
   // The paragraph takes the focus when the view change leaves it nowhere:
-  // after the page's own 422, and after a poll read when the focus sat on a
-  // control the not-installed view removes (59 GL.9).
-  const goneFocus = useRef(false)
+  // after the page's own 422 (`always`), and after a poll read when the focus
+  // sat on a control the not-installed view removes (59 GL.9): the captured
+  // element is no longer in the document, so the paragraph takes the focus; a
+  // control the view keeps (the heading) holds it.
+  const goneFocus = useRef<'always' | Element | null>(null)
   const live = useRef(true)
   const follow = useRef<ReturnType<typeof setInterval> | null>(null)
   const followLimit = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -268,6 +344,14 @@ function GatewayBody({
   // shows, and the poll waits for it on its own, so a Switch write ending
   // while the panel shows does not resume the poll.
   const cardHold = useRef(false)
+  // The section's save hold (68 GQ.7, GQ5a review S3): the Address and limits
+  // section's write runs, and the poll waits for it on its own ref, as the
+  // keys card holds it (61 GK.11), so a Switch action ending while the section
+  // saves does not resume the poll.
+  const sectionHold = useRef(false)
+  // The keys card's Create a key press (68 NK.5): the card fills the ref with
+  // what the press does, and the keyless warning's button calls it.
+  const cardCreate = useRef<(() => void) | null>(null)
   // The tick of the poll timer: the read it runs is defined below the timer.
   const pollTick = useRef<() => void>(() => undefined)
   // The last settled pair the page showed (59 GL.5): a settled poll answer
@@ -298,6 +382,51 @@ function GatewayBody({
   const [copyStatus, setCopyStatus] = useState('')
   const urlSpan = useRef<HTMLSpanElement>(null)
   const copyEpoch = useRef(0)
+  // The node's interfaces (brief 66, 2.3; 68 GQ.1): one read at the page's
+  // arrival, and again on the section's Read the interfaces again and on a bind
+  // refusal; an answer of a read another one replaced is dropped, the epoch as
+  // the settings read has. A 401 or 403 ends the session as the settings read
+  // does.
+  const [iface, setIface] = useState<IfaceRead>({ read: 'pending', list: [] })
+  const ifaceEpoch = useRef(0)
+  // One read, answered by its epoch. It sets no state of its own before the
+  // answer: the arrival read starts pending, a Read again click says so before
+  // it calls (2.3), so the effect that reads at arrival writes no state
+  // (react-hooks/set-state-in-effect).
+  const loadInterfaces = useCallback(
+    (epoch: number) => {
+      void (async () => {
+        let reply
+        try {
+          reply = await call('/api/node/interfaces')
+        } catch {
+          if (epoch === ifaceEpoch.current)
+            setIface({ read: 'failed', list: [] })
+          return
+        }
+        if (epoch !== ifaceEpoch.current) return
+        if (sessionEnded(reply) || sessionRevoked(reply)) {
+          onSignedOut(sessionRevoked(reply) ? 'revoked' : 'ended')
+          return
+        }
+        const list = interfacesIn(reply.body)
+        setIface(
+          list === null ? { read: 'failed', list: [] } : { read: 'ok', list },
+        )
+      })()
+    },
+    [onSignedOut],
+  )
+  // Read the interfaces again (2.3): the line says reading until the answer.
+  const readInterfaces = useCallback(() => {
+    setIface({ read: 'pending', list: [] })
+    const epoch = ++ifaceEpoch.current
+    loadInterfaces(epoch)
+  }, [loadInterfaces])
+  useEffect(() => {
+    const epoch = ++ifaceEpoch.current
+    loadInterfaces(epoch)
+  }, [loadInterfaces])
 
   const stopPoll = useCallback(() => {
     if (pollTimer.current !== null) {
@@ -315,14 +444,16 @@ function GatewayBody({
   }, [stopPoll])
 
   /** The poll resumes when it can: the page lives, neither the Switch's action
-   * nor the keys card's hold runs, no read is in flight, the tab is visible
-   * and no read is already scheduled (59 GL.3, 61 GK.11). */
+   * nor the keys card's hold nor the section's save runs, no read is in
+   * flight, the tab is visible and no read is already scheduled (59 GL.3,
+   * 61 GK.11, 68 GQ.7). */
   const resume = useCallback(() => {
     if (
       !live.current ||
       pollStopped.current ||
       actioning.current ||
       cardHold.current ||
+      sectionHold.current ||
       pollTimer.current !== null ||
       document.visibilityState === 'hidden'
     )
@@ -332,14 +463,10 @@ function GatewayBody({
 
   /** The gateway is gone (58 GS.8, 59 GL.9): the not-installed view takes the
    * page and the keys card leaves with it (61 GK.1), the poll stops with the
-   * view, and the paragraph takes the focus when the view change leaves the
-   * Switch or the address link nowhere. */
+   * view, and the focus the view leaves nowhere (the captured control removed
+   * with the page) goes to the paragraph (59 GL.9). */
   const markGone = useCallback(() => {
-    const focused = document.activeElement
-    goneFocus.current =
-      focused !== null &&
-      (focused.id === 'settings-gateway-switch' ||
-        focused.id === 'settings-gateway-address-change')
+    goneFocus.current = document.activeElement
     pollStopped.current = true
     stopPoll()
     setGone(true)
@@ -353,103 +480,124 @@ function GatewayBody({
    * the session (GL.8); `installed: false`, or a 422 `gateway-not-installed`
    * answered to the poll (58 GS.8, 61 GK.1), renders the not-installed view and
    * stops the poll (GL.9). A read a click overtook changes nothing (GL.3); the
-   * action's end resumes the poll. */
-  const pollOnce = useCallback(async (): Promise<void> => {
-    if (
-      pollStopped.current ||
-      actioning.current ||
-      cardHold.current ||
-      pollInFlight.current ||
-      document.visibilityState === 'hidden'
-    )
-      return
-    const epoch = pollEpoch.current
-    pollInFlight.current = true
-    let reply: Reply
-    try {
-      reply = await call('/api/gateway/enabled')
-    } catch {
-      pollInFlight.current = false
-      // A failed read ages the line (63 SL.6), unless the click or the keys
-      // card overtook the read (GL.3, GK.11: its answer changes nothing) or
-      // the page is leaving.
-      if (live.current && !pollStopped.current && epoch === pollEpoch.current)
-        failedRead()
-      resume()
-      return
-    }
-    pollInFlight.current = false
-    if (!live.current || pollStopped.current) return
-    if (epoch !== pollEpoch.current) {
-      resume()
-      return
-    }
-    if (sessionEnded(reply)) {
-      pollStopped.current = true
-      stopPoll()
-      onSignedOut('ended')
-      return
-    }
-    if (sessionRevoked(reply)) {
-      pollStopped.current = true
-      stopPoll()
-      onSignedOut('revoked')
-      return
-    }
-    const answer = reply.ok ? pollIn(reply.body) : null
-    if (answer === null) {
-      // A 422 gateway-not-installed, the answer the Switch's own write gets
-      // for it (58 GS.8): the gateway was removed while the page was shown,
-      // and the not-installed view takes the page as `installed: false` does
-      // (59 GL.9).
+   * action's end resumes the poll. The read asked at once (`atOnce`, 68 NK.4)
+   * runs even with a read in flight, beside it (GQ5a5 review S1). */
+  const pollOnce = useCallback(
+    async (atOnce = false): Promise<void> => {
       if (
-        reply.status === 422 &&
-        apiError(reply.body)?.key === 'gateway-not-installed'
-      ) {
+        pollStopped.current ||
+        actioning.current ||
+        cardHold.current ||
+        sectionHold.current ||
+        (!atOnce && pollInFlight.current) ||
+        document.visibilityState === 'hidden'
+      )
+        return
+      const epoch = pollEpoch.current
+      pollInFlight.current = true
+      let reply: Reply
+      try {
+        reply = await call('/api/gateway/enabled')
+      } catch {
+        pollInFlight.current = false
+        // A failed read ages the line (63 SL.6), unless the click or the keys
+        // card overtook the read (GL.3, GK.11: its answer changes nothing) or
+        // the page is leaving.
+        if (live.current && !pollStopped.current && epoch === pollEpoch.current)
+          failedRead()
+        resume()
+        return
+      }
+      pollInFlight.current = false
+      if (!live.current || pollStopped.current) return
+      if (epoch !== pollEpoch.current) {
+        resume()
+        return
+      }
+      if (sessionEnded(reply)) {
+        pollStopped.current = true
+        stopPoll()
+        onSignedOut('ended')
+        return
+      }
+      if (sessionRevoked(reply)) {
+        pollStopped.current = true
+        stopPoll()
+        onSignedOut('revoked')
+        return
+      }
+      const answer = reply.ok ? pollIn(reply.body) : null
+      if (answer === null) {
+        // A 422 gateway-not-installed, the answer the Switch's own write gets
+        // for it (58 GS.8): the gateway was removed while the page was shown,
+        // and the not-installed view takes the page as `installed: false` does
+        // (59 GL.9).
+        if (
+          reply.status === 422 &&
+          apiError(reply.body)?.key === 'gateway-not-installed'
+        ) {
+          markGone()
+          return
+        }
+        // A failed read ages the line (63 SL.6); the next read goes 5 s later
+        // as GL.7 has it.
+        failedRead()
+        resume()
+        return
+      }
+      if (!answer.installed) {
         markGone()
         return
       }
-      // A failed read ages the line (63 SL.6); the next read goes 5 s later
-      // as GL.7 has it.
-      failedRead()
-      resume()
-      return
-    }
-    if (!answer.installed) {
-      markGone()
-      return
-    }
-    // The good answer (63 SL.6): the last good answer the line names is this
-    // moment, and the line clears with it.
-    goodAnswer()
-    const next: Unit = { enabled: answer.enabled, state: answer.state }
-    setUnit(next)
-    if (settled(next.state)) {
-      const before = settledPair.current
-      settledPair.current = next
-      if (
-        before === null ||
-        before.enabled !== next.enabled ||
-        before.state !== next.state
-      ) {
-        setStatus(
-          t(
-            'settings-gateway-changed',
-            next.enabled ? t('instances-boot-on') : t('instances-boot-off'),
-            stateLabel(next.state),
-          ),
-        )
-        setAlert(null)
+      // The good answer (63 SL.6): the last good answer the line names is this
+      // moment, and the line clears with it.
+      goodAnswer()
+      // The answer's `open` (68 NK4) when it carries one; without it the page
+      // keeps the last known value.
+      if (answer.open !== undefined) setOpen(answer.open)
+      const next: Unit = { enabled: answer.enabled, state: answer.state }
+      setUnit(next)
+      if (settled(next.state)) {
+        const before = settledPair.current
+        settledPair.current = next
+        if (
+          before === null ||
+          before.enabled !== next.enabled ||
+          before.state !== next.state
+        ) {
+          setStatus(
+            t(
+              'settings-gateway-changed',
+              next.enabled ? t('instances-boot-on') : t('instances-boot-off'),
+              stateLabel(next.state),
+            ),
+          )
+          setAlert(null)
+        }
       }
-    }
-    resume()
-  }, [failedRead, goodAnswer, markGone, onSignedOut, resume, stopPoll])
+      resume()
+    },
+    [failedRead, goodAnswer, markGone, onSignedOut, resume, stopPoll],
+  )
 
   useEffect(() => {
     pollTick.current = () => {
       void pollOnce()
     }
   }, [pollOnce])
+
+  /** A delete's 204 or the panel's Done (68 NK.4): one poll read at once, so
+   *  the keyless warning follows the keys without waiting for the 5 s
+   *  cadence. The read is unconditional: the answer carries `open` when
+   *  there is one to carry, and without it the page keeps its last known
+   *  value. A poll read in flight at the 204 is stale: the epoch drops its
+   *  answer, and the read at once runs beside it, not after it (GQ5a5
+   *  review S1). */
+  const keysSettled = () => {
+    stopPoll()
+    pollEpoch.current += 1
+    void pollOnce(true)
+  }
 
   useEffect(() => {
     live.current = true
@@ -484,7 +632,13 @@ function GatewayBody({
   }, [gateway.installed, gone, pollOnce, stopPoll])
 
   useEffect(() => {
-    if (gone && goneFocus.current) goneRef.current?.focus()
+    if (!gone) return
+    const held = goneFocus.current
+    // The paragraph takes the focus when the page's own 422 asked for it, or
+    // when the poll's view change removed the control the focus sat on (59
+    // GL.9): a control the view keeps holds the focus.
+    if (held === 'always' || (held !== null && !held.isConnected))
+      goneRef.current?.focus()
   }, [gone])
 
   const stopFollow = () => {
@@ -521,6 +675,30 @@ function GatewayBody({
     }
   }
 
+  /** The section's save runs or ends (68 GQ.7, GQ5a review S3): the poll waits
+   * for the write on its own ref, as the keys card holds it (61 GK.11), and
+   * resumes 5 s after it ends (59 GL.3); a poll read in flight at its start is
+   * dropped as the Switch's click drops one. */
+  const sectionAction = (running: boolean) => {
+    if (running) {
+      sectionHold.current = true
+      stopPoll()
+      pollEpoch.current += 1
+    } else {
+      sectionHold.current = false
+      resume()
+    }
+  }
+
+  /** The section's read after a write landed a row (GQ5a5 review D1, D2b):
+   * the saved address follows the last key's delete Notice, and the answer's
+   * `open` follows the keyless region; an answer without `open` keeps the
+   * last known value. */
+  const sectionSaved = (landed: Landed) => {
+    setLandedAddress({ bind: landed.bind, effective: landed.effective })
+    if (landed.open !== undefined) setOpen(landed.open)
+  }
+
   /** Ends the action with its outcome (GS.5). */
   const finish = ({
     status,
@@ -548,7 +726,9 @@ function GatewayBody({
   /** One follow-up read (GS.5): null for a read that answered nothing usable,
    * which is silent and lets the next tick read again; a dead session ends the
    * page as every read does. A read that answers a unit is a good answer and
-   * one that does not is a failed read for the stale-state line (63 SL.6). */
+   * one that does not is a failed read for the stale-state line (63 SL.6). An
+   * answer carrying `open` sets it, the keyless answer following every such
+   * read as it follows the poll (68 NK4, GQ5a5 review D2a). */
   const readUnit = async (): Promise<Unit | null> => {
     let reply: Reply
     try {
@@ -574,7 +754,13 @@ function GatewayBody({
     const fresh = unitIn(reply.body)
     if (fresh === null) {
       if (live.current) failedRead()
-    } else goodAnswer()
+    } else {
+      goodAnswer()
+      // The answer's `open` (68 NK4) when it carries one; without it the
+      // page keeps the last known value.
+      const landedOpen = openIn(reply.body)
+      if (landedOpen !== undefined && live.current) setOpen(landedOpen)
+    }
     return fresh
   }
 
@@ -634,7 +820,7 @@ function GatewayBody({
       return
     }
     setStatus('')
-    goneFocus.current = true
+    goneFocus.current = 'always'
     setGone(true)
     setBusy(false)
     // The gateway is gone: the poll stops with the view (59 GL.9).
@@ -642,6 +828,7 @@ function GatewayBody({
     stopPoll()
     actioning.current = false
     cardHold.current = false
+    sectionHold.current = false
   }
 
   /** The write's refusal text (GS.8): the service's refusal, the client's
@@ -733,6 +920,10 @@ function GatewayBody({
     }
     // The write's 200 is a good answer (63 SL.6): the line clears with it.
     goodAnswer()
+    // The answer's `open` (68 NK4) when it carries one; without it the page
+    // keeps the last known value.
+    const landedOpen = openIn(reply.body)
+    if (landedOpen !== undefined) setOpen(landedOpen)
     followUp(answer)
   }
 
@@ -788,6 +979,24 @@ function GatewayBody({
   // The note follows the unit shown now (59 GL.6): not while an action runs
   // (GS.3), not beside an alert (GS.6: the alert wins).
   const note = busy || alert !== null ? null : outsideNote(unit)
+  // The last key's delete consequence (68 NK.7): the gateway's saved address
+  // reaches beyond the machine when the row's bind is not `localhost`, or,
+  // for a row with no bind (an unconverted value), when its effective address
+  // is not a loopback one. The address is the latest landed one: the section
+  // says the row its read after a write landed on (GQ5a5 review D1), the
+  // arrival read only starting it. Not tied to the Switch: a gateway
+  // switched off answers the network as soon as it is switched on.
+  const lastKeyNetwork =
+    landedAddress.bind !== null
+      ? landedAddress.bind !== 'localhost'
+      : !loopback(landedAddress.effective)
+  // The keyless warning's note id joins the Switch's description last while
+  // the network note shows (68 NK.3), a screen reader hearing it on the
+  // Switch before turning it on.
+  const switchDescribedBy =
+    open === 'network' && !unit.enabled
+      ? 'settings-gateway-state settings-gateway-hint settings-gateway-open-note'
+      : 'settings-gateway-state settings-gateway-hint'
   return (
     <>
       <p className="intro">{t('settings-gateway-page-intro')}</p>
@@ -798,7 +1007,7 @@ function GatewayBody({
             role="switch"
             id="settings-gateway-switch"
             aria-labelledby="page-heading"
-            aria-describedby="settings-gateway-state settings-gateway-hint"
+            aria-describedby={switchDescribedBy}
             checked={unit.enabled}
             aria-disabled={busy || undefined}
             onChange={(e) => {
@@ -829,6 +1038,41 @@ function GatewayBody({
           {alert}
         </p>
       )}
+      {/* The keyless warning (brief 68 NK4): one region, always in the DOM
+          while the gateway is installed and empty when there is nothing to
+          say (4.1.3: a region present before its text changes is announced;
+          a region added with its text is not). It holds the warning and the
+          Create a key button while the node has no key and the gateway
+          listens on the network and shows on, the calm loopback note, or the
+          plain line before the click; nothing else. */}
+      <div id="settings-gateway-open" role="status">
+        {open === 'network' && unit.enabled && (
+          <>
+            <p className="notice">
+              <Icon name="triangle-alert" />
+              <span>{t('settings-gateway-open-network')}</span>
+            </p>
+            <button
+              type="button"
+              id="settings-gateway-open-create"
+              className="secondary"
+              onClick={() => cardCreate.current?.()}
+            >
+              {t('settings-gateway-open-create')}
+            </button>
+          </>
+        )}
+        {open === 'loopback' && (
+          <p id="settings-gateway-open-note" className="intro">
+            {t('settings-gateway-open-loopback')}
+          </p>
+        )}
+        {open === 'network' && !unit.enabled && (
+          <p id="settings-gateway-open-note" className="intro">
+            {t('settings-gateway-open-network-off')}
+          </p>
+        )}
+      </div>
       <dl className="assets">
         <dt>{t('settings-source')}</dt>
         {gateway.source === 'manager' ? (
@@ -836,36 +1080,6 @@ function GatewayBody({
         ) : (
           <Value value={gateway.source} />
         )}
-        <dt>{t('settings-address')}</dt>
-        {gateway.bind !== null && gateway.urls !== null ? (
-          // Brief 66 (66b, designer A2): a converted row's address is its bind
-          // and port, "port N on choice", not the effective address the file
-          // held before the conversion.
-          <dd className="mono">
-            {t(
-              'bind-clash-value',
-              String(gateway.port),
-              bindWords(gateway.bind),
-            )}
-          </dd>
-        ) : (
-          <SettingDd setting={gateway.listen} />
-        )}
-        <dd>
-          {/* The handler moves the hash at once: a browser moves it with the
-              click's own effect, jsdom in a task queued behind the click.
-              The queued task then finds the address already there and does
-              nothing. */}
-          <a
-            id="settings-gateway-address-change"
-            href="#/settings/network"
-            onClick={() => {
-              window.location.hash = '#/settings/network'
-            }}
-          >
-            {t('settings-gateway-address-change')}
-          </a>
-        </dd>
         {url !== null && (
           <>
             <dt>{t('settings-gateway-client-url')}</dt>
@@ -900,31 +1114,55 @@ function GatewayBody({
           </>
         )}
       </dl>
-      {gateway.bind !== null && gateway.urls !== null ? (
-        // Brief 66 (66b, designer A2): a converted row's reach line follows the
-        // bind, never the effective address the file held before.
-        gateway.bind === 'localhost' ? (
-          <p className="intro">{t('instance-address-local')}</p>
-        ) : (
-          <p className="intro">{t('settings-gateway-network')}</p>
-        )
-      ) : loopback(gateway.listen.effective) ? (
-        <p className="intro">{t('instance-address-local')}</p>
-      ) : gateway.listen.effective !== null ? (
-        <p className="intro">{t('settings-gateway-network')}</p>
-      ) : null}
-      <Notice reason={gateway.listen.reason} />
-      <GatewayKeys onSignedOut={onSignedOut} onAction={cardAction} />
+      {/* The Address and limits section (brief 68 GQ.1): the Bind choice and
+          the Port of brief 66a and the four limits, one Save. The Value list
+          keeps Source and Client base URL; the section's reach line says the
+          exposure the old Address row and its link named, live (68 GQ.1). */}
+      <GatewayBindSection
+        saved={{
+          bind: gateway.bind,
+          port: gateway.port,
+          revision: gateway.revision,
+          reason: gateway.listen.reason,
+          legacy: gateway.legacy,
+        }}
+        figures={gateway.figures}
+        gatewayRevision={gateway.gatewayRevision}
+        state={unit.state}
+        interfaces={iface}
+        rereadInterfaces={readInterfaces}
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+        onNotInstalled={() => void goneNow()}
+        onDirty={onDirty}
+        onAction={sectionAction}
+        onSaved={sectionSaved}
+      />
+      <GatewayKeys
+        onSignedOut={onSignedOut}
+        onAction={cardAction}
+        createPressRef={cardCreate}
+        lastKeyNetwork={lastKeyNetwork}
+        onKeysSettled={keysSettled}
+      />
     </>
   )
 }
 
 export default function SettingsGateway({
   onSignedOut,
+  onRenewed,
+  onDirty,
 }: {
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user. */
   onSignedOut: (reason: SignedOut) => void
+  /** The Address and limits section's sign-in dialog: the app's answer, false
+   * for another user (55 NS4c.8). */
+  onRenewed: (session: Session) => boolean
+  /** The Address and limits section's unsaved changes, said to the app
+   * (68 GQ.5, 55 NS4c.3). */
+  onDirty: (dirty: boolean) => void
 }) {
   return (
     <SettingsPage
@@ -932,7 +1170,14 @@ export default function SettingsGateway({
       check={gatewayIn}
       onSignedOut={onSignedOut}
     >
-      {(gateway) => <GatewayBody gateway={gateway} onSignedOut={onSignedOut} />}
+      {(gateway) => (
+        <GatewayBody
+          gateway={gateway}
+          onSignedOut={onSignedOut}
+          onRenewed={onRenewed}
+          onDirty={onDirty}
+        />
+      )}
     </SettingsPage>
   )
 }

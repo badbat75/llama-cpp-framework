@@ -235,6 +235,135 @@ export async function readNode(): Promise<{
   }
 }
 
+/** One card of a metrics sample (fe/briefs/70-node-metrics.md, MT.1): its PCI
+ * address, the reading when both its figures are of one, and the reason there
+ * is none. */
+export type NodeMetricsCard = {
+  pci: string
+  reading: NodeGpuMemory | null
+  reason: string | null
+}
+
+/** One metrics sample, what GET /api/node/metrics answers before its first
+ * sentence: `readAt` the moment of the sample or `null` before the first one,
+ * the cards in bus order, the system memory and the CPU load, each a reading
+ * or `null` with its reason (MT.1). */
+export type NodeMetricsSample = {
+  readAt: string | null
+  gpus: NodeMetricsCard[]
+  ram: NodeGpuMemory | null
+  ramReason: string | null
+  cpu: number | null
+  cpuReason: string | null
+}
+
+/** What GET /api/node/metrics answered (MT.1): the sample, `unavailable` for
+ * the 503 of an observer that did not answer, `failed` for any other failure,
+ * and the session's two answers. */
+export type NodeMetricsRead =
+  | { kind: 'ok'; sample: NodeMetricsSample }
+  | { kind: 'unavailable' }
+  | { kind: 'failed' }
+  | { kind: 'ended' }
+  | { kind: 'revoked' }
+
+/** One card of a sample: the item with a text PCI address, its reading only
+ * when both its figures are of one, its reason; null for an item that is not
+ * an object or has no text PCI address (MT.1). */
+function cardIn(value: unknown): NodeMetricsCard | null {
+  if (!isRecord(value)) return null
+  const pci = textIn(value.pci)
+  if (pci === null) return null
+  return { pci, reading: memoryIn(value), reason: textIn(value.reason) }
+}
+
+/** The cards of a sample, in the reply's order, the items without a text PCI
+ * address left out; the empty one for no list (MT.1). */
+function cardsIn(value: unknown): NodeMetricsCard[] {
+  if (!Array.isArray(value)) return []
+  const cards: NodeMetricsCard[] = []
+  for (const item of value) {
+    const card = cardIn(item)
+    if (card !== null) cards.push(card)
+  }
+  return cards
+}
+
+/** The CPU load: `busyPermille` when it is a finite number in 0..1000, null
+ * for anything else (MT.1). */
+function busyIn(value: unknown): number | null {
+  if (!isRecord(value)) return null
+  const permille = value.busyPermille
+  return typeof permille === 'number' &&
+    Number.isFinite(permille) &&
+    permille >= 0 &&
+    permille <= 1000
+    ? permille
+    : null
+}
+
+/** The sample of the reply's body (MT.1). */
+function sampleIn(body: Record<string, unknown>): NodeMetricsSample {
+  return {
+    readAt: textIn(body.readAt),
+    gpus: cardsIn(body.gpus),
+    ram: memoryIn(body.ram),
+    ramReason: textIn(body.ramReason),
+    cpu: busyIn(body.cpu),
+    cpuReason: textIn(body.cpuReason),
+  }
+}
+
+/**
+ * The node's live figures (fe/briefs/70-node-metrics.md, MT.1):
+ * `GET /api/node/metrics`, the observer's latest sample. `ended` and `revoked`
+ * are the session's two answers (401, 403 `session-not-administrator`);
+ * `unavailable` is the 503 `metrics-unavailable` of an observer that did not
+ * answer; `failed` is any other failure: another status or key, a body that is
+ * no object, a network failure, the 15 s GET limit.
+ */
+export async function readMetrics(): Promise<NodeMetricsRead> {
+  try {
+    const reply = await call('/api/node/metrics')
+    if (sessionEnded(reply)) return { kind: 'ended' }
+    if (sessionRevoked(reply)) return { kind: 'revoked' }
+    if (
+      reply.status === 503 &&
+      isRecord(reply.body) &&
+      reply.body.key === 'metrics-unavailable'
+    )
+      return { kind: 'unavailable' }
+    if (!reply.ok || !isRecord(reply.body)) return { kind: 'failed' }
+    return { kind: 'ok', sample: sampleIn(reply.body) }
+  } catch {
+    return { kind: 'failed' }
+  }
+}
+
+/** Whether the Usage section's GPU part is in probe mode (MT.2, MT.7): the
+ * answer is `unavailable` or `failed`, or a sample with a `readAt` whose cards
+ * carry no reading. A sample with `readAt` null sends no probe read. */
+export function needsProbe(read: NodeMetricsRead): boolean {
+  if (read.kind === 'ok')
+    return (
+      read.sample.readAt !== null &&
+      !read.sample.gpus.some((card) => card.reading !== null)
+    )
+  return read.kind === 'unavailable' || read.kind === 'failed'
+}
+
+/** The metrics history of one range (MT.1): `GET
+ * /api/node/metrics/history?range=<range>`. Part A reads it at the arrival and
+ * at Read again and shows none of its answer yet (part B draws it), so the
+ * answer goes nowhere and the read never rejects. */
+export async function readHistory(range: string): Promise<void> {
+  try {
+    await call(`/api/node/metrics/history?range=${encodeURIComponent(range)}`)
+  } catch {
+    // Part A shows no history: a failure stays quiet.
+  }
+}
+
 /** The Gateway row's data (fe/briefs/64-small-leftovers.md, 64 LO.2 to LO.4):
  * the installed gateway with its state, the not-installed answer, or `null` for
  * a read that answered nothing of that shape. */

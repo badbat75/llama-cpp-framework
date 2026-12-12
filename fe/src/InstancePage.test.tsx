@@ -1158,8 +1158,13 @@ const TAB_PATH_INSTANCE = [
   'default',
   en('instance-profile-switch-label'),
   en('instance-profile-switch'),
-  // 26.14: the Address section, the page's last: Host, Port, then Save address.
-  en('instance-address-host'),
+  // 26.14, 66c: the Address section, the page's last: the Bind choice, the
+  // Port group's Dynamic box and input, then Save address. The helper lists
+  // both radios of the choice (it does not model the browser's one stop per
+  // radio group), and with All chosen the interface boxes are not stops.
+  en('bind-all'),
+  en('bind-some'),
+  en('instance-port-dynamic'),
   en('instance-address-port'),
   en('instance-address-save'),
 ]
@@ -1223,7 +1228,7 @@ const TAB_PATH_FORM = [
   en('server-profile-delete'),
 ]
 
-test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Instance profile link, switch and button and the Address fields and button, and no control of a Server form (amended by 62 GE.2)', async () => {
+test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Instance profile link, switch and button and the Address choice, port and button, and no control of a Server form (amended by 62 GE.2)', async () => {
   const main = await loadedInstance({
     instances: [
       {
@@ -1232,7 +1237,11 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
         engine: 'llama.cpp',
         state: 'active',
         instanceProfile: 'default',
-        hostname: '127.0.0.1',
+        // 66c: a converted record, so the section shows the Bind choice and no
+        // legacy Notice.
+        bind: 'all',
+        dynamicPort: false,
+        urls: [],
       },
       { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
     ],

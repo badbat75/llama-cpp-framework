@@ -137,6 +137,9 @@ function CreatedLine({ iso, at, by }: { iso: string; at: string; by: string }) {
 export default function GatewayKeys({
   onSignedOut,
   onAction,
+  createPressRef,
+  lastKeyNetwork,
+  onKeysSettled,
 }: {
   /** Raised when a read or a delete answers 401 or the manager's 403, as the
    *  page's Switch does. */
@@ -145,6 +148,17 @@ export default function GatewayKeys({
    *  other than the key's, and at Done): an action of the page, so its poll
    *  waits for it and resumes 5 s after it ends (61 GK.11, GK.13, 59 GL.3). */
   onAction: (running: boolean) => void
+  /** The keyless warning's Create a key press (68 NK.5): the card fills it
+   *  with what the press does, and the page's button calls it. */
+  createPressRef: { current: (() => void) | null }
+  /** The last key's delete consequence (68 NK.7): the gateway's saved address
+   *  reaches beyond the machine, so the last question's Notice says the
+   *  network consequence, else the loopback one. */
+  lastKeyNetwork: boolean
+  /** A delete's 204 or the panel's Done (68 NK.4): the page runs one poll
+   *  read at once, so the keyless warning follows the keys without waiting
+   *  for the 5 s cadence. */
+  onKeysSettled: () => void
 }) {
   // The list as the card shows it: null while no read has landed, the failed
   // read's text beside it (GK.2).
@@ -225,10 +239,39 @@ export default function GatewayKeys({
     }
   }, [readList])
 
-  // The focus moves to Name when the form opens (GK.7).
+  // The keyless warning's press scrolls the form into view on its way to the
+  // Name input (68 NK.5); the + does not (GK.7).
+  const scrollOnOpen = useRef(false)
+  // The focus moves to Name when the form opens (GK.7), the warning's press
+  // scrolling it into view on the way (68 NK.5).
   useEffect(() => {
-    if (open) document.getElementById('gateway-key-name')?.focus()
+    if (!open) return
+    const el = document.getElementById('gateway-key-name')
+    if (scrollOnOpen.current) {
+      scrollOnOpen.current = false
+      el?.scrollIntoView()
+    }
+    el?.focus()
   }, [open])
+
+  // The warning's Create a key press (68 NK.5), filled every render so it
+  // reads the form and the panel as they show: the panel showing, the press
+  // moves the focus to its Copy; the form open, it only moves the focus to
+  // Name and never closes the form; else it opens the form.
+  useEffect(() => {
+    createPressRef.current = () => {
+      if (made !== null) {
+        document.getElementById('gateway-key-copy')?.focus()
+        return
+      }
+      if (open) {
+        document.getElementById('gateway-key-name')?.focus()
+        return
+      }
+      scrollOnOpen.current = true
+      setOpen(true)
+    }
+  })
 
   /** The focus once a row is gone (GK.5): the next row's delete, else the
    *  previous row's, else the opener. `order` is the order the list showed
@@ -313,6 +356,8 @@ export default function GatewayKeys({
       })
       focusNeighbour(order, id)
       void readList(true)
+      // The keyless warning follows the delete at once (68 NK.4).
+      onKeysSettled()
       return
     }
     if (sessionEnded(reply)) {
@@ -542,6 +587,8 @@ export default function GatewayKeys({
     document.getElementById('gateway-keys-new')?.focus()
     onAction(false)
     void readList(true)
+    // The keyless warning follows the new key at once (68 NK.4).
+    onKeysSettled()
   }
 
   // Off a secure context the form carries the plain-HTTP note (GK.8); jsdom
@@ -650,7 +697,18 @@ export default function GatewayKeys({
                   {confirming === k.id && (
                     <ConfirmRow
                       columns={4}
-                      question={t('gateway-key-delete-question', k.name, k.id)}
+                      question={
+                        keys.length === 1
+                          ? t('gateway-key-delete-last-question', k.name, k.id)
+                          : t('gateway-key-delete-question', k.name, k.id)
+                      }
+                      notice={
+                        keys.length === 1
+                          ? lastKeyNetwork
+                            ? t('gateway-key-delete-last-network')
+                            : t('gateway-key-delete-last-loopback')
+                          : undefined
+                      }
                       status={groupStatus}
                       alert={
                         groupAlert === null

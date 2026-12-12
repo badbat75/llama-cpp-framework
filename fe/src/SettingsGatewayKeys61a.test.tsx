@@ -560,7 +560,11 @@ test('61 GK.5: with no row left after a 204 the focus goes to the opener', async
     },
     gatewayKeyDelete: () => reply(204),
   })
-  const group = await confirmOf(main, 'laptop', '3f2a9c01')
+  // One key: the confirm asks the last question (68 NK.7).
+  fireEvent.click(deleteOf(main, 'laptop'))
+  const group = await within(main).findByRole('group', {
+    name: en('gateway-key-delete-last-question', 'laptop', '3f2a9c01'),
+  })
   fireEvent.click(
     within(group).getByRole('button', { name: en('confirm-delete') }),
   )

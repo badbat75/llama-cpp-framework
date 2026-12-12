@@ -28,7 +28,6 @@ import {
   flushEffects,
   settled,
   startAt,
-  before,
   type BffOptions,
 } from './test/bff.ts'
 
@@ -100,7 +99,6 @@ const fieldIn = (main: HTMLElement, title: string): HTMLElement | undefined =>
     HTMLElement | undefined
 
 const WEB = () => en('settings-web-title')
-const GATEWAY = () => en('settings-gateway-title')
 const INSTANCES = () => en('settings-instances-title')
 
 // ── NS3.1, NS3.2: the nav ───────────────────────────────────────────────
@@ -282,16 +280,15 @@ test('36 NS3.5: while the read is open the h1 and the hidden status settings-loa
 
 // ── NS3.6: loaded ───────────────────────────────────────────────────────
 
-test('36 NS3.6: three sections in order, each an h2, a p.intro, then a field (no list): Web UI Address, Gateway Address, Instances Port range; the other settings are not shown', async () => {
+test('36 NS3.6 (amended by 68 GQ.11): two sections in order, each an h2, a p.intro, then a field (no list): Web UI Address, Instances Port range; the other settings are not shown', async () => {
   const { main } = await loaded()
   const all = sections(main)
   expect(
     all.map((s) => s.h2.textContent?.trim()),
     'the h2s, in order',
-  ).toEqual([WEB(), GATEWAY(), INSTANCES()])
+  ).toEqual([WEB(), INSTANCES()])
   const expected: Array<[string, string]> = [
-    [en('settings-web-intro'), en('settings-address')],
-    [en('settings-gateway-intro'), en('settings-address')],
+    [en('settings-web-intro'), 'Port'],
     [en('settings-instances-intro'), en('settings-port-range')],
   ]
   all.forEach((s, i) => {
@@ -329,7 +326,7 @@ test('36 NS3.7 (amended by 66b BW.1): the Web UI has no Address input, and the r
   // and the Port (pinned in BindChoiceWeb66b.test.tsx).
   expect(
     within(fieldIn(main, WEB())!).queryByRole('textbox', {
-      name: en('settings-address'),
+      name: 'Address', // the retired key's text: no Address input any more
     }),
     'no Address input in the Web UI section (66b BW.1)',
   ).toBeNull()
@@ -351,42 +348,7 @@ test('36 NS3.7 (amended by 66b BW.1): the Web UI has no Address input, and the r
 
 // ── NS3.8: the loopback note ────────────────────────────────────────────
 
-// 66a (brief 66 2.1, BC.4): the Gateway section takes the Bind choice, so the
-// note is the reach line of localhost alone; the three loopback literals of
-// 36 NS3.8 are one choice now, and the other choices show none.
-test.each([
-  ['localhost', true],
-  ['localhost, eno1', false],
-  ['all', false],
-  ['eno1', false],
-])(
-  '36 NS3.8 (66a BC.4): a Gateway bind of %s shows the loopback note: %s',
-  async (bind, note) => {
-    const { main } = await loaded({
-      settings: settingsWith({
-        'gateway.listen': {
-          bind,
-          port: 23600,
-          value: null,
-          effective: null,
-          revision: 'r1',
-        },
-      }),
-    })
-    // 55 NS4c.2: the Gateway's note sits in its fieldset, after the choice.
-    const field = fieldIn(main, GATEWAY())!
-    const notes = Array.from(field.querySelectorAll('*')).filter(
-      (el) =>
-        el.children.length === 0 &&
-        el.textContent?.trim() === en('instance-address-local'),
-    )
-    expect(notes, note ? 'the note in the field' : 'no note').toHaveLength(
-      note ? 1 : 0,
-    )
-  },
-)
-
-test('36 NS3.8: the note follows the section whose address is loopback, not the others', async () => {
+test('36 NS3.8 (amended by 68 GQ.11): the note follows the section whose address is loopback, not the others', async () => {
   // 66b: the Web UI's note is the reach line of its Bind choice (localhost
   // alone), the Gateway's default row is bind all: no note there.
   const { main } = await loaded({
@@ -407,12 +369,6 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
     'the Web UI section',
   ).toBe(true)
   expect(
-    sectionOf(main, GATEWAY()).after.some((e) =>
-      e.textContent?.includes(en('instance-address-local')),
-    ),
-    'not the Gateway section',
-  ).toBe(false)
-  expect(
     main.textContent?.split(en('instance-address-local')).length,
     'once',
   ).toBe(2)
@@ -423,42 +379,6 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
 // 64 LO.7 (the Web UI's note goes while a different address is typed) is retired
 // by 66b: the reach line describes the field as it is now, dirty or not (brief 66
 // decision 2; BindChoiceWeb66b.test.tsx 'the reach line follows the selection').
-
-// 66a (brief 66 2.1 and 2.2, decision 2, which narrows 64 LO.7): the reach
-// line follows the selection live, while dirty too, and is not a saved-value
-// note any more.
-test('66a BC.4 (64 LO.7 narrowed): in the Gateway section the reach line follows the choice at once, while dirty: localhost alone shows the note, All and an interface show the network line, and localhost alone again shows the note', async () => {
-  const { main } = await loaded({
-    settings: settingsWith({
-      'gateway.listen': {
-        bind: 'localhost',
-        port: 23600,
-        value: null,
-        effective: null,
-        revision: 'r1',
-      },
-    }),
-  })
-  const field = fieldIn(main, GATEWAY())!
-  expect(
-    within(field).queryByText(en('instance-address-local')),
-    'clean: the note shows',
-  ).not.toBeNull()
-  fireEvent.click(within(field).getByRole('radio', { name: en('bind-all') }))
-  expect(
-    within(field).queryByText(en('instance-address-local')),
-    'All: no localhost note',
-  ).toBeNull()
-  expect(
-    within(field).queryByText(en('bind-reach-network')),
-    'All: the network line',
-  ).not.toBeNull()
-  fireEvent.click(within(field).getByRole('radio', { name: en('bind-some') }))
-  expect(
-    within(field).queryByText(en('instance-address-local')),
-    'localhost alone again: the note',
-  ).not.toBeNull()
-})
 
 // ── NS3.9: a refused value ──────────────────────────────────────────────
 
@@ -511,31 +431,6 @@ test('36 NS3.9: web.listen with node-file-unreadable [bff.ini] shows its notice 
   expect(notice, 'a .notice in the Web UI field').not.toBeNull()
   expect(notice.textContent?.trim()).toBe(
     en('api-node-file-unreadable', 'bff.ini'),
-  )
-})
-
-test('36 NS3.9: the notice follows the loopback note when both show; node-listen-invalid fills {0} by position', async () => {
-  const { main } = await loaded({
-    settings: settingsWith({
-      'gateway.listen': {
-        bind: 'localhost',
-        port: 80,
-        value: null,
-        effective: null,
-        revision: 'r1',
-        reason: { key: 'node-listen-invalid', args: ['127.0.0.1:80'] },
-      },
-    }),
-  })
-  // 55 NS4c.2 and 66a BC.4: in the Gateway's field, the reach line first, then
-  // the notice.
-  const field = fieldIn(main, GATEWAY())!
-  const note = within(field).getByText(en('instance-address-local'))
-  const notice = field.querySelector('.notice') as HTMLElement
-  expect(notice, 'then the notice, in the field').not.toBeNull()
-  expect(before(note, notice), 'the note first').toBe(true)
-  expect(notice.textContent?.trim()).toBe(
-    en('api-node-listen-invalid', '127.0.0.1:80'),
   )
 })
 
@@ -601,14 +496,6 @@ const BAD: Array<[string, BffOptions['settings']]> = [
     (() => {
       const { 'web.listen': _w, ...rest } = SETTINGS.settings
       void _w
-      return () => reply(200, { ...SETTINGS, settings: rest })
-    })(),
-  ],
-  [
-    'a settings object lacking gateway.listen',
-    (() => {
-      const { 'gateway.listen': _g, ...rest } = SETTINGS.settings
-      void _g
       return () => reply(200, { ...SETTINGS, settings: rest })
     })(),
   ],

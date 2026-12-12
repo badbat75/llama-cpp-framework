@@ -156,20 +156,16 @@ const listenAt = (value: string | null, effective: string | null) =>
 
 // ── CU.1: the row ───────────────────────────────────────────────────────
 
-test('60 CU.1: dl.assets holds three dt in order, Source, Address, Client base URL; the third dd holds the field control, then the status line', async () => {
+test('60 CU.1 (amended by 68 GQ.1): dl.assets holds two dt in order, Source, Client base URL; the second dd holds the field control, then the status line', async () => {
   const { main } = await loaded()
   const dl = main.querySelector('dl.assets')!
   const dts = Array.from(dl.querySelectorAll('dt'))
   expect(dts.map((dt) => dt.textContent?.trim())).toEqual([
     en('settings-source'),
-    en('settings-address'),
     'Client base URL',
   ])
-  expect(
-    dl.querySelectorAll('dd').length,
-    'source, address value, link, URL',
-  ).toBe(4)
-  const urlDd = dts[2]!.nextElementSibling as HTMLElement
+  expect(dl.querySelectorAll('dd').length, 'source, URL').toBe(2)
+  const urlDd = dts[1]!.nextElementSibling as HTMLElement
   expect(urlDd.tagName).toBe('DD')
   expect(
     Array.from(urlDd.children).map((el) => `${el.tagName}#${el.id}`),
@@ -302,7 +298,7 @@ test('60 CU.3: effective null (a refused value): no third dt, no URL, no button,
     Array.from(main.querySelectorAll('dl.assets dt')).map((dt) =>
       dt.textContent?.trim(),
     ),
-  ).toEqual([en('settings-source'), en('settings-address')])
+  ).toEqual([en('settings-source')])
   expect(urlOf(main)).toBeNull()
   expect(copyOf(main)).toBeNull()
   expect(statusEl(main)).toBeNull()
@@ -353,22 +349,21 @@ test('60 CU.4: the button is named Copy client base URL for the accessible name'
   )
 })
 
-test('60 CU.4 (amended by 61 GK.6): in the tab order the Switch comes first, then Change on Network, then the Copy button, then the keys opener', async () => {
+test('60 CU.4 (amended by 61 GK.6): in the tab order the Switch comes first, then the Copy button, then the Address and limits section, then the keys opener', async () => {
   const { main } = await loaded({ gatewayKeys: () => reply(200, { keys: [] }) })
   await within(main).findByText(en('gateway-keys-empty'))
-  expect(
-    Array.from(
-      main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
-    )
-      .filter((el) => el.closest('nav') === null)
-      .filter((el) => el.tagName !== 'H1')
-      .map((el) => el.id),
-  ).toEqual([
+  const ids = Array.from(
+    main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
+  )
+    .filter((el) => el.closest('nav') === null)
+    .filter((el) => el.tagName !== 'H1')
+    .map((el) => el.id)
+  expect(ids.slice(0, 2)).toEqual([
     'settings-gateway-switch',
-    'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
-    'gateway-keys-new',
   ])
+  expect(ids).toContain('gateway-settings-save')
+  expect(ids[ids.length - 1]).toBe('gateway-keys-new')
 })
 
 test('60 CU.4: the Copy button is never disabled, not even while the Switch writes', async () => {

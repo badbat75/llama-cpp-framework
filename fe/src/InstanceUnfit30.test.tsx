@@ -33,6 +33,10 @@ const ITEM: Instance = {
   port: 8580,
   label: NAME,
   hostname: '10.0.0.9',
+  // A converted record (66c BI.10): a row with no bind carries the legacy Notice.
+  bind: 'all',
+  dynamicPort: false,
+  urls: [],
   tags: [],
   instanceTags: [],
   boot: null,

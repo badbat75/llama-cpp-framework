@@ -25,7 +25,7 @@ import {
 import Dialog from './Dialog.tsx'
 import { CheckboxField, GroupField } from './Field.tsx'
 import { Icon } from './Icon.tsx'
-import { addressOf } from './instanceAddress.ts'
+import { addressOfRow } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
 import { instanceProfileHref } from './route.ts'
 import { unfitText } from './unfit.ts'
@@ -347,13 +347,28 @@ export default function InstancePage({
     [store, id],
   )
 
+  /** A save wrote the address, or the list is read again after one (66c
+   * BI.4): the page reads its instances list again and hands the section the
+   * fresh row, for the status the re-read port needs; undefined when the read
+   * does not name the instance. */
+  const rereadAddress = useCallback(async (): Promise<Instance | undefined> => {
+    const a = await store.fresh()
+    const found = findInstance(a, id)
+    if (found !== undefined) setInstance(found)
+    return found
+  }, [store, id])
+
   const inactive = (action: Action) =>
     busy !== null ||
     instance === undefined ||
     inactiveIn(instance.state, action)
 
-  async function run(action: Action) {
-    if (inactive(action)) return
+  /** A head action (Start, Stop, Restart): whether the page sent it. False
+   * when the page refuses it (a head action in flight, no row, or the state's
+   * own refusal, 41b); the Address section's restart reads the word, so a
+   * refused restart never passes for one on its way (66c review D2). */
+  function run(action: Action): boolean {
+    if (inactive(action)) return false
     // A refusal names the instance as the page names it (24 A1.4 D1).
     const shownName = pageName(instance)
     clicked.current = action
@@ -370,29 +385,40 @@ export default function InstancePage({
     setAlert(null)
     setStatus(runningText(action))
     setRuns((r) => ({ ...r, started: n }))
-    const result = await sendAction(id, action)
-    if (result === 'ok') {
-      // 56 RO.14: the sent action ends the sections' restart lines.
-      setSentRuns((c) => c + 1)
-      setNext({
-        delay: ACTION_MS,
-        run: { action, deadline: actionDeadline(action), n },
+    void sendAction(id, action).then((result) => {
+      if (result === 'ok') {
+        // 56 RO.14: the sent action ends the sections' restart lines.
+        setSentRuns((c) => c + 1)
+        setNext({
+          delay: ACTION_MS,
+          run: { action, deadline: actionDeadline(action), n },
+        })
+        return
+      }
+      setBusy(null)
+      // The write never went: the row's reason is the old state's no longer a
+      // question, and the line shows what the list says (67 SF.7).
+      setGate(null)
+      setStatus('')
+      setAlert({
+        text: failureText(shownName, result),
+        signIn: result === 'signed-out' || result === 'revoked',
       })
-      return
-    }
-    setBusy(null)
-    // The write never went: the row's reason is the old state's no longer a
-    // question, and the line shows what the list says (67 SF.7).
-    setGate(null)
-    setStatus('')
-    setAlert({
-      text: failureText(shownName, result),
-      signIn: result === 'signed-out' || result === 'revoked',
+      // A 504 is not confirmed: the state shown must follow the manager, so the
+      // list is read now, not at the next idle poll (16 17f.10).
+      setNext({ delay: result === 'client-timeout' ? 0 : IDLE_MS, run: null })
     })
-    // A 504 is not confirmed: the state shown must follow the manager, so the
-    // list is read now, not at the next idle poll (16 17f.10).
-    setNext({ delay: result === 'client-timeout' ? 0 : IDLE_MS, run: null })
+    return true
   }
+
+  // The Address section's restart (66c review D2): a save's answer comes
+  // through the callback of the render its confirm was clicked in, whose
+  // `run` holds the state at that click; the ref answers with the page's
+  // latest `run`, so a head action in flight is heard.
+  const runNow = useRef(run)
+  useEffect(() => {
+    runNow.current = run
+  })
 
   /** A sign-in in any of the page's dialogs (43b): true when the page stays. */
   const renewed = (session: Session) => {
@@ -536,7 +562,7 @@ export default function InstancePage({
           <>
             <div className="instance-header">
               <p className="engine">{t('instance-engine', instance.engine)}</p>
-              <AddressLine hostname={instance.hostname} port={instance.port} />
+              <AddressLine instance={instance} />
               <p className="instance-state">
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
@@ -707,14 +733,19 @@ export default function InstancePage({
               fieldId={`${uid}-address`}
               hostname={instance.hostname}
               port={instance.port}
+              bind={instance.bind}
+              dynamicPort={instance.dynamicPort}
+              state={instance.state}
+              displayName={pageName(instance)}
               runs={{ started: runs.started, sent: sentRuns }}
               onSignIn={(control) => {
                 addressControl.current = control
                 setAsking('address')
               }}
-              onSaved={reread}
+              onSaved={rereadAddress}
               onDirty={trackAddress}
               nameOf={nameIn}
+              onRestart={() => runNow.current('restart')}
             />
           </>
         )}
@@ -733,21 +764,22 @@ export default function InstancePage({
   )
 }
 
-/** The Address line of the header (23 A4.1, A4.2): a link in a new tab and the
- * Copy address button, with the status line that says how the copy went; or,
- * for a host only the server machine reaches, the sentence that says so. */
-function AddressLine({
-  hostname,
-  port,
-}: {
-  hostname: string | null
-  port: number
-}) {
+/** The Address line of the header (23 A4.1, A4.2; 66c BI.11): a link in a new
+ * tab and the Copy address button, with the status line that says how the copy
+ * went; or, for a bind only the server machine reaches or one with no address
+ * right now, the sentence that says so. */
+function AddressLine({ instance }: { instance: Instance }) {
   const [copy, setCopy] = useState('')
-  const address = addressOf(hostname, port)
+  const address = addressOfRow(instance)
   if (address === null) return null
   if (!('url' in address))
-    return <p className="muted">{t('instance-address-local')}</p>
+    return (
+      <p className="muted">
+        {'none' in address
+          ? t('instance-address-none')
+          : t('instance-address-local')}
+      </p>
+    )
   const { url } = address
   const copyUrl = () => {
     const done = (ok: boolean) =>

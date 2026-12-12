@@ -44,7 +44,6 @@ const HASH = '#/settings/network'
 const GET = '/api/settings'
 const IFACES = '/api/node/interfaces'
 const PUT_WEB = '/api/settings/web.listen'
-const PUT_GW = '/api/settings/gateway.listen'
 const ALL = en('bind-all')
 const ONLY = en('bind-some')
 const LEGEND = en('bind-legend')
@@ -55,7 +54,6 @@ const LOCAL_SENTENCE =
 const MOVED_URL = 'http://192.168.50.210:23601/'
 
 const web = section(en('settings-web-title'))
-const gw = section(en('settings-gateway-title'))
 
 /** The loopback interface and eno1 holding only a private address: a choice
  * with eno1 needs no public Notice. */
@@ -230,7 +228,7 @@ test('66b BW.1: the Address field and its default box are gone from the Web UI s
     name: en('settings-web-title'),
   })
   expect(
-    web.queryByRole('textbox', { name: en('settings-address') }),
+    web.queryByRole('textbox', { name: 'Address' }),
     'no Address text input',
   ).toBeNull()
   expect(
@@ -275,10 +273,9 @@ test('66b BW.1: a saved name the list lacks shows a ticked row saying it is not 
   expect(descOf(eth9)).toBe(en('bind-iface-missing'))
 })
 
-test('66b BW.1: the two sections share the one interface read at arrival', async () => {
+test('66b BW.1 (amended by 68 GQ.11): the Web UI section reads the interfaces once at arrival', async () => {
   const { bff } = await loaded()
   await web.findByRole('checkbox', { name: 'eno1' })
-  await gw.findByRole('checkbox', { name: 'eno1' })
   expect(bff.to('GET', IFACES)).toHaveLength(1)
 })
 
@@ -590,22 +587,18 @@ test('66b BW.3: the network Notice gives way to the public one, and is not shown
   )
 })
 
-test('66b BW.3: the unsaved Notice shows while the Gateway section is dirty and goes when it is clean again', async () => {
+test('66b BW.3 (amended by 68 GQ.11): the unsaved Notice shows while the Instances section is dirty and goes when it is clean again', async () => {
   await loaded()
   await web.findByRole('checkbox', { name: 'eno1' })
   const q = question('23601', 'localhost, eno1')
   await ask(q, () => fireEvent.click(box('eno1')))
   expect(groupOf(q).textContent).not.toContain(en('settings-web-move-unsaved'))
-  fireEvent.change(gw.getByRole('textbox', { name: en('settings-port') }), {
-    target: { value: '23605' },
-  })
-  // The Gateway edit closes nothing in the Web UI's group (another section).
+  fireEvent.click(document.getElementById('settings-range-box')!)
+  // The Instances edit closes nothing in the Web UI's group (another section).
   await waitFor(() =>
     expect(groupOf(q).textContent).toContain(en('settings-web-move-unsaved')),
   )
-  fireEvent.change(gw.getByRole('textbox', { name: en('settings-port') }), {
-    target: { value: '23600' },
-  })
+  fireEvent.click(document.getElementById('settings-range-box')!)
   await waitFor(() =>
     expect(groupOf(q).textContent).not.toContain(
       en('settings-web-move-unsaved'),
@@ -865,40 +858,6 @@ test('66b BW.6: bind-interface-unknown under All marks the All radio', async () 
   expect(bff.to('PUT', PUT_WEB)).toHaveLength(1)
 })
 
-test('66b BW.6 (gateway): bind-interface-unknown naming the saved eno1 marks eno1, the second of two ticked boxes, not localhost', async () => {
-  const b2 = fakeBff({
-    settings: settingsWith({
-      'gateway.listen': {
-        bind: 'localhost, eno1',
-        port: 23600,
-        revision: 'g1',
-      },
-    }),
-    interfaces: () => reply(200, PRIVATE_ONLY),
-    settingsPut: () =>
-      reply(422, {
-        key: 'bind-interface-unknown',
-        args: ['eno1'],
-        field: 'gateway.listen',
-      }),
-  })
-  render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
-  navigate(HASH)
-  await gw.findByRole('checkbox', { name: 'eno1' })
-  fireEvent.change(gw.getByRole('textbox', { name: en('settings-port') }), {
-    target: { value: '23601' },
-  })
-  fireEvent.click(gw.getByRole('button', { name: en('settings-gateway-save') }))
-  await gw.findByText(en('api-bind-interface-unknown', 'eno1'))
-  const eno1 = gw.getByRole('checkbox', { name: 'eno1' }) as HTMLInputElement
-  const localhost = gw.getByRole('checkbox', { name: 'localhost' })
-  expect(document.activeElement, 'focus').toBe(eno1)
-  expect(eno1.getAttribute('aria-invalid')).toBe('true')
-  expect(localhost.getAttribute('aria-invalid')).toBeNull()
-  expect(b2.to('PUT', PUT_GW)).toHaveLength(1)
-})
-
 test.each([
   ['bind-loopback-interface', [], 'api-bind-loopback-interface'],
   ['bind-invalid', [], 'api-bind-invalid'],
@@ -1049,142 +1008,6 @@ test('66b BW.7: Move with no mode chosen shows bind-error-choose on the All radi
   expect(webPuts(bff)).toHaveLength(0)
 })
 
-test('66b gateway legacy: a gateway row holding an earlier literal shows the Notice naming gateway.ini and the literal, no mode chosen, the literal port, and the Notice goes once the converted row is read', async () => {
-  let converted = false
-  await open({
-    interfaces: () => reply(200, PRIVATE_ONLY),
-    settingsPut: () => {
-      converted = true
-      return reply(204)
-    },
-    settings: () =>
-      reply(
-        200,
-        converted
-          ? settingsWith({
-              'gateway.listen': { bind: 'all', port: 23600, revision: 'g2' },
-            })
-          : settingsWith({
-              'gateway.listen': {
-                bind: null,
-                legacy: '10.1.2.3:23600',
-                port: 23600,
-                revision: 'g1',
-                urls: [],
-              },
-            }),
-      ),
-  })
-  await gw.findByRole('group', { name: LEGEND })
-  await gw.findByRole('checkbox', { name: 'eno1' })
-  const legacy = en('settings-bind-legacy', 'gateway.ini', '10.1.2.3:23600')
-  expect(gw.getByText(legacy)).toBeTruthy()
-  expect(
-    (gw.getByRole('radio', { name: ALL }) as HTMLInputElement).checked,
-  ).toBe(false)
-  expect(
-    (gw.getByRole('textbox', { name: en('settings-port') }) as HTMLInputElement)
-      .value,
-  ).toBe('23600')
-  fireEvent.click(gw.getByRole('radio', { name: ALL }))
-  fireEvent.click(gw.getByRole('button', { name: en('settings-gateway-save') }))
-  await waitFor(() => expect(gw.queryByText(legacy), 'Notice gone').toBeNull())
-})
-
-// ── The Gateway page's Address row and network line (PLAN, designer A2) ─────
-
-async function gatewayPage(over: Partial<SettingRow>) {
-  startAt('#/settings/gateway')
-  fakeBff({
-    settings: settingsWith({
-      'gateway.listen': {
-        revision: 'g1',
-        urls: ['http://127.0.0.1:23600/'],
-        ...over,
-      },
-    }),
-  })
-  render(<App />)
-  await screen.findByRole('button', { name: en('session-sign-out') })
-  await waitFor(() =>
-    expect(document.querySelector('dl.assets'), 'the page').not.toBeNull(),
-  )
-  const dl = document.querySelector('dl.assets') as HTMLElement
-  const dt = Array.from(dl.querySelectorAll('dt')).find(
-    (d) => d.textContent === en('settings-address'),
-  )!
-  return { dl, dd: dt.nextElementSibling as HTMLElement }
-}
-
-test.each([
-  ['localhost, eno1', 23600, 'localhost, eno1'],
-  ['all', 23611, en('bind-words-all')],
-  ['localhost', 23600, 'localhost'],
-])(
-  '66b gateway page: a row with bind %s and port %i reads "port N on choice" in the Address row, not the effective address',
-  async (bind, p, words) => {
-    const { dd } = await gatewayPage({
-      bind,
-      port: p,
-      effective: '10.9.9.9:1',
-      value: null,
-    })
-    expect(dd.textContent?.trim()).toBe(
-      en('bind-clash-value', String(p), words),
-    )
-    expect(dd.textContent).not.toContain('10.9.9.9')
-  },
-)
-
-test('66b gateway page: a row with no bind (an unconverted literal) keeps the effective address in the Address row', async () => {
-  const { dd } = await gatewayPage({
-    bind: null,
-    port: null,
-    value: '10.1.2.3:23600',
-    effective: '10.1.2.3:23600',
-    urls: [],
-  })
-  expect(dd.textContent?.trim()).toBe('10.1.2.3:23600')
-})
-
-test.each([
-  // [bind, effective, the line]: the line follows bind, never effective.
-  ['localhost', '10.1.2.3:23600', 'local'],
-  ['localhost, eno1', '127.0.0.1:23600', 'network'],
-  ['all', '127.0.0.1:23600', 'network'],
-  ['eno1', '127.0.0.1:23600', 'network'],
-])(
-  '66b gateway page: bind %s with effective %s shows the %s line after the list',
-  async (bind, effective, kind) => {
-    const { dl } = await gatewayPage({
-      bind,
-      port: 23600,
-      effective,
-      value: null,
-    })
-    const line = dl.nextElementSibling
-    expect(line?.tagName).toBe('P')
-    expect(line?.textContent?.trim()).toBe(
-      kind === 'local'
-        ? en('instance-address-local')
-        : en('settings-gateway-network'),
-    )
-  },
-)
-
-test('66b gateway page: with no bind the line still follows the effective address', async () => {
-  const { dl } = await gatewayPage({
-    bind: null,
-    port: null,
-    value: '127.0.0.1:23600',
-    effective: '127.0.0.1:23600',
-    urls: [],
-  })
-  expect(dl.nextElementSibling?.textContent?.trim()).toBe(
-    en('instance-address-local'),
-  )
-})
-
 // ── The address lines' spacing (designer, 66a review): CSS read as text ─────
 
 const CSS = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
@@ -1256,16 +1079,6 @@ test('66b spacing: the rows of the bind list are --space-2 apart (a flex or grid
 
 // ── BW.7 review: the legacy Notice above the control, no empty reach line ───
 
-const LEGACY_GATEWAY = settingsWith({
-  'gateway.listen': {
-    bind: null,
-    legacy: '10.1.2.3:23600',
-    port: 23600,
-    revision: 'g1',
-    urls: [],
-  },
-})
-
 function precedes(a: Node, b: Node): boolean {
   return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 }
@@ -1280,25 +1093,6 @@ test('66b BW.7 review: the web legacy Notice sits inside the field, above the Al
   expect(field.contains(notice), 'inside the field').toBe(true)
   expect(precedes(notice, radio(ALL)), 'above the All radio').toBe(true)
   expect(precedes(notice, box('eno1')), 'above the list').toBe(true)
-})
-
-test('66b BW.7 review: the gateway legacy Notice sits inside the field, above the All radio', async () => {
-  await open({
-    interfaces: () => reply(200, PRIVATE_ONLY),
-    settings: () => reply(200, LEGACY_GATEWAY),
-  })
-  await gw.findByRole('checkbox', { name: 'eno1' })
-  const notice = gw.getByText(
-    en('settings-bind-legacy', 'gateway.ini', '10.1.2.3:23600'),
-  )
-  const field = gw.getByRole('group', { name: LEGEND })
-  expect(field.contains(notice), 'inside the field').toBe(true)
-  expect(precedes(notice, gw.getByRole('radio', { name: ALL })), 'above').toBe(
-    true,
-  )
-  expect(precedes(notice, gw.getByRole('checkbox', { name: 'eno1' }))).toBe(
-    true,
-  )
 })
 
 test('66b BW.7 review: with no mode chosen no reach line is rendered, in both sections', async () => {
@@ -1322,7 +1116,7 @@ test('66b BW.7 review: with no mode chosen no reach line is rendered, in both se
     }),
   })
   await web.findByRole('checkbox', { name: 'eno1' })
-  for (const s of [web, gw]) {
+  for (const s of [web]) {
     const field = s.getByRole('group', { name: LEGEND })
     expect(field.querySelectorAll('[id$="-reach"]')).toHaveLength(0)
     expect(field.querySelectorAll('p.intro:empty')).toHaveLength(0)
@@ -1410,7 +1204,7 @@ test('66b review2: with no mode chosen no aria-describedby in either section poi
     }),
   })
   await web.findByRole('checkbox', { name: 'eno1' })
-  for (const s of [web, gw]) {
+  for (const s of [web]) {
     const field = s.getByRole('group', { name: LEGEND })
     const refs = Array.from(
       field.querySelectorAll('[aria-describedby]'),

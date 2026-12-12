@@ -248,6 +248,7 @@ export function RowConfirm({
   question,
   verb = t('confirm-delete'),
   files,
+  notice,
   status,
   alert,
   running,
@@ -262,6 +263,11 @@ export function RowConfirm({
   /** The delete's linked files block (brief 48, CM7c), between the question
    *  and the buttons; a list whose delete names no files passes nothing. */
   files?: ReactNode
+  /** The consequence the delete carries (brief 68 NK.7, as brief 57's move
+   *  confirm does): a triangle-alert Notice between the question and the
+   *  buttons, in the group's `aria-describedby`, so a reader hears it with
+   *  the question (1.3.1). A confirm that passes none renders as before. */
+  notice?: string
   status: string
   alert: { text: string; signIn: boolean } | null
   /** The delete runs: both buttons go inactive, Escape is inert (22 D4.5). */
@@ -272,6 +278,7 @@ export function RowConfirm({
 }) {
   const uid = useId()
   const questionId = `${uid}-question`
+  const noticeId = `${uid}-notice`
 
   // The focus moves to Cancel, the verb is one Tab away (22 D4.4).
   useEffect(() => {
@@ -283,11 +290,18 @@ export function RowConfirm({
       role="group"
       className="confirm-group"
       aria-labelledby={questionId}
+      aria-describedby={notice === undefined ? undefined : noticeId}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !running) onCancel()
       }}
     >
       <p id={questionId}>{question}</p>
+      {notice !== undefined && (
+        <p id={noticeId} className="notice">
+          <Icon name="triangle-alert" />
+          <span>{notice}</span>
+        </p>
+      )}
       {files}
       <div className="save-actions">
         <button

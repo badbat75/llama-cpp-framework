@@ -1924,6 +1924,13 @@ fieldset.field > .field-elsewhere-use + .section-save {
   margin-top: 0;
 }
 
+/* The section's Save button takes the focus after a failed write (brief 66,
+   66e review): the block margin keeps the browser's scroll-into-view a
+   breath off the viewport edges instead of flush against them. */
+.section-save {
+  scroll-margin-block: var(--space-4);
+}
+
 /* The web UI's confirm group (brief 57, WA.12 review D1): the app's
    `.confirm-group` inside the section's fieldset, under the Move web UI…
    button: the --space-2 the Save button keeps above it, and Move and Cancel
@@ -2165,8 +2172,9 @@ fieldset.field > .notice + .section-save {
   }
   /* The bind choice's control column that opens with the legacy Notice (66e,
      66b-r3.1): the Notice is the column's first child, not the All radio's
-     label, so the column takes no padding-top; this rule stands after the one
-     above at equal specificity, so it wins. */
+     label, so the column takes no padding-top; the rule wins the one above by
+     its higher specificity, the :has() argument carrying :first-child beside
+     the class, and by its later order. */
   .field-control.devices-control:has(> p.notice:first-child) {
     padding-top: 0;
   }
@@ -2288,6 +2296,35 @@ h3 button:has(> .card-changed) {
 
 .memory-row > p:first-child {
   font-weight: 700;
+}
+
+/* The Updated line of the node page's Usage section with the Live updates
+   Switch (brief 70 MT.12, DESIGN.md 5.2 "Switch"): one wrapping flex row, the
+   Updated line one item and the switch another (.check, the switch, its label
+   and its word never wrapping apart). Below 45em the switch drops under the
+   Updated line as one item; from 45em the two share the line, the switch at
+   the line's end with --space-3 between them at least, and align-items keeps
+   the switch's centre on the line's centre within 1 px. */
+.usage-updated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.usage-updated > p {
+  margin: 0;
+}
+
+@media (min-width: 45em) {
+  .usage-updated {
+    flex-wrap: nowrap;
+  }
+
+  .usage-updated > label {
+    margin-left: auto;
+  }
 }
 
 /* The Read at row of Node info keeps --space-3 before the host list (24 A5
@@ -2599,6 +2636,13 @@ input[role='switch'][aria-disabled='true']::before {
   input[role='switch'][aria-disabled='true']::before {
     background: GrayText;
   }
+}
+
+/* The keyless warning's Create a key button (brief 68 NK.2): --space-2 below
+   the Notice it follows, at its own width. No other notice in the markup is
+   followed by a button, so the rule is the warning's alone. */
+.notice + button.secondary {
+  margin-top: var(--space-2);
 }
 
 .gateway-switch {

@@ -193,9 +193,10 @@ async function movedTo(main: HTMLElement) {
   })
 }
 
-// 66a (brief 66 BC.1): the Gateway holds two fieldsets, its Bind choice and its
-// Port, so the page is named by legend, not counted.
-test('57 WA.1 (66a BC.1, amended by 66b BW.1): the page holds no list, and its fieldsets are named by their legends: Listens on and Port of the Web UI, Listens on and Port of the Gateway, then the Instances Port range', async () => {
+// 68 GQ.11: the gateway's section left this page for Settings > Gateway, so the
+// page holds the Web UI's two fieldsets and the Instances range, named by
+// legend.
+test('57 WA.1 (68 GQ.11): the page holds no list, and its fieldsets are named by their legends: Listens on and Port of the Web UI, then the Instances Port range, with no gateway section', async () => {
   const { main } = await loaded()
   expect(main.querySelector('dl'), 'no list on the page').toBeNull()
   const labelOf = (f: Element) =>
@@ -205,16 +206,14 @@ test('57 WA.1 (66a BC.1, amended by 66b BW.1): the page holds no list, and its f
   expect(
     Array.from(main.querySelectorAll('fieldset')).map(labelOf),
     'the fieldsets by legend',
-  ).toEqual([
-    en('bind-legend'),
-    en('settings-port'),
-    en('bind-legend'),
-    en('settings-port'),
-    en('settings-port-range'),
-  ])
+  ).toEqual([en('bind-legend'), en('settings-port'), en('settings-port-range')])
+  expect(
+    Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
+    'no gateway heading',
+  ).not.toContain(en('settings-gateway-settings-title'))
 })
 
-test("57 WA.1: with the gateway not installed the page holds three fieldsets (the Web UI's two, from 66b, and the range)", async () => {
+test("57 WA.1: with the gateway not installed the page still holds three fieldsets (the Web UI's two, from 66b, and the range)", async () => {
   const { main } = await loaded({
     settings: webRow(
       {},
@@ -350,7 +349,10 @@ test('57 WA.8: after the 200 the leave guard is off: no browser prompt and no le
   const { main } = await loaded({
     settingsPut: () => reply(200, { url: MOVED_URL }),
   })
-  type(byId<HTMLInputElement>('settings-gateway-port-control'), '23605')
+  // 68 GQ.11 (GQ5a): the gateway's port input left this page; the Instances
+  // range is the other section that can hold an unsaved change.
+  fireEvent.click(byId<HTMLInputElement>('settings-range-box'))
+  type(byId<HTMLInputElement>('settings-range-control'), '23630-23640')
   await movedTo(main)
   const armed = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(armed)

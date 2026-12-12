@@ -343,7 +343,7 @@ test('62 GE.7 (replaces 36 NS3.10): with the gateway not installed Settings > Ne
     'the sections of the page',
   ).toEqual([en('settings-web-title'), en('settings-instances-title')])
   expect(
-    within(main).queryByText(en('settings-gateway-intro')),
+    within(main).queryByText(en('settings-gateway-settings-intro')),
     'no intro of the gateway section',
   ).toBeNull()
   expect(
@@ -352,7 +352,7 @@ test('62 GE.7 (replaces 36 NS3.10): with the gateway not installed Settings > Ne
   ).toBeNull()
 })
 
-test('62 GE.7 (guard, green before the slice): with the gateway installed Settings > Network keeps its three sections in order', async () => {
+test('62 GE.7 (amended by 68 GQ.11): with the gateway installed Settings > Network still has no gateway section: Web UI then Instances', async () => {
   const { bff } = await open({
     settings: settingsWith({}, { gateway: INSTALLED }),
   })
@@ -364,9 +364,5 @@ test('62 GE.7 (guard, green before the slice): with the gateway installed Settin
   await quiet(bff)
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
-  ).toEqual([
-    en('settings-web-title'),
-    en('settings-gateway-title'),
-    en('settings-instances-title'),
-  ])
+  ).toEqual([en('settings-web-title'), en('settings-instances-title')])
 })

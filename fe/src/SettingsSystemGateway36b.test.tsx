@@ -715,7 +715,7 @@ test('36 NS3b.5: a reason key the page does not know shows api-other filled with
 
 // ── NS3b.6: Gateway loaded ──────────────────────────────────────────────
 
-test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with three rows Source, Address and Client base URL, then the keys card; the only h2 is the card title; only the Switch, the Change on Network link, the Copy button and the keys opener can take the focus', async () => {
+test("36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6, 68 GQ.1): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with two rows Source and Client base URL, then the Address and limits section and the keys card; the Switch, the Copy button, the section's controls and the keys opener take the focus", async () => {
   const { main } = await loaded(
     { gatewayKeys: () => reply(200, { keys: [] }) },
     GATEWAY,
@@ -731,27 +731,30 @@ test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6): under
   expect(list.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(
     rowsOf(list).map(([t]) => t),
-    'three rows, in order',
-  ).toEqual([en('settings-source'), en('settings-address'), 'Client base URL'])
+    'two rows, in order',
+  ).toEqual([en('settings-source'), 'Client base URL'])
   expect(main.querySelectorAll('dl').length, 'one dl').toBe(1)
   expect(
-    Array.from(main.querySelectorAll('h2')).map((h) => h.id),
-    'the only h2 is the keys card title (61 GK.1)',
-  ).toEqual(['gateway-keys-title'])
-  expect(
-    Array.from(
-      main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
-    )
-      .filter((el) => el.closest('nav') === null)
-      .filter((el) => el.tagName !== 'H1')
-      .map((el) => el.id),
-    'the Switch, then the link, then the Copy button, then the keys opener',
-  ).toEqual([
+    Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
+    'the section, then the card title (61 GK.1)',
+  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
+  const stops = Array.from(
+    main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
+  )
+    .filter((el) => el.closest('nav') === null)
+    .filter((el) => el.tagName !== 'H1')
+    .map((el) => el.id)
+  expect(stops.slice(0, 2), 'the Switch, then the Copy button').toEqual([
     'settings-gateway-switch',
-    'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
-    'gateway-keys-new',
   ])
+  expect(stops, 'no link to Network').not.toContain(
+    'settings-gateway-address-change',
+  )
+  expect(stops, "the section's Save").toContain('gateway-settings-save')
+  expect(stops[stops.length - 1], 'the keys opener last').toBe(
+    'gateway-keys-new',
+  )
 })
 
 // ── NS3b.7: Gateway's values ────────────────────────────────────────────
@@ -813,83 +816,6 @@ test('36 NS3b.7: any other source word is shown as sent, in .mono', async () => 
   expect(dd.textContent?.trim()).toBe('director')
   expect(isMono(dd), '.mono').toBe(true)
 })
-
-test('36 NS3b.7: Address follows NS3.7: a file value in .mono with no (default); value null adds (default) in span.muted; effective null is the muted Unknown', async () => {
-  const one = await loaded({}, GATEWAY)
-  let dd = ddOf(one.main, en('settings-address'))
-  expect(dd.textContent?.trim()).toBe('10.1.2.3:23600')
-  expect(isMono(dd)).toBe(true)
-  expect(dd.querySelector('.muted'), 'no (default)').toBeNull()
-  cleanup()
-  startAt('#/')
-  const two = await loadedBody(
-    settingsWith({
-      'gateway.listen': { value: null, effective: '10.1.2.3:23600' },
-    }),
-    GATEWAY,
-  )
-  dd = ddOf(two.main, en('settings-address'))
-  expect(dd.textContent).toBe(`10.1.2.3:23600 ${en('settings-default')}`)
-  expect(dd.querySelector('span.muted')?.textContent).toBe(
-    en('settings-default'),
-  )
-  cleanup()
-  startAt('#/')
-  const three = await loadedBody(
-    settingsWith({ 'gateway.listen': { value: null, effective: null } }),
-    GATEWAY,
-  )
-  dd = ddOf(three.main, en('settings-address'))
-  expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
-  expect(
-    dd.classList.contains('muted') || dd.querySelector('.muted') !== null,
-  ).toBe(true)
-})
-
-// ── NS3b.8: Gateway's address notes ─────────────────────────────────────
-
-test('36 NS3b.8: a loopback address with node-listen-invalid shows the loopback note after the dl, then the Notice', async () => {
-  const { main } = await loadedBody(
-    settingsWith({
-      'gateway.listen': {
-        value: '127.0.0.1:80',
-        effective: '127.0.0.1:80',
-        reason: { key: 'node-listen-invalid', args: ['127.0.0.1:80'] },
-      },
-    }),
-    GATEWAY,
-  )
-  const note = main.querySelector('dl')!.nextElementSibling!
-  expect(note.tagName).toBe('P')
-  expect(note.classList.contains('intro'), 'a p.intro').toBe(true)
-  expect(note.textContent?.trim()).toBe(en('instance-address-local'))
-  noticeAfter(note, en('api-node-listen-invalid', '127.0.0.1:80'))
-})
-
-test.each([
-  ['127.0.0.1:23600', true],
-  ['[::1]:23600', true],
-  ['0.0.0.0:23600', false],
-  ['10.1.2.3:23600', false],
-])(
-  '36 NS3b.8: a Gateway address of %s shows the loopback note: %s, and no Notice with no reason',
-  async (address, note) => {
-    const { main } = await loadedBody(
-      settingsWith({
-        'gateway.listen': { value: address, effective: address },
-      }),
-      GATEWAY,
-    )
-    const next = main.querySelector('dl')!.nextElementSibling
-    if (note)
-      expect(next?.textContent?.trim()).toBe(en('instance-address-local'))
-    else
-      expect(main.textContent, 'no note').not.toContain(
-        en('instance-address-local'),
-      )
-    expect(main.querySelector('.notice'), 'no notice').toBeNull()
-  },
-)
 
 // ── NS3b.9: Gateway not installed ───────────────────────────────────────
 

@@ -1,20 +1,35 @@
 // The node page (#/node, fe/briefs/18-about-node-info.md, 18 AN.5, AN.8,
-// AN.9, AN.10 to AN.14, and fe/briefs/64-small-leftovers.md section A): what is
-// installed on this host, read from GET /api/node at every arrival, since an
-// engine upgrade does not restart the web service, and from
-// GET /api/gateway/enabled beside it for the Gateway row (64 LO.1). The read
-// asks the manager, which may spawn its Vulkan child, so the skeleton (17a.4)
-// is seen.
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+// AN.9, AN.10 to AN.14, fe/briefs/64-small-leftovers.md section A, and
+// fe/briefs/70-node-metrics.md part A, MT.1 to MT.13): what is installed on
+// this host, read from GET /api/node at every arrival, since an engine upgrade
+// does not restart the web service, and from GET /api/gateway/enabled beside it
+// for the Gateway row (64 LO.1). The read asks the manager, which may spawn its
+// Vulkan child, so the skeleton (17a.4) is seen. The Usage section (brief 70)
+// reads the live figures from GET /api/node/metrics and polls them every 5 s
+// while the tab is visible and the Live updates switch is on.
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { readGpuProbe, type GpuProbe } from './GpuSplit.tsx'
 import {
+  needsProbe,
   readGateway,
+  readHistory,
+  readMetrics,
   readNode,
   type GatewayRead,
   type NodeBackend,
   type NodeGpu,
   type NodeGpuVulkan,
   type NodeInfo,
+  type NodeMetricsCard,
+  type NodeMetricsRead,
+  type NodeMetricsSample,
   type NodeOs,
   type NodeVulkan,
 } from './node.ts'
@@ -25,8 +40,13 @@ import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import type { SignedOut } from './session.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 import { joined, Value } from './Value.tsx'
+
+/** How often the Usage section reads the metrics while the tab is visible and
+ * the switch is on (MT.11), counted from the previous answer. */
+const POLL_MS = 5_000
 
 /** A backend package's display name, by its suffix (13 N.8). A suffix the
  * strings do not know is shown as it was sent: it is data. */
@@ -227,6 +247,12 @@ function shown(moment: Date): string {
   })
 }
 
+/** A moment as the Updated line writes it (MT.11): the time alone, to the
+ * second. */
+function clock(moment: Date): string {
+  return moment.toLocaleTimeString(undefined, { timeStyle: 'medium' })
+}
+
 /** A sentence that holds a moment as a `time` element, the moment as sent in
  * its `datetime`: the text is split on its one placeholder. */
 function WithTime({
@@ -248,7 +274,7 @@ function WithTime({
   )
 }
 
-/** One row of the memory section (23 A5.1): the card's id and name, the text of
+/** One row of the probe's memory (23 A5.1): the card's id and name, the text of
  * its free and total MiB, and a meter of the used part named by that label. */
 function MemoryRow({
   id,
@@ -282,44 +308,118 @@ function MemoryRow({
   )
 }
 
-/** Whether the node reply carries a live reading of any card (52.2): the
- * section is live on that alone; a probe-mode reply carries none, and the
- * manager's reply, with `gpus` null, carries none either. */
-function isLive(node: NodeInfo | null | undefined): boolean {
+/** The Usage section's state (MT.3 to MT.10): the sentence of the observer that
+ * has not sampled yet, the live figures, or the one sentence of an unavailable
+ * or a failed answer. */
+type MetricsView =
+  | { kind: 'no-sample' }
+  | { kind: 'live'; sample: NodeMetricsSample }
+  | { kind: 'unavailable' }
+  | { kind: 'failed' }
+
+/** The CPU row (MT.4): the load as a percentage of the meter named by the
+ * label, its text the meter's `aria-valuetext`, or the muted sentence for the
+ * reason there is no reading. */
+function CpuRow({ sample }: { sample: NodeMetricsSample }) {
+  const labelId = useId()
+  if (sample.cpu === null)
+    return (
+      <div className="memory-row">
+        <p id={labelId}>{t('node-usage-cpu')}</p>
+        <p className="muted">
+          {sample.cpuReason === 'cpu-no-baseline'
+            ? t('node-usage-cpu-no-baseline')
+            : t('node-usage-cpu-failed')}
+        </p>
+      </div>
+    )
+  const pct = Math.round(sample.cpu / 10)
+  const text = t('node-usage-cpu-busy', String(pct))
   return (
-    node != null &&
-    node.gpus != null &&
-    node.gpus.some((gpu) => gpu.memory != null)
+    <div className="memory-row">
+      <p id={labelId}>{t('node-usage-cpu')}</p>
+      <p>{text}</p>
+      <div
+        role="meter"
+        aria-labelledby={labelId}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={text}
+      >
+        <span style={{ width: `${pct}%` }} />
+      </div>
+    </div>
   )
 }
 
-/** One row of the live memory section (52.4, 52.5): the card numbered as the
- * GPUs section above, named by its name and its PCI address, and the reading:
- * the free and total MiB with a meter of the used part named by the label, or
- * the muted sentence for the reason there is no reading (52.6). */
-function HostMemoryRow({ gpu, index }: { gpu: NodeGpu; index: number }) {
+/** The system memory row (MT.5): the free and total MiB with a meter of the
+ * used part, or the muted failed sentence. */
+function RamRow({ sample }: { sample: NodeMetricsSample }) {
   const labelId = useId()
-  const number = String(index + 1)
+  if (sample.ram === null)
+    return (
+      <div className="memory-row">
+        <p id={labelId}>{t('node-usage-ram')}</p>
+        <p className="muted">{t('node-usage-ram-failed')}</p>
+      </div>
+    )
+  const { totalMib: total, usedMib: used } = sample.ram
+  const free = Math.max(0, total - used)
+  const now = Math.min(total, Math.max(0, used))
+  return (
+    <div className="memory-row">
+      <p id={labelId}>{t('node-usage-ram')}</p>
+      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <div
+        role="meter"
+        aria-labelledby={labelId}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={now}
+      >
+        <span
+          style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** One card's row of the Usage section (MT.6): numbered as the GPUs section
+ * above numbers the node row with that PCI address, named by its name and its
+ * address, the free and total MiB with a meter of the used part, or the muted
+ * sentence for the reason there is no reading (52.6). */
+function UsageGpuRow({
+  card,
+  gpus,
+}: {
+  card: NodeMetricsCard
+  /** The node's GPU rows, null when the manager did not answer. */
+  gpus: NodeGpu[] | null
+}) {
+  const labelId = useId()
+  const at = gpus?.findIndex((gpu) => gpu.pci === card.pci) ?? -1
+  const named = at >= 0 && gpus != null ? gpus[at] : null
+  const number = String(at + 1)
   const label =
-    gpu.name != null && gpu.pci != null
-      ? t('node-gpu-memory-host', number, gpu.name, gpu.pci)
-      : gpu.pci != null
-        ? t('node-gpu-memory-host-unnamed', number, gpu.pci)
-        : gpu.name != null
-          ? t('node-gpu-title', number, gpu.name)
-          : t('node-gpu-title-unnamed', number)
-  if (gpu.memory == null)
+    named === null
+      ? t('node-usage-gpu-pci', card.pci)
+      : named.name !== null
+        ? t('node-gpu-memory-host', number, named.name, card.pci)
+        : t('node-gpu-memory-host-unnamed', number, card.pci)
+  if (card.reading === null)
     return (
       <div className="memory-row">
         <p id={labelId}>{label}</p>
         <p className="muted">
-          {gpu.memoryReason === 'memory-no-source'
+          {card.reason === 'memory-no-source'
             ? t('node-gpu-memory-no-source')
             : t('node-gpu-memory-read-failed')}
         </p>
       </div>
     )
-  const { totalMib: total, usedMib: used } = gpu.memory
+  const { totalMib: total, usedMib: used } = card.reading
   const free = Math.max(0, total - used)
   const now = Math.min(total, Math.max(0, used))
   return (
@@ -341,51 +441,56 @@ function HostMemoryRow({ gpu, index }: { gpu: NodeGpu; index: number }) {
   )
 }
 
-/** The memory section (52.2): live when the node reply carries a reading, the
- * host's rows then and no probe row; otherwise the probe's rows as 23 A5.1
- * revised them, with the sentence for a live read that failed before them
- * (52.7), and the page's failure with Read again for a probe read that
- * answered nothing. */
-function MemorySection({
-  node,
-  probe,
-  onRead,
-}: {
-  node: NodeInfo
-  probe: GpuProbe | null
-  onRead: () => Promise<void>
-}) {
-  if (isLive(node)) {
-    const at = node.memoryReadAt
-    return (
-      <>
-        <h2>{t('node-gpu-memory-title')}</h2>
-        {at != null && !Number.isNaN(Date.parse(at)) && (
-          <p>
-            <WithTime
-              text={t('node-gpu-memory-live')}
-              iso={at}
-              at={shown(new Date(at))}
-            />
-          </p>
-        )}
-        {node.gpus?.map((gpu, i) => (
-          <HostMemoryRow key={gpu.pci ?? String(i)} gpu={gpu} index={i} />
-        ))}
-      </>
-    )
-  }
-  const readFailed =
-    node.gpus?.some((gpu) => gpu.memoryReason === 'memory-read-failed') ?? false
+/** The state of the engine's probe read (MT.7): none, no read sent yet or the
+ * GPU part turned live and back; reading; done, the page holds a probe; or
+ * failed, the read answered nothing and the page holds none. */
+type ProbeState = 'none' | 'reading' | 'done' | 'failed'
+
+/** The probe read's loading state (MT.7): the status line at once, and the
+ * three skeleton lines 300 ms in, as the page's skeleton waits (17a.3). */
+function ProbeLoading() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 300)
+    return () => clearTimeout(timer)
+  }, [])
   return (
     <>
-      <h2>{t('node-gpu-memory-title')}</h2>
+      <p role="status">{t('node-usage-probe-loading')}</p>
+      {slow && <Lines n={3} />}
+    </>
+  )
+}
+
+/** The engine's probe's part (MT.7, MT.9, MT.10): the probe line with the
+ * moment it ran, the rows, the none sentence for an empty probe, the loading
+ * state while its read runs with no probe held, and the page's failure with
+ * Read again for a probe read that answered nothing. `readFailed` puts the
+ * live-failed sentence before the part (MT.7). */
+function ProbePart({
+  readFailed,
+  probe,
+  probeState,
+  onRead,
+}: {
+  readFailed: boolean
+  probe: GpuProbe | null
+  probeState: ProbeState
+  onRead: () => Promise<void>
+}) {
+  return (
+    <>
       {readFailed && <p>{t('node-gpu-memory-live-failed')}</p>}
-      {probe === null ? (
-        <>
-          <p>{t('node-failed')}</p>
-          <ReadAgain onRead={onRead} />
-        </>
+      {probeState === 'reading' && probe === null ? (
+        <ProbeLoading />
+      ) : probe === null ? (
+        // Only the failed state says the page failed: none holds nothing yet.
+        probeState === 'failed' && (
+          <>
+            <p>{t('node-failed')}</p>
+            <ReadAgain onRead={onRead} />
+          </>
+        )
       ) : (
         <>
           {probe.probedAt !== null &&
@@ -409,6 +514,132 @@ function MemorySection({
   )
 }
 
+/** The GPU part of the Usage section (MT.6, MT.7): one row per card when any
+ * card has a reading, the engine's probe otherwise. */
+function UsageGpus({
+  sample,
+  node,
+  probe,
+  probeState,
+  onRead,
+}: {
+  sample: NodeMetricsSample
+  node: NodeInfo
+  probe: GpuProbe | null
+  probeState: ProbeState
+  onRead: () => Promise<void>
+}) {
+  if (sample.gpus.some((card) => card.reading !== null))
+    return (
+      <>
+        {sample.gpus.map((card, i) => (
+          <UsageGpuRow key={i} card={card} gpus={node.gpus} />
+        ))}
+      </>
+    )
+  return (
+    <ProbePart
+      readFailed={sample.gpus.some(
+        (card) => card.reason === 'memory-read-failed',
+      )}
+      probe={probe}
+      probeState={probeState}
+      onRead={onRead}
+    />
+  )
+}
+
+/** The Usage section (MT.3): the h2, then the state's own words. Live: the
+ * Updated line and the Live updates switch on one row, the Stale state line,
+ * the CPU and RAM rows and the GPU part. No sample yet: one sentence.
+ * Unavailable or failed: the sentence and the probe's rows. */
+function Usage({
+  view,
+  node,
+  probe,
+  probeState,
+  liveOn,
+  stale,
+  onToggle,
+  onRead,
+}: {
+  view: MetricsView
+  node: NodeInfo
+  probe: GpuProbe | null
+  probeState: ProbeState
+  liveOn: boolean
+  stale: Date | null
+  onToggle: (on: boolean) => void
+  onRead: () => Promise<void>
+}) {
+  if (view.kind === 'no-sample')
+    return (
+      <section>
+        <h2>{t('node-usage-title')}</h2>
+        <p>{t('node-usage-no-sample')}</p>
+      </section>
+    )
+  if (view.kind === 'unavailable' || view.kind === 'failed')
+    return (
+      <section>
+        <h2>{t('node-usage-title')}</h2>
+        <p>
+          {view.kind === 'unavailable'
+            ? t('node-usage-unavailable')
+            : t('node-usage-failed')}
+        </p>
+        <ProbePart
+          readFailed={false}
+          probe={probe}
+          probeState={probeState}
+          onRead={onRead}
+        />
+      </section>
+    )
+  const { sample } = view
+  const at = sample.readAt
+  return (
+    <section>
+      <h2>{t('node-usage-title')}</h2>
+      <div className="usage-updated">
+        {/* A readAt that does not parse leaves the Updated line out entirely
+            (MT.11): no raw text of the value shows. */}
+        {at !== null && !Number.isNaN(Date.parse(at)) && (
+          <p>
+            <WithTime
+              text={t('node-usage-updated')}
+              iso={at}
+              at={clock(new Date(at))}
+            />
+          </p>
+        )}
+        <label className="check" data-copy="skip">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={liveOn}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          {t('node-usage-live')}
+          <span aria-hidden="true">
+            {liveOn ? t('node-usage-live-on') : t('node-usage-live-off')}
+          </span>
+        </label>
+      </div>
+      <StaleLine since={stale} />
+      <CpuRow sample={sample} />
+      <RamRow sample={sample} />
+      <UsageGpus
+        sample={sample}
+        node={node}
+        probe={probe}
+        probeState={probeState}
+        onRead={onRead}
+      />
+    </section>
+  )
+}
+
 export default function NodePage({
   onSignedOut,
   host,
@@ -422,18 +653,26 @@ export default function NodePage({
 }) {
   // undefined while the read is open, null when it has nothing to show.
   const [node, setNode] = useState<NodeInfo | null | undefined>(undefined)
-  // The probe of the engine's devices, null when its read answered nothing
-  // (23 A5.1), and the moment both reads were made (23 A10.1).
-  const [probe, setProbe] = useState<GpuProbe | null>(null)
   // The Gateway row (64 LO.1): undefined while its read is open, the row when
   // it answered, null when the read failed; a Read again whose gateway read
   // failed keeps the row the page last showed (64 LO.4).
   const [gateway, setGateway] = useState<GatewayRead | undefined>(undefined)
+  // The Usage section's view (MT.2): undefined while the first metrics answer
+  // is open, the skeleton holding for it.
+  const [metrics, setMetrics] = useState<MetricsView | undefined>(undefined)
+  // The kind of the view the page last showed (MT.9): the poll's callbacks
+  // read it from the ref, and an unavailable view starts no poll.
+  const viewKind = useRef<MetricsView['kind'] | null>(null)
+  // The probe of the engine's devices, null when its read answered nothing
+  // (23 A5.1), and the moment both reads were made (23 A10.1).
+  const [probe, setProbe] = useState<GpuProbe | null>(null)
   const [readAt, setReadAt] = useState(() => new Date())
   const [said, setSaid] = useState('')
   // Counts the page's Read again: the Hugging Face section reads its account
   // again at each change (33 E1.5).
   const [rereads, setRereads] = useState(0)
+  // The Live updates switch (MT.12): On at every arrival, not remembered.
+  const [liveOn, setLiveOn] = useState(true)
 
   // The page is there: a read that lands after it left touches nothing, and
   // raises no sign-out (the dead page's 401 is nobody's).
@@ -450,82 +689,255 @@ export default function NodePage({
   // /api/node request and keeps it, and an answer whose number the counter
   // has moved past is a late one, dropped.
   const readSeq = useRef(0)
+  // Orders the probe reads the same way: an answer whose number the counter
+  // has moved past is an older one, dropped, so an older probe never lands
+  // over a newer one's answer.
+  const probeSeq = useRef(0)
   const [busy, setBusy] = useState(false)
 
-  /** The routes 52.2 gives, read in order: GET /api/node first, and
-   * GET /api/node/devices only when that reply is not live, so a live node
-   * waits for no probe. The gateway read (64 LO.1) is sent with the node read,
-   * before either answers. A reread that fails keeps what the page last read
-   * (the node, the probe where the probe's read failed, and the Gateway row
-   * where the gateway's read failed); the Date when it brought a new node and
-   * the page took it, with the moment it says. */
-  const read = async (again: boolean): Promise<Date | null> => {
-    const seq = ++readSeq.current
-    const gw = readGateway()
-    const r = await readNode()
-    if (!mounted.current || readSeq.current !== seq) return null
-    if (r.ended) {
-      onSignedOut(r.revoked ? 'revoked' : 'ended')
-      return null
+  // The poll (MT.11): one timer, rescheduled after each answer, sending the
+  // metrics read alone while the tab is visible and the switch is on.
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The read the poll timer sends: set by an effect, the read is defined later.
+  const pollRead = useRef<() => void>(() => undefined)
+  // The reads running, the page's own or the poll's, counted: the poll starts
+  // no read while one runs (MT.11), so a Read again and a poll never overlap,
+  // however one ends against the other.
+  const readsInFlight = useRef(0)
+  const liveOnRef = useRef(true)
+  // The last probe the page holds, and the state of the probe read: none, no
+  // read sent yet or the GPU part turned live and back (MT.7), reading, done
+  // (the page holds one) or failed. The poll reads the probe only from none
+  // (MT.7); Read again reads it from any state. It is state, not a ref, so
+  // the GPU part renders the loading line and the failure from it.
+  const probeRef = useRef<GpuProbe | null>(null)
+  const [probeState, setProbeState] = useState<ProbeState>('none')
+  const { stale, good, failed } = useStaleState()
+
+  /** The probe read (MT.2, MT.7): started once the page's reads have answered,
+   * never awaited by the page's render; its answer fills the GPU rows when it
+   * lands, unless a newer probe read has started in the meantime, so a hung
+   * probe's late answer still lands when no newer read superseded it. A reread
+   * (`again`) whose probe answers nothing keeps the probe the page last showed
+   * (23 A5.1). The state moves with the read: reading while it runs, then done
+   * or failed by what the read leaves the page holding. */
+  const readProbe = useCallback((again: boolean) => {
+    const seq = ++probeSeq.current
+    setProbeState('reading')
+    void readGpuProbe().then((devices) => {
+      if (!mounted.current || probeSeq.current !== seq) return
+      probeRef.current = again && devices === null ? probeRef.current : devices
+      setProbeState(probeRef.current === null ? 'failed' : 'done')
+      setProbe(probeRef.current)
+    })
+  }, [])
+
+  const stopPolls = useCallback(() => {
+    if (pollTimer.current !== null) clearTimeout(pollTimer.current)
+    pollTimer.current = null
+  }, [])
+
+  useEffect(() => stopPolls, [stopPolls])
+
+  /** Shows a Usage view and remembers its kind: the poll's callbacks read the
+   * kind from the ref, and an unavailable view starts no poll (MT.9). */
+  const showMetrics = useCallback((view: MetricsView) => {
+    viewKind.current = view.kind
+    setMetrics(view)
+  }, [])
+
+  /** Whether the poll may start a read now (MT.11, MT.12): the page is there,
+   * the switch is on, the tab is visible, no read runs, and the view is not
+   * the unavailable one (MT.9). */
+  const pollable = useCallback(
+    () =>
+      mounted.current &&
+      liveOnRef.current &&
+      document.visibilityState === 'visible' &&
+      readsInFlight.current === 0 &&
+      viewKind.current !== 'unavailable',
+    [],
+  )
+
+  /** The next read 5 s from now (MT.11), only while the switch is on and the
+   * tab is visible and the view is not the unavailable one (MT.9); a read in
+   * flight reads again itself when it ends, and a tick that finds one running
+   * sends nothing and re-arms. */
+  const schedulePoll = useCallback(() => {
+    stopPolls()
+    if (
+      !liveOnRef.current ||
+      document.visibilityState !== 'visible' ||
+      viewKind.current === 'unavailable'
+    )
+      return
+    const arm = () => {
+      pollTimer.current = setTimeout(() => {
+        pollTimer.current = null
+        if (readsInFlight.current === 0) pollRead.current()
+        else arm()
+      }, POLL_MS)
     }
-    if (again && r.node === null) return null
-    const devices = isLive(r.node) ? null : await readGpuProbe()
-    const g = await gw
-    if (!mounted.current || readSeq.current !== seq) return null
-    const now = new Date()
-    setNode(r.node)
-    setProbe((last) => (again && devices === null ? last : devices))
-    setGateway((last) => (again && g === null ? last : g))
-    setReadAt(now)
-    return now
+    arm()
+  }, [stopPolls])
+
+  /** The poll's read (MT.11): the metrics alone, started only when no read
+   * runs, so a Read again and a poll never overlap. A good sample replaces the
+   * figures and the Updated line; a failed answer keeps them and ages the
+   * Stale state line; the session's two answers sign out. The probe is read
+   * only from the state none when the sample needs it (MT.7), and a sample
+   * that leaves the GPU part live resets the state to none, so the turn back
+   * to probe mode reads the probe once. An answer captured before a newer
+   * Read again began is dropped. */
+  const poll = async () => {
+    if (readsInFlight.current > 0 || !mounted.current) return
+    const seq = readSeq.current
+    readsInFlight.current += 1
+    let m: NodeMetricsRead
+    try {
+      m = await readMetrics()
+    } finally {
+      readsInFlight.current -= 1
+    }
+    if (!mounted.current || readSeq.current !== seq) return
+    if (m.kind === 'ended') {
+      onSignedOut('ended')
+      return
+    }
+    if (m.kind === 'revoked') {
+      onSignedOut('revoked')
+      return
+    }
+    if (m.kind === 'ok') {
+      good()
+      if (m.sample.readAt === null) showMetrics({ kind: 'no-sample' })
+      else showMetrics({ kind: 'live', sample: m.sample })
+      if (needsProbe(m)) {
+        if (probeState === 'none') readProbe(false)
+      } else {
+        setProbeState('none')
+      }
+    } else {
+      // MT.9, MT.10: the figures stay on screen; only the line ages.
+      failed()
+    }
+    schedulePoll()
   }
 
   useEffect(() => {
-    void (async () => {
-      // 64 LO.1: the gateway read is sent with the node read, before either
-      // answers, and the skeleton holds for both (64 LO.5). The gateway read
-      // answers no session (64 decision 4): the node read owns that.
-      const gw = readGateway()
-      const r = await readNode()
-      if (!mounted.current) return
-      if (r.ended) {
-        onSignedOut(r.revoked ? 'revoked' : 'ended')
-        return
-      }
-      const devices = isLive(r.node) ? null : await readGpuProbe()
-      const g = await gw
-      if (!mounted.current) return
-      setNode(r.node)
-      setProbe(devices)
-      setGateway(g)
-      setReadAt(new Date())
-    })()
-  }, [onSignedOut])
+    pollRead.current = () => {
+      void poll()
+    }
+  })
 
-  // 52.10: while the section is live, one silent re-read when the tab comes
-  // back, so the user who stopped an instance comes back to the new figures.
-  // It writes no status line, moves no focus and signs nobody out: any answer
-  // but a live one changes nothing, and Read again's read runs on its own.
-  const live = isLive(node)
-  useEffect(() => {
-    if (!live) return
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible' || reading.current) return
+  /** The page's reads (MT.2, MT.13): the node, the gateway, the metrics and
+   * the history go out together, before any answers; the node, the gateway and
+   * the metrics are set as they answer and the probe is read only after them,
+   * only when the GPU part needs it, its answer filling the GPU rows when it
+   * lands. A reread that fails keeps what the page last showed; the Date when
+   * it brought a new node and the page took it, with the moment it says. */
+  const read = useCallback(
+    async (again: boolean): Promise<Date | null> => {
       const seq = ++readSeq.current
-      void (async () => {
-        const r = await readNode()
-        if (!mounted.current || readSeq.current !== seq || !isLive(r.node))
-          return
-        setNode(r.node)
-        setReadAt(new Date())
-      })()
+      readsInFlight.current += 1
+      try {
+        const gw = readGateway()
+        const m = readMetrics()
+        void readHistory('24h')
+        const r = readNode()
+        const km = await m
+        if (!mounted.current || readSeq.current !== seq) return null
+        if (km.kind === 'ended') {
+          onSignedOut('ended')
+          return null
+        }
+        if (km.kind === 'revoked') {
+          onSignedOut('revoked')
+          return null
+        }
+        const r2 = await r
+        if (!mounted.current || readSeq.current !== seq) return null
+        if (r2.ended) {
+          onSignedOut(r2.revoked ? 'revoked' : 'ended')
+          return null
+        }
+        if (again && r2.node === null) {
+          // 52.9, 24 A10.1: a reread that fails keeps the page; the poll
+          // carries on from the metrics answer, unless the observer is
+          // unavailable (MT.9: an unavailable answer starts no poll).
+          if (km.kind !== 'unavailable') schedulePoll()
+          return null
+        }
+        const now = new Date()
+        if (km.kind === 'ok') {
+          good()
+          if (km.sample.readAt === null) showMetrics({ kind: 'no-sample' })
+          else showMetrics({ kind: 'live', sample: km.sample })
+        } else if (km.kind === 'unavailable') {
+          showMetrics({ kind: 'unavailable' })
+        } else {
+          showMetrics({ kind: 'failed' })
+        }
+        setNode(r2.node)
+        // MT.13: the next poll is 5 s from the metrics answer, not from the
+        // gateway's, so a gateway that answers late does not hold it back;
+        // MT.9: an unavailable answer starts no poll.
+        if (km.kind !== 'unavailable') schedulePoll()
+        const g = await gw
+        if (!mounted.current || readSeq.current !== seq) return null
+        setGateway((last) => (again && g === null ? last : g))
+        setReadAt(now)
+        // MT.2, MT.7: the probe is read now, only when the GPU part needs it,
+        // and its answer is not awaited: the page renders on the node, the
+        // gateway and the metrics, and the probe fills the GPU rows when it
+        // lands. A sample that leaves the GPU part live resets the probe state
+        // to none, so the turn back to probe mode reads the probe once.
+        if (needsProbe(km)) readProbe(again)
+        else setProbeState('none')
+        return now
+      } finally {
+        readsInFlight.current -= 1
+      }
+    },
+    [onSignedOut, schedulePoll, good, readProbe, showMetrics],
+  )
+
+  // MT.2: the arrival sends the four reads together; the skeleton holds for
+  // the node, the gateway and the metrics (64 LO.5, MT.2).
+  useEffect(() => {
+    void read(false)
+  }, [read])
+
+  // MT.11: the poll pauses while the tab is hidden and reads at once on its
+  // return; the node and the gateway are not read for it (64 LO.1). A return
+  // that finds a read in flight arms the cadence instead: the tick re-arms
+  // while the read runs and reads once it has ended.
+  useEffect(() => {
+    const onVisible = () => {
+      stopPolls()
+      if (document.visibilityState !== 'visible') return
+      if (pollable()) pollRead.current()
+      else if (liveOnRef.current && readsInFlight.current > 0) schedulePoll()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [live])
+  }, [stopPolls, pollable, schedulePoll])
 
-  /** Read again (23 A10.1, 52.9): the page stays on screen while the read
-   * runs, a second press while one runs sends none, and a status line says
+  /** The Live updates switch (MT.12): Off stops the poll at once (a read in
+   * flight is let land, its answer shows), On reads once at once and then the
+   * cadence goes on; On that finds a read in flight arms the cadence instead,
+   * as the tab's return does. It writes nothing to the server. */
+  const toggleLive = (on: boolean) => {
+    liveOnRef.current = on
+    setLiveOn(on)
+    stopPolls()
+    if (!on) return
+    if (pollable()) pollRead.current()
+    else if (readsInFlight.current > 0) schedulePoll()
+  }
+
+  /** Read again (23 A10.1, 52.9, MT.13): the page stays on screen while the
+   * read runs, a second press while one runs sends none, and a status line says
    * when it is done, never after a read that failed. */
   const readAgain = async () => {
     if (reading.current) return
@@ -546,11 +958,12 @@ export default function NodePage({
   return (
     <>
       <PageHeading text={host ?? t('nav-this-node')} />
-      {node === undefined || gateway === undefined ? (
-        // The page's skeleton (17a.4, 18 AN.9): six lines, the rows of the
-        // host list and the engine's to come. It holds while any of the page's
-        // reads is open, the gateway read included (64 LO.5), so the row never
-        // pops in under the reader's eye.
+      {node === undefined || gateway === undefined || metrics === undefined ? (
+        // The page's skeleton (17a.4, 18 AN.9, MT.2): six lines, the rows of
+        // the host list and the engine's to come. It holds for the node, the
+        // gateway and the metrics (64 LO.5, MT.2), so the row never pops in
+        // under the reader's eye; the probe, read once they have answered,
+        // fills the GPU rows when it lands and holds nothing.
         <Loading text={t('node-loading')} shape={<Lines n={6} />} />
       ) : node === null ? (
         // Nobody acted to bring the failure about, so it is no alert (13 N.10).
@@ -609,6 +1022,16 @@ export default function NodePage({
               <dd className="muted">{t('node-gateway-not-installed')}</dd>
             )}
           </dl>
+          <Usage
+            view={metrics}
+            node={node}
+            probe={probe}
+            probeState={probeState}
+            liveOn={liveOn}
+            stale={stale}
+            onToggle={toggleLive}
+            onRead={readAgain}
+          />
           <HfAccount
             key="hf-account"
             onSignedOut={onSignedOut}
@@ -621,7 +1044,6 @@ export default function NodePage({
           ))}
           <h2>{t('node-gpus')}</h2>
           <GpuSection node={node} />
-          <MemorySection node={node} probe={probe} onRead={readAgain} />
         </>
       )}
     </>

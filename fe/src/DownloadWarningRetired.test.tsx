@@ -85,6 +85,15 @@ async function instancePage(item: Instance, options: BffOptions = {}) {
   return { main }
 }
 
+/** The page's notices but the address section's legacy one (66c BI.10): the
+ * fixture's row has a hostname and no bind, an address the manager has not
+ * converted, so that notice shows by design and is not a download warning. */
+function pageNotices(main: HTMLElement): HTMLElement[] {
+  return [...main.querySelectorAll<HTMLElement>('p.notice')].filter(
+    (n) => !n.id.endsWith('-address-legacy'),
+  )
+}
+
 /** The tile of the instance `name` (its name is the tile's link). */
 function tileOf(main: HTMLElement, name: string): HTMLElement {
   const tile = within(main).getByRole('link', { name }).closest('.tile')
@@ -109,7 +118,10 @@ test('DW6 retired: a tile of a row that carries a warning shows no download warn
 test('DW6c retired: the page of a row that carries a warning shows no download warning, no notice and no folder', async () => {
   const { main } = await instancePage(WARNED)
   expect(main.querySelector('.download-warning'), 'the page').toBeNull()
-  expect(main.querySelector('p.notice'), 'no notice on the page').toBeNull()
+  expect(
+    pageNotices(main),
+    'no notice on the page (the address-legacy one aside)',
+  ).toHaveLength(0)
   expect(main.textContent, 'the sentence is nowhere').not.toContain(
     WARNING_WORDS,
   )
@@ -123,7 +135,7 @@ test('DW6 retired: a page with a reason and a warning keeps the reason notice al
     converged: false,
     reason: MEMORY,
   })
-  const notices = main.querySelectorAll<HTMLElement>('p.notice')
+  const notices = pageNotices(main)
   expect(notices, 'one notice: the reason').toHaveLength(1)
   expect(notices[0]!.classList.contains('download-warning')).toBe(false)
   expect(

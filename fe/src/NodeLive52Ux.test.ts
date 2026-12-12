@@ -87,42 +87,76 @@ describe('52.12: fe/ux/stub.py node states', () => {
   })
 })
 
-describe('52.12: fe/ux/check.js node memory states', () => {
-  test('52.12: node-gpu-memory (probe, node=ok) has the probe line before its rows, and three meters', () => {
+describe('52.12 (amended by MT.27): fe/ux/check.js node memory states', () => {
+  const MEMORY_STATES = [
+    'node-gpu-memory',
+    'node-gpu-memory-live',
+    'node-gpu-memory-mixed',
+    'node-gpu-memory-read-failed',
+  ]
+
+  test.each(MEMORY_STATES)(
+    'MT.27: %s expects the h2 Usage, not the retired GPU memory heading, and takes its figures from a metrics= state',
+    (name) => {
+      const block = state(name)
+      expect(block).toContain("{ selector: 'h2', text: S['node-usage-title'] }")
+      expect(block).not.toContain("S['node-gpu-memory-title']")
+      expect(block, 'the live figures come from the metrics route').toMatch(
+        /set: '[^']*[&']metrics=\w+/,
+      )
+    },
+  )
+
+  test('MT.27: node-gpu-memory (probe) keeps the probe line before its rows; node-gpu-memory-live no longer has the live line', () => {
     const block = state('node-gpu-memory')
     expect(block, 'the probe reads the node').toContain('probe=node')
     expect(block, 'the probe line, as the words before {0}').toContain(
       "S['node-gpu-memory-probed'].split('{0}')[0]",
     )
-    expect(block).toContain('selector: \'[role="meter"]\', count: 3')
+    expect(block).toContain('selector: \'[role="meter"]\'')
+    expect(state('node-gpu-memory-live')).toContain(
+      "set: 'session=admin&node=live&metrics=live'",
+    )
+    expect(state('node-gpu-memory-live')).not.toContain(
+      "S['node-gpu-memory-live']",
+    )
   })
 
-  test('52.12: node-gpu-memory-live (node=live) has the live line before its rows, and three meters', () => {
-    const block = state('node-gpu-memory-live')
-    expect(block).toContain("set: 'session=admin&node=live'")
-    expect(block).toContain("S['node-gpu-memory-live'].split('{0}')[0]")
-    expect(block).toContain('selector: \'[role="meter"]\', count: 3')
-  })
-
-  test('52.12: node-gpu-memory-mixed (node=mixed) has one meter and two no-source sentences', () => {
+  test('52.12: node-gpu-memory-mixed (node=mixed) has two no-source sentences', () => {
     const block = state('node-gpu-memory-mixed')
-    expect(block).toContain("set: 'session=admin&node=mixed'")
-    expect(block).toContain('selector: \'[role="meter"]\', count: 1')
+    expect(block).toContain('node=mixed')
     expect(block).toContain(
       "text: S['node-gpu-memory-no-source'],\n        count: 2",
     )
   })
 
-  test('52.12: node-gpu-memory-read-failed (node=readfailed, probe) has the live-failed sentence and the probe’s three meters', () => {
+  test('52.12: node-gpu-memory-read-failed (node=readfailed, probe) has the live-failed sentence', () => {
     const block = state('node-gpu-memory-read-failed')
-    expect(block).toContain("set: 'session=admin&node=readfailed&probe=node'")
+    expect(block).toContain('node=readfailed')
+    expect(block).toContain('probe=node')
     expect(block).toContain("text: S['node-gpu-memory-live-failed']")
-    expect(block).toContain('selector: \'[role="meter"]\', count: 3')
   })
 
-  test('52.12: node-long has 32 meters, one per row with a reading', () => {
-    expect(state('node-long')).toContain(
-      'selector: \'[role="meter"]\', count: 32',
-    )
+  test('MT.27: node-long (metrics=long) has 34 meters: the CPU, the RAM and one per row with a reading', () => {
+    const block = state('node-long')
+    expect(block).toContain('metrics=long')
+    expect(block).toContain('selector: \'[role="meter"]\', count: 34')
+  })
+})
+
+describe('MT.27: fe/ux/stub.py answers the metrics route by its switch', () => {
+  test.each(['live', 'nosample', 'nvidia', 'down', 'long'])(
+    'metrics=%s is a state of the stub, and the route is served',
+    (value) => {
+      expect(stub).toContain('/api/node/metrics')
+      expect(stub).toContain(`"${value}"`)
+    },
+  )
+
+  test('MT.27: metrics=live is read at 2026-12-12T09:14:03Z with ram 65536 / 21000 and cpu 250, and metrics defaults to live', () => {
+    expect(stub).toContain('2026-12-12T09:14:03Z')
+    expect(stub).toContain('"busyPermille": 250')
+    expect(stub).toContain('"totalMib": 65536, "usedMib": 21000')
+    expect(stub).toMatch(/"metrics": "live"/)
   })
 })

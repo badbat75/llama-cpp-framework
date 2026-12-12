@@ -19,6 +19,7 @@ import {
   en,
   fakeBff,
   held,
+  METRICS,
   navigate,
   NODE,
   quiet,
@@ -158,30 +159,15 @@ test('64 LO.1: a second press of Read again while the read runs sends no second 
   })
 })
 
-test('64 LO.1: the tab-return re-read of a live node (52.10) sends no GET /api/gateway/enabled', async () => {
-  const live = {
-    ...NODE,
-    gpus: [
-      {
-        pci: '0000:03:00.0',
-        vendor: '1002',
-        name: 'AMD Radeon AI PRO R9700',
-        driver: 'amdgpu',
-        version: null,
-        vulkan: null,
-        memory: { totalMib: 32624, usedMib: 1000 },
-        memoryReason: null,
-      },
-    ],
-    memoryReadAt: '2026-12-09T09:14:03Z',
-  }
-  const { bff, main, pageReads } = await openNode({ node: live })
+test('64 LO.1 (MT.11): the tab return reads the metrics alone: no GET /api/node and no GET /api/gateway/enabled', async () => {
+  const { bff, main, pageReads } = await openNode()
   await within(main).findByRole('heading', {
     level: 2,
-    name: en('node-gpu-memory-title'),
+    name: en('node-usage-title'),
   })
   const before = pageReads()
   const nodes = bff.to('GET', '/api/node').length
+  const metrics = bff.to('GET', '/api/node/metrics').length
   Object.defineProperty(document, 'visibilityState', {
     configurable: true,
     get: () => 'visible',
@@ -190,13 +176,17 @@ test('64 LO.1: the tab-return re-read of a live node (52.10) sends no GET /api/g
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await waitFor(() =>
-    expect(bff.to('GET', '/api/node'), 'the tab-return read').toHaveLength(
-      nodes + 1,
-    ),
+    expect(
+      bff.to('GET', '/api/node/metrics'),
+      'the tab-return read',
+    ).toHaveLength(metrics + 1),
   )
   // The window closes when the app stops sending, not after one tick: a read
   // that lands a moment later under load is still inside it.
   await quiet(bff)
+  expect(bff.to('GET', '/api/node'), 'no node read for the tab').toHaveLength(
+    nodes,
+  )
   expect(pageReads(), 'no gateway read for the tab').toBe(before)
 })
 
@@ -385,19 +375,23 @@ test('64 LO.5: when GET /api/node fails the page shows its failure and no Gatewa
   )
 })
 
-test('64 LO.5: with the node answered and the probe still open, the skeleton holds: the gateway answer alone renders nothing', async () => {
+test('64 LO.5 (amended by 70 MT.2): with the node answered and the probe still open, the page renders at once: the probe, read only when no card has a reading, does not hold the skeleton', async () => {
   const probe = deferred()
-  const { main } = await openNode({
+  const { bff, main } = await openNode({
+    // 70 MT.2: no card reading puts the GPU part in probe mode, so the probe is read.
+    metrics: {
+      ...METRICS,
+      gpus: [{ pci: '0000:03:00.0', reason: 'memory-no-source' }],
+    },
     devices: () => probe.promise,
     gatewayEnabled: () => installed('active'),
   })
-  await within(main).findByText(en('node-loading'))
-  expect(
-    main.querySelectorAll('dl').length,
-    'no list while the probe runs',
-  ).toBe(0)
+  await waitFor(() =>
+    expect(bff.to('GET', '/api/node/devices')).toHaveLength(1),
+  )
+  await settled(main)
+  expect(gatewayRow(main).term).toBe(en('node-gateway'))
   await act(async () => {
     probe.resolve(reply(200, { probedAt: null, devices: [] }))
   })
-  await settled(main)
 })

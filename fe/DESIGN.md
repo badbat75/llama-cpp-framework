@@ -1283,7 +1283,7 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 
 | State | What shows | Announced |
 |---|---|---|
-| Loading | the page's loading text (e.g. `server-loading`) as `role="status"`, visually hidden, at once; after 300 ms a Skeleton of the page's shape (brief 17 U17a) | yes, politely ([4.1.3 Status Messages](https://www.w3.org/TR/WCAG22/#status-messages)) |
+| Loading | the page's loading text (e.g. `server-loading`) as `role="status"`, visually hidden, at once; after 300 ms a Skeleton of the page's shape (brief 17 U17a). A part the page reads after it shows, without holding the page's skeleton for it (the node's engine probe, brief 70 MT.7), has the same loading of its own while that read is open: its failure text shows only once the read has failed, never while it is pending (the brief 70 review found "could not be read" for the whole cold probe) | yes, politely ([4.1.3 Status Messages](https://www.w3.org/TR/WCAG22/#status-messages)) |
 | Empty | a Message saying what is missing and, when one exists, what to do | no |
 | Error by key | one Message per error key the route can answer (section 7, "Errors from the API"); a reply with no valid key, a malformed body or a network failure is `failed`. Never the reply's raw body | no on load; `role="alert"` after an action |
 | Signed out | the sign-in form in place of the page (section 3) | focus to its heading |

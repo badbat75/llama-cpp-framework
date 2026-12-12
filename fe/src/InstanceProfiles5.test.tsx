@@ -39,6 +39,7 @@ import {
   deferred,
   en,
   fakeBff,
+  INTERFACES,
   isHidden,
   reply,
   serverProfileDoc,
@@ -47,6 +48,7 @@ import {
   type BffOptions,
   type Instance,
   type InstanceProfile,
+  type InterfaceRow,
   type ServerProfile,
 } from './test/bff.ts'
 import strings from './strings/en_US.json'
@@ -91,7 +93,7 @@ function rewritten(key: string): string {
 // ── Fixtures ──────────────────────────────────────────────────────────────
 
 /** The instance the page opens: the record of 26.13 and 26.14, with an
- *  instance profile, a host and a port. */
+ *  instance profile, a Bind choice (66c: Only localhost) and a port. */
 const ITEM: Instance = {
   id: 'default',
   engine: 'llama.cpp',
@@ -99,9 +101,24 @@ const ITEM: Instance = {
   port: 8100,
   serverProfile: 'default',
   instanceProfile: 'default',
-  hostname: '127.0.0.1',
+  hostname: null,
+  bind: 'localhost',
+  dynamicPort: false,
+  urls: ['http://127.0.0.1:8100/'],
   removable: true,
 }
+
+/** The loopback interface and eno1 holding only a private address: no public
+ *  address in any choice, so Save asks nothing (66c BI.8). */
+const PRIVATE_ONLY: InterfaceRow[] = [
+  INTERFACES[0]!,
+  {
+    name: 'eno1',
+    up: true,
+    loopback: false,
+    addresses: [{ ip: '192.168.50.210', scope: 'private' }],
+  },
+]
 const LIST: Instance[] = [ITEM]
 
 /** The instance profile pool: the one the instance runs, and two others. */
@@ -242,20 +259,6 @@ async function section(main: HTMLElement, key: string): Promise<HTMLElement> {
   return s as HTMLElement
 }
 
-/** The field of the Field pattern whose `<label>` says `label`: the label
- *  names its input, and the input is there. 26.14 says two fields, so the
- *  label/input pair is the contract, whatever role the input's type gives it
- *  (a `type="number"` port is a spinbutton, not a textbox). */
-function fieldByLabel(root: HTMLElement, label: string): HTMLInputElement {
-  const labelEl = within(root).getByText(label, { selector: 'label' })
-  const id = labelEl.getAttribute('for')
-  expect(id, `the ${label} label names its field`).not.toBeNull()
-  const el = document.getElementById(id!)
-  expect(el, `the field of the ${label} label`).not.toBeNull()
-  expect(el!.tagName, `${label}: an input`).toBe('INPUT')
-  return el as HTMLInputElement
-}
-
 /** What `el` says about itself at the moment the focus lands on it. */
 function watchFocus(el: HTMLElement, wanted: string) {
   const at = { focused: false, described: [] as string[], shown: false }
@@ -275,6 +278,7 @@ function openInstance(options: BffOptions = {}) {
     instances: LIST,
     instanceProfiles: POOL,
     serverProfiles: SERVERS,
+    interfaces: () => reply(200, PRIVATE_ONLY),
     ...options,
   })
   render(<App />)
@@ -324,12 +328,22 @@ async function addressSection(main: HTMLElement): Promise<HTMLElement> {
   return section(main, 'instance-address-title')
 }
 
-function hostField(s: HTMLElement): HTMLInputElement {
-  return fieldByLabel(s, words('instance-address-host'))
+/** The Bind choice's radio of `key` (`bind-all`, `bind-some`), once the
+ *  section has read the interfaces. */
+async function modeRadio(s: HTMLElement, key: string): Promise<HTMLElement> {
+  return within(s).findByRole('radio', { name: words(key) })
+}
+
+/** The Port field (66c BI.1): a group named Port holding the Dynamic box and
+ *  the one text input. */
+function portGroup(s: HTMLElement): HTMLElement {
+  return within(s).getByRole('group', {
+    name: words('instance-address-port'),
+  })
 }
 
 function portField(s: HTMLElement): HTMLInputElement {
-  return fieldByLabel(s, words('instance-address-port'))
+  return within(portGroup(s)).getByRole('textbox') as HTMLInputElement
 }
 
 function saveButton(s: HTMLElement): HTMLButtonElement {
@@ -338,14 +352,14 @@ function saveButton(s: HTMLElement): HTMLButtonElement {
   }) as HTMLButtonElement
 }
 
-/** Types a host and a port, presses Save, and waits for the one write. */
+/** Chooses All interfaces and types a port, presses Save, and waits for the
+ *  one write. */
 async function saveAddress(
   s: HTMLElement,
   bff: ReturnType<typeof fakeBff>,
-  host: string,
   port: string,
 ) {
-  type(hostField(s), host)
+  fireEvent.click(await modeRadio(s, 'bind-all'))
   type(portField(s), port)
   press(saveButton(s))
   await waitFor(() => expect(sentPut(bff, ADDRESS_PUT)).toHaveLength(1))
@@ -549,54 +563,59 @@ test('26.13: the refusals go in the section alert by their own words and the sec
 
 // ── 26.14: the address section ────────────────────────────────────────────
 
-test('26.14: the section named instance-address-title holds a Host field prefilled from the record and described by instance-address-host-hint, a Port field prefilled and taking digits, and after them the Save address button and its status line', async () => {
+test('26.14 (66c BI.1): the section named instance-address-title holds the Bind choice prefilled from the record, a Port group prefilled and taking digits, and after them the Save address button and its status line; the Host field and its hint are gone', async () => {
   const { main } = await instanceLoaded()
   const s = await addressSection(main)
-  const host = hostField(s)
+  const only = await modeRadio(s, 'bind-some')
+  const group = portGroup(s)
   const port = portField(s)
   const save = saveButton(s)
-  expect(host.value, 'the host the record gives').toBe('127.0.0.1')
+  expect((only as HTMLInputElement).checked, 'the record choice').toBe(true)
   expect(port.value, 'the port the record gives').toBe('8100')
-  expect(host.getAttribute('type'), 'a text input').toBe('text')
-  expect(described(host), 'the hint describes the host').toContain(
-    words('instance-address-host-hint'),
-  )
   expect(port.getAttribute('inputmode'), 'the port takes digits').toBe(
     'numeric',
   )
-  expect(before(host, port), 'the host, then the port').toBe(true)
-  expect(before(port, save), 'the button follows the fields').toBe(true)
+  expect(before(only, group), 'the choice, then the port').toBe(true)
+  expect(before(group, save), 'the button follows the fields').toBe(true)
   const status = sectionStatus(s)
   expect(before(save, status), 'the status follows the button').toBe(true)
   expect(text(status), 'empty at rest').toBe('')
+  expect(
+    within(s).queryByText('Host', {
+      selector: 'label',
+    }),
+    'no Host label',
+  ).toBeNull()
 })
 
-test('26.14: a record with no host and no port leaves both fields empty', async () => {
+test('26.14: a record with no port leaves the port field empty', async () => {
   const { main } = await instanceLoaded({
-    instances: [{ ...ITEM, hostname: null, port: 0 }],
+    instances: [{ ...ITEM, port: 0 }],
   })
   const s = await addressSection(main)
-  expect(hostField(s).value, 'no host').toBe('')
   expect(portField(s).value, 'no port').toBe('')
 })
 
-test('26.14: a save sends PUT .../address with the host and the port as a string, and on the answer of nothing running reads instance-address-saved naming host and port, and reads the instances list again', async () => {
+test('26.14 (66c BI.3): a save sends PUT .../address with the choice, the port as a number and dynamicPort false, never a hostname, and on the answer of nothing running reads instance-bind-saved naming the port and the choice, and reads the instances list again', async () => {
   const before = { reads: 0 }
   const { bff, main } = await instanceLoaded({
     instanceAddress: () => {
-      bff.setInstances([{ ...ITEM, hostname: '0.0.0.0', port: 9090 }])
+      bff.setInstances([{ ...ITEM, bind: 'all', port: 9090, urls: [] }])
       return reply(200, { running: [], notConverged: [] })
     },
   })
   const s = await addressSection(main)
   before.reads = bff.to('GET', '/api/instances').length
-  await saveAddress(s, bff, '0.0.0.0', '9090')
-  expect(sentPut(bff, ADDRESS_PUT)[0], 'the body of 26.14').toEqual({
-    hostname: '0.0.0.0',
-    port: '9090',
+  await saveAddress(s, bff, '9090')
+  expect(sentPut(bff, ADDRESS_PUT)[0], 'the body of 66c BI.3').toEqual({
+    bind: 'all',
+    port: 9090,
+    dynamicPort: false,
   })
-  expect(text(sectionStatus(s)), 'the status names the address it saved').toBe(
-    words('instance-address-saved', '0.0.0.0', '9090'),
+  await waitFor(() =>
+    expect(text(sectionStatus(s)), 'the status names what it saved').toBe(
+      words('instance-bind-saved', '9090', words('bind-words-all')),
+    ),
   )
   await waitFor(() =>
     expect(
@@ -606,23 +625,26 @@ test('26.14: a save sends PUT .../address with the host and the port as a string
   )
 })
 
-// 26.14 checks an empty host on the page (field-error-required, nothing sent),
-// so the page never sends a null hostname: the test below pins that.
+// 26.14 checks the choice and the port on the page (a mode chosen, a port from
+// 1 to 65535), so the page never sends an empty bind: the tests below pin that.
 
-test('26.14: a save answered running reads instance-address-saved-restart naming host and port, and shows no restart offer (IP6f review R16)', async () => {
+test('26.14 (66c BI.7): a save made while stopped, answered running, reads instance-bind-saved-restart naming the port and the choice, and shows no restart offer (IP6f review R16)', async () => {
   const gate = deferred()
   const { bff, main } = await instanceLoaded({
     instanceAddress: () => gate.promise,
   })
   const s = await addressSection(main)
-  type(hostField(s), '10.0.0.9')
+  fireEvent.click(await modeRadio(s, 'bind-all'))
   type(portField(s), '8581')
   press(saveButton(s))
   await waitFor(() => expect(sentPut(bff, ADDRESS_PUT)).toHaveLength(1))
+  bff.setInstances([
+    { ...ITEM, state: 'active', bind: 'all', port: 8581, urls: [] },
+  ])
   gate.resolve(reply(200, { running: ['default'], notConverged: [] }))
   await waitFor(() =>
     expect(text(sectionStatus(s)), 'the status asks for a restart').toBe(
-      words('instance-address-saved-restart', '10.0.0.9', '8581'),
+      words('instance-bind-saved-restart', '8581', words('bind-words-all')),
     ),
   )
   expect(
@@ -636,7 +658,10 @@ test('26.14: a port that is empty, not a whole number, zero, above 65535, or a n
     const { bff, main } = await instanceLoaded()
     const s = await addressSection(main)
     const port = portField(s)
-    const at = watchFocus(port, words('field-error-port'))
+    // An empty port is `field-error-required` (66c 2.2), the rest the port's own.
+    const wanted =
+      value === '' ? words('field-error-required') : words('field-error-port')
+    const at = watchFocus(port, wanted)
     type(port, value)
     press(saveButton(s))
     await flushTasks(4)
@@ -651,29 +676,29 @@ test('26.14: a port that is empty, not a whole number, zero, above 65535, or a n
     expect(
       described(port),
       `"${value}": the Port is described by the check's words`,
-    ).toContain(words('field-error-port'))
+    ).toContain(wanted)
     expect(text(s), `"${value}": the words are in the section`).toContain(
-      words('field-error-port'),
+      wanted,
     )
     expect(at.focused, 'the focus moves to the marked Port').toBe(true)
     cleanup()
   }
 })
 
-test('26.14: an empty host says field-error-required on the Host field, marks it, and sends nothing', async () => {
-  const { bff, main } = await instanceLoaded()
+test('26.14 (66c BI.10): a record with no Bind choice (an earlier address) and Save with no mode says bind-error-choose on the All radio, marks it, and sends nothing', async () => {
+  const { bff, main } = await instanceLoaded({
+    instances: [{ ...ITEM, bind: '', hostname: '0.0.0.0' }],
+  })
   const s = await addressSection(main)
-  const host = hostField(s)
-  const at = watchFocus(host, words('field-error-required'))
-  type(host, '')
+  const all = await modeRadio(s, 'bind-all')
+  const at = watchFocus(all, words('bind-error-choose'))
   press(saveButton(s))
   await flushTasks(4)
   expect(sentPut(bff, ADDRESS_PUT), 'nothing sent').toEqual([])
-  expect(host.getAttribute('aria-invalid'), 'the Host is marked').toBe('true')
-  expect(described(host), 'described by the words').toContain(
-    words('field-error-required'),
+  expect(text(s), 'the words are in the section').toContain(
+    words('bind-error-choose'),
   )
-  expect(at.focused, 'the focus moves to the marked Host').toBe(true)
+  expect(at.focused, 'the focus moves to the All radio').toBe(true)
 })
 
 test('26.14: a 409 address-in-use with field port says api-address-in-use naming the instance, in the section alert, marking the Port and described by it, and the focus moves there once the words are rendered', async () => {
@@ -699,43 +724,24 @@ test('26.14: a 409 address-in-use with field port says api-address-in-use naming
   ).toBe(true)
 })
 
-test('26.14: 422 invalid-port marks the Port with field-error-port and 422 invalid-hostname marks the Host with api-invalid-hostname, each under its own field; 401 offers a Sign in, 403 says session-revoked, and anything else is request-failed in the alert', async () => {
-  const fieldCases: Array<
-    [() => Response, string, (s: HTMLElement) => HTMLInputElement, string]
-  > = [
-    [
-      () => reply(422, { key: 'invalid-port', args: ['0'], field: 'port' }),
-      words('field-error-port'),
-      portField,
-      '8100',
-    ],
-    [
-      () =>
-        reply(422, {
-          key: 'invalid-hostname',
-          args: ['nowhere.invalid'],
-          field: 'hostname',
-        }),
-      words('api-invalid-hostname', 'nowhere.invalid'),
-      hostField,
-      'nowhere.invalid',
-    ],
-  ]
+test('26.14: 422 invalid-port marks the Port with field-error-port; 401 offers a Sign in, 403 says session-revoked, and anything else is request-failed in the alert', async () => {
   // A value the page's own check accepts, so the write goes out (26.14).
-  for (const [answer, sentence, field, value] of fieldCases) {
-    const { bff, main } = await instanceLoaded({ instanceAddress: answer })
-    const s = await addressSection(main)
-    const el = field(s)
-    type(el, value)
-    press(saveButton(s))
-    await waitFor(() => expect(sentPut(bff, ADDRESS_PUT)).toHaveLength(1))
-    await flushTasks(6)
-    expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
-    expect(el.getAttribute('aria-invalid'), 'its own field is marked').toBe(
-      'true',
-    )
-    cleanup()
-  }
+  const { bff, main } = await instanceLoaded({
+    instanceAddress: () =>
+      reply(422, { key: 'invalid-port', args: ['0'], field: 'port' }),
+  })
+  const s0 = await addressSection(main)
+  const el = portField(s0)
+  type(el, '8101')
+  press(saveButton(s0))
+  await waitFor(() => expect(sentPut(bff, ADDRESS_PUT)).toHaveLength(1))
+  await flushTasks(6)
+  const sentence = words('field-error-port')
+  expect(text(alertOf(s0, sentence)), sentence).toBe(sentence)
+  expect(el.getAttribute('aria-invalid'), 'its own field is marked').toBe(
+    'true',
+  )
+  cleanup()
   const alertCases: Array<[() => Response, string]> = [
     [
       () => reply(401, { key: 'session-required', args: [] }),
@@ -750,6 +756,7 @@ test('26.14: 422 invalid-port marks the Port with field-error-port and 422 inval
   for (const [answer, sentence] of alertCases) {
     const { bff, main } = await instanceLoaded({ instanceAddress: answer })
     const s = await addressSection(main)
+    type(portField(s), '8101')
     press(saveButton(s))
     await waitFor(() => expect(sentPut(bff, ADDRESS_PUT)).toHaveLength(1))
     await flushTasks(6)
@@ -760,6 +767,7 @@ test('26.14: 422 invalid-port marks the Port with field-error-port and 422 inval
     instanceAddress: () => reply(401, { key: 'session-required', args: [] }),
   })
   const s = await addressSection(signed.main)
+  type(portField(s), '8101')
   press(saveButton(s))
   await waitFor(() => expect(sentPut(signed.bff, ADDRESS_PUT)).toHaveLength(1))
   await flushTasks(6)
