@@ -29,6 +29,9 @@ axum = "0.8.9"
 tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "signal", "sync", "time"] }
 # The `/api/version` body; axum's `json` feature already links it.
 serde_json = "1"
+# The `Stream` trait of the log stream's SSE body (`logs.rs`, LV5); the
+# version already in the lock (axum's own).
+futures-core = "0.3"
 # The random bytes of this crate (session.rs's session ids, lib.rs's revision
 # secret): the OS's source, as std has no stable one; the version already in
 # the lock. `std` for `std::io::Error: From<getrandom::Error>`, which is how

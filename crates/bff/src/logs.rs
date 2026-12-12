@@ -1,7 +1,8 @@
-//! LV4: the log screen's two bounded reads (`ARCHITECTURE.md`, "LV: the log
-//! screen, read by a small observer service", "The bff: routes, follow,
-//! download"): `GET /api/logs/{log}` and `GET /api/logs/{log}/download`, both
-//! behind the session, both reading through the observer over its Unix socket
+//! LV4: the log screen's two bounded reads and LV5's live stream
+//! (`ARCHITECTURE.md`, "LV: the log screen, read by a small observer
+//! service", "The bff: routes, follow, download"): `GET /api/logs/{log}`,
+//! `GET /api/logs/{log}/download` and `GET /api/logs/{log}/stream`, all three
+//! behind the session, all reading through the observer over its Unix socket
 //! with the manager pipe's framing, one request per connection.
 //!
 //! `{log}` is `instance/{id}`, `gateway`, `manager` or `web`. An instance id
@@ -27,21 +28,45 @@
 //! unreadable frame or a close before `done`, the observer's detail never in
 //! the body. The socket path is a constant ([`crate::OBSERVER_SOCKET`]), the
 //! bound a parameter (production [`crate::OBSERVER_TIMEOUT`]).
+//!
+//! The stream (LV5) is opened with `peeked`, so it never moves the idle
+//! deadline, and asked `{"Follow": {"log", "principal", "after"}}`, `after`
+//! the request's `Last-Event-ID` (judged by the bff: at most 512 bytes of
+//! `[A-Za-z0-9=;_-]`, never leading with a dash, else 400 `log-bad-cursor`
+//! with the observer untouched). The observer's FIRST frame is read before
+//! the answer: an error frame becomes its status (`not-authorized` 403 ending
+//! the session, `log-bad-cursor` 400), a good frame starts the `text/event-
+//! stream` answer. In it the frames batch over [`crate::StreamTuning::batch`]
+//! into one `lines` event (`id` the batch's last cursor, `data` the tail's
+//! line shape), a batch past [`crate::StreamTuning::buffer_lines`] says `gap`
+//! ahead of the newest lines, the session is asked `alive` at each batch and
+//! each observer `{"heartbeat": true}` frame (an SSE comment when it lives,
+//! the end of the stream when it is gone), and the caps hold 2 streams per
+//! session and 8 per bff (a third and a ninth 429 `log-streams-full` before
+//! the observer is connected). A dropped stream closes its upstream and frees
+//! its slot.
 
 use crate::session::{self, Sessions};
-use crate::Connect;
+use crate::{Connect, StreamTuning};
+use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use futures_core::stream::Stream;
 use pai_core::client::pipe::{read_frame, write_frame, FrameError};
 use pai_core::client::{ClientError, InstanceInfo};
 use pai_core::paths::valid_instance_id;
 use serde_json::{json, Value};
-use std::io::ErrorKind;
+use std::convert::Infallible;
+use std::future::Future;
+use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant, UNIX_EPOCH};
+use tokio::sync::mpsc::{self, Sender};
 
 /// The lines of the screen's tail, as the design fixes them (ARCHITECTURE.md,
 /// LV "The bff: routes, follow, download").
@@ -59,25 +84,56 @@ const DOWNLOAD_MAX_BYTES: usize = 5 * 1024 * 1024;
 /// answers it as every manager refusal, 403 ending the session.
 const NOT_AUTHORIZED: &str = "not-authorized";
 
+/// The observer's refusal word for a cursor it did not give out; on the
+/// stream the bff answers it 400, as it answers its own judgement of
+/// `Last-Event-ID`.
+const BAD_CURSOR: &str = "log-bad-cursor";
+
+/// The streams one session may hold and the bff may hold (ARCHITECTURE.md,
+/// LV "The bff: routes, follow, download"): a stream past either is 429
+/// `log-streams-full`.
+const SESSION_STREAMS: usize = 2;
+const BFF_STREAMS: usize = 8;
+
+/// The frames one stream's queue holds between the reader and the SSE writer:
+/// bounded, so a slow browser backs the queue up to the observer's own write,
+/// the design's bound on a slow bff.
+const QUEUE_FRAMES: usize = 64;
+
+/// How often the reader checks the stream is still wanted and retries a full
+/// queue.
+const READER_POLL: Duration = Duration::from_millis(50);
+
+/// The most bytes a `Last-Event-ID` may carry, the observer's own bound
+/// (ARCHITECTURE.md, LV "The read").
+const CURSOR_MAX: usize = 512;
+
 /// The log routes over the observer at `observer`, one request given
-/// `observer_timeout` from the connect to the `done` frame, the manager
-/// reads of the instance list under `timeout`.
+/// `observer_timeout` from the connect to the `done` frame (the stream's
+/// first frame), the manager reads of the instance list under `timeout`, the
+/// stream's frames batched and buffered by `tuning`.
 pub(crate) fn routes(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
     observer: PathBuf,
     observer_timeout: Duration,
+    tuning: StreamTuning,
 ) -> axum::Router {
     let read = {
-        let (connect, sessions, observer) = (connect.clone(), sessions.clone(), observer.clone());
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let link = Arc::new(ObserverLink {
+            path: observer,
+            timeout: observer_timeout,
+            slots: StreamSlots::new(),
+            tuning,
+        });
         move |Path(rest): Path<String>, headers: HeaderMap| {
             log(
                 connect.clone(),
                 timeout,
                 sessions.clone(),
-                observer.clone(),
-                observer_timeout,
+                link.clone(),
                 rest,
                 headers,
             )
@@ -86,18 +142,96 @@ pub(crate) fn routes(
     axum::Router::new().route("/api/logs/{*rest}", axum::routing::get(read))
 }
 
-/// One request of the two routes: the session gates both and is the user's
-/// act, so `current` moves the idle deadline; then the log's name, then the
-/// observer, then the answer, the tail or the download.
+/// The observer's side of the log routes, shared by the three: where it
+/// listens, the bound on one request, the stream's slots and the stream's
+/// tunables.
+struct ObserverLink {
+    path: PathBuf,
+    timeout: Duration,
+    slots: Arc<StreamSlots>,
+    tuning: StreamTuning,
+}
+
+/// The stream slots of one router: how many streams each session holds and
+/// how many the bff holds, in memory only (a restart frees them all).
+struct StreamSlots {
+    state: std::sync::Mutex<SlotState>,
+}
+
+#[derive(Default)]
+struct SlotState {
+    per_session: std::collections::HashMap<String, usize>,
+    total: usize,
+}
+
+impl StreamSlots {
+    fn new() -> Arc<Self> {
+        Arc::new(StreamSlots {
+            state: std::sync::Mutex::new(SlotState::default()),
+        })
+    }
+
+    /// One slot for the session, `None` when either cap is full: the stream
+    /// is refused before the observer is connected.
+    fn take(slots: &Arc<Self>, session: &str) -> Option<StreamPermit> {
+        let mut state = slots.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.total >= BFF_STREAMS
+            || state.per_session.get(session).copied().unwrap_or(0) >= SESSION_STREAMS
+        {
+            return None;
+        }
+        *state.per_session.entry(session.to_string()).or_insert(0) += 1;
+        state.total += 1;
+        Some(StreamPermit {
+            slots: slots.clone(),
+            session: session.to_string(),
+            held: true,
+        })
+    }
+}
+
+/// One held stream slot, dropped with the stream, which frees it.
+struct StreamPermit {
+    slots: Arc<StreamSlots>,
+    session: String,
+    /// False once the slot was given back, so `Drop` does not give it a
+    /// second time.
+    held: bool,
+}
+
+impl Drop for StreamPermit {
+    fn drop(&mut self) {
+        if !self.held {
+            return;
+        }
+        self.held = false;
+        let mut state = self.slots.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.total = state.total.saturating_sub(1);
+        if let Some(used) = state.per_session.get_mut(&self.session) {
+            *used = used.saturating_sub(1);
+            if *used == 0 {
+                state.per_session.remove(&self.session);
+            }
+        }
+    }
+}
+
+/// One request of the three routes: the tail and the download gate on
+/// `current` (opening the screen or switching log is the user's act), the
+/// stream on `peeked` (a stream is no sign of a user at the keyboard); then
+/// the log's name, then the observer, then the answer, the tail, the download
+/// or the stream.
 async fn log(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
-    observer: PathBuf,
-    observer_timeout: Duration,
+    link: Arc<ObserverLink>,
     rest: String,
     headers: HeaderMap,
 ) -> Response {
+    if let Some(name) = rest.strip_suffix("/stream") {
+        return stream_log(&connect, timeout, &sessions, &link, name, &headers).await;
+    }
     let Some((session, identity)) = sessions.current(&headers) else {
         return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
@@ -142,12 +276,11 @@ async fn log(
         "Tail": { "log": log, "principal": identity.user, "lines": lines },
     });
     let ask = {
-        let observer = observer.clone();
-        tokio::task::spawn_blocking(move || {
-            converse(&observer, observer_timeout, &request, lines, max_bytes)
-        })
+        let path = link.path.clone();
+        let timeout = link.timeout;
+        tokio::task::spawn_blocking(move || converse(&path, timeout, &request, lines, max_bytes))
     };
-    let answer = match tokio::time::timeout(observer_timeout, ask).await {
+    let answer = match tokio::time::timeout(link.timeout, ask).await {
         Ok(Ok(Ok(answer))) => answer,
         Ok(Ok(Err(ObserverError::NotAuthorized))) => {
             return crate::model_profiles::not_administrator(&sessions, &session);
@@ -212,6 +345,518 @@ async fn listed(
     } else {
         Err(Box::new(answer))
     }
+}
+
+// ── LV5: the live stream ─────────────────────────────────────────────────
+
+/// `GET /api/logs/{log}/stream`: the SSE stream (LV5). Opened with `peeked`
+/// (a stream is no sign of a user at the keyboard, the idle deadline does not
+/// move), the log resolved as the tail's, the `Last-Event-ID` judged here,
+/// the caps taken before the observer is connected, and the observer's FIRST
+/// frame read before the answer: an error frame becomes its status, a good
+/// frame starts the stream.
+async fn stream_log(
+    connect: &Connect,
+    timeout: Duration,
+    sessions: &Arc<Sessions>,
+    link: &ObserverLink,
+    name: &str,
+    headers: &HeaderMap,
+) -> Response {
+    let Some((session, identity)) = sessions.peeked(headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    // The log, as the tail resolves it: an instance id is checked against the
+    // list read as the signed-in user before the observer is connected.
+    let log = match name {
+        "manager" => json!("manager"),
+        "web" => json!("web"),
+        "gateway" => json!("gateway"),
+        _ => {
+            let Some(id) = name.strip_prefix("instance/") else {
+                return log_unknown();
+            };
+            if !valid_instance_id(id) {
+                return log_unknown();
+            }
+            match listed(connect, timeout, sessions, &session, &identity.user, id).await {
+                Ok(log) => log,
+                Err(failure) => return *failure,
+            }
+        }
+    };
+    // The resume cursor, judged here: the observer is not connected for one
+    // journalctl could not have given.
+    let after = match last_event_id(headers) {
+        Ok(after) => after,
+        Err(()) => return session::error(StatusCode::BAD_REQUEST, "log-bad-cursor", &[]),
+    };
+    // The caps, before any upstream connect: the refused stream touches
+    // nothing.
+    let Some(permit) = StreamSlots::take(&link.slots, &session) else {
+        return session::error(StatusCode::TOO_MANY_REQUESTS, "log-streams-full", &[]);
+    };
+    let request = json!({
+        "Follow": { "log": log, "principal": identity.user, "after": after },
+    });
+    let (tx, mut rx) = mpsc::channel(QUEUE_FRAMES);
+    // The reader runs for the stream's life; the handle is not awaited, the
+    // reader ends with the queue's receiver.
+    let _ask = {
+        let path = link.path.clone();
+        let bound = link.timeout;
+        tokio::task::spawn_blocking(move || follow_reader(&path, bound, &request, tx))
+    };
+    // The observer's first frame, before the answer: the bound on it is the
+    // route's, as on the tail's first frame.
+    let first = match tokio::time::timeout(link.timeout, rx.recv()).await {
+        Ok(Some(frame)) => frame,
+        _ => return session::error(StatusCode::SERVICE_UNAVAILABLE, "log-unavailable", &[]),
+    };
+    let first = match first {
+        ObserverFrame::Refused(key) if key == NOT_AUTHORIZED => {
+            return crate::model_profiles::not_administrator(sessions, &session);
+        }
+        ObserverFrame::Refused(key) if key == BAD_CURSOR => {
+            return session::error(StatusCode::BAD_REQUEST, "log-bad-cursor", &[]);
+        }
+        ObserverFrame::Refused(_) | ObserverFrame::Unreadable => {
+            return session::error(StatusCode::BAD_GATEWAY, "client-other", &[]);
+        }
+        ObserverFrame::Failed => {
+            return session::error(StatusCode::SERVICE_UNAVAILABLE, "log-unavailable", &[]);
+        }
+        frame => frame,
+    };
+    let stream = SseStream {
+        rx,
+        sessions: sessions.clone(),
+        session,
+        tuning: link.tuning.clone(),
+        permit: Some(permit),
+        pending: Some(first),
+        batch: Vec::new(),
+        cursor: None,
+        gap: false,
+        deadline: None,
+        sleep: None,
+        heartbeat: false,
+        done: false,
+    };
+    (
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        axum::body::Body::from_stream(stream),
+    )
+        .into_response()
+}
+
+/// The `Last-Event-ID` of a stream request as the observer's `after`: `None`
+/// for a fresh stream (no header, or an empty one), the cursor otherwise. A
+/// cursor journalctl could not have given is refused here, the observer
+/// untouched: over [`CURSOR_MAX`] bytes, off its charset `[A-Za-z0-9=;_-]`,
+/// or leading with a dash, which a journal cursor never does.
+fn last_event_id(headers: &HeaderMap) -> Result<Option<String>, ()> {
+    let Some(cursor) = headers
+        .get("Last-Event-ID")
+        .and_then(|value| value.to_str().ok())
+        .filter(|cursor| !cursor.is_empty())
+    else {
+        return Ok(None);
+    };
+    let valid = cursor.len() <= CURSOR_MAX
+        && !cursor.starts_with('-')
+        && cursor
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b';' | b'_' | b'-'));
+    if valid {
+        Ok(Some(cursor.to_string()))
+    } else {
+        Err(())
+    }
+}
+
+/// One frame of the follow, as the SSE writer uses it.
+enum ObserverFrame {
+    /// Lines in the observer's order with the frame's cursor.
+    Lines(Vec<LogLine>, Value),
+    /// The observer's heartbeat, every 15 s.
+    Heartbeat,
+    /// A refusal: the observer's error key.
+    Refused(String),
+    /// A frame the framing or the shape cannot use, or a close of the
+    /// connection: the stream ends (the first frame answers 502
+    /// `client-other`).
+    Unreadable,
+    /// The connect, the write or the read failed: the first frame answers 503
+    /// `log-unavailable`, mid-stream the stream ends.
+    Failed,
+}
+
+/// One frame's body as the follow answers it: a refusal, a heartbeat, or
+/// lines with the frame's cursor.
+fn parse_frame(body: &[u8]) -> ObserverFrame {
+    let Ok(frame) = serde_json::from_slice::<Value>(body) else {
+        return ObserverFrame::Unreadable;
+    };
+    if let Some(key) = frame.get("error").and_then(Value::as_str) {
+        return ObserverFrame::Refused(key.to_string());
+    }
+    if frame.get("heartbeat").and_then(Value::as_bool) == Some(true) {
+        return ObserverFrame::Heartbeat;
+    }
+    let Some(rows) = frame.get("lines").and_then(Value::as_array) else {
+        return ObserverFrame::Unreadable;
+    };
+    let mut lines = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(text) = row.get("text").and_then(Value::as_str) else {
+            return ObserverFrame::Unreadable;
+        };
+        lines.push(LogLine {
+            text: text.to_string(),
+            time: row.get("time").and_then(Value::as_u64),
+        });
+    }
+    ObserverFrame::Lines(lines, frame.get("cursor").cloned().unwrap_or(Value::Null))
+}
+
+/// The reader of one follow connection: connect, the request, then the frames
+/// parsed and pushed into the stream's queue. The first frame is bounded by
+/// `bound`, the connect to the first frame (the design's "Where and how long"
+/// on the follow's answer); after it the reader runs until the queue's
+/// receiver is gone or the observer closes, polling every [`READER_POLL`] so
+/// a dropped stream closes its upstream. A frame the queue is full of waits
+/// here: the observer blocks on its own write, the design's bound on a slow
+/// bff.
+fn follow_reader(
+    path: &std::path::Path,
+    bound: Duration,
+    request: &Value,
+    tx: Sender<ObserverFrame>,
+) {
+    let mut stream = match UnixStream::connect(path) {
+        Ok(stream) => stream,
+        Err(_) => return terminal(&tx, ObserverFrame::Failed),
+    };
+    if write_frame(&mut stream, request.to_string().as_bytes()).is_err() {
+        return terminal(&tx, ObserverFrame::Failed);
+    }
+    let deadline = Instant::now() + bound;
+    let mut pending: Option<ObserverFrame> = None;
+    let mut first = true;
+    loop {
+        if tx.is_closed() {
+            return;
+        }
+        if let Some(frame) = pending.take() {
+            match tx.try_send(frame) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(frame)) => {
+                    pending = Some(frame);
+                    std::thread::sleep(READER_POLL);
+                    continue;
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return,
+            }
+        }
+        // Wait for the frame's FIRST byte under the short poll, checking the
+        // stream is still wanted between polls and keeping the first frame's
+        // bound; the byte is held, so a timeout cannot lose it.
+        let mut lead = [0u8; 1];
+        loop {
+            if tx.is_closed() {
+                return;
+            }
+            if stream.set_read_timeout(Some(READER_POLL)).is_err() {
+                return terminal(&tx, ObserverFrame::Failed);
+            }
+            match stream.read(&mut lead) {
+                // A close before the frame starts: the stream ends, the first
+                // frame answers 502.
+                Ok(0) => return terminal(&tx, ObserverFrame::Unreadable),
+                // The buffer holds one byte, so this is the frame's first byte.
+                Ok(_) => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    if first && Instant::now() >= deadline {
+                        return terminal(&tx, ObserverFrame::Failed);
+                    }
+                }
+                Err(_) => return terminal(&tx, ObserverFrame::Unreadable),
+            }
+        }
+        // The first byte is in hand: read the rest of the frame under the
+        // stream's bound, so a frame arriving in pieces is read whole.
+        if stream.set_read_timeout(Some(bound)).is_err() {
+            return terminal(&tx, ObserverFrame::Failed);
+        }
+        let mut reader = Prepending {
+            prefix: &lead,
+            at: 0,
+            stream: &mut stream,
+        };
+        match read_frame(&mut reader) {
+            Ok(Some(body)) => {
+                pending = Some(parse_frame(&body));
+                first = false;
+            }
+            // The rest of the frame did not arrive within the bound, or the
+            // frame cannot be read: the stream ends.
+            Ok(None) => return terminal(&tx, ObserverFrame::Unreadable),
+            Err(FrameError::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+            {
+                return terminal(&tx, ObserverFrame::Failed);
+            }
+            Err(_) => return terminal(&tx, ObserverFrame::Unreadable),
+        }
+    }
+}
+
+/// A reader over the frame's lead byte and the stream: the follow reader holds
+/// the first byte it read under the short poll and hands it, ahead of the
+/// stream, to [`read_frame`], which reads the rest of the frame under the long
+/// bound, so a timeout inside the frame cannot lose the lead byte.
+struct Prepending<'a> {
+    prefix: &'a [u8],
+    at: usize,
+    stream: &'a mut UnixStream,
+}
+
+impl Read for Prepending<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.at < self.prefix.len() {
+            let n = (self.prefix.len() - self.at).min(buf.len());
+            buf[..n].copy_from_slice(&self.prefix[self.at..self.at + n]);
+            self.at += n;
+            return Ok(n);
+        }
+        self.stream.read(buf)
+    }
+}
+
+/// The frame that ends the reader's work; a full queue drops it, the receiver
+/// drains what is queued and ends with the sender.
+fn terminal(tx: &Sender<ObserverFrame>, frame: ObserverFrame) {
+    let _ = tx.try_send(frame);
+}
+
+/// The SSE comment of a heartbeat: a line starting with a colon, the design's
+/// "a comment every 15 s".
+const HEARTBEAT_CHUNK: &[u8] = b": heartbeat\n\n";
+
+/// The event ahead of the lines of a batch the buffer cut: the oldest lines
+/// were dropped. The empty `data` line is what makes an EventSource dispatch
+/// it: an event whose data buffer is empty is never dispatched.
+const GAP_CHUNK: &[u8] = b"event: gap\ndata: {}\n\n";
+
+/// The SSE body of one stream: the frames of the follow turned into events,
+/// batched over the tuning's window, the session asked `alive` at each batch
+/// and each heartbeat frame (a gone session ends the stream), the slot held
+/// until the stream ends.
+struct SseStream {
+    rx: mpsc::Receiver<ObserverFrame>,
+    sessions: Arc<Sessions>,
+    session: String,
+    tuning: StreamTuning,
+    permit: Option<StreamPermit>,
+    /// The frame the route read before the answer, fed to the first batch.
+    pending: Option<ObserverFrame>,
+    batch: Vec<LogLine>,
+    cursor: Option<Value>,
+    gap: bool,
+    /// The window the batch gathers in.
+    deadline: Option<tokio::time::Instant>,
+    /// The window's timer, armed with the deadline and polled across polls:
+    /// dropping a [`tokio::time::Sleep`] before it fires cancels its timer,
+    /// so the future outlives the poll that armed it.
+    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+    /// A heartbeat seen during the window, sent after the batch.
+    heartbeat: bool,
+    done: bool,
+}
+
+/// What one absorbed frame asks of the stream.
+enum Absorbed {
+    /// The frame joined the batch.
+    Batch,
+    /// The frame is a heartbeat of a live session: send its comment.
+    Comment,
+    /// The frame ends the stream.
+    End,
+}
+
+impl SseStream {
+    fn alive(&self) -> bool {
+        self.sessions.alive(&self.session)
+    }
+
+    /// Ends the stream: the slot goes with it, the reader with the queue's
+    /// receiver.
+    fn finish(&mut self) {
+        self.done = true;
+        self.permit = None;
+    }
+
+    fn absorb(&mut self, frame: ObserverFrame) -> Absorbed {
+        match frame {
+            ObserverFrame::Lines(lines, cursor) => {
+                for line in lines {
+                    self.push_line(line);
+                }
+                self.cursor = Some(cursor);
+                if self.deadline.is_none() {
+                    let deadline = tokio::time::Instant::now() + self.tuning.batch;
+                    self.deadline = Some(deadline);
+                    self.sleep = Some(Box::pin(tokio::time::sleep_until(deadline)));
+                }
+                Absorbed::Batch
+            }
+            ObserverFrame::Heartbeat => {
+                if self.alive() {
+                    Absorbed::Comment
+                } else {
+                    Absorbed::End
+                }
+            }
+            ObserverFrame::Refused(key) => {
+                if key == NOT_AUTHORIZED {
+                    self.sessions.end(&self.session);
+                }
+                Absorbed::End
+            }
+            ObserverFrame::Unreadable | ObserverFrame::Failed => Absorbed::End,
+        }
+    }
+
+    /// One line into the batch: past the buffer the oldest go and the batch
+    /// says `gap` when it is sent.
+    fn push_line(&mut self, line: LogLine) {
+        self.batch.push(line);
+        if self.batch.len() > self.tuning.buffer_lines {
+            self.gap = true;
+            let excess = self.batch.len() - self.tuning.buffer_lines;
+            self.batch.drain(..excess);
+        }
+    }
+}
+
+impl Stream for SseStream {
+    type Item = Result<Bytes, Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        loop {
+            if self.done {
+                return Poll::Ready(None);
+            }
+            // The heartbeat held during the window goes out before the next
+            // batch.
+            if self.batch.is_empty() && self.heartbeat {
+                self.heartbeat = false;
+                if !self.alive() {
+                    self.finish();
+                    return Poll::Ready(None);
+                }
+                return Poll::Ready(Some(Ok(Bytes::from_static(HEARTBEAT_CHUNK))));
+            }
+            // Idle: wait for the frame that opens the next batch, the route's
+            // first frame included.
+            if self.batch.is_empty() && self.deadline.is_none() {
+                let frame = match self.pending.take() {
+                    Some(frame) => frame,
+                    None => match self.rx.poll_recv(cx) {
+                        Poll::Ready(Some(frame)) => frame,
+                        Poll::Ready(None) => {
+                            self.finish();
+                            return Poll::Ready(None);
+                        }
+                        Poll::Pending => return Poll::Pending,
+                    },
+                };
+                match self.absorb(frame) {
+                    Absorbed::Batch => continue,
+                    Absorbed::Comment => {
+                        return Poll::Ready(Some(Ok(Bytes::from_static(HEARTBEAT_CHUNK))))
+                    }
+                    Absorbed::End => {
+                        self.finish();
+                        return Poll::Ready(None);
+                    }
+                }
+            }
+            // Gathering: frames join the batch until the window ends.
+            if self.deadline.is_some() {
+                loop {
+                    match self.rx.poll_recv(cx) {
+                        Poll::Ready(Some(frame)) => match self.absorb(frame) {
+                            Absorbed::Batch => {}
+                            Absorbed::Comment => self.heartbeat = true,
+                            Absorbed::End => {
+                                self.finish();
+                                return Poll::Ready(None);
+                            }
+                        },
+                        Poll::Ready(None) => {
+                            self.finish();
+                            return Poll::Ready(None);
+                        }
+                        Poll::Pending => break,
+                    }
+                }
+                // The window's timer, armed when the batch opened and kept
+                // alive across polls: when it is ready the window is over and
+                // the batch goes out below.
+                if let Some(sleep) = self.sleep.as_mut() {
+                    if sleep.as_mut().poll(cx).is_pending() {
+                        return Poll::Pending;
+                    }
+                }
+                self.sleep = None;
+                self.deadline = None;
+            }
+            // The window is over: the session still alive, the batch goes
+            // out, `gap` ahead of it when the buffer dropped the oldest.
+            if !self.batch.is_empty() {
+                if !self.alive() {
+                    self.finish();
+                    return Poll::Ready(None);
+                }
+                if self.gap {
+                    self.gap = false;
+                    return Poll::Ready(Some(Ok(Bytes::from_static(GAP_CHUNK))));
+                }
+                let chunk = lines_chunk(&self.batch, self.cursor.as_ref());
+                self.batch.clear();
+                self.cursor = None;
+                return Poll::Ready(Some(Ok(chunk)));
+            }
+            self.cursor = None;
+        }
+    }
+}
+
+/// One batch's `lines` event: `id` the batch's last cursor, `data` the tail's
+/// line shape, [`crate::node::utc_text`] for each line's moment.
+fn lines_chunk(batch: &[LogLine], cursor: Option<&Value>) -> Bytes {
+    let mut text = String::from("event: lines\n");
+    if let Some(cursor) = cursor.and_then(Value::as_str) {
+        text.push_str("id: ");
+        text.push_str(cursor);
+        text.push('\n');
+    }
+    let rows = batch
+        .iter()
+        .map(|line| {
+            json!({
+                "time": line.time.map(crate::node::utc_text).unwrap_or(Value::Null),
+                "text": line.text,
+            })
+        })
+        .collect::<Vec<_>>();
+    text.push_str("data: ");
+    text.push_str(&json!({ "lines": rows }).to_string());
+    text.push_str("\n\n");
+    Bytes::from(text)
 }
 
 /// One line as the observer answers it: the masked text and the moment, whole

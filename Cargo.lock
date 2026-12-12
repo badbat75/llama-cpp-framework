@@ -1055,6 +1055,7 @@ name = "pai-bff"
 version = "2.99.4"
 dependencies = [
  "axum",
+ "futures-core",
  "getrandom 0.3.4",
  "http-body-util",
  "nix",

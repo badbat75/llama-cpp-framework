@@ -12,6 +12,7 @@ pub mod listen;
 #[cfg(unix)]
 mod logs;
 mod manager_errors;
+pub mod metrics;
 mod model_profiles;
 mod names;
 pub mod node;
@@ -198,6 +199,7 @@ fn system_service(
         Some(account.clone()),
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     );
     Ok((router, account))
 }
@@ -341,6 +343,7 @@ pub fn router_with_hf_account(
         Some(account.clone()),
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     );
     (router, account)
 }
@@ -373,6 +376,7 @@ pub fn router_with_session_and_hf(
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     )
 }
 
@@ -428,6 +432,7 @@ pub fn router_with_session_and_roots(
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     )
 }
 
@@ -463,6 +468,7 @@ pub fn router_with_session_and_write_timeout(
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     )
 }
 
@@ -486,6 +492,7 @@ fn router_with_policy(
     account: Option<std::sync::Arc<hf_account::Account>>,
     observer: std::path::PathBuf,
     observer_timeout: std::time::Duration,
+    tuning: StreamTuning,
 ) -> axum::Router {
     use axum::extract::{Path, RawQuery};
     let sessions = session::sessions(auth, clock.clone());
@@ -696,12 +703,18 @@ fn router_with_policy(
             write_timeout,
             sessions.clone(),
         ))
+        .merge(metrics_routes(
+            sessions.clone(),
+            observer.clone(),
+            observer_timeout,
+        ))
         .merge(log_routes(
             connect.clone(),
             timeout,
             sessions.clone(),
             observer,
             observer_timeout,
+            tuning,
         ))
         .merge(node::routes(
             connect,
@@ -718,24 +731,50 @@ fn router_with_policy(
         .layer(axum::middleware::from_fn(framing))
 }
 
-/// The log routes of [`router_with_policy`]: the observer's socket and bound
-/// on Linux, where the observer serves them. No log route on the other
-/// operating systems until their reader lands (LV6, `ARCHITECTURE.md` "LV: the
-/// log screen", Windows).
+/// The node's metrics routes (`metrics.rs`, M5): the observer's two reads on
+/// the OSes it serves, the 503 pair on the others, where no observer serves
+/// them (`ARCHITECTURE.md`, M5 "Windows").
+fn metrics_routes(
+    sessions: std::sync::Arc<session::Sessions>,
+    observer: std::path::PathBuf,
+    observer_timeout: std::time::Duration,
+) -> axum::Router {
+    metrics::routes(sessions, observer, observer_timeout)
+}
+
+/// The log routes of [`router_with_policy`]: the observer's socket, bound and
+/// the stream's tunables on Linux, where the observer serves them. No log
+/// route on the other operating systems until their reader lands (LV6,
+/// `ARCHITECTURE.md` "LV: the log screen", Windows).
 fn log_routes(
     connect: Connect,
     timeout: std::time::Duration,
     sessions: std::sync::Arc<session::Sessions>,
     observer: std::path::PathBuf,
     observer_timeout: std::time::Duration,
+    tuning: StreamTuning,
 ) -> axum::Router {
     #[cfg(unix)]
     {
-        logs::routes(connect, timeout, sessions, observer, observer_timeout)
+        logs::routes(
+            connect,
+            timeout,
+            sessions,
+            observer,
+            observer_timeout,
+            tuning,
+        )
     }
     #[cfg(not(unix))]
     {
-        let _ = (connect, timeout, sessions, observer, observer_timeout);
+        let _ = (
+            connect,
+            timeout,
+            sessions,
+            observer,
+            observer_timeout,
+            tuning,
+        );
         axum::Router::new()
     }
 }
@@ -769,6 +808,7 @@ pub fn router_with_session_and_hosts(
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     )
 }
 
@@ -803,6 +843,7 @@ pub fn router_with_session_and_host_source(
         None,
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
+        StreamTuning::production(),
     )
 }
 
@@ -835,6 +876,62 @@ pub fn router_with_observer(
         None,
         observer,
         observer_timeout,
+        StreamTuning::production(),
+    )
+}
+
+/// The log stream's two tunables, the batching window and the lines a stream
+/// buffers before it says `gap`. Production values are
+/// [`StreamTuning::production`].
+#[derive(Clone, Debug)]
+pub struct StreamTuning {
+    /// The window lines are gathered into one `lines` event.
+    pub batch: std::time::Duration,
+    /// The lines one stream buffers; a batch past it keeps the newest and
+    /// says `gap`.
+    pub buffer_lines: usize,
+}
+
+impl StreamTuning {
+    /// The design's values: a 250 ms window, 1 000 lines.
+    pub fn production() -> Self {
+        StreamTuning {
+            batch: std::time::Duration::from_millis(250),
+            buffer_lines: 1000,
+        }
+    }
+}
+
+/// [`router_with_observer`] with the log stream's tunables given
+/// (`crates/bff/tests/lv5_stream.rs`): the service builds itself through
+/// [`router`] at [`StreamTuning::production`].
+#[allow(clippy::too_many_arguments)]
+pub fn router_with_stream(
+    connect: Connect,
+    timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    key: [u8; 16],
+    observer: std::path::PathBuf,
+    observer_timeout: std::time::Duration,
+    tuning: StreamTuning,
+) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
+    router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        pai_core::bff_cfg::versions_dir(),
+        std::path::PathBuf::from("/"),
+        hf,
+        None,
+        observer,
+        observer_timeout,
+        tuning,
     )
 }
 
