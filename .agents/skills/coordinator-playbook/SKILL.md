@@ -159,6 +159,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- Every Bash tool command line starts with the harness preamble, which holds `while :; do`, so a `ps | grep 'until \|while '` hunt for wait loops matches every background shell, the coders' launchers included: find a wait loop by its own text (`until ! pgrep`), and check a PID's children (`ps --ppid`) before killing it (2026-12-12: two coders' launchers killed, the coders survived but sent no exit line).
 - Slipped three times on 2026-12-11: a coder started with `&` (even `( ... ) & disown`) inside another command; it must be its own `run_in_background` call, and a deploy command holds build, package, install and checks only, never a `cargo test` (the tester's job).
 - Never wrap `opencode run` in `timeout` (user, 2026-12-11: a working coder is not stopped); a stuck one shows as a log that stops growing. Killing the wrapper kills opencode too.
 - Never run `xtask build framework` while a web slice has uncommitted fe/ work: it runs `npm ci` (reinstalling fe/node_modules under the running coders and testers) and embeds the working tree's half-done fe/ into the bff; deploy only when fe/ is clean (2026-12-09).
