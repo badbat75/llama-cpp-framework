@@ -23,6 +23,7 @@ use serde_json::Value;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{Instant, Sleep};
 
+use crate::affinity::ConversationKey;
 use crate::balance::{Choice, Slot};
 use crate::client::{self, Reply};
 use crate::line::RequestLine;
@@ -199,7 +200,16 @@ pub(crate) async fn forward(
     };
     line.stream = Some(head.stream);
     line.model = Some(head.model.clone());
-    match connect(shared, &mut line, &head.model, parts, &bytes).await {
+    // GW5 (ARCHITECTURE.md, "The conversation's key"): the conversation the body
+    // starts, keyed on the API key's id (blank when the node holds no key); the
+    // key itself never reaches the log.
+    let conversation = shared.conversation_key(
+        line.key.as_deref().unwrap_or(""),
+        &head.model,
+        parts.uri.path(),
+        &bytes,
+    );
+    match connect(shared, &mut line, &head.model, parts, &bytes, conversation).await {
         Ok((reply, slot)) => answer(line, reply, slot, permit, limits.first_byte),
         Err(Refused::NotListed) => line.send(refusal(
             StatusCode::NOT_FOUND,
@@ -238,13 +248,14 @@ async fn connect(
     model: &str,
     parts: &Parts,
     body: &Bytes,
+    conversation: Option<ConversationKey>,
 ) -> Result<(Reply, Slot), Refused> {
     let limits = shared.limits;
     let mut tried: Vec<String> = Vec::new();
     let mut profile: Option<String> = None;
     let mut held: Option<(Reply, String)> = None;
     loop {
-        let chosen = match shared.choose(model, &tried, profile.as_deref()) {
+        let chosen = match shared.choose(model, &tried, profile.as_deref(), conversation) {
             Choice::Chosen(chosen) => chosen,
             Choice::NotListed if tried.is_empty() => return Err(Refused::NotListed),
             Choice::NoneUp if tried.is_empty() => return Err(Refused::NoneUp),

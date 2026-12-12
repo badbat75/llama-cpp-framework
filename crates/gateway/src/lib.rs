@@ -2,9 +2,13 @@
 //! the source's answer and the last good one, the key check, the probes of the
 //! backends and `GET /v1/models`.
 
+mod affinity;
 mod auth;
 mod balance;
 mod client;
+#[cfg(test)]
+#[path = "gw5_review_tests.rs"]
+mod gw5_review_tests; // GW5 review
 mod line;
 pub mod listener;
 mod log;
@@ -17,6 +21,7 @@ pub mod run;
 mod state;
 
 use std::collections::{BTreeSet, HashMap};
+use std::hash::RandomState;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use pai_core::client::{ClientError, GatewayConfig};
 
+use affinity::Affinity;
 use balance::Load;
 use line::RequestLine;
 use probe::{Health, Outcome};
@@ -105,6 +111,10 @@ pub(crate) struct Shared {
     /// Set by the listener once the grace of a stop has passed: a request that ends
     /// while it is up is logged as `shutdown`.
     shutting_down: AtomicBool,
+    /// The conversation key's hash state (GW5): per-process random, used where
+    /// there is no table lock, so the scan of a body never blocks `choose`, the
+    /// metrics and the probes.
+    keyer: RandomState,
     table: Mutex<Table>,
     /// The note of the last failed pull, logged when it changes.
     source_note: Mutex<Option<&'static str>>,
@@ -125,6 +135,8 @@ struct Table {
     metrics: metrics::Registry,
     /// When the source's answer was installed: the age of the configuration.
     installed: Option<Instant>,
+    /// The sticky table of the conversations (GW5, read and written by `choose`).
+    affinity: Affinity,
 }
 
 impl Gateway {
@@ -139,6 +151,7 @@ impl Gateway {
                 queue: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.queue_length)),
                 waiting: AtomicUsize::new(0),
                 shutting_down: AtomicBool::new(false),
+                keyer: RandomState::new(),
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
             }),
@@ -337,6 +350,21 @@ impl Shared {
     fn record(&self, rec: metrics::Record) {
         let table = self.lock();
         table.metrics.record(table.answer.as_deref(), rec);
+    }
+
+    /// The conversation's key of one request (GW5): `None` when the route names
+    /// no part of a conversation, or the body holds no first user message. The
+    /// scan of the body and the hash run on `keyer`, under no lock: the body can
+    /// be as long as `body_bytes`, and the table lock serves the requests, the
+    /// metrics and the probes (GW5 review).
+    pub(crate) fn conversation_key(
+        &self,
+        api_key_id: &str,
+        model: &str,
+        path: &str,
+        body: &[u8],
+    ) -> Option<affinity::ConversationKey> {
+        affinity::key_of(&self.keyer, api_key_id, model, path, body)
     }
 
     /// The running backends to probe, each with the address and generation its

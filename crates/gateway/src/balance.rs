@@ -6,7 +6,9 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Instant;
 
+use crate::affinity::ConversationKey;
 use crate::state::Backend;
 use crate::Shared;
 
@@ -75,12 +77,15 @@ impl Shared {
 
     /// The backend for `model`, other than the `tried` ones, under `profile` when
     /// one is given (a retry keeps the first choice's); the choice is counted in
-    /// flight at once, under the same lock.
+    /// flight at once, under the same lock. `key` is the conversation's (GW5): a
+    /// first choice goes to the backend the conversation last chose while that
+    /// backend still serves the model, and the choice is stored.
     pub(crate) fn choose(
         self: &Arc<Self>,
         model: &str,
         tried: &[String],
         profile: Option<&str>,
+        key: Option<ConversationKey>,
     ) -> Choice {
         let mut table = self.lock();
         let Some(answer) = table.answer.clone() else {
@@ -109,27 +114,63 @@ impl Shared {
             };
         };
         let group = profile.unwrap_or(first);
+        // GW5 (ARCHITECTURE.md, "Balancing"): the conversation's stickiness, only
+        // for a first choice (a retry keeps the profile and skips what failed) and
+        // only when two or more backends serve the model under the profile: with
+        // one backend the usual choice lands there anyway.
+        let mut affinity = false;
+        let mut sticky = None;
+        if let Some(key) = key.filter(|_| tried.is_empty()) {
+            affinity = serving
+                .iter()
+                .filter(|(_, profile)| *profile == group)
+                .count()
+                >= 2;
+            if affinity {
+                sticky = table.affinity.get(key, Instant::now()).filter(|name| {
+                    serving
+                        .iter()
+                        .any(|(backend, profile)| backend.name == *name && *profile == group)
+                });
+            }
+        }
         let rank = |backend: &Backend| {
             table
                 .health
                 .get(&backend.name)
                 .and_then(|health| health.listed()?.get(model).copied())
         };
-        let best = serving
-            .iter()
-            .filter(|(backend, profile)| *profile == group && !tried.contains(&backend.name))
-            .min_by_key(|(backend, _)| {
-                let load = table.load.get(&backend.name);
-                (
-                    rank(backend),
-                    load.map_or(0, |l| l.in_flight),
-                    load.map_or(0, |l| l.last_served),
-                )
+        let best = sticky
+            .as_deref()
+            .and_then(|name| {
+                serving
+                    .iter()
+                    .copied()
+                    .find(|(backend, profile)| backend.name == *name && *profile == group)
+            })
+            .or_else(|| {
+                serving
+                    .iter()
+                    .copied()
+                    .filter(|(backend, profile)| {
+                        *profile == group && !tried.contains(&backend.name)
+                    })
+                    .min_by_key(|(backend, _)| {
+                        let load = table.load.get(&backend.name);
+                        (
+                            rank(backend),
+                            load.map_or(0, |l| l.in_flight),
+                            load.map_or(0, |l| l.last_served),
+                        )
+                    })
             })
             .map(|(backend, _)| (backend.name.clone(), backend.address));
         let Some((name, address)) = best else {
             return Choice::NoneLeft;
         };
+        if let Some(key) = key.filter(|_| affinity) {
+            table.affinity.set(key, &name, Instant::now());
+        }
         let generation = table
             .health
             .get(&name)
