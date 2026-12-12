@@ -821,7 +821,7 @@ Each is one React component, reused by every page.
   arrows move `aria-activedescendant`, the active option drawn with the inset focus ring; choosing
   one adds it at once ([APG Combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/)). These
   icon-only buttons hold their words in a visually hidden span.
-- **Save bar**: sticky at the bottom of the viewport (`bottom: 0`), the form's last child after its last card, always rendered on an editable form (user, 2026-11-26, brief 22 L2.B1, reversing 22D2's top of 2026-11-23). Being sticky, it rests after the last card at the end of the scroll and hides nothing there, so the page needs no end padding. Its scroll padding (`scroll-padding-bottom`, the bar's height) keeps a focused field above it ([2.4.11](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)), and the buttons' equal negative `scroll-margin-bottom` keeps focusing them from scrolling. Below a `31.98rem` viewport height it is static with no padding. Only its top corners are round, with a top border. Left: a status
+- **Save bar**: sticky at the bottom of the viewport (`bottom: 0`), the form's last child after its last card, always rendered on an editable form (user, 2026-11-26, brief 22 L2.B1, reversing 22D2's top of 2026-11-23). Being sticky, it rests after the last card at the end of the scroll and hides nothing there, so the page needs no end padding. A control scrolled partly under the bar is not a [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum) failure in this design (designer's decision, brief 76 UB.6): its own box keeps 24 px or more, and one scroll brings it whole; axe-core counts only the unobscured part, so the UX check drops such a node and reports every other. Its scroll padding (`scroll-padding-bottom`, the bar's height) keeps a focused field above it ([2.4.11](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum)), and the buttons' equal negative `scroll-margin-bottom` keeps focusing them from scrolling. Below a `31.98rem` viewport height it is static with no padding. Only its top corners are round, with a top border. Left: a status
   line (`role="status"`); right: **Discard** and **Save changes** (`primary`), then a profile page's Delete (see the list's Delete above). Both use `aria-disabled="true"`,
   not `disabled`, while there is nothing to save, so focus never drops when the form becomes clean
   ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)); a click then does nothing. While a save
@@ -918,6 +918,10 @@ Each is one React component, reused by every page.
   `break-all` cuts a short path that would fit on the next line ("/srv/m" + "odels" at 320 px), and
   an `inline-block` path pushes the comma after it to the start of a line (NS6d re-review, measured
   in three browsers).
+  A value row that holds a button (the Client base URL's Copy, brief 60) puts the button on the
+  value's FIRST line, not the middle of a wrapped value: the row aligns to the top and the value
+  carries the half-difference padding `calc((2.5rem - 1lh) / 2)` the label already has, so the label,
+  the value's first line and the button share a centre at every length (brief 76 UB.4).
   Several things of one kind (the node page's GPUs, brief 18) are one `h3` and one `dl` each, every
   row always present (a missing fact is a muted word), the `h3` numbered ("GPU 1: <name>") so
   identical names stay distinct headings.
@@ -1142,7 +1146,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   then each non-loopback interface the manager lists, then a saved name the machine lacks. Each row's
   name is the label (an interface name monospace, weight 600, `overflow-wrap: anywhere`); a `--muted`
   line of its own under the name, indented to the name's text, describes it (addresses, IPv4 first, link-local left out, a public one marked "(public)" in
-  words, "down", "no address now"). Under All the boxes stay visible, `disabled`, their ticks kept.
+  words, "down", "no address now"); the line breaks after each `.`, `:` and `]` (a `<wbr>`, `BindLine`),
+  and every radio or check list whose rows carry such an address line (the server profile's Bootstrap
+  interface, brief 72) renders it the same way, since an IPv6 address has no other break point and
+  scrolled the page sideways at 320 px with 200 % text (brief 76 UB.1). Under All the boxes stay visible, `disabled`, their ticks kept.
   While the list is unread (pending, failed, a re-read), every name the field holds keeps its row,
   the ticked ones as well as the saved ones: a tick is never sent without a box showing it.
   The page writes localhost first, then the list's order. One `p.intro` under the list says what the
