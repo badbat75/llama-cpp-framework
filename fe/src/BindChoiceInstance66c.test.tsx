@@ -176,7 +176,7 @@ const groupOf = (text: string) =>
 const cancelOf = (g: HTMLElement) =>
   within(g).getByRole('button', { name: en('confirm-cancel') })
 
-const QUESTION = () => en('instance-bind-restart-question', 'Main')
+const QUESTION = () => en('instance-bind-restart-question')
 
 // ── BI.1, BI.2: the section as loaded, Dynamic ──────────────────────────
 
@@ -908,5 +908,118 @@ describe('66c review', () => {
     await waitFor(() => expect(restarts(bff)).toHaveLength(1))
     await quiet(bff)
     expect(restarts(bff)).toHaveLength(1)
+  })
+})
+
+// ── A Dynamic save names the port the manager drew (the answer's `port`) ──
+
+describe('66c Dynamic save: the status takes the answer port', () => {
+  const OUTSIDE = { dynamicPort: false, port: 8581 }
+  const WORDS = `${en('bind-localhost')}, eno1`
+
+  test('a Dynamic save and restart on a running instance outside the pool says the drawn port (restarting)', async () => {
+    const bff = await open(item('active', OUTSIDE), {
+      instanceAddress: () =>
+        reply(200, {
+          running: ['default'],
+          notConverged: [],
+          bind: 'all',
+          port: 23620,
+        }),
+    })
+    click(dynamic())
+    await confirmRestart(bff)
+    await waitFor(() => expect(restarts(bff)).toHaveLength(1))
+    await address.findByText(
+      en('instance-bind-saved-restarting', '23620', WORDS),
+    )
+    expect(
+      address.queryByText(en('instance-bind-saved-restarting', '8581', WORDS)),
+    ).toBeNull()
+  })
+
+  test('a Dynamic save made while stopped and running at the answer says the drawn port (restart)', async () => {
+    const bff = await open(item('inactive', OUTSIDE), {
+      instanceAddress: () =>
+        reply(200, {
+          running: ['default'],
+          notConverged: [],
+          bind: 'all',
+          port: 23620,
+        }),
+    })
+    click(dynamic())
+    click(box('eno1'))
+    press(save())
+    await waitFor(() => expect(puts(bff)).toHaveLength(1))
+    await address.findByText(en('instance-bind-saved-restart', '23620', WORDS))
+    expect(
+      address.queryByText(en('instance-bind-saved-restart', '8581', WORDS)),
+    ).toBeNull()
+  })
+
+  test('a Dynamic save whose answer keeps the instance out of running says the drawn port (same)', async () => {
+    const bff = await open(item('active', OUTSIDE), {
+      instanceAddress: () =>
+        reply(200, {
+          running: [],
+          notConverged: [],
+          bind: 'all',
+          port: 23620,
+        }),
+    })
+    click(dynamic())
+    await confirmRestart(bff)
+    await address.findByText(en('instance-bind-saved-same', '23620', WORDS))
+  })
+
+  test.each([
+    ['no port', {}],
+    ['port 0', { port: 0 }],
+    ['a fractional port', { port: 8600.5 }],
+  ])(
+    'a Dynamic save whose answer carries %s says the record port',
+    async (_name, extra) => {
+      const bff = await open(item('active', OUTSIDE), {
+        instanceAddress: () =>
+          reply(200, {
+            running: [],
+            notConverged: [],
+            bind: 'all',
+            ...extra,
+          }),
+      })
+      click(dynamic())
+      await confirmRestart(bff)
+      await address.findByText(en('instance-bind-saved-same', '8581', WORDS))
+    },
+  )
+})
+
+describe('BL6p2: the restart question names no instance', () => {
+  const TEXT =
+    'Save the new address and restart it? It stops answering while it starts again and reloads its models.'
+
+  async function ask(row: Instance) {
+    const bff = await open(row)
+    click(dynamic())
+    press(save())
+    const q = await address.findByText(/Save the new address and restart/)
+    expect(puts(bff), 'nothing written before the ask').toHaveLength(0)
+    return q.textContent ?? ''
+  }
+
+  test('an unlabelled running instance on 8581 asks without its old port', async () => {
+    const text = await ask(
+      item('active', { label: null, dynamicPort: false, port: 8581 }),
+    )
+    expect(text).toBe(TEXT)
+    expect(text).not.toContain(':8581')
+  })
+
+  test('a labelled running instance asks without its label', async () => {
+    const text = await ask(item('active', { dynamicPort: false, port: 8581 }))
+    expect(text).toBe(TEXT)
+    expect(text).not.toContain('Main')
   })
 })

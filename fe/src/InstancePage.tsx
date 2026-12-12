@@ -736,7 +736,6 @@ export default function InstancePage({
               bind={instance.bind}
               dynamicPort={instance.dynamicPort}
               state={instance.state}
-              displayName={pageName(instance)}
               runs={{ started: runs.started, sent: sentRuns }}
               onSignIn={(control) => {
                 addressControl.current = control

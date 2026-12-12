@@ -561,9 +561,7 @@ test('56 RO.14 (review S1): the page polls nothing while a head Restart is in fl
   )
   type(portInput(s), '8581')
   press(within(s).getByRole('button', { name: words('instance-address-save') }))
-  await within(s).findByText(
-    words('instance-bind-restart-question', 'llama.cpp :8100'),
-  )
+  await within(s).findByText(words('instance-bind-restart-question'))
   expect(
     bff.calls.filter((c) => c.path === ADDRESS_PUT),
     'nothing written before the ask is answered',

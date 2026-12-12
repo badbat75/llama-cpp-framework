@@ -74,7 +74,6 @@ export function InstanceAddress({
   bind,
   dynamicPort,
   state,
-  displayName,
   runs,
   onSignIn,
   onSaved,
@@ -97,8 +96,6 @@ export function InstanceAddress({
   dynamicPort: boolean
   /** The instance's state: a running one asks before a changed address (BI.5). */
   state: string
-  /** The name the restart question names (BI.5). */
-  displayName: string
   /** The page's head run actions (56 RO.14): the counters the restart line
    * ends on. */
   runs: RunCounts
@@ -501,8 +498,18 @@ export function InstanceAddress({
             (one): one is string => typeof one === 'string',
           )
         : []
+    // The answer's port when it is a positive whole number (BL6p): a Dynamic
+    // save answers the port the manager drew from the pool, which the record
+    // still names the old one of. The believed port stands otherwise.
+    const answeredPort = isRecord(reply.body) ? reply.body.port : undefined
+    const savedPort =
+      typeof answeredPort === 'number' &&
+      Number.isInteger(answeredPort) &&
+      answeredPort > 0
+        ? String(answeredPort)
+        : believedPort
     const unfitRows = rowsOf(reply.body)
-    setSaved({ bind: sentBind, port: believedPort, dynamic: wasDynamic })
+    setSaved({ bind: sentBind, port: savedPort, dynamic: wasDynamic })
     // Its own row is not shown: the status and the header's notice say it
     // (30 N3.5). A row for this instance: its settings did not apply, which
     // the words "listens on" would hide (30 N2.8).
@@ -519,10 +526,10 @@ export function InstanceAddress({
         // restart is sent, and the line says restart it to apply, as a save
         // made while stopped (BI.7, 56 RO.14).
         if (onRestart()) {
-          setStatus(t('instance-bind-saved-restarting', believedPort, words))
+          setStatus(t('instance-bind-saved-restarting', savedPort, words))
           setRestartAt(null)
         } else {
-          setStatus(t('instance-bind-saved-restart', believedPort, words))
+          setStatus(t('instance-bind-saved-restart', savedPort, words))
           setRestartAt({
             started: runsNow.current.started,
             sent: runsNow.current.sent,
@@ -532,7 +539,7 @@ export function InstanceAddress({
       } else {
         // It was stopped at the click and started meanwhile: no restart is
         // sent; a later head run ends the line (BI.7, 56 RO.14).
-        setStatus(t('instance-bind-saved-restart', believedPort, words))
+        setStatus(t('instance-bind-saved-restart', savedPort, words))
         setRestartAt({
           started: runsNow.current.started,
           sent: runsNow.current.sent,
@@ -542,7 +549,7 @@ export function InstanceAddress({
     } else if (viaRestart) {
       // The manager kept the port (ticking Dynamic) or the render moved
       // nothing here: nothing restarts and the status says so (BI.6).
-      setStatus(t('instance-bind-saved-same', believedPort, words))
+      setStatus(t('instance-bind-saved-same', savedPort, words))
       setRestartAt(null)
       void onSaved()
     } else {
@@ -683,7 +690,7 @@ export function InstanceAddress({
           fieldId={fieldId}
           question={
             ask.restart
-              ? t('instance-bind-restart-question', displayName)
+              ? t('instance-bind-restart-question')
               : t('bind-public-question')
           }
           verb={

@@ -1585,7 +1585,7 @@ export const EN: Record<string, string> = {
   'instance-bind-saved-same':
     'Saved: it already listens on port {0} on {1}, so nothing restarts.',
   'instance-bind-restart-question':
-    'Save the new address and restart {0}? It stops answering while it starts again and reloads its models.',
+    'Save the new address and restart it? It stops answering while it starts again and reloads its models.',
   'instance-bind-restart-confirm': 'Save and restart',
   'instance-bind-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken, so no port could be drawn. Untick Dynamic and type a port, or widen the range on Settings > Network.",
