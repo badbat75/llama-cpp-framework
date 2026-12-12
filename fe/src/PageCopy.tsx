@@ -2,7 +2,7 @@
 // U17f, criteria 17 U17f.1 to 17 U17f.7): one secondary button that writes the
 // page's facts as plain text, one line per fact, and a status line that says
 // how it went. Both pages share it, so the copy cannot differ between them.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
@@ -61,9 +61,11 @@ function pageText(root: Element): string {
 export default function PageCopy({ children }: { children?: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null)
   const [said, setSaid] = useState('')
-  // The page is there: an answer that lands after it left sets nothing.
+  // The page is there: an answer that lands after it left sets nothing. A
+  // layout effect, so the ref is true before the browser can deliver a click
+  // in the same commit that adds the button.
   const mounted = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
