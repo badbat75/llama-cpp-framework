@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "pai-app"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "base64",
  "ctrlc",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "pai-bff"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "axum",
  "futures-core",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "pai-cli"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "pai-core"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "if-addrs",
  "nix",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "pai-gateway"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "axum",
  "http-body-util",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "pai-manager"
-version = "2.99.4"
+version = "2.99.5"
 dependencies = [
  "ash",
  "blocking",
