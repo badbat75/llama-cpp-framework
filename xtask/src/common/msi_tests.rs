@@ -1276,20 +1276,21 @@ fn util_groups<'a, 'i>(doc: &'a Document<'i>) -> Vec<Node<'a, 'i>> {
 /// exists at uninstall, members or not (`scagroup.cpp`, `RemoveGroup`),
 /// and a MajorUpgrade uninstalls the old package, so every upgrade would
 /// empty the group the administrator filled. No members are added.
-#[test]
-fn the_framework_creates_the_local_group_pai_and_never_removes_it() {
+/// The checks every framework group shares, for the `util:Group` named `name`.
+fn assert_group_created_empty_and_kept(name: &str) {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
-    let name = configure_group();
-    let groups = util_groups(&doc);
+    let groups: Vec<_> = util_groups(&doc)
+        .into_iter()
+        .filter(|g| g.attribute("Name") == Some(name))
+        .collect();
     assert_eq!(
         groups.len(),
         1,
-        "one util:Group in {WXS}, found {}",
+        "one util:Group named {name} in {WXS}, found {}",
         groups.len()
     );
     let g = groups[0];
-    assert_eq!(g.attribute("Name"), Some(name.as_str()), "Name");
     for (attr, refused) in [
         ("RemoveOnUninstall", None),
         ("CreateGroup", Some("no")),
@@ -1331,6 +1332,34 @@ fn the_framework_creates_the_local_group_pai_and_never_removes_it() {
             .iter()
             .all(|u| u.tag_name().namespace() != Some(UTIL_NS)),
         "the MSI adds no user to any group"
+    );
+}
+
+#[test]
+fn the_framework_creates_the_local_group_pai_and_never_removes_it() {
+    assert_group_created_empty_and_kept(&configure_group());
+}
+
+/// AU4 (ARCHITECTURE.md "Unattended clients"): the same for the group of the
+/// unattended clients, `pai-automation`, in a component of its own (two
+/// groups may not share a key path), so a repair or an upgrade never
+/// empties what the administrator filled.
+#[test]
+fn au4_the_framework_creates_the_local_group_pai_automation_and_never_removes_it() {
+    assert_group_created_empty_and_kept("pai-automation");
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let comp = |name: &str| {
+        util_groups(&doc)
+            .into_iter()
+            .find(|g| g.attribute("Name") == Some(name))
+            .and_then(|g| g.parent_element())
+            .and_then(|c| c.attribute("Id").map(str::to_string))
+    };
+    assert_ne!(
+        comp("pai-automation"),
+        comp("pai"),
+        "a component of its own"
     );
 }
 

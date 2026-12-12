@@ -1134,6 +1134,52 @@ fn installers_windows_checks_the_pai_group_and_its_members_outlive_repair_and_un
     }
 }
 
+/// AU4: the framework's MSI also creates the empty local group
+/// `pai-automation` and never removes it (`installer/private-ai-framework.wxs`).
+/// After `xtask install` the group exists and has no member; it still exists
+/// after the repair and after the framework's uninstall, checked before the
+/// engine's uninstall, as `pai` does.
+#[test]
+fn au4_installers_windows_checks_the_pai_automation_group_is_empty_and_outlives_repair_and_uninstall(
+) {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let repair = *switches(&text, install, "/f")
+        .first()
+        .expect("no msiexec /f repair after the install");
+    let uninstalls = switches(&text, repair, "/x");
+    assert!(uninstalls.len() >= 2, "both products need an msiexec /x");
+    let before_repair = &text[install..repair];
+    let exists = after(
+        before_repair,
+        0,
+        "Get-LocalGroup -Name pai-automation",
+        "the group pai-automation checked after the install",
+    );
+    after(
+        before_repair,
+        exists,
+        "Get-LocalGroupMember -Group pai-automation",
+        "the members of pai-automation read after the install, to show it empty",
+    );
+    assert!(
+        !text.contains("Add-LocalGroupMember -Group pai-automation"),
+        "{WORKFLOW}: a member is added to pai-automation: the package must leave it empty"
+    );
+    for (what, span) in [
+        ("after the repair", &text[repair..uninstalls[0]]),
+        (
+            "between the framework's and the engine's uninstall",
+            &text[uninstalls[0]..uninstalls[1]],
+        ),
+    ] {
+        assert!(
+            span.contains("Get-LocalGroup -Name pai-automation"),
+            "nothing {what} checks pai-automation still exists"
+        );
+    }
+}
+
 /// CI1: the runner image's MSVC STL (VS 18, STL 14.52) refuses a Clang older
 /// than 22 ("STL1000: Unexpected compiler version"), and `xtask configure`
 /// picks the Clang on PATH or in `Program Files\LLVM`. The workflow makes the

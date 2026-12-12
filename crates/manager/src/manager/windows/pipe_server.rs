@@ -3,7 +3,9 @@
 //! ([`TokenAuthority::with_caller`]). Only the Win32 calls live here.
 
 use super::scm::ScmService;
-use super::{local_alias_sid, TokenAuthority, TokenFacts, TokenGroup, PIPE_MODE, PIPE_SDDL};
+use super::{
+    local_alias_sid, pipe_sddl, TokenAuthority, TokenFacts, TokenGroup, AUTOMATION_GROUP, PIPE_MODE,
+};
 use crate::manager::pipe::serve_stream;
 use crate::manager::service::{Manager, SystemResolver, PAI_GROUP};
 use pai_core::client::pipe::PIPE_NAME;
@@ -41,7 +43,15 @@ const BUFFER: u32 = 64 * 1024;
 /// Serve the pipe until creating an instance fails (another process
 /// already serves it: `FILE_FLAG_FIRST_PIPE_INSTANCE`).
 pub fn serve(manager: Arc<WinManager>) -> std::io::Result<()> {
-    let descriptor = Descriptor::from_sddl(PIPE_SDDL)?;
+    // The ACE for the group `pai-automation` is built from its SID looked
+    // up here, never in an MSI SDDL: the group's SID is only known once the
+    // group exists, and the MSI that creates it cannot know it
+    // (ARCHITECTURE.md "Unattended clients"). A scheduled task or a
+    // service-hosted CI runner logs on as batch or service, not interactive,
+    // which is why the ACE is needed. None when the machine has no such
+    // group: no ACE for the group's tokens.
+    let automation = group_sid(AUTOMATION_GROUP);
+    let descriptor = Descriptor::from_sddl(&pipe_sddl(automation.as_deref()))?;
     let name: Vec<u16> = OsStr::new(PIPE_NAME)
         .encode_wide()
         .chain(std::iter::once(0))
@@ -96,6 +106,7 @@ fn connection(manager: &Arc<WinManager>, pipe: File) {
         interactive: false,
         admin_member: false,
         pai_member: false,
+        automation_member: false,
     });
     let stream = Prefixed {
         head: std::io::Cursor::new(head),
@@ -175,11 +186,18 @@ fn client_facts(pipe: HANDLE) -> Option<TokenFacts> {
             })
         })
         .collect();
-    // The group's SID read from its name for this connection, never cached:
-    // a `pai` created after the manager's start, or created again with a new
-    // SID, counts at once. None when the machine has no such group.
+    // The groups' SIDs read from their names for this connection, never
+    // cached: a group created after the manager's start, or created again
+    // with a new SID, counts at once. None when the machine has no such
+    // group.
     let pai = group_sid(PAI_GROUP);
-    Some(TokenFacts::from_groups(&sid, &groups, pai.as_deref()))
+    let automation = group_sid(AUTOMATION_GROUP);
+    Some(TokenFacts::from_groups_with_automation(
+        &sid,
+        &groups,
+        pai.as_deref(),
+        automation.as_deref(),
+    ))
 }
 
 /// The SID of the local group `name`, as its string: None when the name is no

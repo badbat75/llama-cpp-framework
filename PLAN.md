@@ -158,9 +158,8 @@ run stays the agents' rule.
 - AU1 done, committed with BLs4, its review's coverage pinned. Was: `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
   entry, the two instance profile reads); everything else stays `configure`.
 - AU2 built (the `tune` action, the `pai-automation` rule first, the empty group; its texts the coordinator's wording, the design gave none).
-- AU3 (manager): `account=<name>` in every manager record: done (2026-12-12); AU3b done (its tests); left for the docs pass: ARCHITECTURE.md ~9597's record shape gains `account=..` ( the nss lookup per record is the same cost the manager's other per-call lookups already pay).
-- AU4 (Windows): the MSI group, `allowed`, the pipe ACE from the looked-up SID (type-checked, a CI
-  install).
+- AU3 (manager): `account=<name>` in every manager record: done (2026-12-12); AU3b done (its tests); left for the docs pass: ARCHITECTURE.md ~9597's record shape gains `account=..` (the nss lookup per record is the same cost the manager's other per-call lookups already pay).
+- AU4 (Windows) built 2026-12-12 (the MSI group, `allowed`, the pipe ACE from the looked-up SID, the CI steps; type-checked, first run in the next Windows CI); AU4b from its review: a membership test with attributes 0x13 (enabled and deny-only, must be refused), and the pipe's ACE built once at start while membership is read per connection: check in CI that a member added after the install can open the pipe (a throwaway member, `Start-Process -Credential`), else say in the docs that the manager needs a restart after the group is created or recreated.
 - AU5 built, with its two regression guards.
 - Deploy check, with the user's go-ahead to add the member: from an SSH session `pai instance list`
   answers, `pai server set --port` is refused, the journal shows `account=`.

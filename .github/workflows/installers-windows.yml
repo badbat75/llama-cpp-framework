@@ -319,6 +319,13 @@ jobs:
           # the group's custom action again on a group that already exists.
           Get-LocalGroup -Name pai
           Add-LocalGroupMember -Group pai -Member $env:USERNAME
+          # The framework's MSI also creates the empty local group
+          # pai-automation (AU4): its members control and tune without a
+          # prompt, so the package ships it empty and the workflow never adds
+          # a member to it.
+          Get-LocalGroup -Name pai-automation
+          $automationMembers = @(Get-LocalGroupMember -Group pai-automation)
+          if ($automationMembers.Count -ne 0) { throw "pai-automation is not empty: $($automationMembers.Name -join ', ')" }
 
       - name: Repair both (test plan step 7)
         timeout-minutes: 20
@@ -435,6 +442,8 @@ jobs:
           Assert-BffIniAcl
           # The repairs leave the local group pai and the runner's membership in it.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
+          # The repairs leave the group pai-automation too (AU4).
+          Get-LocalGroup -Name pai-automation
 
       - name: The web UI's address moved by the manager (NS5b)
         timeout-minutes: 20
@@ -610,6 +619,8 @@ jobs:
           # members: RemoveOnUninstall="no", so the administrator's members
           # outlive the product as the machine data does.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
+          # The group pai-automation outlives the product too (AU4).
+          Get-LocalGroup -Name pai-automation
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-uninstall-llama.cpp.log`""
           if ($p.ExitCode -ne 0) { throw "the uninstall of llama.cpp exited $($p.ExitCode)" }
           foreach ($svc in 'private-ai-manager', 'private-ai-bff') {

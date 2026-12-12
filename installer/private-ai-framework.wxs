@@ -318,6 +318,21 @@
       <util:Group Name="pai" RemoveOnUninstall="no" />
     </Component>
     <!--
+      The local group pai-automation (AU4, ARCHITECTURE.md "Unattended
+      clients"): its members control the instances and tune the model
+      profiles without a prompt, from any session. Created empty and never
+      removed, as pai: adding the members is the administrator's work, never
+      the package's. A component of its own with a key path of its own (two
+      components may not share one), so a repair or an upgrade runs the
+      group's custom action again on the group that already exists, and a
+      MajorUpgrade, which uninstalls the old package first, leaves the group
+      the administrator filled.
+    -->
+    <Component Id="AutomationGroup" Directory="BINFOLDER">
+      <RegistryValue Root="HKLM" Key="Software\private-ai" Name="AutomationGroup" Type="integer" Value="1" KeyPath="yes" />
+      <util:Group Name="pai-automation" RemoveOnUninstall="no" />
+    </Component>
+    <!--
       Optional: bin\ appended to the MACHINE PATH, removed again on uninstall.
       Windows Installer broadcasts WM_SETTINGCHANGE itself after changing the
       environment, so new shells see it.
@@ -378,6 +393,7 @@
       <ComponentRef Id="MachineDataModels" />
       <ComponentRef Id="BffConfigFile" />
       <ComponentRef Id="PaiGroup" />
+      <ComponentRef Id="AutomationGroup" />
     </Feature>
     <Feature Id="SystemPathFeature" Title="Add to system PATH"
              Description="Add the Private AI Framework bin directory to the system PATH."

@@ -205,6 +205,7 @@ fn the_bff_s_token_may_neither_control_nor_configure() {
             interactive: false,
             admin_member: false,
             pai_member: false,
+            automation_member: false,
         }
     );
     for action in [Action::Control, Action::Configure] {
@@ -307,6 +308,7 @@ fn facts(interactive: bool, admin_member: bool, pai_member: bool) -> TokenFacts 
         interactive,
         admin_member,
         pai_member,
+        automation_member: false,
     }
 }
 
@@ -2681,4 +2683,124 @@ fn ns5b_a_replaced_bff_ini_keeps_the_dacl_the_msi_gave_it() {
             "no other trustee on bff.ini: {dacl}"
         );
     }
+}
+
+// ── AU4: the group `pai-automation` and the right `tune` ────────────
+
+/// The SID of the local group `pai-automation` in these tests.
+const AUTOMATION: &str = "S-1-5-21-1-2-3-1102";
+
+fn automation_facts(groups: &[TokenGroup], found: Option<&str>) -> TokenFacts {
+    TokenFacts::from_groups_with_automation(USER, groups, Some(PAI), found)
+}
+
+#[test]
+fn au4_the_group_is_named_pai_automation() {
+    assert_eq!(AUTOMATION_GROUP, "pai-automation");
+}
+
+/// A member gets `control` and `tune`, never `configure`.
+#[test]
+fn au4_a_pai_automation_member_may_control_and_tune_but_not_configure() {
+    let mut groups = common();
+    groups.push(group(AUTOMATION, 0x7));
+    let f = automation_facts(&groups, Some(AUTOMATION));
+    assert!(f.automation_member, "{f:?}");
+    assert!(!f.pai_member && !f.interactive && !f.admin_member, "{f:?}");
+    assert!(allowed(&f, Action::Control), "{f:?}");
+    assert!(allowed(&f, Action::Tune), "{f:?}");
+    assert!(!allowed(&f, Action::Configure), "{f:?}");
+}
+
+/// Nobody else gets `tune` by being interactive or an administrator.
+#[test]
+fn au4_tune_is_refused_to_an_interactive_user_an_administrator_and_a_stranger() {
+    for f in [
+        facts(true, false, false),
+        facts(false, true, false),
+        facts(true, true, false),
+        facts(false, false, false),
+    ] {
+        assert!(!allowed(&f, Action::Tune), "{f:?}");
+    }
+}
+
+/// `pai` and LocalSystem keep `tune` (polkit gives `pai` AUTH_SELF_KEEP).
+#[test]
+fn au4_a_pai_member_and_local_system_may_tune() {
+    assert!(allowed(&facts(false, false, true), Action::Tune));
+    let system = TokenFacts::from_groups("S-1-5-18", &[], Some(PAI));
+    assert!(allowed(&system, Action::Tune), "{system:?}");
+}
+
+/// A token holding the SID is not a member when the lookup found no such
+/// group, when the entry is deny-only, or when it is another group's SID.
+#[test]
+fn au4_membership_needs_the_looked_up_sid_enabled_and_not_deny_only() {
+    let mut groups = common();
+    groups.push(group(AUTOMATION, 0x7));
+    assert!(!automation_facts(&groups, None).automation_member);
+    assert!(!automation_facts(&groups, Some("S-1-5-21-1-2-3-9999")).automation_member);
+    let mut deny = common();
+    deny.push(group(AUTOMATION, 0x10)); // SE_GROUP_USE_FOR_DENY_ONLY
+    assert!(!automation_facts(&deny, Some(AUTOMATION)).automation_member);
+    let mut off = common();
+    off.push(group(AUTOMATION, 0x0)); // not enabled
+    assert!(!automation_facts(&off, Some(AUTOMATION)).automation_member);
+}
+
+/// The ACE: the client's rights (never create-instance), after the `NU`
+/// deny, once, and the base list unchanged when the group is not found.
+#[test]
+fn au4_the_pipe_sddl_gives_the_group_the_client_s_rights_after_the_deny() {
+    let sddl = pipe_sddl(Some(AUTOMATION));
+    let list = aces(&sddl);
+    assert_eq!(
+        list.first(),
+        Some(&("D".into(), "".into(), "GA".into(), "NU".into())),
+        "{sddl:?}"
+    );
+    let mine: Vec<_> = list.iter().filter(|a| a.3 == AUTOMATION).collect();
+    assert_eq!(mine.len(), 1, "{sddl:?}");
+    let (kind, flags, rights, _) = mine[0];
+    assert_eq!((kind.as_str(), flags.as_str()), ("A", ""));
+    let mask = u32::from_str_radix(rights.trim_start_matches("0x"), 16).expect("hex rights");
+    assert_eq!(mask, CLIENT_ACCESS, "{sddl:?}");
+    assert_eq!(mask & 0x4, 0, "FILE_CREATE_PIPE_INSTANCE: {sddl:?}");
+    let base: Vec<_> = list.iter().filter(|a| a.3 != AUTOMATION).cloned().collect();
+    assert_eq!(base, aces(PIPE_SDDL), "the other ACEs are unchanged");
+}
+
+#[test]
+fn au4_the_pipe_sddl_without_the_sid_is_the_base_one() {
+    assert_eq!(pipe_sddl(None), PIPE_SDDL);
+}
+
+/// Text pins on the Win32 side (compiled on Windows only): the SID is looked
+/// up by name for each connection and again when the pipe is built, and the
+/// descriptor comes from `pipe_sddl`, not the constant.
+#[test]
+fn au4_the_pipe_server_looks_the_group_up_and_builds_the_descriptor_from_it() {
+    let src = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/manager/windows/pipe_server.rs"),
+    )
+    .expect("pipe_server.rs");
+    let prod = &src[..src.find("\n#[cfg(test)]").unwrap_or(src.len())];
+    let serve = &prod[prod.find("pub fn serve(").expect("fn serve")..];
+    let serve = &serve[..serve.find("\n}\n").expect("end of serve")];
+    assert!(serve.contains("pipe_sddl("), "serve:\n{serve}");
+    assert!(
+        serve.contains("AUTOMATION_GROUP") && serve.contains("group_sid("),
+        "serve does not look the group's SID up:\n{serve}"
+    );
+    assert!(
+        !serve.contains("from_sddl(PIPE_SDDL)"),
+        "serve still uses the constant:\n{serve}"
+    );
+    let cf = &prod[prod.find("fn client_facts(").expect("fn client_facts")..];
+    let cf = &cf[..cf.find("\n}\n").expect("end of client_facts")];
+    assert!(
+        cf.contains("AUTOMATION_GROUP") && cf.contains("from_groups_with_automation("),
+        "client_facts:\n{cf}"
+    );
 }

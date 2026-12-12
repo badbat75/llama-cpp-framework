@@ -99,13 +99,27 @@ pub struct TokenFacts {
     pub admin_member: bool,
     /// The local group `pai` is in the token, enabled.
     pub pai_member: bool,
+    /// The local group `pai-automation` is in the token, enabled (AU4).
+    pub automation_member: bool,
 }
 
 impl TokenFacts {
     /// The facts of a token of user `sid` with `groups` (`TokenUser`,
     /// `TokenGroups`); `pai` is the SID of the local group `pai`, None when
-    /// it was not found.
+    /// it was not found. The group `pai-automation` is not looked up, so the
+    /// token is not one of its members.
     pub fn from_groups(sid: &str, groups: &[TokenGroup], pai: Option<&str>) -> TokenFacts {
+        TokenFacts::from_groups_with_automation(sid, groups, pai, None)
+    }
+
+    /// [`TokenFacts::from_groups`] with the SID of the local group
+    /// `pai-automation`, None when it was not found (AU4).
+    pub fn from_groups_with_automation(
+        sid: &str,
+        groups: &[TokenGroup],
+        pai: Option<&str>,
+        automation: Option<&str>,
+    ) -> TokenFacts {
         let has = |wanted: &str, mask: u32| {
             groups
                 .iter()
@@ -129,21 +143,42 @@ impl TokenFacts {
                 SE_GROUP_ENABLED | SE_GROUP_USE_FOR_DENY_ONLY,
             ),
             pai_member: pai.is_some_and(enabled),
+            automation_member: automation.is_some_and(enabled),
         }
     }
 }
 
+/// The name of the local group of the unattended clients (AU4).
+pub const AUTOMATION_GROUP: &str = "pai-automation";
+
+/// The pipe's SDDL with an ACE for the group `pai-automation` when its SID
+/// was found (AU4): the same client rights the interactive users' ACE gives
+/// (`0x12008b`, `pai_core::client::pipe::CLIENT_ACCESS`, never
+/// `FILE_CREATE_PIPE_INSTANCE`), after the `NU` deny. Without the SID the
+/// base [`PIPE_SDDL`], and the group's tokens get only what the base ACEs
+/// already give them.
+pub fn pipe_sddl(automation: Option<&str>) -> String {
+    match automation {
+        Some(sid) => format!("{PIPE_SDDL}(A;;0x12008b;;;{sid})"),
+        None => PIPE_SDDL.to_string(),
+    }
+}
+
 /// Whether a caller with `facts` may do `action`: control is any interactive
-/// user (an administrator, or a member of `pai`), configure a member of the
-/// local group `pai` (what `Authenticate` checks on the web sign-in), plus
-/// LocalSystem, whose own token holds no group of the machine.
+/// user, an administrator, or a member of `pai` or of `pai-automation`;
+/// configure a member of the local group `pai` (what `Authenticate` checks on
+/// the web sign-in), plus LocalSystem, whose own token holds no group of the
+/// machine; tune (ARCHITECTURE.md "Unattended clients") a member of either
+/// group, plus LocalSystem.
 pub fn allowed(facts: &TokenFacts, action: Action) -> bool {
     match action {
-        Action::Control => facts.interactive || facts.admin_member || facts.pai_member,
+        Action::Control => {
+            facts.interactive || facts.admin_member || facts.pai_member || facts.automation_member
+        }
         Action::Configure => facts.pai_member || facts.sid == SID_LOCAL_SYSTEM,
-        // The Windows arm of the tune right: AU4 gives it its group
-        // (ARCHITECTURE.md "Unattended clients").
-        Action::Tune => false,
+        Action::Tune => {
+            facts.pai_member || facts.automation_member || facts.sid == SID_LOCAL_SYSTEM
+        }
     }
 }
 
