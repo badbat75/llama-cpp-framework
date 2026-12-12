@@ -528,3 +528,39 @@ fn m1b_a_stale_bucket_reads_as_a_gap() {
         "no bucket carries the old sample"
     );
 }
+
+/// M2: a step back of 30 s still folds: the bucket of the earlier time takes
+/// the new value into its min, max and count. (A day-one guard: M1's `add`
+/// already judges a slot by its start.)
+#[test]
+fn m2_a_step_back_of_30s_still_folds() {
+    let mut h = History::new();
+    assert!(h.add("cpu", 1000, 10));
+    assert!(h.add("cpu", 1030, 50));
+    assert!(h.add("cpu", 1000, 3));
+    let b = h.buckets("cpu", 0, 1000);
+    let last = b.last().unwrap();
+    assert_eq!(last.start, 1000);
+    assert_eq!((last.min, last.max, last.count), (3, 10, 2), "{last:?}");
+    assert_eq!(last.avg, 6.5);
+}
+
+/// M2: a step forward of 2 h leaves the buckets between as gaps. (A day-one
+/// guard, as above.)
+#[test]
+fn m2_a_step_forward_of_2h_leaves_gaps() {
+    let mut h = History::new();
+    h.add("cpu", 1000, 10);
+    h.add("cpu", 1000 + 7200, 20);
+    for tier in [1, 2] {
+        let b = h.buckets("cpu", tier, 1000 + 7200);
+        let filled: Vec<u64> = b.iter().filter(|x| x.count > 0).map(|x| x.start).collect();
+        let step = TIERS[tier].step_s;
+        assert_eq!(
+            filled,
+            vec![1000 / step * step, 8200 / step * step],
+            "tier {tier}"
+        );
+        assert!(b.iter().filter(|x| x.count == 0).count() >= b.len() - 2);
+    }
+}

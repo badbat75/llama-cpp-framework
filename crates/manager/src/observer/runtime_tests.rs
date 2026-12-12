@@ -243,6 +243,7 @@ fn drive(
         journal: &NoJournal,
         members: &members,
         clock: &clk,
+        sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
     };
     let mut out = Vec::new();
     let r = follow_loop(&mut out, &mut src, engine, "alice", &deps);
@@ -269,6 +270,7 @@ fn lv2c_a_quiet_log_gets_a_heartbeat_frame_every_15s() {
         journal: &NoJournal,
         members: &members,
         clock: &clk,
+        sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
     };
     let mut out = Vec::new();
     follow_loop(&mut out, &mut src, false, "alice", &deps).unwrap();
@@ -540,7 +542,16 @@ fn lv2c_a_tail_end_to_end_over_a_socket_pair() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
     let j = sh(&two_entries(), 5000, 1 << 20, 1 << 20);
     let res = std::thread::scope(|s| {
-        let h = s.spawn(|| serve_unix(&mut srv, me(), BOUND, &j, &Yes));
+        let h = s.spawn(|| {
+            serve_unix_with_sampler(
+                &mut srv,
+                me(),
+                BOUND,
+                &j,
+                &Yes,
+                &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+            )
+        });
         ask(
             &mut cli,
             &json!({"Tail": {"log": "gateway", "principal": "alice", "lines": 10}}),
@@ -564,7 +575,16 @@ fn lv2c_a_follow_end_to_end_over_a_socket_pair_ends_with_the_child() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
     let j = sh(&two_entries(), 5000, 1 << 20, 1 << 20);
     let res = std::thread::scope(|s| {
-        let h = s.spawn(|| serve_unix(&mut srv, me(), BOUND, &j, &Yes));
+        let h = s.spawn(|| {
+            serve_unix_with_sampler(
+                &mut srv,
+                me(),
+                BOUND,
+                &j,
+                &Yes,
+                &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+            )
+        });
         ask(
             &mut cli,
             &json!({"Follow": {"log": "gateway", "principal": "alice", "after": null}}),
@@ -590,7 +610,16 @@ fn lv2c_a_non_member_gets_the_not_authorized_frame_over_the_socket() {
     let (mut srv, mut cli) = UnixStream::pair().unwrap();
     let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
     let res = std::thread::scope(|s| {
-        let h = s.spawn(|| serve_unix(&mut srv, me(), BOUND, &j, &No));
+        let h = s.spawn(|| {
+            serve_unix_with_sampler(
+                &mut srv,
+                me(),
+                BOUND,
+                &j,
+                &No,
+                &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+            )
+        });
         ask(
             &mut cli,
             &json!({"Tail": {"log": "gateway", "principal": "mallory", "lines": 10}}),
@@ -609,7 +638,14 @@ fn lv2c_a_peer_of_another_uid_is_closed_unread_over_the_socket() {
         &mut cli,
         &json!({"Tail": {"log": "gateway", "principal": "alice", "lines": 10}}),
     );
-    let res = serve_unix(&mut srv, me() + 1, BOUND, &j, &Yes);
+    let res = serve_unix_with_sampler(
+        &mut srv,
+        me() + 1,
+        BOUND,
+        &j,
+        &Yes,
+        &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+    );
     assert!(res.is_ok(), "{res:?}");
     drop(srv);
     assert!(
@@ -623,7 +659,14 @@ fn lv2c_a_silent_peer_times_out_and_frees_its_slot() {
     let (mut srv, _cli) = UnixStream::pair().unwrap();
     let j = sh("exit 7", 5000, 1 << 20, 1 << 20);
     let t = Instant::now();
-    let res = serve_unix(&mut srv, me(), Duration::from_millis(150), &j, &Yes);
+    let res = serve_unix_with_sampler(
+        &mut srv,
+        me(),
+        Duration::from_millis(150),
+        &j,
+        &Yes,
+        &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+    );
     match res {
         Err(ObserverError::Io(e)) => assert!(
             matches!(
@@ -674,6 +717,7 @@ fn lv2e_quiet_follow(
                 journal: &journal,
                 members: &*members,
                 clock: &clk,
+                sampler: &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
             };
             serve_connection(&mut srv, me(), me(), &deps)
         })
@@ -936,7 +980,14 @@ fn lv2e_serve_unix_sets_a_write_timeout_on_the_stream() {
         &mut cli,
         &json!({"Tail": {"log": "gateway", "principal": "mallory", "lines": 10}}),
     );
-    let _ = serve_unix(&mut srv, me(), BOUND, &j, &No);
+    let _ = serve_unix_with_sampler(
+        &mut srv,
+        me(),
+        BOUND,
+        &j,
+        &No,
+        &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+    );
     let t = srv.write_timeout().unwrap();
     assert!(t.is_some(), "no write timeout on the served stream");
 }
@@ -950,7 +1001,14 @@ fn lv2e_a_peer_that_stops_reading_ends_its_follow_within_a_bound() {
         let big = "x".repeat(1500);
         let script = format!("while :; do printf '%s\\n' '{}'; done", entry("c", &big));
         let j = sh(&script, 5000, 1 << 20, 1 << 20);
-        let r = serve_unix(&mut srv, me(), BOUND, &j, &Yes);
+        let r = serve_unix_with_sampler(
+            &mut srv,
+            me(),
+            BOUND,
+            &j,
+            &Yes,
+            &crate::observer::sampler::Sampler::new(std::path::PathBuf::new()),
+        );
         let _ = tx.send(r);
     });
     ask(

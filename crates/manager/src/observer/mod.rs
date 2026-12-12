@@ -15,6 +15,8 @@ use std::io::{self, BufRead, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+pub mod sampler;
+
 #[cfg(test)]
 mod tests;
 
@@ -41,6 +43,9 @@ pub enum ObserverError {
     BadCursor,
     /// The principal is not a member of `pai`.
     NotAuthorized,
+    /// A metrics request whose arguments do not parse: a `principal` that is
+    /// no string (ARCHITECTURE.md, "The wire").
+    MetricsBadRequest,
     /// The journal child or the stream failed.
     Io(io::Error),
 }
@@ -53,7 +58,8 @@ impl PartialEq for ObserverError {
             (Self::Euid0, Self::Euid0)
             | (Self::BadRequest, Self::BadRequest)
             | (Self::BadCursor, Self::BadCursor)
-            | (Self::NotAuthorized, Self::NotAuthorized) => true,
+            | (Self::NotAuthorized, Self::NotAuthorized)
+            | (Self::MetricsBadRequest, Self::MetricsBadRequest) => true,
             (Self::Io(a), Self::Io(b)) => a.kind() == b.kind(),
             _ => false,
         }
@@ -91,6 +97,10 @@ pub struct Deps<'a> {
     pub journal: &'a dyn Journal,
     pub members: &'a dyn Members,
     pub clock: &'a dyn Clock,
+    // The sampler the `Live` request answers from, which the role's 1 s
+    // thread steps (ARCHITECTURE.md, "Always running, and the node's
+    // metrics").
+    pub sampler: &'a sampler::Sampler,
 }
 
 /// The most lines a tail answer holds (ARCHITECTURE.md, LV "Bounds").
@@ -116,6 +126,7 @@ const CURSOR_MAX: usize = 512;
 const BAD_REQUEST_KEY: &str = "log-bad-request";
 const BAD_CURSOR_KEY: &str = "log-bad-cursor";
 const NOT_AUTHORIZED_KEY: &str = "not-authorized";
+const METRICS_BAD_REQUEST_KEY: &str = "metrics-bad-request";
 
 /// The role refuses to run as root: euid 0 stops it before it serves anyone.
 pub fn check_euid(euid: u32) -> Result<(), ObserverError> {
@@ -197,27 +208,51 @@ fn valid_cursor(cursor: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b';' | b'_' | b'-'))
 }
 
-/// The observer's two requests, externally tagged in the frame's body.
+/// The observer's requests, externally tagged in the frame's body.
 enum Request {
     Tail { log: Log, lines: usize },
     Follow { log: Log, after: Option<String> },
+    // The node's live sample: the newest one, or null before the first step.
+    Live,
 }
 
-/// The request a frame's body holds, with the principal the bff vouches for,
-/// None when it holds none: a body that is no JSON object of the two tags, a
-/// `log` the observer does not serve, a `principal` that is no string, a
-/// `lines` that is no count of 1 to [`TAIL_LINES`]. The instance id is
-/// checked where the argv is built, not here.
-fn parse_request(body: &[u8]) -> Option<(Request, String)> {
-    let v: Value = serde_json::from_slice(body).ok()?;
+/// The request a frame's body holds, with the principal the bff vouches for.
+/// A `Live` body whose `principal` is no string, or which is no object naming
+/// one, is the metrics refusal ([`ObserverError::MetricsBadRequest`]),
+/// answered before any membership check (ARCHITECTURE.md, "The wire"); a
+/// body that is no JSON object of the known tags, a `log` the observer does
+/// not serve, a `principal` that is no string on a log request, or a `lines`
+/// that is no count of 1 to [`TAIL_LINES`] is [`ObserverError::BadRequest`].
+/// The instance id is checked where the argv is built, not here.
+fn parse_request(body: &[u8]) -> Result<(Request, String), ObserverError> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| ObserverError::BadRequest)?;
+    if v.get("Live").is_some() {
+        let principal = v["Live"]
+            .get("principal")
+            .and_then(Value::as_str)
+            .ok_or(ObserverError::MetricsBadRequest)?;
+        return Ok((Request::Live, principal.to_string()));
+    }
     let tail = v.get("Tail").is_some();
-    let args = v.get("Tail").or_else(|| v.get("Follow"))?;
-    let log = parse_log(args.get("log")?)?;
-    let principal = args.get("principal")?.as_str()?.to_string();
+    let args = v
+        .get("Tail")
+        .or_else(|| v.get("Follow"))
+        .ok_or(ObserverError::BadRequest)?;
+    let log = parse_log(args.get("log").ok_or(ObserverError::BadRequest)?)
+        .ok_or(ObserverError::BadRequest)?;
+    let principal = args
+        .get("principal")
+        .and_then(Value::as_str)
+        .ok_or(ObserverError::BadRequest)?
+        .to_string();
     let request = if tail {
-        let lines = usize::try_from(args.get("lines")?.as_u64()?).ok()?;
+        let lines = args
+            .get("lines")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(ObserverError::BadRequest)?;
         if !(1..=TAIL_LINES).contains(&lines) {
-            return None;
+            return Err(ObserverError::BadRequest);
         }
         Request::Tail { log, lines }
     } else {
@@ -225,11 +260,11 @@ fn parse_request(body: &[u8]) -> Option<(Request, String)> {
             log,
             after: match args.get("after") {
                 None | Some(Value::Null) => None,
-                Some(value) => Some(value.as_str()?.to_string()),
+                Some(value) => Some(value.as_str().ok_or(ObserverError::BadRequest)?.to_string()),
             },
         }
     };
-    Some((request, principal))
+    Ok((request, principal))
 }
 
 /// The `log` enum of a request: the wire words of the three services, or an
@@ -280,6 +315,7 @@ fn error_key(error: &ObserverError) -> &'static str {
         ObserverError::BadRequest => BAD_REQUEST_KEY,
         ObserverError::BadCursor => BAD_CURSOR_KEY,
         ObserverError::NotAuthorized => NOT_AUTHORIZED_KEY,
+        ObserverError::MetricsBadRequest => METRICS_BAD_REQUEST_KEY,
         ObserverError::Euid0 | ObserverError::Io(_) => BAD_REQUEST_KEY,
     }
 }
@@ -319,8 +355,9 @@ pub fn serve_connection<S: Read + Write>(
         // A frame over the cap: the stream cannot be trusted.
         Err(FrameError::TooLong(_)) => return Err(ObserverError::BadRequest),
     };
-    let Some((request, principal)) = parse_request(&body) else {
-        return refuse(stream, ObserverError::BadRequest);
+    let (request, principal) = match parse_request(&body) {
+        Ok(request) => request,
+        Err(error) => return refuse(stream, error),
     };
     // Only members of `pai` read, the principal the bff vouches for
     // (ARCHITECTURE.md, LV "Who may read").
@@ -332,6 +369,7 @@ pub fn serve_connection<S: Read + Write>(
         Request::Follow { log, after } => {
             serve_follow(stream, &log, after.as_deref(), &principal, deps)
         }
+        Request::Live => serve_live(stream, deps),
     }
 }
 
@@ -543,6 +581,13 @@ fn serve_follow<S: Write>(
         .map_err(ObserverError::Io)?;
     let engine = matches!(log, Log::Instance(_));
     follow_loop(stream, &mut *source, engine, principal, deps)
+}
+
+/// The `Live` answer: one frame, the sampler's newest sample in the wire
+/// shape (null before the first step) and `done` true, then the connection
+/// ends (ARCHITECTURE.md, "The wire").
+fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError> {
+    write_frame(stream, deps.sampler.live().to_string().as_bytes()).map_err(ObserverError::Io)
 }
 
 /// The body of a follow frame: `lines` as `{"text": ...}` elements and the

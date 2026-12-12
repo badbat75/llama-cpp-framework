@@ -845,6 +845,11 @@ manager-observer-no-socket = "the log observer was not given its socket by syste
 manager-observer-no-account = "the log observer has no peer to serve: the private-ai-bff account is missing"
 manager-observer-failed = "the log observer cannot serve its clients: {0}"
 
+# The observer's sampling loop (M2d): a step whose read panicked prints this
+# one line on stderr and the sampling goes on (ARCHITECTURE.md "Always
+# running, and the node's metrics", "The sampling").
+observer-sample-panicked = "The metrics sampler failed one step; sampling goes on."
+
 # The gateway's four figures as `pai node show` prints them (GQ4,
 # ARCHITECTURE.md "Waiting for a place"): one line each, the figure in use,
 # the unit a literal of the text. {0} is the figure in use.

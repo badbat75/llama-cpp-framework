@@ -531,18 +531,21 @@ impl Clock for Uptime {
     }
 }
 
-/// One connection on a unix socket: the peer's uid by `SO_PEERCRED` against
-/// `bff_uid` (a foreign peer closed unread), a read timeout of
-/// `read_timeout` so a silent peer frees its slot (`Err(Io)` of kind
-/// TimedOut or WouldBlock), a write timeout of [`WRITE_TIMEOUT`] so a peer
-/// that stops reading ends its connection, then the core's request, tail or
-/// follow.
-pub fn serve_unix(
+/// The one entry point for one connection on a unix socket: the peer's uid
+/// by `SO_PEERCRED` against `bff_uid` (a foreign peer closed unread), a read
+/// timeout of `read_timeout` so a silent peer frees its slot (`Err(Io)` of
+/// kind TimedOut or WouldBlock), a write timeout of [`WRITE_TIMEOUT`] so a
+/// peer that stops reading ends its connection, then the core's request, tail
+/// or follow. The sampler is what the `Live` request answers from, which the
+/// role steps once a second over the node's root (ARCHITECTURE.md, "Always
+/// running, and the node's metrics").
+pub fn serve_unix_with_sampler(
     stream: &mut UnixStream,
     bff_uid: u32,
     read_timeout: Duration,
     journal: &ChildJournal,
     members: &dyn Members,
+    sampler: &super::sampler::Sampler,
 ) -> Result<(), ObserverError> {
     // A silent peer frees its slot: the request read carries the timeout.
     stream
@@ -558,6 +561,7 @@ pub fn serve_unix(
         journal,
         members,
         clock: &Uptime,
+        sampler,
     };
     // A peer of another uid is closed unread inside the core.
     serve_connection(stream, peer, bff_uid, &deps)

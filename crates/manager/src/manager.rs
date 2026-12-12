@@ -634,22 +634,24 @@ pub(crate) fn instance_launch(
 /// node's metrics"): the log screen's reader, started with the manager at
 /// boot and kept running by its unit. It refuses root, takes the socket
 /// systemd passed (LISTEN_PID, LISTEN_FDS, fd 3), checks every peer's uid
-/// against the bff's, and serves at most 16 connections at once; the accept
-/// blocks and the role runs until the unit stops it. No test covers this
-/// wiring; LV3's deploy check runs it.
+/// against the bff's, and serves at most 16 connections at once; a thread of
+/// its own steps the node's sampler once a second ("The sampling"), and the
+/// `Live` request answers from it. The accept blocks and the role runs until
+/// the unit stops it. No test covers this wiring; LV3's deploy check runs it.
 #[cfg(target_os = "linux")]
 fn observer_role() -> Result<i32, (i32, String)> {
     use crate::observer::runtime::{
         accept_error_ends_the_role, handle_accept, listen_fds, uid_of_account, ChildJournal,
         SystemMembers,
     };
+    use crate::observer::sampler::{next_deadline, Sampler};
     use crate::observer::{check_euid, ConnLimit};
     use crate::strings;
     use std::io;
     use std::os::unix::io::FromRawFd;
     use std::os::unix::net::UnixListener;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant, SystemTime};
 
     let failed = |e: io::Error| {
         (
@@ -705,6 +707,28 @@ fn observer_role() -> Result<i32, (i32, String)> {
     // seventeenth is closed at accept. The limit outlives every connection
     // thread, which holds its slot for the connection's life.
     let limit: &'static ConnLimit = Box::leak(Box::new(ConnLimit::new(16)));
+    // The node's live samples: one thread steps the sampler over the real
+    // root once a second (ARCHITECTURE.md, "Always running, and the node's
+    // metrics": "The sampling"), the period kept by the deadline on the
+    // monotonic clock and each sample stamped with the wall clock. The
+    // sampler outlives every connection thread, which answers `Live` from
+    // it, as the limit does.
+    let sampler: &'static Sampler =
+        Box::leak(Box::new(Sampler::new(std::path::PathBuf::from("/"))));
+    std::thread::spawn(move || {
+        let mut next = Instant::now();
+        loop {
+            sampler.step_guarded(SystemTime::now());
+            // The deadline, not a sleep after the work: a step that ran past
+            // its deadline skips the sleep and steps again at once, and one
+            // that ran a whole period past it moves the deadline to one
+            // period past now instead of catching up in a burst.
+            next = next_deadline(next, Instant::now());
+            if let Some(wait) = next.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+            }
+        }
+    });
     // The read timeout: a peer that connects and sends no request would hold
     // its slot forever; past this wait the request read times out and the slot
     // is freed. The bff sends its request at once, so this only catches a peer
@@ -723,12 +747,13 @@ fn observer_role() -> Result<i32, (i32, String)> {
                     stream,
                     limit,
                     move |mut stream| {
-                        let _ = crate::observer::runtime::serve_unix(
+                        let _ = crate::observer::runtime::serve_unix_with_sampler(
                             &mut stream,
                             bff_uid,
                             read_timeout,
                             &journal,
                             &*members,
+                            sampler,
                         );
                     },
                     |job| std::thread::Builder::new().spawn(job).map(|_| ()),
