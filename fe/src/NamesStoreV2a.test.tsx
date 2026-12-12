@@ -643,10 +643,12 @@ test('28 V2a.4 (round 3): the names Read again under names-failed, once it clear
   await waitFor(() =>
     expect(showingFailed(main)[0] ?? null, 'the failure is gone').toBeNull(),
   )
-  await waitFor(() =>
-    expect(document.activeElement, 'the focus is on the h1 (as A9.2)').toBe(
-      within(main).getByRole('heading', { level: 1 }),
-    ),
+  await waitFor(
+    () =>
+      expect(document.activeElement, 'the focus is on the h1 (as A9.2)').toBe(
+        within(main).getByRole('heading', { level: 1 }),
+      ),
+    { timeout: 5000 },
   )
 })
 

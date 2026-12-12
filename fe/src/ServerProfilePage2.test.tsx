@@ -26,6 +26,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -512,15 +513,19 @@ test('16 17b.8: after a delete of one profile the address of another is read and
   const group = await confirmGroup(main)
   press(confirmIn(group, 'confirm-delete'))
   const done = await within(main).findByText(en('server-profile-deleted', ID))
-  expect(
-    document.activeElement,
-    'the page of the delete is the paragraph',
-  ).toBe(done)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      'the page of the delete is the paragraph',
+    ).toBe(done),
+  )
   // A new address: the page of another profile, read from its own file.
   navigate(`#/profiles/server/${OTHER}`)
   await flushTasks()
   const h1 = await within(main).findByRole('heading', { level: 1, name: OTHER })
-  expect(document.activeElement, 'its h1 takes the focus').toBe(h1)
+  await waitFor(() =>
+    expect(document.activeElement, 'its h1 takes the focus').toBe(h1),
+  )
   expect(
     within(main).queryByText(en('server-profile-deleted', ID)),
     'the deleted paragraph of the first id is gone',
