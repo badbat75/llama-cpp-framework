@@ -891,10 +891,17 @@ describe('68 GQ review', () => {
   })
 
   test('D1 (GQ.5): a save clears the hold, the next nav click leaves', async () => {
-    await loaded(savedWith(body({ inFlight: 64 }, 'inactive', 'g2')))
+    const { bff } = await loaded(
+      savedWith(body({ inFlight: 64 }, 'inactive', 'g2')),
+    )
     set('inFlight', '64')
     clickSave()
     await gw.findByText(en('settings-gateway-settings-saved-stopped'))
+    // The hold clears when the re-read lands as the new base: wait for it.
+    await waitFor(() => expect(bff.to('GET', GET).length).toBeGreaterThan(1))
+    await waitFor(() =>
+      expect(save().getAttribute('aria-disabled')).toBe('true'),
+    )
     navigate('#/about')
     await screen.findByRole('heading', { level: 1, name: en('about-title') })
     expect(leaveDialog()).toBeNull()
