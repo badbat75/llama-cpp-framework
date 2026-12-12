@@ -2742,8 +2742,11 @@ fn au4_membership_needs_the_looked_up_sid_enabled_and_not_deny_only() {
     assert!(!automation_facts(&groups, None).automation_member);
     assert!(!automation_facts(&groups, Some("S-1-5-21-1-2-3-9999")).automation_member);
     let mut deny = common();
-    deny.push(group(AUTOMATION, 0x10)); // SE_GROUP_USE_FOR_DENY_ONLY
+    deny.push(group(AUTOMATION, 0x10)); // deny-only, ENABLED clear
     assert!(!automation_facts(&deny, Some(AUTOMATION)).automation_member);
+    let mut enabled_deny = common();
+    enabled_deny.push(group(AUTOMATION, 0x17)); // ENABLED (0x4) plus deny-only (0x10)
+    assert!(!automation_facts(&enabled_deny, Some(AUTOMATION)).automation_member);
     let mut off = common();
     off.push(group(AUTOMATION, 0x0)); // not enabled
     assert!(!automation_facts(&off, Some(AUTOMATION)).automation_member);
