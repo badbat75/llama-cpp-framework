@@ -7199,6 +7199,23 @@ fn gq4_reply() -> pai_core::client::NodeSettingsReply {
             value: None,
             effective: 3600,
         },
+        // GQ7a STUB: the four keepalive members, set by GQ7b.
+        keepalive: pai_core::node_settings::FlagFigure {
+            value: None,
+            effective: true,
+        },
+        keepalive_idle: Figure {
+            value: None,
+            effective: 30,
+        },
+        keepalive_interval: Figure {
+            value: None,
+            effective: 10,
+        },
+        keepalive_count: Figure {
+            value: None,
+            effective: 3,
+        },
         revision: "gq4-rev".into(),
         reason: None,
     });

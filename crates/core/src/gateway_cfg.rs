@@ -37,6 +37,14 @@ const DEFAULT_BODY_SIZE: u32 = 32;
 /// `AffinityTtl` key takes when the file has none.
 pub const DEFAULT_AFFINITY_TTL: u32 = 3600;
 
+/// The keepalive defaults (GQ7a): the switch on, 30 s before the first probe,
+/// 10 s between probes, 3 probes. The design's figures, the ones
+/// `Limits::DESIGN` holds.
+const DEFAULT_KEEPALIVE: bool = true;
+const DEFAULT_KEEPALIVE_IDLE: u32 = 30;
+const DEFAULT_KEEPALIVE_INTERVAL: u32 = 10;
+const DEFAULT_KEEPALIVE_COUNT: u32 = 3;
+
 /// Where the gateway takes its backends from. `Manager` alone until step 14
 /// adds `director`, which is refused until then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +73,42 @@ pub struct Config {
     /// The idle time of a conversation's sticky entry, in seconds
     /// (`AffinityTtl`, 60 to 86400, GW5c).
     pub affinity_ttl: u32,
+    /// The keepalive switch (`Keepalive`, `true` or `false`, GQ7a).
+    pub keepalive: bool,
+    /// The keepalive idle time, in seconds (`KeepaliveIdle`, 10 to 7200,
+    /// GQ7a).
+    pub keepalive_idle: u32,
+    /// The time between the keepalive probes, in seconds
+    /// (`KeepaliveInterval`, 1 to 300, GQ7a).
+    pub keepalive_interval: u32,
+    /// The probes before a silent peer is dropped (`KeepaliveCount`, 1 to
+    /// 127, GQ7a).
+    pub keepalive_count: u32,
+}
+
+/// The judge of `Keepalive` (GQ7a): the word `true` or `false` exactly, as
+/// the framework's other INI booleans ([`ini::parse_bool`]), else its refusal
+/// key.
+pub fn judge_keepalive(value: &str) -> Result<bool, &'static str> {
+    ini::parse_bool(value).ok_or("gateway-keepalive-invalid")
+}
+
+/// The judge of `KeepaliveIdle` (GQ7a): whole seconds, 10 to 7200, else its
+/// refusal key.
+pub fn judge_keepalive_idle(value: i64) -> Result<u32, &'static str> {
+    figure(value, 10, 7200, "gateway-keepalive-idle-invalid")
+}
+
+/// The judge of `KeepaliveInterval` (GQ7a): whole seconds, 1 to 300, else its
+/// refusal key.
+pub fn judge_keepalive_interval(value: i64) -> Result<u32, &'static str> {
+    figure(value, 1, 300, "gateway-keepalive-interval-invalid")
+}
+
+/// The judge of `KeepaliveCount` (GQ7a): probes, 1 to 127, else its refusal
+/// key.
+pub fn judge_keepalive_count(value: i64) -> Result<u32, &'static str> {
+    figure(value, 1, 127, "gateway-keepalive-count-invalid")
 }
 
 /// The judge of `AffinityTtl` (GW5c): whole seconds, 60 to 86400, else its
@@ -117,11 +161,11 @@ fn figure_key(
     judge(number).map_err(|_| refused(GATEWAY, key))
 }
 
-/// The eight key lines the one setting `gateway` covers (GQ2b, GW5c,
-/// ARCHITECTURE.md "Waiting for a place"): the address, the four figures and
-/// the stickiness TTL, in this order. The section revision runs over them and
-/// nothing else.
-const SETTING_KEYS: [&str; 8] = [
+/// The twelve key lines the one setting `gateway` covers (GQ2b, GW5c, GQ7a,
+/// ARCHITECTURE.md "Waiting for a place"): the address, the four figures, the
+/// stickiness TTL and the keepalive's four members, in this order. The section
+/// revision runs over them and nothing else.
+const SETTING_KEYS: [&str; 12] = [
     "Bind",
     "Port",
     "Listen",
@@ -130,12 +174,16 @@ const SETTING_KEYS: [&str; 8] = [
     "QueueWait",
     "BodySize",
     "AffinityTtl",
+    "Keepalive",
+    "KeepaliveIdle",
+    "KeepaliveInterval",
+    "KeepaliveCount",
 ];
 
 /// The revision of the one setting `gateway` (GQ2b): the SHA-256, lowercase
-/// hex, of the eight lines of [`SETTING_KEYS`] as the section holds them, in
+/// hex, of the twelve lines of [`SETTING_KEYS`] as the section holds them, in
 /// this order, as `key=value` lines; a line the section does not hold is left
-/// out, and a line outside the eight (a comment, another key) moves no
+/// out, and a line outside the twelve (a comment, another key) moves no
 /// revision. The `gateway` save judges its `expected` against this and the
 /// figures' read ([`figures`]) answers it.
 pub fn setting_revision(text: &str) -> String {
@@ -197,6 +245,37 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
         };
         (figure, reason)
     };
+    let read_flag = |key: &str, default: bool, judge: fn(&str) -> Result<bool, &'static str>| {
+        let (flag, reason) = match section_key(text, key) {
+            None => (
+                crate::node_settings::FlagFigure {
+                    value: None,
+                    effective: default,
+                },
+                None,
+            ),
+            Some(value) => match judge(&value) {
+                Ok(effective) => (
+                    crate::node_settings::FlagFigure {
+                        value: Some(value),
+                        effective,
+                    },
+                    None,
+                ),
+                Err(refused) => (
+                    crate::node_settings::FlagFigure {
+                        value: Some(value.clone()),
+                        effective: default,
+                    },
+                    Some(crate::client::Reason {
+                        key: refused.to_string(),
+                        args: vec![value],
+                    }),
+                ),
+            },
+        };
+        (flag, reason)
+    };
     let (in_flight, mut reason) = read("InFlight", DEFAULT_IN_FLIGHT, judge_in_flight);
     let (queue_length, next) = read("QueueLength", DEFAULT_QUEUE_LENGTH, judge_queue_length);
     reason = reason.or(next);
@@ -206,12 +285,36 @@ pub fn figures(text: &str) -> crate::node_settings::GatewayFigures {
     reason = reason.or(next);
     let (affinity_ttl, next) = read("AffinityTtl", DEFAULT_AFFINITY_TTL, judge_affinity_ttl);
     reason = reason.or(next);
+    let (keepalive, next) = read_flag("Keepalive", DEFAULT_KEEPALIVE, judge_keepalive);
+    reason = reason.or(next);
+    let (keepalive_idle, next) = read(
+        "KeepaliveIdle",
+        DEFAULT_KEEPALIVE_IDLE,
+        judge_keepalive_idle,
+    );
+    reason = reason.or(next);
+    let (keepalive_interval, next) = read(
+        "KeepaliveInterval",
+        DEFAULT_KEEPALIVE_INTERVAL,
+        judge_keepalive_interval,
+    );
+    reason = reason.or(next);
+    let (keepalive_count, next) = read(
+        "KeepaliveCount",
+        DEFAULT_KEEPALIVE_COUNT,
+        judge_keepalive_count,
+    );
+    reason = reason.or(next);
     crate::node_settings::GatewayFigures {
         in_flight,
         queue_length,
         queue_wait,
         body_size,
         affinity_ttl,
+        keepalive,
+        keepalive_idle,
+        keepalive_interval,
+        keepalive_count,
         revision: setting_revision(text),
         reason,
     }
@@ -272,6 +375,10 @@ struct Scanned {
     queue_wait: u32,
     body_size: u32,
     affinity_ttl: u32,
+    keepalive: bool,
+    keepalive_idle: u32,
+    keepalive_interval: u32,
+    keepalive_count: u32,
 }
 
 /// The `[Gateway]` keys of an INI text, judged: a bad section or key is an
@@ -284,13 +391,17 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
         listen: DEFAULT_LISTEN,
         bind: None,
         port: None,
-        // The figures of the limits (GQ2a, GW5c), each judged; a
+        // The figures of the limits (GQ2a, GW5c, GQ7a), each judged; a
         // value out of its bounds is refused at the key's name.
         in_flight: DEFAULT_IN_FLIGHT,
         queue_length: DEFAULT_QUEUE_LENGTH,
         queue_wait: DEFAULT_QUEUE_WAIT,
         body_size: DEFAULT_BODY_SIZE,
         affinity_ttl: DEFAULT_AFFINITY_TTL,
+        keepalive: DEFAULT_KEEPALIVE,
+        keepalive_idle: DEFAULT_KEEPALIVE_IDLE,
+        keepalive_interval: DEFAULT_KEEPALIVE_INTERVAL,
+        keepalive_count: DEFAULT_KEEPALIVE_COUNT,
     };
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {
@@ -332,6 +443,24 @@ fn scan(text: &str) -> Result<Scanned, ConfigError> {
                 }
                 "AffinityTtl" => {
                     out.affinity_ttl = figure_key(value, "AffinityTtl", judge_affinity_ttl)?;
+                }
+                // The keepalive switch and its three figures (GQ7a), each
+                // judged; a value out of its bounds is refused at the key's
+                // name.
+                "Keepalive" => {
+                    out.keepalive =
+                        judge_keepalive(value).map_err(|_| refused(GATEWAY, "Keepalive"))?;
+                }
+                "KeepaliveIdle" => {
+                    out.keepalive_idle = figure_key(value, "KeepaliveIdle", judge_keepalive_idle)?;
+                }
+                "KeepaliveInterval" => {
+                    out.keepalive_interval =
+                        figure_key(value, "KeepaliveInterval", judge_keepalive_interval)?;
+                }
+                "KeepaliveCount" => {
+                    out.keepalive_count =
+                        figure_key(value, "KeepaliveCount", judge_keepalive_count)?;
                 }
                 other => return Err(refused(GATEWAY, other)),
             }
@@ -378,6 +507,10 @@ fn parse_given(
         queue_wait: scanned.queue_wait,
         body_size: scanned.body_size,
         affinity_ttl: scanned.affinity_ttl,
+        keepalive: scanned.keepalive,
+        keepalive_idle: scanned.keepalive_idle,
+        keepalive_interval: scanned.keepalive_interval,
+        keepalive_count: scanned.keepalive_count,
     })
 }
 

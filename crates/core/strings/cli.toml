@@ -833,6 +833,10 @@ gateway-queue-length-invalid = "the gateway's queue length is a whole number fro
 gateway-queue-wait-invalid = "the gateway's queue wait is a whole number of seconds from 1 to 3600: {0} is not"
 gateway-body-size-invalid = "the gateway's body size is a whole number of MiB from 1 to 1024: {0} is not"
 gateway-affinity-ttl-invalid = "the gateway's stickiness TTL is a whole number of seconds from 60 to 86400: {0} is not"
+gateway-keepalive-invalid = "the gateway's keepalive switch is the word true or false: {0} is not"
+gateway-keepalive-idle-invalid = "the gateway's keepalive idle time is a whole number of seconds from 10 to 7200: {0} is not"
+gateway-keepalive-interval-invalid = "the gateway's keepalive probe interval is a whole number of seconds from 1 to 300: {0} is not"
+gateway-keepalive-count-invalid = "the gateway's keepalive probe count is a whole number of probes from 1 to 127: {0} is not"
 gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait, bodySize and affinityTtl: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
 
 # NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.

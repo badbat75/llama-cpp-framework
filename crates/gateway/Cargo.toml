@@ -32,6 +32,9 @@ serde = "1"
 hyper = { version = "1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 http-body-util = "0.1.5"
+# The keepalive options of every socket (keepalive.rs, GQ7a); `all` adds the
+# probe count and the read-backs the tests use.
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 # The gateway.ini files of the GW3b tests, in a folder of their own.

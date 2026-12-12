@@ -709,3 +709,218 @@ fn gw5c_7_the_affinity_ttl_refusal_key_has_a_text_in_cli_toml() {
         "gateway-affinity-ttl-invalid has no text in cli.toml"
     );
 }
+
+// ── GQ7a: the keepalive members ──────────────────────────────────────────
+
+/// GQ7a: a file without the four keys gives on, 30 s, 10 s, 3 probes.
+#[test]
+fn gq7a_1_the_keepalive_defaults_are_on_30_10_3() {
+    let config = parse("[Gateway]\nListen = 127.0.0.1:23600\n").expect("parses");
+    assert!(config.keepalive, "Keepalive defaults to on");
+    assert_eq!(config.keepalive_idle, 30, "KeepaliveIdle defaults to 30");
+    assert_eq!(config.keepalive_interval, 10, "KeepaliveInterval to 10");
+    assert_eq!(config.keepalive_count, 3, "KeepaliveCount to 3");
+}
+
+/// GQ7a: the four keys are read, with values no default produces.
+#[test]
+fn gq7a_2_the_keepalive_keys_are_read() {
+    let config = parse(
+        "[Gateway]\nKeepalive = false\nKeepaliveIdle = 37\nKeepaliveInterval = 7\nKeepaliveCount = 5\n",
+    )
+    .expect("parses");
+    assert!(!config.keepalive, "Keepalive = false is read");
+    assert_eq!(config.keepalive_idle, 37);
+    assert_eq!(config.keepalive_interval, 7);
+    assert_eq!(config.keepalive_count, 5);
+    let on = parse("[Gateway]\nKeepalive = true\n").expect("parses");
+    assert!(on.keepalive);
+}
+
+/// GQ7a: each figure takes its bounds and refuses the value just past them,
+/// naming its own key.
+#[test]
+fn gq7a_3_each_keepalive_figure_takes_its_bounds_and_refuses_past_them() {
+    let cases: [(&str, [&str; 2], [&str; 4]); 3] = [
+        ("KeepaliveIdle", ["10", "7200"], ["9", "7201", "0", "-1"]),
+        ("KeepaliveInterval", ["1", "300"], ["0", "301", "-1", "1.5"]),
+        ("KeepaliveCount", ["1", "127"], ["0", "128", "-1", "ten"]),
+    ];
+    for (key, good, bad) in cases {
+        for text in good {
+            assert!(
+                parse(&format!("[Gateway]\n{key} = {text}\n")).is_ok(),
+                "{key} = {text} parses"
+            );
+        }
+        for text in bad {
+            assert_eq!(
+                parse(&format!("[Gateway]\n{key} = {text}\n")),
+                Err(refused("Gateway", key)),
+                "{key} = {text} is refused at its key"
+            );
+        }
+    }
+}
+
+/// GQ7a: `Keepalive` is `true` or `false` exactly; another word, or an empty
+/// value, is refused at its key.
+#[test]
+fn gq7a_4_a_bad_keepalive_word_is_refused_naming_its_key() {
+    for good in ["true", "false"] {
+        assert!(
+            parse(&format!("[Gateway]\nKeepalive = {good}\n")).is_ok(),
+            "Keepalive = {good} parses"
+        );
+    }
+    for bad in ["yes", "1", "on", "TRUE", "30", ""] {
+        assert_eq!(
+            parse(&format!("[Gateway]\nKeepalive = {bad}\n")),
+            Err(refused("Gateway", "Keepalive")),
+            "Keepalive = {bad:?} is refused"
+        );
+    }
+}
+
+/// GQ7a: the four judges, each with its own refusal key and bounds.
+#[test]
+fn gq7a_5_the_keepalive_judges_have_their_own_keys_and_bounds() {
+    assert_eq!(judge_keepalive("true"), Ok(true));
+    assert_eq!(judge_keepalive("false"), Ok(false));
+    assert_eq!(judge_keepalive("maybe"), Err("gateway-keepalive-invalid"));
+    assert_eq!(judge_keepalive_idle(10), Ok(10));
+    assert_eq!(judge_keepalive_idle(7200), Ok(7200));
+    assert_eq!(
+        judge_keepalive_idle(9),
+        Err("gateway-keepalive-idle-invalid")
+    );
+    assert_eq!(
+        judge_keepalive_idle(7201),
+        Err("gateway-keepalive-idle-invalid")
+    );
+    assert_eq!(judge_keepalive_interval(1), Ok(1));
+    assert_eq!(judge_keepalive_interval(300), Ok(300));
+    assert_eq!(
+        judge_keepalive_interval(0),
+        Err("gateway-keepalive-interval-invalid")
+    );
+    assert_eq!(
+        judge_keepalive_interval(301),
+        Err("gateway-keepalive-interval-invalid")
+    );
+    assert_eq!(judge_keepalive_count(1), Ok(1));
+    assert_eq!(judge_keepalive_count(127), Ok(127));
+    assert_eq!(
+        judge_keepalive_count(0),
+        Err("gateway-keepalive-count-invalid")
+    );
+    assert_eq!(
+        judge_keepalive_count(128),
+        Err("gateway-keepalive-count-invalid")
+    );
+}
+
+/// GQ7a: the figures' read carries the four: the line as written and the
+/// effective value, the default and the keyed reason for a refused line.
+#[test]
+fn gq7a_6_the_figures_read_carries_the_keepalive_members() {
+    let set = figures(
+        "[Gateway]\nKeepalive = false\nKeepaliveIdle = 37\nKeepaliveInterval = 7\nKeepaliveCount = 5\n",
+    );
+    assert_eq!(set.keepalive.value.as_deref(), Some("false"));
+    assert!(!set.keepalive.effective);
+    assert_eq!(set.keepalive_idle.value.as_deref(), Some("37"));
+    assert_eq!(set.keepalive_idle.effective, 37);
+    assert_eq!(set.keepalive_interval.effective, 7);
+    assert_eq!(set.keepalive_count.effective, 5);
+    assert_eq!(set.reason, None);
+    let absent = figures("[Gateway]\nInFlight = 32\n");
+    assert_eq!(absent.keepalive.value, None);
+    assert!(absent.keepalive.effective);
+    assert_eq!(absent.keepalive_idle.value, None);
+    assert_eq!(absent.keepalive_idle.effective, 30);
+    assert_eq!(absent.keepalive_interval.effective, 10);
+    assert_eq!(absent.keepalive_count.effective, 3);
+}
+
+/// GQ7a: a refused line reads as the default with its keyed reason, one
+/// per member.
+#[test]
+fn gq7a_7_a_refused_keepalive_line_reads_as_default_with_its_reason() {
+    for (line, key) in [
+        ("Keepalive = maybe", "gateway-keepalive-invalid"),
+        ("KeepaliveIdle = 9", "gateway-keepalive-idle-invalid"),
+        (
+            "KeepaliveInterval = 301",
+            "gateway-keepalive-interval-invalid",
+        ),
+        ("KeepaliveCount = 0", "gateway-keepalive-count-invalid"),
+    ] {
+        let read = figures(&format!("[Gateway]\n{line}\n"));
+        assert_eq!(
+            read.reason.map(|r| r.key),
+            Some(key.to_string()),
+            "{line} answers {key}"
+        );
+        assert!(read.keepalive.effective, "{line}: the switch stays on");
+        assert_eq!(read.keepalive_idle.effective, 30, "{line}");
+        assert_eq!(read.keepalive_interval.effective, 10, "{line}");
+        assert_eq!(read.keepalive_count.effective, 3, "{line}");
+    }
+}
+
+/// GQ7a: the revision covers the four lines, so a save over a changed
+/// keepalive is `Changed`.
+#[test]
+fn gq7a_8_the_revision_covers_the_keepalive_lines() {
+    let base = "[Gateway]\nPort = 23600\n";
+    let a = setting_revision(base);
+    for line in [
+        "Keepalive = false",
+        "KeepaliveIdle = 31",
+        "KeepaliveInterval = 11",
+        "KeepaliveCount = 4",
+    ] {
+        assert_ne!(
+            a,
+            setting_revision(&format!("{base}{line}\n")),
+            "{line} is in the revision"
+        );
+    }
+}
+
+/// GQ7a: a file written before this slice keeps its revision: the SHA-256 of
+/// its eight lines, the lines absent from it left out. Pinned against a
+/// literal digest computed outside the code (`printf 'Port=23600\nInFlight=16\n'
+/// | sha256sum`).
+#[test]
+fn gq7a_9_a_file_without_the_keepalive_lines_keeps_its_revision() {
+    assert_eq!(
+        setting_revision("[Gateway]\nPort = 23600\nInFlight = 16\n"),
+        "875fd1b84863e7d117e30d1c10551d7133462c72c622292e835c406ad21e5e3a"
+    );
+}
+
+/// GQ7a: the four refusal keys have a text in `cli.toml` and are known to
+/// `checks.rs` (its key list and its text arm).
+#[test]
+fn gq7a_10_the_keepalive_refusal_keys_have_texts_and_a_checks_entry() {
+    let cli = include_str!("../strings/cli.toml");
+    let checks = include_str!("checks.rs");
+    let production = checks.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+    for key in [
+        "gateway-keepalive-invalid",
+        "gateway-keepalive-idle-invalid",
+        "gateway-keepalive-interval-invalid",
+        "gateway-keepalive-count-invalid",
+    ] {
+        assert!(
+            cli.lines().any(|l| l.starts_with(&format!("{key} = "))),
+            "{key} has no text in cli.toml"
+        );
+        assert!(
+            production.matches(&format!("\"{key}\"")).count() >= 2,
+            "{key} is not in checks.rs's list and text arm"
+        );
+    }
+}

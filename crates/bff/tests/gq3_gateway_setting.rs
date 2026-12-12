@@ -145,6 +145,23 @@ impl ManagerClient for FakeManager {
                     value: Some("7200".into()),
                     effective: 7200,
                 },
+                // GQ7a STUB: the four keepalive members, set by GQ7b.
+                keepalive: pai_core::node_settings::FlagFigure {
+                    value: None,
+                    effective: true,
+                },
+                keepalive_idle: pai_core::node_settings::Figure {
+                    value: None,
+                    effective: 30,
+                },
+                keepalive_interval: pai_core::node_settings::Figure {
+                    value: None,
+                    effective: 10,
+                },
+                keepalive_count: pai_core::node_settings::Figure {
+                    value: None,
+                    effective: 3,
+                },
                 revision: "rev-1".into(),
                 reason: None,
             }),

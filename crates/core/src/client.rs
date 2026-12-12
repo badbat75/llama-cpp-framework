@@ -1892,6 +1892,25 @@ pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
                     },
                     Some(_) => figure("affinityTtl")?,
                 },
+                // The four keepalive members (GQ7a): always the design's
+                // defaults; the row's members join the lenient decode in
+                // GQ7b.
+                keepalive: crate::node_settings::FlagFigure {
+                    value: None,
+                    effective: true,
+                },
+                keepalive_idle: crate::node_settings::Figure {
+                    value: None,
+                    effective: 30,
+                },
+                keepalive_interval: crate::node_settings::Figure {
+                    value: None,
+                    effective: 10,
+                },
+                keepalive_count: crate::node_settings::Figure {
+                    value: None,
+                    effective: 3,
+                },
                 revision: row.get("revision")?.as_str()?.to_string(),
                 reason,
             })

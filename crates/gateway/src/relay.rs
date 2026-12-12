@@ -266,7 +266,7 @@ async fn connect(
         let request = upstream_request(parts, body).ok_or(Refused::Failed)?;
         let opened = tokio::time::timeout(
             limits.first_byte,
-            client::open(chosen.address, request, limits.connect),
+            client::open(chosen.address, request, limits.connect, limits.keepalive),
         )
         .await;
         let second = !tried.is_empty();

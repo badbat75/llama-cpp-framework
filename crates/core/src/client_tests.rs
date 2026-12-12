@@ -1096,6 +1096,23 @@ fn gq2c_figures() -> crate::node_settings::GatewayFigures {
             value: None,
             effective: 3600,
         },
+        // GQ7a STUB: the four keepalive members, set by GQ7b.
+        keepalive: crate::node_settings::FlagFigure {
+            value: None,
+            effective: true,
+        },
+        keepalive_idle: Figure {
+            value: None,
+            effective: 30,
+        },
+        keepalive_interval: Figure {
+            value: None,
+            effective: 10,
+        },
+        keepalive_count: Figure {
+            value: None,
+            effective: 3,
+        },
         revision: "abc123".into(),
         reason: Some(Reason {
             key: "gateway-queue-wait-invalid".into(),

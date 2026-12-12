@@ -24,7 +24,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::Sleep;
 
-use crate::{log, Gateway, Limits, LogSink};
+use crate::{keepalive, log, Gateway, Limits, LogSink};
 
 /// The least time between two `connections` lines: the cap is told once as it is
 /// reached, not at every refill.
@@ -146,6 +146,7 @@ pub async fn serve(
             accepted = Listener::accept(&mut listener) => accepted,
         };
         let _ = stream.set_nodelay(true);
+        keepalive::apply(&stream, limits.keepalive);
         let io = Stalled {
             io: stream,
             bound: limits.stall,

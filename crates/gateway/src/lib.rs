@@ -9,7 +9,12 @@ mod client;
 #[cfg(test)]
 #[path = "gw5_review_tests.rs"]
 mod gw5_review_tests; // GW5 review
+mod keepalive;
+#[cfg(test)]
+#[path = "keepalive_tests.rs"]
+mod keepalive_tests; // GQ7a
 mod line;
+pub use keepalive::Keepalive;
 pub mod listener;
 mod log;
 pub mod manager;
@@ -61,6 +66,9 @@ pub struct Limits {
     /// The idle time after which a conversation's sticky entry is forgotten
     /// (`AffinityTtl`, GW5c).
     pub affinity_ttl: Duration,
+    /// The TCP keepalive set on every accepted socket and on the backend's
+    /// (GQ7a); `None` is the switch off, whatever the three figures say.
+    pub keepalive: Option<Keepalive>,
 }
 
 impl Limits {
@@ -80,6 +88,11 @@ impl Limits {
         stop_grace: Duration::from_secs(5),
         stall: Duration::from_secs(30),
         affinity_ttl: Duration::from_secs(3600),
+        keepalive: Some(Keepalive {
+            idle: Duration::from_secs(30),
+            interval: Duration::from_secs(10),
+            count: 3,
+        }),
     };
 }
 

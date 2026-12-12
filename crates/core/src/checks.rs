@@ -87,6 +87,10 @@ pub const KEYS: &[&str] = &[
     "gateway-queue-wait-invalid",
     "gateway-body-size-invalid",
     "gateway-affinity-ttl-invalid",
+    "gateway-keepalive-invalid",
+    "gateway-keepalive-idle-invalid",
+    "gateway-keepalive-interval-invalid",
+    "gateway-keepalive-count-invalid",
     "node-listen-unavailable",
     "node-setting-unknown",
     "profile-bad-name",
@@ -252,6 +256,16 @@ impl Refusal {
             "gateway-body-size-invalid" => strings::fill("gateway-body-size-invalid", &[&v(0)]),
             "gateway-affinity-ttl-invalid" => {
                 strings::fill("gateway-affinity-ttl-invalid", &[&v(0)])
+            }
+            "gateway-keepalive-invalid" => strings::fill("gateway-keepalive-invalid", &[&v(0)]),
+            "gateway-keepalive-idle-invalid" => {
+                strings::fill("gateway-keepalive-idle-invalid", &[&v(0)])
+            }
+            "gateway-keepalive-interval-invalid" => {
+                strings::fill("gateway-keepalive-interval-invalid", &[&v(0)])
+            }
+            "gateway-keepalive-count-invalid" => {
+                strings::fill("gateway-keepalive-count-invalid", &[&v(0)])
             }
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),
             "node-setting-unknown" => strings::fill("node-setting-unknown", &[&v(0)]),

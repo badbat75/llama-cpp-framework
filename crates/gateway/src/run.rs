@@ -16,7 +16,7 @@ use tokio::time::MissedTickBehavior;
 use pai_core::client::{ClientError, GatewayConfig};
 use pai_core::gateway_cfg::{self, Config};
 
-use crate::{listener, log, Gateway, Limits, LogSink, Source};
+use crate::{listener, log, Gateway, Keepalive, Limits, LogSink, Source};
 
 /// How often the driver pulls the source, probes the backends and waits for a
 /// stop, with the bound one pull may take.
@@ -125,9 +125,10 @@ pub fn load_config(path: &Path, log: &dyn LogSink) -> Result<Config, (i32, Strin
     gateway_cfg::parse(&text).map_err(|error| config_failure(&error, log))
 }
 
-/// The limits a parsed file sets: its five figures (GQ2a, GW5c), the rest the design's
-/// (`Limits::DESIGN`). The connections cap is the places, the queue and the 32
-/// routes that take no place (GQ1, GQ2a).
+/// The limits a parsed file sets: its five figures (GQ2a, GW5c) and its
+/// keepalive (GQ7a), the rest the design's (`Limits::DESIGN`). The connections
+/// cap is the places, the queue and the 32 routes that take no place (GQ1,
+/// GQ2a).
 pub fn limits_from(config: &Config) -> Limits {
     Limits {
         // The file's figures (GQ2a, GW5c): the places, the queue over them,
@@ -138,6 +139,13 @@ pub fn limits_from(config: &Config) -> Limits {
         queue_wait: Duration::from_secs(u64::from(config.queue_wait)),
         body_bytes: config.body_size as usize * 1024 * 1024,
         affinity_ttl: Duration::from_secs(u64::from(config.affinity_ttl)),
+        // The keepalive (GQ7a): the three figures in seconds and probes, or
+        // `None` with the switch off, whatever the figures say.
+        keepalive: config.keepalive.then(|| Keepalive {
+            idle: Duration::from_secs(u64::from(config.keepalive_idle)),
+            interval: Duration::from_secs(u64::from(config.keepalive_interval)),
+            count: config.keepalive_count,
+        }),
         // in_flight + queue_length + 32: the routes that take no place, like
         // GET /v1/models and /health, get the 32 (GQ1, GQ2a).
         connections: config.in_flight as usize + config.queue_length as usize + 32,

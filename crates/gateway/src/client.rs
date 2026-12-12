@@ -14,6 +14,8 @@ use hyper::{HeaderMap, Request, Response};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
+use crate::{keepalive, Keepalive};
+
 /// The time a probe's connection may take to open. The whole request is bounded
 /// by the caller.
 const CONNECT_BOUND: Duration = Duration::from_secs(2);
@@ -51,11 +53,14 @@ pub struct Reply {
 
 /// Sends `request` to `address` on a new connection (opened within `connect`),
 /// and answers its head. The request's `Host` is the address, and it asks the
-/// connection to close after the answer.
+/// connection to close after the answer. `keepalive` is the TCP keepalive of
+/// the connection (GQ7a); `None` leaves it as the OS ships it, and the probes
+/// pass `None`.
 pub async fn open(
     address: SocketAddr,
     mut request: Request<Full<Bytes>>,
     connect: Duration,
+    keepalive: Option<Keepalive>,
 ) -> Result<Reply, Error> {
     let stream = match tokio::time::timeout(connect, TcpStream::connect(address)).await {
         Err(_) => return Err(Error::ConnectFailed),
@@ -66,6 +71,7 @@ pub async fn open(
         Ok(Ok(stream)) => stream,
     };
     let _ = stream.set_nodelay(true);
+    keepalive::apply(&stream, keepalive);
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|_| Error::ConnectFailed)?;
@@ -109,7 +115,7 @@ pub async fn get(
         body,
         _connection,
         ..
-    } = open(address, request, CONNECT_BOUND).await?;
+    } = open(address, request, CONNECT_BOUND, None).await?;
     let bytes = Limited::new(body, max_bytes)
         .collect()
         .await

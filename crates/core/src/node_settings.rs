@@ -98,6 +98,16 @@ pub struct Figure {
     pub effective: u32,
 }
 
+/// The boolean member `Keepalive` (GQ7a) as the read answers it: the file's
+/// line, absent when the section holds none, and the switch in use (the
+/// design's `true` when there is no line, and when a line no boolean the read
+/// refuses).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagFigure {
+    pub value: Option<String>,
+    pub effective: bool,
+}
+
 /// The gateway's figures as the read answers them (GQ2b): the four figures,
 /// the section revision the one save judges ([`gateway_cfg::setting_revision`])
 /// and the first refused line's reason. [`gateway_cfg::figures`] builds it
@@ -112,6 +122,13 @@ pub struct GatewayFigures {
     /// The stickiness idle time, `AffinityTtl` (GW5c): the fifth figure, the
     /// gateway's own default when the line is absent or refused.
     pub affinity_ttl: Figure,
+    /// The keepalive switch and its three figures, `Keepalive`,
+    /// `KeepaliveIdle`, `KeepaliveInterval` and `KeepaliveCount` (GQ7a): the
+    /// gateway's own defaults when the lines are absent or refused.
+    pub keepalive: FlagFigure,
+    pub keepalive_idle: Figure,
+    pub keepalive_interval: Figure,
+    pub keepalive_count: Figure,
     pub revision: String,
     pub reason: Option<crate::client::Reason>,
 }
