@@ -18,7 +18,8 @@ switched and the address it listens on written, the instance page's two new sect
 and an instance created and its record removed
 ([below](#creating-and-removing-an-instance)), and the node's model files and a Hugging Face repo's
 GGUF files listed ([below](#the-hugging-face-file-listing)), the node's Hugging Face account read,
-disconnected and connected by device code ([below](#the-hugging-face-account)), and a model profile's model source
+disconnected and connected by device code ([below](#the-hugging-face-account)), the node's logs read,
+downloaded and followed and its live and past usage ([below](#the-logs-and-the-nodes-metrics)), and a model profile's model source
 checked at a save; the manager checks its sign-in: the password and the
 group `pai` (`PLAN.md` step 10).
 Only the web UI's page at `/`, its files under `/assets/` and the three session routes answer without
@@ -154,6 +155,11 @@ runtime (axum).
 | `GET /api/node` | `{"name": "<host name>", "api": "/api", "version": "<framework version>", "engines": [{"engine": "<engine>", "version": <text|null>, "backends": [{"name": "<suffix>", "version": <text|null>}]}], "os": {...}|null, "vulkan": "ok"|"none"|"failed"|null, "gpus": [{"pci", "vendor", "name", "driver", "version", "vulkan": {...}|null, "memory": {"totalMib", "usedMib"}|null, "memoryReason": <reason key>|null}]|null, "memoryReadAt": "<UTC text>"|null}`, for a signed-in user, `os`, `vulkan`, `gpus` and `memoryReadAt` from the manager's `NodeInfoAs` as that user (e52480d; the live memory, LM4); a row has exactly one of `memory` and `memoryReason` set, `memoryReadAt` is in the same UTC text as the device list's `probedAt` and `null` when no card has a reading, and it is always present, also `null` in the partial document when the manager does not answer; 401 `session-required` with no session, the manager not asked. It leaves the session's idle deadline where it was ([below](#the-node)) |
 | `GET /api/node/devices` | `{"probedAt": "<UTC text>|null", "ramMib": <int>, "cpuThreads": <int>, "devices": [{"id", "name", "backend", "totalMib", "freeMib"}]}`: the node's compute devices beside the host's RAM and logical CPUs, asked of the manager as the signed-in user, on a bound long enough for the engine probe it runs (35 s); 401 `session-required` with no session, the manager not asked ([below](#the-node)) |
 | `GET /api/node/interfaces` | `[{"name", "up", "loopback", "addresses": [{"ip", "scope"}]}]`: the machine's interfaces as the manager's `NodeInterfaces` lists them, for a signed-in user, asked as the bff's own account on a read's bound (BL5); 401 `session-required` with no session, 503 `client-unavailable`, 502 `client-other` ([below](#the-node)) |
+| `GET /api/logs/{log}` | `{"lines": [{"time": "<UTC text>"\|null, "text"}], "cursor", "truncated"}`: the newest 500 lines of a log, `{log}` one of `instance/<id>`, `gateway`, `manager`, `web`, for a signed-in user, read through the observer on Linux and from the instance's log files on Windows ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/logs/{log}/download` | The same log's newest 10 000 lines, at most 5 MiB of text, as a `text/plain` attachment that is never cached ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/logs/{log}/stream` | The log followed as server-sent events: `lines` batched over 250 ms, `gap`, `restarted` (Windows) and a heartbeat comment; 2 streams a session and 8 a bff ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
+| `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
@@ -551,6 +557,102 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   the 401, the 204 as the signed-in user, the 422 with `field`, the 409, the 404, the 403 and the
   400; the per-holder `AddressInUse` mapping, the 502, the 413 and the 503/504 split are the code's
   mapping, untested (`PLAN.md` NS4b). Settings > Network calls it, one section per setting (NS4c, brief 55; the web UI's address with a confirmation and a "moved" panel on the 200, NS5d 3865866f, brief 57).
+
+## The logs and the node's metrics
+
+Five routes read the node's logs and its usage (LV4 to LV6c, M5; `crates/bff/src/logs.rs`,
+`logs_file.rs`, `metrics.rs`; the design in [ARCHITECTURE.md](../../ARCHITECTURE.md) "LV: the log
+screen, read by a small observer service" and "Always running, and the node's metrics"). All five
+stand behind the session and the `Host` guard. On Linux they read through the observer,
+`pai-manager observer` ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)),
+over its socket `/run/private-ai-observer.sock` (`OBSERVER_SOCKET`, a constant, never a `bff.ini`
+key): one request per connection, the manager pipe's framing, the signed-in user as the principal.
+No page calls them at this commit (the node page's usage, M6, and the log screen, LV7, are not
+built), and they have not run against an installed observer: the core installed on this node,
+2.99.4, ships none (2026-12-12). Tests: `tests/lv4_logs.rs`, `tests/lv5_stream.rs`,
+`tests/m5_metrics.rs`, `src/logs_tests.rs`, `src/logs_file_tests.rs`.
+
+### The logs
+
+`{log}` is `instance/<id>`, `gateway`, `manager` or `web`. An instance id is checked first against the
+manager's instance list read as the signed-in user (the read `GET /api/instances` makes); an id the
+list does not hold, and any other name, is 404 `log-unknown` with the observer not asked.
+
+- **The tail**, `GET /api/logs/{log}` (`current`): the newest 500 lines,
+  `{"lines": [{"time", "text"}], "cursor", "truncated"}`, oldest first, `time` the UTC text of the
+  entry's whole seconds or `null`, `cursor` where a stream may resume, `truncated` when the observer
+  cut its answer (a cap, or its 5 s kill of a slow journal read).
+- **The download**, `GET /api/logs/{log}/download` (`current`): the newest 10 000 lines and at most
+  5 MiB of their text, one per line, `<UTC time> <text>` or the text alone, `text/plain;
+  charset=utf-8`, an attachment named `<log>-<host>-<stamp>.log` (the log's `/` a `-`, the host kept
+  to `[A-Za-z0-9._-]`), `Cache-Control: no-store`; a last line (`log-download-cut` in `cli.toml`)
+  says so when a cap cut it.
+- **The stream**, `GET /api/logs/{log}/stream` (`peeked`, so it never moves the idle deadline):
+  `text/event-stream`, resumed from `Last-Event-ID`, which the bff judges first: at most 512 bytes of
+  `[A-Za-z0-9=;_-]`, not leading with `-`, else 400 `log-bad-cursor`. With none it starts at the
+  log's end. The source's first answer is read before the 200, so its refusal is the status. Lines
+  are gathered for 250 ms into one `event: lines` (`id:` the batch's last cursor, `data:
+  {"lines": [...]}` in the tail's line shape); a batch past 1 000 lines keeps the newest and goes
+  out behind `event: gap` with `data: {}` (an EventSource dispatches no event with empty data). The
+  heartbeat, every 15 s of a quiet log and on Linux also as the stream opens (the observer's frame,
+  LV5c), is the comment `: heartbeat`. The session is checked at each batch and heartbeat: an ended session
+  ends the stream. At most 2 streams a session and 8 a bff, counted in memory: a third or a ninth
+  is 429 `log-streams-full` before the source is touched; a closed stream frees its slot.
+
+The failures: 401 `session-required` first; 404 `log-unknown`; the instance list's own (403
+`session-not-administrator` ending the session, 503 `client-unavailable`, 502 `client-other`); 503
+`log-unavailable` when the observer cannot be reached or has not answered whole (the stream: its
+first frame) within 10 s (`OBSERVER_TIMEOUT`, longer than the observer's 5 s tail kill, so a slow
+journal answers its partial, not a 503); 403 `session-not-administrator`, ending the session, when
+the observer refuses the user as no member of `pai` (mid-stream too, at its 60 s re-check, which
+ends the stream); 502 `client-other` for any other observer error, an unreadable frame, or a close
+before the answer is whole, the observer's 17th connection, closed at accept, included; on the
+stream, 400 `log-bad-cursor` (also the observer's refusal of a cursor) and 429 `log-streams-full`.
+The observer's detail is never in the body.
+
+**On Windows there is no observer** (LV6, LV6b 57c9d10f, LV6c 0cc1a449; type-checked only, not run
+on Windows): the bff reads an instance's `llama-server@<id>.log` and `.previous.log` itself
+(`logs_file.rs`, tested on Linux), on a blocking task under the same 10 s, with the same routes,
+shapes and session rules; `gateway`, `manager` and `web` answer 404 `log-unknown`. The tail spans
+the previous file then the current one, every `time` `null` (a file line carries none), the lines
+shown as on Linux (`pai_core::log_view`). The cursor is `<fileid>_<offset>[;d]`, both decimal: the
+file's index from `GetFileInformationByHandle` (the inode on unix) and the offset after the last
+complete line, `;d` when the read ended inside a debug line's body, so the next read drops its
+continuation. The stream reads the file once a second; a file whose index changed, or that shrank,
+is read from offset 0 behind `event: restarted` (`data: {}`). Each read holds at most 16 MiB (the
+tail's backward read, a follow's read): a larger append is read in pieces, and a partial line longer
+than 16 MiB is skipped, the cursor moving past it, the skip marked by `event: gap` as a cut batch
+is. A missing file is waited on, since a restart moves it for a moment, but one missing for 5
+minutes of consecutive polls ends the stream; a reconnect while it is gone is 404 `log-unknown`.
+The file errors: both files missing 404 `log-unknown`, a file that cannot be read 503
+`log-unavailable`, a cursor the reader did not give out 400 `log-bad-cursor`.
+
+### The node's metrics
+
+- **The live sample**, `GET /api/node/metrics` (`peeked`, polled): the observer's newest sample,
+  `{"readAt", "gpus": [{"pci", "totalMib", "usedMib"} or {"pci", "reason"}], "ram": {"totalMib",
+  "usedMib"}|null, "ramReason", "cpu": {"busyPermille"}|null, "cpuReason"}`, `readAt` the sample's
+  UTC text, a source that was not read `null` beside its reason key (`ram-read-failed`,
+  `cpu-read-failed`, `cpu-no-baseline` on the first sample of a run). Before the first sample every
+  value is `null` and `gpus` is `[]`. A card is named by `pci`, which the page joins with
+  `GET /api/node`'s rows. Bound 2 s, one frame.
+- **The history**, `GET /api/node/metrics/history?range=<r>` (`current`, choosing a range is the
+  user's act): `{"range", "step", "series": [{"name", "points": [{"t", "min", "avg", "max"} or
+  null]}]}`, the series `cpu`, `ram` and `vram:<pci>`, `step` the tier's seconds, a `null` point a
+  bucket with no sample, the figures as the observer wrote them. The query holds exactly one
+  `range=`, one of `1h`, `4h`, `24h`, `7d`, `30d`, matched as it came (no percent-decoding), else
+  400 `metrics-bad-range` with the observer not asked. Bound 10 s, at most 16 frames and 8 MiB of
+  frames.
+
+The failures: 401 `session-required` first; 503 `metrics-unavailable` when the connect fails or the
+`done` frame has not come within the bound (frames without it do not extend it); 403
+`session-not-administrator`, ending the session, when the observer refuses the user; 502
+`client-other` for any other error frame, an unreadable frame, a close before `done`, or a frame past
+the caps (a second frame for the live sample). On Windows both routes check the session, then answer
+503 `metrics-unavailable` without connecting (the range is not judged there). The error keys of
+these routes (`log-unknown`, `log-unavailable`, `log-bad-cursor`, `log-streams-full`,
+`metrics-unavailable`, `metrics-bad-range`) are wire keys only: neither `checks.rs` nor the strings
+files hold them.
 
 ## The session
 

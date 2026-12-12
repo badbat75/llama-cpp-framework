@@ -1,7 +1,7 @@
 ---
 title: Packaging and install
 type: reference
-updated: 2026-11-28
+updated: 2026-12-12
 ---
 
 # Packaging and install
@@ -286,7 +286,7 @@ RUNPATH described below.
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user; a first install writes `/etc/private-ai/bff.ini` with `127.0.0.1:23601` (a removal keeps it, `dpkg --purge` removes it, the `.rpm` keeps it on erase) | `<framework>` | not measured |
 | `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
-| `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
+| `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the observer's `private-ai-observer.socket`, `private-ai-observer.service` and sysusers entry `private-ai-observer.conf`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
 | `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai4` | not measured |
 | `llama.cpp-rocm` | The ROCm libraries with RCCL, and the kernel stores | The SDK's, `10.1.0` | 831 / 922 MiB |
 | `llama.cpp-cuda` | The CUDA libraries and NCCL | `<cuda>+nccl.<nccl>`, `13.5.0+nccl.2.32.3` | 655 / 675 MiB |
@@ -481,9 +481,12 @@ installed 0644, overwritten on every upgrade, the PAM service apart; local chang
 | `/usr/share/polkit-1/actions/org.privateai.manager.policy` | `org.privateai.manager.control` (start, stop, restart): `yes` in the active session, `auth_admin` otherwise; `org.privateai.manager.configure` (writing a file, start at boot): `no` everywhere, so a polkit that reads no rules refuses it |
 | `/usr/share/polkit-1/rules.d/50-private-ai.rules` | `org.privateai.manager.configure` asks a member of the group `pai` for their own password and keeps it for a while (`auth_self_keep`), and refuses everyone else, members of `sudo`, `wheel` or `adm` included; no other action is touched |
 | `/usr/lib/sysusers.d/private-ai.conf` | The system user `private-ai`, home `/var/lib/private-ai`, in `render` and `video`; the group `pai`, created empty |
+| `/usr/lib/systemd/system/private-ai-observer.socket` | `/run/private-ai-observer.sock`, owner `private-ai-observer`, group `private-ai-bff`, mode 0660: only root and the bff connect; enabled for `sockets.target` |
+| `/usr/lib/systemd/system/private-ai-observer.service` | `pai-manager observer` (the log reader and usage sampler, [crates/README.md](../crates/README.md#the-observer-pai-manager-observer-linux)), `Type=exec`, as the static user `private-ai-observer` with the supplementary group `systemd-journal`, hardened (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `PrivateNetwork=yes`, only `AF_UNIX`, `NoNewPrivileges=yes`, `MemoryMax=256M`, `TasksMax=64`), its store in `StateDirectory=private-ai-observer` (0700); `Restart=always`, `RestartSec=2`, `StartLimitIntervalSec=0`: it always runs, whatever the manager does; enabled for `multi-user.target` |
+| `/usr/lib/sysusers.d/private-ai-observer.conf` | The system user `private-ai-observer`, with no home, no shell and no group but its own; also the group `private-ai-bff`, so the socket has its group on a core installed before or without the bff |
 | `/usr/lib/tmpfiles.d/private-ai.conf` | The service user's home `/var/lib/private-ai` (`:0751`: created 0751, others may traverse it, not list it; an existing home keeps its mode, and the core's postinst and `%post` only add the traverse bit with `chmod o+x`, ARCHITECTURE.md "The home's mode") and the models folder `/var/lib/private-ai/models` (2775, `private-ai:pai`, default ACL `d:group:pai:rwx`), created at install by the core's `.deb` postinst and `.rpm` `%post` (`systemd-tmpfiles --create`, then the `chmod o+x` on the home). Nothing uses the folder yet unless `manager.ini` or a refused value names it. The three lines were checked with systemd 259 in a scratch folder, not on an installed node |
 | `/etc/pam.d/private-ai` | The PAM service the manager's `Authenticate` checks a web sign-in with (`auth` then `account`): the `.deb` `@include common-auth` and `common-account`, the `.rpm` `include system-auth` for both (without the file PAM falls back to `other`, which on Fedora denies everything). A conffile (`DEBIAN/conffiles`, rpm `%config(noreplace)`): an upgrade keeps a local edit |
-| `/usr/lib/systemd/system/private-ai-bff.service` (`bff`) | `pai-bff`, `Type=exec`, as the static user and group `private-ai-bff`, hardened (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RemoveIPC=yes`, `NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`), with no capability, no device, the kernel and cgroups out of reach and only `AF_UNIX`, `AF_INET`, `AF_INET6` sockets; it reads `/etc/private-ai/bff.ini` and writes nothing; `Restart=on-failure`, enabled for `multi-user.target` |
+| `/usr/lib/systemd/system/private-ai-bff.service` (`bff`) | `pai-bff`, `Type=exec`, as the static user and group `private-ai-bff`, hardened (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `RemoveIPC=yes`, `NoNewPrivileges=yes`, `RestrictSUIDSGID=yes`), with no capability, no device, the kernel and cgroups out of reach and only `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK` sockets (`getifaddrs`, for the bind choice); `Wants=` the manager and the observer's service and `After=` the manager and the observer's socket, so a missing or stopped one ends no session; it reads `/etc/private-ai/bff.ini` and writes nothing; `Restart=on-failure`, enabled for `multi-user.target` |
 | `/usr/lib/sysusers.d/private-ai-bff.conf` (`bff`) | The system user `private-ai-bff`, with no home and no shell |
 
 **Another unit orders itself after the servers with `After=llama.cpp.target` and no `Wants=`**: the
@@ -534,6 +537,17 @@ package's `%pre`, since rpm runs the old package's `%preun` only after the new f
 | Upgrade | Stop the manager; afterwards the same as an install, the manager restarted (the `.rpm` only while it is enabled) | Record the active `llama.cpp@*` units in `/run/llama.cpp.instances` and stop them; afterwards copy the missing defaults, `daemon-reload`, start each recorded unit, delete the record |
 | Removal | Stop the manager; `daemon-reload` (the `.rpm` also disables it, and on the last erase removes `/etc/private-ai/hf.ini` and `hf-token`) | Stop every instance; `daemon-reload`, delete the record; `/etc/llama.cpp/` is kept. The `.rpm` also disables each instance linked in `/etc/systemd/system/multi-user.target.wants/` (on the last erase only, not on an upgrade); the `.deb` keeps the enablement, as Debian does for a package's own units |
 | Purge (`.deb`) | Forget the manager's enablement state; `/var/lib/private-ai` is kept, and `/etc/private-ai` is kept except the Hugging Face account's `hf.ini` and `hf-token`, which go (`system_files.rs`, M5h, ab5ceca5) | Remove `/etc/llama.cpp/` and the instances' `multi-user.target.wants/llama.cpp@*.service` links, which deb-systemd-helper does not know since the manager made them |
+
+`core`'s scripts treat the observer's socket and service as the manager's unit: their user
+created (`systemd-sysusers private-ai-observer.conf`), enabled on install, stopped before an upgrade (the
+`.rpm` stops the service only) and on removal, started again after an upgrade, disabled on the
+`.rpm`'s last erase, their enablement state forgotten on the `.deb`'s purge. Two consequences, from
+LV3b's review and read from the scripts and the unit, not run: **an `.rpm` upgrade enables both
+units again** (its `%post` enables each unless masked), so an administrator who wants the observer
+off masks it, `sudo systemctl mask private-ai-observer.service private-ai-observer.socket`; `disable`
+alone holds only on the `.deb`, whose postinst enables a unit again only when it was never disabled.
+And **starting the bff starts a manager an administrator disabled**: `Wants=` pulls a unit in
+whether or not it is enabled (systemd.unit(5)); only a masked manager stays down.
 
 `core`'s scripts never touch the instances, and none enables one: an instance starts at boot only once
 the user enables it. `bff`'s scripts do the same as `core`'s for `private-ai-bff.service` alone:

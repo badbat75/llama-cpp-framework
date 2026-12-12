@@ -9796,9 +9796,10 @@ body, so the next read from it drops its leading unprefixed lines (`pai_core::lo
 restart's file starts without it. A tail region that does not reach the file's start enters with the dropping on, for an
 engine log, since its leading unprefixed lines may belong to a body that began before it. Both read caps are 16 MiB (the
 tail's backward read, a follow's read); a follow reads a larger append in pieces, and a partial line longer than the cap is
-skipped past so later lines show. The follow reads from offset 0 and says `restarted` when the file id differs or the file
+skipped past so later lines show, the skip marked by the stream's `gap` event (LV6c, 0cc1a449). The follow reads from offset 0 and says `restarted` when the file id differs or the file
 shrank; `restarted` is its own SSE event (`event: restarted`, `data: {}`), sent ahead of `gap` and the batch's `lines`. A
-`NotFound` in the follow is retried at the next poll, as a quiet file; a heartbeat every 15 s of quiet, as the observer's.
+`NotFound` in the follow is retried at the next poll, as a quiet file, for at most 5 minutes of consecutive polls, after
+which the stream ends and a reconnect is 404 `log-unknown` while the file stays gone (LV6c); a heartbeat every 15 s of quiet, as the observer's.
 The gateway, manager and web logs answer 404 `log-unknown` on Windows: the manager's `FileActionLog` is not read yet. The
 debug drop is a display filter there, not an access control: the users who may sign in already read `logs\` on Windows.
 Open: LV6's Windows CI step (the read through `/api/logs/instance/{id}` and whether the bff's SID reads `logs\` without a
@@ -10150,7 +10151,7 @@ No `after` cursor and no stream: the page's live values are the newest sample, p
 
 Failures as the log routes: 503 `metrics-unavailable` when the connect fails or the `done` frame has not come within the bound
 (2 s for `Live`, 10 s for `History`); 403 `session-not-administrator` ending the session on `not-authorized`; 502
-`client-other` for any other error or an unreadable frame. The keys go into `checks.rs`'s list and both strings files.
+`client-other` for any other error or an unreadable frame. As built (M5, 1543d5c3): the keys are raw wire keys, as LV4's are: neither `checks.rs`'s list nor the strings files hold them.
 
 **What changes on the existing routes and the manager.**
 
