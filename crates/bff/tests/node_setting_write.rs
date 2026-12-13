@@ -16,7 +16,15 @@
 //!   the setting (assumed: the setting's dotted name, as `GET` spells it);
 //! - the manager's `Changed` is 409 `node-setting-changed`;
 //! - the manager's `NotAuthorized` is 403 `session-not-administrator` and the
-//!   session ends, as every `As` write does.
+//!   session ends, as every `As` write does;
+//! - the manager's `AddressInUse` is 422: `bff-port-in-use` when it names the
+//!   bff's service, `gateway-port-in-use` when it names the gateway's service,
+//!   else `address-in-use` with that holder as its only arg;
+//! - the manager's `Service` is 502 `client-service-failed`, a failure no arm
+//!   names is 502 `client-other`, and its `Unavailable` is 504 `client-timeout`
+//!   once the write was sent, else 503 `client-unavailable`;
+//! - a body over `origin::MAX_BODY` is 413 `payload-too-large`, the manager not
+//!   asked.
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -25,11 +33,13 @@ use axum::Router;
 use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
+use pai_core::bff_cfg;
 use pai_core::checks::Refusal;
 use pai_core::client::{
     ClientError, GatewayUnit, InstanceInfo, InstanceState, ManagerClient, ManagerFile,
     NodeSettingsReply,
 };
+use pai_core::gateway_cfg;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,6 +58,11 @@ type Principals = Arc<Mutex<Vec<Option<String>>>>;
 
 /// The fake's answer to `set_node_setting`, one value for every call.
 type Write = Arc<Mutex<Result<(), ClientError>>>;
+
+/// The error the fake's `connect` answers with when set: the manager is not
+/// reached, so the write is never asked (`refuse_with` cannot say this, it only
+/// answers a write the connect already handed over).
+type ConnectFails = Arc<Mutex<Option<ClientError>>>;
 
 /// A call the test holds once: the fake waits on the receiver (bounded by
 /// `DEADLINE`, released by dropping the sender) before it goes on.
@@ -150,6 +165,7 @@ struct App {
     connects: Arc<AtomicUsize>,
     principals: Principals,
     write: Write,
+    connect_fails: ConnectFails,
     hold_connect: Hold,
     hold_write: Hold,
 }
@@ -159,13 +175,15 @@ fn app() -> App {
     let connects = Arc::new(AtomicUsize::new(0));
     let principals: Principals = Arc::new(Mutex::new(Vec::new()));
     let write: Write = Arc::new(Mutex::new(Ok(())));
+    let connect_fails: ConnectFails = Arc::new(Mutex::new(None));
     let hold_connect: Hold = Arc::new(Mutex::new(None));
     let hold_write: Hold = Arc::new(Mutex::new(None));
-    let (l, c, p, w, hc, hw) = (
+    let (l, c, p, w, cf, hc, hw) = (
         log.clone(),
         connects.clone(),
         principals.clone(),
         write.clone(),
+        connect_fails.clone(),
         hold_connect.clone(),
         hold_write.clone(),
     );
@@ -175,6 +193,9 @@ fn app() -> App {
             .unwrap_or_else(|e| e.into_inner())
             .push(principal.map(str::to_string));
         wait_on(&hc);
+        if let Some(err) = cf.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Err(err);
+        }
         Ok(Box::new(FakeManager {
             log: l.clone(),
             write: w.clone(),
@@ -191,6 +212,7 @@ fn app() -> App {
         connects,
         principals,
         write,
+        connect_fails,
         hold_connect,
         hold_write,
     }
@@ -232,6 +254,11 @@ impl App {
     }
     fn refuse_with(&self, answer: ClientError) {
         *self.write.lock().unwrap_or_else(|e| e.into_inner()) = Err(answer);
+    }
+    /// The fake's `connect` answers `answer` instead of a manager: the write is
+    /// never asked, so `state.sent()` stays false (the 503 side of the split).
+    fn fail_connect_with(&self, answer: ClientError) {
+        *self.connect_fails.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer);
     }
     async fn sign_in(&self) -> String {
         let mut request = Request::builder()
@@ -718,4 +745,153 @@ async fn ns6b_models_dir_busy_is_409() {
     let r = app.put("node.models-dir", Some(&cookie), MODELS_BODY).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(r.json(), json!({"key": "node-models-dir-busy", "args": []}));
+}
+
+// NS4b review leftovers: the mappings NS4b left unpinned, pinned as they now
+// stand (they pin current behaviour, green from the start): the three
+// `AddressInUse` arms, the catch-all 502, the extractor's 413 over the body
+// limit, and the 503/504 split of `manager_failure` (the write sent, or not).
+
+/// The manager names the bff's own service as the holder of the address: 422
+/// `bff-port-in-use` with no args (`settings_failure`'s `bff_cfg::SERVICE_NAME`
+/// arm).
+#[tokio::test]
+async fn settings_write_address_in_use_on_the_bff_service_is_422_bff_port_in_use() {
+    let app = app();
+    app.refuse_with(ClientError::AddressInUse(bff_cfg::SERVICE_NAME.to_string()));
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "bff-port-in-use", "args": []}),
+        "{}",
+        r.body
+    );
+}
+
+/// The manager names the gateway's service as the holder: 422
+/// `gateway-port-in-use` with no args (`settings_failure`'s
+/// `gateway_cfg::SERVICE_NAME` arm).
+#[tokio::test]
+async fn settings_write_address_in_use_on_the_gateway_service_is_422_gateway_port_in_use() {
+    let app = app();
+    app.refuse_with(ClientError::AddressInUse(
+        gateway_cfg::SERVICE_NAME.to_string(),
+    ));
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "gateway-port-in-use", "args": []}),
+        "{}",
+        r.body
+    );
+}
+
+/// The manager names an instance as the holder: 422 `address-in-use` with the
+/// instance as its only arg (`settings_failure`'s catch-all `AddressInUse` arm).
+#[tokio::test]
+async fn settings_write_address_in_use_on_an_instance_is_422_address_in_use_with_the_instance() {
+    let app = app();
+    app.refuse_with(ClientError::AddressInUse("a1b2c3d4".to_string()));
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "address-in-use", "args": ["a1b2c3d4"]}),
+        "{}",
+        r.body
+    );
+}
+
+/// A failure no arm of `settings_failure` names (here the manager's `Other`) is
+/// the catch-all: 502 `client-other` (`manager_failure`'s `_` arm), the manager's
+/// detail out of the body.
+#[tokio::test]
+async fn settings_write_of_an_unmapped_manager_failure_is_502_client_other() {
+    let app = app();
+    app.refuse_with(ClientError::Other(
+        "the manager failed in no named way".into(),
+    ));
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "client-other", "args": []}),
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains("no named way"), "{}", r.body);
+}
+
+/// A body over `origin::MAX_BODY` (64 KiB) is the extractor's 413
+/// `payload-too-large`, answered before the manager is connected to.
+#[tokio::test]
+async fn settings_write_of_a_body_over_the_limit_is_413_and_the_manager_is_not_asked() {
+    const MAX_BODY: usize = 64 * 1024; // origin::MAX_BODY, the extractor's limit
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = format!(
+        r#"{{"value":"{}","expected":"127.0.0.1:23600"}}"#,
+        "x".repeat(MAX_BODY)
+    );
+    assert!(body.len() > MAX_BODY, "the body must be over the limit");
+    let r = app.put("gateway.listen", Some(&cookie), &body).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "payload-too-large", "args": []}),
+        "{}",
+        r.body
+    );
+    app.assert_asked_nothing("a body over the limit");
+}
+
+/// The manager is gone after the write was sent (its `Unavailable`): the outcome
+/// is unknown, 504 `client-timeout` (`manager_failure`'s `write_asked` arm).
+#[tokio::test]
+async fn settings_write_unavailable_after_the_write_was_sent_is_504_client_timeout() {
+    let app = app();
+    app.refuse_with(ClientError::Unavailable);
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::GATEWAY_TIMEOUT, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "client-timeout", "args": []}),
+        "{}",
+        r.body
+    );
+    assert!(
+        !app.calls().is_empty(),
+        "the write was sent: {:?}",
+        app.calls()
+    );
+}
+
+/// The manager is gone before the write was sent (the connect's `Unavailable`):
+/// 503 `client-unavailable` (`manager_failure`'s no-`write_asked` arm), and the
+/// write is never asked.
+#[tokio::test]
+async fn settings_write_unavailable_before_the_write_was_sent_is_503_client_unavailable() {
+    let app = app();
+    app.fail_connect_with(ClientError::Unavailable);
+    let cookie = app.sign_in().await;
+    let r = app.put("gateway.listen", Some(&cookie), BODY).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "client-unavailable", "args": []}),
+        "{}",
+        r.body
+    );
+    assert!(
+        app.calls().is_empty(),
+        "the write is not asked: {:?}",
+        app.calls()
+    );
 }
