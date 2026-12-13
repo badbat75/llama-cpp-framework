@@ -315,8 +315,10 @@ pub fn instance_ini(id: &str) -> Option<PathBuf> {
 }
 
 /// `models@<id>.ini` in `engine_config_dir()`, the model profiles the instance `id`
-/// reads: the pool cut by the instance's section of `assignments.ini`. The
-/// manager writes it, the instance's launch reads it. None for an invalid id.
+/// reads: the `models.ini` pool cut to the model profiles the instance profile the
+/// record names (`InstanceProfile`) lists, one `[<p>/<m>]` entry section of
+/// [`instance_profiles_ini`] per model profile. The manager writes it, the
+/// instance's launch reads it. None for an invalid id.
 pub fn instance_models(id: &str) -> Option<PathBuf> {
     valid_instance_id(id).then(|| engine_config_dir().join(format!("models@{id}.ini")))
 }

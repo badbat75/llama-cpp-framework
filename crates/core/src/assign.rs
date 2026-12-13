@@ -1,10 +1,13 @@
-// The render of one instance's `models@<id>.ini`: the pool (the pair
-// `models.ini` and `models.ini.disabled`) cut to the model profiles one instance is
-// given by its section of `assignments.ini`.
+// The render of one instance's `models@<id>.ini`: the `models.ini` pool cut to
+// the model profiles the instance profile the record names lists, its `[<p>/<m>]`
+// entry sections of `instance-profiles.ini` being that list (`render_profile`).
+// A record the migration has not written names no instance profile, and the
+// instance's section of `assignments.ini` cuts the pair `models.ini` and
+// `models.ini.disabled` instead (`render`, the pre-IP4f shape).
 //
-// The manager owns that file: it renders it after every write of a pool file,
-// of an assignment and of an instance's create or remove, and renders every
-// instance again at its own start. The render here is pure: texts in, text out.
+// The manager owns that file: it renders it after the writes that re-render, and
+// every instance again at its own start. The renders here are pure: texts in,
+// text out.
 
 use crate::ini;
 use crate::profile_ids;
