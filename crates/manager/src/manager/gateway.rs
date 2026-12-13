@@ -6,8 +6,8 @@
 
 use super::api_keys::{read_records, record_path};
 use super::service::{
-    bind_interfaces, instance_cfg, read_record, record_key, AsRequester, Authority, Manager,
-    ManagerError, Resolver, ServiceControl, UnitState,
+    applied_file, bind_interfaces, instance_cfg, read_record, record_key, AsRequester, Authority,
+    Manager, ManagerError, Resolver, ServiceControl, UnitState,
 };
 use pai_core::api_keys::hash;
 use pai_core::assign::served_name;
@@ -115,7 +115,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// address of a section carrying `Bind` is that choice resolved over the
     /// machine's interfaces, never the profile's `Hostname` behind it (BL3b); a
     /// section with no `Bind` keeps the first `Hostname` entry's, as the launch
-    /// binds it.
+    /// binds it. A pending restart instance that is running answers the launched
+    /// address its `applied` record holds beside the digest, any miss the
+    /// record's address (13f, [`Self::launched_address`]).
     fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
@@ -151,9 +153,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let Ok(state) = self.service.status(&id) else {
                 continue;
             };
+            // 13f: while the instance is pending restart and still running,
+            // the row answers the address its `applied` record holds beside
+            // the digest, the one the engine it launched still serves, not
+            // the record's new address no engine serves yet; any miss answers
+            // the record's address by the computation above
+            // (ARCHITECTURE.md "The address of an instance pending restart").
+            // A stopped row keeps the record's address: it listens nowhere.
+            let address = if state == UnitState::Active && self.pending_restart(&id) {
+                self.launched_address(&id)
+                    .unwrap_or(SocketAddr::new(ip, port))
+            } else {
+                SocketAddr::new(ip, port)
+            };
             rows.push(GatewayBackend {
                 name: format!("{ROW_PREFIX}{id}"),
-                address: SocketAddr::new(ip, port).to_string(),
+                address: address.to_string(),
                 state: state_name(state).to_string(),
                 group: None,
                 startable: false,
@@ -174,6 +189,31 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             Ok(ip) => Some(ip),
             Err(_) => self.resolver.resolve(&first).ok()?.first().copied(),
         }
+    }
+
+    /// The address the launch of instance `id` recorded in its `applied` file
+    /// beside the pair digest (13f): the host line and the port line. An IP
+    /// literal as it is, an unspecified one the loopback of its family, a name
+    /// through the resolver's first address, as the record path resolves them
+    /// ([`Self::first_host_address`]'s rule). `None` on any miss: no file, no
+    /// lines, an unparsable port, a name that resolves to nothing; the row
+    /// answers the record's address.
+    fn launched_address(&self, id: &str) -> Option<SocketAddr> {
+        let text = std::fs::read_to_string(applied_file(id)?).ok()?;
+        let mut lines = text.lines().map(str::trim);
+        let _digest = lines.next()?;
+        let host = lines.next()?;
+        let port = lines.next()?.parse::<u16>().ok()?;
+        let ip = match host.parse::<IpAddr>() {
+            Ok(ip) => ip,
+            Err(_) => self.resolver.resolve(host).ok()?.first().copied()?,
+        };
+        let ip = if ip.is_unspecified() {
+            loopback(ip)
+        } else {
+            ip
+        };
+        Some(SocketAddr::new(ip, port))
     }
 
     /// The address the gateway reaches the instance on when its record section

@@ -9844,28 +9844,67 @@ pub fn pair_digest(id: &str) -> Option<String> {
     Some(hex(&digest.finalize()))
 }
 
-/// The digest the last launch of instance `id` recorded, as lowercase hex. None
-/// when there is no record.
+/// The digest the last launch of instance `id` recorded, as lowercase hex:
+/// the first line of `applied` only, the address lines beside it (13f) no
+/// part of the digest, so a one-line file of an earlier install reads the
+/// same. None when there is no record.
 pub fn applied_digest(id: &str) -> Option<String> {
     let text = std::fs::read_to_string(applied_file(id)?).ok()?;
-    let hex = text.trim().to_ascii_lowercase();
+    let hex = text.lines().next()?.trim().to_ascii_lowercase();
     (!hex.is_empty()).then_some(hex)
 }
 
+/// The address the launch of instance `id` passes to the engine, read from
+/// its launch render: the host and the port (13f). A `Bind` choice resolves
+/// over the machine's interfaces, the launch's own resolution
+/// (`pai_core::bind::machine_interfaces`), and the line is the first address
+/// it resolves to; otherwise the section's first `Hostname` entry as written,
+/// a literal or a name. The port is the render's `Port`, the drawn one for a
+/// Dynamic port. `None` when the render cannot be read or holds no address:
+/// the record keeps the digest alone ([`write_applied`]).
+fn launched_address(id: &str) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(crate::launch::instance_launch_ini(id)?).ok()?;
+    let host = match record_key(&text, "Server", "Bind") {
+        Some(bind) => {
+            let bind = pai_core::bind::parse(&bind).ok()?;
+            pai_core::bind::resolve(&bind, &pai_core::bind::machine_interfaces())
+                .first()
+                .map(ToString::to_string)?
+        }
+        None => {
+            let entry = record_key(&text, "Server", "Hostname")?;
+            crate::net_ifaces::parse_hosts(&entry).into_iter().next()?
+        }
+    };
+    let port = record_key(&text, "Server", "Port")?;
+    Some((host, port))
+}
+
 /// Records the pair the launch of instance `id` starts with: the digest of its
-/// rendered pair, in `applied` under the instance's state folder. The launch
-/// reports a failure and starts anyway: the file belongs to the instance's own
-/// account, and a node where that account cannot write it has no drift to
-/// report, which is no reason to refuse a launch (`ARCHITECTURE.md`
+/// rendered pair, and beside it the address the launch passes, the host on
+/// line 2 and the port on line 3 (13f, `ARCHITECTURE.md` "The address of an
+/// instance pending restart"), in `applied` under the instance's state folder.
+/// The write is fail-soft twice over: a render that cannot be read or holds no
+/// address keeps the record to the digest alone, one line logged, and the
+/// launch reports a failure and starts anyway, because the file belongs to the
+/// instance's own account, and a node where that account cannot write it has
+/// no drift to report, which is no reason to refuse a launch (`ARCHITECTURE.md`
 /// "Convergence", IP3c).
 pub fn write_applied(id: &str) -> std::io::Result<()> {
     let (file, digest) = applied_file(id)
         .zip(pair_digest(id))
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let text = match launched_address(id) {
+        Some((host, port)) => format!("{digest}\n{host}\n{port}\n"),
+        None => {
+            eprintln!("{}", super::applied_no_address_note(id));
+            digest
+        }
+    };
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&file, digest)
+    std::fs::write(&file, text)
 }
 
 /// The lowercase hex of the digest bytes, the shape every digest file carries.

@@ -2468,6 +2468,41 @@ fn gw2d_the_revision_names_the_answer() {
     );
 }
 
+// 13f (PLAN.md, the gateway bug of 2026-12-10): the address of an instance
+// pending restart comes from its `applied` record's launched address, one phase
+// per test in `gw2d_gateway_config.rs`.
+#[test]
+fn gw2d_pending_restart_answers_the_launched_address() {
+    isolated(
+        "tests::gw2d_pending_restart_answers_the_launched_address",
+        crate::tests::gw2d_gateway_config::gw2d_pending_restart_answers_the_launched_address_phase,
+    );
+}
+
+#[test]
+fn gw2d_not_pending_restart_answers_the_record_address() {
+    isolated(
+        "tests::gw2d_not_pending_restart_answers_the_record_address",
+        crate::tests::gw2d_gateway_config::gw2d_not_pending_restart_answers_the_record_address_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_stopped_pending_row_answers_the_record_address() {
+    isolated(
+        "tests::gw2d_a_stopped_pending_row_answers_the_record_address",
+        crate::tests::gw2d_gateway_config::gw2d_a_stopped_pending_row_answers_the_record_address_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_applied_file_carries_the_launched_address() {
+    isolated(
+        "tests::gw2d_the_applied_file_carries_the_launched_address",
+        crate::tests::gw2d_gateway_config::gw2d_the_applied_file_carries_the_launched_address_phase,
+    );
+}
+
 // NK1 (ARCHITECTURE.md "No key, no header"): `keyless` in the answer, one phase per test in `gw2d_gateway_config.rs`.
 
 #[test]

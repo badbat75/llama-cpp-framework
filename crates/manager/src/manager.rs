@@ -629,6 +629,14 @@ pub(crate) fn instance_launch(
         })
 }
 
+/// The line a launch keeps when the launch render holds no address beside
+/// the pair digest (13f, ARCHITECTURE.md "The address of an instance pending
+/// restart"): the record carries the digest alone, and the gateway routes the
+/// instance on the record's address until it restarts.
+pub(crate) fn applied_no_address_note(id: &str) -> String {
+    crate::strings::fill("manager-applied-no-address", &[&id.to_string()])
+}
+
 /// The `observer` role's run (LV2, ARCHITECTURE.md "LV: the log screen, read
 /// by a small observer service"; it always runs, "Always running, and the
 /// node's metrics"): the log screen's reader, started with the manager at

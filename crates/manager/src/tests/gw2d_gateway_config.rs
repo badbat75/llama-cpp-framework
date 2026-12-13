@@ -1092,3 +1092,310 @@ pub(crate) fn nk1_a_record_over_the_size_bound_is_not_keyless_phase() {
     );
     assert!(cfg.keys.is_empty(), "NK1: and it answers no keys: {cfg:?}");
 }
+
+// ── The gateway bug of 2026-12-10 (PLAN.md 13f): the address of an instance
+// pending restart comes from its `applied` record, not the record ────────
+//
+// A save rewrites `launch@<id>.ini` from the record's CURRENT address, so the
+// launched address is on no file after a save: the fix captures it at launch
+// into `applied` (the instance's state dir), line 1 the pair digest as today,
+// line 2 the launched host, line 3 the launched port, and `applied_digest` reads
+// line 1 only. The fixture above seeds no `applied` record, so its instances
+// answer the record's address: those phases are the fallback pin. The phases
+// below seed `applied` DIRECTLY (the mechanism is the applied file's address,
+// NOT the launch render, which a save rewrites and the gateway never reads for
+// an address), and seed the render at the NEW address, as a save leaves it, to
+// pin that the render is not read.
+
+/// The record text of the fixture with `RUNNING`'s address moved to a new one
+/// (127.0.0.2:8599) the old llama-server does not serve yet; `STOPPED` stands.
+/// The explicit-address shape of a save (`Hostname` and `Port`): a `Bind` choice
+/// would resolve over the machine's interfaces and couple the pin to the
+/// resolver, and `DynamicPort` absent reads as false and is no launch byte.
+fn seed_record_moved() {
+    seed_record(&format!(
+        "[{RUNNING}]\nInstanceProfile = {PROFILE}\nHostname = 127.0.0.2\nPort = 8599\n\
+         [{STOPPED}]\nInstanceProfile = {PROFILE}\nPort = 8581\n"
+    ));
+}
+
+/// The launch render of the fixture's `RUNNING` as a save leaves it: the record's
+/// NEW address (127.0.0.2:8599), never the launched one. The render is rewritten
+/// from the record on every served write, so it holds no launched address;
+/// seeding it here at the new address pins that the gateway does not read it for
+/// the row's address.
+fn seed_launch_render_moved() {
+    write(
+        &format!("launch@{RUNNING}.ini"),
+        "[Server]\nHostname = 127.0.0.2\nPort = 8599\n",
+    );
+}
+
+/// The pair digest of instance `id` one character off the pair on disk, so the
+/// instance reads pending restart under both drift readings (`pending_restart`
+/// and `pair_moved`): the difference is by construction, not by a render move.
+fn moved_pair_digest(id: &str) -> String {
+    let pair = crate::manager::service::pair_digest(id).expect("the pair on disk");
+    let last = if pair.ends_with('0') { '1' } else { '0' };
+    format!("{}{last}", &pair[..pair.len() - 1])
+}
+
+/// Writes instance `id`'s `applied` record with `text`, the state folder made:
+/// what a launch or a phase seeds the file with, read back as the file holds it.
+fn seed_applied_for(id: &str, text: &str) {
+    let file = crate::manager::service::applied_file(id).expect("the applied file");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the state folder");
+    std::fs::write(file, text).expect("the applied record");
+}
+
+/// Writes `RUNNING`'s `applied` record as the launch of 13f leaves it: the
+/// digest line, then the launched host and port the engine was launched with.
+/// Seeded directly (not via `write_applied`) so the read phases pin the file's
+/// address, not the writer.
+fn seed_applied(digest: &str, host: &str, port: &str) {
+    seed_applied_for(RUNNING, &format!("{digest}\n{host}\n{port}\n"));
+}
+
+/// 13f core: an instance RUNNING and pending restart (its `applied` record's
+/// digest off the pair on disk) answers the LAUNCHED address its `applied`
+/// record holds (127.0.0.1:8580), the one the old llama-server still serves, not
+/// the record's new one (127.0.0.2:8599). The launch render, seeded at the new
+/// address as a save leaves it, is not read. The row's state still comes from
+/// the service manager.
+pub(crate) fn gw2d_pending_restart_answers_the_launched_address_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_launch_render_moved();
+    seed_applied(&moved_pair_digest(RUNNING), "127.0.0.1", "8580");
+    seed_record_moved();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let running = backend(&cfg, RUNNING).expect("the running row");
+    assert_eq!(
+        running.address.parse::<SocketAddr>(),
+        Ok("127.0.0.1:8580".parse().unwrap()),
+        "13f: a pending restart instance answers the launched address its `applied` \
+         record holds, the one the old llama-server still serves, not the record's \
+         new one: {running:?}"
+    );
+    assert_eq!(
+        running.state, "running",
+        "13f: the row's state still comes from the service manager"
+    );
+}
+
+/// 13f no drift: an instance NOT pending restart (its `applied` record holds the
+/// pair on disk's own digest) answers the record's NEW address however the
+/// `applied` record's address lines read (they name the launched address, which
+/// the record's answer ignores). A day-one green guard: the code answers the
+/// record today, and the fix must keep the converged case on it.
+pub(crate) fn gw2d_not_pending_restart_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_launch_render_moved();
+    // The applied record holds the pair on disk's own digest: the pair has not
+    // moved, so the instance is not pending restart, however the address lines
+    // read (they name the launched address, which is no answer here).
+    seed_applied(
+        &crate::manager::service::pair_digest(RUNNING).expect("the pair on disk"),
+        "127.0.0.1",
+        "8580",
+    );
+    seed_record_moved();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let running = backend(&cfg, RUNNING).expect("the running row");
+    assert_eq!(
+        running.address.parse::<SocketAddr>(),
+        Ok("127.0.0.2:8599".parse().unwrap()),
+        "13f: an instance not pending restart answers the record's address, not the \
+         `applied` record's address lines: {running:?}"
+    );
+}
+
+/// 13f the state gate: an instance STOPPED (its unit not `Active`) and pending
+/// restart (its `applied` record's digest off the pair on disk) answers the
+/// RECORD's address (127.0.0.1:8581), not the launched one its `applied`
+/// record holds (127.0.0.9:8598): a stopped row listens nowhere, so the
+/// `running` state gate keeps it on the record (ARCHITECTURE.md "The gate":
+/// the `running` state gate keeps a stopped row on the record's address). The
+/// seeded launched address differs from the record's on host AND port, so the
+/// answer comes from one path or the other: a state-independent substitution
+/// would answer 127.0.0.9:8598 here, which the no-file fallback phases (no
+/// `applied` at all) cannot tell from the record's address.
+pub(crate) fn gw2d_a_stopped_pending_row_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    // STOPPED pending restart: the pair on disk's own digest off one character,
+    // and a launched address the record does not hold (the record answers
+    // 127.0.0.1:8581). The applied file is seeded directly, as the reader
+    // phases above seed it.
+    seed_applied_for(
+        STOPPED,
+        &format!("{}\n127.0.0.9\n8598\n", moved_pair_digest(STOPPED)),
+    );
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let stopped = backend(&cfg, STOPPED).expect("the stopped row");
+    assert_eq!(
+        stopped.address.parse::<SocketAddr>(),
+        Ok("127.0.0.1:8581".parse().unwrap()),
+        "13f: a stopped pending row answers the record's address, not the \
+         launched one its `applied` record holds (127.0.0.9:8598 differs from \
+         the record on host and port): {stopped:?}"
+    );
+    assert_eq!(
+        stopped.state, "stopped",
+        "13f: the row is stopped, the state the gate keys on"
+    );
+}
+
+// ── 13f the writer: `applied` carries the launched address ─────────────
+//
+// The writer slice (ARCHITECTURE.md "The address of an instance pending
+// restart", the writer's "Done when"): `write_applied` derives the launched
+// host and port from the launch render it reads for the digest, and
+// `applied_digest` reads the first line only, so the extra address lines leave
+// `pending_restart` alone. Red against today, whose `write_applied` writes the
+// digest alone and whose `applied_digest` reads the whole file.
+
+/// The lines of instance `id`'s `applied` record, trimmed and empty lines
+/// dropped: what `write_applied` wrote, read back as the file holds it. The
+/// file's lines are the observable; no reader function of the fix is called.
+fn applied_lines(id: &str) -> Vec<String> {
+    let file = crate::manager::service::applied_file(id).expect("the applied file");
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Seeds instance `id`'s pair: a models render (any bytes `pair_digest` reads)
+/// and the launch render `launch`, the two the pair digest and the launched
+/// address are derived from.
+fn seed_pair(id: &str, launch: &str) {
+    write(
+        &format!("models@{id}.ini"),
+        "[qwen]\nmodel = /models/q.gguf\n",
+    );
+    write(&format!("launch@{id}.ini"), launch);
+}
+
+/// 13f the writer: `write_applied` records the launched address beside the
+/// digest, and `applied_digest` and `pending_restart` read the digest line
+/// alone. A `Bind = localhost` render writes the digest, the first address the
+/// choice resolves to over the machine's interfaces and the render's port; a
+/// `Hostname = 127.0.0.2` render writes the literal as written; an unreadable
+/// render writes the digest ALONE, fail-soft. A one-line and a three-line
+/// `applied` file both give their digest, so the extra address lines leave
+/// `pending_restart` unchanged.
+pub(crate) fn gw2d_the_applied_file_carries_the_launched_address_phase() {
+    let _root = fresh_root();
+
+    // The writer, a `Bind` choice: `localhost` resolves to `127.0.0.1` first
+    // whatever the machine's interfaces (the first of `bind::llama_host`, the
+    // launch's own resolution), so the pin needs no fake interface list.
+    let bind_id = "bind1";
+    seed_pair(bind_id, "[Server]\nBind = localhost\nPort = 8580\n");
+    crate::manager::service::write_applied(bind_id).expect("write_applied of the Bind render");
+    let lines = applied_lines(bind_id);
+    assert_eq!(
+        lines.len(),
+        3,
+        "13f: write_applied writes the digest and the two address lines: {lines:?}"
+    );
+    assert_eq!(
+        lines[0],
+        crate::manager::service::pair_digest(bind_id).expect("the pair"),
+        "13f: the first line stays the pair digest"
+    );
+    assert_eq!(
+        lines[1], "127.0.0.1",
+        "13f: a Bind choice's line is the first address it resolves to"
+    );
+    assert_eq!(lines[2], "8580", "13f: the third line is the render's port");
+
+    // The writer, a `Hostname`: the first Hostname entry as written, a literal.
+    let host_id = "host1";
+    seed_pair(host_id, "[Server]\nHostname = 127.0.0.2\nPort = 8581\n");
+    crate::manager::service::write_applied(host_id).expect("write_applied of the Hostname render");
+    let lines = applied_lines(host_id);
+    assert_eq!(
+        lines.len(),
+        3,
+        "13f: write_applied writes the digest and the two address lines: {lines:?}"
+    );
+    assert_eq!(
+        lines[0],
+        crate::manager::service::pair_digest(host_id).expect("the pair"),
+        "13f: the first line stays the pair digest"
+    );
+    assert_eq!(
+        lines[1], "127.0.0.2",
+        "13f: a Hostname render's line is the literal as written"
+    );
+    assert_eq!(lines[2], "8581", "13f: the third line is the render's port");
+
+    // The writer, an unreadable render: the digest alone, fail-soft. The models
+    // render stays readable (the pair digest still computes), the launch render
+    // is a folder, so the address cannot be read from it.
+    let unread_id = "unread1";
+    write(
+        &format!("models@{unread_id}.ini"),
+        "[qwen]\nmodel = /models/q.gguf\n",
+    );
+    let unreadable_launch =
+        crate::paths::engine_config_dir().join(format!("launch@{unread_id}.ini"));
+    std::fs::create_dir_all(&unreadable_launch).expect("a folder in the launch render's place");
+    crate::manager::service::write_applied(unread_id)
+        .expect("write_applied of the unreadable render");
+    let lines = applied_lines(unread_id);
+    assert_eq!(
+        lines.len(),
+        1,
+        "13f: an unreadable render writes the digest alone, fail-soft: {lines:?}"
+    );
+    assert_eq!(
+        lines[0],
+        crate::manager::service::pair_digest(unread_id).expect("the pair"),
+        "13f: the digest alone is the pair digest"
+    );
+
+    // The reader: `applied_digest` gives the digest of a one-line file ...
+    let one_id = "one1";
+    seed_applied_for(one_id, "ab12cd34\n");
+    assert_eq!(
+        crate::manager::service::applied_digest(one_id).as_deref(),
+        Some("ab12cd34"),
+        "13f: a one-line applied file gives its digest"
+    );
+
+    // ... and of a three-line file, the first line only ...
+    let three_id = "three1";
+    seed_applied_for(three_id, "cd34ab12\n127.0.0.1\n8580\n");
+    assert_eq!(
+        crate::manager::service::applied_digest(three_id).as_deref(),
+        Some("cd34ab12"),
+        "13f: applied_digest reads the first line only, the extra lines are no digest"
+    );
+
+    // ... so `pending_restart` is unchanged by the extra address lines: the
+    // pair on disk's own digest in line 1 is no drift however the lines read.
+    let pend_id = "pend1";
+    seed_pair(pend_id, "[Server]\nHostname = 127.0.0.1\nPort = 8580\n");
+    let own = crate::manager::service::pair_digest(pend_id).expect("the pair");
+    seed_applied_for(pend_id, &format!("{own}\n127.0.0.1\n8580\n"));
+    let m = mgr(FakeAuthority::new(true));
+    assert!(
+        !m.pending_restart(pend_id),
+        "13f: pending_restart reads the digest line alone, unchanged by the address lines"
+    );
+}
