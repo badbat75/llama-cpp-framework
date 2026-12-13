@@ -2890,11 +2890,20 @@ llama.cpp fits the rest.
 estimate of the model profile, (b) 2). `available` becomes the sum, over the cards the instance's
 server profile names in `Devices`, of total less `GPU_RESERVE` (one card seen by two backends counted
 once, as `gpu_pool`); `Devices` absent: every card, as today; `none`, or no named id in the probe:
-skipped, as for a CPU-only node or a failed probe. Judged where it is today (model profile write,
-assignment), plus two places where `available` can shrink: a save of a server profile in use that
-changes `Devices`, and `SetServerProfile`; there a profile in the instance's render is refused when it
-fits today's `available` and not the new one (the growth rule turned round: never re-judge what was
-already over). Refusal `model-profile-over-memory` `[profile, instance, needed, available]`, unchanged.
+skipped, as for a CPU-only node or a failed probe. Judged in the render pass: the check is
+`check_render_memory` (`service.rs`), one of `pair_fit`'s checks, and the pass runs at the manager's
+start and after the writes that re-render, each instance in id order, its render as the write leaves
+it against the pair the instance has on disk (moved there by IP3c, c058302e; this record first judged
+it at the model profile write, at an assignment and at two shrinking points, the assignment verbs
+`SetModelProfile` and `SetServerProfile` retired by IP4f, 3a378163). The cards narrowing is the
+check's own branch now, where the memory moves and the need does not: the pair on disk fits the cards
+its launch names, so a switch to a server profile naming fewer cards, or a save of a server profile
+in use that narrows `Devices`, puts a need that fits today over the memory the instance has, while a
+need that still fits the new memory is no news (the growth rule turned round: the write moves the
+memory, so a need that did not grow is judged too). There a profile in the instance's render that does
+not fit keeps the instance's last good pair and is reported not converged with the keyed reason, the
+write landing where it fits (IP3c; "Convergence" below).
+Refusal `model-profile-over-memory` `[profile, instance, needed, available]`, unchanged.
 This replaces the user's 2026-11-17 and 2026-11-20 rule "every GPU of the node" (decision 3). The read
 (j) 9 becomes the instance's model profile rows with `needMiB` and the reply's `availableMiB` from the
 pair; a bare model profile shows `needMiB` only.
@@ -2957,6 +2966,12 @@ pair; a bare model profile shows `needMiB` only.
    (1320) and a save of an in-use server profile whose `Devices` changed (`check_contents`, 2187); a
    save that keeps `Devices` judges nothing. Pinned by `manager_pair_memory_check_e2e` (R3-PIN-1..9).
    Drawn in `docs/architecture/system.html`.
+   *As amended (IP3c c058302e, IP4f 3a378163):* the check is `check_render_memory`, one of `pair_fit`'s
+   checks in the render pass (`render_all_locked`), run at the manager's start and after the writes
+   that re-render; `check_shrink_memory_of` is gone, the `set_server_profile` point went with the
+   retired verb, and the cards narrowing is the check's own branch. A fit failure no longer refuses the
+   write: the instance keeps its last good pair and is reported not converged ("Convergence"). The
+   pins, `manager_pair_memory_check_e2e`, run R3-PIN-1..12.
 4. **R4 keys and the read** (`pai-core`, `pai-bff`): `device` back to the not-on-web list (the pin test
    in `pai-app` green); the instance's model profile rows gain `needMiB`, the reply `availableMiB`.
 5. **R5 web UI** (designer's brief first): the server profile's GPUs card; the GD card without the
@@ -3173,12 +3188,16 @@ bounded by the bff's existing per-session handling; nothing new.
   `device` key itself is not judged: the router's `--device` beats it (fact 1 of "Resources belong to
   the server profile"). Judged where R3's memory check is, on the same render rule (`pai_core::assign`,
   every instance where the profile is in effect, the first offending instance in id order named):
-  a model profile write (`check_contents` and `set_model_profile`, rendering from the new record text),
-  an assignment, and the two shrinking points, `SetServerProfile` and a save of an in-use server profile
-  that changes `Devices`, where, as in R3, only a profile that passes the old set and fails the new one
-  is refused (never re-judge what was already outside). One function in `pai-core` (`checks.rs`,
-  `devices_outside(section, devices) -> Option<(key, device)>`), called from the manager's existing
-  R3 points; the bff relays the 422 as every refusal. The page still flags such a GPU before the save.
+  the render pass runs at the manager's start and after the writes that re-render, a model profile
+  save or a server profile save among them, and the entry save judges its own `device` before writing
+  it (DV1b, 947149db); the assignment and `SetServerProfile` switch this design first judged at went
+  with IP4f, 3a378163 (IP3c, c058302e, moved the checks into the pass). There, as in R3, only a
+  profile that passes the old set and fails the new one is refused (never re-judge what was already
+  outside). One function in `pai-core` (`checks.rs`,
+  `devices_outside(section, devices) -> Option<(key, device)>`), called from the manager's render pass
+  and from the entry save; a refusal of the pass reports the instance not converged ("Convergence"),
+  the entry save's refuses the write with 422 as every refusal. The page still flags such a GPU before
+  the save.
 
 #### (4) Slices (each test first; Linux, the Windows code type-checked)
 
@@ -5946,8 +5965,10 @@ stays a render rule for an entry that leaves it unset.
 - The device-bound check (`model-profile-device-outside`) becomes local: an entry's device keys
   against its own profile's server profile `Devices`, in the same file. A server switch of the profile
   re-checks every entry.
-- The memory check (`check_profile_memory`) keeps judging renders. It now reads the entry's
-  placement with the model profile's size and V keys.
+- The memory check keeps judging renders: it is `check_render_memory`, one of `pair_fit`'s checks in
+  the render pass (the write-path wrappers `check_profile_memory` and `check_profile_memory_of` are
+  gone with IP3c, c058302e). It now reads the entry's placement with the model profile's size and V
+  keys.
 - The `n-cpu-moe` range and the tensor-rule checks (`checks.rs`) move with their keys to the entry
   write.
 - The model-info read stays on the model profile (it is the model file's facts), so the entry page
