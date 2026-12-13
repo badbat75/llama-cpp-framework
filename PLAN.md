@@ -1061,6 +1061,20 @@ and the estimate refuses a looped entry whose real split does not fit, pinned by
 
 ## Later, not planned yet
 
+- **Drop the password for the `pai` group on `configure` and `tune`** (user, 2026-12-13): the Linux
+  polkit rule answers `auth_self_keep` to a member of `pai` for both actions, so a member must type their
+  own password to change the config; over SSH, with no polkit agent to show the prompt, the call hangs or is
+  refused (met live 2026-12-13: `pai key list`, the check polkitd attributed to the Wayland session and
+  FAILED to authenticate). The user decided to drop the password from both actions, leaving group
+  membership alone (`polkit.Result.YES`), so the `pai` CLI works headless without `sudo`. The web UI
+  sign-in is unchanged: it checks the password through the manager's `Authenticate` and polkit is never
+  asked for a principal (ARCHITECTURE.md "Acting for a signed-in user"). A trust-boundary change, so the
+  architect records it first (it amends ARCHITECTURE.md "Who is an administrator"), then a test-first slice
+  on `polkit_rules()` in `xtask/src/linux/system_files.rs`. For the architect: the trade-off is the lost
+  password second factor for these two writes (`pai` is admin-gated and `pai-automation` already works this
+  way), and the group `pai` also holds the `private-ai` service user, which must keep reaching no changing
+  call.
+
 - **The web UI on macOS** (user, 2026-11-29: the icon is for every OS, and what was the GUI is now the web UI): `pai-bff` ships on macOS as a launchd service beside a manager-less backend (pai runs llama-server itself there), with an app bundle "Private AI Framework" that runs `pai web`. Not in 2.99.1; the architect designs it after the release (the identity and the files the bff reads where no manager owns them).
 - **A Docker image with every package and only the manager running** (user, 2026-11-22, kept pending):
   a container has no systemd or SCM, while the manager runs each instance as a systemd unit, so it needs
