@@ -10,8 +10,10 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 
 ### Before you start
 
-- `echo $CARGO_TARGET_DIR` and keep a set value; only when unset use `build/linux/cargo-target`. A cold
-  dir is ~8 min of compiles, not a hung test. Say which dir a run used.
+- `echo $CARGO_TARGET_DIR` and keep a set value; when empty (an agent's shell does not inherit the
+  `.claude/settings.local.json` env) export the shared `~/.cache/private-ai/cargo-target`; the
+  `build/linux/cargo-target` fallback does not exist on this machine (2026-12-13). A cold dir is ~8 min
+  of compiles, not a hung test. Say which dir a run used.
 - `pai-app`/`pai-cli` need `PRIVATE_AI_LLAMA_CPP_DIR` set to the clone of the RECORDED build root (the
   `llama_cpp_dir` line of `build/linux/config-build.*`; here `~/.cache/private-ai/build-linux/llama.cpp`):
   without it `build.rs` dies on `llama-arch.cpp`, which reads as a broken check.
