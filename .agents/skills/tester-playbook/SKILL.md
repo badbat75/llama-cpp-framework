@@ -155,13 +155,16 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   brief names without words are read from `en_US.json` itself, with a `KEYS` list test naming the missing.
 - Run the whole suite once after changing the shared fake. Keep a shared route's DEFAULT the shape pages read
   TODAY; let the slice's suites carry the new shape.
-- Settle before asserting: `findBy*` after any navigation, `arrived` for focus/title, `quiet` before a call; before `fireEvent.change` on a select, `waitFor` its `<option value=...>` (jsdom drops an unmatched value silently)
-  count (real timers only), every async element before a `tabbable(main)` snapshot. A file whose reds are
-  missing elements uses `vi.useFakeTimers({ shouldAdvanceTime: true })`.
+- Settle before asserting: `findBy*` after any navigation, `arrived` for focus/title, `quiet` before a call;
+  before `fireEvent.change` on a select, `waitFor` its `<option value=...>` (jsdom drops an unmatched value
+  silently); count every async element with real timers only before a `tabbable(main)` snapshot. A file whose
+  reds are missing elements uses `vi.useFakeTimers({ shouldAdvanceTime: true })`.
 - Fan-outs to sweep and name in the report: a new focusable control moves every tab-order list (grep the
   neighbour keys); a new nav entry moves the nav lists (`HearthIcons`, `NodesMenu1/2`, `ProfilesNav`, windowed
   `slice(-n)` lists); a changed English moves every lookup by that text; a new list column moves every
-  `cells[n]` and `td:last-child` pin; a key added to `serverDoc()` moves the strict body pins.
+  `cells[n]` and `td:last-child` pin; a key added to `serverDoc()` moves the strict body pins; a moved section
+  moves every h2/section-order pin in EVERY file, grep, not the brief's test list (LM6: the brief omitted
+  NodeHistory70b.test.tsx, whose MT.14 adjacency pin stayed stale).
 - CSS is read as text: `Reflow.test.ts` (`CLASSES`, `overflow-wrap`, `box-shadow`), `HearthTokens.test.ts`
   H1a.12 (`min-height`/`min-width`, ordered) and `HearthH2b.test.ts` are frozen lists: amend them in the same
   edit and name them. A class the brief leaves unnamed goes into an allowance regex beside `ofRename`.
