@@ -225,7 +225,10 @@ pub trait ComponentControl {
     }
 }
 
-/// No framework unit at all: the default until a service manager's own control is wired.
+/// The default component control until a service manager's own control is wired
+/// (`Manager::new`'s default): the restarts and the enable refuse with "no
+/// components", and the gateway's unit reads as present and inactive (NS7b), so an
+/// unwired manager switches the gateway with no unit call.
 pub struct NoComponents;
 
 impl ComponentControl for NoComponents {
