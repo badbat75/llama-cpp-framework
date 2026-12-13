@@ -71,7 +71,8 @@ const PAGES: Page[] = [
   {
     name: 'Gateway',
     hash: GATEWAY,
-    link: 'nav-settings-gateway',
+    // 78 GN.10: the entry's key left the Settings block for the nav's block.
+    link: 'nav-node-gateway',
     icon: 'waypoints',
     title: 'settings-gateway-title',
   },
@@ -186,41 +187,34 @@ function noticeAfter(prev: Element, text: string) {
 
 // ── NS3b.1: the nav ─────────────────────────────────────────────────────
 
-test('36 NS3b.1: signed in, the Settings list holds three li in order: Network, then System (#/settings/system, hard-drive icon first) and Gateway (#/settings/gateway, waypoints icon first), each icon aria-hidden, accessible names Network, System, Gateway (amended by 62 GE.2)', async () => {
+test("36 NS3b.1: signed in, the Settings list holds two li in order: Network, then System (#/settings/system, hard-drive icon first), each icon aria-hidden, accessible names Network, System (amended by 62 GE.2, 78 GN.4: Gateway left for the node's nested list)", async () => {
   await open({}, '#/')
-  // 62 GE.2: the Gateway entry is in the list once the nav's read answers installed.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node once the nav's read answers installed.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   const list = nav().querySelector('ul[aria-labelledby="nav-settings"]')
   expect(list, 'the Settings list').not.toBeNull()
   expect(
     Array.from(list!.children).map((li) => li.tagName),
-    'three li',
-  ).toEqual(['LI', 'LI', 'LI'])
+    'two li (78 GN.4)',
+  ).toEqual(['LI', 'LI'])
   const links = Array.from(list!.children).map((li) => li.querySelector('a'))
   expect(
     links.map((a) => a?.getAttribute('href')),
     'in this order',
-  ).toEqual(['#/settings/network', SYSTEM, GATEWAY])
-  for (const [i, page] of PAGES.entries()) {
-    const link = links[i + 1]!
-    const icon = link.firstElementChild
-    expect(icon?.tagName.toLowerCase(), `${page.name}: the icon first`).toBe(
-      'svg',
-    )
-    expect(icon?.classList.contains('icon'), `${page.name}: svg.icon`).toBe(
-      true,
-    )
-    expect(icon?.getAttribute('aria-hidden'), `${page.name}: hidden`).toBe(
-      'true',
-    )
-    expect(link.textContent?.trim(), `${page.name}: the words`).toBe(
-      en(page.link),
-    )
-    expect(
-      within(nav()).getByRole('link', { name: page.name }),
-      `accessible name ${page.name}`,
-    ).toBe(link)
-  }
+  ).toEqual(['#/settings/network', SYSTEM])
+  const [systemPage] = PAGES
+  const systemLink = links[1]!
+  const icon = systemLink.firstElementChild
+  expect(icon?.tagName.toLowerCase(), 'System: the icon first').toBe('svg')
+  expect(icon?.classList.contains('icon'), 'System: svg.icon').toBe(true)
+  expect(icon?.getAttribute('aria-hidden'), 'System: hidden').toBe('true')
+  expect(systemLink.textContent?.trim(), 'System: the words').toBe(
+    en(systemPage.link),
+  )
+  expect(
+    within(nav()).getByRole('link', { name: systemPage.name }),
+    'accessible name System',
+  ).toBe(systemLink)
   expect(
     within(nav()).getByRole('link', { name: 'Network' }),
     'accessible name Network',

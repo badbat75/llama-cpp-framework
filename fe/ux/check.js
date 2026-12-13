@@ -3712,9 +3712,11 @@ const STATES = [
   },
   {
     name: 'settings-gateway-settings',
-    // 68 GQ.2, GQ.3, 75 AT.3: the limits section at rest, the file holding no
-    // line: the five Default boxes ticked over the figures in use (the
-    // stickiness showing 60 min), the memory line 32 x 32 = 1 GiB.
+    // 68 GQ.2, GQ.3, 75 AT.3, 77 section 8: the limits section at rest, the
+    // file holding no line: the five Default boxes ticked over the figures in
+    // use (the stickiness showing 60 min), the keepalive box ticked with "On"
+    // checked and disabled over the defaults (the idle 30 s, the line 60 s),
+    // the memory line 32 x 32 = 1 GiB.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
     expect: [
@@ -3726,6 +3728,10 @@ const STATES = [
       { selector: '#gateway-settings-body-size-box:checked', count: 1 },
       { selector: '#gateway-settings-affinity-ttl-box:checked', count: 1 },
       { selector: '#gateway-settings-affinity-ttl-control[value="60"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-box:checked', count: 1 },
+      { selector: '#gateway-settings-keepalive-control:checked[disabled]', count: 1 },
+      { selector: '#gateway-settings-keepalive-idle-control[value="30"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-time', text: S['settings-gateway-keepalive-time'].replace('{0}', '60') },
       { selector: '#gateway-settings-memory', text: '1 GiB' },
       { selector: '#gateway-settings-queue-off', absent: true },
     ],
@@ -3744,19 +3750,29 @@ const STATES = [
   },
   {
     name: 'settings-gateway-settings-set',
-    // 68 GQ.2, GQ.3, 75 AT.3: the file holding lines (`gwrow=set`): the five
-    // boxes unticked over them (the stickiness 7200 s reading 120 min), the
-    // queue-off line over the 0, the memory line 48 x 64 = 3 GiB.
+    // 68 GQ.2, GQ.3, 75 AT.3, 77 section 8: the file holding lines
+    // (`gwrow=set`, every figure's value a string as the bff sends them): the
+    // five boxes unticked over them (the stickiness 7200 s reading 120 min,
+    // Requests in flight reading the string "48" as 48, KA.1), the keepalive
+    // box unticked with "On" checked and enabled over 120, 15 and 5 (the line
+    // 195 s), the queue-off line over the 0, the memory line 48 x 64 = 3 GiB.
     set: 'session=admin&settings=ok&gwrow=set',
     hash: '#/settings/gateway',
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
       { selector: '#gateway-settings-in-flight-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-in-flight-control[value="48"]', count: 1 },
       { selector: '#gateway-settings-queue-length-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-queue-wait-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-body-size-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-affinity-ttl-box:not(:checked)', count: 1 },
       { selector: '#gateway-settings-affinity-ttl-control[value="120"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-box:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-keepalive-control:checked:not([disabled])', count: 1 },
+      { selector: '#gateway-settings-keepalive-idle-control[value="120"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-interval-control[value="15"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-count-control[value="5"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-time', text: S['settings-gateway-keepalive-time'].replace('{0}', '195') },
       { selector: '#gateway-settings-queue-off', text: S['settings-gateway-queue-off'] },
       { selector: '#gateway-settings-memory', text: '3 GiB' },
     ],
@@ -3842,6 +3858,79 @@ const STATES = [
       { click: '#gateway-settings-save', then: '#gateway-settings-affinity-ttl-error' },
       { wait: '#gateway-settings-affinity-ttl-error:has-text("60000")' },
       { wait: '#gateway-settings-affinity-ttl-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-keepalive-off',
+    // 77 KA.5, section 8: `gwrow=kaoff`, the keepalive line false: "On"
+    // unchecked, the three fields disabled with their values (the idle 120 s),
+    // the off line under them. Shot at 1280 and 320 px for the disabled
+    // drawing (every state runs at both widths).
+    set: 'session=admin&settings=ok&gwrow=kaoff',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#gateway-settings-keepalive-control:not(:checked)', count: 1 },
+      { selector: '#gateway-settings-keepalive-idle-box[disabled]', count: 1 },
+      { selector: '#gateway-settings-keepalive-idle-control[disabled][value="120"]', count: 1 },
+      { selector: '#gateway-settings-keepalive-time', text: S['settings-gateway-keepalive-time-off'] },
+    ],
+  },
+  {
+    name: 'settings-gateway-keepalive-check',
+    // 77 KA.7, section 8: 5 typed over the keepalive idle time, under the 10 s
+    // bound: Save marks the field with the number error and the section's
+    // alert, the focus on the input, and nothing is sent.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-keepalive-idle-box', then: '#gateway-settings-keepalive-idle-control:not([disabled])' },
+      { fill: '#gateway-settings-keepalive-idle-control', value: '5', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-keepalive-idle-error' },
+      { wait: `main p[role="alert"]:has-text("${S['save-invalid'].slice(0, 20)}")` },
+      { wait: '#gateway-settings-keepalive-idle-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-keepalive-check-off',
+    // 77 KA.7, section 8: the keepalive box unticked, the idle box unticked
+    // with 5 typed under the 10 s bound, "On" unchecked so the fields are
+    // disabled: Save runs the check on the disabled field (KA.6 sends it), its
+    // marks stay on the input and the focus goes to "On".
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-keepalive-box', then: '#gateway-settings-keepalive-control:checked' },
+      { click: '#gateway-settings-keepalive-idle-box', then: '#gateway-settings-keepalive-idle-control:not([disabled])' },
+      { fill: '#gateway-settings-keepalive-idle-control', value: '5', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-keepalive-control', then: '#gateway-settings-keepalive-idle-control[disabled]' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-keepalive-idle-error' },
+      { wait: `main p[role="alert"]:has-text("${S['save-invalid'].slice(0, 20)}")` },
+      { wait: '#gateway-settings-keepalive-control:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-settings-memory', text: '1 GiB' },
+    ],
+  },
+  {
+    name: 'settings-gateway-keepalive-refused',
+    // 77 KA.8, section 8: the save refused 422 gateway-keepalive-idle-invalid
+    // (the stub's fixed refusal of 9 s): the error under the keepalive idle
+    // time with the refused value, the focus on its input, nothing saved.
+    set: 'session=admin&settings=ok&gqput=kaidle',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-settings-keepalive-idle-box', then: '#gateway-settings-keepalive-idle-control:not([disabled])' },
+      { fill: '#gateway-settings-keepalive-idle-control', value: '20', then: '#gateway-settings-save:not([aria-disabled])' },
+      { click: '#gateway-settings-save', then: '#gateway-settings-keepalive-idle-error' },
+      { wait: '#gateway-settings-keepalive-idle-error:has-text("9")' },
+      { wait: '#gateway-settings-keepalive-idle-control:focus' },
     ],
     expect: [
       { selector: '#gateway-settings-memory', text: '1 GiB' },

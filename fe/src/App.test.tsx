@@ -88,14 +88,16 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
   // Signed in, the nav is today's shell: Overview, the host's instance links
   // with Node info under them, then Model profiles (09 S1a.4, and brief 20
   // 20 N.3: the Nodes group holds the host, its instances and Node info).
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(),
     'the nav links once the session answers, in the order of 20 N.3 and 20 N.7',
   ).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list, above the instances.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -103,9 +105,8 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])
@@ -129,19 +130,21 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
     'no instance link',
   ).toBeNull()
   // Model profiles stays (fe/briefs/02-models.md, 2a criterion 1).
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list; the failed
+    // instances read leaves no instance links, so the list holds the entry alone.
+    en('nav-node-gateway'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])
@@ -306,7 +309,7 @@ test('1a.1: a session reply that still carries canConfigure signs in the same wa
   }
 })
 
-test('1a.4: signed in, the nav holds Overview then the host list with one link per instance, in order (amended by 62 GE.2)', async () => {
+test('1a.4: signed in, the nav holds Overview then the host list with the Gateway entry and one link per instance, in order (amended by 62 GE.2, 78 GN.1)', async () => {
   fakeBff({
     instances: [
       { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'active' },
@@ -328,25 +331,32 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
   // 09 S1a.3: while the session read is pending there is no nav at all, so the
   // nav is taken once the session answers.
   const nav = await screen.findByRole('navigation', { name: en('nav-label') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read, as the
+  // first item of the nested list, above the instances.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   const list = await within(nav).findByRole('list', {
     name: en('nav-this-node'),
   })
+  // The instances land with their own read: wait for the last of them.
+  await within(list).findByRole('link', { name: 'big-model' })
   const links = within(list).getAllByRole('link')
   expect(links.map((a) => a.textContent)).toEqual([
+    en('nav-node-gateway'),
     'coder',
     'default',
     'big-model',
   ])
   expect(links.map((a) => a.getAttribute('href'))).toEqual([
+    '#/settings/gateway',
     '#/instances/coder',
     '#/instances/default',
     '#/instances/big-model',
   ])
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list, above the instances.
+    en('nav-node-gateway'),
     'coder',
     'default',
     'big-model',
@@ -355,9 +365,8 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])

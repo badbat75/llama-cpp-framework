@@ -299,7 +299,8 @@ export default function App() {
   /**
    * The gateway's installed state, from the one read of /api/gateway/enabled
    * a session brings (fe/briefs/62-gateway-menu-entry.md, 62 GE.1): the
-   * Settings group's Gateway entry is in the nav only on a node that has one.
+   * Gateway entry under the node's name is in the nav only on a node that
+   * has one (fe/briefs/78-gateway-under-node.md, 78 GN.1).
    * The host read's rule (13 N.3): read when a session starts, not on a page
    * change, again after a sign-out and sign-in, and none again for the user a
    * page's dialog signed in as. The read never signs anybody out and moves no
@@ -691,6 +692,7 @@ export default function App() {
                 route={route}
                 store={store}
                 host={host}
+                gatewayShown={gatewayShown}
               />
             </ul>
             <p id="nav-profiles" className="nav-label">
@@ -780,23 +782,6 @@ export default function App() {
                   {t('nav-settings-system')}
                 </a>
               </li>
-              {/* The Gateway entry is in the nav only on a node that has a
-                  gateway (62 GE.2, GE.3): absent from the DOM while the nav's
-                  read is pending and when it answered installed false, the
-                  list then holding Network and System only. */}
-              {gatewayShown && (
-                <li>
-                  <a
-                    href="#/settings/gateway"
-                    aria-current={
-                      route.page === 'settings-gateway' ? 'page' : undefined
-                    }
-                  >
-                    <Icon name="waypoints" />
-                    {t('nav-settings-gateway')}
-                  </a>
-                </li>
-              )}
             </ul>
             {/* The nav's last entries, in a list of its own with no label of
                 its own: one place, not a group of many (13 N.6, 20 N.9: the
@@ -964,14 +949,17 @@ function MovedPanel({
 /**
  * The one host of the Nodes group, the `li` of its list: the host's name, as
  * the link to the node page (brief 34, NL.1 to NL.5), and under it the host's
- * list (20 N.5, N.7), with one link per instance of the latest list a read gave
+ * list (20 N.5, N.7), with the Gateway entry first when the node has a gateway
+ * (brief 78, 78 GN.1) and one link per instance of the latest list a read gave
  * since the session started. The link is always there (NL.4), so the node page
- * is never out of reach; the list is drawn only when it has an instance.
+ * is never out of reach; the list is drawn when it has an instance or the
+ * gateway is shown, and absent with neither.
  */
 function NavHost({
   route,
   store,
   host,
+  gatewayShown,
 }: {
   route: Route
   store: InstancesStore
@@ -979,6 +967,9 @@ function NavHost({
    * 13 N.4, and fe/briefs/20-nodes-menu.md, 20 N.4): it names the host's list.
    * null before the answer and after a failure, when `nav-this-node` stands. */
   host: string | null
+  /** The gateway is installed on the node, or its read failed (62 GE.2, GE.3):
+   * the Gateway entry leads the host's list only then. */
+  gatewayShown: boolean
 }) {
   const [instances, setInstances] = useState<Instance[]>([])
 
@@ -1002,8 +993,24 @@ function NavHost({
           {host ?? t('nav-this-node')}
         </span>
       </a>
-      {instances.length > 0 && (
+      {(gatewayShown || instances.length > 0) && (
         <ul aria-labelledby="nav-host">
+          {gatewayShown && (
+            /* The Gateway entry leads the node's nested list, above the
+               instances (78 GN.1): the gateway is a service of the node as a
+               whole, the instances are its engines. */
+            <li>
+              <a
+                href="#/settings/gateway"
+                aria-current={
+                  route.page === 'settings-gateway' ? 'page' : undefined
+                }
+              >
+                <Icon name="waypoints" />
+                {t('nav-node-gateway')}
+              </a>
+            </li>
+          )}
           {instances.map((i) => (
             <li key={i.id}>
               <a

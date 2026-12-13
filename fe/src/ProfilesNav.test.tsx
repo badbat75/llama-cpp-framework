@@ -47,9 +47,10 @@ const INSTANCE_ENTRY = en('nav-instance-profiles')
 const INSTANCE_LIST_HASH = '#/profiles/instance'
 /** Brief 36 (NS3.1): the Settings group's one entry, before About. */
 const NETWORK_ENTRY = en('nav-settings-network')
-/** Brief 36 (NS3b.1): System and Gateway follow Network. */
+/** Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4). */
 const SYSTEM_ENTRY = en('nav-settings-system')
-const GATEWAY_ENTRY = en('nav-settings-gateway')
+/** Brief 78 (GN.1): the Gateway entry leads the node's nested list. */
+const GATEWAY_ENTRY = en('nav-node-gateway')
 /** Slice 13 (13 N.3): the last entry of the nav. */
 const LOGS = en('nav-logs')
 const ABOUT = en('nav-about')
@@ -251,11 +252,13 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
   expect(n.contains(label), 'the group is inside the nav').toBe(true)
   // The screen reader's nav reads Overview, the node link, each instance,
   // Instance profiles, Server profiles, Model profiles (20 N.3, 34 NL.1, 26.1).
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: GATEWAY_ENTRY })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list, above the instances.
+    GATEWAY_ENTRY,
     'default',
     'coder',
     INSTANCE_ENTRY,
@@ -263,7 +266,6 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    GATEWAY_ENTRY,
     LOGS,
     ABOUT,
   ])
@@ -283,32 +285,38 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
   })
   cleanup()
   vi.unstubAllGlobals()
-  // Empty: the node link is there with no list under it (34 NL.4), and the
-  // Profiles group follows the Nodes group.
+  // Empty: the node link is there, and with the gateway shown the node's nested
+  // list holds the Gateway entry alone (78 GN.1); the Profiles group follows the
+  // Nodes group.
   open({ instances: [] })
   expect(await profilesList(), 'empty').toBeTruthy()
   expect(
     within(nav()).getByRole('link', { name: en('nav-this-node') }),
     'the node link is there (34 NL.4)',
   ).toBeTruthy()
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: GATEWAY_ENTRY })
+  const hostList = nav().querySelector('ul[aria-labelledby="nav-host"]')
   expect(
-    nav().querySelector('ul[aria-labelledby="nav-host"]'),
-    'no host list with no instance',
-  ).toBeNull()
+    hostList,
+    'the host list is there with the gateway shown though no instance',
+  ).not.toBeNull()
+  expect(
+    hostList!.querySelectorAll('a'),
+    'and holds the Gateway entry alone',
+  ).toHaveLength(1)
   expect(before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!)).toBe(
     true,
   )
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,
+    GATEWAY_ENTRY,
     INSTANCE_ENTRY,
     SERVER_ENTRY,
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    GATEWAY_ENTRY,
     LOGS,
     ABOUT,
   ])
@@ -339,25 +347,28 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     within(nav()).getByRole('link', { name: en('nav-this-node') }),
     'the node link is there after a failed read too (34 NL.4)',
   ).toBeTruthy()
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read, and
+  // the nested list holds it alone though the failed instances read left none.
+  await screen.findByRole('link', { name: GATEWAY_ENTRY })
+  const failedHostList = nav().querySelector('ul[aria-labelledby="nav-host"]')
   expect(
-    nav().querySelector('ul[aria-labelledby="nav-host"]'),
-    'no host list after a failed read with no earlier answer (34 NL.4)',
-  ).toBeNull()
+    failedHostList,
+    'the host list is there with the gateway shown though no instance',
+  ).not.toBeNull()
+  expect(failedHostList!.querySelectorAll('a'), 'one link').toHaveLength(1)
   expect(
     before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!),
     'the group comes after the Overview list',
   ).toBe(true)
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,
+    GATEWAY_ENTRY,
     INSTANCE_ENTRY,
     SERVER_ENTRY,
     ENTRY,
     NETWORK_ENTRY,
     SYSTEM_ENTRY,
-    GATEWAY_ENTRY,
     LOGS,
     ABOUT,
   ])

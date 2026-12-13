@@ -402,19 +402,19 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   })
   expectIcon(network, 'network', 'the Network link (36 NS3.1)')
   expect(text(network), 'and its name').toBe(en('nav-settings-network'))
-  // Brief 36 (NS3b.1): System with hard-drive, Gateway with waypoints.
+  // Brief 36 (NS3b.1): System with hard-drive; the Gateway entry (78 GN.3) with waypoints.
   const system = within(nav).getByRole('link', {
     name: en('nav-settings-system'),
   })
   expectIcon(system, 'hard-drive', 'the System link (36 NS3b.1)')
   expect(text(system), 'and its name').toBe(en('nav-settings-system'))
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   const gateway = within(nav).getByRole('link', {
-    name: en('nav-settings-gateway'),
+    name: en('nav-node-gateway'),
   })
-  expectIcon(gateway, 'waypoints', 'the Gateway link (36 NS3b.1)')
-  expect(text(gateway), 'and its name').toBe(en('nav-settings-gateway'))
+  expectIcon(gateway, 'waypoints', 'the Gateway link (78 GN.3)')
+  expect(text(gateway), 'and its name').toBe(en('nav-node-gateway'))
   expect(
     before(node, instanceProfiles),
     'the node link leads the Nodes group, before the Profiles group (34 NL.1)',
@@ -429,7 +429,7 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   }
   expect(
     nav.querySelectorAll('svg.icon').length,
-    'twelve icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), System and Gateway (36 NS3b.1), Logs (71 LG.2), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
+    'twelve icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), System (36 NS3b.1) and the Gateway entry (waypoints, 78 GN.3), Logs (71 LG.2), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
   ).toBe(12)
 })
 

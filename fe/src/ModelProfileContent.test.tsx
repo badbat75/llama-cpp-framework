@@ -473,8 +473,8 @@ test('2d.76: a key absent from values, an empty string, an empty projectUrl and 
 
 test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back link, the save bar of 22 D2.5, the ten jump buttons of 2h.10 in card order, the Assets toggle, then each 2e field About toggle, and nothing else on the page takes focus (amended by 62 GE.2)', async () => {
   await loaded({ modelProfile: () => reply(200, fullDoc()) })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(tabbable().map(nameOf)).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -484,6 +484,8 @@ test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back
     en('session-sign-out'),
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -491,9 +493,8 @@ test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     // 13 N.6: About, last in the nav, before the page.
     en('nav-logs'),
     en('nav-about'),

@@ -68,6 +68,12 @@ const TWO: Instance[] = [
   },
 ]
 
+/** The gateway reply that hides the nav's Gateway line: `installed: false` is
+ * the only one that does (brief 62 GE.2, 78 GN.2), the fake's default reply
+ * shows it, so a test pinning the nested list absent with no instance pins this
+ * through `navGateway`. */
+const NOT_INSTALLED = { installed: false, enabled: false, state: 'inactive' }
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 const navOf = async (): Promise<HTMLElement> =>
@@ -162,6 +168,8 @@ const asPosted = (init?: RequestInit): Response =>
 
 test('NL.1: the Nodes list holds one item: the host link to #/node first, then the instance list it names; no paragraph, button or disclosure', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   const nodes = nav.querySelector('ul[aria-labelledby="nav-nodes"]')
   expect(nodes, 'the Nodes list is there').not.toBeNull()
   expect(
@@ -189,8 +197,8 @@ test('NL.1: the Nodes list holds one item: the host link to #/node first, then t
   }
   expect(
     Array.from(list!.querySelectorAll('a')).map((a) => a.getAttribute('href')),
-    'one link per instance, in the manager order',
-  ).toEqual(['#/instances/default', '#/instances/coder'])
+    'the Gateway line leads, then one link per instance in the manager order',
+  ).toEqual(['#/settings/gateway', '#/instances/default', '#/instances/coder'])
   expect(
     nav.querySelectorAll('p#nav-host').length,
     'no paragraph for the host',
@@ -206,7 +214,14 @@ test('NL.1: the Nodes list holds one item: the host link to #/node first, then t
 })
 
 test('NL.1: with no instance to list the host link stands alone, with no list under it', async () => {
-  const { nav } = await open({ version: VERSION_HOST, instances: [] })
+  // 78 GN.1: the nested list is also drawn when the gateway is shown, so the
+  // no-instance case pins the gateway not installed to keep the list absent.
+  const { bff, nav } = await open({
+    version: VERSION_HOST,
+    instances: [],
+    navGateway: reply(200, NOT_INSTALLED),
+  })
+  await quiet(bff)
   expect(byId('nav-host')?.tagName).toBe('A')
   expect(
     nav.querySelector('ul[aria-labelledby="nav-host"]'),
@@ -340,7 +355,13 @@ test('NL.4: with the list read pending, failed before any answer, or answering [
     ['an empty list', { instances: [] }],
   ]
   for (const [what, extra] of cases) {
-    const { bff, nav } = await open({ version: VERSION_HOST, ...extra })
+    // 78 GN.1: the nested list is also drawn when the gateway is shown, so each
+    // case pins the gateway not installed to keep the list absent.
+    const { bff, nav } = await open({
+      version: VERSION_HOST,
+      navGateway: reply(200, NOT_INSTALLED),
+      ...extra,
+    })
     await quiet(bff)
     expect(byId('nav-host')?.tagName, `${what}: the link is there`).toBe('A')
     expect(
@@ -366,6 +387,9 @@ test('NL.4: removing the last instance leaves the host link and takes its list a
   let calls = 0
   fakeBff({
     version: VERSION_HOST,
+    // 78 GN.1: the nested list is also drawn when the gateway is shown, so this
+    // pins the gateway not installed to let the list leave with the last one.
+    navGateway: reply(200, NOT_INSTALLED),
     instances: () => {
       calls += 1
       return calls === 1 ? reply(200, [TWO[0]]) : reply(200, [])
@@ -490,23 +514,24 @@ test('NL.6: the name comes from the shell host read, not from GET /api/node, in 
 
 test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then the Profiles group, Logs and About (amended by 62 GE.2, 71 LG.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(nav).map((a) => a.getAttribute('href')),
     'the nav links in the reading order',
   ).toEqual([
     '#/',
     '#/node',
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    '#/settings/gateway',
     '#/instances/default',
     '#/instances/coder',
     '#/profiles/instance',
     '#/profiles/server',
     '#/profiles/model',
     '#/settings/network',
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     '#/settings/system',
-    '#/settings/gateway',
     // Brief 71 (LG.2): Logs leads the last list, before About.
     '#/logs',
     '#/about',
@@ -516,10 +541,15 @@ test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then
   const signOut = screen.getByRole('button', { name: en('session-sign-out') })
   const overview = nav.querySelector('a[href="#/"]')
   const node = byId('nav-host')
+  const gateway = nav.querySelector('a[href="#/settings/gateway"]')
   const instance = nav.querySelector('a[href="#/instances/default"]')
   expect(at(signOut), 'Sign out first').toBeLessThan(at(overview))
   expect(at(overview), 'Overview next').toBeLessThan(at(node))
-  expect(at(node), 'the node before its instances').toBeLessThan(at(instance))
+  expect(at(node), 'the node link leads (34 NL.1)').toBeLessThan(at(gateway))
+  expect(
+    at(gateway),
+    'the Gateway entry before its instances (78 GN.1)',
+  ).toBeLessThan(at(instance))
 })
 
 test('NL.7: Enter on the node (a click on the link) opens the page and focuses its h1', async () => {

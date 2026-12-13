@@ -1112,6 +1112,8 @@ const SHELL = [
   en('session-sign-out'),
   en('nav-overview'),
   en('nav-this-node'),
+  // Brief 78 (GN.1): the Gateway entry leads the node's nested list, above the instances.
+  en('nav-node-gateway'),
   'default',
   'coder',
   // Brief 20 (20 N.7): Node info sits in the host list, after its instances,
@@ -1122,9 +1124,8 @@ const SHELL = [
   en('nav-server-profiles'),
   en('nav-model-profiles'),
   en('nav-settings-network'),
-  // Brief 36 (NS3b.1): System and Gateway follow Network.
+  // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
   en('nav-settings-system'),
-  en('nav-settings-gateway'),
   // Slice 13: About is the nav's last entry, so it precedes the page.
   en('nav-logs'),
   en('nav-about'),
@@ -1264,8 +1265,8 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
   await within(main).findByRole('combobox', {
     name: en('instance-profile-switch-label'),
   })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_INSTANCE)
   expect(
     screen
@@ -1288,8 +1289,8 @@ test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of
   await waitFor(() =>
     expect(within(main).queryByText(en('server-devices-loading'))).toBeNull(),
   )
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_FORM)
   // The h1 takes focus only from the page (tabindex -1).
   expect(

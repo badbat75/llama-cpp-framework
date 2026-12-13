@@ -24,6 +24,11 @@ export const EN: Record<string, string> = {
   // once for the eye.
   'nav-nodes': 'Nodes',
   'nav-this-node': 'This node',
+  // Brief 78 (GN.10): the Gateway entry moves under the node's name, so the
+  // key leaves the Settings block for the nav's block: with the App.tsx
+  // change `nav-settings-gateway` left this mirror and en_US.json, and
+  // `nav-node-gateway` landed in both with it.
+  'nav-node-gateway': 'Gateway',
   // Brief 16, slice 17f (section 2): the instance's name and the id shown
   // beside it. 17f.11 takes `nav-instance-profile` and
   // `nav-instance-profile-shown` out of the strings file: 17f.2 makes the menu
@@ -1661,7 +1666,6 @@ export const EN: Record<string, string> = {
     'The gateway is not installed on this node any more, so it has no address to save.',
   // Brief 36 (NS3b): the System and Gateway pages, read only.
   'nav-settings-system': 'System',
-  'nav-settings-gateway': 'Gateway',
   'settings-system-title': 'System',
   'settings-models-dir-title': 'Models folder',
   'settings-models-dir-intro':
@@ -1723,7 +1727,7 @@ export const EN: Record<string, string> = {
   // settings-gateway-network, which no code reads after GQ5a1.
   'settings-gateway-settings-title': 'Address and limits',
   'settings-gateway-settings-intro':
-    'Where the gateway listens, how many requests it takes on and how long it keeps a conversation on one instance. One Save writes them together.',
+    'Where the gateway listens, how many requests it takes on, how long it keeps a conversation on one instance and how it keeps idle connections alive. One Save writes them together.',
   'settings-gateway-in-flight': 'Requests in flight',
   'settings-gateway-in-flight-hint':
     'How many requests the gateway relays to the instances at once. The next ones wait in the queue.\nDefault: 32. From 1 to 1024.',
@@ -2045,6 +2049,27 @@ export const EN: Record<string, string> = {
   'settings-gateway-keepalive-count-hint':
     'How many probes in a row may go unanswered before the connection is closed. 1 closes it on a single lost probe, which a busy network can cause; 3 or more is safer.\nDefault: 3. From 1 to 127.',
   'settings-gateway-unit-probes': 'probes',
+  // Brief 77, slice KA2c: the derived keepalive line of section 5 and the new
+  // intro text above. They are not in `en_US.json` yet: the `1a strings` red is
+  // the coder's signal to add them there, and to bring the two file pins of the
+  // old intro (68 GQ5c in SettingsGatewayLimits68.test.tsx, 75 AT.10 in
+  // SettingsGatewayTtl75.test.tsx) along.
+  'settings-gateway-keepalive-time':
+    'A client or instance that vanished without closing is noticed about {0} s after its last byte (idle time + interval x count).',
+  'settings-gateway-keepalive-time-incomplete':
+    'How soon a vanished client or instance is noticed: shown once the three keepalive figures hold valid numbers.',
+  'settings-gateway-keepalive-time-off':
+    'Keepalive is off: a client or instance that vanished without closing is noticed only when a write to it fails, or after an hour with no byte.',
+  // Brief 77, slice KA2b: the four 422 refusal texts of section 5, the English
+  // the brief gives. They are not in `en_US.json` yet: the `1a strings` red is
+  // the coder's signal to add them there.
+  'api-gateway-keepalive-invalid': 'Keepalive is on or off ({0} was refused).',
+  'api-gateway-keepalive-idle-invalid':
+    'Enter a whole number of seconds from 10 to 7200 ({0} was refused).',
+  'api-gateway-keepalive-interval-invalid':
+    'Enter a whole number of seconds from 1 to 300 ({0} was refused).',
+  'api-gateway-keepalive-count-invalid':
+    'Enter a whole number of probes from 1 to 127 ({0} was refused).',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */

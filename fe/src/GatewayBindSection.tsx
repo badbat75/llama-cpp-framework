@@ -2,11 +2,12 @@
 // slices GQ5a1 and GQ5a2; the conversation stickiness of
 // fe/briefs/75-affinity-ttl.md, slice GW5d; the Bind choice and the Port of
 // fe/briefs/66-bind-choice.md, slice 66a; the keepalive switch and its three
-// figures of fe/briefs/77-gateway-keepalive.md, slice KA2a): where the gateway
-// listens and how many requests it takes on, saved by one Save through PUT
-// /api/settings/gateway with the members that changed ({value: {bind, port?,
-// inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?, keepaliveIdle?,
-// keepaliveInterval?, keepaliveCount?}, expected: the gateway row's revision}).
+// figures of fe/briefs/77-gateway-keepalive.md, slices KA2a and KA2b): where
+// the gateway listens and how many requests it takes on, saved by one Save
+// through PUT /api/settings/gateway with the members that changed ({value:
+// {bind, port?, inFlight?, queueLength?, queueWait?, bodySize?, affinityTtl?,
+// keepalive?, keepaliveIdle?, keepaliveInterval?, keepaliveCount?}, expected:
+// the gateway row's revision}).
 // A save whose choice includes a public address asks first
 // (decision 5): the confirm group names the public addresses and its verb sends.
 // After a 204 the section reads the settings again and says the gateway is
@@ -411,6 +412,20 @@ const FIGURE_NAMES: FigureName[] = [
   'keepaliveCount',
 ]
 
+/** The three keepalive figures the switch enables (77 KA.5, KA.7): the marks
+ * and the focus of one of their errors land on "On" (or, under it, on the
+ * Default box) while keepalive is off and the field is disabled. */
+const KA_FIGURES: FigureName[] = [
+  'keepaliveIdle',
+  'keepaliveInterval',
+  'keepaliveCount',
+]
+
+/** Whether a name is one of the three keepalive figures (77 KA.7). */
+function isKaFigure(name: string): boolean {
+  return (KA_FIGURES as string[]).includes(name)
+}
+
 /** Each limit's label, for the clash alert that names the clashing fields
  * (GQ.9). A closure, as the refusal texts below: the strings file is read at
  * the call, not at the module's load. */
@@ -440,17 +455,19 @@ const FIGURE_UNIT: Record<FigureName, () => string> = {
   keepaliveCount: () => t('settings-gateway-unit-probes'),
 }
 
-/** The area an error or a clash line lands in (GQ.6, GQ.9): the Bind choice,
- * the Port, or one of the five limits. */
-type Area = 'bind' | 'port' | FigureName
+/** The area an error or a clash line lands in (GQ.6, GQ.9, 77 KA.7, KA.8,
+ * KA.9): the Bind choice, the Port, the keepalive switch or one of the limits. */
+type Area = 'bind' | 'port' | 'keepalive' | FigureName
 
 /** A field's error under it (GQ.6): the text and the control it marks, `all`,
  * `port` or a row name for the Bind choice and the Port; a figure marks its
  * input, which the caller looks up by name. */
 type FieldError = { text: string; invalid: string }
 
-/** The server's refusal key of each limit's 422 and the text it reads (GQ.8):
- * the key without the `api-` prefix the strings file adds. */
+/** The server's refusal key of each limit's 422 and the text it reads (GQ.8,
+ * 77 KA.8 for the three keepalive figures): the key without the `api-` prefix
+ * the strings file adds. The switch's own refusal (`gateway-keepalive-invalid`)
+ * is not a figure's and lands apart (77 KA.8). */
 const FIGURE_REFUSAL: Record<
   string,
   { name: FigureName; text: (args: string[]) => string }
@@ -474,6 +491,18 @@ const FIGURE_REFUSAL: Record<
   'gateway-affinity-ttl-invalid': {
     name: 'affinityTtl',
     text: (args) => t('api-gateway-affinity-ttl-invalid', ...args),
+  },
+  'gateway-keepalive-idle-invalid': {
+    name: 'keepaliveIdle',
+    text: (args) => t('api-gateway-keepalive-idle-invalid', ...args),
+  },
+  'gateway-keepalive-interval-invalid': {
+    name: 'keepaliveInterval',
+    text: (args) => t('api-gateway-keepalive-interval-invalid', ...args),
+  },
+  'gateway-keepalive-count-invalid': {
+    name: 'keepaliveCount',
+    text: (args) => t('api-gateway-keepalive-count-invalid', ...args),
   },
 }
 
@@ -533,6 +562,21 @@ function figIsDirty(st: FigureState, base: FigureState): boolean {
   const text = st.text.trim()
   if (!/^\d+$/.test(text)) return true
   return Number(text) !== Number(base.text.trim())
+}
+
+/** The control state a loaded switch reads (77 KA.4): the Default box ticked
+ * and "On" showing the state in use when the file holds no line, else the box
+ * unticked and "On" over the line. */
+function loadKa(s: KeepaliveSwitch): KeepaliveControl {
+  return { ticked: s.value === null, on: s.value ?? s.effective }
+}
+
+/** The switch dirty over a loaded control state (77 KA.6): the box's tick
+ * differs, or, unticked, "On" differs from the loaded "On". Ticked, the state
+ * sent is not the box's: "On" shows the state in use either way. */
+function kaIsDirty(st: KeepaliveControl, base: KeepaliveControl): boolean {
+  if (st.ticked !== base.ticked) return true
+  return !st.ticked && st.on !== base.on
 }
 
 /** The figure a control state reads for the memory line (GQ.3): the box's
@@ -665,12 +709,12 @@ export function GatewayBindSection({
   )
   // The keepalive switch's control state (77 KA.4): the Default box ticked or
   // not; ticked, "On" is disabled and shows the state in use, unticked "On"
-  // is enabled over the state it holds. Loaded per KA.4: `value` null or
-  // absent ticks the box, a boolean unticks it and is the state "On" shows.
-  const [ka, setKa] = useState<KeepaliveControl>(() => ({
-    ticked: initialFigures.keepalive.value === null,
-    on: initialFigures.keepalive.value ?? initialFigures.keepalive.effective,
-  }))
+  // is enabled over the state it holds. Loaded per KA.4 by loadKa: `value`
+  // null or absent ticks the box, a boolean unticks it and is the state "On"
+  // shows.
+  const [ka, setKa] = useState<KeepaliveControl>(() =>
+    loadKa(initialFigures.keepalive),
+  )
   // The stickiness field's own edit flag (75 GW5f, narrowed by GW5g): the
   // field reads minutes while the file may hold a line that is not a whole
   // number of minutes, so over such a line typing in the field is an edit
@@ -701,11 +745,12 @@ export function GatewayBindSection({
   const writing = useRef(false)
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<SectionAlert | null>(null)
-  // The fresh row of a 409 (BC.10, GQ.9): which fields clashed, the address as
-  // one field and each limit on its own; a clashed field shows its clash line
-  // while it is dirty.
+  // The fresh row of a 409 (BC.10, GQ.9, 77 KA.9): which fields clashed, the
+  // address as one field, the keepalive switch on its own and each limit on
+  // its own; a clashed field shows its clash line while it is dirty.
   const [clash, setClash] = useState<{
     address: boolean
+    ka: boolean
     figures: Partial<Record<FigureName, boolean>>
   } | null>(null)
   const ask = useSignInDialog(`${id}-sign-in`)
@@ -734,8 +779,9 @@ export function GatewayBindSection({
 
   const list = interfaces.read === 'ok' ? interfaces.list : null
   const canonical = canonicalBind(mode, checked, list)
-  // Dirty is the Bind choice, the Port and the five limits (GQ.5, 75 AT.5):
-  // any control's state differs from the state it loaded in.
+  // Dirty is the Bind choice, the Port, the five limits, the keepalive switch
+  // and its three figures (GQ.5, 75 AT.5, 77 KA.6): any control's state
+  // differs from the state it loaded in.
   const addressDirty =
     canonical !== (saved.bind ?? '') || portText !== String(saved.port ?? '')
   /** One limit dirty: its box or its input differs from the loaded figure's
@@ -754,7 +800,11 @@ export function GatewayBindSection({
       figures.affinityTtl.value % 60 !== 0
     )
   }
-  const dirty = addressDirty || FIGURE_NAMES.some(figDirty)
+  /** The switch dirty (77 KA.6): its box or, unticked, "On" differs from the
+   * loaded switch's control state. The one place the send's value consults as
+   * well (submit). */
+  const kaDirty = (): boolean => kaIsDirty(ka, loadKa(figures.keepalive))
+  const dirty = addressDirty || kaDirty() || FIGURE_NAMES.some(figDirty)
   // The unsaved-changes guard (GQ.5): closing the tab asks while any control
   // of the section differs from its loaded state, and the app holds a nav
   // click behind its discard dialog (useDirtyReport, 55 NS4c.3).
@@ -775,6 +825,13 @@ export function GatewayBindSection({
   useEffect(() => {
     addressLive.current = { mode, checked, portText }
   }, [mode, checked, portText])
+  // The switch as the last render left it (77 KA.9, KA.11), as figStatesLive:
+  // a tick or an "On" typed into the PUT stands, and the 409 rebase and the
+  // read-back take the fresh row only into the control untouched.
+  const kaLive = useRef(ka)
+  useEffect(() => {
+    kaLive.current = ka
+  }, [ka])
 
   // The node's RAM (68 GQ.13): one read at the section's arrival, after the
   // page's settings read; the page's poll does not read it. A failed read
@@ -846,6 +903,7 @@ export function GatewayBindSection({
     const clean =
       canonicalBind(nextMode, nextChecked, list) === (saved.bind ?? '') &&
       nextPort === String(saved.port ?? '') &&
+      !kaDirty() &&
       !FIGURE_NAMES.some(figDirty)
     if (clean) {
       setAlert((a) => (a !== null && !a.signIn ? null : a))
@@ -901,19 +959,37 @@ export function GatewayBindSection({
     setFigStates((prev) => ({ ...prev, [name]: { ticked: false, text } }))
   }
 
+  /** An edit of the keepalive switch (77 KA.6), as an edit of a limit
+   * (editFig): its error goes and an open confirm group closes silently while
+   * no write runs. */
+  const editKa = () => {
+    setErrors((prev) => {
+      if (prev.keepalive === undefined) return prev
+      const rest = { ...prev }
+      delete rest.keepalive
+      return rest
+    })
+    if (askOpen && !busy) setAskOpen(false)
+  }
+
   /** The keepalive switch's Default box (77 KA.4): ticked, "On" is disabled
-   * and shows the state in use; unticked, "On" is enabled over the state in
-   * use it showed while ticked (Default box rule: ticking by mistake loses
-   * nothing). */
-  const onKaBox = (ticked: boolean) =>
+   * and shows the state in use; unticked, "On" is enabled and resets to the
+   * state in use, the state it showed while the box ticked, so KA.4's "keeps
+   * On as it showed" holds. */
+  const onKaBox = (ticked: boolean) => {
+    editKa()
     setKa((prev) => ({
       ticked,
       on: ticked ? prev.on : figures.keepalive.effective,
     }))
+  }
 
   /** The keepalive switch's "On" checkbox (77 KA.4): enabled only while the
    * Default box is unticked. */
-  const onKaOn = (on: boolean) => setKa((prev) => ({ ...prev, on }))
+  const onKaOn = (on: boolean) => {
+    editKa()
+    setKa((prev) => ({ ...prev, on }))
+  }
 
   // The memory line (GQ.3): the product of the in-flight and body size figures,
   // or the incomplete line while either does not hold a whole number in its
@@ -966,6 +1042,54 @@ export function GatewayBindSection({
   // figures render disabled, keeping the state and text they hold.
   const keepaliveOn = ka.ticked ? figures.keepalive.effective : ka.on
 
+  // The derived keepalive line (77 KA.10): the seconds to notice a vanished
+  // peer, idle + interval x count while keepalive is on and the three figures
+  // are readable (figValue's rule: ticked, the effective figure; unticked, a
+  // whole number within the bounds). The incomplete line while a figure is not
+  // readable, the off line while keepalive is off. It follows typing, as the
+  // memory line does.
+  const kaIdleFigure = figValue(
+    figures.keepaliveIdle,
+    figStates.keepaliveIdle,
+    FIGURE_BOUNDS.keepaliveIdle,
+  )
+  const kaIntervalFigure = figValue(
+    figures.keepaliveInterval,
+    figStates.keepaliveInterval,
+    FIGURE_BOUNDS.keepaliveInterval,
+  )
+  const kaCountFigure = figValue(
+    figures.keepaliveCount,
+    figStates.keepaliveCount,
+    FIGURE_BOUNDS.keepaliveCount,
+  )
+  const kaTimeText = !keepaliveOn
+    ? t('settings-gateway-keepalive-time-off')
+    : kaIdleFigure !== null &&
+        kaIntervalFigure !== null &&
+        kaCountFigure !== null
+      ? t(
+          'settings-gateway-keepalive-time',
+          String(kaIdleFigure + kaIntervalFigure * kaCountFigure),
+        )
+      : t('settings-gateway-keepalive-time-incomplete')
+
+  // The marks the switch's two checkboxes carry (77 KA.7, KA.8, DESIGN.md
+  // Error): the switch's own error on "On" while it is enabled, else on the
+  // Default box while it ticks; a disabled keepalive figure's error id on
+  // "On" after its own descriptions, the switch speaking for the field it
+  // enables. The switch is never marked for another field's error, which
+  // stays on that field's input.
+  const kaOwnError = errors.keepalive !== undefined && !ka.ticked
+  const kaOnDesc = [
+    ...(kaOwnError ? [`${id}-keepalive-error`] : []),
+    ...(!keepaliveOn
+      ? KA_FIGURES.filter((name) => errors[name] !== undefined).map(
+          (name) => `${id}-${FIGURE_IDS[name]}-error`,
+        )
+      : []),
+  ].join(' ')
+
   /** The element a marked control is: `all` the All radio, `port` the port
    * input, any other name the row's checkbox, looked up by name in the rows
    * (the ids take the row's index, brief 66 review D2). */
@@ -983,6 +1107,14 @@ export function GatewayBindSection({
     save?.focus()
     save?.scrollIntoView?.({ block: 'nearest' })
   }
+
+  /** The switch control a focus or a mark lands on (77 KA.7, KA.8, DESIGN.md
+   * Error): "On" while the Default box is unticked and it is enabled, else
+   * the Default box, which is the field's control then. */
+  const kaMark = (): HTMLElement | null =>
+    document.getElementById(
+      ka.ticked ? `${id}-keepalive-box` : `${id}-keepalive-control`,
+    )
 
   /** A read's rows become the base: the listen row, the `gateway` row's
    * revision and the five limits, without touching the controls (55 NS4c.8's
@@ -1015,6 +1147,9 @@ export function GatewayBindSection({
       if (!figIsDirty(live[name], figStates[name]))
         next[name] = figState(name, fresh.figures[name])
     setFigStates(next)
+    // The switch as the figures (77 KA.11): the fresh state lands unless the
+    // user moved the control during the write (kaLive, as figStatesLive).
+    if (!kaIsDirty(kaLive.current, ka)) setKa(loadKa(fresh.figures.keepalive))
   }
 
   /** A best-effort read after a write that may have landed: the fresh row
@@ -1036,12 +1171,12 @@ export function GatewayBindSection({
     }
   }
 
-  /** The base a landed write makes of the five limits (GQ.7, GQ.10, GQ5a
-   * review S1): each figure the write sent becomes the base as the file now
-   * holds it, a null as the line it removed and the figure the control shows
-   * its figure in use, a number as the line it wrote; the others keep their
-   * loaded base. The controls keep what the user typed, so the section is
-   * not dirty on what it wrote. */
+  /** The base a landed write makes of the five limits and the keepalive
+   * switch (GQ.7, GQ.10, GQ5a review S1, 77 KA.6): each figure the write sent
+   * becomes the base as the file now holds it, a null as the line it removed
+   * and the figure the control shows its figure in use, a number as the line
+   * it wrote; the others keep their loaded base. The controls keep what the
+   * user typed, so the section is not dirty on what it wrote. */
   const sentBase = (sent: Record<string, unknown>): Figures => {
     const out: Figures = { ...figures }
     for (const name of FIGURE_NAMES) {
@@ -1058,6 +1193,15 @@ export function GatewayBindSection({
         }
       else if (typeof member === 'number')
         out[name] = { value: member, effective: member }
+    }
+    // The switch as the figures (77 KA.6): the line the write sent becomes the
+    // base as the file now holds it, a null as the line it removed.
+    if ('keepalive' in sent) {
+      const member = sent.keepalive
+      if (member === null)
+        out.keepalive = { value: null, effective: figures.keepalive.effective }
+      else if (typeof member === 'boolean')
+        out.keepalive = { value: member, effective: member }
     }
     return out
   }
@@ -1149,6 +1293,23 @@ export function GatewayBindSection({
             clashFigures.push(name)
         }
       }
+      // The switch as a figure (77 KA.9), read from kaLive as the figures'
+      // from figStatesLive: edited at the send, it clashes when the fresh
+      // line differs from both the old line and the user's state; else the
+      // user's state stands, and one the send found clean takes the fresh
+      // state silently, the three figures following its disabled state.
+      const kaEditedAtSend = kaIsDirty(ka, loadKa(figures.keepalive))
+      const liveKa = kaLive.current
+      let clashKa = false
+      let nextKa = liveKa
+      if (!kaEditedAtSend && !kaIsDirty(liveKa, ka)) {
+        nextKa = loadKa(landed.figures.keepalive)
+      } else if (kaEditedAtSend) {
+        const freshLine = landed.figures.keepalive.value
+        const userLine = liveKa.ticked ? null : liveKa.on
+        if (freshLine !== figures.keepalive.value && freshLine !== userLine)
+          clashKa = true
+      }
       // The address controls take the fresh row only where the PUT found
       // them untouched (GQ5a5 review D3b): a mode, a tick or a port typed
       // into the write stands, read from the live ref as the figures'.
@@ -1176,13 +1337,15 @@ export function GatewayBindSection({
       // them, the fresh line reading as loaded (75 GW5f).
       setTtlEdited(false)
       setFigStates(nextFigStates)
-      if (clashAddress || clashFigures.length > 0) {
+      setKa(nextKa)
+      if (clashAddress || clashKa || clashFigures.length > 0) {
         const labels: string[] = []
         if (clashAddress) labels.push(t('bind-legend'))
+        if (clashKa) labels.push(t('settings-gateway-keepalive'))
         for (const name of clashFigures) labels.push(FIGURE_LABEL[name]())
         const flags: Partial<Record<FigureName, boolean>> = {}
         for (const name of clashFigures) flags[name] = true
-        setClash({ address: clashAddress, figures: flags })
+        setClash({ address: clashAddress, ka: clashKa, figures: flags })
         flushSync(() => {
           setAlert({
             text: t('save-rebased-clash', labels.join(', ')),
@@ -1192,18 +1355,26 @@ export function GatewayBindSection({
           setStatus('')
         })
         // The words are in the DOM before the focus lands (55 NS4c.7): the
-        // first clashing field's first control, the address before the limits.
+        // first clashing field's first control, the address before the
+        // limits, the switch's control when only it clashes (77 KA.9).
         if (clashAddress) {
           document.getElementById(`${id}-mode-all`)?.focus()
-        } else {
+        } else if (clashFigures.length > 0) {
           document
             .getElementById(`${id}-${FIGURE_IDS[clashFigures[0]!]}-control`)
+            ?.focus()
+        } else {
+          document
+            .getElementById(
+              nextKa.ticked ? `${id}-keepalive-box` : `${id}-keepalive-control`,
+            )
             ?.focus()
         }
       } else {
         setClash(null)
         const stillDirty =
           addressDirty ||
+          kaIsDirty(nextKa, loadKa(landed.figures.keepalive)) ||
           FIGURE_NAMES.some((name) =>
             figIsDirty(
               nextFigStates[name]!,
@@ -1231,16 +1402,37 @@ export function GatewayBindSection({
         endSave()
         return
       }
-      // A limit's refusal lands under that limit (GQ.8).
+      // The switch's own refusal (77 KA.8, not reachable from the page, which
+      // sends only booleans): under the switch field, the marks and the focus
+      // on "On" while it is enabled, else on the Default box (DESIGN.md
+      // Error).
+      if (key === 'gateway-keepalive-invalid') {
+        flushSync(() =>
+          setErrors({
+            keepalive: {
+              text: t('api-gateway-keepalive-invalid', ...args),
+              invalid: '',
+            },
+          }),
+        )
+        kaMark()?.focus()
+        endSave()
+        return
+      }
+      // A limit's refusal lands under that limit (GQ.8). A keepalive figure
+      // of a field keepalive off keeps its marks on the input and moves the
+      // focus to the switch that enables it (77 KA.7, KA.8).
       const fig = FIGURE_REFUSAL[key]
       if (fig !== undefined) {
         const next: Partial<Record<Area, FieldError>> = {
           [fig.name]: { text: fig.text(args), invalid: '' },
         }
         flushSync(() => setErrors(next))
-        document
-          .getElementById(`gateway-settings-${FIGURE_IDS[fig.name]}-control`)
-          ?.focus()
+        if (isKaFigure(fig.name) && !keepaliveOn) kaMark()?.focus()
+        else
+          document
+            .getElementById(`gateway-settings-${FIGURE_IDS[fig.name]}-control`)
+            ?.focus()
         endSave()
         return
       }
@@ -1381,6 +1573,9 @@ export function GatewayBindSection({
       value.port = port
     }
     Object.assign(value, sentFigures())
+    // The switch (77 KA.6): only when dirty, null when the box is now ticked
+    // over a loaded line, else the JSON boolean it holds.
+    if (kaDirty()) value.keepalive = ka.ticked ? null : ka.on
     setBusy(true)
     setStatus(t('save-saving'))
     // The page's poll waits for the write (GQ.7, 59 GL.3), as the keys card
@@ -1501,12 +1696,18 @@ export function GatewayBindSection({
         setAlert({ text: t('save-invalid'), signIn: false, error: true })
       })
       // The focus goes to the first failing control in page order (GQ.6): the
-      // checks ran in that order, so the first key is the first.
+      // checks ran in that order, so the first key is the first. A keepalive
+      // figure disabled by keepalive off keeps its marks on the input and
+      // moves the focus to the switch that enables it (77 KA.7).
       const first = failed[0]!
       const marked =
         first === 'bind' || first === 'port'
           ? markEl(next[first]!.invalid)
-          : document.getElementById(`${id}-${FIGURE_IDS[first]}-control`)
+          : isKaFigure(first) && !keepaliveOn
+            ? kaMark()
+            : first === 'keepalive'
+              ? kaMark()
+              : document.getElementById(`${id}-${FIGURE_IDS[first]}-control`)
       marked?.focus()
       return
     }
@@ -1563,6 +1764,17 @@ export function GatewayBindSection({
     })
   }
 
+  /** "Use this value" on the switch's clash line (77 KA.9): the switch takes
+   * the fresh state as KA.4 loads it (the base already holds it) and its flag
+   * goes; the focus stays where it is. */
+  const takeKaClash = () => {
+    flushSync(() => {
+      setKa(loadKa(figures.keepalive))
+      setClash((c) => (c === null ? c : { ...c, ka: false }))
+      setAlert((a) => (a !== null && !a.signIn ? null : a))
+    })
+  }
+
   const readAgain = () => {
     // The button is aria-disabled while its read runs; a second click lands
     // nowhere (as the Save's busy guard, BC.11's focus waits for one answer).
@@ -1602,6 +1814,38 @@ export function GatewayBindSection({
           className="secondary field-elsewhere-use"
           aria-label={t('field-use-elsewhere-for', FIGURE_LABEL[name]())}
           onClick={() => takeFigureClash(name)}
+        >
+          {t('field-use-elsewhere')}
+        </button>
+      </>
+    )
+  }
+
+  /** The switch's clash line (77 KA.9): the fresh state it changed to
+   * elsewhere, "on" or "off" (option-on, option-off), or the unset line when
+   * the fresh row has no line, and the button that takes it, while the
+   * switch is dirty. The value is one text node, as figureClash writes it. */
+  const kaClash = () => {
+    if (clash === null || clash.ka !== true || !kaDirty()) return null
+    const value = figures.keepalive.value
+    return (
+      <>
+        <p className="field-elsewhere" id={`${id}-keepalive-elsewhere`}>
+          {value === null
+            ? t('field-changed-elsewhere-unset')
+            : t(
+                'field-changed-elsewhere',
+                value ? t('option-on') : t('option-off'),
+              )}
+        </p>
+        <button
+          type="button"
+          className="secondary field-elsewhere-use"
+          aria-label={t(
+            'field-use-elsewhere-for',
+            t('settings-gateway-keepalive'),
+          )}
+          onClick={takeKaClash}
         >
           {t('field-use-elsewhere')}
         </button>
@@ -1824,12 +2068,22 @@ export function GatewayBindSection({
         id={`${id}-keepalive`}
         label={t('settings-gateway-keepalive')}
         hint={t('settings-gateway-keepalive-hint')}
+        error={errors.keepalive?.text}
+        after={kaClash()}
       >
         <Check
           id={`${id}-keepalive-box`}
           text={t('field-default')}
           checked={ka.ticked}
           onChange={onKaBox}
+          aria={
+            errors.keepalive !== undefined && ka.ticked
+              ? {
+                  'aria-describedby': `${id}-keepalive-error`,
+                  'aria-invalid': true,
+                }
+              : undefined
+          }
         />
         <Check
           id={`${id}-keepalive-control`}
@@ -1837,6 +2091,14 @@ export function GatewayBindSection({
           checked={ka.ticked ? figures.keepalive.effective : ka.on}
           disabled={ka.ticked}
           onChange={onKaOn}
+          aria={
+            kaOnDesc === ''
+              ? undefined
+              : {
+                  'aria-describedby': kaOnDesc,
+                  ...(kaOwnError ? { 'aria-invalid': true } : {}),
+                }
+          }
         />
       </GroupField>
       <DefaultBoxField
@@ -1851,6 +2113,7 @@ export function GatewayBindSection({
         error={errors.keepaliveIdle?.text}
         after={figureClash('keepaliveIdle')}
         disabled={!keepaliveOn}
+        sectionNoteId={`${id}-keepalive-time`}
         onTick={(ticked) => onFigTick('keepaliveIdle', ticked)}
         onText={(text) => onFigText('keepaliveIdle', text)}
       />
@@ -1866,6 +2129,7 @@ export function GatewayBindSection({
         error={errors.keepaliveInterval?.text}
         after={figureClash('keepaliveInterval')}
         disabled={!keepaliveOn}
+        sectionNoteId={`${id}-keepalive-time`}
         onTick={(ticked) => onFigTick('keepaliveInterval', ticked)}
         onText={(text) => onFigText('keepaliveInterval', text)}
       />
@@ -1881,9 +2145,16 @@ export function GatewayBindSection({
         error={errors.keepaliveCount?.text}
         after={figureClash('keepaliveCount')}
         disabled={!keepaliveOn}
+        sectionNoteId={`${id}-keepalive-time`}
         onTick={(ticked) => onFigTick('keepaliveCount', ticked)}
         onText={(text) => onFigText('keepaliveCount', text)}
       />
+      {/* The derived keepalive line (77 KA.10): after the count field, before
+          the restart note, in the three inputs' descriptions, no live region
+          (it follows typing, as the memory line does). */}
+      <p className="intro" id={`${id}-keepalive-time`}>
+        {kaTimeText}
+      </p>
       {/* The GQ.4 restart note, right before the Save, in its description. */}
       {running && (
         <p className="intro" id={`${id}-restart-note`}>

@@ -348,11 +348,11 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
   // The nav's instances land when the shell's list read answers, a moment
   // after the page heading: settle the nav before taking the Tab path.
   await within(nav()).findByRole('link', { name: 'coder' })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     tabbableNames().slice(0, 17),
-    'the shell in 20 N.10 order with Server profiles added before Model profiles',
+    'the shell in 20 N.10 order with Server profiles added before Model profiles, the Gateway entry after the node link (78 GN.1)',
   ).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -361,6 +361,8 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
     en('session-sign-out'),
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -368,9 +370,8 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])

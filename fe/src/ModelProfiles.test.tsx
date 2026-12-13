@@ -492,11 +492,13 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
     name: en('nav-model-profiles'),
   })
   expect(models.getAttribute('href')).toBe('#/profiles/model')
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(navLinksIn(n)).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -504,9 +506,8 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     // 13 N.6: About, last.
     en('nav-logs'),
     en('nav-about'),
@@ -525,19 +526,21 @@ test('2a.1: a failed instances read leaves out the instance links, not Model pro
     // 20 N.6: the group and its labels stay, the links are what is missing.
     'no instance link',
   ).toBeNull()
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read, and
+  // the failed instances read leaves the nested list holding it alone.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])
@@ -767,8 +770,8 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
   const { main } = open()
   await table(main)
   await within(nav()).findByRole('list', { name: en('nav-this-node') })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(tabbable().map(nameOf)).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -778,6 +781,8 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('session-sign-out'),
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -785,9 +790,8 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     // 13 N.6: About, last, both before the page.
     en('nav-logs'),
     en('nav-about'),

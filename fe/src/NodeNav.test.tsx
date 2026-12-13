@@ -387,12 +387,12 @@ test('34 NL.1 (13 N.4 amended): once the read answered, the host link carries th
   expect(list.getAttribute('aria-label'), 'not by an aria-label').toBeNull()
   expect(
     Array.from(list.querySelectorAll('a')).map((a) => a.textContent?.trim()),
-    'the links are the instances, in the order of the list',
-  ).toEqual(['default', 'coder'])
+    'the links are the Gateway entry then the instances, in the order of the list (78 GN.1)',
+  ).toEqual([en('nav-node-gateway'), 'default', 'coder'])
   expect(
     Array.from(list.querySelectorAll('a')).map((a) => a.getAttribute('href')),
-    'their addresses are the instance pages',
-  ).toEqual(['#/instances/default', '#/instances/coder'])
+    'their addresses are the Gateway page and the instance pages',
+  ).toEqual(['#/settings/gateway', '#/instances/default', '#/instances/coder'])
   expect(
     within(nav).getAllByRole('list', { name: VERSION_HOST.name }).length,
     'one list carries the host name: the host list (20 N.4)',
@@ -440,8 +440,8 @@ test('13 N.4: before the answer the label is "This node" (20 N.4), and the same 
     Array.from(after.list.querySelectorAll('a')).map((a) =>
       a.textContent?.trim(),
     ),
-    'the instance links only: the node link is not in the instance list (34 NL.1)',
-  ).toEqual(['default', 'coder'])
+    'the Gateway entry then the instance links, the node link not in the list (34 NL.1, 78 GN.1)',
+  ).toEqual([en('nav-node-gateway'), 'default', 'coder'])
   expect(after.label, 'the same label element').toBe(before.label)
   expect(
     (after.label?.textContent ?? '').trim(),
@@ -471,22 +471,24 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     within(nav).queryByRole('link', { name: 'default' }),
     'no instance link',
   ).toBeNull()
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(nav).map((a) => a.textContent?.trim()),
-    'Overview, Node info (alone in the host list), the model profiles, About',
+    'Overview, the node link, the Gateway entry (alone in the nested list), the model profiles, About',
   ).toEqual([
     en('nav-overview'),
     VERSION_HOST.name,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list; no
+    // instance links follow.
+    en('nav-node-gateway'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])
@@ -607,11 +609,11 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
   // The About rows arrive after the h1: the Tab path is read once they are there.
   await screen.findByRole('link', { name: en('about-license-name') })
   await screen.findByRole('link', { name: en('about-source-link') })
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     tabbable().map(nameOf),
-    'the shell order, About the last stop (20 N.10: Node info follows the instances, Model profiles after it)',
+    'the shell order, About the last stop (20 N.10: the Gateway entry follows the node link (78 GN.1))',
   ).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -620,6 +622,8 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     en('session-sign-out'),
     en('nav-overview'),
     VERSION_HOST.name,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -627,9 +631,8 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
@@ -661,14 +664,16 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     nav.classList.contains('open'),
     'the region carries the open class',
   ).toBe(true)
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(nav).map((a) => a.textContent?.trim()),
-    'the same links, in the same order, About last (20 N.10)',
+    'the same links, in the same order, About last (20 N.10, 78 GN.1)',
   ).toEqual([
     en('nav-overview'),
     VERSION_HOST.name,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -676,9 +681,8 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])

@@ -432,11 +432,11 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
   ])
   expect(links[0]!.current, 'the entry marks its own page only').toBeNull()
   expect(links[1]!.current).toBe('page')
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     tabbableNames().slice(0, 17),
-    'the shell in 20 N.10 order with Instance profiles before Server profiles',
+    'the shell in 20 N.10 order with Instance profiles before Server profiles, the Gateway entry after the node link (78 GN.1)',
   ).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -445,15 +445,16 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
     en('session-sign-out'),
     en('nav-overview'),
     en('nav-this-node'),
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])

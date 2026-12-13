@@ -1,8 +1,12 @@
 // fe/src/SettingsGatewayMenu62.test.tsx
-// Brief 62 (fe/briefs/62-gateway-menu-entry.md), slice GE: the Settings menu's
-// Gateway entry is in the nav only on a node with a gateway, the nav reads
+// Brief 62 (fe/briefs/62-gateway-menu-entry.md), slice GE: the nav's Gateway
+// entry is in the nav only on a node with a gateway, the nav reads
 // GET /api/gateway/enabled once per session, and Settings > Network has no
 // gateway section without one. "62 GE.n" is the brief's criterion n.
+// Brief 78 (fe/briefs/78-gateway-under-node.md) moved the entry from the
+// Settings list to the node's nested list: where a test pinned the Settings
+// list's three li or the entry's place after System, it now pins the nested
+// list (78 GN.1, GN.4).
 // Where a test is green before the slice (a guard), its title says so.
 import {
   act,
@@ -28,7 +32,7 @@ import {
 } from './test/bff.ts'
 
 const GATEWAY = '/api/gateway/enabled'
-const GATEWAY_LINK = en('nav-settings-gateway')
+const GATEWAY_LINK = en('nav-node-gateway')
 const NOT_INSTALLED = { installed: false, enabled: false, state: 'inactive' }
 const INSTALLED = { installed: true, enabled: false, state: 'inactive' }
 
@@ -132,15 +136,24 @@ test('62 GE.1: a 401 on the nav read signs nobody out and moves no focus; the en
 
 // ── GE.2: shown or hidden ───────────────────────────────────────────────
 
-test('62 GE.2 (guard, green before the slice): installed true, the entry is shown after the Network and System entries', async () => {
-  const { bff } = await open({ navGateway: reply(200, INSTALLED) })
+test("62 GE.2 (amended by 78 GN.1, GN.4): installed true, the entry leads the node's nested list, and the Settings list keeps Network and System", async () => {
+  const { bff, nav } = await open({ navGateway: reply(200, INSTALLED) })
   await screen.findByRole('link', { name: GATEWAY_LINK })
   await quiet(bff)
-  expect(settingsNames(), 'three entries in order').toEqual([
+  expect(settingsNames(), 'two entries in order').toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
-    GATEWAY_LINK,
   ])
+  const hostList = nav.querySelector('ul[aria-labelledby="nav-host"]')
+  expect(hostList, "the node's nested list is there (78 GN.1)").not.toBeNull()
+  expect(
+    hostList!.querySelector('li')?.querySelector('a')?.getAttribute('href'),
+    "the entry is its first li's link, to the page",
+  ).toBe('#/settings/gateway')
+  expect(
+    hostList!.querySelector('li')?.querySelector('a')?.textContent?.trim(),
+    'and named Gateway',
+  ).toBe(GATEWAY_LINK)
 })
 
 test('62 GE.2: installed false, the entry is absent', async () => {
@@ -232,7 +245,7 @@ test('62 GE.3: hidden means absent: with the gateway not installed the Settings 
 
 // ── GE.4: keyboard and screen reader ────────────────────────────────────
 
-test('62 GE.4: without the entry the links run Network, System, About; with it, Network, System, Gateway, About', async () => {
+test('62 GE.4 (amended by 78 GN.1): without the entry the links run Network, System, About; with it, the entry leads the nested list and the Settings pair stays before Logs and About', async () => {
   const absent = await open({ navGateway: reply(200, NOT_INSTALLED) })
   await quiet(absent.bff)
   const without = within(absent.nav)
@@ -250,13 +263,19 @@ test('62 GE.4: without the entry the links run Network, System, About; with it, 
   const withIt = within(shown.nav)
     .getAllByRole('link')
     .map((a) => a.textContent?.trim())
-  expect(withIt.slice(-5), 'the last five links').toEqual([
+  expect(
+    withIt.slice(-4),
+    'the last four links, Gateway no longer among them',
+  ).toEqual([
     en('nav-settings-network'),
     en('nav-settings-system'),
-    GATEWAY_LINK,
     en('nav-logs'),
     en('nav-about'),
   ])
+  expect(
+    shown.nav.querySelector('ul[aria-labelledby="nav-host"] li a'),
+    'the entry leads the nested list instead (78 GN.1)',
+  ).not.toBeNull()
 })
 
 // ── GE.5: the menu at narrow widths ─────────────────────────────────────

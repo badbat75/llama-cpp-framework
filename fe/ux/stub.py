@@ -328,16 +328,19 @@ STATE = {
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
     # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
-    # gives the `gateway` row the file's lines (inFlight 48, queueLength 0,
-    # queueWait 30, bodySize 64, affinityTtl 7200), `gwrow=odd` the same four
-    # with affinityTtl 90 (not whole minutes, 75 AT.4), the default carrying
-    # none. `ram=` shapes the `ramMib` of GET /api/node/devices: `ok` (65536,
-    # the default), `zero` (the host's "no figure") or `down` (503 for that
-    # route alone, 68 GQ.13). `gqput=` shapes PUT /api/settings/gateway for the
-    # limits' saves: `ok` (204), `inflight` (422 gateway-in-flight-invalid),
-    # `ttl` (422 gateway-affinity-ttl-invalid, 75 AT.7), `clash` (409
-    # node-setting-changed, the read after it answering queueLength 512) or
-    # `down` (503); `none` leaves the route to `settingsput=`. Every /__set
+    # gives the `gateway` row the file's lines as the bff sends them, every
+    # figure's `value` a string (inFlight "48", queueLength "0", queueWait "30",
+    # bodySize "64", affinityTtl "7200", keepalive on with idle "120", interval
+    # "15", count "5"), `gwrow=odd` the same with affinityTtl "90" (not whole
+    # minutes, 75 AT.4), `gwrow=kaoff` `set` with keepalive false (77 section
+    # 8), the default carrying none. `ram=` shapes the `ramMib` of
+    # GET /api/node/devices: `ok` (65536, the default), `zero` (the host's "no
+    # figure") or `down` (503 for that route alone, 68 GQ.13). `gqput=` shapes
+    # PUT /api/settings/gateway for the limits' saves: `ok` (204), `inflight`
+    # (422 gateway-in-flight-invalid), `ttl` (422 gateway-affinity-ttl-invalid,
+    # 75 AT.7), `kaidle` (422 gateway-keepalive-idle-invalid, 77 KA.8), `clash`
+    # (409 node-setting-changed, the read after it answering queueLength 512)
+    # or `down` (503); `none` leaves the route to `settingsput=`. Every /__set
     # carrying gqput forgets the stored figures and the clash.
     "gwopen": "no",
     "gwrow": "default",
@@ -405,9 +408,10 @@ GATEWAY_STORED = {}
 # The gateway row's line a `gqput=clash` write meets (brief 68 section 8.2):
 # queueLength as it changed elsewhere, stored by the first 409.
 GATEWAY_CONFLICT_STORED = {}
-# The gateway's five limits a PUT /api/settings/gateway stored (brief 68 GQ.5,
-# 75 AT.5): each figure's line as the file holds it (null: absent), over the
-# read's; and the `gateway` row's revision, bumped by every stored save.
+# The gateway's limits a PUT /api/settings/gateway stored (brief 68 GQ.5, 75
+# AT.5, 77 section 8): each figure's line as the file holds it (null: absent)
+# and keepalive's line as the boolean it holds, over the read's; and the
+# `gateway` row's revision, bumped by every stored save.
 GATEWAY_FIGS_STORED = {}
 GATEWAY_REV = ["g1"]
 # The default each row of GET /api/settings carries (55 NS4c.1).
@@ -499,22 +503,36 @@ def settings_read(body):
         if key in ("web.listen", "gateway.listen") and "bind" not in row:
             bind_fields(row, stored)
     # The gateway's limits row: the lines `gwrow=set` gives (brief 68 section
-    # 8.2), the line a `gqput=clash` stored and the lines a PUT stored (brief
-    # 68 GQ.5), the row's revision bumped with them.
+    # 8.2, 77 section 8), the line a `gqput=clash` stored and the lines a PUT
+    # stored (brief 68 GQ.5), the row's revision bumped with them.
     figs = out["settings"].get("gateway")
     if isinstance(figs, dict):
-        if STATE["gwrow"] in ("set", "odd"):
-            # Brief 75 section 8: `gwrow=odd` gives the stickiness a line that
-            # is not a whole number of minutes (90 s, AT.4), the other four as
-            # `gwrow=set`.
+        if STATE["gwrow"] in ("set", "odd", "kaoff"):
+            # Brief 68 section 8.2, 75 section 8, 77 section 8: the file's
+            # lines as the bff sends them, every figure's `value` a string
+            # (KA.1) with `effective` the number; `gwrow=odd` gives the
+            # stickiness a line that is not a whole number of minutes (90 s,
+            # AT.4), the others as `gwrow=set`.
             for name, number in (
                 ("inFlight", 48), ("queueLength", 0), ("queueWait", 30), ("bodySize", 64),
                 ("affinityTtl", 90 if STATE["gwrow"] == "odd" else 7200),
             ):
                 fig = figs.get(name)
                 if isinstance(fig, dict):
-                    fig["value"] = number
+                    fig["value"] = str(number)
                     fig["effective"] = number
+            # Brief 77 section 8: `gwrow=set` gives keepalive on with its three
+            # figures as the bff sends them; `gwrow=kaoff` is `set` with the
+            # line false (the three fields disabled with their values, KA.5).
+            on = STATE["gwrow"] != "kaoff"
+            figs["keepalive"] = {"value": on, "effective": on}
+            for name, line in (
+                ("keepaliveIdle", "120"), ("keepaliveInterval", "15"), ("keepaliveCount", "5"),
+            ):
+                fig = figs.get(name)
+                if isinstance(fig, dict):
+                    fig["value"] = line
+                    fig["effective"] = int(line)
         for name, number in GATEWAY_CONFLICT_STORED.items():
             fig = figs.get(name)
             if isinstance(fig, dict):
@@ -1093,15 +1111,20 @@ SETTINGS = {
         "gateway.listen": {"value": "127.0.0.1:23600", "effective": "127.0.0.1:23600", "reason": None},
         "node.engine-ports": {"value": None, "effective": "23620-23699", "reason": None},
         "node.models-dir": {"value": None, "effective": "/var/lib/private-ai/models", "reason": None},
-        # Brief 68 GQ.2, 75 AT.2: the gateway's five limits, every line absent
-        # (the defaults in use); a PUT /api/settings/gateway stores the file's
-        # lines (GATEWAY_FIGS_STORED) and the row's revision.
+        # Brief 68 GQ.2, 75 AT.2, 77 KA.2: the gateway's five limits and the
+        # four keepalive members, every line absent (the defaults in use,
+        # keepalive on); a PUT /api/settings/gateway stores the file's lines
+        # (GATEWAY_FIGS_STORED) and the row's revision.
         "gateway": {
             "inFlight": {"effective": 32},
             "queueLength": {"effective": 256},
             "queueWait": {"effective": 30},
             "bodySize": {"effective": 32},
             "affinityTtl": {"effective": 3600},
+            "keepalive": {"value": None, "effective": True},
+            "keepaliveIdle": {"effective": 30},
+            "keepaliveInterval": {"effective": 10},
+            "keepaliveCount": {"effective": 3},
             "revision": "g1",
             "reason": None,
         },
@@ -2188,13 +2211,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, {"installed": True, "enabled": True, "state": "activating", "open": STATE["gwopen"]})
             GATEWAY_STORED.update({"installed": True, "enabled": on, "state": "active" if on else "inactive"})
             return self.json(200, {"installed": True, "enabled": on, "state": "activating" if on else "deactivating", "open": STATE["gwopen"]})
-        # Brief 68 section 8.2, 75 section 8: `gqput=` shapes the limits' saves
-        # on their own (the state `settings-gateway-settings-refused` of
-        # check.js): `ok` (the bff's 204, the figures stored), `inflight` (the
-        # fixed 422 of a refused figure), `ttl` (the fixed 422 of a refused
-        # stickiness, 75 AT.7), `clash` (409 once, the fresh line stored, later
-        # writes landing) or `down` (503). `none` leaves the route to
-        # `settingsput=`.
+        # Brief 68 section 8.2, 75 section 8, 77 section 8: `gqput=` shapes the
+        # limits' saves on their own (the states
+        # `settings-gateway-settings-refused` and
+        # `settings-gateway-keepalive-refused` of check.js): `ok` (the bff's
+        # 204, the figures stored), `inflight` (the fixed 422 of a refused
+        # figure), `ttl` (the fixed 422 of a refused stickiness, 75 AT.7),
+        # `kaidle` (the fixed 422 of a refused keepalive idle, 77 KA.8),
+        # `clash` (409 once, the fresh line stored, later writes landing) or
+        # `down` (503). `none` leaves the route to `settingsput=`.
         if p == "/api/settings/gateway" and STATE["gqput"] != "none":
             mode = STATE["gqput"]
             if mode == "down":
@@ -2203,6 +2228,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(422, {"key": "gateway-in-flight-invalid", "args": ["2000"], "field": "inFlight"})
             if mode == "ttl":
                 return self.json(422, {"key": "gateway-affinity-ttl-invalid", "args": ["60000"], "field": "affinityTtl"})
+            if mode == "kaidle":
+                return self.json(422, {"key": "gateway-keepalive-idle-invalid", "args": ["9"], "field": "keepaliveIdle"})
             if mode == "clash" and "queueLength" not in GATEWAY_CONFLICT_STORED:
                 GATEWAY_CONFLICT_STORED["queueLength"] = 512
                 return self.json(409, {"key": "node-setting-changed", "args": []})
@@ -2212,7 +2239,7 @@ class Handler(SimpleHTTPRequestHandler):
                 value = {}
             if not isinstance(value, dict):
                 value = {}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"
@@ -2248,7 +2275,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(409, {"key": "node-setting-changed", "args": []})
             if isinstance(value.get("bind"), str) and isinstance(value.get("port"), int):
                 SETTINGS_STORED["gateway.listen"] = {"bind": value["bind"], "port": value["port"]}
-            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl"):
+            for name in ("inFlight", "queueLength", "queueWait", "bodySize", "affinityTtl", "keepalive", "keepaliveIdle", "keepaliveInterval", "keepaliveCount"):
                 if name in value:
                     GATEWAY_FIGS_STORED[name] = value[name]
             GATEWAY_REV[0] = "g2"

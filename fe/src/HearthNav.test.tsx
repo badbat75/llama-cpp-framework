@@ -89,16 +89,18 @@ test('H5b.7: one nav landmark named Main, each group named by a .nav-label above
     named,
     'the groups are named in the order they read: Nodes, then Profiles (brief 20 20 N.3; the host label is inside the Nodes list, so this walk does not see it)',
   ).toEqual([EN['nav-nodes'], EN['nav-profiles'], EN['nav-settings']])
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: EN['nav-settings-gateway'] })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: EN['nav-node-gateway'] })
   const links = navLinks(nav)
   expect(
     links.map((a) => a.textContent),
-    'the tab order follows the list: Overview, the node link, the instances, the model profiles, About (13 N.11, 18 AN.6, 20 N.7, 34 NL.7)',
+    'the tab order follows the list: Overview, the node link, the Gateway entry, the instances, the model profiles, About (13 N.11, 18 AN.6, 20 N.7, 34 NL.7, 78 GN.1)',
   ).toEqual([
     'Overview',
     // Brief 34 (NL.1): the node's name leads the Nodes group, before its instances.
     EN['nav-this-node'],
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list, above the instances.
+    EN['nav-node-gateway'],
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -106,9 +108,8 @@ test('H5b.7: one nav landmark named Main, each group named by a .nav-label above
     EN['nav-server-profiles'],
     EN['nav-model-profiles'],
     EN['nav-settings-network'],
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     EN['nav-settings-system'],
-    EN['nav-settings-gateway'],
     EN['nav-logs'],
     EN['nav-about'],
   ])

@@ -240,21 +240,23 @@ test('34 NL.1 (20 N.7 amended): the host link is the first item of the Nodes lis
     'computer',
     'the host link keeps its computer icon (34 NL.2)',
   )
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(nav).map((a) => a.getAttribute('href')),
-    'the node link, then the instance links in the manager order',
+    'the node link, then the Gateway entry, then the instance links in the manager order (78 GN.1)',
   ).toEqual([
     '#/',
     '#/node',
+    '#/settings/gateway',
     '#/instances/default',
     '#/instances/coder',
     '#/profiles/instance',
     '#/profiles/server',
     '#/profiles/model',
     '#/settings/network',
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     '#/settings/system',
-    '#/settings/gateway',
     '#/logs',
     '#/about',
   ])
@@ -407,11 +409,11 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
   // The Menu button is the shell's, before the theme switch (H5b.7, 13 N.11),
   // and the visible text is what Tab names. 16 17f.2: the entry is the name
   // alone, so the visible text IS the name (brief 20 decision 5 is closed).
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     tabbable().map(shown),
-    'the tab order of 20 N.10, About last in the shell, the page adding only its two LIC2 links',
+    'the tab order of 20 N.10, About last in the shell, the page adding only its two LIC2 links (78 GN.1: the Gateway entry follows the node link)',
   ).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -420,6 +422,8 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('session-sign-out'),
     en('nav-overview'),
     NODE.name,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -427,9 +431,8 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
@@ -457,14 +460,16 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
   expect(button.getAttribute('aria-expanded'), 'the click opens it').toBe(
     'true',
   )
-  // 62 GE.2: the Gateway entry lands after the nav's read.
-  await screen.findByRole('link', { name: en('nav-settings-gateway') })
+  // 78 GN.1: the Gateway entry lands under the node after the nav's read.
+  await screen.findByRole('link', { name: en('nav-node-gateway') })
   expect(
     navLinks(nav).map((a) => shown(a)),
-    'the same links, in the same order, as the Tab path',
+    'the same links, in the same order, as the Tab path (78 GN.1)',
   ).toEqual([
     en('nav-overview'),
     NODE.name,
+    // Brief 78 (GN.1): the Gateway entry leads the node's nested list.
+    en('nav-node-gateway'),
     'default',
     'coder',
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
@@ -472,9 +477,8 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
-    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    // Brief 36 (NS3b.1): System follows Network; Gateway left Settings (78 GN.4).
     en('nav-settings-system'),
-    en('nav-settings-gateway'),
     en('nav-logs'),
     en('nav-about'),
   ])
