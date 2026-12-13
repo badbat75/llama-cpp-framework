@@ -151,6 +151,7 @@ installs its service.
 | OpenSSL `libcrypto-N-x64.dll`, `libssl-N-x64.dll` | Names scanned from every staged binary, copied from `OpenSSLDir\bin` |
 | GPU runtimes | Import closure, restricted to the ROCm dist's `bin\`, the CUDA dist's `bin\x64` or `bin`, the Vulkan SDK's `Bin\`, and its `Runtime\` for `vulkan-1.dll` |
 | `amd_comgr*.dll` | By name from the ROCm dist: no import table shows it |
+| `rocprofiler-sdk*.dll` (the profiler's attach family) | By name from the ROCm dist, beside the register: the register LoadLibrarys them at attach time (`ROCP_TOOL_ATTACH=1`), no import table shows them |
 | `rocblas\library`, `hipblaslt\library` (`.kpack\blas_lib_*` beside `bin\`) | For the architectures in `GpuTargets` only, plus whatever names no architecture |
 
 The GPU runtimes add about 1.6 GB on top of the binaries. It refuses a `ggml-hip.dll` without

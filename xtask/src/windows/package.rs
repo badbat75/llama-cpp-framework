@@ -7,6 +7,7 @@
 //! each MSI does with its tree.
 
 use super::build_llama::load_build_env;
+use crate::common::dlopened;
 use crate::common::licenses;
 use crate::common::msi;
 use crate::common::ui;
@@ -520,6 +521,11 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
             //   - amd_comgr*.dll: the HIP runtime asks for it by bare name at run
             //     time, and System32 holds the DRIVER's build (with a Ryzen iGPU
             //     visible that mix makes hipGetDeviceCount fail).
+            //   - the profiler's attach family (rocprofiler-sdk*.dll): the
+            //     register LoadLibrarys them at attach time
+            //     (`ROCP_TOOL_ATTACH=1`), an import of no staged binary, so the
+            //     walk above never stages them; they join beside the register
+            //     with their own import closure.
             //   - the kernel stores: rocBLAS and hipBLASLt load their precompiled
             //     kernels per GPU architecture from rocblas\library and
             //     hipblaslt\library beside the DLLs, and the kpack archives sit in
@@ -537,6 +543,12 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
                     if l.starts_with("amd_comgr") && l.ends_with(".dll") {
                         std::fs::copy(&f, stage_bin.join(&n))?;
                         bundled.entry("ROCm").or_default().push(n);
+                    }
+                }
+                dlopened::with_dlopened(&stage_bin, &hip_bin, pe_imports)?;
+                for name in dlopened::ATTACH_FAMILY {
+                    if stage_bin.join(name).is_file() {
+                        bundled.entry("ROCm").or_default().push(name.to_string());
                     }
                 }
                 let targets: BTreeSet<String> = cfg
