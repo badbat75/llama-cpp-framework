@@ -51,10 +51,10 @@
 //! inside the 200.
 //!
 //! `GET /api/gateway/enabled` (GL1): the gateway's unit as the manager holds it,
-//! read through the manager's node settings as the signed-in user, the read
-//! `GET /api/settings` answers its `gateway` object from. A poll: the session is
-//! read without moving its idle deadline, so a page that only polls this signs
-//! itself out on time.
+//! read through the manager's node settings, the read `GET /api/settings`
+//! answers its `gateway` object from; the read has no `As` form, so the manager
+//! checks no signed-in user for it. A poll: the session is read without moving
+//! its idle deadline, so a page that only polls this signs itself out on time.
 //!
 //! `GET|POST /api/gateway/keys` and `DELETE /api/gateway/keys/{id}` (GK1,
 //! `ARCHITECTURE.md` "Gateway keys from Settings > Gateway"): the gateway's API
@@ -833,16 +833,19 @@ fn gateway_setting_refusal(refusal: Refusal) -> Response<Body> {
 }
 
 /// `GET /api/gateway/enabled` (GL1): the gateway's unit as the manager holds it,
-/// read through the manager's node settings as the signed-in user, the same read
-/// `GET /api/settings` answers its `gateway` object from. A poll: the session is
-/// read without moving its idle deadline ([`Sessions::peeked`]), so a page that
-/// only polls this signs itself out on time. 200 `{"installed", "enabled",
-/// "state", "open"}`, every field the manager's, passed through unchanged: a
-/// gateway the manager says is not installed answers `installed: false`, not an
-/// error. Its failures are the reads' ([`crate::model_profiles::read_answer`]):
-/// 403 `session-not-administrator` and the session ended when the manager
-/// refused the signed-in user, 503 `client-unavailable` when there is no
-/// manager or it answers past the bound, 502 `client-other` for anything else.
+/// read through the manager's node settings, the same read `GET /api/settings`
+/// answers its `gateway` object from. The read has no `As` form: the manager
+/// checks no signed-in user for it, exactly as for `GET /api/settings`; the
+/// bff's session check is the only gate. A poll: the session is read without
+/// moving its idle deadline ([`Sessions::peeked`]), so a page that only polls
+/// this signs itself out on time. 200 `{"installed", "enabled", "state",
+/// "open"}`, every field the manager's, passed through unchanged: a gateway the
+/// manager says is not installed answers `installed: false`, not an error. Its
+/// failures are the reads' ([`crate::model_profiles::read_answer`]): 403
+/// `session-not-administrator` and the session ended on a refusal, kept
+/// defensive (the manager checks no signed-in user for this read), 503
+/// `client-unavailable` when there is no manager or it answers past the bound,
+/// 502 `client-other` for anything else.
 async fn gateway_enabled_read(
     connect: Connect,
     sessions: Arc<Sessions>,

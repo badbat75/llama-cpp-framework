@@ -1,6 +1,6 @@
 //! `GET /api/gateway/enabled` (GL1, the read the Settings > Gateway page polls
 //! every 5 s): the gateway's installed, enabled and state as the manager holds
-//! them, read through the manager's node settings as the signed-in user, via
+//! them, read through the manager's node settings, via
 //! `pai_bff::router_with_session` with a fake manager and a fake authenticator,
 //! never the bus, pipe or PAM.
 //!
@@ -8,12 +8,15 @@
 //! - a session is needed: with none, 401 `session-required` and the manager is
 //!   not connected to;
 //! - success is 200 `{installed, enabled, state}`, the gateway as the manager
-//!   reports it, read as the signed-in user (`connect(Some(user))`), and nothing
-//!   is written;
+//!   reports it, and nothing is written; the client is bound to the signed-in
+//!   user (`connect(Some(user))`), but the read has no `As` form: the manager
+//!   checks no signed-in user for it, exactly as for `GET /api/settings`, the
+//!   session check the only gate;
 //! - a gateway the manager says is not installed is 200 with its state passed
 //!   through unchanged (`installed: false`);
-//! - the manager refusing the signed-in user is 403 `session-not-administrator`
-//!   and the session ends;
+//! - a manager refusal is 403 `session-not-administrator`, ending the session:
+//!   the reads' shared mapping, defensive here, the manager checking no user
+//!   for this read;
 //! - the service manager's refusal is 502 `client-other` with no detail, as
 //!   `GET /api/settings` answers it;
 //! - no manager reached is 503 `client-unavailable`; a manager that does not
@@ -356,8 +359,9 @@ async fn gateway_read_needs_a_session() {
     app.assert_asked_nothing("a read with no session");
 }
 
-/// A manager that refuses the signed-in user (not a `pai` member) is 403
-/// `session-not-administrator`, and the session ends.
+/// A manager refusal is 403 `session-not-administrator`, ending the session:
+/// the reads' shared mapping, defensive here, the manager checking no user for
+/// this read.
 #[tokio::test]
 async fn gateway_read_refused_as_not_administrator_ends_the_session() {
     let app = app();
@@ -415,7 +419,8 @@ async fn gateway_read_past_the_bound_is_503_and_the_session_lives() {
 // ── The answers ─────────────────────────────────────────────────────
 
 /// Installed and running: 200 `{installed, enabled, state}` as the manager
-/// reports them, read as the signed-in user, and nothing is written.
+/// reports them, and nothing is written; the client is bound to the signed-in
+/// user, but the read has no `As` form and the manager checks no user for it.
 #[tokio::test]
 async fn gateway_read_answers_200_with_the_manager_state_as_the_user() {
     let app = app();

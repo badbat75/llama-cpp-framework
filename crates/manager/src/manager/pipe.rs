@@ -55,10 +55,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// origin row of a model profile's model file; 8 carries the LM3 changes, the
 /// node read's live GPU memory: the GPU rows' `memory` and `memory_reason`
 /// and the reply's `memory_read_at` (ARCHITECTURE.md "Live GPU memory on the
-/// node page"); 9 carries the NS4 change, `SetNodeSetting`, the write of one
-/// of the framework's own settings (ARCHITECTURE.md "Settings for PAI's own
-/// components"); 10 carries the NS7b change, `SetGatewayEnabled`, the
-/// gateway's unit switched on and off, each with its `As` form, and the BL2
+/// node page"); 9 carries the NS4 change, `SetNodeSetting` with its `As` form,
+/// the write of one of the framework's own settings (ARCHITECTURE.md "Settings
+/// for PAI's own components"); 10 carries the NS7b change,
+/// `SetGatewayEnabled`, the gateway's unit switched on and off, each with its
+/// `As` form, and the BL2
 /// change, `NodeInterfaces`, the machine's interfaces with their classed
 /// addresses, and the `SetNodeSetting` values of `web.listen` and
 /// `gateway.listen` as a JSON choice, `bind` and `port`; 10 also carries the
