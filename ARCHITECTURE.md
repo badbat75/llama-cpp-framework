@@ -7365,6 +7365,128 @@ backend lists it (`source` `preset`), so a renamed or not yet reloaded model is 
 - Nothing a client sends selects a host, and no redirect is followed: no SSRF. **Loop guard**: it sends `X-Private-AI-Gateway: 1` and answers 508 to a request that carries it.
 - Port squatting: after a stop a local process may take the port and read a prompt, up to 5 s with the source up; accepted, the port being open to local users anyway.
 
+### The address of an instance pending restart (the gateway bug of 2026-12-10, `PLAN.md` 13f): designed 2026-12-13, not built
+
+**The bug.** `GatewayConfig` answers each instance's address from the saved record: `gateway_backends`
+reads `instances.ini` and resolves the address over it (`instance_cfg`, the launch's
+`with_record_address`, then `bind_backend_ip` for a `Bind` line or `first_host_address` for the first
+`Hostname`, on the section's `Port`). An address or port save moves the record and re-renders the
+instance: the save runs the render pass, and `render_all_locked` rewrites `launch@<id>.ini` from the
+record's new address (`launch_render` renders `instance_cfg`, the record's current address; this is the
+very rewrite that moves the pair digest and makes the instance read pending restart). So the address the
+running llama-server listens on is on no file afterwards: the record and the render hold the new one, the
+engine still serves the one it launched with, and `applied` holds a digest, no address. The gateway routes
+to the new address, the probe marks the row down, and requests get 503 `model_unavailable` until the
+restart. The requirement's parenthetical ("its `launch@<id>.ini` render") names where the launched address
+is not: the render is rewritten on the save, so reading it at pull time answers the new address, the bug.
+The intent stands (route a pending instance to the address it listens on); the source moves to `applied`.
+
+**The decision: the `applied` file carries the launched address.** The one moment the launched address is
+known is the launch, and the one file written then is `applied` (the pair digest, IP3c, "Convergence"). It
+gains the address beside the digest:
+
+- Line 1 stays the pair digest, lowercase hex, the shape IP3d's reconcile digest keeps. `applied_digest`
+  reads the first line only, so `pending_restart` and `pair_moved` compare as today and a one-line file of
+  an earlier install still reads.
+- Line 2 is the launched host: the first `--host` value the launch passes. A `Bind` choice, the first
+  address it resolves to over the machine's interfaces (the launch's own resolution, `bind::resolve`, the
+  first of `bind::llama_host`); otherwise the section's first `Hostname` entry as written, a literal or a
+  name.
+- Line 3 is the launched port, the render's `Port` (the drawn one for a Dynamic port).
+
+`write_applied` derives the address from the launch render it already reads for the digest, and is called
+where it is called today: `run-instance` before the exec and the Windows launcher before the spawn, both
+only once the launch resolved, so a `Bind` that resolves to nothing has already failed the launch and
+writes no address. A failure to read the render or resolve writes the digest alone, as the digest write is
+already fail-soft: the launch goes on, one log line, and the gateway falls back to the record.
+
+The gateway's read (`gateway_backends`): for a row whose instance is pending restart (`pending_restart`,
+the concept the row's `pendingRestart` already answers) and whose state is `running`, the address is the
+launched one when `applied` holds a readable pair of lines: an IP literal as it is, an unspecified one the
+loopback of its family (`loopback`, the rule the record path already applies), a name through the resolver
+(`first_host_address`'s rule), on the recorded port. Any miss, no file, no lines, an unparsable port, a
+name that resolves to nothing, answers the record's address by the today's computation. A row not pending
+restart, and a stopped one, keeps the record's address: a stopped instance listens nowhere and starts next
+on the record's address. The `applied` and render reads are per instance and fail soft to that row's
+record address, never failing the call, as GW2b2's "one instance never fails the call" already rules.
+
+**Why the `applied` file, and not the alternatives.**
+- (a) the `applied` file carries more than the digest (chosen): the one file already written at the one
+  moment the address is known, on both OSes, by the instance's account, fail-soft; the digest keeps its
+  shape; the drift compare is untouched.
+- (b) a separate file in the instance's state dir: a second file to write, read and keep in step with
+  `applied`, a second failure mode, for no gain; the launch would write two files or the pair could
+  disagree.
+- (c) the row carries a pending-restart flag and the gateway keeps the last address it saw: the gateway's
+  memory does not survive a gateway restart, so the fix lapses exactly when a pull has not run yet; it
+  moves the decision into the gateway, against "the fix is the manager's"; and the manager already answers
+  the drift, so the flag would be a second truth.
+- (d) ask the engine or the OS for the bound address: a new probe on the data path, a new failure mode,
+  and the manager's drift read deliberately asks nothing of the service manager; the engine has no
+  bound-address endpoint this framework owns.
+
+The storage form is the launch's own `--host` value, not the record's shape re-resolved at pull time: a
+`Bind` resolved at launch stays the address the engine bound even if an interface moves since, and a
+`Hostname` name is resolved at pull time as the record path resolves it today, so no getaddrinfo of caller
+text is added and DNS keeps following for names.
+
+**The gate.** `pending_restart` (the wider reading, true also with no `applied` file) over `pair_moved`
+(the narrower one, a record required): with the fallback to the record, an instance with no readable
+address answers the record either way, so the two gates give the same address; `pending_restart` is the
+word the instance rows and the page already show as "Pending restart", so the gateway answers on the same
+word the administrator sees. The `running` state gate keeps a stopped row on the record's address (it
+listens nowhere); a state-independent substitution would answer a stopped pending row with the address it
+last ran on, which is no address it listens on now (preference: the `running` gate, a one-line difference
+if the coordinator prefers the simpler rule).
+
+**Trust and failure.** No boundary moves: the gateway's account is still the only caller answered
+(`is_gateway`, refused before any file is read), and it already reads addresses; it gains the launched
+address of the instances, the same class of fact. The `applied` file is written by the instance's account,
+as its digest already is, so a bogus address can misroute only that instance's own row, to an address its
+own account could already serve; the record path is the fallback, and the port squatting note above is
+unchanged. Every miss fails soft to today: no file, no lines, an unparsable value or an unresolvable name
+answers the record's address, and a row whose record address does not resolve is no row, as it is today.
+Nothing fails closed that did not before.
+
+**Edges.**
+- Dynamic port: the drawn port is the record's `Port` and the render's, the engine binds it, and
+  `write_applied` records it; a Dynamic move reads as pending like any port move, and the row answers the
+  drawn (launched) port until the restart.
+- Stopped while pending restart: the row is not routed to (only `running` is probed and routed, "The table
+  and health") and keeps the record's address.
+- Upgrade: an instance launched before this change has a one-line `applied` (a digest, no address); its
+  row answers the record's address as today until its next start, which writes the address. The fix reaches
+  each instance at its next start, no migration.
+- Windows: the state dir is the engine's (`paths::instance_state_dir`, the SCM's `StateDirectory`), the
+  launcher writes `applied` there before the spawn as today; the address derives from the render the same
+  way.
+- A failed `applied` write at launch: the digest and the address are written together, so both are absent
+  or both from the last successful launch; the drift read and the address agree, and the gateway falls
+  back to the record, as the digest's fail-soft already does.
+
+**Slices (test first; Linux checked, the Windows code type-checked; the coordinator names them).**
+- **The writer.** `write_applied` derives and writes the launched host and port from the launch render;
+  `applied_digest` reads the first line only; a new reader gives the launched host and port. **Done when**:
+  a launch with a `Bind = localhost` render (fake interfaces) writes the digest, `127.0.0.1` and the port;
+  a `Hostname = 127.0.0.2` render writes the literal; an unreadable render writes the digest alone;
+  `applied_digest` of a one-line and a three-line file both give the digest, and `pending_restart` is
+  unchanged by the extra lines.
+- **The reader.** `gateway_backends` answers the launched address while an instance is pending restart and
+  running; any miss, and any row not pending or stopped, answers the record's address by the today's path.
+  **Done when**: the phases below pass and the existing gateway config phases stay green (the fixture's
+  instances, with no `applied` file, still answer the record's address).
+
+**Tests** (the 13f section of `crates/manager/src/tests/gw2d_gateway_config.rs`, red against the today's
+code): the mechanism is the `applied` file's address, not the launch render, which the gateway does not
+read for an address and which a save rewrites, so the phases seed `applied` directly (as
+`seed_applied_differs` does), with the digest and the two address lines, not the render. The pending phase
+records the record at the new address and `applied` with a digest off the pair and the launched host and
+port, and expects the launched address; the render is seeded at the new address, as a save leaves it, to
+pin that the render is not read. The fallback phase (the fixture's existing phases, no `applied` file) is
+unchanged in intent. The converged phase writes `applied` with the pair's own digest and expects the
+record's new address however the address lines read. A write-side phase pins `write_applied` for `Bind`,
+for `Hostname` and for an unreadable render.
+
 ### Balancing
 
 The workload is conversations whose context grows slowly: the prompt cache is worth more than an even load, since moving a long
