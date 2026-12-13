@@ -2916,14 +2916,15 @@ const STATES = [
   },
   {
     name: 'settings-network-nav',
-    // 36 NS3.1, NS3.2, NS3b.1: the Settings group with its three entries,
-    // Network current on the page; below 960 px the menu is opened first.
+    // 36 NS3.1, NS3.2, NS3b.1, as 78 GN.4 revises it: the Settings group with
+    // its two entries (the Gateway link moved under the node's name), Network
+    // current on the page; below 960 px the menu is opened first.
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     menu: true,
     expect: [
       { selector: '#nav-settings', text: S['nav-settings'] },
-      { selector: '#nav-settings + ul a', count: 3 },
+      { selector: '#nav-settings + ul a', count: 2 },
       {
         selector: 'nav a[aria-current="page"][href="#/settings/network"]',
         count: 1,
@@ -2976,8 +2977,10 @@ const STATES = [
   },
   {
     name: 'nav-no-gateway-menu',
-    // 62 GE.3, GE.5: no gateway on the node: the Settings group holds Network
-    // and System only, in the open menu below 960 px and in the column above.
+    // 62 GE.3, GE.5, as 78 GN.2 amends it: no gateway on the node: the
+    // Settings group holds Network and System only, in the open menu below
+    // 960 px and in the column above, and the node's nested list (the stub
+    // default has one instance, so the list exists) holds no Gateway link.
     set: 'session=admin&settings=nogateway',
     hash: '#/settings/network',
     menu: true,
@@ -2986,10 +2989,55 @@ const STATES = [
       { selector: 'ul[aria-labelledby="nav-settings"] a', count: 2 },
       { selector: 'ul[aria-labelledby="nav-settings"] a >> nth=2', absent: true },
       { selector: 'nav a[href="#/settings/gateway"]', absent: true },
+      { selector: `${NAV_HOST} a[href="#/settings/gateway"]`, absent: true },
       {
         selector: 'nav a[aria-current="page"][href="#/settings/network"]',
         count: 1,
       },
+    ],
+  },
+  {
+    name: 'nav-gateway-under-node',
+    // 78 GN.1, GN.5: the Gateway link under the node's name, the stub default
+    // (gateway installed): the first item of the node's nested list, the
+    // current page on #/settings/gateway, the node link not current, and the
+    // Settings group holds Network and System only.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    menu: true,
+    expect: [
+      {
+        selector: `${NAV_HOST} li:first-child > a[href="#/settings/gateway"]`,
+        text: S['nav-node-gateway'],
+        count: 1,
+      },
+      {
+        selector: 'nav a[aria-current="page"][href="#/settings/gateway"]',
+        count: 1,
+      },
+      { selector: 'nav a#nav-host[aria-current]', absent: true },
+      { selector: 'ul[aria-labelledby="nav-settings"] a', count: 2 },
+    ],
+  },
+  {
+    name: 'nav-gateway-under-node-menu',
+    // 78 GN.8: the same as `nav-gateway-under-node` in the open menu below
+    // 960 px.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    menu: true,
+    expect: [
+      {
+        selector: `${NAV_HOST} li:first-child > a[href="#/settings/gateway"]`,
+        text: S['nav-node-gateway'],
+        count: 1,
+      },
+      {
+        selector: 'nav a[aria-current="page"][href="#/settings/gateway"]',
+        count: 1,
+      },
+      { selector: 'nav a#nav-host[aria-current]', absent: true },
+      { selector: 'ul[aria-labelledby="nav-settings"] a', count: 2 },
     ],
   },
   {
