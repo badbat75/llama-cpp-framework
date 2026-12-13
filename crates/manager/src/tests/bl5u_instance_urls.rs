@@ -170,3 +170,44 @@ pub(crate) fn bl5u_1e_an_earlier_hostname_literal_gives_its_url_phase() {
         row.urls
     );
 }
+
+/// The pool names `SERVER` but its file is never written, and `record` is the
+/// instance record: the row's server profile is missing, so `instance_cfg`
+/// answers `None` and the row's port is 0 (BL5u review leftover).
+fn seed_missing_server(record: &str) {
+    write_engine(
+        "instance-profiles.ini",
+        &format!("[{POOL}]\nServerProfile = {SERVER}\n"),
+    );
+    write_engine("instances.ini", record);
+}
+
+/// bl5u 1f: a row whose port is 0, its server profile missing, answers no url:
+/// its `Bind = all` must not build a `http://127.0.0.1:0/` on the port 0.
+pub(crate) fn bl5u_1f_a_port_zero_row_answers_no_url_phase() {
+    let _root = fresh_root();
+    seed_missing_server(&format!("[{LAB}]\nInstanceProfile = {POOL}\nBind = all\n"));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, 0, "bl5u 1f: the row's port, got {row:?}");
+    assert!(
+        row.urls.is_empty(),
+        "bl5u 1f: port 0 answers no url, got {:?}",
+        row.urls
+    );
+}
+
+/// bl5u 1g: the port-0 row reached through a wildcard `Hostname` (the record's
+/// spelling of `::`) answers no url too, not a `http://127.0.0.1:0/`.
+pub(crate) fn bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url_phase() {
+    let _root = fresh_root();
+    seed_missing_server(&format!(
+        "[{LAB}]\nInstanceProfile = {POOL}\nHostname = [::]\n"
+    ));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, 0, "bl5u 1g: the row's port, got {row:?}");
+    assert!(
+        row.urls.is_empty(),
+        "bl5u 1g: port 0 answers no url, got {:?}",
+        row.urls
+    );
+}

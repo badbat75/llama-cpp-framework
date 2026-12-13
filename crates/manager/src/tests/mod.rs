@@ -4730,6 +4730,24 @@ fn bl5u_1e_an_earlier_hostname_literal_gives_its_url() {
     );
 }
 
+// BL5u review leftover: a row whose port is 0, its server profile missing,
+// answers no url (the phases in `bl5u_instance_urls.rs`).
+#[test]
+fn bl5u_1f_a_port_zero_row_answers_no_url() {
+    isolated(
+        "tests::bl5u_1f_a_port_zero_row_answers_no_url",
+        crate::tests::bl5u_instance_urls::bl5u_1f_a_port_zero_row_answers_no_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url() {
+    isolated(
+        "tests::bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url",
+        crate::tests::bl5u_instance_urls::bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url_phase,
+    );
+}
+
 // GW5c: the gateway's fifth figure `affinityTtl` (isolated phases in `gq2b_gateway_setting.rs`).
 #[test]
 fn gw5c_affinity_ttl_refuses_past_its_bounds_and_takes_them() {

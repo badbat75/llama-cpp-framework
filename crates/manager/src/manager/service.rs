@@ -7660,12 +7660,16 @@ fn host_ip(host: &str) -> Option<IpAddr> {
 /// `Bind` over today's interfaces on the row's port, or, holding none, the url
 /// of its earlier `Hostname` literal: a wildcard (`::` or `0.0.0.0`) reads as
 /// the choice `all`, another address its own url, the IPv6 one in brackets. A
-/// section with no address gives no url.
+/// section with no address gives no url, and neither does a row on port 0, its
+/// server profile missing (a row the web UI shows as "no port").
 fn instance_urls(
     section: &pai_core::ini::Section,
     port: u16,
     interfaces: &[pai_core::bind::Interface],
 ) -> Vec<String> {
+    if port == 0 {
+        return Vec::new();
+    }
     if let Some(bind) = section
         .keys
         .get("Bind")
