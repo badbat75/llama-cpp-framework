@@ -25,7 +25,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". Guid
     `xtask/src/linux/system_files.rs`;
   - content checks: `check_contents` in `manager/service.rs` (which checks, in order), `pai-core`
     `checks.rs`, `server_cfg::check`; the model-file and memory checks are the manager's
-    (`check_model_files`, `check_render_memory`), not in `checks.rs`;
+    (`check_model_files`, `check_render_memory`), not in `checks.rs`; a check judges by its call
+    site's arguments, not its signature (`server_file(contents, "")` and
+    `models_file(..., NO_MODELS_MAX)` pass no pool cap since IP3c, the fit judgments living in the
+    render pass);
   - served routes: `router_with*` in `crates/bff/src/lib.rs`; what the pages call: `fe/src/route.ts` and
     the `call(` paths; the nav: `NavHost` in `fe/src/App.tsx`;
   - the 422 `field`: the TWO `field_of` functions (`model_profiles.rs`, `server.rs`), which differ;
