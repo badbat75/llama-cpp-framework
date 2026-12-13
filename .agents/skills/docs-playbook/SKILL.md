@@ -135,9 +135,11 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
   Windows`, `latest green run`, `no green run`, `have never run`, `does not yet`, `Unlike Linux`.
 - A closed `PLAN.md` step: grep `step <N>` and point to the file that now holds it.
 - A test-topology change: the comments of `crates/*/src/tests/*.rs` and `service_tests.rs`, and the playbooks.
-- A retired name (grep to find live mentions): `assignments.ini`, `models.ini.disabled` and per-user
-  `presets.ini` outside macOS and the import, `pai-config` outside the MSI stopper and `login.rs`. Dated
-  records keep theirs with an inline "(retired, <sha>)".
+- A retired name or verb (grep to find live mentions): `assignments.ini`, `models.ini.disabled` and per-user
+  `presets.ini` outside macOS and the import, `pai-config` outside the MSI stopper and `login.rs`; a manager
+  verb against `RETIRED_VERBS` in `assignments_lint.rs`. Dated records keep theirs with an inline "(retired,
+  <sha>)". Judgement points listed by write verb go stale with each retirement: name the stable scope (the
+  render pass, its start and the writes that re-render) instead.
 
 ### Renames and moves
 
@@ -198,8 +200,7 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - Per-user model files are `presets.ini`(`.disabled`), the manager's `models.ini`: the import is the rename point, and a machine can hold both.
 - `crates/app/build.rs` and `scripts\common.ps1` ignore the recorded build root, so a doc command naming the clone takes `llama_cpp_dir` from `build/linux/config-build.toml`, never a literal `build/linux/...` (one left: the `llama.cpp-cmake/bin/` copy path in `docs/build-compiling.md`).
 - A `](#slug)` to a bolded bullet resolves nowhere; a repeated heading's bare slug is the first (`### The list` in the bff README).
-- `grep` here is ugrep: a `.{0,120}` context regex fails ("exceeds complexity limits"); use Python.
-- `pgrep -f cargo` matches your own argv: use `pgrep -xc cargo`.
+- `grep` here is ugrep (a `.{0,120}` context regex fails, "exceeds complexity limits"): use Python; `pgrep -f cargo` matches your own argv, use `pgrep -xc cargo`.
 - `npx prettier --check fe/briefs/<file>` warns by design; `npm --prefix fe run format:check` decides.
 - A fixed-height print page with `overflow: hidden` hides overflow: compare `scrollHeight` and `clientHeight` in print media. SVG paints in document order.
 - Never search from `/`: it hangs on the busy data disk; cite the upstream repository at its commit.
