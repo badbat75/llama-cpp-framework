@@ -138,8 +138,6 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - In Playwright, `goto` to the same hash URL does not reload: open a new page per scenario
   (`build/ux-review/c2.js`, `c2long.js` for a long option).
 - Firefox makes an overflowing scroll box its own Tab stop.
-- Hash routes keep `.` and `..` (the URL parser resolves dot segments in the path only), but the same id
-  in an API path does not survive: `new URL('/api/instances/..', base)` is `/api/`.
 - A closed native `select` fires `change` on each arrow key (Chromium, Firefox): a select whose change
   would write (a server profile switch) needs an explicit button.
 - Before writing "wraps by the body's `break-word`" in a brief, check the parent: in a flex or grid item
@@ -198,3 +196,6 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   its box at 320 px (CSS Text 3 `overflow-wrap`); the same goes for `nowrap` on a link holding an id.
 - A nav label wider than bold "Model profiles" drops under its icon in the 224 px column (H8a.5's wrap):
   brief a nav entry with its measured height (`build/ux-review/ip6a/nav.js` injects a column width).
+- The node page's live GPU rows come from `GET /api/node/metrics` (brief 70), not `/api/node`'s `memory`
+  (brief 52, removed by brief 73): read newer briefs before following up old advice; in `fe/ux/check.js`
+  an `expect` `count` asserts at least n (`nth(count-1)`), not exactly n (designer, 2026-12-13).
