@@ -55,16 +55,21 @@ Linux system files in `xtask/src/linux/system_files.rs`.
   the server in `crates/manager/src/manager/pipe.rs`). Methods: `ListInstances`, `Status`, `Start`,
   `Stop`, `Restart`, `ReadFile`, `WriteFile`, `BootEnabled`, `SetBootEnabled`, `Authenticate`, the
   `<Method>As` forms of the guarded ones (nine since slice 8: the seven of protocol 1, then
-  `SetModelProfile` and `SetServerProfile`) and `Version` (protocol 1; "Acting for a signed-in
-  user" below), plus `WriteFileIf` and `WriteFileIfAs`, the compare and swap of a write (protocol 2;
-  "Saving the server file from the web" below). The protocol is 5 today (`manager::pipe::PROTOCOL`; 2.99.2 ships 4). The client works over any `Read + Write` stream.
+  `SetModelProfile` and `SetServerProfile`, both retired by IP4f, 3a378163; the list has grown since,
+  `CreateInstanceProfileAs` and `SetBootEnabledAs` among them) and `Version` (protocol 1; "Acting
+  for a signed-in user" below), plus `WriteFileIf` and `WriteFileIfAs`, the compare and swap of a
+  write (protocol 2; "Saving the server file from the web" below). The protocol is 12 today
+  (`manager::pipe::PROTOCOL`; 2.99.5 ships 12, 2.99.4 ships 8). The client works over any `Read + Write` stream.
 - **The bff's HTTP API**: the routes and error shape `{key, args}` in
   [crates/bff/README.md](crates/bff/README.md); the contract the web UI is built against in
   `fe/briefs/api-contract.md`.
-- **The instance files**: `server@<id>.ini`, `presets.ini`, `presets.ini.disabled` in the engine's
-  configuration directory, written only by the manager; read by `run-instance` and by llama-server
-  (`--models-preset`). Designed to become a pool per node with assignments to instances, each instance
-  given a file the manager renders, `presets@<id>.ini` ("Nodes and instances" below).
+- **The instance files**: `server@<id>.ini` (the server profiles), `models.ini` (the model profiles),
+  `model-tags.ini`, `instance-profiles.ini` and the instance record `instances.ini`, in the
+  engine's configuration directory, written only by the manager; beside them each instance's render
+  of its pair, `launch@<id>.ini` and `models@<id>.ini`, the launch reading the first as its server
+  config and the second as `--models-preset` ("Convergence" below). What this section first named
+  (`presets.ini`, `presets.ini.disabled`, a rendered `presets@<id>.ini`) is history: the first two
+  survive only as the migration's per-user names ("Nodes and instances" below).
 
 ### Identities and trust boundaries
 
@@ -3187,7 +3192,7 @@ bounded by the bff's existing per-session handling; nothing new.
   any GPU named is outside. Not judged against the probe (a vanished card is the launch's, G1). The
   `device` key itself is not judged: the router's `--device` beats it (fact 1 of "Resources belong to
   the server profile"). Judged where R3's memory check is, on the same render rule (`pai_core::assign`,
-  every instance where the profile is in effect, the first offending instance in id order named):
+  every instance where the profile is in effect, each offending instance reported in its own row):
   the render pass runs at the manager's start and after the writes that re-render, a model profile
   save or a server profile save among them, and the entry save judges its own `device` before writing
   it (DV1b, 947149db); the assignment and `SetServerProfile` switch this design first judged at went
@@ -3221,9 +3226,12 @@ bounded by the bff's existing per-session handling; nothing new.
    `model-profile-device-outside` `[p, inst, device-draft, ROCm1]`, nothing written; `rocm0`, `none`
    (`mmproj-device`) and an unassigned profile save; the same refusal at an assignment, at a
    `SetServerProfile` to a `Devices = ROCm0` profile and at a save narrowing `ROCm0,ROCm1` to `ROCm0`
-   when the profile names `ROCm1`; a profile already outside before the narrowing is not re-judged;
-   `Devices` unset refuses nothing; `Devices = none` refuses any GPU; a `[*]` `device-draft` counts; the
-   `set_model_profile` path judges the new text (an e2e through it, not only `write_file`).
+   when the profile names `ROCm1` (the first two points are history: the assignment verbs retired by
+   IP4f, 3a378163; the narrowing save judges in the render pass since IP3c, c058302e); a profile
+   already outside before the narrowing is not re-judged; `Devices` unset refuses nothing;
+   `Devices = none` refuses any GPU; a `[*]` `device-draft` counts; the `set_model_profile` path
+   judges the new text (an e2e through it, not only `write_file`; that verb retired by IP4f,
+   3a378163).
 4. **2g web UI** (designer's brief first): the per-GPU sliders, `n-gpu-layers` and `n-cpu-moe` sliders,
    the Draft device and Vision GPU lists. Done when: the designer's review; the fe's block arithmetic
    passes the copied `gpu_split.rs` vectors.
