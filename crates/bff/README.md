@@ -606,8 +606,9 @@ The failures: 401 `session-required` first; 404 `log-unknown`; the instance list
 first frame) within 10 s (`OBSERVER_TIMEOUT`, longer than the observer's 5 s tail kill, so a slow
 journal answers its partial, not a 503); 403 `session-not-administrator`, ending the session, when
 the observer refuses the user as no member of `pai` (mid-stream too, at its 60 s re-check, which
-ends the stream); 502 `client-other` for any other observer error, an unreadable frame, or a close
-before the answer is whole, the observer's 17th connection, closed at accept, included; on the
+ends the stream); 502 `client-other` for any other observer error, an unreadable frame, a close
+before the answer is whole, the observer's 17th connection, closed at accept, included, or a frame
+past the gather's caps on the tail and the download (at most 16 frames and 8 MiB of frames); on the
 stream, 400 `log-bad-cursor` (also the observer's refusal of a cursor) and 429 `log-streams-full`.
 The observer's detail is never in the body.
 
