@@ -1131,7 +1131,9 @@ fn write_failure(
 /// is the entry's 404; a model profile the pool has not got marks the `model`
 /// field; a model the profile lists already is a conflict. Every other key keeps
 /// the manager's, 422, and marks a field only when its first value IS the key
-/// the form holds ([`KEY_IS_FIELD`]).
+/// the form holds ([`KEY_IS_FIELD`]); the one exception is
+/// `model-profile-device-outside`, whose first value is the model's label and
+/// whose entry key is the third value, so it marks that.
 fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
     let key = if refusal.key == "instance-profile-bad-id" {
         "invalid-instance-profile-id"
@@ -1147,6 +1149,7 @@ fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
         StatusCode::UNPROCESSABLE_ENTITY => match refusal.key {
             "instance-profile-bad-id" => Some("id"),
             "no-model-profile-named" => Some("model"),
+            "model-profile-device-outside" => refusal.values.get(2).map(String::as_str),
             key if KEY_IS_FIELD.contains(&key) => refusal.values.first().map(String::as_str),
             _ => None,
         },

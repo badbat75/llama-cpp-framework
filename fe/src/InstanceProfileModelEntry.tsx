@@ -608,9 +608,10 @@ const REFUSALS: RefusalTable = {
       // key, device], and the reply's `field` is the key.
       case 'instance-profile-device-outside':
         return t('api-instance-profile-device-outside', ...args)
-      // DV1b: the entry save's device bound answers the key with no `field`
-      // (its args are [model, holder, key, device], and only `device` is
-      // judged at an entry save), so the page names the GPUs fieldset.
+      // DV1b: the entry save's device bound answers the key with `field` the
+      // entry key (its args are [model, holder, key, device], and only
+      // `device` is judged at an entry save), so the page names the GPUs
+      // fieldset.
       case 'model-profile-device-outside':
         return t('api-model-profile-device-outside', ...args)
       default:
@@ -638,8 +639,8 @@ const REFUSALS: RefusalTable = {
         return 'tensor-split'
       case 'instance-profile-device-outside':
         return args[1]
-      // DV1b: the reply carries no `field`, and only `device` is judged at an
-      // entry save: the mark is the GPUs fieldset's.
+      // DV1b: the reply's `field` is the entry key, and only `device` is
+      // judged at an entry save: the page maps the key to the GPUs fieldset.
       case 'model-profile-device-outside':
         return 'device'
       // The card owns the key, and the page answers on the rule the args point

@@ -2547,6 +2547,40 @@ async fn a_key_of_the_model_itself_is_422_model_profile_stay_key() {
     reply.assert_refused("model-profile-stay-key", &["model"], "model");
 }
 
+/// DV2's leftover: the entry save's `model-profile-device-outside` refusal marks
+/// the `device` field. The manager's values are `[model, instance profile,
+/// entry key, device value]` and the entry key is always `device`, so the field
+/// is the third value, not the first (the model's label).
+#[tokio::test]
+async fn dv2_the_device_outside_refusal_marks_the_device_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "model-profile-device-outside",
+                values: vec![
+                    "some-model".to_string(),
+                    "some-instance".to_string(),
+                    "device".to_string(),
+                    "CXZ".to_string(),
+                ],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "CXZ" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_refused(
+        "model-profile-device-outside",
+        &["some-model", "some-instance", "device", "CXZ"],
+        "device",
+    );
+}
+
 /// A value the entry checks refuse reaches the page as the manager's own 422:
 /// the key and the args are the manager's, the status says a check refused it.
 #[tokio::test]
