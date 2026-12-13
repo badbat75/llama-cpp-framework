@@ -1,13 +1,16 @@
 // The node page (#/node, fe/briefs/18-about-node-info.md, 18 AN.5, AN.8,
-// AN.9, AN.10 to AN.14, fe/briefs/64-small-leftovers.md section A, and
-// fe/briefs/70-node-metrics.md part A, MT.1 to MT.13): what is installed on
-// this host, read from GET /api/node at every arrival, since an engine upgrade
-// does not restart the web service, and from GET /api/gateway/enabled beside it
-// for the Gateway row (64 LO.1). The read asks the manager, which may spawn its
+// AN.9, AN.10 to AN.14, fe/briefs/64-small-leftovers.md section A,
+// fe/briefs/70-node-metrics.md part A, MT.1 to MT.13, and
+// fe/briefs/79-node-gpu-memory.md, NM.1 to NM.11): what is installed on this
+// host, read from GET /api/node at every arrival, since an engine upgrade does
+// not restart the web service, and from GET /api/gateway/enabled beside it for
+// the Gateway row (64 LO.1). The read asks the manager, which may spawn its
 // Vulkan child, so the skeleton (17a.4) is seen. The Usage section (brief 70)
 // reads the live figures from GET /api/node/metrics and polls them every 5 s
-// while the tab is visible and the Live updates switch is on. The Usage
-// history section (brief 70 part B) reads its range from
+// while the tab is visible and the Live updates switch is on; brief 79 moves
+// each card with a reading into its GPUs block as the block's Memory row (NM.2
+// to NM.4) and turns every memory bar's text into used of total (NM.6). The
+// Usage history section (brief 70 part B) reads its range from
 // GET /api/node/metrics/history at arrival, at a range change and at Read
 // again, never on a timer.
 import {
@@ -187,31 +190,42 @@ function Vulkan({
   return <dd className="muted">{vulkanWord(node)}</dd>
 }
 
-/** One GPU: its heading, and the four facts the page always shows, each a word
- * when the reply has none (18 AN.10 to AN.12). */
+/** One GPU: its heading, the Memory row of the live card with its PCI address
+ * when the sample carries one (79 NM.2 to NM.4), and the four facts the page
+ * always shows, each a word when the reply has none (18 AN.10 to AN.12). */
 function Gpu({
   gpu,
   index,
   vulkan,
+  card,
 }: {
   gpu: NodeGpu
   /** The row's place in the reply, from 0. */
   index: number
   /** What the node's Vulkan device list answered. */
   vulkan: NodeVulkan | null
+  /** The metrics card with this row's PCI address, null when the live sample
+   * carries none for it (79 NM.4): its Memory row opens the list. */
+  card: NodeMetricsCard | null
 }) {
   // The heading is numbered from 1 in the reply's order, so two cards of the
   // same model read apart in a screen reader's heading list (WCAG 2.4.6).
   const number = String(index + 1)
+  // The heading and the Memory term name the block's meter (79 NM.9).
+  const headingId = useId()
+  const termId = useId()
   return (
     // The rows are siblings of the heading, as the engine's (H40).
     <Fragment>
-      <h3>
+      <h3 id={headingId}>
         {gpu.name === null
           ? t('node-gpu-title-unnamed', number)
           : t('node-gpu-title', number, gpu.name)}
       </h3>
       <dl className="assets">
+        {card !== null && (
+          <GpuMemoryRow card={card} headingId={headingId} termId={termId} />
+        )}
         <dt>{t('node-gpu-vendor')}</dt>
         <Vendor vendor={gpu.vendor} />
         <dt>{t('node-gpu-pci')}</dt>
@@ -225,10 +239,62 @@ function Gpu({
   )
 }
 
+/** The Memory row of a GPU block (79 NM.2, NM.3): the used text and a meter of
+ * the used share for a card with a reading, the meter named by the heading and
+ * the term and carrying the visible text as its value; one muted sentence, no
+ * meter, for a card whose driver reports no memory or whose read failed. The
+ * used figure is held within the total: used above the total reads the total. */
+function GpuMemoryRow({
+  card,
+  headingId,
+  termId,
+}: {
+  card: NodeMetricsCard
+  headingId: string
+  termId: string
+}) {
+  if (card.reading === null)
+    return (
+      <Fragment>
+        <dt id={termId}>{t('node-gpu-memory-label')}</dt>
+        <dd className="muted">
+          {card.reason === 'memory-no-source'
+            ? t('node-gpu-memory-no-source')
+            : t('node-gpu-memory-read-failed')}
+        </dd>
+      </Fragment>
+    )
+  const { totalMib: total, usedMib: used } = card.reading
+  const now = Math.min(total, Math.max(0, used))
+  const text = t('node-memory-used', String(now), String(total))
+  return (
+    <Fragment>
+      <dt id={termId}>{t('node-gpu-memory-label')}</dt>
+      <dd className="memory-value">
+        <p>{text}</p>
+        <div
+          role="meter"
+          aria-labelledby={`${headingId} ${termId}`}
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={now}
+          aria-valuetext={text}
+        >
+          <span
+            style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
+          />
+        </div>
+      </dd>
+    </Fragment>
+  )
+}
+
 /** Under the GPUs heading (18 AN.13): one block per row, the word for a node
  * with none, and the words for the manager's facts that did not arrive. A
- * paragraph, never an alert: nobody acted. */
-function GpuSection({ node }: { node: NodeInfo }) {
+ * paragraph, never an alert: nobody acted. 79 NM.1 to NM.4: a block whose row
+ * the live sample carries a card for opens with that card's Memory row; in
+ * probe mode and in every other view the blocks keep their rows alone. */
+function GpuSection({ node, view }: { node: NodeInfo; view: MetricsView }) {
   if (node.gpus === null)
     return (
       <p>
@@ -238,10 +304,24 @@ function GpuSection({ node }: { node: NodeInfo }) {
       </p>
     )
   if (node.gpus.length === 0) return <p>{t('node-gpus-none')}</p>
+  // The Memory rows sit in the blocks only while the GPU part is live: a card
+  // of the sample has a reading (79 NM.2 to NM.5), the condition the Usage
+  // section's GPU part branches on.
+  const cards =
+    view.kind === 'live' &&
+    view.sample.gpus.some((card) => card.reading !== null)
+      ? view.sample.gpus
+      : []
   return (
     <>
       {node.gpus.map((gpu, i) => (
-        <Gpu key={i} gpu={gpu} index={i} vulkan={node.vulkan} />
+        <Gpu
+          key={i}
+          gpu={gpu}
+          index={i}
+          vulkan={node.vulkan}
+          card={cards.find((card) => card.pci === gpu.pci) ?? null}
+        />
       ))}
     </>
   )
@@ -282,8 +362,9 @@ function WithTime({
   )
 }
 
-/** One row of the probe's memory (23 A5.1): the card's id and name, the text of
- * its free and total MiB, and a meter of the used part named by that label. */
+/** One row of the probe's memory (23 A5.1): the card's id and name, the used
+ * and total MiB in the used words (79 NM.6), and a meter of the used part
+ * named by that label, carrying the text as its value. */
 function MemoryRow({
   id,
   name,
@@ -299,16 +380,18 @@ function MemoryRow({
       </div>
     )
   const used = Math.min(total, Math.max(0, total - free))
+  const text = t('node-memory-used', String(used), String(total))
   return (
     <div className="memory-row">
       <p id={labelId}>{label}</p>
-      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <p>{text}</p>
       <div
         role="meter"
         aria-labelledby={labelId}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={used}
+        aria-valuetext={text}
       >
         <span style={{ width: `${total === 0 ? 0 : (used / total) * 100}%` }} />
       </div>
@@ -361,8 +444,9 @@ function CpuRow({ sample }: { sample: NodeMetricsSample }) {
   )
 }
 
-/** The system memory row (MT.5): the free and total MiB with a meter of the
- * used part, or the muted failed sentence. */
+/** The system memory row (MT.5): the used and total MiB in the used words
+ * (79 NM.6) with a meter of the used part carrying that text, or the muted
+ * failed sentence. */
 function RamRow({ sample }: { sample: NodeMetricsSample }) {
   const labelId = useId()
   if (sample.ram === null)
@@ -373,18 +457,19 @@ function RamRow({ sample }: { sample: NodeMetricsSample }) {
       </div>
     )
   const { totalMib: total, usedMib: used } = sample.ram
-  const free = Math.max(0, total - used)
   const now = Math.min(total, Math.max(0, used))
+  const text = t('node-memory-used', String(now), String(total))
   return (
     <div className="memory-row">
       <p id={labelId}>{t('node-usage-ram')}</p>
-      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <p>{text}</p>
       <div
         role="meter"
         aria-labelledby={labelId}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={now}
+        aria-valuetext={text}
       >
         <span
           style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
@@ -394,32 +479,17 @@ function RamRow({ sample }: { sample: NodeMetricsSample }) {
   )
 }
 
-/** One card's row of the Usage section (MT.6): numbered as the GPUs section
- * above numbers the node row with that PCI address, named by its name and its
- * address, the free and total MiB with a meter of the used part, or the muted
- * sentence for the reason there is no reading (52.6). */
-function UsageGpuRow({
-  card,
-  gpus,
-}: {
-  card: NodeMetricsCard
-  /** The node's GPU rows, null when the manager did not answer. */
-  gpus: NodeGpu[] | null
-}) {
+/** One card the node does not list, as a row of the Usage section (MT.6, 79
+ * NM.4): named by its PCI address, the used and total MiB in the used words
+ * with a meter of the used part carrying that text, or the muted sentence for
+ * the reason there is no reading (52.6). A card the node lists sits in the
+ * Memory row of its GPUs block instead (79 NM.2). */
+function UsageGpuRow({ card }: { card: NodeMetricsCard }) {
   const labelId = useId()
-  const at = gpus?.findIndex((gpu) => gpu.pci === card.pci) ?? -1
-  const named = at >= 0 && gpus != null ? gpus[at] : null
-  const number = String(at + 1)
-  const label =
-    named === null
-      ? t('node-usage-gpu-pci', card.pci)
-      : named.name !== null
-        ? t('node-gpu-memory-host', number, named.name, card.pci)
-        : t('node-gpu-memory-host-unnamed', number, card.pci)
   if (card.reading === null)
     return (
       <div className="memory-row">
-        <p id={labelId}>{label}</p>
+        <p id={labelId}>{t('node-usage-gpu-pci', card.pci)}</p>
         <p className="muted">
           {card.reason === 'memory-no-source'
             ? t('node-gpu-memory-no-source')
@@ -428,18 +498,19 @@ function UsageGpuRow({
       </div>
     )
   const { totalMib: total, usedMib: used } = card.reading
-  const free = Math.max(0, total - used)
   const now = Math.min(total, Math.max(0, used))
+  const text = t('node-memory-used', String(now), String(total))
   return (
     <div className="memory-row">
-      <p id={labelId}>{label}</p>
-      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <p id={labelId}>{t('node-usage-gpu-pci', card.pci)}</p>
+      <p>{text}</p>
       <div
         role="meter"
         aria-labelledby={labelId}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={now}
+        aria-valuetext={text}
       >
         <span
           style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
@@ -470,10 +541,12 @@ function ProbeLoading() {
 /** The engine's probe's part (MT.7, MT.9, MT.10): the probe line with the
  * moment it ran, the rows, the none sentence for an empty probe, the loading
  * state while its read runs with no probe held, and the page's failure with
- * Read again for a probe read that answered nothing. `readFailed` puts the
- * live-failed sentence before the part (MT.7). The status line is the Usage
- * section's, not this part's (M6Af): the section holds it from its first
- * render, so the region never remounts with the read. */
+ * Read again for a probe read that answered nothing. `readFailed` puts a
+ * sentence before the part (MT.7): with a probe moment it is the one sentence
+ * of 79 NM.7, the failed live read and the probe figures in one, in place of
+ * the probe line; without one the live-failed sentence stands alone. The
+ * status line is the Usage section's, not this part's (M6Af): the section holds
+ * it from its first render, so the region never remounts with the read. */
 function ProbePart({
   readFailed,
   probe,
@@ -486,9 +559,28 @@ function ProbePart({
   onRead: () => Promise<void>
 }) {
   const reading = probeState === 'reading' && probe === null
+  // The probe moment when there is one to show: sent, and a parseable date.
+  const at =
+    probe !== null &&
+    probe.probedAt !== null &&
+    !Number.isNaN(Date.parse(probe.probedAt))
+      ? probe.probedAt
+      : null
+  const combined = readFailed && at !== null
   return (
     <>
-      {readFailed && <p>{t('node-gpu-memory-live-failed')}</p>}
+      {readFailed &&
+        (at !== null ? (
+          <p>
+            <WithTime
+              text={t('node-gpu-memory-probed-read-failed')}
+              iso={at}
+              at={shown(new Date(at))}
+            />
+          </p>
+        ) : (
+          <p>{t('node-gpu-memory-live-failed')}</p>
+        ))}
       {reading ? (
         <ProbeLoading />
       ) : probe === null ? (
@@ -501,16 +593,15 @@ function ProbePart({
         )
       ) : (
         <>
-          {probe.probedAt !== null &&
-            !Number.isNaN(Date.parse(probe.probedAt)) && (
-              <p>
-                <WithTime
-                  text={t('node-gpu-memory-probed')}
-                  iso={probe.probedAt}
-                  at={shown(new Date(probe.probedAt))}
-                />
-              </p>
-            )}
+          {!combined && at !== null && (
+            <p>
+              <WithTime
+                text={t('node-gpu-memory-probed')}
+                iso={at}
+                at={shown(new Date(at))}
+              />
+            </p>
+          )}
           {probe.devices.length === 0 ? (
             <p>{t('node-gpu-memory-none')}</p>
           ) : (
@@ -522,8 +613,10 @@ function ProbePart({
   )
 }
 
-/** The GPU part of the Usage section (MT.6, MT.7): one row per card when any
- * card has a reading, the engine's probe otherwise. */
+/** The GPU part of the Usage section (MT.6, MT.7): in live mode the cards the
+ * node does not list, each a row of its own (79 NM.4); the cards it lists sit
+ * in the Memory rows of their GPUs blocks (79 NM.2), and every card stays a
+ * row when the manager answered no GPU rows. The engine's probe otherwise. */
 function UsageGpus({
   sample,
   node,
@@ -540,9 +633,11 @@ function UsageGpus({
   if (sample.gpus.some((card) => card.reading !== null))
     return (
       <>
-        {sample.gpus.map((card, i) => (
-          <UsageGpuRow key={i} card={card} gpus={node.gpus} />
-        ))}
+        {sample.gpus
+          .filter((card) => !node.gpus?.some((gpu) => gpu.pci === card.pci))
+          .map((card, i) => (
+            <UsageGpuRow key={i} card={card} />
+          ))}
       </>
     )
   return (
@@ -1190,6 +1285,10 @@ export default function NodePage({
         </>
       ) : (
         <>
+          {/* 79 NM.1: the GPUs section stands right after the Usage section,
+              before the history, the Hugging Face account and the engines. */}
+          <h2>{t('node-gpus')}</h2>
+          <GpuSection node={node} view={metrics} />
           {metrics.kind !== 'unavailable' && (
             <NodeHistory
               view={history}
@@ -1211,8 +1310,6 @@ export default function NodePage({
           {node.engines.map((engine, i) => (
             <Engine key={i} {...engine} />
           ))}
-          <h2>{t('node-gpus')}</h2>
-          <GpuSection node={node} />
         </>
       )}
     </>

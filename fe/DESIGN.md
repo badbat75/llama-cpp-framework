@@ -937,6 +937,11 @@ Each is one React component, reused by every page.
   Several things of one kind (the node page's GPUs, brief 18) are one `h3` and one `dl` each, every
   row always present (a missing fact is a muted word), the `h3` numbered ("GPU 1: <name>") so
   identical names stay distinct headings.
+  A row's value may be a figure with its bar (`.memory-value`, brief 79): the figure as one line of
+  text over the meter at the row's `--space-1` gap, the meter spanning the value's width, the pair
+  named by the row's term; the cluster keeps the Usage memory row's `--space-1` rhythm and never
+  the global `p` margin's `--space-3`, so a card's figure reads as tightly as Usage's (brief 79
+  NM.10, its review's D1: without the rule the gap was the `p` margin's 12 px).
   A heading that follows a Value list gets `--space-6` above it (`.assets + h3`, brief 13), so a
   new group never reads as one more row of the list before it. Nothing in it takes focus ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships),
   technique [H40](https://www.w3.org/WAI/WCAG22/Techniques/html/H40)).

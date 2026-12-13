@@ -201,14 +201,14 @@ test('52.7 (23 A5.1 revised, MT.3, MT.7): in probe mode, before the GPUs comes a
   expect(before(line, meters(main)[0]!), 'before the first row').toBe(true)
 })
 
-test('23 A5.1: one row per probe row that is not the CPU, in the probe’s order: the label `{id}: {name}`, the text `{free} MiB free of {total} MiB`, and a meter named by the label whose value is the used MiB and maximum the total', async () => {
+test('23 A5.1 (79 NM.6): one row per probe row that is not the CPU, in the probe’s order: the label `{id}: {name}`, the text `{used} MiB used of {total} MiB`, and a meter named by the label whose value is the used MiB and maximum the total', async () => {
   const { main } = await open()
   const found = meters(main)
   expect(found, 'three rows: the CPU row is left out').toHaveLength(3)
   const want: [string, string, string, string][] = [
-    [`ROCm0: ${R9700}`, '32420 MiB free of 32624 MiB', '204', '32624'],
-    [`ROCm1: ${R9700}`, '30100 MiB free of 32624 MiB', '2524', '32624'],
-    [`Vulkan0: ${R9700}`, '31900 MiB free of 32624 MiB', '724', '32624'],
+    [`ROCm0: ${R9700}`, '204 MiB used of 32624 MiB', '204', '32624'],
+    [`ROCm1: ${R9700}`, '2524 MiB used of 32624 MiB', '2524', '32624'],
+    [`Vulkan0: ${R9700}`, '724 MiB used of 32624 MiB', '724', '32624'],
   ]
   want.forEach(([label, text, used, total], i) => {
     const meter = found[i]!
@@ -228,19 +228,26 @@ test('23 A5.1: one row per probe row that is not the CPU, in the probe’s order
   expect(within(main).queryAllByText(/AMD EPYC/), 'no CPU row').toHaveLength(0)
 })
 
-test('23 A5.1: the meters are not in the GPU sections: no GPU block holds a meter or a Memory row', async () => {
+test('23 A5.1 (79 NM.5): in probe mode the meters are not in the GPU sections: no GPU block holds a meter or a Memory row', async () => {
   const { main } = await open()
   const gpus = within(main).getByRole('heading', {
     level: 2,
     name: en('node-gpus'),
   })
   for (let el = gpus.nextElementSibling; el; el = el.nextElementSibling) {
-    if (el.tagName === 'H2') break
+    // 79 NM.1: the GPUs section moved up, so the next heading or section ends
+    // the GPU blocks.
+    if (el.tagName === 'H2' || el.tagName === 'SECTION') break
     expect(
       el.querySelector('[role="meter"]'),
       'no meter in a GPU block',
     ).toBeNull()
-    expect(el.textContent).not.toContain('MiB free')
+    expect(
+      [...el.querySelectorAll('dt')].some(
+        (dt) => (dt.textContent ?? '').trim() === en('node-gpu-memory-label'),
+      ),
+      'no Memory row in a GPU block (79 NM.5)',
+    ).toBe(false)
   }
 })
 

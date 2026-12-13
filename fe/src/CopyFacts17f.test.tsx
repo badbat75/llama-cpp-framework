@@ -136,26 +136,23 @@ function nodeText(readAt: string, updated: string, asOf: string): string {
     // 64 LO.6: the Gateway row is the last host row, after the framework line.
     'Gateway: Stopped',
     // Brief 70 (MT.3, MT.13): the Usage section follows the host list; the
-    // switch row and the meters are left out of the copy.
+    // switch row and the meters are left out of the copy. Brief 79 (NM.6,
+    // NM.11): every memory bar reads used of total, and the GPUs section
+    // follows Usage now (NM.1); in probe mode the blocks hold no Memory row
+    // (NM.5).
     'Usage',
     `Updated at ${updated}`,
     'CPU load',
     '25 % busy',
     'System memory (RAM)',
-    '44536 MiB free of 65536 MiB',
+    '21000 MiB used of 65536 MiB',
     `Measured by the engine's probe at ${asOf}: not a live reading.`,
     'CUDA0: NVIDIA GeForce RTX 5080',
-    '15200 MiB free of 16304 MiB',
+    '1104 MiB used of 16304 MiB',
     'ROCm0: AMD Radeon AI PRO R9700',
-    '32420 MiB free of 32624 MiB',
+    '204 MiB used of 32624 MiB',
     'Vulkan0: Intel Arc Graphics',
-    '7900 MiB free of 8129 MiB',
-    'Engines',
-    'llama.cpp',
-    'Version: 1:1.0.0+pai2',
-    'CUDA: 13.5.0+nccl.2.32.3',
-    'ROCm/HIP: 10.1.0',
-    'Vulkan: 1.4.363.1',
+    '229 MiB used of 8129 MiB',
     'GPUs',
     'GPU 1: AMD Radeon AI PRO R9700',
     'Vendor: AMD',
@@ -172,6 +169,12 @@ function nodeText(readAt: string, updated: string, asOf: string): string {
     'PCI address: 0000:0f:00.0',
     "Driver: xe (part of the kernel, so its version is the kernel's)",
     'Vulkan driver: Not seen by Vulkan',
+    'Engines',
+    'llama.cpp',
+    'Version: 1:1.0.0+pai2',
+    'CUDA: 13.5.0+nccl.2.32.3',
+    'ROCm/HIP: 10.1.0',
+    'Vulkan: 1.4.363.1',
   ].join('\n')
 }
 
@@ -267,7 +270,7 @@ test('17 U17f.3: About: one writeText with the lines of the page, from About to 
 
 // ── 17 U17f.4: Node info copies its lines ───────────────────────────────────
 
-test('17 U17f.4 (amended by 64 LO.6): Node info: one writeText with the host list, the engines, the GPUs and the GPU memory, a missing fact as its muted word', async () => {
+test('17 U17f.4 (amended by 64 LO.6, 79 NM.1, NM.6, NM.11): Node info: one writeText with the host list, the Usage in the used words, the GPUs after it and the engines last, a missing fact as its muted word', async () => {
   const writeText = vi.fn<(text: string) => Promise<void>>(() =>
     Promise.resolve(),
   )

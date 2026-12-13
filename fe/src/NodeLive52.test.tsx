@@ -1,10 +1,13 @@
 // Brief 52 (fe/briefs/52-live-gpu-memory.md, criteria 52.2 to 52.9), amended by
 // brief 70 (MT.3, MT.6, MT.7, MT.11, MT.13): the node page's Usage section shows
 // each card's live VRAM when GET /api/node/metrics carries a reading, and the
-// engine's probe otherwise. The tab-return re-read (52.10), the live line
-// (52.3) and "no timer" (52.11) went with brief 70: MT.11 and NodeUsage70.test.tsx
-// pin the poll and the Updated line. Criterion 52.1 is the reader
-// (NodeReader.test.ts, GM73.1); 52.12 is the UX check (NodeLive52Ux.test.ts).
+// engine's probe otherwise. Brief 79 (NM.2, NM.3, NM.5, NM.6, NM.7) moved each
+// card's live memory into its GPUs block as its Memory row and turned every
+// memory bar's text into used of total. The tab-return re-read (52.10), the
+// live line (52.3) and "no timer" (52.11) went with brief 70: MT.11 and
+// NodeUsage70.test.tsx pin the poll and the Updated line. Criterion 52.1 is the
+// reader (NodeReader.test.ts, GM73.1); 52.12 is the UX check
+// (NodeLive52Ux.test.ts).
 import {
   act,
   cleanup,
@@ -190,22 +193,45 @@ function nameOf(el: HTMLElement): string {
   return (el.getAttribute('aria-label') ?? '').trim()
 }
 
-/** The block of one row: the closest ancestor of its meter, or of its label
- * when it has no meter, that holds the label. */
-function blockOf(main: HTMLElement, label: string): HTMLElement {
-  // The Usage section only: the history section (70 MT.17) carries the same
-  // GPU labels in its chart headings.
-  const usage = within(main).getByRole('heading', {
+/** The GPU blocks under the `h2` GPUs (18 AN.10): one per `/api/node` row, an
+ * `h3` and the `dl.assets` that follows it. 79 NM.1 moved the section above the
+ * history, so the walk ends at the next heading or section; 79 NM.2 and NM.3
+ * added the Memory row to the block of a card the sample carries. */
+function blocks(
+  main: HTMLElement,
+): { heading: string; list: HTMLDListElement }[] {
+  const h2 = within(main).getByRole('heading', {
     level: 2,
-    name: en('node-usage-title'),
-  }).parentElement as HTMLElement
-  const holder = within(usage).getByText(label)
-  let el: HTMLElement = holder
-  while (el.parentElement && el.parentElement !== usage) {
-    el = el.parentElement
-    if (el.querySelector('[role="meter"]') || el.querySelector('p.muted')) break
+    name: en('node-gpus'),
+  })
+  const out: { heading: string; list: HTMLDListElement }[] = []
+  let heading = ''
+  for (let el = h2.nextElementSibling; el; el = el.nextElementSibling) {
+    if (el.tagName === 'H2' || el.tagName === 'SECTION') break
+    if (el.tagName === 'H3') heading = (el.textContent ?? '').trim()
+    else if (el.tagName === 'DL' && heading !== '') {
+      out.push({ heading, list: el as HTMLDListElement })
+      heading = ''
+    }
   }
-  return el
+  return out
+}
+
+/** The `dd` of a block's Memory row: the one that follows the `dt` "Memory"
+ * (79 NM.2, NM.3), or null when the block holds no Memory row (NM.5's probe
+ * mode, a node with no GPUs). */
+function memoryDd(list: HTMLDListElement): HTMLElement | null {
+  for (let i = 0; i < list.children.length; i++) {
+    const el = list.children[i]!
+    if (
+      el.tagName === 'DT' &&
+      (el.textContent ?? '').trim() === en('node-gpu-memory-label')
+    ) {
+      const next = list.children[i + 1]
+      return next && next.tagName === 'DD' ? (next as HTMLElement) : null
+    }
+  }
+  return null
 }
 
 /** The time as the page shows it: local time to the minute. */
@@ -260,48 +286,86 @@ test('52.2: a node that is live in some rows and not in others is live: no probe
 // ── 52.3: the live section's head ───────────────────────────────────────────
 
 // ── 52.4: a live row with a reading ─────────────────────────────────────────
-test('52.4: one block per GPU row in the reply’s order, the free and total MiB as text, and a meter named by the label with the used MiB', async () => {
+test('52.4 (79 NM.2): each card with a reading sits in its GPU block: the dl.assets opens with the Memory row, its text `{used} MiB used of {total} MiB` and a meter named by the card heading and the term, the value the used MiB, the maximum the total, the value text the visible text', async () => {
   const { main } = await open({})
-  const found = meters(main)
-  expect(found, 'one meter per row').toHaveLength(3)
+  expect(
+    meters(main),
+    'the three block meters are the page’s GPU meters',
+  ).toHaveLength(3)
+  const on = blocks(main)
+  expect(on, 'one block per card').toHaveLength(3)
   const want: [string, string, string, string][] = [
     [
-      en('node-gpu-memory-host', '1', R9700, '0000:03:00.0'),
-      '30414 MiB free of 32624 MiB',
+      en('node-gpu-title', '1', R9700),
+      en('node-memory-used', '2210', '32624'),
       '2210',
       '32624',
     ],
     [
-      en('node-gpu-memory-host', '2', R9700, '0000:07:00.0'),
-      '2524 MiB free of 32624 MiB',
+      en('node-gpu-title', '2', R9700),
+      en('node-memory-used', '30100', '32624'),
       '30100',
       '32624',
     ],
     [
-      en('node-gpu-memory-host', '3', 'AMD Radeon Graphics', '0000:80:00.0'),
-      '1657 MiB free of 2048 MiB',
+      en('node-gpu-title', '3', 'AMD Radeon Graphics'),
+      en('node-memory-used', '391', '2048'),
       '391',
       '2048',
     ],
   ]
-  want.forEach(([label, text, used, total], i) => {
-    const meter = found[i]!
-    expect(nameOf(meter), `row ${i + 1}: named by its label`).toBe(label)
-    expect(meter.getAttribute('aria-valuemin'), `${label}: from 0`).toBe('0')
-    expect(meter.getAttribute('aria-valuenow'), `${label}: used`).toBe(used)
-    expect(meter.getAttribute('aria-valuemax'), `${label}: total`).toBe(total)
-    expect(blockOf(main, label).textContent, `${label}: the text`).toContain(
-      text,
+  want.forEach(([heading, text, used, total], i) => {
+    const block = on[i]!
+    expect(block.heading, `block ${i + 1}: the heading`).toBe(heading)
+    const first = block.list.firstElementChild
+    expect(
+      first?.tagName,
+      `block ${i + 1}: the Memory row opens the list`,
+    ).toBe('DT')
+    expect((first?.textContent ?? '').trim(), `block ${i + 1}: the term`).toBe(
+      en('node-gpu-memory-label'),
     )
+    const dd = memoryDd(block.list)
+    expect(dd, `block ${i + 1}: the Memory row’s dd`).not.toBeNull()
+    expect(
+      dd!.classList.contains('memory-value'),
+      `block ${i + 1}: the dd of a card with a reading`,
+    ).toBe(true)
+    expect(
+      dd!.children[0]?.tagName,
+      `block ${i + 1}: the text first in the dd`,
+    ).toBe('P')
+    expect(
+      dd!.children[1]?.getAttribute('role'),
+      `block ${i + 1}: the meter after the text`,
+    ).toBe('meter')
+    expect(dd!.children.length, `block ${i + 1}: nothing else in the dd`).toBe(
+      2,
+    )
+    const p = dd!.querySelector('p')!
+    expect(p.textContent?.trim(), `block ${i + 1}: the text`).toBe(text)
+    const meter = dd!.querySelector('[role="meter"]') as HTMLElement
+    expect(meter, `block ${i + 1}: the meter in the dd`).toBeTruthy()
+    expect(
+      nameOf(meter),
+      `block ${i + 1}: named by the heading and the term`,
+    ).toBe(`${heading} ${en('node-gpu-memory-label')}`)
+    expect(meter.getAttribute('aria-valuemin'), `${heading}: from 0`).toBe('0')
+    expect(meter.getAttribute('aria-valuenow'), `${heading}: used`).toBe(used)
+    expect(meter.getAttribute('aria-valuemax'), `${heading}: total`).toBe(total)
+    expect(
+      meter.getAttribute('aria-valuetext'),
+      `${heading}: the value text is the visible text`,
+    ).toBe(text)
   })
-  const second = found[1]!.firstElementChild as HTMLElement
+  const second = on[1]!.list.querySelector('[role="meter"]') as HTMLElement
   expect(
-    parseFloat(second.style.width),
+    parseFloat((second.firstElementChild as HTMLElement).style.width),
     'the fill is the used share, 30100 of 32624',
   ).toBeCloseTo((30100 / 32624) * 100, 1)
 })
 
-test('52.4: free is never below 0 and used is held within the total: used above the total reads 0 free at a full meter; a total of 0 gives an empty fill', async () => {
+test('52.4 (79 NM.2): used is held within the total: used above the total reads the total as used at a full meter; a total of 0 gives an empty fill', async () => {
   const { main } = await open({
     rows: [
       { ...LIVE_GPUS[1], reading: { totalMib: 32624, usedMib: 40000 } },
@@ -310,10 +374,10 @@ test('52.4: free is never below 0 and used is held within the total: used above 
     ],
   })
   const [over, empty] = meters(main)
-  const overLabel = en('node-gpu-memory-host', '1', R9700, '0000:07:00.0')
-  expect(blockOf(main, overLabel).textContent).toContain(
-    en('node-gpu-memory', '0', '32624'),
-  )
+  expect(
+    memoryDd(blocks(main)[0]!.list)?.textContent?.trim(),
+    'the clamped text, in the block of the card above the total',
+  ).toBe(en('node-memory-used', '32624', '32624'))
   expect(over!.getAttribute('aria-valuenow'), 'held at the total').toBe('32624')
   expect(
     empty!.firstElementChild?.getAttribute('style') ?? '',
@@ -333,29 +397,31 @@ test('52.4: used above the total fills the meter to 100% and no further: the fil
 
 // ── 52.5: a live row's label ────────────────────────────────────────────────
 
-test('52.5 (MT.6): the label numbers the row as the GPUs heading does, with its PCI address (every card of the sample has one) and its name when it has one', async () => {
+test('52.5 (79 NM.2, NM.9): the meter is named by the card heading and the term, with no PCI address: the heading numbers the row as the GPUs heading does and carries the name when it has one, an unnamed card keeps its numbered heading alone', async () => {
   const { main } = await open({
     rows: [LIVE_GPUS[0], { ...LIVE_GPUS[1], name: null }],
   })
-  const labels = [
-    en('node-gpu-memory-host', '1', R9700, '0000:03:00.0'),
-    en('node-gpu-memory-host-unnamed', '2', '0000:07:00.0'),
+  const headings = [
+    en('node-gpu-title', '1', R9700),
+    en('node-gpu-title-unnamed', '2'),
   ]
-  expect(meters(main).map(nameOf), 'the labels, in order').toEqual(labels)
-  const headings = [...main.querySelectorAll('h3')].filter((h) =>
-    /^GPU \d/.test(h.textContent ?? ''),
-  )
-  labels.forEach((label, i) =>
-    expect(
-      label.startsWith(headings[i]!.textContent ?? '\u0000'),
-      `row ${i + 1} is numbered as its GPU heading`,
-    ).toBe(true),
-  )
+  expect(
+    blocks(main).map((b) => b.heading),
+    'the block headings, in the reply order',
+  ).toEqual(headings)
+  expect(
+    meters(main).map(nameOf),
+    'the meters, named by the heading and the term',
+  ).toEqual(headings.map((h) => `${h} ${en('node-gpu-memory-label')}`))
+  expect(
+    nameOf(meters(main)[1]!),
+    'no PCI address in the name: the heading tells the cards apart',
+  ).not.toContain('0000:07:00.0')
 })
 
 // ── 52.6: a live row with a reason ──────────────────────────────────────────
 
-test('52.6: a row with a reason and no reading shows its label, one muted sentence for the reason, and no meter or free text; it has the class of a meter row', async () => {
+test('52.6 (79 NM.3): a card with a reason and no reading holds its Memory row as one muted sentence, with no meter and no used text; the card with the reading keeps its meter in its block', async () => {
   const { main } = await open({
     rows: [
       LIVE_GPUS[0],
@@ -364,34 +430,32 @@ test('52.6: a row with a reason and no reading shows its label, one muted senten
     ],
   })
   expect(meters(main), 'only the reading has a meter').toHaveLength(1)
-  const noSource = blockOf(
-    main,
-    en('node-gpu-memory-host', '2', R9700, '0000:07:00.0'),
-  )
-  expect(noSource.querySelector('[role="meter"]')).toBeNull()
-  expect(noSource.textContent).not.toContain('MiB free')
+  const on = blocks(main)
+  expect(on, 'one block per card').toHaveLength(3)
   expect(
-    noSource.querySelector('p.muted')?.textContent,
-    'the reason sentence, muted',
-  ).toBe(en('node-gpu-memory-no-source'))
-  const failed = blockOf(
-    main,
-    en('node-gpu-memory-host', '3', 'AMD Radeon Graphics', '0000:80:00.0'),
+    on[0]!.list.querySelector('[role="meter"]'),
+    'the card with the reading keeps its meter, in its block',
+  ).not.toBeNull()
+  const noSource = memoryDd(on[1]!.list)
+  expect(noSource, 'the Memory row of the card without a source').not.toBeNull()
+  expect(noSource!.classList.contains('muted'), 'the reason row is muted').toBe(
+    true,
   )
-  expect(failed.querySelector('p.muted')?.textContent).toBe(
+  expect(noSource!.querySelector('[role="meter"]'), 'no meter').toBeNull()
+  expect(
+    noSource!.textContent,
+    'no used text beside the barless reason',
+  ).not.toContain('MiB used of')
+  expect(noSource!.textContent?.trim(), 'the reason sentence').toBe(
+    en('node-gpu-memory-no-source'),
+  )
+  const failed = memoryDd(on[2]!.list)
+  expect(failed!.textContent?.trim(), 'a failed read reads as such').toBe(
     en('node-gpu-memory-read-failed'),
   )
-  const meterBlock = blockOf(
-    main,
-    en('node-gpu-memory-host', '1', R9700, '0000:03:00.0'),
-  )
-  expect(noSource.className, 'one class for every memory row').toBe(
-    meterBlock.className,
-  )
-  expect(noSource.className, 'the class is set').not.toBe('')
 })
 
-test('52.6: a reason that is missing or not one the page knows reads as a failed read', async () => {
+test('52.6 (79 NM.3): a reason that is missing or not one the page knows reads as a failed read', async () => {
   const { main } = await open({
     rows: [
       LIVE_GPUS[0],
@@ -400,14 +464,12 @@ test('52.6: a reason that is missing or not one the page knows reads as a failed
     ],
   })
   expect(meters(main)).toHaveLength(1)
-  for (const [n, name, pci] of [
-    ['2', R9700, '0000:07:00.0'],
-    ['3', 'AMD Radeon Graphics', '0000:80:00.0'],
-  ] as const) {
-    const block = blockOf(main, en('node-gpu-memory-host', n, name, pci))
-    expect(block.querySelector('p.muted')?.textContent).toBe(
-      en('node-gpu-memory-read-failed'),
-    )
+  const on = blocks(main)
+  for (const i of [1, 2] as const) {
+    expect(
+      memoryDd(on[i]!.list)?.textContent?.trim(),
+      `block ${i + 1}: the reason row`,
+    ).toBe(en('node-gpu-memory-read-failed'))
   }
 })
 
@@ -455,7 +517,7 @@ test('52.7: the probe line is left out when probedAt is null or does not parse, 
   }
 })
 
-test('52.7: when a row’s reason is memory-read-failed, the sentence that the live read failed comes first under the heading, before the probe line', async () => {
+test('52.7 (79 NM.7): when a row’s reason is memory-read-failed, ONE sentence before the probe rows says both that the live read failed and where the figures come from, the probe moment as a `time` element; the two-sentence form is gone', async () => {
   const { main } = await open({
     rows: LIVE_GPUS.map((gpu) => ({
       ...gpu,
@@ -465,12 +527,27 @@ test('52.7: when a row’s reason is memory-read-failed, the sentence that the l
     devices: PROBE,
   })
   const section = memorySection(main)
-  expect(section[0]!.textContent, 'the failure first').toBe(
-    en('node-gpu-memory-live-failed'),
+  expect(
+    section[0]!.textContent,
+    'the one sentence, first under the GPU part',
+  ).toBe(en('node-gpu-memory-probed-read-failed', shown(PROBED_AT)))
+  const time = section[0]!.querySelector('time')
+  expect(time?.getAttribute('datetime'), 'the moment as sent').toBe(PROBED_AT)
+  expect(time?.textContent, 'the moment as the page shows it').toBe(
+    shown(PROBED_AT),
   )
-  expect(section[1]!.textContent, 'then the probe line').toBe(
-    en('node-gpu-memory-probed', shown(PROBED_AT)),
-  )
+  expect(
+    within(main).queryByText(en('node-gpu-memory-live-failed')),
+    'the failure sentence alone is gone',
+  ).toBeNull()
+  expect(
+    section.some((el) =>
+      (el.textContent ?? '').includes(
+        en('node-gpu-memory-probed', shown(PROBED_AT)),
+      ),
+    ),
+    'the plain probe line is gone',
+  ).toBe(false)
 })
 
 test('52.7: a row whose reason is memory-no-source (no failed read) shows no failure sentence', async () => {
@@ -516,7 +593,7 @@ test('52.8 (MT.6, MT.7): a node reply with gpus null and a sample with no readin
 
 // ── 52.9: Read again ────────────────────────────────────────────────────────
 
-test('52.9: Read again in probe mode that reads a live reply turns the section live: the host rows replace the probe rows', async () => {
+test('52.9 (79 NM.5): Read again in probe mode that reads a live reply turns the section live: the blocks gain their Memory rows and the probe rows are gone', async () => {
   let reads = 0
   const { bff, main } = await open({
     metrics: () =>
@@ -527,16 +604,24 @@ test('52.9: Read again in probe mode that reads a live reply turns the section l
     `ROCm0: ${R9700}`,
     `ROCm1: ${R9700}`,
   ])
+  expect(
+    blocks(main).filter((b) => memoryDd(b.list) !== null),
+    'no block holds a Memory row while the section is probe',
+  ).toEqual([])
   fireEvent.click(
     within(main).getAllByRole('button', { name: 'Read again' })[0]!,
   )
   await waitFor(() =>
     expect(meters(main).map(nameOf)).toEqual([
-      en('node-gpu-memory-host', '1', R9700, '0000:03:00.0'),
-      en('node-gpu-memory-host', '2', R9700, '0000:07:00.0'),
-      en('node-gpu-memory-host', '3', 'AMD Radeon Graphics', '0000:80:00.0'),
+      `${en('node-gpu-title', '1', R9700)} ${en('node-gpu-memory-label')}`,
+      `${en('node-gpu-title', '2', R9700)} ${en('node-gpu-memory-label')}`,
+      `${en('node-gpu-title', '3', 'AMD Radeon Graphics')} ${en('node-gpu-memory-label')}`,
     ]),
   )
+  expect(
+    blocks(main).every((b) => memoryDd(b.list) !== null),
+    'every block holds its Memory row now',
+  ).toBe(true)
   expect(
     within(main).queryByText(/^ROCm0: /),
     'the probe row is gone',

@@ -2319,6 +2319,22 @@ h3 button:has(> .card-changed) {
   font-weight: 700;
 }
 
+/* The Memory row of a GPU block (79 NM.2, NM.10): the used text above the
+   meter, one column with a --space-1 gap between them, the text without the
+   p rule's margin. The meter is a flex item, so the stretch keeps it at the
+   dd's width. The class declares no size, so the sheet's frozen size list
+   is unchanged. From 45em the value list's grid places the term beside the
+   row; below 45em the term, the text and the meter stack. */
+.memory-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.memory-value > p {
+  margin: 0;
+}
+
 /* The Updated line of the node page's Usage section with the Live updates
    Switch (brief 70 MT.12, DESIGN.md 5.2 "Switch"): one wrapping flex row, the
    Updated line one item and the switch another (.check, the switch, its label

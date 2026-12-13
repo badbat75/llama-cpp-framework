@@ -108,42 +108,39 @@ function ddClasses(list: HTMLElement): Array<[boolean, boolean]> {
   ])
 }
 
-/** The flat elements of main above the `h2` GPUs: the host list and the
- * engine blocks. The GPU blocks (18 AN.10) sit under that heading, so what
- * AN.8 counts is here, never in the whole page. */
+/** The flat elements of main from the `h2` Engines to the end: the engine
+ * blocks (18 AN.8). 79 NM.1 moved the GPUs section up, so Engines is the
+ * page's last section now and the GPU blocks (18 AN.10) sit above it. */
 function enginePart(main: HTMLElement): HTMLElement[] {
   const h2 = within(main).getByRole('heading', {
     level: 2,
-    name: en('node-gpus'),
+    name: en('node-engines'),
   })
   const out: Element[] = []
-  for (
-    let el = main.firstElementChild;
-    el && el !== h2;
-    el = el.nextElementSibling
-  )
+  for (let el = h2.nextElementSibling; el; el = el.nextElementSibling)
     out.push(el)
   // Every element of main is an HTMLElement: the page builds it in the document.
   return out as HTMLElement[]
 }
 
-/** The engine lists: one per engine, each under its `h3`, above the GPUs. */
+/** The engine lists: one per engine, each under its `h3` at the page's end. */
 function engineLists(main: HTMLElement): HTMLDListElement[] {
   return enginePart(main).filter(
     (dl) => dl.tagName === 'DL' && dl.previousElementSibling?.tagName === 'H3',
   ) as HTMLDListElement[]
 }
 
-/** The engine headings: the `h3`s above the GPUs, as text, in order. */
+/** The engine headings: the `h3`s after the Engines h2, as text, in order. */
 function engineH3s(main: HTMLElement): string[] {
   return enginePart(main)
     .filter((el) => el.tagName === 'H3')
     .map((el) => (el.textContent ?? '').trim())
 }
 
-/** The `h3`s of main outside any `section`, in order, as text: the engine
- * headings then the GPU ones. The Usage and Usage history sections (70 MT.3,
- * MT.14) are `section`s with their own h3s, pinned in their own suites. */
+/** The `h3`s of main outside any `section`, in order, as text: the GPU ones
+ * first (79 NM.1 moved them above the engines), then the engine headings. The
+ * Usage and Usage history sections (70 MT.3, MT.14) are `section`s with their
+ * own h3s, pinned in their own suites. */
 function h3s(main: HTMLElement): string[] {
   return within(main)
     .getAllByRole('heading', { level: 3 })
@@ -172,9 +169,10 @@ function gpuSection(main: HTMLElement): HTMLElement[] {
     name: en('node-gpus'),
   })
   const out: Element[] = []
-  // The GPU blocks end at the next h2: 24 A5.1's GPU memory section follows.
+  // The GPU blocks end at the next heading or section: 79 NM.1 moved the GPUs
+  // up, so the Usage history section follows them now.
   for (let el = h2.nextElementSibling; el; el = el.nextElementSibling) {
-    if (el.tagName === 'H2') break
+    if (el.tagName === 'H2' || el.tagName === 'SECTION') break
     out.push(el)
   }
   // Every element of main is an HTMLElement: the page builds it in the document.
@@ -443,30 +441,29 @@ test.each(NODE_OS_ANSWERS)(
 
 // ── 18 AN.8: the engines under their h2 (13 N.8 and N.9, moved here) ───────
 
-test('18 AN.8 (amended by 64 LO.2): the engines of the brief sit under an h2 Engines, as a h3 with the Version and the backend rows, before the h2 GPUs', async () => {
+test("18 AN.8 (amended by 64 LO.2, 79 NM.1): the engines of the brief sit under an h2 Engines at the page's end, as a h3 with the Version and the backend rows, after the h2 GPUs", async () => {
   const { main } = await open()
   await settled(main)
   // The charts' h3s of the history section (70 MT.17) are pinned in its suite.
   const order = Array.from(main.querySelectorAll('h2, h3, dl'))
     .filter((el) => el.tagName !== 'H3' || el.closest('section') === null)
     .map((el) => [el.tagName, (el.textContent ?? '').trim()].join(' '))
-  // The host list first (decision 4), the Hugging Face account section (33 E1.1)
-  // after it, the engines between the two `h2`, and the GPUs heading: what sits
-  // under it is AN.10's, pinned below.
+  // The host list first (decision 4), the Usage section after it (70 MT.3),
+  // then the GPUs (79 NM.1): each GPU an h3 and its dl.assets, the block of the
+  // card with a reading opening with its Memory row (79 NM.2). The history,
+  // Hugging Face and Engines sections follow, the engines last.
   expect(
-    order.slice(0, 8),
-    'the page, in the order it reads, to the GPUs',
+    order.slice(0, 5),
+    'the page, in the order it reads, to the first GPU block',
   ).toEqual([
     `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}${en('node-gateway')}${en('instance-state-inactive')}`,
-    // 70 MT.3: the Usage h2 right after the host list, before the Hugging Face account.
+    // 70 MT.3: the Usage h2 right after the host list.
     'H2 ' + en('node-usage-title'),
-    // 70 MT.14: the Usage history section right after Usage.
-    'H2 ' + en('node-history-title'),
-    'H2 ' + en('hf-title'),
-    'H2 ' + en('node-engines'),
-    'H3 llama.cpp',
-    `DL ${en('about-version')}1:1.0.0+pai2${en('backend-cuda')}13.5.0+nccl.2.32.3${en('backend-rocm')}10.1.0${en('backend-vulkan')}1.4.363.1`,
+    // 79 NM.1: the GPUs h2 right after Usage.
     'H2 ' + en('node-gpus'),
+    'H3 ' + en('node-gpu-title', '1', 'AMD Radeon AI PRO R9700'),
+    // 79 NM.2: the Memory row of the matching card first, then the four rows.
+    `DL ${en('node-gpu-memory-label')}2210 MiB used of 32624 MiB${en('node-gpu-vendor')}AMD${en('node-gpu-pci')}0000:03:00.0${en('node-gpu-driver')}amdgpu 7.1.9.31600000${en('node-gpu-vulkan')}radv Mesa 25.2.0`,
   ])
   const engines = engineLists(main)
   expect(engines.length, 'one engine list').toBe(1)
@@ -494,12 +491,16 @@ test('18 AN.8: two engines give two h3 and two lists in the reply order, and a b
   ]
   const { main } = await open({ node: nodeWith(engines) })
   await settled(main)
-  expect(h3s(main), 'the engines in the reply order, then the GPUs').toEqual([
-    'llama.cpp',
-    'other.cpp',
+  expect(
+    h3s(main),
+    // 79 NM.1: the GPUs come before the engines now.
+    'the GPUs in the reply order, then the engines',
+  ).toEqual([
     en('node-gpu-title', '1', 'AMD Radeon AI PRO R9700'),
     en('node-gpu-title', '2', 'NVIDIA GeForce RTX 5090'),
     en('node-gpu-title', '3', 'Intel Arc B580'),
+    'llama.cpp',
+    'other.cpp',
   ])
   const on = engineLists(main)
   expect(on.length, 'one list per engine').toBe(2)
@@ -547,14 +548,17 @@ test('18 AN.8 (amended by 64 LO.2): a framework, engine or backend version of nu
       ddClasses(on[0]!)[3],
       `${what}: the framework value muted, not mono`,
     ).toEqual([true, false])
+    // 79 NM.1: the GPU blocks sit between the host list and the engine's, so
+    // the engine list is read from the Engines section, not by position.
+    const engine = engineLists(main)[0]!
     expect(
-      rows(on[1]!),
+      rows(engine),
       `${what}: the engine version, and the backend`,
     ).toEqual([
       [en('about-version'), en('about-version-unknown')],
       [en('backend-cuda'), en('about-version-unknown')],
     ])
-    expect(ddClasses(on[1]!), `${what}: both muted, neither mono`).toEqual([
+    expect(ddClasses(engine), `${what}: both muted, neither mono`).toEqual([
       [true, false],
       [true, false],
     ])
@@ -603,8 +607,10 @@ test('18 AN.8: engines [] shows the host list, the h2 Engines, one paragraph say
   expect(engineH3s(main).length, 'no engine heading').toBe(0)
   expect(
     enginePart(main).filter((el) => el.tagName === 'DL').length,
-    'the host list only above the GPUs',
-  ).toBe(1)
+    // 79 NM.1: the engine part is read from the Engines heading now; the host
+    // list sits above it, so nothing of it is a list here.
+    'no engine list after the Engines heading',
+  ).toBe(0)
 })
 
 test('18 AN.8: inside a good reply an engine without a name, and a backend without a name, are left out; the rest of the page shows', async () => {
@@ -625,13 +631,15 @@ test('18 AN.8: inside a good reply an engine without a name, and a backend witho
   await settled(main)
   expect(
     h3s(main),
-    'the engine with no name is gone, the two others stay in order, then the GPUs',
+    // 79 NM.1: the GPUs come before the engines now. The engine with no name
+    // is gone, the two others stay in order.
+    'the GPUs, then the engines',
   ).toEqual([
-    'llama.cpp',
-    'other.cpp',
     en('node-gpu-title', '1', 'AMD Radeon AI PRO R9700'),
     en('node-gpu-title', '2', 'NVIDIA GeForce RTX 5090'),
     en('node-gpu-title', '3', 'Intel Arc B580'),
+    'llama.cpp',
+    'other.cpp',
   ])
   const on = engineLists(main)
   expect(rows(on[0]!), 'the backend with no name is gone').toEqual([
@@ -703,7 +711,7 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
   // 33 E5: the section's own class, hf-account, the rule that spaces its status line.
   expect(
     [...classes].sort(),
-    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div; 33 E1.2 the status line of the account section; 70 MT.3 the Usage section: memory-row, usage-updated, the stale-state line and the Switch check)',
+    "the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div; 33 E1.2 the status line of the account section; 70 MT.3 the Usage section: memory-row, usage-updated, the stale-state line and the Switch check; 79 NM.2 the memory-value dd of a card's Memory row)",
   ).toEqual(
     [
       'assets',
@@ -716,6 +724,8 @@ test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of th
       'hf-account',
       'icon',
       'memory-row',
+      // 79 NM.2: the dd of a card's Memory row, its text over its meter.
+      'memory-value',
       'mono',
       'muted',
       // 70 MT.26, MT.19, MT.18, MT.21: the history charts' grid, chart section,
@@ -857,7 +867,7 @@ test.each(NODE_FAILURES)(
 
 // ── 18 AN.10: one block per GPU ─────────────────────────────────────────────
 
-test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, in the reply order, each an h3 and a dl.assets of the four rows, the headings numbered from 1', async () => {
+test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, in the reply order, each an h3 and a dl.assets of the four rows, the headings numbered from 1; the block of the card with a reading opens with its Memory row (79 NM.2), the others keep the four alone (79 NM.4)', async () => {
   const { main } = await open()
   await settled(main)
   expect(GPUS.length, 'the fake answers the three rows the stub sends').toBe(3)
@@ -875,22 +885,33 @@ test('18 AN.10: the three GPUs of section 7 stand under the h2 as three blocks, 
   ])
   const on = gpuLists(main)
   expect(on.length, 'one list per GPU').toBe(3)
-  for (const [i, dl] of on.entries()) {
+  for (const [i, dl] of on.entries())
     expect(
       dl.classList.contains('assets'),
       `GPU ${i + 1}: the Value list`,
     ).toBe(true)
+  expect(
+    rows(on[0]!).map(([term]) => term),
+    'GPU 1: the Memory row of the matching card first, then the four rows',
+  ).toEqual([
+    en('node-gpu-memory-label'),
+    en('node-gpu-vendor'),
+    en('node-gpu-pci'),
+    en('node-gpu-driver'),
+    en('node-gpu-vulkan'),
+  ])
+  for (const [i, dl] of [...on.entries()].slice(1))
     expect(
       rows(dl).map(([term]) => term),
-      `GPU ${i + 1}: exactly the four rows of the brief, in that order`,
+      `GPU ${i + 1}: no card of the sample matches, so the four rows of the brief alone`,
     ).toEqual([
       en('node-gpu-vendor'),
       en('node-gpu-pci'),
       en('node-gpu-driver'),
       en('node-gpu-vulkan'),
     ])
-  }
   expect(rows(on[0]!), 'the AMD row, as the brief reads it').toEqual([
+    [en('node-gpu-memory-label'), '2210 MiB used of 32624 MiB'],
     [en('node-gpu-vendor'), 'AMD'],
     [en('node-gpu-pci'), '0000:03:00.0'],
     [en('node-gpu-driver'), 'amdgpu 7.1.9.31600000'],
@@ -949,7 +970,9 @@ test.each(VENDORS)(
     const { main } = await open({ node: nodeGpus([gpu({ vendor: sent })]) })
     await settled(main)
     const dl = gpuLists(main)[0]!
-    expect(rows(dl)[0], `${sent}: the vendor row`).toEqual([
+    // 79 NM.2: the matching card's Memory row opens the list, so the vendor is
+    // the second row.
+    expect(rows(dl)[1], `${sent}: the vendor row`).toEqual([
       en('node-gpu-vendor'),
       want,
     ])
@@ -964,7 +987,10 @@ test('18 AN.10: the PCI address is a mono value, and null reads Unknown muted', 
   const { main } = await open({ node: nodeGpus([gpu(), gpu({ pci: null })]) })
   await settled(main)
   const on = gpuLists(main)
-  expect(rows(on[0]!)[1], 'the address as sent').toEqual([
+  // 79 NM.2: the first block opens with the Memory row of the matching card,
+  // so its PCI address is the third row; the second block matches no card and
+  // keeps the PCI address as its second row.
+  expect(rows(on[0]!)[2], 'the address as sent').toEqual([
     en('node-gpu-pci'),
     '0000:03:00.0',
   ])
@@ -1135,7 +1161,9 @@ test.each(VULKANS)(
     })
     await settled(main)
     const dl = gpuLists(main)[0]!
-    expect(rows(dl)[3], 'the Vulkan row').toEqual([en('node-gpu-vulkan'), want])
+    // 79 NM.2: the matching card's Memory row opens the list, so the Vulkan
+    // row is the fifth.
+    expect(rows(dl)[4], 'the Vulkan row').toEqual([en('node-gpu-vulkan'), want])
     expect(
       classesOf(valueOf(dl, en('node-gpu-vulkan'))),
       'a value is mono; a word for a missing fact is muted',

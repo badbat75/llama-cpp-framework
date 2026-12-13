@@ -190,7 +190,9 @@ test('MT.14: an h2 Usage history after Usage and before the Hugging Face account
   const heads = [...main().querySelectorAll('h2')].map((h) => h.textContent)
   const usage = heads.indexOf(en('node-usage-title'))
   expect(usage).toBeGreaterThan(-1)
-  expect(heads[usage + 1]).toBe(en('node-history-title'))
+  // Brief 79 (NM.1) moved the GPUs section between Usage and the history, so
+  // the history is no longer the heading right after Usage.
+  expect(heads.indexOf(en('node-history-title'))).toBeGreaterThan(usage)
   expect(heads.indexOf(en('hf-title'))).toBeGreaterThan(usage + 1)
 })
 

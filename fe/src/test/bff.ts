@@ -1812,7 +1812,13 @@ export const EN: Record<string, string> = {
   'node-gpu-vendor': 'Vendor',
   // Brief 24 (24 A5.1, A10.1): the probe's memory and the page's freshness.
   'node-gpu-memory-device': '{0}: {1}',
-  'node-gpu-memory': '{0} MiB free of {1} MiB',
+  // Brief 79 (NM.2, NM.6, NM.7): the used text of every memory row, the Memory
+  // term of a card's block and the one sentence for a failed live read. The
+  // retired `node-gpu-memory` ("{0} MiB free of {1} MiB") is gone with them.
+  'node-memory-used': '{0} MiB used of {1} MiB',
+  'node-gpu-memory-label': 'Memory',
+  'node-gpu-memory-probed-read-failed':
+    "The cards' memory could not be read live, so these are the engine's probe figures from {0}.",
   'node-gpu-memory-none': "No GPU was found by the engine's probe.",
   'node-gpus-probed': 'As of {0}',
   // Brief 52 (52.3, 52.5 to 52.7): the live reading of each card and the words

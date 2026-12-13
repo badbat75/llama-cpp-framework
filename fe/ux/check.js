@@ -2526,9 +2526,11 @@ const STATES = [
   },
   {
     name: 'node',
-    // 18 AN.8: the host's top list, then the `node-engines` heading with one
-    // list per engine, then the `node-gpus` heading with one block per GPU.
-    // The stub's node has one engine and three GPUs: five `dl.assets`.
+    // 18 AN.8, in 79 NM.1's order: the host's top list, then the Usage
+    // section, then the `node-gpus` heading with one block per GPU, then the
+    // history and the Hugging Face account, and last the `node-engines`
+    // heading with one list per engine. The stub's node has one engine and
+    // three GPUs: five `dl.assets`.
     set: 'session=admin&node=ok',
     hash: '#/node',
     expect: [
@@ -2569,16 +2571,17 @@ const STATES = [
     ],
   },
   {
-    // Brief 24 (24 A5.1, A5.2, A10.1), as brief 70 (MT.3, MT.7) revises it: the
-    // node page's Usage section in probe mode (`metrics=nvidia`: the stub's
-    // metrics cards, none of them with a reading), the probe's three rows (two
-    // identical cards and the first seen again by Vulkan, the last with a long
-    // name), each a label, the free text and a meter, with the probe's line
-    // before the rows and the page's Read at line with its Read again, so the
-    // check reads the meter's fill against its track in both themes and the
-    // rows at 320 px and 200 % text.
+    // Brief 24 (24 A5.1, A5.2, A10.1), as brief 70 (MT.3, MT.7) revises it and
+    // brief 79 (NM.6, NM.12): the node page's Usage section in probe mode
+    // (`metrics=nvidia`: the stub's metrics cards, none of them with a
+    // reading), the probe's three rows (two identical cards and the first seen
+    // again by Vulkan, the last with a long name), each a label, the used text
+    // and a meter, with the probe's line before the rows and the page's Read at
+    // line with its Read again, so the check reads the meter's fill against its
+    // track in both themes and the rows at 320 px and 200 % text.
     // Brief 52 (52.7): the line says the figure is the probe's, not a live
-    // reading, before the rows.
+    // reading, before the rows. Brief 79 (NM.6): the rows read used of total,
+    // the widest one at 2524 of 32624.
     name: 'node-gpu-memory',
     set: 'session=admin&node=ok&probe=node&metrics=nvidia',
     hash: '#/node',
@@ -2590,6 +2593,11 @@ const STATES = [
         text: S['node-gpu-memory-probed'].split('{0}')[0],
         message: 'the probe line (its words before {0})',
       },
+      {
+        selector: 'p',
+        text: S['node-memory-used'].split('{1}')[0].replace('{0}', '2524'),
+        message: 'the widest probe row reads its used MiB of the total (79 NM.6)',
+      },
       { selector: '[role="meter"]', count: 3 },
       {
         selector: `main button:has-text("${S['read-again']}")`,
@@ -2598,41 +2606,46 @@ const STATES = [
     ],
   },
   {
-    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it: node=live with
-    // `metrics=live`, the stub's three metrics cards of the host, each with its
-    // reading in the Usage section: a meter per card, beside the CPU and the
-    // RAM meters.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it and brief 79
+    // (NM.1, NM.2, NM.12): node=live with `metrics=live`, the stub's three
+    // metrics cards of the host, each with its reading in its GPU block's
+    // Memory row: a meter in each of the three `dl.assets`, and the GPUs
+    // heading up right after Usage (NM.1's order).
     name: 'node-gpu-memory-live',
     set: 'session=admin&node=live&metrics=live',
     hash: '#/node',
     expect: [
       { selector: 'h2', text: S['node-usage-title'] },
-      { selector: '[role="meter"]', count: 3 },
+      { selector: 'h2', text: S['node-gpus'] },
+      { selector: 'dl.assets [role="meter"]', count: 3, message: 'one meter in each GPU block (79 NM.2)' },
     ],
   },
   {
-    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it: node=mixed with
-    // `metrics=live`, the stub's metrics cards: the R9700 with a reading and
-    // two with no source: one card meter, and the two no-source sentences.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.6) revises it and brief 79
+    // (NM.2, NM.3, NM.12): node=mixed with `metrics=live`, the stub's metrics
+    // cards: the R9700 with a reading in its block and two with no source: one
+    // meter in the `dl.assets`, and the two no-source sentences in their
+    // blocks' muted dds.
     name: 'node-gpu-memory-mixed',
     set: 'session=admin&node=mixed&metrics=live',
     hash: '#/node',
     expect: [
       { selector: 'h2', text: S['node-usage-title'] },
-      { selector: '[role="meter"]', count: 1 },
+      { selector: 'dl.assets [role="meter"]', count: 1, message: 'the one card with a reading, in its block (79 NM.2)' },
       {
-        selector: 'p',
+        selector: 'dd',
         text: S['node-gpu-memory-no-source'],
         count: 2,
-        message: 'the no-source sentence of each card with no reading',
+        message: 'the no-source sentence in each of the two blocks (79 NM.3)',
       },
     ],
   },
   {
-    // Brief 52 (52.12), as brief 70 (MT.3, MT.7) revises it: node=readfailed
-    // with `metrics=live` and the probe: the stub's three metrics cards whose
-    // read failed, so the Usage section says so before the probe's line and
-    // rows.
+    // Brief 52 (52.12), as brief 70 (MT.3, MT.7) revises it and brief 79
+    // (NM.7, NM.12): node=readfailed with `metrics=live` and the probe: the
+    // stub's three metrics cards whose read failed, so the Usage section says
+    // the one sentence, the failure and the probe's figures together, before
+    // the probe's rows; the failure sentence alone is gone.
     name: 'node-gpu-memory-read-failed',
     set: 'session=admin&node=readfailed&probe=node&metrics=live',
     hash: '#/node',
@@ -2640,8 +2653,14 @@ const STATES = [
       { selector: 'h2', text: S['node-usage-title'] },
       {
         selector: 'p',
+        text: S['node-gpu-memory-probed-read-failed'].split('{0}')[0],
+        message: 'the one sentence, before the probe rows (79 NM.7)',
+      },
+      {
+        selector: 'p',
         text: S['node-gpu-memory-live-failed'],
-        message: 'the live read failed, before the probe line',
+        absent: true,
+        message: 'the failure sentence alone is gone (79 NM.7)',
       },
       { selector: '[role="meter"]', count: 3 },
     ],
@@ -2663,9 +2682,11 @@ const STATES = [
     // 18 AN.14: the widest the page takes, 32 GPUs of 256 unbroken characters
     // and a host name of 253. Every text has to break inside its block: the
     // check's own scrollWidth read, and the 200 % text pass, prove no sideways
-    // scroll at 320 px. Brief 70 (MT.3): `metrics=long` gives the stub's 32
-    // metrics cards, each at a row's PCI address, a live reading, so the Usage
-    // section holds 34 meters: the CPU, the RAM and one per card.
+    // scroll at 320 px. Brief 70 (MT.3) and brief 79 (NM.2, NM.12):
+    // `metrics=long` gives the stub's 32 metrics cards, each at a row's PCI
+    // address, a live reading, so the page holds 34 meters: the CPU, the RAM
+    // and one in each of the 32 blocks' Memory rows, every block's text inside
+    // its column.
     set: 'session=admin&node=long&metrics=long',
     hash: '#/node',
     expect: [
@@ -2673,6 +2694,7 @@ const STATES = [
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'h3', count: 32, message: 'one heading per GPU row' },
       { selector: '[role="meter"]', count: 34, message: 'the CPU, the RAM and one meter per GPU row with a reading' },
+      { selector: 'dl.assets [role="meter"]', count: 32, message: 'one meter in each of the 32 blocks (79 NM.2)' },
     ],
   },
   {

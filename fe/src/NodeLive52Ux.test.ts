@@ -1,7 +1,10 @@
 // Brief 52 (fe/briefs/52-live-gpu-memory.md, criterion 52.12): the UX states of
 // the node page's live memory, in fe/ux/stub.py (the replies) and fe/ux/check.js
-// (the markers each state proves at 1280 and 320 px). The check itself runs
-// with `npm --prefix fe/ux run check`; these pins read its sources.
+// (the markers each state proves at 1280 and 320 px). Brief 79
+// (fe/briefs/79-node-gpu-memory.md, criterion NM.12) revises the same states:
+// the card meters sit in the GPU blocks, the texts read used of total, and a
+// failed live read is one sentence. The check itself runs with
+// `npm --prefix fe/ux run check`; these pins read its sources.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -101,7 +104,7 @@ describe('52.12 (GM73.5, GM73.6): fe/ux/stub.py node states', () => {
   })
 })
 
-describe('52.12 (amended by MT.27): fe/ux/check.js node memory states', () => {
+describe('52.12 (amended by MT.27 and 79 NM.12): fe/ux/check.js node memory states', () => {
   const MEMORY_STATES = [
     'node-gpu-memory',
     'node-gpu-memory-live',
@@ -121,12 +124,16 @@ describe('52.12 (amended by MT.27): fe/ux/check.js node memory states', () => {
     },
   )
 
-  test('MT.27: node-gpu-memory (probe) keeps the probe line before its rows; node-gpu-memory-live no longer has the live line', () => {
+  test('MT.27 (79 NM.6, NM.12): node-gpu-memory (probe) keeps the probe line before its rows and reads them in the used words; node-gpu-memory-live no longer has the live line and proves its three block meters', () => {
     const block = state('node-gpu-memory')
     expect(block, 'the probe reads the node').toContain('probe=node')
     expect(block, 'the probe line, as the words before {0}').toContain(
       "S['node-gpu-memory-probed'].split('{0}')[0]",
     )
+    expect(
+      block,
+      'the rows read used of total, the widest at 2524 of 32624',
+    ).toContain("S['node-memory-used'].split('{1}')[0].replace('{0}', '2524')")
     expect(block).toContain('selector: \'[role="meter"]\'')
     expect(state('node-gpu-memory-live')).toContain(
       "set: 'session=admin&node=live&metrics=live'",
@@ -134,27 +141,47 @@ describe('52.12 (amended by MT.27): fe/ux/check.js node memory states', () => {
     expect(state('node-gpu-memory-live')).not.toContain(
       "S['node-gpu-memory-live']",
     )
+    expect(
+      state('node-gpu-memory-live'),
+      'the GPUs heading, up after Usage (79 NM.1)',
+    ).toContain("{ selector: 'h2', text: S['node-gpus'] }")
+    expect(
+      state('node-gpu-memory-live'),
+      'one meter in each of the three blocks (79 NM.2)',
+    ).toContain('selector: \'dl.assets [role="meter"]\', count: 3')
   })
 
-  test('52.12: node-gpu-memory-mixed (node=mixed) has two no-source sentences', () => {
+  test('52.12 (79 NM.12): node-gpu-memory-mixed (node=mixed) has one meter in the blocks and two no-source sentences in their dds', () => {
     const block = state('node-gpu-memory-mixed')
     expect(block).toContain('node=mixed')
-    expect(block).toContain(
-      "text: S['node-gpu-memory-no-source'],\n        count: 2",
+    expect(
+      block,
+      'the one card with a reading has its meter in its block',
+    ).toContain('selector: \'dl.assets [role="meter"]\', count: 1')
+    expect(block, 'the no-source sentence in each of the two blocks').toContain(
+      "selector: 'dd',\n        text: S['node-gpu-memory-no-source'],\n        count: 2",
     )
   })
 
-  test('52.12: node-gpu-memory-read-failed (node=readfailed, probe) has the live-failed sentence', () => {
+  test('52.12 (79 NM.7, NM.12): node-gpu-memory-read-failed (node=readfailed, probe) has the one combined sentence and no live-failed sentence', () => {
     const block = state('node-gpu-memory-read-failed')
     expect(block).toContain('node=readfailed')
     expect(block).toContain('probe=node')
-    expect(block).toContain("text: S['node-gpu-memory-live-failed']")
+    expect(block, 'the one sentence, its words before {0}').toContain(
+      "text: S['node-gpu-memory-probed-read-failed'].split('{0}')[0]",
+    )
+    expect(block, 'the failure sentence alone is gone').toContain(
+      "text: S['node-gpu-memory-live-failed'],\n        absent: true",
+    )
   })
 
-  test('MT.27: node-long (metrics=long) has 34 meters: the CPU, the RAM and one per row with a reading', () => {
+  test('MT.27 (79 NM.12): node-long (metrics=long) has 34 meters, 32 of them in the blocks: the CPU, the RAM and one per row with a reading', () => {
     const block = state('node-long')
     expect(block).toContain('metrics=long')
     expect(block).toContain('selector: \'[role="meter"]\', count: 34')
+    expect(block, 'one meter in each of the 32 blocks').toContain(
+      'selector: \'dl.assets [role="meter"]\', count: 32',
+    )
   })
 })
 
