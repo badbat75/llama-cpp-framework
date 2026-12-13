@@ -38,8 +38,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - `pai-app`/`pai-cli` need `PRIVATE_AI_LLAMA_CPP_DIR` = the clone of the RECORDED build root (the
   `llama_cpp_dir` line of `build/linux/config-build.*`, here `~/.cache/private-ai/build-linux/llama.cpp`).
 - Measure a slice with `cargo test -p <crate> --no-fail-fast` (a bare `-p` stops at the first red target);
-  `--lib` for unit reds; one phase alone: `cargo test -p <crate> --lib -- --exact tests::<phase>`. A plain
-  run captures a passing phase's child report; `-- --nocapture` shows each child's `finished in`.
+  `--lib` for unit reds; one phase alone: `cargo test -p <crate> --lib -- --exact tests::<phase>`; one
+  integration-test file: `--test <file>` (a bare file-name filter matches test names, silently runs 0
+  tests and looks green). A plain run captures a passing phase's child report; `-- --nocapture` shows
+  each child's `finished in`.
 - Capture output before judging: `out=$(eval "$c" 2>&1); code=$?`; judge from `FAILED`/`panicked`/`error`.
 - Production green without the tests: `cargo clippy -p <crate> -- -D warnings` (no `--all-targets`); a
   missing `include_str!` file shows only in `cargo clippy --all-targets` (cached `--no-run` hides it).
