@@ -245,6 +245,8 @@ test('23 A3 (28 V2b.2): a failed read of the server profile page offers Read aga
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // Focus the trigger first, so arrived() proves the press moved the focus.
+  again.focus()
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
@@ -266,6 +268,8 @@ test('23 A3 (28 V2b.2): a failed read of the instance profile page offers Read a
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // Focus the trigger first, so arrived() proves the press moved the focus.
+  again.focus()
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
@@ -295,6 +299,8 @@ test('23 A3 (28 V2b.2): a failed read of the model entry page offers Read again,
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // Focus the trigger first, so arrived() proves the press moved the focus.
+  again.focus()
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
@@ -489,6 +495,8 @@ test('23 A3 (V2d S1): a failed first read of the model profile page offers Read 
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  // Focus the trigger first, so arrived() proves the press moved the focus.
+  again.focus()
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
