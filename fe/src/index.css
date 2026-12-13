@@ -2154,16 +2154,15 @@ fieldset.field > .notice + .section-save {
     grid-column: 2;
   }
 
-  /* The memory line of the gateway's limits (68 GQ5b): from 45em the line
-     starts at the control column's left edge, where the inputs it describes
-     sit: the field grid's label column plus its column gap, the same two
-     values the grid takes, so the line reads as part of the field's control
-     column. The selector is structural: the line is the paragraph after a
-     field that no field follows (the queue-off line above it is followed by
-     the Queue wait field); the sheet names no class or id of its own (R1.8
-     keeps the classes and ids a rule may select by). The restart note and
-     the Save after the line stay at the section's edge. */
-  fieldset.field + p:not(:has(+ fieldset.field)) {
+  /* The explanatory lines after a field (68 GQ5b, 77 KA3): from 45em every
+     p.intro or p.notice directly after a fieldset.field starts at the
+     control column's left edge, where the inputs it describes sit: the field
+     grid's label column plus its column gap, the same two values the grid
+     takes, so the line reads as part of the field's control column. The
+     restart note follows a paragraph, never a field, and stays at the
+     section's edge by the selector's shape. */
+  fieldset.field + p.intro,
+  fieldset.field + p.notice {
     margin-inline-start: calc(min(15.5rem, 45%) + var(--space-4));
   }
 

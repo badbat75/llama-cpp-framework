@@ -2034,7 +2034,11 @@ export const EN: Record<string, string> = {
   'instance-show-log': 'Show log',
   // Brief 77 (fe/briefs/77-gateway-keepalive.md), slice KA2a: the keepalive
   // fields of Settings > Gateway, the words of section 5 as the strings file
-  // holds them.
+  // holds them. KA3 (the designer's review of brief 77) shortens the interval
+  // and count labels to the `pai node show` wording (cli.toml,
+  // node-show-gateway-keepalive-interval and -count); the hints keep the word
+  // probe. The `1a strings` red names the two keys until the strings file
+  // carries them.
   'settings-gateway-keepalive': 'Keepalive',
   'settings-gateway-keepalive-hint':
     'Sends a small probe on a connection that has been silent for a while, so a firewall or NAT between a client and the gateway, or between the gateway and an instance, does not forget the connection during a long silence, such as a long prompt being read. It also notices a client or instance that vanished without closing the connection, and frees its place. It applies to client and instance connections alike. A proxy that ends the connection (an HTTP reverse proxy) has its own idle timeout, which these probes do not reset.\nOff sends no probe; the three figures below are kept for when it is on again.\nDefault: on.',
@@ -2042,10 +2046,10 @@ export const EN: Record<string, string> = {
   'settings-gateway-keepalive-idle': 'Keepalive idle time',
   'settings-gateway-keepalive-idle-hint':
     'How long a connection stays silent before the first probe. Keep it below the shortest idle timeout of the firewalls and NATs on the path. A shorter time sends more probes, each a few bytes.\nDefault: 30 s. From 10 to 7200 s.',
-  'settings-gateway-keepalive-interval': 'Keepalive probe interval',
+  'settings-gateway-keepalive-interval': 'Keepalive interval',
   'settings-gateway-keepalive-interval-hint':
     'How long to wait for an answer to a probe before sending the next one.\nDefault: 10 s. From 1 to 300 s.',
-  'settings-gateway-keepalive-count': 'Keepalive probe count',
+  'settings-gateway-keepalive-count': 'Keepalive count',
   'settings-gateway-keepalive-count-hint':
     'How many probes in a row may go unanswered before the connection is closed. 1 closes it on a single lost probe, which a busy network can cause; 3 or more is safer.\nDefault: 3. From 1 to 127.',
   'settings-gateway-unit-probes': 'probes',
