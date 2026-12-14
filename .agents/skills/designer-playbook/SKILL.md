@@ -198,4 +198,6 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   brief a nav entry with its measured height (`build/ux-review/ip6a/nav.js` injects a column width).
 - The node page's live GPU rows come from `GET /api/node/metrics` (brief 70), not `/api/node`'s `memory`
   (brief 52, removed by brief 73): read newer briefs before following up old advice; in `fe/ux/check.js`
-  an `expect` `count` asserts at least n (`nth(count-1)`), not exactly n (designer, 2026-12-13).
+  an `expect` `count` asserts at least n (`nth(count-1)`), not exactly n (2026-12-13), and `then:` is
+  `locator(sel).first().waitFor` (first DOM-order match, visible): a new visible control before existing
+  ones breaks a state's `then:` chain, so put it after them (2026-12-14).
