@@ -10721,13 +10721,32 @@ flag. The CLI gets no flag: its caller passes the explicit list, which is the CL
 ### (3) The wire shape
 
 - bff: `POST /api/profiles/instance` body gains `carry`, an optional array of model profile ids, only
-  with `from`. Absent is today's copy. An empty array, a non-array, a non-string element, or `carry`
+  with `from`. Absent is today's copy; present, the handler calls the carrying method of the body's
+  form (the named body, the web's: `create_instance_profile_named_carrying`; the explicit-id body:
+  `copy_instance_profile_carrying`). An empty array, a non-array, a non-string element, or `carry`
   without `from` is 400 `instance-profile-malformed`, the manager not asked (the S17 one-sided body
   rule, above).
 - The manager: the copy verb's new carrying form (options below), its parameter reaching
   `create_instance_profile_named`'s `NewInstance::Copy { from, carry }`; PROTOCOL 13 to 14; its `As`
-  form. Every wire path that reaches `NewInstance::Copy` carries the list (the explicit copy verb and
-  the id-drawing create's `from` path, if that is a second method; the coder enumerates them at S20b-2).
+  form. Every wire path that reaches `NewInstance::Copy` carries the list, and the enumeration this
+  record left to the coder (answered 2026-12-14 at the reviewer's escalation) finds two: the explicit
+  copy verb `CopyInstanceProfileCarrying`, and the id-drawing create's `from` path, which gets the
+  same new-verb shape beside today's `CreateInstanceProfileNamed`:
+  `CreateInstanceProfileNamedCarrying(name, server_profile, from, carry)`, its `As` form, the same
+  PROTOCOL 14 (one uncommitted bump carries both verbs), the client method
+  `create_instance_profile_named_carrying` answering the drawn id, the `pai-app` `Backend`
+  passthrough. An optional `carry` field on the existing create is option B's rejected shape: an old
+  manager ignores it and copies EVERY entry where the caller picked a subset. A carry list takes the
+  Copy branch even when `from` is empty, so check 2 refuses it there (`NoInstanceProfile`) and a
+  direct caller never gets a fresh profile that silently dropped the list.
+- No client-side protocol gate (decided 2026-12-14 at the reviewer's escalation): what refuses an old
+  manager loudly is the manager's unknown-method answer at the verb call, symmetric on both transports
+  (the pipe's `BadRequest` that ends the stream, the bus's `UnknownMethod`), and the client trait's
+  default body is a transport's "no such method". A protocol check inside `version()` was tried at
+  S20b-2 and dropped: `version()` has no production caller (the bff's `/api/version` reads the bff's
+  own package version), its pinned contract reads a protocol through rather than refusing it, the
+  D-Bus client's `version()` does not refuse, and a client can send the carrying verb without ever
+  calling `version()`, so the gate guards nothing the verb call does not already guard.
 - CLI: `pai instance-profile create <p> --from <q>` gains a repeatable `--model-profile <MODEL>`, each
   occurrence one entry of the source to carry, clap `requires` `--from` (the S17d precedent), each
   resolved by name or id as the positional arguments are (`profile_of`). Zero occurrences: today's copy.
@@ -10756,6 +10775,9 @@ In order, each before a byte is written:
 5. The race: the copy holds the `writing` lock once (CP option b) and matches the carry list against
    the source it reads UNDER that lock, so an entry deleted after the caller's picker read simply is not
    in the locked read and answers check 4; nothing is written and a fresh pool read retries.
+
+Both carrying verbs ride these checks through the write they share (S20b-1 put them there); the
+create's wire adds nothing but (3)'s branch line.
 
 Absent carry: today's bytes exactly, and today's copy tests pass unmodified (pinned at S20b-1 and
 S20b-3).
@@ -10798,13 +10820,19 @@ facts verified today).
    (the source's, not the list's), the name dropped, the source's bytes unchanged, the empty refusal, a
    carry id the source lacks, an entry gone before the lock, and absent carry copying today's bytes.
    Done when they pass and `pai-manager --lib`'s time is reported.
-2. **S20b-2 (the verb's wire, `pai-manager` + `pai-core` + `pai-app`).** The carrying verb on both
-   transports and its `As` form, PROTOCOL 13 to 14 (the pin test), the client method, the `pai-app`
-   `Backend` passthrough, the new key's strings. Red: both transports round trip the list and the
-   refusals' keys, the `As` form, the protocol 14 pin. Done when they pass. (The S17b shape.)
-3. **S20b-3 (the bff's body, `pai-bff`).** `carry` on the create: absent = today's call; the four 400s
-   above before the manager; `no-instance-profile-model` at 422 field `carry`; the existing `from` and
-   target mappings unchanged. Red against the fake manager. Done when they pass.
+2. **S20b-2 (the verbs' wire, `pai-manager` + `pai-core` + `pai-app`).** Both carrying verbs on both
+   transports and their `As` forms ((3): the copy's and the id-drawing create's), PROTOCOL 13 to 14
+   (the pin test), the two client methods and the two `pai-app` `Backend` passthroughs, the new key's
+   strings, and the service's branch line (a carry list takes the Copy branch). The two wire-shape
+   review defects land here: the pipe client's `version()` protocol-13 refusal and its test come out,
+   and the create's wire sites stop hardcoding `None`. Red: both transports round trip the list and
+   the refusals' keys on both verbs, the `As` forms, the protocol 14 pin, the carrying create
+   answering the drawn id, its empty `from` refused, and `version()` reading a protocol-13 answer
+   through, as its contract pins. Done when they pass. (The S17b shape.)
+3. **S20b-3 (the bff's body, `pai-bff`).** `carry` on the create, each body form calling its carrying
+   method ((3)): absent = today's call; the four 400s above before the manager;
+   `no-instance-profile-model` at 422 field `carry`; the existing `from` and target mappings
+   unchanged. Red against the fake manager. Done when they pass.
 4. **S20b-4 (the CLI, `pai-cli`).** The repeatable `--model-profile` on `instance-profile create`,
    `requires` `--from`, resolved by name or id, zero = today's call. Red: the parse (the flag without
    `--from` refused by clap), the resolution, the list passed, the answer printed. Done when they pass.
@@ -10822,16 +10850,18 @@ default and wording, which the designer keeps in one pass over brief 82.
 
 ### The drawn views
 
-No component, account, port or route group changes (an existing route's body gains a field, an existing
-verb gains a carrying form): nothing in `docs/architecture/` to update.
+No component, account, port or route group changes (an existing route's body gains a field, two
+verbs gain a carrying form): nothing in `docs/architecture/` to update.
 
 ### The settled choices, and what this record adds
 
 The user settled (2026-12-14): the selection, the flag, the flag in both forms, the default under
 S20a's rule. Within them, this record decides, as the recommendations it marks: the multi-select with
 default all (1); "in use" as listed by another instance profile, the flag client-side and default OFF
-(2); the new carrying verb over an extra parameter, PROTOCOL 14 (3); the five checks and the locked-read
-race (4); `configure`, no new permission (5); no bench change (6); no migration (7). None needs a user
+(2); the new carrying verbs over an extra parameter, PROTOCOL 14, the id-drawing create's `from` path
+among them through its own new verb, and no client-side protocol gate (3); the five checks and the
+locked-read race (4); `configure`, no new permission (5); no bench change (6); no migration (7). None
+needs a user
 decision beyond the settled words, except one point worth the user's eye: if "già in uso" meant "served
 by a running instance" rather than "listed by another profile", the mark's data source changes (the
 instances' running state) while the flag stays client-side; the record takes the listing reading because
