@@ -49,7 +49,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   (the literals and fakes sit in OTHER crates' test targets, eight bff fakes for the trait).
 - Windows code: `cargo check` then `cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-gnu --
   -D warnings`; nothing runs, say so. `client/dbus.rs` is Linux-only; a lib-root `use` only Linux code needs
-  is gated. A `#[path]` sibling's presence in a target's graph: `cargo rustc -p <crate> --profile test --
+  is gated. Gate a Windows-only module at its `pub mod` `#[cfg(any(windows, test))]` so its tests run on Linux (`licenses.rs`, xtask's `common/dlopened.rs`). A `#[path]` sibling's presence in a target's graph: `cargo rustc -p <crate> --profile test --
   --emit dep-info` and grep the `.d`.
 - fmt: `rustfmt --edition 2021 <your files>` then `cargo fmt -p <crate> --check`; read `--check`'s diff
   before any whole-crate `cargo fmt`, and prove with `git status --porcelain` before/after that no other
