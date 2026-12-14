@@ -256,6 +256,8 @@ struct Fixture {
     remove_profile: Result<(), ClientError>,
     set_server: Result<Affected, ClientError>,
     add: Result<Affected, ClientError>,
+    /// What `add_instance_profile_model_from` answers (S17c: the add as a copy).
+    add_from: Result<Affected, ClientError>,
     remove_entry: Result<Affected, ClientError>,
     set_entry: Result<Affected, ClientError>,
     /// The answers `set_instance_profile_model` gives in turn, before `set_entry` (the B2 retry tests).
@@ -307,6 +309,7 @@ impl Default for Fixture {
             remove_profile: Ok(()),
             set_server: Ok(affected()),
             add: Ok(affected()),
+            add_from: Ok(affected()),
             remove_entry: Ok(affected()),
             set_entry: Ok(affected()),
             set_entry_script: Arc::new(Mutex::new(VecDeque::new())),
@@ -370,6 +373,7 @@ impl Fixture {
         self.remove_profile = Err(fail.clone());
         self.set_server = Err(fail.clone());
         self.add = Err(fail.clone());
+        self.add_from = Err(fail.clone());
         self.remove_entry = Err(fail.clone());
         self.set_entry = Err(fail.clone());
         self.rename = Err(fail.clone());
@@ -422,6 +426,12 @@ impl Fixture {
     /// `add_instance_profile_model` answers `fail`.
     fn add_fails(mut self, fail: ClientError) -> Fixture {
         self.add = Err(fail);
+        self
+    }
+
+    /// `add_instance_profile_model_from` answers `fail` (S17c: the add as a copy).
+    fn add_from_fails(mut self, fail: ClientError) -> Fixture {
+        self.add_from = Err(fail);
         self
     }
 
@@ -481,9 +491,9 @@ impl Fixture {
 /// A manager that answers from a [`Fixture`] and logs every call
 /// (`instance-profiles`, `instance-profile <p>`, `create-profile <p> <sp>`,
 /// `copy-instance-profile <from> <p>`, `delete-profile <p>`,
-/// `set-server <p> <sp>`, `add-model <p> <m>`,
-/// `remove-model <p> <m>`, `set-entry <p> <m>`, `instances`, `read <name>`),
-/// landing the writes it accepts in the pool's text.
+/// `set-server <p> <sp>`, `add-model <p> <m>`, `add-model-from <p> <m> <fp>
+/// <fm>`, `remove-model <p> <m>`, `set-entry <p> <m>`, `instances`,
+/// `read <name>`), landing the writes it accepts in the pool's text.
 struct FakeManager {
     fixture: Fixture,
     log: Log,
@@ -505,6 +515,7 @@ impl FakeManager {
                 remove_profile: fixture.remove_profile.clone(),
                 set_server: fixture.set_server.clone(),
                 add: fixture.add.clone(),
+                add_from: fixture.add_from.clone(),
                 remove_entry: fixture.remove_entry.clone(),
                 set_entry: fixture.set_entry.clone(),
                 set_entry_script: fixture.set_entry_script.clone(),
@@ -728,6 +739,18 @@ impl ManagerClient for FakeManager {
             self.set_pool(&text);
         }
         answer
+    }
+    fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        self.record(format!(
+            "add-model-from {profile} {model} {from_profile} {from_model}"
+        ));
+        self.answered(&self.fixture.add_from)
     }
     fn remove_instance_profile_model(
         &self,
@@ -2148,6 +2171,192 @@ async fn the_add_to_a_profile_that_is_not_there_is_404() {
         "no-instance-profile-named",
         &["gamma"],
     );
+}
+
+// ── The entry add as a copy (PLAN.md step 17, S17c) ──────────────────────
+
+/// S17c 1: `POST /api/profiles/instance/{p}/models` with `fromProfile` and
+/// `fromModel` is a copy: the manager's `AddInstanceProfileModelFrom` is asked
+/// with the four names, as the signed-in user, and the answer is the add's 201
+/// with the affected answer. No plain add.
+#[tokio::test]
+async fn a_copy_add_answers_201_with_the_affected_answer() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("add-model-from alpha gamma alpha alpha1"),
+        Some("alice".to_string()),
+        "the copy is asked as the signed-in user, with the four names"
+    );
+    app.assert_no_call("add-model ", "the copy asks no plain add");
+}
+
+/// S17c 2: the plain add (no source fields) is unchanged: the manager's
+/// `AddInstanceProfileModel` is asked and no copy call.
+#[tokio::test]
+async fn the_plain_add_asks_no_copy() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app.add_model("alpha", r#"{"model": "gamma"}"#).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    app.assert_no_call("add-model-from", "the plain add asks no copy");
+}
+
+/// S17c 3: exactly one of `fromProfile` and `fromModel` present is 400
+/// `instance-profile-malformed`, the manager not asked at all.
+#[tokio::test]
+async fn a_copy_body_naming_one_source_field_is_400_and_reaches_no_manager() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "fromProfile": "alpha"}"#)
+        .await;
+    reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "fromModel": "alpha1"}"#)
+        .await;
+    reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    app.assert_asked_nothing("a one-sided source body");
+}
+
+/// S17c 3: a source field that is not text is the same 400, the manager not
+/// asked.
+#[tokio::test]
+async fn a_copy_source_field_that_is_not_text_is_400_and_reaches_no_manager() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": 7, "fromModel": "alpha1"}"#,
+        )
+        .await;
+    reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    app.assert_asked_nothing("a source field that is not text");
+}
+
+/// S17c 4: the source profile the pool has no section for is 422
+/// `no-instance-profile-named` naming it, marking the `from` field, as the
+/// create's copy refusal does.
+#[tokio::test]
+async fn a_copy_of_a_source_profile_the_pool_has_not_is_422_on_the_from_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .add_from_fails(ClientError::NoInstanceProfile("gone".into())),
+    );
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": "gone", "fromModel": "alpha1"}"#,
+        )
+        .await;
+    reply.assert_refused("no-instance-profile-named", &["gone"], "from");
+}
+
+/// S17c 5: the source entry the pool has no section for is 422
+/// `no-instance-profile-model` with the manager's args, marking the `from`
+/// field (the entry's 404 is not what the copy's source answers).
+#[tokio::test]
+async fn a_copy_of_a_source_entry_the_pool_has_not_is_422_on_the_from_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .add_from_fails(ClientError::Invalid(Refusal {
+                key: "no-instance-profile-model",
+                values: vec!["alpha".to_string(), "ghost".to_string()],
+            })),
+    );
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "ghost"}"#,
+        )
+        .await;
+    reply.assert_refused("no-instance-profile-model", &["alpha", "ghost"], "from");
+}
+
+/// S17c 6: a check key's refusal keeps its own status and `field` from
+/// `refused_of`, not the `from` marking: `model-profile-device-outside` is 422
+/// with the manager's args, marking its entry key (the refusal's third value).
+#[tokio::test]
+async fn a_copy_refused_by_a_check_key_keeps_its_own_status_and_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .add_from_fails(ClientError::Invalid(Refusal {
+                key: "model-profile-device-outside",
+                values: vec![
+                    "some-model".to_string(),
+                    "some-instance".to_string(),
+                    "device".to_string(),
+                    "CXZ".to_string(),
+                ],
+            })),
+    );
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+        )
+        .await;
+    reply.assert_error_field(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "model-profile-device-outside",
+        &["some-model", "some-instance", "device", "CXZ"],
+        "device",
+    );
+}
+
+/// S17c round 2 (review defect): the manager's check 1, the missing TARGET,
+/// answers `NoInstanceProfile` with the path's id, the same error as the
+/// missing source's check 4. The 422 with the `from` marking is the source's:
+/// a copy to a profile the pool has not answers the plain add's 404
+/// `no-instance-profile-named` for the same missing target, no `field`.
+#[tokio::test]
+async fn a_copy_to_a_profile_the_pool_has_not_is_404_like_the_plain_add() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .add_from_fails(ClientError::NoInstanceProfile("gamma".into())),
+    );
+    let (reply, _) = app
+        .add_model(
+            "gamma",
+            r#"{"model": "alpha1", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+        )
+        .await;
+    reply.assert_error(
+        StatusCode::NOT_FOUND,
+        "no-instance-profile-named",
+        &["gamma"],
+    );
+}
+
+/// S17c round 2 (day-one guard): both source fields present as `null` read as
+/// absent, so the body is the plain add's: 201 with the affected answer and the
+/// plain `add-model` asked, as the both-or-neither rule has it.
+#[tokio::test]
+async fn null_source_fields_read_as_absent_and_ask_the_plain_add() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "fromProfile": null, "fromModel": null}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("add-model alpha gamma"),
+        Some("alice".to_string()),
+        "the null source fields ask the plain add, as the signed-in user"
+    );
+    app.assert_no_call("add-model-from", "the null source fields ask no copy");
 }
 
 // ── The entry read ───────────────────────────────────────────────────────

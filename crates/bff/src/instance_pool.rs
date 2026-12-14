@@ -648,10 +648,14 @@ async fn set_server(
     .await
 }
 
-/// `POST /api/profiles/instance/{p}/models` `{"model"}`: an empty entry giving
-/// the profile the model profile, answering 201 with the affected answer. The
-/// add is a create, not a replace: the entry's keys belong to its save, which
-/// is why the two are two routes.
+/// `POST /api/profiles/instance/{p}/models` `{"model"}`, with `fromProfile`
+/// and `fromModel` (both, or neither; one of the two is 400
+/// `instance-profile-malformed`): an empty entry giving the profile the model
+/// profile, or one holding exactly the settings of the source entry
+/// `[<fromProfile>/<fromModel>]` (PLAN.md step 17), answering 201 with the
+/// affected answer. The add is a create, not a replace: the entry's keys
+/// belong to its save, which is why the two are two routes. The copy's source
+/// refusals mark the `from` field ([`copy_entry_failure`]).
 async fn add_model(
     connect: Connect,
     write_timeout: Duration,
@@ -667,21 +671,58 @@ async fn add_model(
         Ok(body) => body,
         Err(rejection) => return body_refusal(&rejection, "instance-profile-malformed"),
     };
-    let Some(model) = json_body(&headers, &body)
-        .as_ref()
-        .and_then(|body| one_string(body, "model"))
-    else {
+    let Some(body) = json_body(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     };
-    write(
-        connect,
-        write_timeout,
-        identity.user,
-        move |client| client.add_instance_profile_model(&id, &model),
-        |touched, _| (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response(),
-        |failure, sent| write_failure(&sessions, &session, failure, sent),
-    )
-    .await
+    let Some(model) = one_string(&body, "model") else {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    };
+    // The source is both fields or neither, each a string: one side named, or
+    // a source that is not text, reaches no manager.
+    let source = if names(&body, "fromProfile") != names(&body, "fromModel") {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    } else if names(&body, "fromProfile") {
+        match (
+            one_string(&body, "fromProfile"),
+            one_string(&body, "fromModel"),
+        ) {
+            (Some(from_profile), Some(from_model)) => Some((from_profile, from_model)),
+            _ => return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]),
+        }
+    } else {
+        None
+    };
+    match source {
+        None => {
+            write(
+                connect,
+                write_timeout,
+                identity.user,
+                move |client| client.add_instance_profile_model(&id, &model),
+                |touched, _| {
+                    (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response()
+                },
+                |failure, sent| write_failure(&sessions, &session, failure, sent),
+            )
+            .await
+        }
+        Some((from_profile, from_model)) => {
+            let target = id.clone();
+            write(
+                connect,
+                write_timeout,
+                identity.user,
+                move |client| {
+                    client.add_instance_profile_model_from(&id, &model, &from_profile, &from_model)
+                },
+                |touched, _| {
+                    (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response()
+                },
+                |failure, sent| copy_entry_failure(&sessions, &session, &target, failure, sent),
+            )
+            .await
+        }
+    }
 }
 
 /// `DELETE /api/profiles/instance/{p}/models/{m}`: the entry taken away,
@@ -867,7 +908,7 @@ fn rows_of(touched: &Affected) -> Vec<Value> {
 /// asked for and never from a read it can no longer make. A refusal is `failure`
 /// of the manager's failure and whether the call was sent: [`write_failure`] for
 /// the routes whose refusals are the pool's, [`copy_failure`] for the create
-/// that names a source.
+/// that names a source, [`copy_entry_failure`] for the entry add as a copy.
 pub(crate) async fn write<T, S>(
     connect: Connect,
     write_timeout: Duration,
@@ -1178,6 +1219,53 @@ fn copy_failure(
             Some("from"),
         ),
         other => write_failure(sessions, session, other, write_asked),
+    }
+}
+
+/// The answer to an entry add as a copy the manager refused. The manager
+/// answers `NoInstanceProfile` for the missing TARGET too, the path's `id`
+/// (its check runs before the source's, which then succeeds when the source
+/// IS the target, so an equal name is the target's): the plain add's 404,
+/// [`write_failure`]'s, with no field. A source the pool has no section for,
+/// its profile (the variant with another name) or its entry (the
+/// `no-instance-profile-model` refusal), is 422 naming it and marking the
+/// `from` field, the add form's source control: the entry's 404 ([`status_of`])
+/// is not what the copy's source answers. Every other failure is
+/// [`copy_failure`]'s, its check keys keeping their own status and field.
+fn copy_entry_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    id: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::Invalid(refusal) if refusal.key == "no-instance-profile-model" => {
+            let args = refusal
+                .values
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "no-instance-profile-model",
+                &args,
+                Some("from"),
+            )
+        }
+        ClientError::NoInstanceProfile(source) if source == id => write_failure(
+            sessions,
+            session,
+            ClientError::NoInstanceProfile(source),
+            write_asked,
+        ),
+        ClientError::NoInstanceProfile(source) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no-instance-profile-named",
+            &[source.as_str()],
+            Some("from"),
+        ),
+        other => copy_failure(sessions, session, other, write_asked),
     }
 }
 
