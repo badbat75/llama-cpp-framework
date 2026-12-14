@@ -129,3 +129,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Two agents briefed at once on tests and code lose the red: the tester then shows it with a mutant in a scratch worktree. A test that writes an executable and runs it holds one static Mutex from write to run (ETXTBSY).
 - A grep-bulk call-site amend for a signature change must skip the client-trait phases (`src/tests/dbus_client.rs`, `pipe_client.rs`): `crates/core/src/client.rs` carries same-named trait methods whose wire shape a later slice owns, and amending them reds clippy.
 - An fe fixture whose server profile holds no name in the explicit NAMES store trips the page's names-unread state and suppresses the sub-reads the test waits on: name every referenced profile in NAMES.
+- An `opencode run` has `CARGO_TARGET_DIR` unset: export `build/linux/cargo-target` before any cargo command when it is unset, never the repo-root `target/` (ntfs3, bulk writes stall).
