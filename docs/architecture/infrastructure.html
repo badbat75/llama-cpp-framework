@@ -91,8 +91,8 @@ they win.</p>
 
 <h2>A Linux node</h2>
 <figure>
-<svg viewBox="0 0 960 750" role="img" aria-label="Linux node deployment, target">
-  <rect class="node" x="10" y="10" width="940" height="730" rx="8"/>
+<svg viewBox="0 0 960 880" role="img" aria-label="Linux node deployment, target">
+  <rect class="node" x="10" y="10" width="940" height="858" rx="8"/>
   <text x="24" y="32" class="t-title">Linux node (.deb / .rpm)</text>
 
   <!-- column A: people and the outside -->
@@ -132,7 +132,7 @@ they win.</p>
   <text x="257" y="268" class="t-small">groups private-ai, render, video</text>
   <text x="257" y="284" class="t-small">every content check, who may do what,</text>
   <text x="257" y="298" class="t-small">the records; ModelFiles, NodeInfo</text>
-  <text x="257" y="314" class="t-small">sampler, metrics store, ReadLog (13d)</text>
+  <text x="257" y="314" class="t-small">no log verb, no sampler: the observer</text>
   <text x="257" y="328" class="t-small">start and stop llama.cpp@* via polkit</text>
   <text x="257" y="344" class="t-small">node listener :8592, off until enabled</text>
   <text x="257" y="360" class="t-small">store pull client (step 14)</text>
@@ -162,6 +162,18 @@ they win.</p>
   <text x="257" y="666" class="t-small">verbs: Authenticate (PAM),</text>
   <text x="257" y="680" class="t-small">SetBoot{id}, SetDirector{on}</text>
   <text x="257" y="696" class="t-small">no path or unit name passes through</text>
+
+  <!-- observer: its own role of pai-manager, Linux only (LV). The bff is its
+       only peer (socket group, SO_PEERCRED); it always runs, so the samples
+       have no hole when the manager is down. Built, enabled, active here. -->
+  <rect class="svc" x="245" y="748" width="280" height="100" rx="5"/>
+  <text x="257" y="768" class="t-title">private-ai-observer.service</text>
+  <text x="257" y="786">pai-manager observer, own account</text>
+  <text x="257" y="803" class="t-mono">/run/private-ai-observer.sock</text>
+  <text x="257" y="819" class="t-small">0660 group private-ai-bff, SO_PEERCRED</text>
+  <text x="257" y="835" class="t-small">always runs; no root; logs and metrics</text>
+  <path class="edge" d="M525 120 H555 V798 H527"/>
+  <text x="560" y="450" class="t-small">observer socket, peer uid checked</text>
 
   <!-- column C: instances, systemd, director, files -->
   <rect class="svc" x="590" y="50" width="350" height="136" rx="5"/>
@@ -207,18 +219,18 @@ they win.</p>
   <text x="740" y="562" class="t-small">home 0751; state 0750</text>
   <text x="602" y="578" class="t-small">models/ 2775 private-ai:pai, default ACL pai rwx:</text>
   <text x="602" y="592" class="t-small">the one models folder, every engine reads it</text>
-  <text x="602" y="610" class="t-mono">/var/lib/private-ai-manager/metrics.db</text>
-  <text x="602" y="624" class="t-small">fixed-size history tiers, about 1 MB (13d)</text>
+  <text x="602" y="610" class="t-mono">/var/lib/private-ai-observer/metrics.db</text>
+  <text x="602" y="624" class="t-small">fixed-size history tiers, about 1 MB</text>
   <text x="602" y="642" class="t-mono">/var/lib/private-ai-director/</text>
   <text x="602" y="656" class="t-small">CA, registry, store; 0700, the director only</text>
   <text x="602" y="674" class="t-small">journal: root, systemd-journal, adm, wheel;</text>
-  <text x="602" y="688" class="t-small">instance logs read by the manager for pai</text>
+  <text x="602" y="688" class="t-small">instance logs read by the observer for pai</text>
   <text x="602" y="706" class="t-small">engine and GPU runtime versions files</text>
   <line class="edge" x1="525" y1="392" x2="588" y2="520"/>
 
   <!-- trust boundaries -->
-  <line class="trust" x1="225" y1="40" x2="225" y2="735"/>
-  <text x="140" y="732" class="t-trust">OS identity</text>
+  <line class="trust" x1="225" y1="40" x2="225" y2="863"/>
+  <text x="140" y="855" class="t-trust">OS identity</text>
   <rect class="trust" x="235" y="545" width="300" height="172" rx="4"/>
   <text x="500" y="558" class="t-trust">root</text>
   <rect class="trust" x="582" y="42" width="366" height="152" rx="4"/>
@@ -231,10 +243,11 @@ sends; the manager is unprivileged and the only root code is the helper, three f
 process per connection. The browser is the only path in from outside the machine until the node
 listener (8592) and the director's listener (8593) are switched on, both mutual TLS under the
 director's CA; the bff reaches out only to huggingface.co.</figcaption>
-<p class="built"><b>Built today:</b> the bff, the instances, polkit and the files under
-<code>/etc</code>; the manager still runs as root with <code>ConfigurationDirectory=</code> and checks
-passwords itself (until slices P1 to P3). Not built: the helper, the director, the node listener, the
-metrics store, <code>/var/lib/private-ai/models</code> (instances use <code>/var/lib/llama.cpp/models</code>),
+<p class="built"><b>Built today:</b> the bff, the instances, polkit, the files under <code>/etc</code> and
+<code>pai-manager observer</code> (its own unit and account: the node's metrics sampler and store, reading
+the journal for the log screen); the manager still runs as root with <code>ConfigurationDirectory=</code> and checks
+passwords itself (until slices P1 to P3). Not built: the helper, the director, the node listener,
+<code>/var/lib/private-ai/models</code> (instances use <code>/var/lib/llama.cpp/models</code>),
 <code>ModelFiles</code> and the Hugging Face listing.</p>
 </figure>
 
@@ -276,7 +289,7 @@ metrics store, <code>/var/lib/private-ai/models</code> (instances use <code>/var
   <text x="257" y="280" class="t-small">SDDL: no remote, no network logon</text>
   <text x="257" y="294" class="t-small">clients at identification level only</text>
   <text x="257" y="310" class="t-small">sign-in: LogonUserW, no privilege</text>
-  <text x="257" y="326" class="t-small">sampler, metrics store, logs (13d)</text>
+  <text x="257" y="326" class="t-small">no log verb, no sampler; the bff reads logs</text>
   <line class="edge" x1="385" y1="130" x2="385" y2="178"/>
   <text x="393" y="152" class="t-small">named pipe, service SID</text>
   <line class="edge" x1="210" y1="285" x2="243" y2="275"/>
@@ -336,7 +349,8 @@ metrics store, <code>/var/lib/private-ai/models</code> (instances use <code>/var
 </svg>
 <figcaption>The Linux design's twin: an unprivileged manager under its virtual account, the helper
 keeping only what the SCM reserves to administrators (creating, repairing and deleting instance
-services, the start type). No director role on Windows yet: the director is Linux only at first.</figcaption>
+services, the start type). No director role on Windows yet: the director is Linux only at first.
+No observer on Windows: the bff reads the engine's log files itself.</figcaption>
 <p class="built"><b>Built today</b> (type-checked, CI install only): both services and the instance
 services; the manager runs as LocalSystem, creates the instance services itself and reads clients at
 impersonation level (until slices P4 to P6). Not built: the helper, the folders' grants to the

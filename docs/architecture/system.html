@@ -145,7 +145,7 @@ those disagree, they win.</p>
   <text x="272" y="240" class="t-small">unprivileged service account</text>
   <text x="272" y="254" class="t-small">API, authorization, checks, records</text>
   <text x="272" y="268" class="t-small">ModelFiles, ModelInfo, NodeInfo</text>
-  <text x="272" y="282" class="t-small">sampler, metrics store, ReadLog</text>
+  <text x="272" y="282" class="t-small">no log verb, no sampler: the observer</text>
   <text x="272" y="298" class="t-mono">run-instance, save-slots, wait-ready</text>
   <text x="272" y="314" class="t-small">--list-devices and vulkan-probe</text>
   <text x="272" y="330" class="t-small">listener :8592, store pull client</text>
@@ -177,6 +177,17 @@ those disagree, they win.</p>
   <text x="272" y="466" class="t-small">SetDirector{on}; Windows: Ensure{id},</text>
   <text x="272" y="480" class="t-small">Delete{id}, SetBoot{id}</text>
 
+  <!-- observer: its own role of pai-manager, Linux only (LV). The bff reads
+       the journal and polls the metrics through it, nothing else connects
+       (SO_PEERCRED). Built, enabled and active on this node. -->
+  <rect class="svc" x="640" y="395" width="250" height="100" rx="5"/>
+  <text x="652" y="416" class="t-title">pai-manager observer</text>
+  <text x="652" y="434" class="t-small">own unit and account, no root, Linux only</text>
+  <text x="652" y="451" class="t-mono">/run/private-ai-observer.sock</text>
+  <text x="652" y="468" class="t-small">sampler, metrics store, masked logs</text>
+  <path class="edge" d="M510 152 H594 V430 H638"/>
+  <text x="512" y="167" class="t-small">observer socket</text>
+
   <!-- libraries -->
   <rect class="lib" x="20" y="530" width="220" height="80"/>
   <text x="32" y="550" class="t-title">pai-app</text>
@@ -207,14 +218,17 @@ those disagree, they win.</p>
 </svg>
 <figcaption>One <code>pai-manager</code> binary, roles chosen by the unit's command line: <code>serve</code>
 (the node's manager, unprivileged), <code>director</code> (its own account, refuses root),
-<code>helper</code> (the only privileged code) and <code>run-instance</code>, <code>save-slots</code>, <code>wait-ready</code>,
+<code>helper</code> (the only privileged code), <code>observer</code> (the log screen's journal reader and
+metrics sampler, Linux only) and <code>run-instance</code>, <code>save-slots</code>, <code>wait-ready</code>,
 <code>vulkan-probe</code>. No binary links a GUI toolkit: <code>pai-config</code> was removed in 2.99.1. <code>xtask</code> and
 <code>docs-site</code> are build tools, not shipped. macOS has no manager and no bff: there
 <code>pai</code> spawns llama-server itself.</figcaption>
 <p class="built"><b>Built today:</b> the web UI, the bff, <code>pai-manager serve</code> (as root or
 LocalSystem, doing the helper's verbs itself), <code>run-instance</code>, <code>save-slots</code>, <code>wait-ready</code>,
-<code>pai</code>, <code>pai-app</code> and <code>pai-core</code>. Not built: the
-director and helper roles, <code>pai-hwmon</code>, the metrics, <code>ModelFiles</code>, the Hugging Face listing and the Nodes page.</p>
+<code>pai</code>, <code>pai-app</code> and <code>pai-core</code>, and <code>pai-manager observer</code>
+(its own unit and account, Linux only: samples and stores the node's metrics, serves the log screen's
+masked logs). Not built: the director and helper roles, <code>pai-hwmon</code>, <code>ModelFiles</code>,
+the Hugging Face listing and the Nodes page.</p>
 </figure>
 
 <h2>The manager's API</h2>
