@@ -62,6 +62,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - The 422 field map: fixed names for form keys, then an EXPLICIT list of value-rule keys whose first value is the field; never `values.first()` unguarded. A 409 state refusal with no field falls through to the keyed arm.
 - Every router builder funnels into `router_with_policy`: a new injected dependency is one parameter there plus the production runner at each builder. The `Hf` state is built once per router and shared.
 - A concurrency slot stays with the async handler, never moved into `spawn_blocking`. A cache keeps what no caller owns (the tree), never a built answer.
+- A `write` closure is `'static` (spawn_blocking): build a borrowed view (`&[&str]` of a captured `Vec<String>`) INSIDE the closure; built outside, E0597 fires only at the `'static` bound.
 - An axum handler takes `Path` first and `Bytes` last; pass a boxed client as `&*boxed`.
 
 ### xtask and packaging
@@ -83,6 +84,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - Run `npm --prefix fe test -- src/<File>.test.tsx [-t '<title>']` (path relative to `fe/`), then `typecheck`, `lint`, `format:check`; fix formatting with `cd fe && npx prettier --write <files>` (from outside `fe/` Prettier's defaults apply). The fe checks are exactly those four scripts: an unknown `npm run <name>` runs a PATH binary.
 - The full suite under load times out page tests: `npm --prefix fe test -- --maxWorkers=4`, and rerun a red file solo before believing it. Judge a run by file names you can open (another role's run can interleave).
 - Shared logic is ONE exported module both pages import (`boxed.ts`, `modelProfileDelete.ts`, `save.ts`'s one answer mapper). Refusal tables are PER PAGE: a new 422 key needs its `case` in each page's tables.
+- A 422 field whose key is not in the page's table lands by reading `reply.body.field` in the send path (the arg-to-name substitution at the landing); a per-form optional read fires from a ref guard in the triggering control's handler, an effect would re-fire on every toggle.
 - Strings: a key is pinned by `App.test.tsx` `1a strings` (against `EN` in `fe/src/test/bff.ts`, same order) and `strings.test.ts` "every value is used", which scans for `t('literal'`: write `on ? t('a') : t('b')`, and refusal tables as `(args) => t('api-...', ...args)` closures. Deleting a key's last caller means pruning `en_US.json` (and the tester's `EN`).
 - A card list a slice cuts down is filtered ONCE (`pageCards()`), and every page-scoped reader takes the filter (`checkRows`, `numberStates`, `fieldId`, `fieldNames`, `writtenAs`), not `CARDS`.
 - CSS: `Reflow.test.ts` freezes class names (`CLASSES`, namespaces open) and `overflow-wrap`/`box-shadow` rules; `HearthTokens.test.ts` H1a.12 lists every `min-height`/`min-width` in order and H1a.7 allows only `var(--fs-*)` font sizes; `HearthH2b.test.ts` lists shadows. Reuse existing classes, put layout in the sheet (never inline style), and leave the list entries to the tester.
