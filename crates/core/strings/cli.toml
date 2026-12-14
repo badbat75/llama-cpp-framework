@@ -435,6 +435,7 @@ instance-profile-bad-id = "invalid instance profile id `{0}`: use lowercase lett
 instance-profile-exists = "The instance profile {0} is already there."
 instance-profile-in-use = "The instance profile {0} is the one the instance {1} runs."
 instance-profile-model-listed = "The instance profile {0} lists the model profile {1} already: its entry is there, edit its keys."
+instance-profile-empty-carry = "The instance profile copy must carry at least one model profile."
 no-instance-profile-model = "The instance profile {0} has no entry for the model profile {1}: add it first."
 
 # What the instance profile verbs print (slice IP7d): the affected answer of

@@ -2345,7 +2345,9 @@ where
     ) -> Result<String, Error> {
         let who = requester_of(&header)?;
         Ok(self
-            .core(move |m| m.create_instance_profile_named(&who, &name, &server_profile, &from))
+            .core(move |m| {
+                m.create_instance_profile_named(&who, &name, &server_profile, &from, None)
+            })
             .await?)
     }
 
@@ -2360,7 +2362,9 @@ where
     ) -> Result<String, Error> {
         let who = requester_as(&header, principal)?;
         Ok(self
-            .core(move |m| m.create_instance_profile_named(&who, &name, &server_profile, &from))
+            .core(move |m| {
+                m.create_instance_profile_named(&who, &name, &server_profile, &from, None)
+            })
             .await?)
     }
 

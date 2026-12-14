@@ -4005,16 +4005,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// id is drawn by [`Self::draw_instance_profile_id`] under the `writing`
     /// lock and the profile is written with the name `name`, judged as
     /// [`Self::write_new_instance_profile`] judges it. A copy of the profile
-    /// `from` is written when `from` is not empty, with its entries and without
-    /// its name; an empty `from` is a new profile running `server_profile`. The
-    /// answer is the id. One action record for the call, targeted at the drawn
-    /// id once one is drawn.
+    /// `from` is written when `from` is not empty, with the entries `carry`
+    /// names when it gives a list, with every entry when it gives none, and
+    /// without the source's name; an empty `from` is a new profile running
+    /// `server_profile`. The answer is the id. One action record for the call,
+    /// targeted at the drawn id once one is drawn.
     pub fn create_instance_profile_named<W: AsRequester>(
         &self,
         who: &W,
         name: &str,
         server_profile: &str,
         from: &str,
+        carry: Option<&[&str]>,
     ) -> Result<String, ManagerError> {
         let who = who.as_requester();
         let mut drawn = String::new();
@@ -4025,7 +4027,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let source = if from.is_empty() {
                 NewInstance::Fresh { server_profile }
             } else {
-                NewInstance::Copy(from)
+                NewInstance::Copy { from, carry }
             };
             self.write_new_instance_profile(&drawn, Some(name), source)
         };
@@ -4045,7 +4047,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// display names of the pool's profiles. A fresh profile is appended to the
     /// pool as the create appends it and renders the instances that run it (no
     /// instance runs a new profile, so the render is the create's); a copy is
-    /// the source's own section and its entries, appended without a render.
+    /// the source's own section and either all of its entries or the entries
+    /// its carry list names, appended without a render.
     /// The name, when given, is set as the name key of the profile's section.
     /// The caller holds the `writing` lock.
     fn write_new_instance_profile(
@@ -4095,15 +4098,32 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 let next = pai_core::instance_profiles::add_profile(&text, profile, server_profile);
                 self.write_pool(&text, &named(next)).map(|_| ())
             }
-            NewInstance::Copy(from) => {
+            NewInstance::Copy { from, carry } => {
                 let row = rows
                     .iter()
                     .find(|row| row.id == from)
                     .ok_or_else(|| ManagerError::NoInstanceProfile(from.to_string()))?;
-                // The source's sections, cut from no text: the copy appends to the
-                // pool text it read under this lock, and every read of the pool
-                // takes the same lock, so no write moves that text. The profile's
-                // own section first, then its entries in the source's order.
+                if carry == Some(&[]) {
+                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "instance-profile-empty-carry",
+                        values: Vec::new(),
+                    }));
+                }
+                if let Some(carry) = carry {
+                    for model in carry {
+                        if !row.entries.iter().any(|entry| entry == model) {
+                            return Err(two_value_refusal(
+                                "no-instance-profile-model",
+                                from,
+                                model,
+                            ));
+                        }
+                    }
+                }
+                // The source's own section and carried entries come from the pool
+                // text read under this lock, and every read of the pool takes the
+                // same lock, so no write moves that text. The profile's own section
+                // comes first, then the carried entries in the source's order.
                 let mut next = text.clone();
                 let own = pai_core::ini::text::section_text(&text, from)
                     .ok_or(ManagerError::NoInstanceProfile(from.to_string()))?;
@@ -4113,6 +4133,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 );
                 next = append_pool_section(&next, &own);
                 for entry in &row.entries {
+                    if let Some(carry) = carry {
+                        if !carry.contains(&entry.as_str()) {
+                            continue;
+                        }
+                    }
                     let body = pai_core::ini::text::section_text(&text, &format!("{from}/{entry}"))
                         .ok_or(ManagerError::Io(std::io::ErrorKind::UnexpectedEof))?;
                     let name = format!("{profile}/{entry}");
@@ -4407,7 +4432,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            self.write_new_instance_profile(profile, None, NewInstance::Copy(from))
+            self.write_new_instance_profile(profile, None, NewInstance::Copy { from, carry: None })
         };
         let answer = run();
         self.record_action("copy_instance_profile", profile, Some(&who), &answer);
@@ -9209,10 +9234,16 @@ fn server_profile_keys(dir: &std::path::Path) -> Result<ServerProfileKeys, Manag
 }
 
 /// What a new instance profile is written from (N5): a new section running
-/// `server_profile`, or a copy of the profile `from` with its entries.
+/// `server_profile`, or a copy of the profile `from` with every entry or the
+/// entries `carry` names.
 enum NewInstance<'a> {
-    Fresh { server_profile: &'a str },
-    Copy(&'a str),
+    Fresh {
+        server_profile: &'a str,
+    },
+    Copy {
+        from: &'a str,
+        carry: Option<&'a [&'a str]>,
+    },
 }
 
 /// What a new server profile file is written from (N5): a fresh render with the

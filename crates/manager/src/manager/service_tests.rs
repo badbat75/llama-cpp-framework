@@ -21987,8 +21987,8 @@ pub(crate) fn manager_n5_server_profile_create_e2e() {
     }
 }
 
-/// N5: `create_instance_profile_named(name, server_profile, from)` draws the id
-/// of a new instance profile, 8 hex digits no section of the pool holds. A new
+/// N5: `create_instance_profile_named(name, server_profile, from, carry)` draws
+/// the id of a new instance profile, 8 hex digits no section of the pool holds. A new
 /// profile is written as `create_instance_profile` writes it, with its name key;
 /// a copy takes the new name and keeps the source's server profile. A clash, an
 /// empty name, an unknown source and a non-member write nothing.
@@ -22031,7 +22031,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     let lines = log.lines.clone();
     let m = manager(true, log, group, &[[0x0a, 0x1b, 0x2c, 0x3d]]);
     let id = m
-        .create_instance_profile_named(&desktop, "Edge", "lab", "")
+        .create_instance_profile_named(&desktop, "Edge", "lab", "", None)
         .expect("a new instance profile with a name");
     assert!(
         pai_core::ids::is_generated_id(&id),
@@ -22072,7 +22072,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     let (log, group) = (FakeActionLog::new(), FakeGroup::new());
     let m = manager(true, log, group, &[[0x1f, 0x2e, 0x3d, 0x4c]]);
     let copy = m
-        .create_instance_profile_named(&desktop, "Copy", "", &id)
+        .create_instance_profile_named(&desktop, "Copy", "", &id, None)
         .expect("a copy of a named profile");
     assert_eq!(copy, "1f2e3d4c", "N5: the copy draws its own id");
     assert_eq!(
@@ -22091,7 +22091,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
         "N5: the source keeps its name"
     );
     assert!(
-        m.create_instance_profile_named(&desktop, "Ghost", "", "nope")
+        m.create_instance_profile_named(&desktop, "Ghost", "", "nope", None)
             .is_err(),
         "N5: a source with no section is refused"
     );
@@ -22109,12 +22109,12 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     let lines = log.lines.clone();
     let m = manager(true, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
     assert!(
-        m.create_instance_profile_named(&desktop, "EDGE", "lab", "")
+        m.create_instance_profile_named(&desktop, "EDGE", "lab", "", None)
             .is_err(),
         "N5: a name another profile holds, in another letter case, is refused"
     );
     assert!(
-        m.create_instance_profile_named(&desktop, "", "lab", "")
+        m.create_instance_profile_named(&desktop, "", "lab", "", None)
             .is_err(),
         "N5: an empty name is refused"
     );
@@ -22128,7 +22128,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     let lines = log.lines.clone();
     let m = manager(false, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
     assert!(
-        m.create_instance_profile_named(&desktop, "Other", "lab", "")
+        m.create_instance_profile_named(&desktop, "Other", "lab", "", None)
             .is_err(),
         "N5: a non-member is refused"
     );
@@ -22149,7 +22149,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
         &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
     );
     let id = m
-        .create_instance_profile_named(&desktop, "Taken", "lab", "")
+        .create_instance_profile_named(&desktop, "Taken", "lab", "", None)
         .expect("a create whose first draw is taken");
     assert_eq!(id, "11aa22bb", "N5: the taken draw is drawn again");
 
@@ -22160,7 +22160,7 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
     let lines = log.lines.clone();
     let m = manager(true, log, group, &[[0x77, 0x88, 0x99, 0xaa]]);
     assert!(
-        m.create_instance_profile_named(&desktop, "Orphan", "nope", "")
+        m.create_instance_profile_named(&desktop, "Orphan", "nope", "", None)
             .is_err(),
         "N5: a server profile with no file is refused"
     );
@@ -22182,11 +22182,425 @@ pub(crate) fn manager_n5_instance_profile_create_e2e() {
         &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
     );
     let id = m
-        .create_instance_profile_named(&desktop, "Upper", "lab", "")
+        .create_instance_profile_named(&desktop, "Upper", "lab", "", None)
         .expect("a create whose first draw differs only in case");
     assert_eq!(
         id, "11aa22bb",
         "N5: a section in another letter case is taken"
+    );
+}
+
+/// S20b-1: the carrying copy's subset: a source listing three entries, a copy
+/// carrying two lists the carried two only, the source still listing three
+/// (ARCHITECTURE.md "The instance profile copy carries the chosen model
+/// profiles": the copy's semantics, check 4).
+pub(crate) fn manager_s20b1_carry_copy_takes_a_subset() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let copy = m
+        .create_instance_profile_named(
+            &desktop,
+            "Carried",
+            "",
+            "11111111",
+            Some(&["a1b2c3d4", "c3d4e5f6"]),
+        )
+        .expect("S20b-1: the carrying copy");
+    let entries = |id: &str| {
+        m.instance_profile(&desktop, id)
+            .expect("S20b-1: the read")
+            .entries
+    };
+    assert_eq!(
+        entries(&copy),
+        vec!["a1b2c3d4".to_string(), "c3d4e5f6".to_string()],
+        "S20b-1: the copy lists the carried entries only"
+    );
+    assert_eq!(
+        entries("11111111"),
+        vec![
+            "a1b2c3d4".to_string(),
+            "b2c3d4e5".to_string(),
+            "c3d4e5f6".to_string()
+        ],
+        "S20b-1: the source still lists all three"
+    );
+}
+
+/// S20b-1: the carrying copy's order: the carried entries render in the
+/// SOURCE's file order whatever order the carry list names them in.
+pub(crate) fn manager_s20b1_carry_copy_keeps_the_source_order() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    // The list names the carried entries against the source's order.
+    let copy = m
+        .create_instance_profile_named(
+            &desktop,
+            "Carried",
+            "",
+            "11111111",
+            Some(&["c3d4e5f6", "a1b2c3d4"]),
+        )
+        .expect("S20b-1: the carrying copy");
+    let entries = m
+        .instance_profile(&desktop, &copy)
+        .expect("S20b-1: the read")
+        .entries;
+    assert_eq!(
+        entries,
+        vec!["a1b2c3d4".to_string(), "c3d4e5f6".to_string()],
+        "S20b-1: the carried entries render in the source's order, not the list's"
+    );
+}
+
+/// S20b-1: the carrying copy drops the source's name: the copy's own section
+/// carries the new name, not the source's.
+pub(crate) fn manager_s20b1_carry_copy_drops_the_source_name() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let copy = m
+        .create_instance_profile_named(&desktop, "Carried", "", "11111111", Some(&["a1b2c3d4"]))
+        .expect("S20b-1: the carrying copy");
+    let name_of = |text: &str, section: &str| -> Option<String> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .find(|(k, _)| k == "Name")
+            .map(|(_, v)| v)
+    };
+    let pool = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    assert_eq!(
+        name_of(&pool, &copy).as_deref(),
+        Some("Carried"),
+        "S20b-1: the copy carries the new name, the source's name is dropped"
+    );
+}
+
+/// S20b-1: the carrying copy leaves the source's bytes unchanged: the copy
+/// appends, the source's sections keep their bytes.
+pub(crate) fn manager_s20b1_carry_copy_leaves_the_source_bytes() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nctx-size = 4096\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let before = pool();
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    m.create_instance_profile_named(
+        &desktop,
+        "Carried",
+        "",
+        "11111111",
+        Some(&["a1b2c3d4", "b2c3d4e5"]),
+    )
+    .expect("S20b-1: the carrying copy");
+    assert!(
+        pool().starts_with(&before),
+        "S20b-1: the copy appended to the pool, the source's bytes are unchanged"
+    );
+}
+
+/// S20b-1: the carrying copy refuses an empty carry list with the key
+/// `instance-profile-empty-carry`, writing nothing (check 3).
+pub(crate) fn manager_s20b1_carry_copy_refuses_an_empty_carry() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let before = pool();
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let answer = m.create_instance_profile_named(&desktop, "Carried", "", "11111111", Some(&[]));
+    match answer {
+        Err(ManagerError::Invalid(r)) if r.key == "instance-profile-empty-carry" => {}
+        other => panic!(
+            "S20b-1: an empty carry list is refused with the key \
+             instance-profile-empty-carry: {other:?}"
+        ),
+    }
+    assert_eq!(pool(), before, "S20b-1: the refused copy wrote nothing");
+}
+
+/// S20b-1: a missing source AND an empty carry list answers check 2's
+/// `NoInstanceProfile`, not check 3's `instance-profile-empty-carry`: the
+/// checks run in the design's order, and the refusal writes nothing.
+pub(crate) fn manager_s20b1_carry_copy_refuses_a_missing_source_before_the_empty_carry() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[22222222]\nServerProfile = lab\nName = Other\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let before = pool();
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    // The source 99999999 has no section and the carry list is empty: check 2
+    // answers first, the empty-carry key never shows.
+    let answer = m.create_instance_profile_named(&desktop, "Carried", "", "99999999", Some(&[]));
+    match answer {
+        Err(ManagerError::NoInstanceProfile(id)) if id == "99999999" => {}
+        other => panic!(
+            "S20b-1: a missing source with an empty carry list answers \
+             NoInstanceProfile, not the empty-carry key: {other:?}"
+        ),
+    }
+    assert_eq!(pool(), before, "S20b-1: the refused copy wrote nothing");
+}
+
+/// S20b-1: the carrying copy refuses a carry id the source does not list with
+/// the key `no-instance-profile-model`, naming the source and the entry in
+/// that order, `[from, model]` (the bff mapper marks fields by position),
+/// writing nothing (check 4).
+pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_the_source_lacks() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let before = pool();
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let answer = m.create_instance_profile_named(
+        &desktop,
+        "Carried",
+        "",
+        "11111111",
+        Some(&["a1b2c3d4", "99999999"]),
+    );
+    match answer {
+        Err(ManagerError::Invalid(r))
+            if r.key == "no-instance-profile-model" && {
+                let got: Vec<&str> = r.values.iter().map(String::as_str).collect();
+                got == ["11111111", "99999999"]
+            } => {}
+        other => panic!(
+            "S20b-1: a carry id the source lacks is refused with the key \
+             no-instance-profile-model naming the source and the entry in \
+             that order: {other:?}"
+        ),
+    }
+    assert_eq!(pool(), before, "S20b-1: the refused copy wrote nothing");
+}
+
+/// S20b-1: the race, from the locked read: an entry the picker read and the
+/// carry list names, deleted after that read and before the copy's lock, is
+/// not in the locked read, so the copy answers the same
+/// `no-instance-profile-model` refusal, values `[from, model]` in order, and
+/// writes nothing (check 5).
+pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nctx-size = 4096\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    // The picker read: the source lists both entries.
+    let seen = m
+        .instance_profile(&desktop, "11111111")
+        .expect("S20b-1: the picker read")
+        .entries;
+    assert_eq!(
+        seen,
+        vec!["a1b2c3d4".to_string(), "b2c3d4e5".to_string()],
+        "S20b-1: the picker read sees both entries"
+    );
+    // The delete lands after that read and before the copy's lock.
+    m.remove_instance_profile_model(&desktop, "11111111", "b2c3d4e5")
+        .expect("S20b-1: the concurrent delete");
+    let after = pool();
+    // The carry list, from the picker read, still names the gone entry.
+    let answer = m.create_instance_profile_named(
+        &desktop,
+        "Carried",
+        "",
+        "11111111",
+        Some(&["a1b2c3d4", "b2c3d4e5"]),
+    );
+    match answer {
+        Err(ManagerError::Invalid(r))
+            if r.key == "no-instance-profile-model" && {
+                let got: Vec<&str> = r.values.iter().map(String::as_str).collect();
+                got == ["11111111", "b2c3d4e5"]
+            } => {}
+        other => panic!(
+            "S20b-1: an entry deleted before the lock is refused from the locked \
+             read with the key no-instance-profile-model: {other:?}"
+        ),
+    }
+    assert_eq!(pool(), after, "S20b-1: the refused copy wrote nothing");
+}
+
+/// S20b-1: an absent carry list copies today's bytes: every entry of the
+/// source in the source's order, each entry's keys byte for byte, the source's
+/// server profile kept, the new name taken, the source's bytes unchanged.
+pub(crate) fn manager_s20b1_absent_carry_copies_today() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    let before = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let copy = m
+        .create_instance_profile_named(&desktop, "Carried", "", "11111111", None)
+        .expect("S20b-1: the copy with no carry list");
+    let pool = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let entries = m
+        .instance_profile(&desktop, &copy)
+        .expect("S20b-1: the read")
+        .entries;
+    assert_eq!(
+        entries,
+        vec![
+            "a1b2c3d4".to_string(),
+            "b2c3d4e5".to_string(),
+            "c3d4e5f6".to_string()
+        ],
+        "S20b-1: an absent carry list copies every entry, in the source's order"
+    );
+    for entry in ["a1b2c3d4", "b2c3d4e5", "c3d4e5f6"] {
+        assert_eq!(
+            pai_core::ini::section_keys(&pool, &format!("{copy}/{entry}")),
+            pai_core::ini::section_keys(&before, &format!("11111111/{entry}")),
+            "S20b-1: the entry is copied byte for byte"
+        );
+    }
+    assert!(
+        pai_core::ini::section_keys(&pool, &copy)
+            .contains(&("ServerProfile".to_string(), "lab".to_string())),
+        "S20b-1: the copy keeps the source's server profile"
+    );
+    assert!(
+        pool.starts_with(&before),
+        "S20b-1: the copy appended, the source's bytes are unchanged"
     );
 }
 
@@ -24679,7 +25093,7 @@ fn au1_other_verbs_still_ask_configure() {
     );
     assert_eq!(
         au1_ask(&[], |m, who| m
-            .create_instance_profile_named(who, "p", "default", "")
+            .create_instance_profile_named(who, "p", "default", "", None)
             .map(|_| ())),
         (Err(ManagerError::NotAuthorized), vec![Action::Configure]),
         "an instance profile's create"

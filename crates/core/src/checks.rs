@@ -69,6 +69,7 @@ pub const KEYS: &[&str] = &[
     "instance-profile-exists",
     "instance-profile-in-use",
     "instance-profile-model-listed",
+    "instance-profile-empty-carry",
     "no-instance-profile-model",
     "no-free-port",
     "engine-ports-invalid",
@@ -227,6 +228,7 @@ impl Refusal {
             "instance-profile-model-listed" => {
                 strings::fill("instance-profile-model-listed", &[&v(0), &v(1)])
             }
+            "instance-profile-empty-carry" => strings::t("instance-profile-empty-carry"),
             "no-instance-profile-model" => {
                 strings::fill("no-instance-profile-model", &[&v(0), &v(1)])
             }

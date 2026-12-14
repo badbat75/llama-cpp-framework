@@ -1044,7 +1044,7 @@ where
         Request::CreateInstanceProfileNamed(name, server_profile, from, principal) => {
             requester(caller, principal)
                 .and_then(|who| {
-                    manager.create_instance_profile_named(&who, &name, &server_profile, &from)
+                    manager.create_instance_profile_named(&who, &name, &server_profile, &from, None)
                 })
                 .map(Value::String)
         }

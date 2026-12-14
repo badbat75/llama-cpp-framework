@@ -405,6 +405,81 @@ fn n5_model_profile_create_e2e() {
     );
 }
 
+// S20b-1 (ARCHITECTURE.md "The instance profile copy carries the chosen model
+// profiles"): the manager's carrying copy, one test per row of the design's
+// red list.
+#[test]
+fn s20b1_carry_copy_takes_a_subset() {
+    isolated(
+        "tests::s20b1_carry_copy_takes_a_subset",
+        crate::manager::service::manager_s20b1_carry_copy_takes_a_subset,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_keeps_the_source_order() {
+    isolated(
+        "tests::s20b1_carry_copy_keeps_the_source_order",
+        crate::manager::service::manager_s20b1_carry_copy_keeps_the_source_order,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_drops_the_source_name() {
+    isolated(
+        "tests::s20b1_carry_copy_drops_the_source_name",
+        crate::manager::service::manager_s20b1_carry_copy_drops_the_source_name,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_leaves_the_source_bytes() {
+    isolated(
+        "tests::s20b1_carry_copy_leaves_the_source_bytes",
+        crate::manager::service::manager_s20b1_carry_copy_leaves_the_source_bytes,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_refuses_an_empty_carry() {
+    isolated(
+        "tests::s20b1_carry_copy_refuses_an_empty_carry",
+        crate::manager::service::manager_s20b1_carry_copy_refuses_an_empty_carry,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_refuses_a_missing_source_before_the_empty_carry() {
+    isolated(
+        "tests::s20b1_carry_copy_refuses_a_missing_source_before_the_empty_carry",
+        crate::manager::service::manager_s20b1_carry_copy_refuses_a_missing_source_before_the_empty_carry,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_refuses_an_entry_the_source_lacks() {
+    isolated(
+        "tests::s20b1_carry_copy_refuses_an_entry_the_source_lacks",
+        crate::manager::service::manager_s20b1_carry_copy_refuses_an_entry_the_source_lacks,
+    );
+}
+
+#[test]
+fn s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock() {
+    isolated(
+        "tests::s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock",
+        crate::manager::service::manager_s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock,
+    );
+}
+
+#[test]
+fn s20b1_absent_carry_copies_today() {
+    isolated(
+        "tests::s20b1_absent_carry_copies_today",
+        crate::manager::service::manager_s20b1_absent_carry_copies_today,
+    );
+}
+
 #[test]
 fn manager_server_profile_crud_e2e() {
     // ── Manager core: creating and deleting the node's server profiles ────
