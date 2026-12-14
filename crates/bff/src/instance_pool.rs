@@ -438,6 +438,12 @@ async fn read_named(
 /// runs a new profile, so it renders nowhere). `server` and `from` together name
 /// two sources for one create: 422 `instance-profile-bad-source`, and neither
 /// verb is asked (the form never sends the pair).
+///
+/// With `from`, an optional `carry` (S20b-3) names the source's entries the new
+/// profile carries, the list as given: the copy rides
+/// `CopyInstanceProfileCarrying` instead. A carry that is not a non-empty array
+/// of strings, or a carry with no `from`, is 400 `instance-profile-malformed`,
+/// the manager not connected to.
 async fn create(
     connect: Connect,
     write_timeout: Duration,
@@ -463,6 +469,12 @@ async fn create(
             Some("values"),
         );
     }
+    let Some(carry) = carry_of(&body) else {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    };
+    if matches!(carry, Carry::List(_)) && !names(&body, "from") {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    }
     if body.get("name").is_some() {
         return create_named(
             connect,
@@ -471,6 +483,7 @@ async fn create(
             &session,
             identity.user,
             &body,
+            carry,
         )
         .await;
     }
@@ -490,17 +503,33 @@ async fn create(
             )
             .await
         }
-        Source::Copy(from) => {
-            write(
-                connect,
-                write_timeout,
-                identity.user,
-                move |client| client.copy_instance_profile(&from, &ask),
-                created(answer),
-                |failure, sent| copy_failure(&sessions, &session, failure, sent),
-            )
-            .await
-        }
+        Source::Copy(from) => match carry {
+            Carry::None => {
+                write(
+                    connect,
+                    write_timeout,
+                    identity.user,
+                    move |client| client.copy_instance_profile(&from, &ask),
+                    created(answer),
+                    |failure, sent| copy_failure(&sessions, &session, failure, sent),
+                )
+                .await
+            }
+            Carry::List(carry) => {
+                write(
+                    connect,
+                    write_timeout,
+                    identity.user,
+                    move |client| {
+                        let carry = carry.iter().map(String::as_str).collect::<Vec<_>>();
+                        client.copy_instance_profile_carrying(&from, &ask, &carry)
+                    },
+                    created(answer),
+                    |failure, sent| copy_failure(&sessions, &session, failure, sent),
+                )
+                .await
+            }
+        },
     }
 }
 
@@ -511,8 +540,10 @@ fn created(id: String) -> impl FnOnce((), bool) -> Response {
 
 /// `POST /api/profiles/instance` `{"name", "server"}` or `{"name", "from"}` with
 /// no `id` (V1bc): the manager draws the id and the answer is 201 `{"id"}` of
-/// it. The source rules are the id create's ([`create`]); an `id` beside the
-/// `name`, or a `name` that is not text, is 400 `instance-profile-malformed`.
+/// it. The source rules are the id create's ([`create`]), `carry` included
+/// (S20b-3): a carry list rides `CreateInstanceProfileNamedCarrying`, the
+/// answer the drawn id. An `id` beside the `name`, or a `name` that is not
+/// text, is 400 `instance-profile-malformed`.
 async fn create_named(
     connect: Connect,
     write_timeout: Duration,
@@ -520,6 +551,7 @@ async fn create_named(
     session: &str,
     user: String,
     body: &Value,
+    carry: Carry,
 ) -> Response {
     let Some((name, server, from)) = named_of(body) else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
@@ -532,7 +564,13 @@ async fn create_named(
         write_timeout,
         user,
         move |client| {
-            let id = client.create_instance_profile_named(&name, &server, &from)?;
+            let id = match &carry {
+                Carry::None => client.create_instance_profile_named(&name, &server, &from)?,
+                Carry::List(carry) => {
+                    let carry = carry.iter().map(String::as_str).collect::<Vec<_>>();
+                    client.create_instance_profile_named_carrying(&name, &server, &from, &carry)?
+                }
+            };
             *cell.lock().unwrap_or_else(|e| e.into_inner()) = id;
             Ok(())
         },
@@ -1050,6 +1088,31 @@ fn named_of(body: &Value) -> Option<(String, String, String)> {
     Some((one_string(body, "name")?, text("server")?, text("from")?))
 }
 
+/// The create body's `carry` (S20b-3): the model profile ids the new profile
+/// carries, as the body gave them, the body's own order kept. Absent (no key,
+/// or null) is no list; a present one that is not a non-empty array of strings
+/// is none, the malformed body.
+enum Carry {
+    /// No `carry`: the create's plain call.
+    None,
+    /// The list as given, at least one string.
+    List(Vec<String>),
+}
+
+fn carry_of(body: &Value) -> Option<Carry> {
+    match body.get("carry") {
+        None | Some(Value::Null) => Some(Carry::None),
+        Some(Value::Array(items)) if !items.is_empty() => {
+            let mut carry = Vec::with_capacity(items.len());
+            for item in items {
+                carry.push(item.as_str()?.to_string());
+            }
+            Some(Carry::List(carry))
+        }
+        _ => None,
+    }
+}
+
 /// Where the create's new profile comes from: the engine's server profile, named
 /// in the new section's `ServerProfile`, or a copy of another instance profile,
 /// its section and its entries.
@@ -1203,8 +1266,10 @@ fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
 /// for is 422 `no-instance-profile-named` naming it and marking the `from`
 /// field, the copy's control. The 404 [`write_failure`] answers for that key
 /// names a profile of the path's name, which is not what is missing here. A
-/// name the pool has is the create's 409 `instance-profile-name-taken` marking
-/// `id`, and the rest are the pool's write failures ([`write_failure`]).
+/// carry id the source lists nowhere (S20b-3) is 422 `no-instance-profile-model`
+/// marking the `carry` field, the create's selection control. A name the pool
+/// has is the create's 409 `instance-profile-name-taken` marking `id`, and the
+/// rest are the pool's write failures ([`write_failure`]).
 fn copy_failure(
     sessions: &Arc<Sessions>,
     session: &str,
@@ -1218,6 +1283,19 @@ fn copy_failure(
             &[source.as_str()],
             Some("from"),
         ),
+        ClientError::Invalid(refusal) if refusal.key == "no-instance-profile-model" => {
+            let args = refusal
+                .values
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "no-instance-profile-model",
+                &args,
+                Some("carry"),
+            )
+        }
         other => write_failure(sessions, session, other, write_asked),
     }
 }
