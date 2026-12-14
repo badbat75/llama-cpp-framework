@@ -89,6 +89,7 @@ export function CopyField({
   value,
   error,
   hidden,
+  ariaDisabled,
   onValue,
 }: {
   id: string
@@ -101,6 +102,8 @@ export function CopyField({
   error: string | undefined
   /** The copy choice is not the checked one: the field stays mounted. */
   hidden: boolean
+  /** The form's write runs: the select is aria-disabled, its value kept. */
+  ariaDisabled?: boolean
   onValue: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -121,6 +124,7 @@ export function CopyField({
         <select
           id={id}
           value={value}
+          aria-disabled={ariaDisabled === true ? 'true' : undefined}
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={
             error === undefined ? hintId : `${hintId} ${id}-error`

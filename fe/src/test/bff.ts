@@ -297,6 +297,15 @@ export const EN: Record<string, string> = {
   // DELETE runs is this, not `confirm-deleting` ("Deleting…").
   'instance-profile-model-removing': 'Removing…',
   'instance-profile-model-removed': '{0} removed.',
+  // 81 (S17e): the add form's Start from fieldset and its copy picker
+  // (fe/briefs/81-model-entry-start-from.md, section 3).
+  'instance-profile-models-source-defaults': "llama.cpp's defaults",
+  'instance-profile-models-source-copy': "Another model's settings",
+  'instance-profile-models-copy-from': 'Model entry to copy',
+  'instance-profile-models-copy-hint':
+    'Every placement and memory setting of that entry is copied.',
+  'instance-profile-models-copy-choose': 'Choose a model entry',
+  'instance-profile-model-added-copied': '{0} added from {1}.',
   // 26.9 and 26.10: the model entry page. Every English is the brief's section 4
   // word; `1a strings` in App.test.tsx pins these against strings/en_US.json.
   'instance-profile-entry-back': 'Instance profile {0}',

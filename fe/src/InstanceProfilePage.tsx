@@ -53,6 +53,7 @@ import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
 import { SignInDialog } from './SignIn.tsx'
 import { LoadingText } from './Skeleton.tsx'
+import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
@@ -145,8 +146,11 @@ function refusalOf(profile: string, reply: Reply, keys: RefusalKeys): Refusal {
   const refusal = apiError(reply.body)
   const key = refusal?.key ?? ''
   const named = keys[key]
+  // 81 (brief 81 1.4): a refusal naming the add's `from` field belongs to the
+  // copy source picker, so the target profile's gone record never names it.
+  const fromField = isRecord(reply.body) && reply.body.field === 'from'
   const text =
-    key === 'no-instance-profile-named'
+    key === 'no-instance-profile-named' && !fromField
       ? t('api-no-instance-profile-named', profile)
       : named !== undefined
         ? named.words(refusalArgs(refusal))
@@ -157,11 +161,12 @@ function refusalOf(profile: string, reply: Reply, keys: RefusalKeys): Refusal {
     text,
     signIn: false,
     reread: named?.reread === true,
-    field:
-      named !== undefined &&
-      named.field !== '' &&
-      isRecord(reply.body) &&
-      reply.body.field === named.field
+    field: fromField
+      ? 'from'
+      : named !== undefined &&
+          named.field !== '' &&
+          isRecord(reply.body) &&
+          reply.body.field === named.field
         ? named.field
         : null,
   }
@@ -279,6 +284,39 @@ async function readModelPool(): Promise<Pool> {
     }
   } catch {
     return { failed: t('instance-profile-models-load-failed'), signIn: false }
+  }
+}
+
+/** One row of the copy sources the add's picker lists (brief 81 1.2): the id
+ *  the add posts, the row's own name when the pool gives one (28 V2a.5), and
+ *  the entry ids in the file's order. */
+type SourceRow = { id: string; name?: string; models: string[] }
+
+/** The instance profile pool the add's copy picker reads, one read at each
+ *  opening of the form. A failed, malformed or session answer gives null: the
+ *  form keeps the plain add and shows nothing (brief 81 1.2). */
+async function readSourceRows(): Promise<SourceRow[] | null> {
+  try {
+    const reply = await call('/api/profiles/instance')
+    if (!reply.ok || !isRecord(reply.body) || !Array.isArray(reply.body.rows))
+      return null
+    return reply.body.rows.flatMap((row) =>
+      isRecord(row) && typeof row.id === 'string' && row.id !== ''
+        ? [
+            {
+              id: row.id,
+              name: typeof row.name === 'string' ? row.name : undefined,
+              models: Array.isArray(row.models)
+                ? row.models.filter(
+                    (id): id is string => typeof id === 'string',
+                  )
+                : [],
+            },
+          ]
+        : [],
+    )
+  } catch {
+    return null
   }
 }
 
@@ -884,6 +922,15 @@ function ModelSection({
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  // The add's Start from (81): the choice, the pool rows the copy picker lists
+  // (null while its read is awaited, failed or malformed), the chosen pair and
+  // the words under the copy select; and the read's number, so an answer that
+  // comes back for a closed or superseded opening is dropped.
+  const [source, setSource] = useState<Source>('first')
+  const [sourceRows, setSourceRows] = useState<SourceRow[] | null>(null)
+  const [from, setFrom] = useState('')
+  const [fromError, setFromError] = useState('')
+  const sourceReads = useRef(0)
   // The add in flight, read by the press. A ref, set before the write is sent:
   // the state lands on the next render, so two presses in one go would each see
   // `sending` false and send the same model twice (the review's fourth
@@ -930,17 +977,59 @@ function ModelSection({
   const pickerUnread = unnamedLeft && !namesAbove
   const nameOfModel = (id: string) => refName(names, 'model', id)
 
-  /** The add's Cancel, and Escape: the form goes with its choice and its
-   *  check's words. */
-  function closeAdd() {
-    if (sending) return
-    setAdding(false)
+  // The copy sources (81, brief 81 1.2): every (row, model) in the pool's order
+  // then the file's; a pair missing either name is not offered (28 V2b.3), and
+  // the option's text is the pair's two names, the separator this UI's pairs
+  // use. The form keeps both ids and both names with the choice (81.3).
+  const pairs = (sourceRows ?? []).flatMap((row) => {
+    const profile = row.name ?? names.nameOf('instance', row.id)
+    if (profile === null) return []
+    return row.models.flatMap((model) => {
+      const modelName = names.nameOf('model', model)
+      return modelName === null
+        ? []
+        : [{ profileId: row.id, profile, modelId: model, modelName }]
+    })
+  })
+  const pairOptions = pairs.map((pair, at) => ({
+    id: String(at),
+    name: `${pair.profile} · ${pair.modelName}`,
+  }))
+
+  /** The add's choice back to rest: the defaults radio, no pair, no words. */
+  function resetAdd() {
     setChosen('')
     setError('')
+    setSource('first')
+    setFrom('')
+    setFromError('')
+    setSourceRows(null)
   }
 
-  /** The add: the model chosen goes to the record, the form closes, and the
-   *  focus lands on the row the read gives back (26.8). */
+  /** The `+`: the form opens with its choice at rest, and one read of the copy
+   *  sources goes at the opening (brief 81 1.2); its answer lands only while
+   *  this opening stands. */
+  function openAdd() {
+    const read = ++sourceReads.current
+    setAdding(true)
+    resetAdd()
+    readSourceRows().then((rows) => {
+      if (sourceReads.current === read) setSourceRows(rows)
+    })
+  }
+
+  /** The add's Cancel, and Escape: the form goes with its choice and its
+   *  check's words (81.8). */
+  function closeAdd() {
+    if (sending) return
+    sourceReads.current += 1
+    resetAdd()
+    setAdding(false)
+  }
+
+  /** The add: the model chosen goes to the record, with the pair's ids when the
+   *  copy radio is checked (81.5), the form closes, and the focus lands on the
+   *  row the read gives back (26.8). */
   const add = async () => {
     if (inFlight.current) return
     if (chosen === '') {
@@ -948,6 +1037,17 @@ function ModelSection({
       // the focus once they are rendered; nothing is sent.
       flushSync(() => setError(t('field-error-choose')))
       document.getElementById(`${fieldId}-add-control`)?.focus()
+      return
+    }
+    // The pair only when the copy radio is checked: a kept pair behind the
+    // defaults radio posts nothing (brief 81 1.4).
+    const pair =
+      source === 'copy' && from !== '' ? (pairs[Number(from)] ?? null) : null
+    if (source === 'copy' && pair === null) {
+      // The same check under the copy select (81.5); with the model unchosen
+      // too, the model check above won (DOM order).
+      flushSync(() => setFromError(t('field-error-choose')))
+      document.getElementById(`${fieldId}-add-copy`)?.focus()
       return
     }
     const model = chosen
@@ -960,7 +1060,9 @@ function ModelSection({
     const result = await write(
       modelsPath(profile),
       'POST',
-      { model },
+      pair === null
+        ? { model }
+        : { model, fromProfile: pair.profileId, fromModel: pair.modelId },
       profile,
       {
         'no-model-profile-named': {
@@ -982,13 +1084,33 @@ function ModelSection({
             reasonWords({ key: 'models-dir-not-writable', args }, nameOf),
           field: '',
         },
+        // 81 (brief 81 1.4): the copy source refusals name the `from` field.
+        // `no-instance-profile-model`'s {0} is the selected pair's model NAME
+        // from the kept pair, never the reply's args (the manager answers the
+        // pair's ids there).
+        'no-instance-profile-named': {
+          words: () => t('api-no-instance-profile-named'),
+          field: 'from',
+        },
+        'no-instance-profile-model': {
+          words: () =>
+            t('api-no-instance-profile-model', pair?.modelName ?? ''),
+          field: 'from',
+        },
       },
     )
     if (result.ok) {
+      resetAdd()
       setAdding(false)
-      setChosen('')
-      setError('')
-      setStatus(t('instance-profile-model-added', nameOfModel(model)))
+      setStatus(
+        pair === null
+          ? t('instance-profile-model-added', nameOfModel(model))
+          : t(
+              'instance-profile-model-added-copied',
+              nameOfModel(model),
+              `${pair.profile} · ${pair.modelName}`,
+            ),
+      )
       offer.answer(result.running)
       setUnfit(result.unfit)
       const kept = await onChanged()
@@ -1007,6 +1129,12 @@ function ModelSection({
         // focus; the form stays with its choice.
         flushSync(() => setError(result.text))
         document.getElementById(`${fieldId}-add-control`)?.focus()
+      } else if (result.field === 'from') {
+        // 81 (brief 81 1.4): the refusal names the copy source: its words go
+        // under the copy select, which is marked and takes the focus; the radio
+        // stays on copy and the pair is kept.
+        flushSync(() => setFromError(result.text))
+        document.getElementById(`${fieldId}-add-copy`)?.focus()
       } else {
         setAlert({ text: result.text, signIn: result.signIn })
       }
@@ -1207,20 +1335,16 @@ function ModelSection({
           </table>
         </div>
       )}
-      {/* The add, after the table's place (26.8): the same button opens the form
-          and closes it as Cancel does. */}
+      {/* The add, after the table's place (26.8): the button opens the form;
+          Cancel and Escape close it, and a press while the form is open leaves
+          it as it is (81.8). */}
       <button
         type="button"
         id={ADD_ID}
         className="ot-add"
         aria-expanded={adding}
         onClick={() => {
-          if (adding) closeAdd()
-          else {
-            setAdding(true)
-            setChosen('')
-            setError('')
-          }
+          if (!adding) openAdd()
         }}
       >
         <Icon name="plus" />
@@ -1278,63 +1402,104 @@ function ModelSection({
               </>
             )
           ) : (
-            <div className="field">
-              <div className="field-label">
-                <label htmlFor={`${fieldId}-add-control`}>
-                  {t('instance-profile-models-add-label')}
-                </label>
-              </div>
-              <div className="field-control">
-                <select
-                  id={`${fieldId}-add-control`}
-                  value={chosen}
-                  aria-disabled={sending || undefined}
-                  aria-invalid={error === '' ? undefined : true}
-                  aria-describedby={
-                    error === '' ? undefined : `${fieldId}-add-error`
-                  }
-                  onChange={(e) => {
-                    setChosen(e.target.value)
-                    setError('')
-                  }}
-                >
-                  <option value="">
-                    {t('instance-profile-models-add-choose')}
-                  </option>
-                  {left.map((id) => (
-                    <option key={id} value={id}>
-                      {nameOfModel(id)}
+            <>
+              <div className="field">
+                <div className="field-label">
+                  <label htmlFor={`${fieldId}-add-control`}>
+                    {t('instance-profile-models-add-label')}
+                  </label>
+                </div>
+                <div className="field-control">
+                  <select
+                    id={`${fieldId}-add-control`}
+                    value={chosen}
+                    aria-disabled={sending || undefined}
+                    aria-invalid={error === '' ? undefined : true}
+                    aria-describedby={
+                      error === '' ? undefined : `${fieldId}-add-error`
+                    }
+                    onChange={(e) => {
+                      setChosen(e.target.value)
+                      setError('')
+                    }}
+                  >
+                    <option value="">
+                      {t('instance-profile-models-add-choose')}
                     </option>
-                  ))}
-                </select>
-                {/* The words under the select, not under the buttons: the field
-                    is one flex row that wraps, and `.field-control .field-error`
-                    gives the line a row of its own, so the refusal the select
-                    answers sits right under it at every width (the designer's
-                    advice with the IP6b review). */}
-                {error !== '' && (
-                  <FieldError id={`${fieldId}-add-error`} text={error} alert />
-                )}
-                <div className="save-actions">
-                  <button
-                    type="button"
-                    id={`${fieldId}-add-button`}
-                    className="primary"
-                    aria-disabled={sending ? 'true' : undefined}
-                    onClick={() => void add()}
-                  >
-                    {t('instance-profile-models-add-button')}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={closeAdd}
-                  >
-                    {t('confirm-cancel')}
-                  </button>
+                    {left.map((id) => (
+                      <option key={id} value={id}>
+                        {nameOfModel(id)}
+                      </option>
+                    ))}
+                  </select>
+                  {/* The words under the select: the field is one flex row that
+                      wraps, and `.field-control .field-error` gives the line a
+                      row of its own, so the refusal the select answers sits
+                      right under it at every width (the designer's advice with
+                      the IP6b review). */}
+                  {error !== '' && (
+                    <FieldError
+                      id={`${fieldId}-add-error`}
+                      text={error}
+                      alert
+                    />
+                  )}
                 </div>
               </div>
-            </div>
+              {/* The Start from choice and the copy picker (81): with a named
+                  pair the fieldset offers the two sources and CopyField the
+                  pairs, mounted behind `hidden` while the defaults is checked
+                  so the pair survives a switch; with none, the form is what it
+                  is today. */}
+              {pairs.length > 0 && (
+                <StartFromRadios
+                  id={`${fieldId}-add-source`}
+                  source={source}
+                  onSource={setSource}
+                  firstLabel={t('instance-profile-models-source-defaults')}
+                  copyLabel={t('instance-profile-models-source-copy')}
+                  showCopy
+                />
+              )}
+              {pairs.length > 0 && (
+                <CopyField
+                  id={`${fieldId}-add-copy`}
+                  label={t('instance-profile-models-copy-from')}
+                  hint={t('instance-profile-models-copy-hint')}
+                  choose={t('instance-profile-models-copy-choose')}
+                  options={pairOptions}
+                  value={from}
+                  error={fromError === '' ? undefined : fromError}
+                  hidden={source !== 'copy'}
+                  ariaDisabled={sending || undefined}
+                  onValue={(value) => {
+                    setFrom(value)
+                    setFromError('')
+                  }}
+                />
+              )}
+              {/* The buttons stay last whatever the choice shows (brief 81
+                  1.1), the create forms' place for them. */}
+              <div className="save-actions">
+                <button
+                  type="button"
+                  id={`${fieldId}-add-button`}
+                  className="primary"
+                  aria-disabled={sending ? 'true' : undefined}
+                  onClick={() => void add()}
+                >
+                  {t('instance-profile-models-add-button')}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-disabled={sending ? 'true' : undefined}
+                  onClick={closeAdd}
+                >
+                  {t('confirm-cancel')}
+                </button>
+              </div>
+            </>
           )}
         </form>
       )}

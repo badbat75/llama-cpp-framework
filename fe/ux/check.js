@@ -1193,6 +1193,27 @@ const STATES = [
     ],
   },
   {
+    // Brief 81 (S17e, section 5): the add form's copy radio checked, so the
+    // CopyField's select shows. The chain is the section's `+`, then the copy
+    // radio (the second of the two), then the CopyField's select (the second
+    // select, shown once the copy radio is checked). `office` is the profile
+    // with no entry, so the form has room to show its words at 320 px.
+    name: 'instance-profile-add-copy',
+    set: 'session=admin',
+    hash: '#/profiles/instance/office',
+    expect: [
+      { selector: '#page-heading', text: 'office' },
+      { selector: IP_ADD, message: 'the section has its add (81)' },
+    ],
+    opens: [
+      { click: IP_ADD, then: 'main form select' },
+      {
+        click: 'main form input[type="radio"] >> nth=1',
+        then: 'main form select >> nth=1',
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6b (26.8, the brief's item 15): the confirm of a row's
     // minus, opened in place under the row of the widest model id of the pool.
     // The chain stops at the red verb: the check never removes an entry, so the
