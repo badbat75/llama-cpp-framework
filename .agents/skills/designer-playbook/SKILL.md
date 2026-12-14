@@ -83,14 +83,8 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `/__set?pput=json&pcode=422&pbody=<json>` (it matches every `PUT /api/profiles/model/...`);
   `build/ux-review/m1.js` drives both surfaces in 3 engines at 1280 and 320 px and logs alerts, focus,
   `aria-invalid`, the re-read and sideways scroll. Do not run it beside the UX check: it doubles its time.
-- `build/ux-review/r1.js` runs every page at 320 px in base, 200 %, 1.4.12 and both; `r1h.js` measures a
-  table's scroll box (Tab ring to the box edge, arrows, computed lift, forced colours); `u17c-box.js`
-  measures the Model profiles table's scroll box overflow at 320 px, with and without a CSS change;
-  `gd1.js states|keys|save` with `gdstub.py` (devices states, profile keys, scriptable PUT, `/__reqs`)
-  drives the GPU card; `t1.js`/`t1p.js` with `t1stub.py` (the UX stub plus a scriptable `PUT .../tags`,
-  `/__reqs`) drive the tags field and measure the tiles; `c1stub.py` (`list=long`: 8 own tags of 32
-  characters) and `c1.js` measure chips, the +, the pill and sideways scroll; `ls1shot.js` shoots the
-  GPU card's field grid; `n1flex.js` compares nav flex bases by injection.
+- One-off measurement scripts live in `build/ux-review/` (tables, chips, GPU card, tags); write a new
+  one per question, never extend an old state's script for another slice's.
 - Lucide shapes can be checked without `node_modules`:
   `curl -s https://unpkg.com/lucide-static@1.74.0/icons/<name>.svg` (the version `Icon.tsx` copies from).
 
@@ -201,3 +195,6 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   an `expect` `count` asserts at least n (`nth(count-1)`), not exactly n (2026-12-13), and `then:` is
   `locator(sel).first().waitFor` (first DOM-order match, visible): a new visible control before existing
   ones breaks a state's `then:` chain, so put it after them (2026-12-14).
+- A new UX-check state on the instance profile add form needs a stub profile that lists entries
+  (`default` or `coder`): `office` lists nothing, so new form content renders nothing there and the
+  state proves nothing (2026-12-14).
