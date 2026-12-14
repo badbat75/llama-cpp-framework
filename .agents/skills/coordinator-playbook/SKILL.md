@@ -18,13 +18,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `npm --prefix fe run build` does not type-check the test files.
 - Every designer brief says: stop the stubs you started, answer with SendMessage, no background job to
   wait on.
-- Say what you expect from a real run before it starts. When the result differs, say so plainly and find
-  out why: an unexpected result is often the most useful finding of the run.
+- Say what you expect from a real run before it starts; when the result differs, say so plainly and find out why: an unexpected result is often the most useful finding.
 - Ask the user for real runs one at a time, with the exact command and the expected result.
 - Read each report's "Lesson for the playbook:" line: add it to that role's playbook as one line, merged with what is
   there, or drop it; prune a playbook past about 200 lines first. Only you edit the skills (AGENTS.md "Skills").
-- Check results by the output in the agents' reports, not their summary, and read the end of the log
-  before trusting a run.
+- Check results by the output in the agents' reports, not their summary, and read the end of the log before trusting a run.
 - Run an OpenCode agent, or a chain of them, as the Bash tool's `run_in_background` command itself:
   never in the foreground (a 40-minute run leaves the session deaf to the user and to peers) and never
   as a `( ... ) &` or `nohup ... &` inside a foreground call (no exit notification). Its exit is the
@@ -36,12 +34,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Bigger slices (user, 2026-11-19): one slice is one useful piece whole (a model profile's estimate,
   manager check and real probe in one tester/coder round), not a chain of sub-slices each with its full
   cycle.
-- Lighter reruns (user, 2026-11-19): the tester's rerun is incremental; `cargo clean -p` and a full rerun
-  of every crate only once, when the slice closes. The end-of-task clean names workspace members only:
-  the `cargo clean` line of the coordinator's role file.
-  It cleans `CARGO_TARGET_DIR` (here `~/.cache/private-ai/cargo-target`), removes that profile's debug
-  artifacts of those crates only, and keeps the third-party deps, the release build, the clone, the
-  CMake tree and sccache (the user keeps sccache, 2026-11-30).
+- Lighter reruns (user, 2026-11-19): the tester's rerun is incremental; `cargo clean -p` and a full rerun only once, when the slice closes. The end-of-task clean names workspace members only and cleans `CARGO_TARGET_DIR` (here `~/.cache/private-ai/cargo-target`), removing those crates' debug artifacts only: the third-party deps, the release build, the clone, the CMake tree and sccache stay (the user keeps sccache, 2026-11-30).
 - Mutants only for security code (the manager's checks and permissions, the bff's guards and sessions,
   what root reads); elsewhere the red-before-green proof is enough. Never accept "mutant equivalent"
   without the input that shows it.
@@ -50,6 +43,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Do not call the architect for a small change the user has already decided, even when it touches a trust
   boundary: read the code yourself, decide the minimal rule, and brief the tester. Keep the architect for
   a new component, protocol or permission model.
+- A tester brief's every red must be a behaviour the design record decides: a guard not in the record is the coordinator injecting design (S20b-2's `version()` protocol-13 refusal, dropped by the architect), so settle the wire shape with the architect first, and prefer the transport's own unknown-method answer over a client-side gate on a method with no production caller.
 - Timing and geometry of a fe slice come from the designer's real-browser measurement, not from a
   reader's inference or jsdom.
 
