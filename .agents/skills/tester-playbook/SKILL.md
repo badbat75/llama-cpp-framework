@@ -130,3 +130,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A grep-bulk call-site amend for a signature change must skip the client-trait phases (`src/tests/dbus_client.rs`, `pipe_client.rs`): `crates/core/src/client.rs` carries same-named trait methods whose wire shape a later slice owns, and amending them reds clippy.
 - An fe fixture whose server profile holds no name in the explicit NAMES store trips the page's names-unread state and suppresses the sub-reads the test waits on: name every referenced profile in NAMES.
 - An `opencode run` has `CARGO_TARGET_DIR` unset: export `build/linux/cargo-target` before any cargo command when it is unset, never the repo-root `target/` (ntfs3, bulk writes stall).
+- A refusal test that sorts `r.values` before comparing does not pin the values order the design names (`[from, model]`): compare in order, the bff mapper marks fields by position.
