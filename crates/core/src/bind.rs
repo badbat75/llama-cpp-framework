@@ -124,6 +124,16 @@ fn has_ipv6(interfaces: &[Interface]) -> bool {
         .any(|i| i.addrs.iter().any(|a| a.is_ipv6()))
 }
 
+/// The url of one address on a port, the IPv6 one in brackets: the one
+/// spelling of a url, what [`urls`] gives for each address and what a caller
+/// with a single address of its own gives.
+pub fn url(ip: IpAddr, port: u16) -> String {
+    match ip {
+        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/"),
+        IpAddr::V4(v4) => format!("http://{v4}:{port}/"),
+    }
+}
+
 /// The urls a choice gives (ARCHITECTURE.md "(4) What the links and the
 /// gateway's backends use"): `all` is the loopback url (the page's own host is
 /// the web UI's business, the manager only knows the machine); a choice holding
@@ -132,19 +142,15 @@ fn has_ipv6(interfaces: &[Interface]) -> bool {
 /// then its IPv6 in brackets, link-local left out (a url of one would need a
 /// zone); a name the machine does not hold gives nothing.
 pub fn urls(bind: &Bind, port: u16, interfaces: &[Interface]) -> Vec<String> {
-    let url = |ip: IpAddr| match ip {
-        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/"),
-        IpAddr::V4(v4) => format!("http://{v4}:{port}/"),
-    };
     match bind {
-        Bind::All => vec![url(IpAddr::V4(Ipv4Addr::LOCALHOST))],
+        Bind::All => vec![url(IpAddr::V4(Ipv4Addr::LOCALHOST), port)],
         Bind::Members(members) => {
             let mut out = Vec::new();
             if members
                 .iter()
                 .any(|member| matches!(member, Member::Localhost))
             {
-                out.push(url(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+                out.push(url(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
             }
             for member in members {
                 let Member::Interface(name) = member else {
@@ -168,8 +174,8 @@ pub fn urls(bind: &Bind, port: u16, interfaces: &[Interface]) -> Vec<String> {
                         IpAddr::V4(_) => false,
                     })
                     .collect();
-                out.extend(v4.iter().map(|a| url(*a)));
-                out.extend(v6.iter().map(|a| url(*a)));
+                out.extend(v4.iter().map(|a| url(*a, port)));
+                out.extend(v6.iter().map(|a| url(*a, port)));
             }
             out
         }

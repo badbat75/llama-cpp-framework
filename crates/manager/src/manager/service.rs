@@ -7683,17 +7683,7 @@ fn instance_urls(
     if ip.is_unspecified() {
         return pai_core::bind::urls(&pai_core::bind::Bind::All, port, interfaces);
     }
-    vec![host_url(ip, port)]
-}
-
-/// The url of one address on a port, the IPv6 one in brackets: the spelling
-/// [`pai_core::bind::urls`] gives an interface's address, for a row's own
-/// `Hostname` literal (BL5u).
-fn host_url(ip: IpAddr, port: u16) -> String {
-    match ip {
-        IpAddr::V6(v6) => format!("http://[{v6}]:{port}/"),
-        IpAddr::V4(v4) => format!("http://{v4}:{port}/"),
-    }
+    vec![pai_core::bind::url(ip, port)]
 }
 
 /// The bind form of a component's file (BL2): `Listen` removed, `Bind` and
