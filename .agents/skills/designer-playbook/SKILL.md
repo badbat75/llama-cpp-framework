@@ -175,7 +175,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `GET /api/profiles/server` rows' `tags`; an icon-only button keeps its words in a visually hidden span.
 - A tile's chips take no Tab stop because its link leads to a page showing every tag whole: chips
   elsewhere need that page too, or text.
-- UX-check selectors: `:text-is`/`:has-text` match the deepest element with the text, so `legend:text-is("X")` finds nothing when the legend wraps a span (`fieldset:has(> legend :text-is("X"))`); a picker's textbox and its buttons sit in sibling `.field` blocks, not in the radio fieldset (`.field:has(label:text-is(...))`); spacing probes read element boxes, never `Range` rects (half-leading adds ~2 px).
+- UX-check selectors: `:text-is`/`:has-text` match the deepest element with the text, so `legend:text-is("X")` finds nothing when the legend wraps a span (`fieldset:has(> legend :text-is("X"))`); a picker's textbox and its buttons sit in sibling `.field` blocks, not in the radio fieldset (`.field:has(label:text-is(...))`); spacing probes read element boxes, never `Range` rects (half-leading adds ~2 px); a bare block wrapper around an inline-flex control (`label.check`) measures taller than the control by the line box's leading (30.8 vs 26.3 px): pin the control's box inside the wrapper and the wrapper's band against siblings, never wrapper height == control height (2026-12-14).
 - Before making a model profile key editable, check the save's accepted list (`api-contract.md`
   "Accepted keys", `WEB_MODEL_PROFILE_KEYS`): a key outside it is 400, so the brief names the bff
   change first. The profile document has no `assignments`; only the list rows do.
