@@ -10478,6 +10478,189 @@ The observer is its own enabled service that stays up when the manager stops; th
 5. What is sampled now: **VRAM per card, RAM and CPU load** (recommended, the requirement); 13d's whole set (GPU busy, GTT,
    memory activity, swap, disk) at once.
 
+## Copy another model entry's settings when adding a model (`PLAN.md` step 17, user 2026-12-14): designed 2026-12-14, not built
+
+An administrator adding a model to an instance profile can start the new entry from another existing model
+entry's settings instead of the defaults. The created entry carries exactly the source's setting keys and
+values; a key that does not fit this node is refused or flagged as any save would be; the same copy is a
+`pai` flag for headless nodes and scripts. The settled choices (`PLAN.md` step 17, user 2026-12-14) are
+not re-litigated here: add time only; the whole entry, never a subset; the source any entry of THIS node
+until step 14's hub mode; the same copy as a `pai` command or flag; the written entry judged like any
+save, the answer carrying `{running, notConverged}`.
+
+### What exists (read 2026-12-14)
+
+- The add: `POST /api/profiles/instance/{id}/models` `{"model"}` gives the profile an EMPTY entry
+  (`crates/bff/src/instance_pool.rs` `add_model`, the manager's `add_instance_profile_model`,
+  `crates/manager/src/manager/service.rs`): `[<profile>/<model>]` appended with no key, answered 201 with
+  the affected answer `{running, notConverged}`. The entry's keys belong to its save, "the add is a
+  create, not a replace" (`add_model`'s doc).
+- The save: `set_instance_profile_model` (service.rs) writes an entry whole and runs the entry's checks
+  before a byte: `check_entry_values` (every key a `placement_key`, the download-key rule, the whole
+  numbers, `tensor-split`, `override-tensor`, the device lists, `model_profile_values`; service.rs 8709)
+  and `check_entry_device_bound` (a NEW `device` outside the profile's server profile `Devices` is
+  `model-profile-device-outside`; service.rs 8756). It answers `Affected`.
+- The pool text: `pai_core::instance_profiles::parse` reads `[<p>]` and `[<p>/<m>]` into
+  `Profile { id, server_profile, entries: Vec<Entry { model, keys }> }`, keys in file order, values cut
+  (`crates/core/src/instance_profiles.rs`); `ini::section_keys` reads one section's keys in order, cut
+  (`crates/core/src/ini.rs` 174); `set_entry_keys` writes an entry holding exactly given keys and APPENDS
+  it when the entry is new (`ini::text::delete_section` answers `None` for an absent section, ini.rs 503).
+- The copy precedent: the pool's creates copy server-side. `CopyInstanceProfile(from, profile)` copies a
+  profile's sections raw (service.rs `copy_instance_profile`, gated `configure`), and the create routes
+  take a `from` key (`crates/bff/README.md` "The instance profile pool"; `copy_failure` maps a missing
+  source to 422 `no-instance-profile-named` with `field: "from"`, instance_pool.rs 1167). The model
+  profile create takes `{"id", "from"}` (`crates/bff/src/model_profiles.rs` 369), the server profile
+  create `{engine, id, port, from}` (`crates/bff/src/server_profiles.rs` `requested`).
+- The gate: the entry verbs are `Action::Tune` (`org.privateai.manager.tune`), not `configure`
+  (service.rs `Action`; "Unattended clients" above lists `add_instance_profile_model` under `tune`). The
+  `As` form answers only to the bff's account for a current member of `pai`.
+- The wire: PROTOCOL is 12 (`crates/manager/src/manager/pipe.rs` 81); a new method is the precedent for a
+  new capability (CP2's `CopyInstanceProfile`, NS7's `SetGatewayEnabled`), and `Version` answers the
+  protocol to anybody; the local client does not gate a call on it (the packages pin every framework
+  package to `-core`, `crates/bff/README.md`).
+
+### Where the copy happens: a manager verb, not the client reading and writing
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. A manager verb does the copy**: `AddInstanceProfileModelFrom(profile, model, fromProfile, fromModel)` reads the source entry's keys under the `writing` lock, runs the entry save's checks on them, and writes the target entry in ONE write | One new verb on both transports, PROTOCOL +1, the client method and the `pai-app` `Backend` passthrough; the manager carries the copy | A refused copy writes nothing (the checks run first, as a save's do); one write, one render, one affected answer; the logic lives once in the manager, so the bff and `pai` stay thin | **Recommended** |
+| B. The client reads the source and writes the target through the existing verbs: read the source's keys, `AddInstanceProfileModel` (empty entry), then `SetInstanceProfileModel` (keys, with the revision the add leaves) | No new verb, no PROTOCOL bump | TWO writes: two renders, two affected answers, and an empty entry in between (a running instance serves the model with default placement until the second write); the copy logic (read the source, map to values, re-read the revision between the two writes, the `Changed` retry) duplicated in the bff AND `pai`, free to diverge; a crash between the two writes leaves the empty entry | Rejected |
+
+**Decision: A.** The settled choice judges the written entry "like any save", and a save is one atomic
+judged write: the verb runs the save's checks before a byte and writes once, so a refused copy leaves the
+pool untouched and an accepted one renders once. One verb serves both clients (the bff's route and the
+`pai` flag), honouring "the manager is its only writer". The cost (a new verb, PROTOCOL 13) is the
+accepted price every new capability here pays (CP2's `CopyInstanceProfile` is such a verb), and a new
+method name fails closed where an optional field would not: an older manager answers `BadRequest` for a
+method it does not know, instead of silently dropping a `from` and writing an empty entry.
+
+The verb, `add_instance_profile_model_from(who, profile, model, from_profile, from_model)` (service.rs,
+beside `add_instance_profile_model`), gated `Action::Tune` with its `As` form. Its checks answer in this
+order, each before a byte is written:
+
+1. the target profile the pool has no section for: `NoInstanceProfile(profile)`, as the add's;
+2. the target model profile `models.ini` has no section for: `no-model-profile-named` `[model]`, as the add's;
+3. the target profile lists the model already: `instance-profile-model-listed` `[profile, model]`, as the add's;
+4. the source profile the pool has no section for: `NoInstanceProfile(from_profile)`;
+5. the source profile does not list the source model: `no-instance-profile-model` `[from_profile, from_model]`;
+6. the source entry's keys fail the save's `check_entry_values` (a key that is not a placement key, a
+   download key, a bad number, a bad `tensor-split`, a bad device list): the save's own keyed refusal;
+7. the source's `device` lies outside the TARGET profile's server profile `Devices`
+   (`check_entry_device_bound` on the target's row, the entry new so its device is NEW):
+   `model-profile-device-outside`, as the save's. This is the cross-node case: a source that names GPUs
+   this node does not have is refused here, before a byte is written.
+
+Then the manager appends the target entry holding exactly the source's keys, in the source's order, with
+`pai_core::instance_profiles::set_entry_keys` (which appends a new entry), and writes the pool under the
+`writing` lock. The answer is the affected answer `{running, notConverged}` every re-rendering write
+answers, read from the node's states after the write (`Manager::affected`, service.rs 6730); the copy is an
+add, so it is wired exactly like `AddInstanceProfileModel`, which answers off the same post-write states on
+both transports (the pipe's `pool_answer`, `crates/manager/src/manager/pipe.rs` 855, and D-Bus's
+`m.affected()`, `crates/manager/src/manager/dbus.rs` 1882). An empty source
+entry copies to an empty entry (the plain add). The source's values are read cut (`ini::section_keys`), so a
+source's inline comments do not ride: the entry holds the source's setting keys and values, as a save
+writes them.
+
+### How the source picker lists the sources: the existing pool read, no new verb
+
+The sources are the node's entries: every `[<p>/<m>]` section of `instance-profiles.ini`. Both clients
+already read them:
+
+- **Web:** `GET /api/profiles/instance` answers
+  `{rows: [{id, name, server, models: [<model id>…], usedBy}]}` (`crates/bff/README.md`), the entry model
+  ids in the file's order. The add form on the instance profile page reads this pool list and enumerates
+  every (profile, model) pair as a source, named by its instance profile and its model (the model's name
+  from `GET /api/profiles/model`, else its id). No new read: the picker needs to NAME the source, not show
+  its keys.
+- **`pai`:** `pai instance-profile list` already prints each profile and the model profiles it lists
+  (`crates/cli/src/cli.rs` `InstanceProfileCmd::List`). The user picks the pair from it.
+
+Until step 14's hub mode the list is THIS node's entries (a node reads no other node's manager today);
+Part 2's hub mode extends it (the line added at decision 5 there).
+
+### The CLI form: a flag on the existing add
+
+`pai instance-profile add <profile> <model> --from-profile <SOURCE> --from-model <SOURCE>`, the two flags
+optional and required together (clap `requires`), each resolved by name or id as the positional arguments
+are (`profile_of`). One flag pair on `add`, not a new subcommand: the settled choice puts the action in
+the add flow, and `add` with a source is that flow's headless form, as `create --from` is the pool
+create's. The source is a pair, not one value, because an instance profile NAME may hold a `/`
+(`check_name` refuses control characters, `;` and `#`, not `/`, `crates/core/src/profile_ids.rs` 97), so a
+single `<profile>/<model>` value would be ambiguous; two flags need no split. The command answers the
+affected answer as `add` does (`print_affected`); no new strings key is required (a "copied from" line, if
+the docs want one later, is one key).
+
+### The trust boundary: the add's own `tune` gate and `As` path, no new permission
+
+The copy writes a model entry, so it is the entry verbs' write: gated `Action::Tune`
+(`org.privateai.manager.tune`), the gate "Unattended clients" gave `add_instance_profile_model` (a member
+of `pai-automation` with no password, a member of `pai` with its kept authorization; Windows: `pai` or
+`pai-automation` or LocalSystem, `crates/manager/src/manager/windows.rs` `allowed`). It is NOT `configure`:
+creating an entry is what `add` does today, and the copy adds keys to that entry under the same checks.
+The bff rides the signed-in user's `As` path (`AddInstanceProfileModelFromAs`, the principal first,
+answered only to the bff's account for a current member of `pai`, a refusal ending the session, as every
+`As` verb does). No new polkit action, no new group, no new permission: a caller that can add today can
+copy, and a `tune` caller (an unattended agent) can copy without a password, exactly as it can add. An
+attacker on the browser side gains nothing the add did not already allow: the copy writes only through the
+manager's checks (the same `model-profile-device-outside` and value rules bound it), and a source the node
+does not hold is refused, never read from another node (none is reachable until step 14).
+
+### The bff route: the same POST, an optional source, the source refusals marked
+
+`POST /api/profiles/instance/{id}/models` keeps its path and its 201 `{running, notConverged}`. Its body
+gains `fromProfile` and `fromModel`, both optional: both present is a copy, both absent is the plain add,
+exactly one present or a non-string is 400 `instance-profile-malformed` (the manager not asked). With a
+source the handler calls the new client method; the refusals follow the create's `copy_failure`: a source
+the pool has no section for (profile or entry) is 422 naming it and marking the `from` field (the add
+form's source control), and every other failure is `write_failure`'s, the entry save's check keys keeping
+their own status and `field` (`refused_of` maps `model-profile-device-outside` to its entry key, the
+refusal's third value, `crates/bff/src/instance_pool.rs` 1152). The
+session and the body answer before the manager is connected to, as the add's does.
+
+### Slices (each test first; Linux checked, Windows type-checked)
+
+1. **S17a (the manager's verb, `pai-manager`; manager side).** `add_instance_profile_model_from` in
+   `service.rs`: the seven checks above in order, the source's keys read cut, the entry appended with
+   `set_entry_keys`, the pool written under the lock. Red: the service tests for the seven refusals (each
+   with its own key), the whole-entry copy (keys and order, asserted on the pool text), the empty source,
+   and the cross-node `device` refusal. Done when they pass and `pai-manager --lib`'s time is reported.
+2. **S17b (the verb's wire, `pai-manager` + `pai-core` + `pai-app`; manager side).** D-Bus
+   `AddInstanceProfileModelFrom` and its `As` form, the pipe `Request` variant, parse and dispatch,
+   PROTOCOL 12 to 13 (the pin test updated), the `pai_core::client` method and its pipe and D-Bus
+   implementations, the `pai-app` `Backend` passthrough. Red: the pipe and D-Bus tests (the request and
+   answer shapes, the `As` form, the protocol 13 pin), the client round trip on both transports. Done when
+   they pass.
+3. **S17c (the bff's route, `pai-bff`; manager side).** The optional `fromProfile`/`fromModel` on the add,
+   the copy call, the source refusals marked `from`, the one-sided body 400. Red against the fake manager:
+   the 201 with the affected answer, the two source refusals at 422 `field: "from"`, the check keys' own
+   statuses, the 400s. Done when they pass. (Then `crates/bff/README.md` and
+   `fe/briefs/api-contract.md`, with S17f.)
+4. **S17d (the CLI, `pai-cli`; CLI side).** `--from-profile`/`--from-model` on `instance-profile add`,
+   resolved and passed to the `Backend`, the affected answer printed. Red: the parse (both required
+   together), the name resolution, the manager verb called, the printed answer. Done when they pass.
+5. **S17e (the web, `fe`; web side, after the designer's brief).** The add form's "Start from" choice and
+   the source picker (the pool read's entries, named by instance profile and model), the body carrying the
+   source, the 422 `from` landing on the picker. The designer's brief first (the choice's place, the
+   picker's states, the wording, accessibility); the tester's tests from it, red; the coder green. Done
+   when the brief's tests pass and the designer's review is clean.
+6. **S17f (docs).** `crates/bff/README.md` and `fe/briefs/api-contract.md` (the route's body and the
+   refusals), `crates/README.md` (the verb and PROTOCOL 13), the AGENTS.md overview line if it names the
+   add.
+
+The designer's brief (S17e's first step) and S17a to S17d do not block each other: the brief fixes the
+route's body and the picker's states from this record, and the backend slices land under it.
+
+### The settled choices, and what this record adds
+
+The user settled (PLAN.md step 17, 2026-12-14): add time only; the whole entry; the source any entry of
+the node (other nodes with step 14); the same copy as a `pai` command or flag; the written entry judged
+like any save. Within them, this record decides, as the recommendations it marks: the copy is a manager
+verb (option A, not the client's two-write dance); the sources come from the existing pool read (no new
+verb); the CLI form is `--from-profile`/`--from-model` on `add` (a flag pair, not a new subcommand, not a
+single `<profile>/<model>` value). None of these needs a user decision: they follow from the settled
+choices and the code above. The one line step 14 owes (its source list reaching other nodes' entries) is
+added at Part 2's decision 5.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,
@@ -10512,7 +10695,11 @@ binary, two roles").
    member of the director's machine. Each forwarded call names that person for the node's log.
    Per-node rights and a central identity wait.
 5. **The bff gains a hub mode** (`bff.ini`), where it talks to the director instead of the local
-   manager and the API grows a node prefix; the local mode stays as it is.
+   manager and the API grows a node prefix; the local mode stays as it is. Step 17's entry copy (Part 1,
+   "Copy another model entry's settings when adding a model") lists this node's entries until hub mode,
+   then every joined node's entries through the node prefix (`/api/nodes/<node>/api/profiles/instance`),
+   the copy written to the target node's manager, which stays the authority and runs its own checks
+   (decision 1); the verb joins the director's forward list when hub mode is built.
 6. **Nodes never depend on the director**: their instances, boot settings and local clients work
    with it down or gone.
 7. **A node is promoted, not reinstalled** (user, 2026-11-22): `-core` ships the director's unit
