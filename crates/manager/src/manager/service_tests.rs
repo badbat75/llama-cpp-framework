@@ -24006,6 +24006,403 @@ fn dv1b_render_fails_closed_on_a_malformed_legacy_pin() {
     }
 }
 
+// ── S17a: the copy verb, `add_instance_profile_model_from` (PLAN.md step 17,
+// ARCHITECTURE.md "Copy another model entry's settings when adding a model"):
+// the seven refusals in the design's order, each before a byte is written, the
+// whole-entry copy, the empty source, and the affected answer. Every test runs
+// in its own process (`isolated`), as the DV1b save tests do.
+
+/// The S17a `models.ini`: the target model `b2c3d4e5`, named `GPU model` so a
+/// refusal names it by that name (the DV1b label).
+const S17A_MODELS: &str = "[b2c3d4e5]\ndisplay-name = GPU model\n";
+
+/// The S17a source entry's keys, in the order a copy must keep: every key the
+/// entry holds, never a subset (PLAN.md step 17).
+const S17A_SOURCE_KEYS: &str = "n-gpu-layers = 20\ndevice = ROCm1\nn-cpu-moe = 8\n";
+
+/// The S17a pool: the target profile `gpu` (listing no model of its own) on
+/// `srv1`, the source profile `src` on `srcsrv`, and the source entry
+/// `[src/f6e5d4c3]` holding `keys` (the section's own lines).
+fn s17a_pool(keys: &str) -> String {
+    format!(
+        "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\n{keys}"
+    )
+}
+
+/// Seed of the S17a fixtures: the pool `pool`, `models.ini` `models`, the
+/// server profiles `srv1` (the target profile `gpu`'s, `Devices = ROCm0,ROCm1`)
+/// and `srcsrv` (the source profile `src`'s, no `Devices`), and the record
+/// running `a1b2c3d4` on `gpu` when `instance`. The data root is the child's
+/// own.
+fn s17a_seed(pool: &str, models: &str, instance: bool) -> std::path::PathBuf {
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("server@srv1.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\nDevices = ROCm0,ROCm1\n",
+    )
+    .expect("server@srv1.ini");
+    std::fs::write(
+        sys.join("server@srcsrv.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8700\n",
+    )
+    .expect("server@srcsrv.ini");
+    std::fs::write(sys.join(INSTANCE_PROFILES_FILE), pool).expect(INSTANCE_PROFILES_FILE);
+    std::fs::write(sys.join("models.ini"), models).expect("models.ini");
+    if instance {
+        std::fs::write(
+            sys.join(INSTANCES_FILE),
+            "[a1b2c3d4]\nInstanceProfile = gpu\nPort = 8699\n",
+        )
+        .expect(INSTANCES_FILE);
+    }
+    sys
+}
+
+/// The pool text on disk, as the verb reads it.
+fn s17a_pool_of(sys: &std::path::Path) -> String {
+    std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect("the pool")
+}
+
+/// The S17a manager: the fakes of the DV1b save fixtures, `a1b2c3d4` active,
+/// the bff's account as the only caller that vouches for a user.
+fn s17a_manager(
+    bff: &Caller,
+) -> Manager<fakes::FakeService, fakes::FakeAuthority, fakes::FakeResolver> {
+    Manager::new(
+        fakes::FakeService {
+            running: vec!["a1b2c3d4".into()],
+            ..fakes::FakeService::new()
+        },
+        fakes::FakeAuthority::new(true).bff(bff),
+        fakes::FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new())
+    .with_gpus(fakes::FakeGpus::new(&[
+        ("ROCm0", 8192),
+        ("ROCm1", 8192),
+        ("ROCm2", 8192),
+        ("ROCm3", 8192),
+    ]))
+}
+
+/// One copy by a member of `pai`, the target and the source named as the verb
+/// takes them: the verb's answer.
+fn s17a_copy(
+    profile: &str,
+    model: &str,
+    from_profile: &str,
+    from_model: &str,
+) -> Result<Vec<String>, ManagerError> {
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    s17a_manager(&bff).add_instance_profile_model_from(
+        &alice,
+        profile,
+        model,
+        from_profile,
+        from_model,
+    )
+}
+
+/// S17a 1a: the target profile the pool has no section for is refused as the
+/// add's is, `NoInstanceProfile`, and no byte is written.
+fn s17a_copy_refuses_a_target_profile_the_pool_has_no_section_for_body() {
+    let sys = s17a_seed(&s17a_pool(S17A_SOURCE_KEYS), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("ghost", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ManagerError::NoInstanceProfile("ghost".to_string())),
+        "S17a 1a: a copy into a profile the pool has no section for is refused, naming it, as the add's is"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1a: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_target_profile_the_pool_has_no_section_for() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_target_profile_the_pool_has_no_section_for",
+        s17a_copy_refuses_a_target_profile_the_pool_has_no_section_for_body,
+    );
+}
+
+/// S17a 1b: the target model profile `models.ini` has no section for is
+/// refused as the add's is, `no-model-profile-named` naming the model, and no
+/// byte is written.
+fn s17a_copy_refuses_a_target_model_models_ini_has_no_section_for_body() {
+    let sys = s17a_seed(&s17a_pool(S17A_SOURCE_KEYS), "[f6e5d4c3]\n", false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "ghost", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal("no-model-profile-named", &["ghost"])),
+        "S17a 1b: a copy of a model profile models.ini has no section for is refused, naming the model"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1b: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_target_model_models_ini_has_no_section_for() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_target_model_models_ini_has_no_section_for",
+        s17a_copy_refuses_a_target_model_models_ini_has_no_section_for_body,
+    );
+}
+
+/// S17a 1c: the target profile lists the model already is refused as the
+/// add's is, `instance-profile-model-listed` naming the profile and the
+/// model, and no byte is written.
+fn s17a_copy_refuses_a_model_the_target_profile_lists_already_body() {
+    let pool = format!("{}\n[gpu/b2c3d4e5]\n", s17a_pool(S17A_SOURCE_KEYS));
+    let sys = s17a_seed(&pool, S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal(
+            "instance-profile-model-listed",
+            &["gpu", "b2c3d4e5"]
+        )),
+        "S17a 1c: a copy of a model the target profile lists already is refused on its own conflict"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1c: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_model_the_target_profile_lists_already() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_model_the_target_profile_lists_already",
+        s17a_copy_refuses_a_model_the_target_profile_lists_already_body,
+    );
+}
+
+/// S17a 1d: the source profile the pool has no section for is refused as the
+/// target's is, `NoInstanceProfile`, and no byte is written.
+fn s17a_copy_refuses_a_source_profile_the_pool_has_no_section_for_body() {
+    let sys = s17a_seed(&s17a_pool(S17A_SOURCE_KEYS), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "ghost", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ManagerError::NoInstanceProfile("ghost".to_string())),
+        "S17a 1d: a copy from a profile the pool has no section for is refused, naming it"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1d: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_source_profile_the_pool_has_no_section_for() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_source_profile_the_pool_has_no_section_for",
+        s17a_copy_refuses_a_source_profile_the_pool_has_no_section_for_body,
+    );
+}
+
+/// S17a 1e: the source profile does not list the source model is refused
+/// `no-instance-profile-model` naming the source profile and the model, and no
+/// byte is written.
+fn s17a_copy_refuses_a_source_model_the_source_profile_does_not_list_body() {
+    let pool = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n";
+    let sys = s17a_seed(pool, S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "ghost");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal("no-instance-profile-model", &["src", "ghost"])),
+        "S17a 1e: a copy from an entry the source profile does not list is refused on its own conflict"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1e: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_source_model_the_source_profile_does_not_list() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_source_model_the_source_profile_does_not_list",
+        s17a_copy_refuses_a_source_model_the_source_profile_does_not_list_body,
+    );
+}
+
+/// S17a 1f: the source entry's keys fail the save's `check_entry_values` (a
+/// key that stays in the model profile is no entry key): the save's own keyed
+/// refusal, `model-profile-stay-key`, and no byte is written.
+fn s17a_copy_refuses_source_keys_that_fail_the_save_checks_body() {
+    let sys = s17a_seed(
+        &s17a_pool("model = /models/ghost.gguf\n"),
+        S17A_MODELS,
+        false,
+    );
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal("model-profile-stay-key", &["model"])),
+        "S17a 1f: a source entry holding a key that stays in the model profile is refused by the save's own check"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1f: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_source_keys_that_fail_the_save_checks() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_source_keys_that_fail_the_save_checks",
+        s17a_copy_refuses_source_keys_that_fail_the_save_checks_body,
+    );
+}
+
+/// S17a 1g and 4: the source's `device` lies outside the TARGET profile's
+/// server profile `Devices` (the entry is new, so its device is NEW): the
+/// cross-node case, refused `model-profile-device-outside` before a byte is
+/// written, the pool text unchanged.
+fn s17a_copy_refuses_a_source_device_outside_the_target_devices_body() {
+    let sys = s17a_seed(&s17a_pool("device = ROCm2\n"), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal(
+            "model-profile-device-outside",
+            &["GPU model", "gpu", "device", "ROCm2"]
+        )),
+        "S17a 1g: a source naming a GPU the target's server profile does not have is refused, naming the model, the target profile, the key and the value"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 4: the cross-node refusal writes no byte: the pool text is unchanged"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_source_device_outside_the_target_devices() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_source_device_outside_the_target_devices",
+        s17a_copy_refuses_a_source_device_outside_the_target_devices_body,
+    );
+}
+
+/// S17a 2: the whole-entry copy. The created entry holds exactly the source's
+/// setting keys and values, in the source's order, asserted on the pool text;
+/// the verb answers the drift list, empty with no instance running the
+/// profile.
+fn s17a_copy_lands_the_whole_entry_in_the_source_order_body() {
+    let sys = s17a_seed(&s17a_pool(S17A_SOURCE_KEYS), S17A_MODELS, false);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Ok(Vec::new()),
+        "S17a 2: the copy lands, answering the instances of the profile it moved (none)"
+    );
+    assert_eq!(
+        pai_core::ini::section_keys(&s17a_pool_of(&sys), "gpu/b2c3d4e5"),
+        vec![
+            ("n-gpu-layers".to_string(), "20".to_string()),
+            ("device".to_string(), "ROCm1".to_string()),
+            ("n-cpu-moe".to_string(), "8".to_string()),
+        ],
+        "S17a 2: the created entry holds exactly the source's setting keys and values, in the source's order"
+    );
+}
+
+#[test]
+fn s17a_copy_lands_the_whole_entry_in_the_source_order() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_lands_the_whole_entry_in_the_source_order",
+        s17a_copy_lands_the_whole_entry_in_the_source_order_body,
+    );
+}
+
+/// S17a 3: an empty source entry copies to an empty entry, the plain add: the
+/// pool is the text the plain add leaves.
+fn s17a_copy_of_an_empty_source_lands_an_empty_entry_body() {
+    let sys = s17a_seed(&s17a_pool(""), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Ok(Vec::new()),
+        "S17a 3: the copy of an empty source lands"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        pai_core::instance_profiles::add_entry(&before, "gpu", "b2c3d4e5"),
+        "S17a 3: an empty source entry copies to an empty entry, the plain add's text"
+    );
+}
+
+#[test]
+fn s17a_copy_of_an_empty_source_lands_an_empty_entry() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_of_an_empty_source_lands_an_empty_entry",
+        s17a_copy_of_an_empty_source_lands_an_empty_entry_body,
+    );
+}
+
+/// S17a 5: the answer is the affected answer {running, notConverged}. The
+/// verb answers the instances of the profile its write moved, as the add
+/// does, and the states the write leaves answer the affected answer the two
+/// transports carry (`Manager::affected`): the running instance whose pair
+/// moved, no instance refused.
+fn s17a_copy_answers_the_affected_answer_body() {
+    let _sys = s17a_seed(&s17a_pool(S17A_SOURCE_KEYS), S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    let failures = m.render_failures();
+    assert!(
+        failures.is_empty(),
+        "S17a: the fixture's render lands, before the copy: {failures:?}"
+    );
+    write_applied("a1b2c3d4").expect("the applied record");
+    let answer = m.add_instance_profile_model_from(&alice, "gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Ok(vec!["a1b2c3d4".to_string()]),
+        "S17a 5: the copy answers the instances of the profile whose pair its write moved, as the add does"
+    );
+    assert_eq!(
+        m.affected(),
+        Ok(Affected {
+            running: vec!["a1b2c3d4".to_string()],
+            not_converged: Vec::new(),
+        }),
+        "S17a 5: the states the write leaves answer the affected answer {{running, notConverged}}"
+    );
+}
+
+#[test]
+fn s17a_copy_answers_the_affected_answer() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_answers_the_affected_answer",
+        s17a_copy_answers_the_affected_answer_body,
+    );
+}
+
 // ── AU1: the right `tune` (ARCHITECTURE.md "Unattended clients") ─────────
 
 /// An authority that grants exactly `allow`, whatever the caller, and refuses

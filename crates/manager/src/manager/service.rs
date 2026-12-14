@@ -4472,6 +4472,90 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// Gives the instance profile `profile` the model profile `model` holding
+    /// exactly the settings of the entry `[<from_profile>/<from_model>]`, the
+    /// source's keys cut and in the source's order (PLAN.md step 17,
+    /// ARCHITECTURE.md "Copy another model entry's settings when adding a
+    /// model"). The checks answer in the design's order, each before a byte is
+    /// written: the add's three (the target profile, the model profile, the
+    /// model listed already), the source's two (its profile, its model), then
+    /// the keys judged as a save judges them (`check_entry_values`, then
+    /// `check_entry_device_bound` on the TARGET's server profile, the entry new
+    /// so its device is NEW). The target entry is appended with
+    /// [`pai_core::instance_profiles::set_entry_keys`], and the answer is the
+    /// running instances of the profile whose pair the write moved, as the
+    /// add's is.
+    pub fn add_instance_profile_model_from<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Vec<String>, ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<Vec<String>, ManagerError> {
+            self.authorize_as(&who, Action::Tune)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let text = self.pool_text()?;
+            // 1: the target profile, as the add's.
+            let row = profile_rows(&text)
+                .into_iter()
+                .find(|row| row.id == profile)
+                .ok_or_else(|| ManagerError::NoInstanceProfile(profile.to_string()))?;
+            let io = |e: std::io::Error| ManagerError::Io(e.kind());
+            let models =
+                read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
+            // 2: the target model profile, as the add's.
+            if !pool_holds(&models, model) {
+                return Err(one_value_refusal("no-model-profile-named", model));
+            }
+            // 3: the model already listed, as the add's.
+            if entry_models(&text, profile)
+                .iter()
+                .any(|entry| entry == model)
+            {
+                return Err(two_value_refusal(
+                    "instance-profile-model-listed",
+                    profile,
+                    model,
+                ));
+            }
+            // 4: the source profile.
+            let source = profile_rows(&text)
+                .into_iter()
+                .find(|row| row.id == from_profile)
+                .ok_or_else(|| ManagerError::NoInstanceProfile(from_profile.to_string()))?;
+            // 5: the source model.
+            if !source.entries.iter().any(|entry| entry == from_model) {
+                return Err(two_value_refusal(
+                    "no-instance-profile-model",
+                    from_profile,
+                    from_model,
+                ));
+            }
+            // The source's keys, cut and in the source's order.
+            let keys = pai_core::ini::section_keys(&text, &format!("{from_profile}/{from_model}"));
+            // 6: the keys judged as the save judges them, before a byte is
+            // written; 7: the source's `device` bounded by the TARGET's server
+            // profile (the entry is new, so its device is NEW).
+            check_entry_values(&keys).map_err(ManagerError::Invalid)?;
+            check_entry_device_bound(&text, profile, model, &row.server_profile, &keys)
+                .map_err(ManagerError::Invalid)?;
+            let next = pai_core::instance_profiles::set_entry_keys(&text, profile, model, &keys);
+            self.write_pool(&text, &next)
+                .and_then(|_| self.drift_running_using_profile(profile))
+        };
+        let answer = run();
+        self.record_action(
+            "add_instance_profile_model_from",
+            profile,
+            Some(&who),
+            &answer,
+        );
+        answer
+    }
+
     /// Takes the model profile `model` away from the instance profile
     /// `profile`: its entry section goes, every other byte of the file the
     /// file's own, and the answer is the running instances of the profile whose
