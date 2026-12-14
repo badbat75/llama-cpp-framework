@@ -14,6 +14,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ## Pitfalls
 - A new manager verb reached by the bff: list every refusal key it can return and check status and `field` in that route's mapper, per kind.
+- An error variant overloaded by two checks (one `NoInstanceProfile` for a missing target and a missing source): disambiguate on the name the producer echoes, never on the request's field, and pin with a test whose source name differs from the target's, so a request-side comparison goes red (S17c, 2026-12-14).
 
 - Windows account names: one account has several spellings (`user`, `.\user`, `HOST\user`, a UPN); an
   API that accepts one may not accept another.
