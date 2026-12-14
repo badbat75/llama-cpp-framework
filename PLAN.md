@@ -126,6 +126,36 @@ UL0's restart, which also installs that unit. User's choices the same day: syste
 windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed and dropped), no
 `MemorySwapMax=0`, the check folded into UL0).
 
+### 17. Copy another model entry's settings when adding a model (user, 2026-12-14)
+
+Asked by the user ("nel menu delle instance profile possiamo copiare i settings di un altro modello")
+and settled by the questionnaire of the same day. When an administrator adds a model to an instance
+profile, the add flow offers to start from another model entry's settings instead of the defaults.
+Choices:
+
+- Add time only: the action lives in the add flow (the instance profile page's add model, the entry
+  created through `POST /api/profiles/instance/{id}/models`). An entry that exists already gains no
+  copy action; to re-base it, edit it by hand or delete it and add it again.
+- The whole entry is copied: every key the entry holds (Devices, device, tensor-split, the GPU
+  weights, n-gpu-layers, n-cpu-moe, load-on-startup and the rest), never a subset.
+- The source is any entry: any instance profile of the node, and entries of other nodes as well
+  ("qualsiasi entry anche di altri nodi"). A node reads no other node's manager today, so the other
+  nodes' entries come with step 14's hub mode (the line added there); until then the source list is
+  this node's entries.
+- The same copy exists as a `pai` command or flag, for headless nodes and scripts.
+
+Design first: the architect (where the copy happens, a manager verb or the client reading the source
+and writing the target through the existing verbs; how the picker lists the sources; the CLI form),
+then the designer's brief (the Start from choice in the add form and the source picker, the source
+named by its instance profile and model). The written entry is judged like any save: the same checks
+run, the answer carries {running, notConverged}, and an entry copied from another node may name GPUs
+this node does not have (a key that does not fit is refused or flagged as today's checks do).
+
+- Done when: adding a model to an instance profile can start from any entry of the node, the created
+  entry carries exactly the source's setting keys and values, a key that does not fit this node is
+  refused or flagged as any save would be, `pai` does the same, and each behaviour has a test that
+  failed first.
+
 ### 19. A web UI defect the user met on 2026-12-04
 
 Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
@@ -252,6 +282,8 @@ days and renewal starts 30 days before expiry; while the node is connected it re
 Decided (user, 2026-11-21, ARCHITECTURE.md "The model store", slice 10): nodes pull from the
 director over the step's mTLS channel; the store is filled from Hugging Face (checksum checked)
 and by upload; one size cap on the store.
+Also (user, 2026-12-14): step 17's entry copy reaches the other nodes here. Once hub mode exists,
+the web's source picker and `pai` list and copy model entries of every joined node.
 
 ### 4. Decide whether to bring back patches 0002 to 0004
 
