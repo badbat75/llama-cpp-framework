@@ -105,7 +105,7 @@ If the user wants a visible close for mouse users, a Cancel-only `.save-actions`
 fix; it is a new state shape, so its own slice, not S20a.
 
 **S20b** (design in ARCHITECTURE.md "The instance profile copy carries the chosen model
-profiles"; S20b-1 to S20b-3 closed, S20b-4 to S20b-6 follow): create from an existing
+profiles"; S20b-1 to S20b-4 closed, S20b-5 to S20b-6 follow): create from an existing
 profile carries the selected model
 profiles, and the same flag. The user's words (2026-12-14): "voglio creare un nuovo instance
 profile da uno già esistente voglio che mi sia data la possibilità di selezionare il model

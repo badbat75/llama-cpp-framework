@@ -897,6 +897,11 @@ pub enum InstanceProfileCmd {
         /// with its entry.
         #[arg(long, value_name = "PROFILE", required_unless_present = "server")]
         from: Option<String>,
+        /// One of the source's model profiles for the copy to carry: repeat
+        /// for each, by name or id. Left out, the copy carries every entry
+        /// (S20b).
+        #[arg(long, value_name = "PROFILE", requires = "from")]
+        model_profile: Vec<String>,
     },
     /// Remove a profile. The manager refuses one an instance runs.
     Delete {
@@ -2929,7 +2934,12 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             }
             Ok(())
         }
-        InstanceProfileCmd::Create { id, server, from } => {
+        InstanceProfileCmd::Create {
+            id,
+            server,
+            from,
+            model_profile,
+        } => {
             // One create takes one source: the parse refuses the pair and the
             // absence, so a command that runs names exactly one of the two
             // (CP2: brief 26 CP.0, the same rule the bff answers 422 for). The
@@ -2947,8 +2957,22 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
                     // The manager's copy, byte for byte through its own verb:
                     // the CLI reads no pool, so the source's keys never cross.
                     let from = profile_of(&names, "instance", &from)?;
-                    b.create_instance_profile_named(&id, "", &from)
-                        .map_err(refused)?;
+                    if model_profile.is_empty() {
+                        b.create_instance_profile_named(&id, "", &from)
+                            .map_err(refused)?;
+                    } else {
+                        // S20b: the copy carries only the model profiles
+                        // named, each resolved as the positional args are, the
+                        // list as given and the manager renders the source's
+                        // order.
+                        let carry: Vec<String> = model_profile
+                            .iter()
+                            .map(|m| profile_of(&names, "model", m))
+                            .collect::<Result<Vec<_>>>()?;
+                        let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                        b.create_instance_profile_named_carrying(&id, "", &from, &carry)
+                            .map_err(refused)?;
+                    }
                     let shown = name_of(&names, "instance", &from);
                     strings::fill("instance-profile-copied", &[&id, &shown])
                 }

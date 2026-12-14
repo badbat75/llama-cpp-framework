@@ -2482,6 +2482,23 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         self.refused()?;
         Ok("ip7ddrawn".into())
     }
+    /// S20b-4: the create that carries, recorded with the name, the server
+    /// profile, the source and the carry list as sent; it answers the drawn id
+    /// as the create by name does.
+    fn create_instance_profile_named_carrying(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+        carry: &[&str],
+    ) -> Result<String, pai_core::client::ClientError> {
+        self.call(&format!(
+            "create_instance_profile_named_carrying name={name} server={server_profile} from={from} carry=[{}]",
+            carry.join(",")
+        ));
+        self.refused()?;
+        Ok("ip7ddrawn".into())
+    }
     // ── IP7e: the instances' record, and the two writes of a row ──────
     fn instances(
         &self,
@@ -2851,6 +2868,189 @@ fn ip7d_create_from_a_source_that_is_not_there_names_it() {
         format!("{e:#}").contains(&ClientError::NoInstanceProfile(IP7D_SOURCE.into()).text()),
         "{e:#}"
     );
+}
+
+// ── S20b-4: the copy carries a chosen subset ─────────────────────────
+//
+// `--model-profile` on `instance-profile create --from`: each occurrence is
+// one entry of the source to carry, resolved by name or id as the positional
+// arguments are, the list sent as given (the manager renders the source's
+// order), and zero occurrences leaving today's create by name (pinned by
+// `ip7d_create_from_a_source_copies_it`, which stays green). Every run with
+// the flag is red today: the flag does not exist, so it stops at the parse.
+
+#[test]
+fn s20b4_create_model_profile_needs_from() {
+    use clap::Parser;
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+            "--model-profile",
+            IP7D_MODEL,
+        ])
+        .is_ok(),
+        "the flag beside --from parses"
+    );
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--model-profile",
+            IP7D_MODEL,
+        ])
+        .is_err(),
+        "the flag without --from is a usage error"
+    );
+}
+
+#[test]
+fn s20b4_create_model_profile_resolves_names_to_ids() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            "Copy",
+            "--from",
+            "Source",
+            "--model-profile",
+            "Qwen 7B",
+        ],
+    )
+    .expect("the carry runs");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "create_instance_profile_named_carrying name=Copy server= from={IP7D_SOURCE} carry=[{IP7D_MODEL}]"
+        )],
+        "the model profile's id reaches the manager, not its name"
+    );
+}
+
+#[test]
+fn s20b4_create_model_profile_passes_the_list_as_given() {
+    let c = Ip7dManager::new().with_names(&[
+        ("instance", IP7D_SOURCE, IP7D_SOURCE),
+        ("model", "mb", "Bee"),
+        ("model", "ma", "Ay"),
+    ]);
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+            "--model-profile",
+            "mb",
+            "--model-profile",
+            "ma",
+        ],
+    )
+    .expect("the carry runs");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "create_instance_profile_named_carrying name={IP7D_PROFILE} server= from={IP7D_SOURCE} carry=[mb,ma]"
+        )],
+        "the list goes as the caller listed it, order and all"
+    );
+}
+
+#[test]
+fn s20b4_create_model_profile_of_a_name_that_is_not_there_sends_no_write() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            "Copy",
+            "--from",
+            "Source",
+            "--model-profile",
+            "nosuch",
+        ],
+    )
+    .expect_err("a name that is not there");
+    let msg = format!("{e:#}");
+    assert!(
+        !msg.contains("profile-no-match"),
+        "cli.toml has no profile-no-match: {msg}"
+    );
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "the resolution stops before the verb: {:?}",
+        calls.lock().unwrap()
+    );
+}
+
+#[test]
+fn s20b4_create_model_profile_second_unresolved_sends_no_write() {
+    let c = Ip7dManager::new().with_names(&[
+        ("instance", IP7D_SOURCE, IP7D_SOURCE),
+        ("model", "mb", "Bee"),
+    ]);
+    let calls = c.calls.clone();
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+            "--model-profile",
+            "mb",
+            "--model-profile",
+            "nosuch",
+        ],
+    )
+    .expect_err("the second name that is not there");
+    let msg = format!("{e:#}");
+    assert!(
+        msg.contains("no model profile is called `nosuch`. The model profiles are: Bee"),
+        "the filled profile-no-match text: {msg}"
+    );
+    assert!(!msg.contains("profile-no-match"), "the raw key: {msg}");
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "the resolution stops before the verb: {:?}",
+        calls.lock().unwrap()
+    );
+}
+
+#[test]
+fn s20b4_create_carry_prints_the_copied_line() {
+    let out = ip7d_out(
+        "cli::tests::s20b4_create_carry_prints_the_copied_line",
+        Ip7dManager::new,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+            "--model-profile",
+            IP7D_MODEL,
+        ],
+    );
+    let Some(out) = out else { return };
+    let line = strings::fill("instance-profile-copied", &[&IP7D_PROFILE, &IP7D_SOURCE]);
+    assert!(!line.starts_with("instance-profile-copied"), "{line:?}");
+    assert!(out.contains(&line), "{line:?} is not printed:\n{out}");
 }
 
 #[test]
