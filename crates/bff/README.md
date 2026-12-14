@@ -568,8 +568,10 @@ stand behind the session and the `Host` guard. On Linux they read through the ob
 `pai-manager observer` ([crates/README.md](../README.md#the-observer-pai-manager-observer-linux)),
 over its socket `/run/private-ai-observer.sock` (`OBSERVER_SOCKET`, a constant, never a `bff.ini`
 key): one request per connection, the manager pipe's framing, the signed-in user as the principal.
-The node page's Usage section reads the two metrics routes (brief 70, `fe/src/node.ts`); no page
-calls the log routes at this commit (the log screen, LV7, is not built). The observer is installed
+The node page's Usage section reads the two metrics routes (brief 70, `fe/src/node.ts`); the log
+screen is built (brief 71, 286dd3c9, `fe/src/LogScreen.tsx`), reached from the nav's Logs entry and
+the instance page's Show log link, and calls the tail and the download routes; no page calls the
+stream route yet (Follow, part C of the brief). The observer is installed
 and running on this node since 2026-12-12 (its unit's journal). Tests: `tests/lv4_logs.rs`,
 `tests/lv5_stream.rs`, `tests/m5_metrics.rs`, `src/logs_tests.rs`, `src/logs_file_tests.rs`.
 
