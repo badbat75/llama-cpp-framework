@@ -24306,6 +24306,43 @@ fn s17a_copy_refuses_a_source_device_outside_the_target_devices() {
     );
 }
 
+/// S17a 1h: a source entry failing both the save's value check and the device
+/// bound at once (`n-cpu-moe = 9999`, past the range
+/// `pai_core::checks::MODEL_PROFILE_INT_KEYS` gives it, and `device = ROCm2`,
+/// outside the TARGET's `Devices`): the answer is the check 6 key,
+/// `not-whole-number-in-range`, not `model-profile-device-outside`, pinning
+/// check 6 before check 7, and no byte is written.
+fn s17a_copy_refuses_a_source_failing_both_the_value_and_device_checks_with_the_value_key_body() {
+    let sys = s17a_seed(
+        &s17a_pool("n-cpu-moe = 9999\ndevice = ROCm2\n"),
+        S17A_MODELS,
+        false,
+    );
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal(
+            "not-whole-number-in-range",
+            &["n-cpu-moe", "9999", "0", "4096"]
+        )),
+        "S17a 1h: a source failing both the value check and the device bound answers the value refusal, check 6 before check 7"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S17a 1h: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s17a_copy_refuses_a_source_failing_both_the_value_and_device_checks_with_the_value_key() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_refuses_a_source_failing_both_the_value_and_device_checks_with_the_value_key",
+        s17a_copy_refuses_a_source_failing_both_the_value_and_device_checks_with_the_value_key_body,
+    );
+}
+
 /// S17a 2: the whole-entry copy. The created entry holds exactly the source's
 /// setting keys and values, in the source's order, asserted on the pool text;
 /// the verb answers the drift list, empty with no instance running the
@@ -24334,6 +24371,50 @@ fn s17a_copy_lands_the_whole_entry_in_the_source_order() {
     pai_core::isolated::isolated(
         "manager::service::tests::s17a_copy_lands_the_whole_entry_in_the_source_order",
         s17a_copy_lands_the_whole_entry_in_the_source_order_body,
+    );
+}
+
+/// S17a 2b: the read cut. The source entry's keys carry inline comments (`;`
+/// and `#`, spaced or not, what `pai_core::ini::section_keys` strips): the
+/// entry that lands holds the plain values in the source's order, no comment
+/// riding (ARCHITECTURE.md "Copy another model entry's settings when adding a
+/// model"). Asserted on the entry's raw text: `section_keys` on the pool would
+/// strip a comment that rode and answer the same either way.
+fn s17a_copy_lands_source_keys_without_their_inline_comments_body() {
+    let pool = s17a_pool(
+        "n-gpu-layers = 20 ; layers on the GPU\ndevice = ROCm1\nn-cpu-moe = 8 # experts on the CPU\n",
+    );
+    let sys = s17a_seed(&pool, S17A_MODELS, false);
+    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    assert_eq!(
+        answer,
+        Ok(Vec::new()),
+        "S17a 2b: the copy lands, answering the instances of the profile it moved (none)"
+    );
+    let landed =
+        pai_core::ini::text::section_text(&s17a_pool_of(&sys), "gpu/b2c3d4e5").map(|text| {
+            text.lines()
+                .map(str::trim_end)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+    assert_eq!(
+        landed,
+        Some(vec![
+            "[gpu/b2c3d4e5]".to_string(),
+            "n-gpu-layers = 20".to_string(),
+            "device = ROCm1".to_string(),
+            "n-cpu-moe = 8".to_string(),
+        ]),
+        "S17a 2b: the entry that lands holds the plain values in the source's order, the inline comments cut"
+    );
+}
+
+#[test]
+fn s17a_copy_lands_source_keys_without_their_inline_comments() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s17a_copy_lands_source_keys_without_their_inline_comments",
+        s17a_copy_lands_source_keys_without_their_inline_comments_body,
     );
 }
 
