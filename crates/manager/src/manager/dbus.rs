@@ -1903,6 +1903,60 @@ where
         ))
     }
 
+    /// `AddInstanceProfileModelFrom`: gives an instance profile a model
+    /// profile holding exactly the settings of one entry, `(ssss)`: the
+    /// profile, the model, the source profile and the source model.
+    async fn add_instance_profile_model_from(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        model: String,
+        from_profile: String,
+        from_model: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.add_instance_profile_model_from(
+                    &who,
+                    &profile,
+                    &model,
+                    &from_profile,
+                    &from_model,
+                )
+                .and_then(|_| m.affected())
+            })
+            .await?,
+        ))
+    }
+
+    /// `AddInstanceProfileModelFrom` for `principal`, the principal first
+    /// (`sssss`).
+    async fn add_instance_profile_model_from_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        model: String,
+        from_profile: String,
+        from_model: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.add_instance_profile_model_from(
+                    &who,
+                    &profile,
+                    &model,
+                    &from_profile,
+                    &from_model,
+                )
+                .and_then(|_| m.affected())
+            })
+            .await?,
+        ))
+    }
+
     /// `RemoveInstanceProfileModel`: takes a model profile away from an
     /// instance profile, `(ss)`: the profile and the model.
     async fn remove_instance_profile_model(

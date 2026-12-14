@@ -5004,7 +5004,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 12),
+            (env!("CARGO_PKG_VERSION").to_string(), 13),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -6197,4 +6197,226 @@ fn m7_the_node_info_signatures_carry_no_memory_fields() {
         <NodeInfoRow as Type>::SIGNATURE.to_string(),
         "(ssssa(sssssbss))"
     );
+}
+
+/// S17b: the copy verb over D-Bus (`AddInstanceProfileModelFrom` and its `As`
+/// form, PLAN.md step 17, ARCHITECTURE.md "Copy another model entry's
+/// settings when adding a model"): `(ssss)` answers the re-rendering save's
+/// answer object `a{sv}`, the target entry lands holding the source's keys in
+/// the source's order, a source the pool does not hold is the keyed refusal
+/// and writes nothing, and the `As` form answers only to the bff's account
+/// for a current member of `pai`. Isolated phase: the data root redirect is
+/// process-wide.
+#[cfg(test)]
+pub(crate) fn manager_dbus_s17b_model_from_e2e() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    use super::super::service::real_model_files;
+    use pai_core::checks::Refusal;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    use zbus::blocking::connection::Builder;
+    use zbus::blocking::Connection;
+
+    type Core = Manager<FakeService, FakeAuthority, FakeResolver>;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let pool_seed = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nn-gpu-layers = 20\ndevice = ROCm1\n";
+    std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
+    std::fs::write(
+        sys.join("server@srv1.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\nDevices = ROCm0,ROCm1\n",
+    )
+    .expect("server@srv1.ini");
+    std::fs::write(
+        sys.join("server@srcsrv.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8700\n",
+    )
+    .expect("server@srcsrv.ini");
+    std::fs::write(
+        sys.join("models.ini"),
+        real_model_files(
+            dir.path(),
+            "[b2c3d4e5]\nmodel = /models/b2c3d4e5.gguf\n\n[a1b2c3d4]\nmodel = /models/a1b2c3d4.gguf\n",
+        ),
+    )
+    .expect("models.ini");
+
+    let connect = |core: &Arc<Core>, sender: Option<&str>| -> (Connection, Connection) {
+        let (s0, s1) = UnixStream::pair().expect("socket pair");
+        let iface = ManagerInterface::new(core.clone());
+        let server = std::thread::spawn(move || {
+            Builder::async_io_unix_stream(s0)
+                .server(zbus::Guid::generate())
+                .expect("server guid")
+                .p2p()
+                .serve_at(OBJECT_PATH, iface)
+                .expect("serve_at")
+                .build()
+                .expect("server connection")
+        });
+        let client = Builder::async_io_unix_stream(s1)
+            .p2p()
+            .method_timeout(Duration::from_secs(10))
+            .build()
+            .expect("client connection");
+        if let Some(name) = sender {
+            client.inner().set_unique_name(name).expect("unique name");
+        }
+        (server.join().expect("server thread"), client)
+    };
+    let core = || -> Arc<Core> {
+        Arc::new(
+            Manager::new(
+                FakeService::new(),
+                FakeAuthority::new(true),
+                FakeResolver::lan(),
+            )
+            .with_group(FakeGroup::new()),
+        )
+    };
+    // The bff's own account, vouching for a member of `pai`.
+    let core_bff = || -> Arc<Core> {
+        Arc::new(
+            Manager::new(
+                FakeService::new(),
+                FakeAuthority::new(true).bff(&Caller(":1.9".into())),
+                FakeResolver::lan(),
+            )
+            .with_group(FakeGroup::new())
+            .with_passwords(FakePasswords::new()),
+        )
+    };
+    fn call<B>(conn: &Connection, method: &str, body: &B) -> Result<zbus::Message, (String, String)>
+    where
+        B: serde::ser::Serialize + zbus::zvariant::DynamicType,
+    {
+        conn.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), method, body)
+            .map_err(|e| match e {
+                zbus::Error::MethodError(name, detail, _) => {
+                    (name.to_string(), detail.unwrap_or_default())
+                }
+                zbus::Error::FDO(e) => {
+                    use zbus::DBusError;
+                    (
+                        e.name().to_string(),
+                        e.description().unwrap_or_default().to_string(),
+                    )
+                }
+                other => panic!("{method}: not a method error reply: {other:?}"),
+            })
+    }
+    let err_name = |kind: &str| format!("org.privateai.Manager1.Error.{kind}");
+    let refusal = |key: &'static str, values: &[&str]| Refusal {
+        key,
+        values: values.iter().map(|v| v.to_string()).collect(),
+    };
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let key_of = |text: &str, section: &str, key: &str| -> Option<String> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
+    };
+
+    // ── An authorized caller: the answer object and the entry's bytes ─────
+    {
+        let c = core();
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let r = call(
+            &client,
+            "AddInstanceProfileModelFrom",
+            &("gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+        )
+        .expect("AddInstanceProfileModelFrom");
+        // The reply of a save that re-renders is the answer object (IP3c):
+        // `a{sv}` with `running` and `notConverged`, as the add's is.
+        assert_eq!(
+            r.body().signature().to_string(),
+            "a{sv}",
+            "the copy answers the answer object, not the unit"
+        );
+        let answer: std::collections::BTreeMap<String, zbus::zvariant::OwnedValue> =
+            r.body().deserialize().expect("the answer object decodes");
+        assert!(
+            answer.contains_key("running") && answer.contains_key("notConverged"),
+            "the answer carries the ids it moved and the rows it refused: {answer:?}"
+        );
+        assert_eq!(
+            pai_core::ini::section_keys(&pool(), "gpu/b2c3d4e5"),
+            vec![
+                ("n-gpu-layers".to_string(), "20".to_string()),
+                ("device".to_string(), "ROCm1".to_string()),
+            ],
+            "the entry holds the source's keys in the source's order: {}",
+            pool()
+        );
+    }
+
+    // ── The refusal: a source the pool does not hold, nothing written ─────
+    {
+        let c = core();
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let before = pool();
+        let e = call(
+            &client,
+            "AddInstanceProfileModelFrom",
+            &("gpu", "a1b2c3d4", "src", "ghost"),
+        )
+        .expect_err("a source model the source profile does not list");
+        assert_eq!(e.0, err_name("Invalid"), "{e:?}");
+        assert_eq!(
+            Refusal::decode(&e.1),
+            Some(refusal("no-instance-profile-model", &["src", "ghost"])),
+            "the keyed refusal: {:?}",
+            e.1
+        );
+        assert_eq!(pool(), before, "the refused copy wrote the pool");
+    }
+
+    // ── The `As` form, answered to the bff's account ──────────────────────
+    {
+        let c = core_bff();
+        let (_server, client) = connect(&c, Some(":1.9"));
+        call(
+            &client,
+            "AddInstanceProfileModelFromAs",
+            &("alice", "gpu", "a1b2c3d4", "src", "f6e5d4c3"),
+        )
+        .expect("AddInstanceProfileModelFromAs for a member of pai");
+        assert_eq!(
+            key_of(&pool(), "gpu/a1b2c3d4", "n-gpu-layers").as_deref(),
+            Some("20"),
+            "the member's copy wrote: {}",
+            pool()
+        );
+    }
+
+    // ── The `As` forms refused: not the bff, and a name outside `pai` ─────
+    {
+        let c = core();
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let before = pool();
+        let e = call(
+            &client,
+            "AddInstanceProfileModelFromAs",
+            &("alice", "gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+        )
+        .expect_err("AddInstanceProfileModelFromAs not from the bff");
+        assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
+        let c = core_bff();
+        let (_server, client) = connect(&c, Some(":1.9"));
+        let e = call(
+            &client,
+            "AddInstanceProfileModelFromAs",
+            &("bob", "gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+        )
+        .expect_err("AddInstanceProfileModelFromAs for a principal outside pai");
+        assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
+        assert_eq!(pool(), before, "the refused copies wrote nothing");
+    }
 }

@@ -1068,6 +1068,26 @@ pub trait ManagerClient {
             "this transport of the manager has no AddInstanceProfileModel".into(),
         ))
     }
+    /// Gives the instance profile `profile` the model profile `model`
+    /// holding exactly the settings of the entry `[<from_profile>/<from_model>]`
+    /// (PLAN.md step 17). Guarded as a write of a served file is. Answers
+    /// [`Affected`]: the copy re-renders every instance running the profile.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        let _ = (profile, model, from_profile, from_model);
+        Err(ClientError::Other(
+            "this transport of the manager has no AddInstanceProfileModelFrom".into(),
+        ))
+    }
     /// Takes the model profile `model` away from the instance profile
     /// `profile`. Guarded as a write of a served file is. Answers
     /// [`Affected`].

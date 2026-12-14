@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 12}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 13}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1851,6 +1851,29 @@ fn an_empty_principal_reaches_the_core_and_is_refused_by_the_name() {
     );
 }
 
+// ── S17b: the copy request's parse ───────────────────────────────────
+
+/// S17b: `AddInstanceProfileModelFrom` and its `As` form are read by their
+/// four names (`profile`, `model`, `from_profile`, `from_model`); a request
+/// missing one of them is BadRequest before the core is reached, the stream
+/// ended after the answer, as every BadRequest ends it.
+#[test]
+fn s17b_the_copy_request_missing_a_name_is_bad_request() {
+    for body in [
+        // No `from_model`.
+        json!({"method": "AddInstanceProfileModelFrom", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src"}),
+        // No `from_profile`, the `As` form.
+        json!({"method": "AddInstanceProfileModelFromAs", "principal": "alice", "profile": "gpu", "model": "b2c3d4e5", "from_model": "f6e5d4c3"}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        assert!(result.is_err(), "{body}");
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(asked(&c), vec![], "{body}");
+    }
+}
+
 // ── Version ─────────────────────────────────────────────────────────
 
 /// `{"method":"Version"}` answers the framework version and the protocol
@@ -1869,7 +1892,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 12}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 13}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1945,7 +1968,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 12,
+            protocol: 13,
         })),
         "the version this manager answers"
     );
@@ -3556,10 +3579,11 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
     );
 }
 
-/// M7: the protocol is twelve, the node info having lost its memory fields.
+/// S17b: the protocol is thirteen, the copy verb `AddInstanceProfileModelFrom`
+/// having joined the methods the manager speaks.
 #[test]
-fn m7_the_protocol_is_twelve_with_the_memory_fields_gone() {
-    assert_eq!(super::PROTOCOL, 12);
+fn s17b_the_protocol_is_thirteen() {
+    assert_eq!(super::PROTOCOL, 13);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no

@@ -550,6 +550,27 @@ impl Backend {
         }
     }
 
+    /// Give the instance profile `profile` the model profile `model` holding
+    /// exactly the settings of the entry `[<from_profile>/<from_model>]`,
+    /// answering what the copy re-rendered (PLAN.md step 17).
+    pub fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.add_instance_profile_model_from(
+                profile,
+                model,
+                from_profile,
+                from_model,
+            ),
+        }
+    }
+
     /// Take the model profile `model` out of the instance profile `profile`,
     /// its entry with it, answering what the removal re-rendered (IP7d).
     pub fn remove_instance_profile_model(
@@ -1794,6 +1815,19 @@ pub mod fake {
             }
             p.entries.push(model.to_string());
             drop(profiles);
+            Ok(Affected::default())
+        }
+        fn add_instance_profile_model_from(
+            &self,
+            profile: &str,
+            model: &str,
+            from_profile: &str,
+            from_model: &str,
+        ) -> Result<Affected, ClientError> {
+            self.record(
+                "add_instance_profile_model_from",
+                &format!("{profile} {model} {from_profile} {from_model}"),
+            );
             Ok(Affected::default())
         }
         fn set_instance_profile_model(

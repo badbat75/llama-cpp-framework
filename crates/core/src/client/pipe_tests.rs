@@ -1933,6 +1933,40 @@ fn an_acting_client_sends_the_principal_as_given() {
     }
 }
 
+/// S17b: the pipe client's copy sends one frame, the four names beside the
+/// method's own, and reads the reply like any other.
+#[test]
+fn s17b_the_pipe_client_sends_the_copy_request() {
+    let (client, sent) = client_on(input(&[error_reply("InvalidId", "InvalidId")]));
+    assert_eq!(
+        client
+            .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+            .err(),
+        Some(ClientError::InvalidId),
+        "the reply is read as the error it is"
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "AddInstanceProfileModelFrom", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src", "from_model": "f6e5d4c3"})
+        ]
+    );
+}
+
+/// S17b: acting for a principal, the copy rides the `As` form, the principal
+/// one named field of the request.
+#[test]
+fn s17b_the_pipe_client_sends_the_copy_as_form() {
+    let frame = frame_sent_for("alice", error_reply("InvalidId", "InvalidId"), |c| {
+        c.add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+            .err()
+    });
+    assert_eq!(
+        frame,
+        json!({"method": "AddInstanceProfileModelFromAs", "principal": "alice", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src", "from_model": "f6e5d4c3"})
+    );
+}
+
 /// A bound client is a `ManagerClient` a service can hand to its handler
 /// threads, and it shares the connection of the client it was made from:
 /// every call of either, in order, has its own reply.

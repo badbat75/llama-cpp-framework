@@ -682,6 +682,25 @@ impl ManagerClient for DbusClient {
         }?;
         affected_of(reply)
     }
+    fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "AddInstanceProfileModelFromAs",
+                &(principal, profile, model, from_profile, from_model),
+            ),
+            None => self.call(
+                "AddInstanceProfileModelFrom",
+                &(profile, model, from_profile, from_model),
+            ),
+        }?;
+        affected_of(reply)
+    }
     fn remove_instance_profile_model(
         &self,
         profile: &str,

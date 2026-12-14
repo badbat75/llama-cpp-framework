@@ -422,3 +422,22 @@ fn v4b_a_refused_named_create_adds_no_entry() {
         "{acts:?}"
     );
 }
+
+/// S17b: the Backend passes the copy to the client's method: the four names
+/// reach it, and the affected answer travels back out.
+#[test]
+fn s17b_the_backend_passes_the_model_copy_to_the_client() {
+    let (log, c) = manager_with_big();
+    let c = c.with_profile("desk", "big", "rev-1");
+    let b = fake::backend(c);
+    assert_eq!(
+        b.add_instance_profile_model_from("desk", "b2c3d4e5", "src", "f6e5d4c3"),
+        Ok(pai_core::client::Affected::default()),
+        "the answer the client gave travels back"
+    );
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(&"add_instance_profile_model_from desk b2c3d4e5 src f6e5d4c3".to_string()),
+        "the client was asked with the four names: {acts:?}"
+    );
+}

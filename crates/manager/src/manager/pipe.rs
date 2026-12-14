@@ -78,7 +78,12 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// fields gone: the GPU rows answer no `memory` and no `memory_reason` and
 /// the reply no `memory_read_at`, the observer sampling the node's live
 /// memory (ARCHITECTURE.md "Always running, and the node's metrics").
-pub const PROTOCOL: u32 = 12;
+/// 13 carries the PLAN.md step 17 change, `AddInstanceProfileModelFrom` with
+/// its `As` form, the add of a model profile to an instance profile holding
+/// exactly the settings of one entry of the pool
+/// (ARCHITECTURE.md "Copy another model entry's settings when adding a
+/// model").
+pub const PROTOCOL: u32 = 13;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -153,6 +158,11 @@ enum Request {
     CopyInstanceProfile(String, String, Option<Principal>),
     /// `profile`, `model`: gives an instance profile a model profile.
     AddInstanceProfileModel(String, String, Option<Principal>),
+    /// `profile`, `model`, `from_profile`, `from_model`: gives the instance
+    /// profile `profile` the model profile `model` holding exactly the
+    /// settings of the entry `[<from_profile>/<from_model>]` (PLAN.md step
+    /// 17).
+    AddInstanceProfileModelFrom(String, String, String, String, Option<Principal>),
     /// `profile`, `model`: takes a model profile away from an instance profile.
     RemoveInstanceProfileModel(String, String, Option<Principal>),
     /// `profile`, `model`, `values`, `revision`: the keys of one entry of an
@@ -496,6 +506,20 @@ impl Request {
             "AddInstanceProfileModelAs" => Request::AddInstanceProfileModel(
                 arg("profile")?,
                 arg("model")?,
+                principal().map(Some)?,
+            ),
+            "AddInstanceProfileModelFrom" => Request::AddInstanceProfileModelFrom(
+                arg("profile")?,
+                arg("model")?,
+                arg("from_profile")?,
+                arg("from_model")?,
+                None,
+            ),
+            "AddInstanceProfileModelFromAs" => Request::AddInstanceProfileModelFrom(
+                arg("profile")?,
+                arg("model")?,
+                arg("from_profile")?,
+                arg("from_model")?,
                 principal().map(Some)?,
             ),
             "RemoveInstanceProfileModel" => {
@@ -1219,6 +1243,26 @@ where
         // (IP3c, `ARCHITECTURE.md` "Convergence").
         Request::AddInstanceProfileModel(profile, model, principal) => requester(caller, principal)
             .and_then(|who| manager.add_instance_profile_model(&who, &profile, &model))
+            .and_then(|_| pool_answer(manager)),
+        // S17b: the copy is an add of the pool, so it answers the same apply
+        // as the add does (IP3c): the running instances the write moved, the
+        // rows it refused beside them.
+        Request::AddInstanceProfileModelFrom(
+            profile,
+            model,
+            from_profile,
+            from_model,
+            principal,
+        ) => requester(caller, principal)
+            .and_then(|who| {
+                manager.add_instance_profile_model_from(
+                    &who,
+                    &profile,
+                    &model,
+                    &from_profile,
+                    &from_model,
+                )
+            })
             .and_then(|_| pool_answer(manager)),
         Request::RemoveInstanceProfileModel(profile, model, principal) => {
             requester(caller, principal)

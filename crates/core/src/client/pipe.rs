@@ -799,6 +799,26 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         ))?;
         affected_of(&reply)
     }
+    fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        // The apply's answer (IP3c): the running instances the write moved to a
+        // restart, and the instances that kept their last good pair.
+        let reply = self.call(self.guarded(
+            "AddInstanceProfileModelFrom",
+            &[
+                ("profile", json!(profile)),
+                ("model", json!(model)),
+                ("from_profile", json!(from_profile)),
+                ("from_model", json!(from_model)),
+            ],
+        ))?;
+        affected_of(&reply)
+    }
     fn remove_instance_profile_model(
         &self,
         profile: &str,

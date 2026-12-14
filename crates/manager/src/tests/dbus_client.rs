@@ -1285,7 +1285,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 12,
+            protocol: 13,
         })),
         "the version this manager answers"
     );
@@ -6111,4 +6111,126 @@ pub(crate) fn gq2c_the_dbus_client_reads_the_row() {
     assert_eq!(row.queue_wait.value.as_deref(), Some("45"));
     assert_eq!(row.in_flight.effective, 32);
     assert!(!row.revision.is_empty());
+}
+
+/// S17b: over D-Bus the client's copy lands the whole entry and answers the
+/// affected answer, a source the pool does not hold is the keyed refusal and
+/// writes nothing, and the `As` form rides the bff's account: a member's copy
+/// lands, a name outside `pai` and a caller that is not the bff are
+/// NotAuthorized.
+pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
+    use crate::manager::service::fakes::FakePasswords;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nn-gpu-layers = 20\ndevice = ROCm1\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    std::fs::write(
+        sys.join("server@srv1.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\nDevices = ROCm0,ROCm1\n",
+    )
+    .expect("server@srv1.ini");
+    std::fs::write(
+        sys.join("server@srcsrv.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8700\n",
+    )
+    .expect("server@srcsrv.ini");
+    std::fs::write(
+        sys.join("models.ini"),
+        real_model_files(
+            dir.path(),
+            "[b2c3d4e5]\nmodel = /models/b2c3d4e5.gguf\n\n[a1b2c3d4]\nmodel = /models/a1b2c3d4.gguf\n",
+        ),
+    )
+    .expect("models.ini");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let refused = |key: &'static str, values: &[&str]| -> ClientError {
+        ClientError::Invalid(Refusal {
+            key,
+            values: values.iter().map(|v| v.to_string()).collect(),
+        })
+    };
+
+    // ── The plain form: the entry, the answer, the refusal ───────────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let answer = on("add_instance_profile_model_from", &client, |c| {
+            c.add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+        });
+        assert_eq!(
+            answer,
+            Ok(pai_core::client::Affected::default()),
+            "the copy lands and answers the affected answer of a node with no \
+             instance running the profile"
+        );
+        assert_eq!(
+            pai_core::ini::section_keys(&pool(), "gpu/b2c3d4e5"),
+            vec![
+                ("n-gpu-layers".to_string(), "20".to_string()),
+                ("device".to_string(), "ROCm1".to_string()),
+            ],
+            "the entry holds the source's keys in the source's order: {}",
+            pool()
+        );
+        let before = pool();
+        let e = on("add_instance_profile_model_from refused", &client, |c| {
+            c.add_instance_profile_model_from("gpu", "a1b2c3d4", "src", "ghost")
+        });
+        assert_eq!(
+            e,
+            Err(refused("no-instance-profile-model", &["src", "ghost"])),
+            "a source model the source profile does not list, decoded as the \
+             keyed refusal"
+        );
+        assert_eq!(pool(), before, "the refused copy wrote the pool");
+    }
+
+    // ── The `As` form, on the bff's account ──────────────────────────────
+    {
+        let (c, _checked) = auth_core(":1.9", FakePasswords::new());
+        let (_server, client) = connect(&c, Some(":1.9"));
+        let client = Arc::new(client);
+        let answer = on(
+            "add_instance_profile_model_from as a member",
+            &client,
+            |c| {
+                c.acting_for("alice")
+                    .add_instance_profile_model_from("gpu", "a1b2c3d4", "src", "f6e5d4c3")
+            },
+        );
+        assert_eq!(
+            answer,
+            Ok(pai_core::client::Affected::default()),
+            "the member's copy, vouched for by the bff"
+        );
+        let e = on(
+            "add_instance_profile_model_from outside pai",
+            &client,
+            |c| {
+                c.acting_for("bob")
+                    .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+            },
+        );
+        assert_eq!(e, Err(ClientError::NotAuthorized), "a name outside pai");
+    }
+
+    // ── A caller that is not the bff: the `As` form is refused ───────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on(
+            "add_instance_profile_model_from from a desktop",
+            &client,
+            |c| {
+                c.acting_for("alice")
+                    .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+            },
+        );
+        assert_eq!(e, Err(ClientError::NotAuthorized), "not the bff's account");
+    }
 }

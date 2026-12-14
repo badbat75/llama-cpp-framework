@@ -914,6 +914,16 @@ fn manager_dbus_ip3a_instance_profiles_e2e() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn manager_dbus_s17b_model_from_e2e() {
+    // ── Manager over D-Bus: the model entry copy (S17b) ─────────────────
+    isolated(
+        "tests::manager_dbus_s17b_model_from_e2e",
+        crate::manager::dbus::manager_dbus_s17b_model_from_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manager_dbus_client_e2e() {
     // ── pai-core's client of the manager over D-Bus ─────────────────────
     // pai_core::client::dbus against the interface, peer to peer, no bus.
@@ -1367,6 +1377,26 @@ fn manager_pipe_client_cp1_copy_profile_e2e() {
     isolated(
         "tests::manager_pipe_client_cp1_copy_profile_e2e",
         pipe_client::manager_pipe_client_cp1_copy_profile_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s17b_the_pipe_client_round_trips_the_model_copy() {
+    // ── pai-core's client over a stream: the model entry copy (S17b) ─────
+    isolated(
+        "tests::s17b_the_pipe_client_round_trips_the_model_copy",
+        pipe_client::s17b_the_pipe_client_round_trips_the_model_copy,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s17b_the_dbus_client_round_trips_the_model_copy() {
+    // ── pai-core's D-Bus client: the model entry copy (S17b) ─────────────
+    isolated(
+        "tests::s17b_the_dbus_client_round_trips_the_model_copy",
+        dbus_client::s17b_the_dbus_client_round_trips_the_model_copy,
     );
 }
 

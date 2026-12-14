@@ -24611,6 +24611,13 @@ fn au1_instance_profile_entries_ask_tune() {
     );
     assert_eq!(
         au1_ask(&[], |m, who| m
+            .add_instance_profile_model_from(who, "p", "qwen", "p", "qwen")
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "add_instance_profile_model_from"
+    );
+    assert_eq!(
+        au1_ask(&[], |m, who| m
             .set_instance_profile_model(who, "p", "qwen", &[], "")
             .map(|_| ())),
         (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
