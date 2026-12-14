@@ -22,7 +22,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 
 ### Running Rust tests
 
-- Map a slice with `cargo test -p <crate> --lib --no-fail-fast` (`--no-fail-fast` BEFORE `--`); write the log to a file, grep `test result|Running|^error|panicked at`, judge from the output, never the exit code. The bff route families live in `crates/bff/tests/*.rs`: there the signal is `--test <file>` and `--lib` is only the compile check.
+- Map a slice with `cargo test -p <crate> --lib --no-fail-fast` (`--no-fail-fast` BEFORE `--`); write the log to a file, grep `test result|Running|^error|panicked at`, judge from the output, never the exit code. The bff route families live in `crates/bff/tests/*.rs`: there the signal is `--test <file>` and `--lib` is only the compile check. Pin a fe select option by its textContent, never by its value: the option/value encoding is the coder's.
 - One positional filter only; more go after `--`. `--test <file>` reaches an integration file (repeatable); `-- --exact` needs the FULL path (`tests::<phase>`, `<module>::tests::<name>`), take it from `-- --list`; prove a test exists with `-- --list | grep -c '^<name>:'`.
 - A family of e2e phases runs in one go with a bare word (`--lib -- ip3c`): each phase is its own isolated `#[test]` and prints its own first panic. Give the phase's `#[test]` the slice or module word so the filter reaches it (a module filter does not reach `tests::<name>`).
 - `xtask` is a binary crate: unit tests run with `--bins`; `linux/` and `windows/` compile on their OS only, so say which OS can prove a pin.
