@@ -94,21 +94,22 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 20. More instance profiles per model profile (user, 2026-12-14)
+### 20. The add form names the models the profile lists already (user, 2026-12-14)
 
-Waiting for the user's answer on which gap to close (question asked 2026-12-14).
+In progress: the designer's brief.
 
-The user A/B tests new settings of one model profile against the baseline: "voglio avere la
-possibilita di avere piu instance profile per ogni model profile" (user, 2026-12-14), after an
-earlier reading of the same request ("n di settings dello stesso profilo") was recorded here and
-proved the wrong reading, withdrawn. What the code allows today (checked 2026-12-14): a model
-profile can be listed by any number of instance profiles, the add's "already listed" refusal is
-within the profile only (`add_instance_profile_model`, `crates/manager/src/manager/service.rs`),
-and the model profile page's Used by lists them in the plural; the one entry per model per
-profile rule stays. The open question is which wall the user met: the path today (create a
-second instance profile, add the model, edit its entry, switch the instance between the two) or
-a missing shortcut for it. Done when: the user's answer names the wall; the slice or slices that
-close it are planned here; the user's A/B flow works end to end, pinned by tests.
+The user's A/B flow ("more instance profiles per model profile", user, 2026-12-14) works today:
+a model profile can be listed by any number of instance profiles and the add offers every
+unlisted one. The wall the user met is that the add form silently omits the models the profile
+lists already ("si blocca ... perche non offre qwen4", user, 2026-12-14; on this node the
+profile `llm` lists Qwen4-35B-A3B-Q8_0, and a copy of it lists it too, so the add offers
+nothing for it and says why not nowhere). The slice: the add form says which of the node's
+model profiles the profile lists already and links each to its entry row, where the settings
+are changed, instead of the silent drop; the one entry per model per profile rule stays. The
+designer's brief first (the form is what users see), then the tester's tests, the coder. Done
+when: the form names every listed model with its link, the unnamed drop (28 V2b.3) and the copy
+sources (brief 81) unchanged, pinned by tests; the user's flow reads as: new profile or copy,
+open the row, save, switch the instance between the profiles.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
