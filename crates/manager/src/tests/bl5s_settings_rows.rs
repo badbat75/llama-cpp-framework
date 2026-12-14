@@ -302,3 +302,36 @@ pub(crate) fn bl5s_3b_a_refused_port_names_no_wildcard_and_no_json_phase() {
     );
     assert_eq!(read_system("bff.ini"), BFF_BIND, "BL5s 3b: nothing written");
 }
+
+// ── BL5s leftover: a malformed value names the raw text ─────────────────
+
+/// BL5s leftover: a `web.listen` value that is no JSON object at all is
+/// refused `node-listen-invalid` naming the RAW text, judged before the
+/// `expected`: the revision here is the file's own, so only the malformed value
+/// decides the answer, and nothing is written.
+pub(crate) fn bl5s_a_malformed_json_value_is_refused_naming_the_raw_text_phase() {
+    let _dir = fresh_root();
+    write_system("bff.ini", BFF_BIND);
+    let m = mgr(FakeAuthority::new(true));
+    let revision = m.setting_revision("web.listen").expect("the revision");
+    let raw = "{\"bind\":";
+    let answer = m.set_node_setting(&Caller(DESKTOP.into()), "web.listen", raw, &revision);
+    let Err(ManagerError::Invalid(r)) = answer else {
+        panic!("BL5s leftover: a malformed value is refused, got {answer:?}");
+    };
+    assert_eq!(
+        r.key, "node-listen-invalid",
+        "BL5s leftover: the key of a listen save whose value is no address"
+    );
+    assert_eq!(
+        r.values,
+        vec![raw.to_string()],
+        "BL5s leftover: the argument is the raw text, got {:?}",
+        r.values
+    );
+    assert_eq!(
+        read_system("bff.ini"),
+        BFF_BIND,
+        "BL5s leftover: nothing written"
+    );
+}

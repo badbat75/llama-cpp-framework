@@ -4351,6 +4351,14 @@ fn bl2b_d3_a_stale_digest_on_a_bind_form_file_is_changed() {
 }
 
 #[test]
+fn bl2_bare_listen_expected_on_a_bind_form_file_is_changed() {
+    isolated(
+        "tests::bl2_bare_listen_expected_on_a_bind_form_file_is_changed",
+        crate::tests::bl2_bind::bl2_bare_listen_expected_on_a_bind_form_file_is_changed_phase,
+    );
+}
+
+#[test]
 fn bl2b_d3_the_revision_is_an_opaque_sha256_of_the_choice_lines() {
     isolated(
         "tests::bl2b_d3_the_revision_is_an_opaque_sha256_of_the_choice_lines",
@@ -4688,6 +4696,14 @@ fn bl5s_3b_a_refused_port_names_no_wildcard_and_no_json() {
     );
 }
 
+#[test]
+fn bl5s_a_malformed_json_value_is_refused_naming_the_raw_text() {
+    isolated(
+        "tests::bl5s_a_malformed_json_value_is_refused_naming_the_raw_text",
+        crate::tests::bl5s_settings_rows::bl5s_a_malformed_json_value_is_refused_naming_the_raw_text_phase,
+    );
+}
+
 // BL5u (ARCHITECTURE.md step 13f): the instance rows carry their urls.
 
 #[test]
@@ -4745,6 +4761,38 @@ fn bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url() {
     isolated(
         "tests::bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url",
         crate::tests::bl5u_instance_urls::bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1h_a_wildcard_hostname_gives_the_loopback_url() {
+    isolated(
+        "tests::bl5u_1h_a_wildcard_hostname_gives_the_loopback_url",
+        crate::tests::bl5u_instance_urls::bl5u_1h_a_wildcard_hostname_gives_the_loopback_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1i_an_ipv4_hostname_gives_its_url() {
+    isolated(
+        "tests::bl5u_1i_an_ipv4_hostname_gives_its_url",
+        crate::tests::bl5u_instance_urls::bl5u_1i_an_ipv4_hostname_gives_its_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1j_a_hostname_that_is_a_name_gives_no_url() {
+    isolated(
+        "tests::bl5u_1j_a_hostname_that_is_a_name_gives_no_url",
+        crate::tests::bl5u_instance_urls::bl5u_1j_a_hostname_that_is_a_name_gives_no_url_phase,
+    );
+}
+
+#[test]
+fn bl5u_1k_bind_wins_over_hostname() {
+    isolated(
+        "tests::bl5u_1k_bind_wins_over_hostname",
+        crate::tests::bl5u_instance_urls::bl5u_1k_bind_wins_over_hostname_phase,
     );
 }
 

@@ -999,3 +999,17 @@ fn bl5s_localhost_with_an_interface_keeps_the_loopback_url_first() {
         "bl5s: the interface's url is listed, got {got:?}"
     );
 }
+
+/// BL5s leftover: an IPv4 link-local address (169.254.x.x, a machine with no
+/// DHCP) is KEPT in the urls: only the IPv6 link-local is left out, a url of
+/// one needing a zone; the IPv4 one needs none.
+#[test]
+fn bl5s_an_ipv4_link_local_address_is_kept_in_the_urls() {
+    let machine = vec![iface("eno1", vec![v4(169, 254, 1, 10)])];
+    let got = urls(&bl5s_choice("eno1"), 23611, &machine);
+    assert_eq!(
+        got,
+        vec!["http://169.254.1.10:23611/".to_string()],
+        "BL5s leftover: the IPv4 link-local is kept, got {got:?}"
+    );
+}

@@ -211,3 +211,64 @@ pub(crate) fn bl5u_1g_a_port_zero_wildcard_hostname_row_answers_no_url_phase() {
         row.urls
     );
 }
+
+/// bl5u 1h (BL5u review leftover, normal port): a wildcard `Hostname` (the
+/// record's spelling of `::`) reads as the choice `all`: the loopback url on
+/// the row's port, the one url `all` gives.
+pub(crate) fn bl5u_1h_a_wildcard_hostname_gives_the_loopback_url_phase() {
+    let _root = fresh_root();
+    seed(&section("Hostname = [::]\n"));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, PORT, "bl5u 1h: the row's port, got {row:?}");
+    assert_eq!(
+        row.urls,
+        vec!["http://127.0.0.1:23630/".to_string()],
+        "bl5u 1h: the wildcard reads as all, got {:?}",
+        row.urls
+    );
+}
+
+/// bl5u 1i (BL5u review leftover, normal port): an IPv4 `Hostname` literal
+/// gives its own url, on the row's port.
+pub(crate) fn bl5u_1i_an_ipv4_hostname_gives_its_url_phase() {
+    let _root = fresh_root();
+    seed(&section("Hostname = 192.168.1.5\n"));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, PORT, "bl5u 1i: the row's port, got {row:?}");
+    assert_eq!(
+        row.urls,
+        vec!["http://192.168.1.5:23630/".to_string()],
+        "bl5u 1i: the literal's url, got {:?}",
+        row.urls
+    );
+}
+
+/// bl5u 1j (BL5u review leftover, normal port): a `Hostname` that is a name,
+/// not a literal, gives no url: there is no single address to convert.
+pub(crate) fn bl5u_1j_a_hostname_that_is_a_name_gives_no_url_phase() {
+    let _root = fresh_root();
+    seed(&section("Hostname = fileserver\n"));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, PORT, "bl5u 1j: the row's port, got {row:?}");
+    assert!(
+        row.urls.is_empty(),
+        "bl5u 1j: a name gives no url, got {:?}",
+        row.urls
+    );
+}
+
+/// bl5u 1k (BL5u review leftover, normal port): `Bind` wins over `Hostname`:
+/// the row's urls are the choice's, the literal `Hostname` beside it gives no
+/// url of its own.
+pub(crate) fn bl5u_1k_bind_wins_over_hostname_phase() {
+    let _root = fresh_root();
+    seed(&section("Bind = localhost\nHostname = 192.168.1.5\n"));
+    let row = lab_row(&mgr());
+    assert_eq!(row.port, PORT, "bl5u 1k: the row's port, got {row:?}");
+    assert_eq!(
+        row.urls,
+        vec!["http://127.0.0.1:23630/".to_string()],
+        "bl5u 1k: the choice's urls, not the literal's, got {:?}",
+        row.urls
+    );
+}

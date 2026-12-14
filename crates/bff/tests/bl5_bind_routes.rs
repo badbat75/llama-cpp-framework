@@ -15,13 +15,13 @@
 //! - `moved_url` on a `web.listen` move: a `Host` literal that is one of the new
 //!   addresses is kept, otherwise the first url, and `localhost` keeps the
 //!   loopback literal;
-//! - the `bind-*` refusals are 422 `{key, args, field}`;
+//! - the `bind-*` refusals are 422 `{key, args, field}`, the Settings route's
+//!   `field` the setting's name and the instance route's `bind`;
 //! - the instance rows carry `bind` and `dynamicPort`.
 //!
 //! Assumptions (not in the design, named in the report): the bff resolves the
 //! bind choice against the manager's `NodeInterfaces` list, so the fake answers
-//! it; the instance address's `field` is present as a string (its value is an
-//! open point); `port` is a JSON number.
+//! it; `port` is a JSON number.
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -627,28 +627,40 @@ async fn bl5_4_settings_bind_refusals_are_422_with_key_args_and_field() {
     }
 }
 
-/// A `bind-*` refusal of the instance's address write is 422 with its key and
-/// args, and a `field` that is a string (the field's value is an open point).
+/// A `bind-*` refusal of the instance's address write is 422 `{key, args,
+/// field}`, the field `bind` for each of the four keys of the grammar, as the
+/// contract names it (`crates/bff/README.md`, `PUT /api/instances/{id}/address`).
 #[tokio::test]
 async fn bl5_4_instance_bind_refusal_is_422_with_key_args_and_field() {
-    let app = app();
-    app.refuse_with(ClientError::Invalid(Refusal {
-        key: "bind-interface-unknown",
-        values: vec!["wlan9".into()],
-    }));
-    let cookie = app.sign_in().await;
-    let body = r#"{"bind":"wlan9","port":8601,"dynamicPort":false}"#;
-    let r = app
-        .put("/api/instances/default/address", &cookie, None, body)
-        .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    let doc = r.json();
-    assert_eq!(doc["key"], json!("bind-interface-unknown"), "{doc}");
-    assert_eq!(doc["args"], json!(["wlan9"]), "{doc}");
-    assert!(
-        doc["field"].is_string(),
-        "a field names the refused input: {doc}"
-    );
+    let cases: [(&'static str, Vec<String>); 4] = [
+        ("bind-invalid", vec![]),
+        ("bind-loopback-interface", vec![]),
+        ("bind-interface-unknown", vec!["wlan9".into()]),
+        ("bind-no-address", vec![]),
+    ];
+    for (key, values) in cases {
+        let app = app();
+        app.refuse_with(ClientError::Invalid(Refusal {
+            key,
+            values: values.clone(),
+        }));
+        let cookie = app.sign_in().await;
+        let body = r#"{"bind":"wlan9","port":8601,"dynamicPort":false}"#;
+        let r = app
+            .put("/api/instances/default/address", &cookie, None, body)
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{key}: {}",
+            r.body
+        );
+        assert_eq!(
+            r.json(),
+            json!({"key": key, "args": values, "field": "bind"}),
+            "{key}"
+        );
+    }
 }
 
 // ── moved_url on a web.listen move ────────────────────────────────────────

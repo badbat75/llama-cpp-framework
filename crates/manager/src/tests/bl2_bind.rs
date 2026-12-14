@@ -781,6 +781,32 @@ pub(crate) fn bl2b_d3_a_stale_digest_on_a_bind_form_file_is_changed_phase() {
     assert_eq!(read_system("bff.ini"), BFF_BIND, "BL2b D3: nothing written");
 }
 
+/// BL2 leftover: the NS4 form of `expected`, the section's own `Listen` value,
+/// is accepted only while the file holds no `Bind`. A hand-edited file holding
+/// both a `Bind` and a `Listen` line refuses a literal save sending the bare
+/// Listen value as `Changed`, the file untouched: the revision is the only
+/// current form on a bind-form file.
+pub(crate) fn bl2_bare_listen_expected_on_a_bind_form_file_is_changed_phase() {
+    let _dir = fresh_root();
+    // A hand-edited state: `Bind` and a `Listen` line together, which no
+    // manager write holds (the bind form removes `Listen`, the literal form
+    // removes `Bind` and `Port`).
+    let seeded = "[Bff]\nBind = localhost\nListen = 127.0.0.1:23611\n";
+    write_system("bff.ini", seeded);
+    let m = mgr(FakeAuthority::new(true), FakeComponents::new());
+    let answer = m.set_node_setting(
+        &Caller(DESKTOP.into()),
+        "web.listen",
+        "127.0.0.1:23612",
+        "127.0.0.1:23611",
+    );
+    assert!(
+        matches!(answer, Err(ManagerError::Changed)),
+        "BL2: the bare Listen value on a bind-form file is stale: {answer:?}"
+    );
+    assert_eq!(read_system("bff.ini"), seeded, "BL2: nothing written");
+}
+
 /// BL2b D3: the revision is a SHA-256 hex of the section's `Bind`, `Port` and
 /// `Listen` lines, not the file's text: 64 lowercase hex digits, unmoved by a
 /// line outside those three, moved by a `Port` edit.

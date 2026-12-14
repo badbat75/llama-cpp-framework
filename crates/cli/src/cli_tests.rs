@@ -5551,6 +5551,44 @@ fn ns4b_pai_node_show_prints_each_setting_with_its_effective_value() {
     }
 }
 
+/// NS4b leftover: a row's `reason` reaches `pai node show` as its text, the
+/// key's cli.toml entry with its values filled in (the row travels the wire as
+/// `{key, args}`, the CLI renders it). Read in a child process, as the show pin
+/// above does.
+#[test]
+fn ns4b_pai_node_show_prints_a_rows_reason_as_its_text() {
+    const MARKER: &str = "PAI_NS4B_REASON_CHILD";
+    const PATH: &str = "cli::tests::ns4b_pai_node_show_prints_a_rows_reason_as_its_text";
+    if std::env::var(MARKER).is_ok_and(|m| m == PATH) {
+        let mut reply = ns4b_reply();
+        // The third row is `node.engine-ports`, the key `engine-ports-invalid`
+        // belongs to, with one `{0}` in cli.toml.
+        reply.settings[2].reason = Some(pai_core::client::Reason {
+            key: "engine-ports-invalid".into(),
+            args: vec!["9-1".into()],
+        });
+        ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("NS4b: show answers");
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", PATH, "--nocapture"])
+        .env(MARKER, PATH)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child did not run exactly one passing test:\n{stdout}\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let value = "9-1".to_string();
+    let expected = strings::fill("engine-ports-invalid", &[&value]);
+    assert!(
+        stdout.contains(&expected),
+        "NS4b: the reason is printed as its text, want {expected:?}: {stdout}"
+    );
+}
+
 /// NS5c: `web-listen` is a `pai node set` setting, and the parse of its value
 /// takes the address as the other settings do.
 #[test]
@@ -6527,6 +6565,118 @@ fn bl5s_4b_a_moved_port_prints_the_restart_notice() {
     assert!(
         stdout.contains(BL5S_NOTICE),
         "bl5s 4b: a moved port prints the notice: {stdout}"
+    );
+}
+
+/// BL5s leftover: a legacy row (the file holds the earlier `Listen` line and no
+/// `Bind`: the row carries `legacy` and no `bind`) prints the restart notice:
+/// the choice the save writes is a new address for the node whatever the line
+/// it replaces. Run in a child process, as the 4a and 4b pins do.
+#[test]
+fn bl5s_4c_a_legacy_row_prints_the_restart_notice() {
+    const PATH: &str = "cli::tests::bl5s_4c_a_legacy_row_prints_the_restart_notice";
+    if ns5c_in_child(PATH) {
+        let mut reply = ns4b_reply();
+        // The manager's legacy row (`listen_choice`): no `Bind`, the `Listen`
+        // literal as `legacy` and as the value, its port, the section's
+        // revision.
+        let web = &mut reply.settings[0];
+        web.value = Some("0.0.0.0:24601".into());
+        web.effective = Some("0.0.0.0:24601".into());
+        web.bind = None;
+        web.port = Some(24601);
+        web.legacy = Some("0.0.0.0:24601".into());
+        web.revision = Some("r1".into());
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &[
+                "node",
+                "set",
+                "web-listen",
+                "--bind",
+                "localhost",
+                "--port",
+                "23611",
+            ],
+        )
+        .expect("BL5s leftover: the write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains(BL5S_NOTICE),
+        "BL5s leftover: a legacy row prints the notice: {stdout}"
+    );
+}
+
+/// BL5s leftover: a missing row (the `bff.ini` file absent, the manager
+/// answering the row with no value, no bind, no port and no revision) prints
+/// the restart notice: no choice is held, so whatever the save writes moves the
+/// node. Run in a child process, as the 4a and 4b pins do.
+#[test]
+fn bl5s_4d_a_missing_row_prints_the_restart_notice() {
+    const PATH: &str = "cli::tests::bl5s_4d_a_missing_row_prints_the_restart_notice";
+    if ns5c_in_child(PATH) {
+        let mut reply = ns4b_reply();
+        // The manager's row for an absent file (`listen_row` with no text): no
+        // value, the install's default as effective, no choice fields.
+        let web = &mut reply.settings[0];
+        web.value = None;
+        web.effective = Some("127.0.0.1:23601".into());
+        web.bind = None;
+        web.port = None;
+        web.legacy = None;
+        web.revision = None;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &[
+                "node",
+                "set",
+                "web-listen",
+                "--bind",
+                "localhost",
+                "--port",
+                "23611",
+            ],
+        )
+        .expect("BL5s leftover: the write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains(BL5S_NOTICE),
+        "BL5s leftover: a missing row prints the notice: {stdout}"
+    );
+}
+
+/// BL5 review leftover: the notice follows the choice or the port, either one:
+/// a moved choice (a different bind, the same port) prints the restart notice
+/// too. Run in a child process, as the 4a and 4b pins do.
+#[test]
+fn bl5s_4e_a_moved_choice_prints_the_restart_notice() {
+    const PATH: &str = "cli::tests::bl5s_4e_a_moved_choice_prints_the_restart_notice";
+    if ns5c_in_child(PATH) {
+        // The row holds `localhost, 23611`; the save writes `eno1` on the same
+        // port: the choice moved, the port did not.
+        ns4b_run(
+            NodeSettingsFake::new(bl5s_reply()),
+            &[
+                "node",
+                "set",
+                "web-listen",
+                "--bind",
+                "eno1",
+                "--port",
+                "23611",
+            ],
+        )
+        .expect("BL5s 4e: the write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains(BL5S_NOTICE),
+        "BL5s 4e: a moved choice prints the notice: {stdout}"
     );
 }
 

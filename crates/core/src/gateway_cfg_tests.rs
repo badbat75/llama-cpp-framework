@@ -339,6 +339,32 @@ fn bl2b_d1_gateway_interface_listens_on_its_first_ipv4_at_port() {
     );
 }
 
+/// BL2 leftover: the single-address reader reads `localhost` as the IPv4
+/// loopback on `Port` (the full-set reader lists both loopbacks, BL4 1).
+#[test]
+fn bl2b_d1_gateway_localhost_reads_the_ipv4_loopback() {
+    let config = parse("[Gateway]\nBind = localhost\nPort = 23601\n").expect("parses");
+    assert_eq!(
+        config.listen,
+        "127.0.0.1:23601".parse::<SocketAddr>().expect("address"),
+        "BL2 leftover: localhost is 127.0.0.1 on Port"
+    );
+}
+
+/// BL2 leftover: the single-address reader reads an interface with no IPv4
+/// address as the loopback fallback (an IPv6-only address gives the reader no
+/// IPv4, and the rule falls back to 127.0.0.1).
+#[test]
+fn bl2b_d1_gateway_an_ipv6_only_interface_reads_the_loopback_fallback() {
+    let config =
+        parse_over("[Gateway]\nBind = wlan0\nPort = 23601\n", &bl4_machine()).expect("parses");
+    assert_eq!(
+        config.listen,
+        "127.0.0.1:23601".parse::<SocketAddr>().expect("address"),
+        "BL2 leftover: an IPv6-only interface falls back to the loopback"
+    );
+}
+
 /// BL2b D1: `listen_at` reads a bind-form `gateway.ini` on disk the same way.
 #[test]
 fn bl2b_d1_gateway_listen_at_reads_a_bind_form_file_on_its_port() {
