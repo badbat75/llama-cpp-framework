@@ -9,19 +9,18 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ### Before designing, and when reviewing a slice
 
-- Read `PLAN.md` step 10: it holds the bff's decisions with their dates. Read it before designing
-  anything the web UI touches.
-- Before inventing a framework key for `models.ini`, grep llama.cpp's `common/arg.cpp` for a native
-  option: v1.0.0 has `--tags` (preset key `tags`, listed in the router's `/models`) and `--alias`.
+- Read `PLAN.md` step 10 (the bff's decisions, with their dates) before designing anything the web UI touches.
+- Before inventing a framework key for `models.ini`, grep llama.cpp's `common/arg.cpp` for a native option
+  (`--tags`, `--alias`): a key llama.cpp already reads is not a new one.
 - Write the design in `ARCHITECTURE.md`, then update the drawn views ("Drawn views").
-- Read each commit with `git show <commit> -- <path>`, and the working tree with
-  `git diff HEAD -- crates/<x>`. The manager's guarded methods sit in `service.rs` around `authorize_as`,
-  `check_principal`, `record_action`; the pipe parser is `manager/pipe.rs` `Request::parse`.
-- Check every edge-case clause of the design text against the code, not only the "done when" list: a
-  clause in the design and in no done-when item is the one that goes unbuilt.
-- Check every new reader of an instance's server file goes through `paths::instance_server_profile`,
-  and that its test names a server profile different from the instance id.
-- For a render-based check, look for an e2e that calls `set_model_profile`, not only `write_file`.
+- Read each commit with `git show <commit> -- <path>` and the tree with `git diff HEAD -- crates/<x>`. The
+  manager's guarded methods sit in `service.rs` around `authorize_as`, `check_principal`, `record_action`;
+  the pipe parser is `manager/pipe.rs` `Request::parse`.
+- Check every edge-case clause of the design text against the code, not only the "done when" list: a clause
+  in no done-when item is the one that goes unbuilt.
+- Every new reader of an instance's server file goes through `paths::instance_server_profile`, and its test
+  names a server profile different from the instance id. For a render-based check, look for an e2e that
+  calls `set_model_profile`, not only `write_file`.
 
 ### The manager and its protocol
 
@@ -88,7 +87,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   renders the WHOLE file from `ServerConfig` (`server_cfg::render_for`): any key a client writes needs
   a field in the struct that renders it, or a save drops it.
 
-### Config files as llama.cpp v1.0.0 reads them
+### Config files as llama.cpp reads them
 
 - The last line of a key wins, keys are exact case, a repeated `[X]` header starts the section afresh
   (`common/preset.cpp` `parse_ini_from_file`); every arg spelling is a key (`c` and `ctx-size` are one
@@ -194,13 +193,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   go through the manager (root on Linux, LocalSystem on Windows).
 - polkit cannot authorize a user who has no process: its subjects are a process, a session or a bus
   name (polkit Authority interface, "Subject"). For a vouched user the manager checks `pai` itself.
-- Dropping root, checked in sources: systemd sends polkit the `unit` and `verb` for unit jobs (v226+,
-  `unit_polkit_details`) but NO details for `manage-unit-files` (`dbus-util.c`), so enable cannot be
-  scoped to a unit; polkit lets a non-root daemon check another user's subject only through the
-  action's `org.freedesktop.policykit.owner` annotation; Windows `SERVICE_CHANGE_CONFIG` and
-  `SC_MANAGER_CREATE_SERVICE` are admin-equivalent, while `LogonUserW` and `NetUserGetLocalGroups` need
-  no privilege; a pipe client at `SECURITY_IDENTIFICATION` needs no `SeImpersonatePrivilege` on the
-  server.
+- Dropping root, checked in sources: systemd sends polkit the `unit` and `verb` for unit jobs (v226+) but NO
+  details for `manage-unit-files`, so enable cannot be scoped to a unit; polkit lets a non-root daemon check
+  another user's subject only through the action's `org.freedesktop.policykit.owner` annotation; Windows
+  `SERVICE_CHANGE_CONFIG`/`SC_MANAGER_CREATE_SERVICE` are admin-equivalent, `LogonUserW` and
+  `NetUserGetLocalGroups` need no privilege; a pipe client at `SECURITY_IDENTIFICATION` needs no
+  `SeImpersonatePrivilege` on the server.
 - systemd re-applies `StateDirectoryMode=` to EVERY listed `StateDirectory=` at each start and chowns
   one recursively to `User=`/`Group=` when the owner differs (systemd.exec(5)): a mode or group set by
   tmpfiles on such a folder is undone, so keep shared folders (the models folder, group `pai`) out of it.
@@ -223,17 +221,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ### Cross-machine, downloads and the director
 
-- Cross-machine designs: ARCHITECTURE.md part 2 has the sources and the decisions (D-Bus non-local TCP
-  is deprecated and unprotected, so it is rejected; the OpenSSH server is in the box only on Windows
-  Server 2025; kubeadm's SPKI-hash check is the precedent for join codes). The nodes use the director's
-  private CA, not pinning (since 2026-11-21): rustls 0.23 `WebPkiClientVerifier` takes CRLs
-  (`with_crls`), `export_keying_material` binds a MAC to one connection, rcgen 0.14 parses CSRs
-  (`from_der`, feature `x509-parser`); rcgen's CRL writer is unverified. Leaves last 90 days, renewed
-  from 30 days before, every 5 min while connected, at once on reconnection. CA decisions (user,
-  2026-11-21): plain 0600 key file (backups carry it, manual passphrase export only), no grace for an
-  expired node (rejoin), P-256, CA 5 years rotated at 4, no offline root. The user overrode two
-  security recommendations that day (the key's path, the key at rest): state the exposure plainly and
-  let them choose.
+- Cross-machine: ARCHITECTURE.md part 2 holds the sources and decisions (D-Bus non-local TCP rejected as
+  deprecated and unprotected; OpenSSH only on Windows Server 2025; kubeadm's SPKI-hash check is the
+  join-code precedent). Nodes use the director's private CA, not pinning (2026-11-21): rustls 0.23
+  `WebPkiClientVerifier` takes CRLs, `export_keying_material` binds a MAC to one connection, rcgen 0.14
+  parses CSRs (`from_der`), its CRL writer unverified. Leaves last 90 days, renewed from 30 days before,
+  every 5 min while connected. CA decisions (user, 2026-11-21): plain 0600 key file, no grace for an
+  expired node (rejoin), P-256, CA 5 years rotated at 4, no offline root; the user overrode two security
+  recommendations that day, so state the exposure plainly and let them choose.
 - The user wants one codebase for the director, so keep the separation in process, account and files (a
   director at euid 0 refuses to start; `serve` never reads its state). Roles come by subcommand, never
   by a writable config key: a file would let one write move the CA into the root process.
