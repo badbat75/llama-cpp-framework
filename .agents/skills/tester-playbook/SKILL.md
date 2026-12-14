@@ -117,6 +117,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - `pai_core::strings`' reader is process-wide: the first `manager::run()` flips it to `cli.toml` for the run.
 - A page whose sections arrive with the read has no `h2` at open: await a heading the read renders.
 - The page's effects run after the commit a fetch resolved: a shortcut or title pinned right after an open needs one `await act(async () => {})` or `waitFor`.
+- To pin an attribute a review says is missing beside one the code already sets from the same state, `waitFor` the present attribute first, then assert the missing one synchronously: the red is the missing attribute, never a timing flake (S17e D2, 2026-12-14).
 - Take a card, a toggle or a tab stop by its title, never by its index in a shared list; anchor a class regex (`\.ot-`), a substring matches new classes.
 - A busy or focus pin follows the criterion the brief cites: read it before writing a second behaviour for the same control.
 - `arrived()`'s focus pin is vacuous when PageHeading reuses the h1 and focus already sits on it (a page's failure state): focus the trigger before the action. A stay-pin a brief asks for ("the focus staying on the h1") is exempt, there is no move to prove (tester, 2026-12-13).
