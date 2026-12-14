@@ -92,8 +92,10 @@ One page states a fact in full; the others carry one line and link there.
 - Do not merge the two CPU counts: `limits.Threads` is the bff's own count, the node's `cpuThreads` the
   manager's. Memory is judged against the server profile's `Devices`, not the node.
 - `docs/` publishes only top-level `.md` and `docs/assets`; `docs/architecture/*.html` (hand-drawn SVG) and
-  `docs/flyer/` are read by no check. An SVG edit: fit the label to its `rect` (`.t-small` about 5.5 px a
-  character, `.t-title` about 7.5), and move its "Source: ... <date>" only when the built parts were checked.
+  `docs/flyer/` are read by no check, `docs-site --check` included. Verify an SVG edit by XML-parsing every
+  `<svg>` block and rendering the figure with the fe/ux Playwright chromium, which catches a text or edge
+  collision. Fit a label to its `rect` (`.t-small` about 5.5 px a character, `.t-title` about 7.5), and move
+  its "Source: ... <date>" only when the built parts were checked.
 
 ### Grep the repeats
 

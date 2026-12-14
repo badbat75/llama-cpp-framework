@@ -103,7 +103,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   lib without tests, so a `#[cfg(test)]`-only caller leaves it dead.
 - Text pins read code with whole-line comments dropped and production cut at the first `#[cfg(test)]`; a
   pin counting a literal also counts a comment, and `!body.contains("name()")` matches a longer name ending
-  that way (`default_build_root()`).
+  that way (`default_build_root()`). Before folding a helper out of a file those pins read, grep the pins: a
+  moved literal reddens one.
 
 ### bff (Rust)
 
