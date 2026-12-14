@@ -140,6 +140,8 @@
   "instance-profile-models-copy-choose": "Choose a model entry",
   "instance-profile-model-added-copied": "{0} added from {1}.",
   "instance-profile-models-load-failed": "The model profiles could not be read.",
+  "instance-profile-models-already": "Open a listed model to change its settings:",
+  "instance-profile-models-add-hide": "Hide listed model profiles",
   "instance-profile-entry-back": "Instance profile {0}",
   "instance-profile-entry-summary": "In the instance profile {0}, on the server profile {1}.",
   "instance-profile-entry-model-link": "Model profile {0}",

@@ -25,7 +25,7 @@ import {
   sessionEnded,
   sessionRevoked,
 } from './api.ts'
-import { FieldError, Hint } from './Field.tsx'
+import { Check, FieldError, Hint } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import {
   NamesFailed,
@@ -922,6 +922,9 @@ function ModelSection({
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  // The hide flag of the listed-models block (82): unchecked at every opening,
+  // it sends nothing and is never disabled.
+  const [hideListed, setHideListed] = useState(false)
   // The add's Start from (81): the choice, the pool rows the copy picker lists
   // (null while its read is awaited, failed or malformed), the chosen pair and
   // the words under the copy select; and the read's number, so an answer that
@@ -976,6 +979,13 @@ function ModelSection({
     )
   const pickerUnread = unnamedLeft && !namesAbove
   const nameOfModel = (id: string) => refName(names, 'model', id)
+  // The add's block (82): the listed models the names store names, in the page
+  // read's order; a listed model with no name is out (28 V2b.3), and while the
+  // names are unread the list is empty. The flag and the block render only when
+  // the pool read answered: the loading and failure branches show neither.
+  const listedNamed = listed.filter((id) => names.nameOf('model', id) !== null)
+  const showListed =
+    pool !== null && !('failed' in pool) && listedNamed.length > 0
 
   // The copy sources (81, brief 81 1.2): every (row, model) in the pool's order
   // then the file's; a pair missing either name is not offered (28 V2b.3), and
@@ -996,7 +1006,8 @@ function ModelSection({
     name: `${pair.profile} · ${pair.modelName}`,
   }))
 
-  /** The add's choice back to rest: the defaults radio, no pair, no words. */
+  /** The add's choice back to rest: the defaults radio, no pair, no words, the
+   *  hide flag off (82: no persistence). */
   function resetAdd() {
     setChosen('')
     setError('')
@@ -1004,6 +1015,7 @@ function ModelSection({
     setFrom('')
     setFromError('')
     setSourceRows(null)
+    setHideListed(false)
   }
 
   /** The `+`: the form opens with its choice at rest, and one read of the copy
@@ -1402,104 +1414,136 @@ function ModelSection({
               </>
             )
           ) : (
-            <>
-              <div className="field">
-                <div className="field-label">
-                  <label htmlFor={`${fieldId}-add-control`}>
-                    {t('instance-profile-models-add-label')}
-                  </label>
-                </div>
-                <div className="field-control">
-                  <select
-                    id={`${fieldId}-add-control`}
-                    value={chosen}
-                    aria-disabled={sending || undefined}
-                    aria-invalid={error === '' ? undefined : true}
-                    aria-describedby={
-                      error === '' ? undefined : `${fieldId}-add-error`
-                    }
-                    onChange={(e) => {
-                      setChosen(e.target.value)
-                      setError('')
-                    }}
-                  >
-                    <option value="">
-                      {t('instance-profile-models-add-choose')}
-                    </option>
-                    {left.map((id) => (
-                      <option key={id} value={id}>
-                        {nameOfModel(id)}
-                      </option>
-                    ))}
-                  </select>
-                  {/* The words under the select: the field is one flex row that
-                      wraps, and `.field-control .field-error` gives the line a
-                      row of its own, so the refusal the select answers sits
-                      right under it at every width (the designer's advice with
-                      the IP6b review). */}
-                  {error !== '' && (
-                    <FieldError
-                      id={`${fieldId}-add-error`}
-                      text={error}
-                      alert
-                    />
-                  )}
-                </div>
+            <div className="field">
+              <div className="field-label">
+                <label htmlFor={`${fieldId}-add-control`}>
+                  {t('instance-profile-models-add-label')}
+                </label>
               </div>
-              {/* The Start from choice and the copy picker (81): with a named
-                  pair the fieldset offers the two sources and CopyField the
-                  pairs, mounted behind `hidden` while the defaults is checked
-                  so the pair survives a switch; with none, the form is what it
-                  is today. */}
-              {pairs.length > 0 && (
-                <StartFromRadios
-                  id={`${fieldId}-add-source`}
-                  source={source}
-                  onSource={setSource}
-                  firstLabel={t('instance-profile-models-source-defaults')}
-                  copyLabel={t('instance-profile-models-source-copy')}
-                  showCopy
-                />
-              )}
-              {pairs.length > 0 && (
-                <CopyField
-                  id={`${fieldId}-add-copy`}
-                  label={t('instance-profile-models-copy-from')}
-                  hint={t('instance-profile-models-copy-hint')}
-                  choose={t('instance-profile-models-copy-choose')}
-                  options={pairOptions}
-                  value={from}
-                  error={fromError === '' ? undefined : fromError}
-                  hidden={source !== 'copy'}
-                  ariaDisabled={sending || undefined}
-                  onValue={(value) => {
-                    setFrom(value)
-                    setFromError('')
+              <div className="field-control">
+                <select
+                  id={`${fieldId}-add-control`}
+                  value={chosen}
+                  aria-disabled={sending || undefined}
+                  aria-invalid={error === '' ? undefined : true}
+                  aria-describedby={
+                    error === '' ? undefined : `${fieldId}-add-error`
+                  }
+                  onChange={(e) => {
+                    setChosen(e.target.value)
+                    setError('')
                   }}
-                />
-              )}
-              {/* The buttons stay last whatever the choice shows (brief 81
-                  1.1), the create forms' place for them. */}
-              <div className="save-actions">
-                <button
-                  type="button"
-                  id={`${fieldId}-add-button`}
-                  className="primary"
-                  aria-disabled={sending ? 'true' : undefined}
-                  onClick={() => void add()}
                 >
-                  {t('instance-profile-models-add-button')}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-disabled={sending ? 'true' : undefined}
-                  onClick={closeAdd}
-                >
-                  {t('confirm-cancel')}
-                </button>
+                  <option value="">
+                    {t('instance-profile-models-add-choose')}
+                  </option>
+                  {left.map((id) => (
+                    <option key={id} value={id}>
+                      {nameOfModel(id)}
+                    </option>
+                  ))}
+                </select>
+                {/* The words under the select: the field is one flex row that
+                    wraps, and `.field-control .field-error` gives the line a
+                    row of its own, so the refusal the select answers sits
+                    right under it at every width (the designer's advice with
+                    the IP6b review). */}
+                {error !== '' && (
+                  <FieldError id={`${fieldId}-add-error`} text={error} alert />
+                )}
               </div>
+            </div>
+          )}
+          {/* 82.1 and 82.2: the block the add names the listed models in, below
+              the field (or the add-none text, or the names-failed line) and
+              above the buttons: the flag, then the lead and the list of the
+              named listed ones, each a link to its entry. The flag hides the
+              lead and the list (82.7); both render only when the names store
+              names the model and the pool read answered (82.4, 82.5). */}
+          {showListed && (
+            <>
+              {/* A bare div, no class and no style (82.1): a block box, so the
+                  flag sits on its own line in every branch (D2). */}
+              <div>
+                <Check
+                  id={`${fieldId}-add-hide`}
+                  text={t('instance-profile-models-add-hide')}
+                  checked={hideListed}
+                  onChange={setHideListed}
+                />
+              </div>
+              {!hideListed && (
+                <>
+                  <p>{t('instance-profile-models-already')}</p>
+                  <ul>
+                    {listedNamed.map((id) => (
+                      <li key={id}>
+                        <a href={instanceProfileModelHref(profile, id)}>
+                          {names.nameOf('model', id)}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </>
+          )}
+          {/* The Start from choice and the copy picker (81): with a named
+              pair the fieldset offers the two sources and CopyField the
+              pairs, mounted behind `hidden` while the defaults is checked
+              so the pair survives a switch; with none, the form is what it
+              is today. Only the select branch has a choice to make. */}
+          {left.length > 0 && pairs.length > 0 && (
+            <StartFromRadios
+              id={`${fieldId}-add-source`}
+              source={source}
+              onSource={setSource}
+              firstLabel={t('instance-profile-models-source-defaults')}
+              copyLabel={t('instance-profile-models-source-copy')}
+              showCopy
+            />
+          )}
+          {left.length > 0 && pairs.length > 0 && (
+            <CopyField
+              id={`${fieldId}-add-copy`}
+              label={t('instance-profile-models-copy-from')}
+              hint={t('instance-profile-models-copy-hint')}
+              choose={t('instance-profile-models-copy-choose')}
+              options={pairOptions}
+              value={from}
+              error={fromError === '' ? undefined : fromError}
+              hidden={source !== 'copy'}
+              ariaDisabled={sending || undefined}
+              onValue={(value) => {
+                setFrom(value)
+                setFromError('')
+              }}
+            />
+          )}
+          {/* The buttons stay last whatever the choice shows (brief 81
+              1.1), the create forms' place for them; the add-none state shows
+              no row: there the form has no action to take, every named action
+              is a link (the designer's ruling (a), 82.3). */}
+          {left.length > 0 && (
+            <div className="save-actions">
+              <button
+                type="button"
+                id={`${fieldId}-add-button`}
+                className="primary"
+                aria-disabled={sending ? 'true' : undefined}
+                onClick={() => void add()}
+              >
+                {t('instance-profile-models-add-button')}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                aria-disabled={sending ? 'true' : undefined}
+                onClick={closeAdd}
+              >
+                {t('confirm-cancel')}
+              </button>
+            </div>
           )}
         </form>
       )}

@@ -1214,6 +1214,28 @@ const STATES = [
     ],
   },
   {
+    // Brief 82 (S20a, section 5): the add form's listed-models block. The stub's
+    // `default` instance profile lists Qwen3-27B (stub.py INSTANCE_PROFILES) and
+    // the pool's other three are named, so the open form offers them in the
+    // select and names the listed one below it: the hide flag, the lead and the
+    // list of links. The chain waits for the flag, the lead and the list, so the
+    // state proves the block renders: `office` lists nothing and would render
+    // none of it (the 2026-12-14 lesson).
+    name: 'instance-profile-add-listed',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: IP_ADD, message: 'the section has its add (82)' },
+    ],
+    opens: [
+      { click: IP_ADD, then: 'main form select' },
+      { wait: 'main form input[id$="-add-hide"]' },
+      { wait: `main form p:has-text("${S['instance-profile-models-already']}")` },
+      { wait: 'main form ul li a' },
+    ],
+  },
+  {
     // Brief 26, slice IP6b (26.8, the brief's item 15): the confirm of a row's
     // minus, opened in place under the row of the widest model id of the pool.
     // The chain stops at the red verb: the check never removes an entry, so the

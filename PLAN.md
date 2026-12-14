@@ -96,25 +96,17 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ### 20. The add form names the listed models; create from a source carries the selected ones (user, 2026-12-14)
 
-Two slices.
-
-**S20a** (in progress: the designer's brief, fe/briefs/82): the add form silently omits the
-model profiles the profile lists already ("si blocca ... perche non offre qwen4", user,
-2026-12-14; on this node the profile `llm` lists Qwen4-35B-A3B-Q8_0, and a copy of it lists it
-too). The form gains the user's flag (user, 2026-12-14: "al massimo un flag nascondi model
-profile già in uso", placed in both forms by the user's answer the same day): with the flag on
-the listed ones stay out of the select as today; with it off the form names every listed model
-and links it to its entry row, where the settings are changed. The one entry per model per
-profile rule stays, and the flag's default is the designer's to set under one rule: the default
-state explains, never hides silently. Done when: both states pinned by tests, the unnamed drop
-(28 V2b.3) and the copy sources (brief 81) unchanged.
+S20a (the add form's flag and the listed-models block, brief fe/briefs/82) is built and closed
+2026-12-14; the record is `git log`.
 
 Open question for a later slice (the designer's advice, S20a review 2026-12-14): the add form's
 add-none and unnamedLeft branches close on Escape only, no visible close (pre-existing since 26.8).
 If the user wants a visible close for mouse users, a Cancel-only `.save-actions` row is the smallest
 fix; it is a new state shape, so its own slice, not S20a.
 
-**S20b** (architect design first): create from an existing profile carries the selected model
+**S20b** (design in ARCHITECTURE.md "The instance profile copy carries the chosen model
+profiles"; S20b-1 closed, S20b-2 in progress, S20b-3 to S20b-6 follow): create from an existing
+profile carries the selected model
 profiles, and the same flag. The user's words (2026-12-14): "voglio creare un nuovo instance
 profile da uno già esistente voglio che mi sia data la possibilità di selezionare il model
 profile selezionato nell'instance profile sorgente", then "Sì, selection + flag": the pains
