@@ -109,7 +109,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 ### bff (Rust)
 
 - Every body route gates and parses with `session::json_body` (its `*-malformed` 400 first); the session is
-  read before the body; a write with nothing to show gates the body before connecting.
+  read before the body; a write with nothing to show gates the body before connecting. A both-or-neither pair
+  of optional body fields reads presence with `names()` and values with `one_string`; `one_string` alone cannot
+  tell absent from non-text and silently takes the plain path on a non-text source.
 - Status mapping: a failed connect or a read is 503, a write that crossed and lost the manager 504 (the
   shared `timeout_answer`), a manager `NotAuthorized` on an `As` route 403, a keyed refusal relayed with its
   `key` and `values`. A degraded read still propagates `NotAuthorized` (never `unwrap_or_default` the
