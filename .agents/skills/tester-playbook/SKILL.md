@@ -11,8 +11,8 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 ### Before you start
 
 - Keep `CARGO_TARGET_DIR` set; when empty export the shared `~/.cache/private-ai/cargo-target` (the
-  `build/linux/cargo-target` fallback does not exist here, 2026-12-13). A cold dir is ~8 min of compiles,
-  not a hung test. Say which dir a run used.
+  `build/linux/cargo-target` fallback exists and is warm since 2026-12-14). A cold dir is ~8 min of
+  compiles, not a hung test. Say which dir a run used.
 - `pai-app`/`pai-cli` need `PRIVATE_AI_LLAMA_CPP_DIR` = the recorded build root's clone (`llama_cpp_dir`
   in `build/linux/config-build.*`), else `build.rs` dies on `llama-arch.cpp`, reading as a broken check.
 - Check a reported red against the checkout (`ls`, `git log`, `grep -rn <test-name> crates`): a file, commit or test that is not here is not this session's red. Report the mismatch.
