@@ -1019,7 +1019,13 @@ function GatewayBody({
             {unit.enabled ? t('instances-boot-on') : t('instances-boot-off')}
           </span>
         </span>
-        <span id="settings-gateway-state">
+        {/* 80.2a: while the stale-state line shows, the state the page can no
+            longer read draws in the sheet's inactive colour: the word takes
+            `.muted`, and the dot's rules sit with the shape rules. */}
+        <span
+          id="settings-gateway-state"
+          className={stale !== null ? 'muted' : undefined}
+        >
           <StateShape state={unit.state} />
           {stateLabel(unit.state)}
         </span>
@@ -1030,7 +1036,17 @@ function GatewayBody({
       <p id="settings-gateway-hint" className="intro">
         {t('settings-gateway-hint')}
       </p>
-      <p role="status" id="settings-gateway-status">
+      {/* 80.1: when both lines show, the note is the line the eye reads and
+          this sentence takes `.visually-hidden`: it leaves the visual flow and
+          stays in the accessibility tree, so role="status" still announces the
+          change once (4.1.3). With one line only, each renders as today. */}
+      <p
+        role="status"
+        id="settings-gateway-status"
+        className={
+          status !== '' && note !== null ? 'visually-hidden' : undefined
+        }
+      >
         {status}
       </p>
       {note !== null && <p id="settings-gateway-note">{note}</p>}

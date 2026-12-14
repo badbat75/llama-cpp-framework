@@ -563,7 +563,15 @@ export default function InstancePage({
             <div className="instance-header">
               <p className="engine">{t('instance-engine', instance.engine)}</p>
               <AddressLine instance={instance} />
-              <p className="instance-state">
+              {/* 80.2a: while the stale-state line shows, the state the page
+                  can no longer read draws in the sheet's inactive colour: the
+                  word takes `.muted`, and the dot's rules sit with the shape
+                  rules. */}
+              <p
+                className={
+                  stale !== null ? 'instance-state muted' : 'instance-state'
+                }
+              >
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
               </p>

@@ -1696,7 +1696,9 @@ const STATES = [
     // folder, so both show their kept line. No sideways scroll at 320 px, and
     // the three pickers' spacing is the designer's to read (38 F.11).
     name: 'model-profile-pickers',
-    probe: 'picker-spacing',
+    // 80.4b (ruled keep): Browse stays on its own line under each combobox, not
+    // beside it, beside the picker spacing `picker-spacing` pins.
+    probe: ['picker-spacing', 'browse-under'],
     set: 'session=admin',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
@@ -2307,7 +2309,9 @@ const STATES = [
     // each fresh value under its field with Use this value, the bar's alert
     // naming both fields.
     name: 'model-profile-rebased',
-    probe: 'clash-geometry',
+    // 80.4a: the changed-elsewhere value reflows inside the line (no sideways, no
+    // overflow, and it wraps at 320 px) beside the clash geometry `clash-geometry` pins.
+    probe: ['clash-geometry', 'elsewhere-wrap'],
     set: 'session=admin&conflict=1&moved=0',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
@@ -4055,7 +4059,9 @@ const STATES = [
     set: 'session=admin&settings=ok&stale=on',
     hash: '#/settings/gateway',
     clock: true,
-    probe: 'gateway-switch-row',
+    // 80.2a: while the stale line shows, the Switch's state word and dot draw in
+    // the muted inactive colour beside the row geometry `gateway-switch-row` pins.
+    probe: ['gateway-switch-row', 'stale-muted'],
     opens: [
       { wait: 'table.gateway-keys tbody tr >> nth=1' },
       {
@@ -4081,6 +4087,10 @@ const STATES = [
     set: 'session=admin&stale=on',
     hash: '#/instances/default',
     clock: true,
+    // 80.2a and 80.2b: the running state word and its dot draw in the muted
+    // inactive colour while the line shows, and the stale Notice takes the hints'
+    // reading width instead of stretching across the header.
+    probe: ['stale-muted', 'instance-notice'],
     opens: [
       { wait: '.instance-header p:has(+ div.stale-state[role="status"])' },
       {
@@ -6528,6 +6538,139 @@ async function tileFailureWhole(page, width) {
   }, width)
 }
 
+/** Brief 80 (80.2a): while the Stale state line shows, the state word and its dot
+ *  on the two polled pages (Settings > Gateway's #settings-gateway-state, the
+ *  instance page's .instance-state) draw in the sheet's inactive colour, --muted:
+ *  the word by the `.muted` class the markup adds, the dot by the tokens the shape
+ *  rules read (--success, --warning, --danger), which the state element's 80.2a
+ *  rule overrides to --muted. The stopped and unknown states are natively muted,
+ *  so they read --muted either way; what pins the rule is the instance page's
+ *  running dot, muted only through the override. Gated on the stale line: away
+ *  from it the state keeps its own colour, which is not what this probes. */
+async function staleMuted(page, width) {
+  return page.evaluate((w) => {
+    const stale = document.querySelector('.stale-state[role="status"] p.notice')
+    if (stale === null) return []
+    const found = []
+    // The sheet's inactive colour at this width and theme: a span that reads it.
+    const ref = document.createElement('span')
+    ref.style.color = 'var(--muted)'
+    document.body.appendChild(ref)
+    const muted = getComputedStyle(ref).color
+    ref.remove()
+    // The dot's painted colour: its fill when there is one, else its ring.
+    const painted = (dot) => {
+      const cs = getComputedStyle(dot)
+      return cs.backgroundColor === 'rgba(0, 0, 0, 0)' ? cs.borderTopColor : cs.backgroundColor
+    }
+    const states = [
+      ['gateway state', document.getElementById('settings-gateway-state')],
+      ['instance state', document.querySelector('.instance-state')],
+    ].filter(([, el]) => el !== null)
+    if (states.length === 0)
+      return [`stale-muted: no state element on the page at ${w} px (80.2a)`]
+    for (const [name, el] of states) {
+      const word = getComputedStyle(el).color
+      if (word !== muted)
+        found.push(`stale-muted: the ${name} word is ${word}, not the muted ${muted}, at ${w} px (80.2a)`)
+      const dot = el.querySelector('.shape')
+      if (dot === null) {
+        found.push(`stale-muted: the ${name} has no dot at ${w} px (80.2a)`)
+      } else {
+        const colour = painted(dot)
+        if (colour !== muted)
+          found.push(`stale-muted: the ${name} dot is ${colour}, not the muted ${muted}, at ${w} px (80.2a)`)
+      }
+    }
+    return found
+  }, width)
+}
+
+/** Brief 80 (80.2b): the instance page's stale Notice stops stretching across the
+ *  header and takes the hints' reading width: its box is at most
+ *  min(16rem, 100vw - 16px) wide at 1280 px and at 320 px, matching the page's
+ *  other small text. The sideways scroll the cap keeps away is the check's own
+ *  sideways probe; this pins the box against the cap. */
+async function instanceNotice(page, width) {
+  return page.evaluate((w) => {
+    const notice = document.querySelector('.instance-header > div[role="status"] .notice')
+    if (notice === null) return []
+    const cap = Math.min(
+      16 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+      window.innerWidth - 16,
+    )
+    const box = notice.getBoundingClientRect()
+    if (box.width > cap + 0.5)
+      return [
+        `instance-notice: the Notice is ${box.width.toFixed(1)} px wide, over the ${cap.toFixed(1)} px cap, at ${w} px (80.2b)`,
+      ]
+    return []
+  }, width)
+}
+
+/** Brief 80 (80.4a): the "Changed elsewhere to ..." value reflows: no sideways
+ *  scroll at any width, and at 320 px it wraps rather than runs on one line, so
+ *  the <wbr> break hints (pinned in ElsewhereBreak80.test.tsx) and the
+ *  overflow-wrap fallback keep a long value inside the page. The value's box is
+ *  not measured per span: an inline span has no client box (clientWidth 0 in
+ *  every engine) and its scrollWidth is not comparable across them (0 in
+ *  Chromium, the content width in Firefox), so the page's own sideways scroll is
+ *  the overflow signal that holds in all three. */
+async function elsewhereWrap(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const spans = [...document.querySelectorAll('main p.field-elsewhere span.mono')]
+    if (w === 320 && spans.length > 0) {
+      const wrapped = spans.some((span) => {
+        const range = document.createRange()
+        range.selectNodeContents(span)
+        const tops = new Set(
+          [...range.getClientRects()].filter((r) => r.height > 0).map((r) => Math.round(r.top)),
+        )
+        return tops.size > 1
+      })
+      if (!wrapped)
+        found.push(`elsewhere-wrap: the value did not wrap at ${w} px (80.4a)`)
+    }
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth)
+      found.push(`elsewhere-wrap: the page scrolls sideways at ${w} px (80.4a)`)
+    return found
+  }, width)
+}
+
+/** Brief 80 (80.4b, ruled keep): the Browse button stays on its own line under
+ *  its combobox at every width, not beside it: placed beside, it would shrink the
+ *  combobox that fills the control column (DESIGN.md 1226). This pins the Browse
+ *  under the box and on the same left, in every picker the Assets card shows with
+ *  a combobox. */
+async function browseUnder(page, width) {
+  return page.evaluate(
+    ([w, browse]) => {
+      const found = []
+      let checked = 0
+      for (const picker of document.querySelectorAll('main .source-picker')) {
+        const combo = picker.querySelector('input[role="combobox"]')
+        const btn = [...picker.querySelectorAll('button')].find((b) =>
+          b.textContent.trim().startsWith(browse),
+        )
+        if (combo === null || btn === null) continue
+        const cr = combo.getBoundingClientRect()
+        const br = btn.getBoundingClientRect()
+        if (cr.height === 0 || br.height === 0) continue
+        checked++
+        if (br.top < cr.bottom - 1)
+          found.push(`browse-under: the Browse button sits beside the combobox at ${w} px (80.4b)`)
+        else if (Math.abs(br.left - cr.left) > 2)
+          found.push(`browse-under: the Browse button is off the combobox's left at ${w} px (80.4b)`)
+      }
+      if (checked === 0)
+        found.push(`browse-under: no picker with a combobox and Browse at ${w} px (80.4b)`)
+      return found
+    },
+    [width, S['file-browse']],
+  )
+}
+
 const PROBES = {
   'tile-failure-clamp': tileFailureClamp,
   'tile-failure-whole': tileFailureWhole,
@@ -6564,17 +6707,25 @@ const PROBES = {
   'start-from-stack': startFromStack,
   'gateway-switch-row': gatewaySwitchRow,
   'gateway-client-url-row': gatewayClientUrlRow,
+  'stale-muted': staleMuted,
+  'instance-notice': instanceNotice,
+  'elsewhere-wrap': elsewhereWrap,
+  'browse-under': browseUnder,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText, 'local-notice-text': localNoticeText }
 
-/** What the state's `probe` measures, on the page at rest, at this width. Each
- *  probe gates itself: the narrow-layout ones say nothing at or above the
- *  480 px fold, where the layout does not fold, and `nav-column` says nothing
- *  below 960 px, where the nav is not a column. */
+/** What the state's `probe` measures, on the page at rest, at this width. A
+ *  state carries one probe or a list of them, each run in turn. Each probe
+ *  gates itself: the narrow-layout ones say nothing at or above the 480 px fold,
+ *  where the layout does not fold, and `nav-column` says nothing below 960 px,
+ *  where the nav is not a column. */
 async function probed(page, state, width) {
   if (state.probe === undefined) return []
-  return PROBES[state.probe](page, width)
+  const names = Array.isArray(state.probe) ? state.probe : [state.probe]
+  const found = []
+  for (const name of names) found.push(...(await PROBES[name](page, width)))
+  return found
 }
 
 /** The state on the page: the stub's set, then the route. The stub keeps every

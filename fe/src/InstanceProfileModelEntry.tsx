@@ -844,7 +844,14 @@ function Content({
   const dirty = Object.keys(changes).length > 0
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
-  const alerts = useSaveAlert(renewals, dirty, phase === 'saving')
+  // 80.3's marked-fields condition for the bar's alert: the row fields' marks
+  // and the GPUs fieldset's weight marks, the two tables a refusal fills.
+  const alerts = useSaveAlert(
+    renewals,
+    dirty,
+    phase === 'saving',
+    Object.keys(fields.errors).length > 0 || marks !== null,
+  )
 
   // The bar's Reload asks before dropping the edits, and the focus goes back to
   // the button when the answer is kept (145).

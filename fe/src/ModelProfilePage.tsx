@@ -1567,8 +1567,17 @@ function Content({
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
   // form's dirtiness and whether a save is in flight (the flag, not the
   // status: a pick made while the PUT runs sets the status back to idle), so
-  // an alert about edits goes with them.
-  const alerts = useSaveAlert(renewals, dirty, phase === 'saving')
+  // an alert about edits goes with them; and 80.3's marked-fields condition,
+  // the save-invalid line living only while a field carries a mark: the three
+  // tables of marks the refusal fills, a defined text a mark (an edit drops
+  // one, `{ model: undefined }` leaves the key behind).
+  const marked =
+    Object.values(fields.errors).some((text) => text !== undefined) ||
+    pickErrors.model !== undefined ||
+    pickers.some((p) =>
+      Object.values(p.errors).some((text) => text !== undefined),
+    )
+  const alerts = useSaveAlert(renewals, dirty, phase === 'saving', marked)
 
   // The bar's Reload asks before dropping the edits, and the focus goes back
   // to the button when the answer is kept (145).

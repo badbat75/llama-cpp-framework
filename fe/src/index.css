@@ -1311,6 +1311,21 @@ tr:last-child td {
   min-width: 0;
 }
 
+/* 80.2b (brief 80): the instance page's stale Notice stops stretching across
+   the header and takes the hints' reading width, the one `.hint-tip` reads
+   at: the 16rem term caps the box at 256 px, and the 100vw - 16px term binds
+   only below a 272 px viewport, so 320 px stays inside the viewport with no
+   sideways scroll (1.4.10), and the cap scales with the text (1.4.4). The
+   brief picks the Notice as `.instance-header .stale-state .notice`, and R1.8
+   keeps `stale-state` out of the sheet's class list; the stale-state region
+   is the header's only div[role="status"] (its other status lines are
+   paragraphs), so the selector names the class's element the same way
+   without naming the class. The Gateway page's Notice, already narrow under
+   the Switch, keeps its width. */
+.instance-header > div[role='status'] .notice {
+  max-width: min(16rem, 100vw - 16px);
+}
+
 /* The instance's log link (brief 71 LG.12, D6): the icon beside the words,
    and the room above it the run group's lines end at. */
 .instance-show-log {
@@ -1583,6 +1598,23 @@ tr:last-child td {
 
 .shape-failed::after {
   transform: rotate(-45deg);
+}
+
+/* 80.2a (brief 80): while the stale-state line shows, the state a polled page
+   can no longer read draws in the sheet's inactive colour, --muted (DESIGN.md
+   5.2 "Inactive", the colour `.ot-add.inactive` reads): the markup of the two
+   pages that carry the line adds `.muted` to the state's word, and the dot
+   draws in --muted through the tokens the shape rules read, --success,
+   --warning and --danger, which this rule overrides on the state element, so
+   the shape rules above and the forced-colours block below stay as they write
+   them (under forced colours the system colour still wins). The stopped and
+   the unknown states are natively muted and do not change; the tiles and the
+   node page's row are no stale pages and keep their colours. */
+.gateway-switch .muted,
+.instance-state.muted {
+  --success: var(--muted);
+  --warning: var(--muted);
+  --danger: var(--muted);
 }
 
 /* The shapes under forced colours (08-hearth-h6-overview.md H6a.10): the

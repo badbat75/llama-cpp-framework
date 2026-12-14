@@ -135,11 +135,19 @@ export function useAsk(
  * still holds the stale revision the 409 names, and Sign in is still the way
  * back to a session. A Save click the client checks refuse is not the answer
  * of a save, so it shows its own alert even on a form with nothing to save
- * (2h's 157, 166: a loaded value). */
+ * (2h's 157, 166: a loaded value).
+ *
+ * The marked-fields rule of 80.3: the `save-invalid` line speaks of the marks a
+ * refusal left, so it shows only while a field carries one (`marked`), and the
+ * last mark's clearing, by an edit, by Discard or by a save that goes through,
+ * takes the line with it. The alerts with an answer button stay; the 198b rule
+ * above is about the edits, this one about the marks. */
 export function useSaveAlert(
   renewals: number,
   dirty: boolean,
   saving: boolean,
+  /** Whether a field carries a mark: the `save-invalid` line's condition. */
+  marked: boolean,
 ): {
   alert: SaveAlert | null
   setAlert: (alert: SaveAlert | null) => void
@@ -169,6 +177,20 @@ export function useSaveAlert(
     setWasDirty(dirty)
     if (!dirty)
       setStored((a) => (a === null || a.action !== undefined ? a : null))
+  }
+  const [wasMarked, setWasMarked] = useState(marked)
+  if (wasMarked !== marked) {
+    // 80.3: the last mark's clearing takes the save-invalid line with it, in
+    // the same pass; a refusal's own marks arrive with its alert in one pass,
+    // so the line is never taken from a refusal that just set it. React
+    // re-renders before the screen is written.
+    setWasMarked(marked)
+    if (!marked)
+      setStored((a) =>
+        a !== null && a.action === undefined && a.text === t('save-invalid')
+          ? null
+          : a,
+      )
   }
   const setAlert = (a: SaveAlert | null) =>
     setStored(

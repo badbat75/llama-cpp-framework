@@ -603,16 +603,18 @@ test('21 T.11: a Layers text parseLayers cannot read is marked model-profile-ot-
   expect(document.activeElement, '21 T.11: focus on the Layers input').toBe(
     layers,
   )
-  // The edit: the text reads, the mark goes, the bar keeps its alert.
+  // The edit: the text reads, the mark goes, and the bar drops its line once
+  // the last mark clears (brief 80.3; decision 2 scopes it to this page).
   type(layers, '10-12')
   expectNoError(layers, '21 T.11: Layers after the edit')
   expect(
     within(tensorCard(main)).queryByText(bad),
     '21 T.11: the error is gone',
   ).toBeNull()
-  expect(barAlertTexts(main), '21 T.11: the bar keeps its alert').toContain(
-    INVALID,
-  )
+  expect(
+    barAlertTexts(main),
+    '21 T.11: the bar drops the line once the last mark clears (80.3)',
+  ).not.toContain(INVALID)
 })
 
 test('21 T.11: a Custom rule with an empty pattern is marked model-profile-ot-pattern-empty on its Pattern input, focus goes to it, the bar says save-invalid and nothing is sent', async () => {

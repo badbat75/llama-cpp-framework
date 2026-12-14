@@ -3,7 +3,7 @@
 // error. The form owns the values; a field only shows them and reports
 // changes. Each field's elements take their ids from `id`: the main control
 // `<id>-control`, the default box `<id>-box`, the rows `<id>-row-<n>`.
-import { useState, type AriaAttributes, type ReactNode } from 'react'
+import { Fragment, useState, type AriaAttributes, type ReactNode } from 'react'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
 
@@ -115,13 +115,30 @@ function changedOf(
   return ids.length === 0 ? undefined : ids.join(' ')
 }
 
-/** The fresh value inside the line's sentence, in the monospace of Value lists. */
+/** The fresh value inside the line's sentence, in the monospace of Value lists.
+ * 80.4a: the value breaks after its separators, `/`, `-`, `_` and `=`: a `<wbr>`
+ * after each makes the segments between them the break units, and the span's
+ * `overflow-wrap: anywhere` stays the fallback that breaks inside a segment
+ * longer than the line. The hints are break hints only, not announced, so the
+ * value reads as one run of text as before. */
+const BREAK_AFTER = /[/=_-]/
+
 function ElsewhereValue({ value }: { value: string }) {
   const [before, after] = t('field-changed-elsewhere', '{0}').split('{0}')
   return (
     <>
       {before}
-      <span className="mono">{value}</span>
+      <span className="mono">
+        {value
+          .split(/([/_=-])/)
+          .filter((part) => part !== '')
+          .map((part, at) => (
+            <Fragment key={at}>
+              {part}
+              {BREAK_AFTER.test(part) ? <wbr /> : null}
+            </Fragment>
+          ))}
+      </span>
       {after}
     </>
   )

@@ -696,8 +696,14 @@ export default function ServerForm({
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
   // form's dirtiness and whether a save is in flight (the flag, not the
   // status: an edit made while the PUT runs leaves the status of the page), so
-  // an alert about edits goes with them.
-  const alerts = useSaveAlert(renewals, dirty, phase === 'saving')
+  // an alert about edits goes with them; and 80.3's marked-fields condition,
+  // the save-invalid line living only while a field carries a mark.
+  const alerts = useSaveAlert(
+    renewals,
+    dirty,
+    phase === 'saving',
+    Object.keys(errors).length > 0,
+  )
 
   const element = (suffix: string) =>
     document.getElementById(`${fid}-${suffix}`) as HTMLInputElement | null
