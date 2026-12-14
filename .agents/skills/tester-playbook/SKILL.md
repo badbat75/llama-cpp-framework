@@ -140,3 +140,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A multi-transport phase sharing one data root: a create that lands in one transport's block collides with a same-named create in the next block on the name-uniqueness check, so each block's create needs its own name.
 - `cargo check --workspace --all-targets` needs `PRIVATE_AI_LLAMA_CPP_DIR` as much as the test runs do (build.rs runs under check too): its exit 101 from pai-app's build script reads as a code red when it is only the missing clone dir.
 - A cross-transport red row (round trips on both transports) fits one phase per row when the pipe helpers are `pub(crate)`; the D-Bus and pipe blocks share one data root, so a refused write must not leak between the two blocks.
+- A pin for "resolve every element before any verb" needs the bad element at a position other than the first: with one bad occurrence a send-after-first-resolve mutant stays green.
