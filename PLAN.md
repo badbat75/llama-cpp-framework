@@ -109,6 +109,11 @@ profile rule stays, and the flag's default is the designer's to set under one ru
 state explains, never hides silently. Done when: both states pinned by tests, the unnamed drop
 (28 V2b.3) and the copy sources (brief 81) unchanged.
 
+Open question for a later slice (the designer's advice, S20a review 2026-12-14): the add form's
+add-none and unnamedLeft branches close on Escape only, no visible close (pre-existing since 26.8).
+If the user wants a visible close for mouse users, a Cancel-only `.save-actions` row is the smallest
+fix; it is a new state shape, so its own slice, not S20a.
+
 **S20b** (architect design first): create from an existing profile carries the selected model
 profiles, and the same flag. The user's words (2026-12-14): "voglio creare un nuovo instance
 profile da uno già esistente voglio che mi sia data la possibilità di selezionare il model
