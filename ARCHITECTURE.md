@@ -3476,7 +3476,7 @@ internet client in the root process.
 **Verbs** (D-Bus and pipe, bff account only; every one else `NotAuthorized`; the log names the verb and
 `hf.ini`, never a value; in `pai-core` the tokens are `pai_core::hf::Token`, whose `Debug` is `***`; the wire requests hold the record's
 text and derive no `Debug`).
-- `SetHfTokenAs(principal, record)`: `configure`, a current `pai` member. Replaces whatever is there.
+- `SetHfTokenAs(principal, record)`: principal rule only (`is_bff` and a current `pai` member; no plain form, polkit never asked). Replaces whatever is there.
 - `ClearHfTokenAs(principal)`: same; removing what is absent is ok.
 - `HfCredentials() -> record or none`: `is_bff` with no principal, the one call that answers a secret. No
   plain form for a `pai` member.
@@ -6200,9 +6200,12 @@ stays a render rule for an entry that leaves it unset.
      (`sweep.rs:1119`, `:1199`); a moved key is refused the same way.
 
    **Commands and their manager methods.** `pai` runs as the user and calls the plain methods
-   (never the `As` forms, which only the bff's account may call), guarded by polkit as today:
-   `configure` (a `pai` member, with their password, kept a while) for every write and for the
-   instance profile reads, which the manager guards as `configure` too.
+   (never the `As` forms, which only the bff's account may call), guarded by polkit:
+   `configure` (a `pai` member, with their password, kept a while) for the profile and instance writes
+   (`CreateInstanceProfile`, `DeleteInstanceProfile`, `SetInstanceProfileServer`, `SetInstanceProfile`,
+   `SetInstanceAddress`), and, since AU1 ("Unattended clients" below), `tune` (`Action::Tune`) for the
+   instance profile reads (`InstanceProfiles`, `GetInstanceProfile`) and the per-model entry writes
+   (`Add|Remove|SetInstanceProfileModel`, and step 17's `AddInstanceProfileModelFrom`).
    - `pai instance-profile list` (`InstanceProfiles`); `show <p>` (`GetInstanceProfile`, printing
      the `[<p>]` and `[<p>/*]` sections as INI); `create <p> --server <s>` (`CreateInstanceProfile`);
      `delete <p>` (`DeleteInstanceProfile`); `server <p> <s>` (`SetInstanceProfileServer`);
@@ -9237,7 +9240,7 @@ https://github.com/ggml-org/llama.cpp/issues/18609.
    account's ids (the test skipped as root, as DW2's); on Windows the four verbs answer `not-on-this-os`. Done when: those pass on both
    transports.
    **CM3b (`pai-manager`, both transports, `pai-core` client)**, its own commit after CM3: `pai-manager remove-files` as the instance
-   account; the verbs `LinkedFilesAs` and `DeleteModelProfileWithFilesAs` (`configure`), decision (8). Red: the read answers each
+   account; the verbs `LinkedFiles` and `DeleteModelProfileWithFiles` (`configure` on the plain forms, and their `As` forms on the bff principal rule, polkit not asked), decision (8). Red: the read answers each
    linked file's role, path, size, users and deletable; the delete removes the picked files and the empty folders below the four
    subfolders, its origin rows with them; a file another profile links is refused before anything goes unless `even_if_shared`; a
    file outside the subfolders is kept as `outside`; `model-profile-assigned` still refuses first; a failed file is reported and the
@@ -10478,7 +10481,7 @@ The observer is its own enabled service that stays up when the manager stops; th
 5. What is sampled now: **VRAM per card, RAM and CPU load** (recommended, the requirement); 13d's whole set (GPU busy, GTT,
    memory activity, swap, disk) at once.
 
-## Copy another model entry's settings when adding a model (`PLAN.md` step 17, user 2026-12-14): designed 2026-12-14, not built
+## Copy another model entry's settings when adding a model (`PLAN.md` step 17, user 2026-12-14): designed 2026-12-14, S17a to S17d built 2026-12-14 (S17a fa4df611, S17b b362bd65, S17c dd6f498f, S17d f9110779); S17e (web) in flight
 
 An administrator adding a model to an instance profile can start the new entry from another existing model
 entry's settings instead of the defaults. The created entry carries exactly the source's setting keys and
@@ -10610,10 +10613,14 @@ does not hold is refused, never read from another node (none is reachable until 
 `POST /api/profiles/instance/{id}/models` keeps its path and its 201 `{running, notConverged}`. Its body
 gains `fromProfile` and `fromModel`, both optional: both present is a copy, both absent is the plain add,
 exactly one present or a non-string is 400 `instance-profile-malformed` (the manager not asked). With a
-source the handler calls the new client method; the refusals follow the create's `copy_failure`: a source
-the pool has no section for (profile or entry) is 422 naming it and marking the `from` field (the add
-form's source control), and every other failure is `write_failure`'s, the entry save's check keys keeping
-their own status and `field` (`refused_of` maps `model-profile-device-outside` to its entry key, the
+source the handler calls the new client method; its refusal mapping (`copy_entry_failure`) follows the
+create's `copy_failure` with one exception for the missing target: a source the pool has no section for
+(profile or entry) is 422 naming it and marking the `from` field (the add form's source control), while a
+missing target keeps the plain add's 404 with no field, disambiguated on the name the manager echoes
+(`NoInstanceProfile(p)` with `p` equal to the path `id` is check 1, the target; check 4's lookup succeeds
+when `from_profile == id`, so an equal name can only be the target), and every other failure passes through
+`copy_failure` to `write_failure`, ending the session on `NotAuthorized` and keeping the entry save's check
+keys at their own status and `field` (`refused_of` maps `model-profile-device-outside` to its entry key, the
 refusal's third value, `crates/bff/src/instance_pool.rs` 1152). The
 session and the body answer before the manager is connected to, as the add's does.
 
@@ -10631,9 +10638,10 @@ session and the body answer before the manager is connected to, as the add's doe
    answer shapes, the `As` form, the protocol 13 pin), the client round trip on both transports. Done when
    they pass.
 3. **S17c (the bff's route, `pai-bff`; manager side).** The optional `fromProfile`/`fromModel` on the add,
-   the copy call, the source refusals marked `from`, the one-sided body 400. Red against the fake manager:
-   the 201 with the affected answer, the two source refusals at 422 `field: "from"`, the check keys' own
-   statuses, the 400s. Done when they pass. (Then `crates/bff/README.md` and
+   the copy call, the source refusals marked `from` with a missing target kept at the plain add's 404
+   (disambiguated on the echoed name), the one-sided body 400. Red against the fake manager: the 201 with
+   the affected answer, the two source refusals at 422 `field: "from"`, the missing target's 404 with no
+   `field`, the check keys' own statuses, the 400s. Done when they pass. (Then `crates/bff/README.md` and
    `fe/briefs/api-contract.md`, with S17f.)
 4. **S17d (the CLI, `pai-cli`; CLI side).** `--from-profile`/`--from-model` on `instance-profile add`,
    resolved and passed to the `Backend`, the affected answer printed. Red: the parse (both required

@@ -91,12 +91,12 @@ exist yet. Change this file first when a shape changes.
 | `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]` |
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
 | `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}` |
-| `PUT /api/profiles/model/{id}` | administrator (`configure`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
-| `POST /api/profiles/model` | administrator (`configure`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
+| `PUT /api/profiles/model/{id}` | administrator (`tune`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
+| `POST /api/profiles/model` | administrator (`tune`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
 | `GET /api/profiles/names` | signed in | V1e, served (5c6eb0c4) | `{"server", "instance", "model"}`, each `{id: name}` |
 | `PUT /api/profiles/{server,instance}/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 204 |
 | `PUT /api/profiles/model/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 200 `{"running", "notConverged"}` |
-| `DELETE /api/profiles/model/{id}` | administrator (`configure`) | MP2, served (76163d1); IP4f (3a378163) drops the 409 `model-profile-enabled`, the guard reading the pool | 204 |
+| `DELETE /api/profiles/model/{id}` | administrator (`tune`) | MP2, served (76163d1); IP4f (3a378163) drops the 409 `model-profile-enabled`, the guard reading the pool | 204 |
 | `PUT /api/profiles/model/{id}/tags` | administrator (`configure`) | MT2 | 204 |
 | `GET /api/profiles/model/{id}/model-info` | administrator | L2, served (e1de6be); `tensors` J1 (6570557) | `{"model", "info", "reason"}`: [crates/bff/README.md](../../crates/bff/README.md#the-model-info) |
 | `GET` / `POST /api/profiles/server` | signed in / administrator (`configure`) | 4b, served (b535304); `name` on rows and pages, V1a (05348241); a create by name, V1c (98081817); `usedBy` IP4g, served (d53a3c92); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `[{"id", "engine", "port", "tags", "instance", "usedBy"}]` / 201 `{"id"}` |
@@ -111,9 +111,9 @@ exist yet. Change this file first when a shape changes.
 | `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `name` V1a, V1c (05348241, 98081817); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `{"rows": [rows]}` / 201 `{"id"}` |
 | `GET` / `DELETE /api/profiles/instance/{p}` | administrator / administrator (`configure`) | IP4c, served (e69b8f98) | `{id, server, models, usedBy, revision}` / 204 |
 | `PUT /api/profiles/instance/{p}/server` | administrator (`configure`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
-| `POST /api/profiles/instance/{p}/models` | administrator (`configure`) | IP4c, served (e69b8f98) | 201 `{"running", "notConverged"}` |
-| `GET` / `PUT /api/profiles/instance/{p}/models/{m}` | administrator / administrator (`configure`) | IP4c, served (e69b8f98) | `{profile, server, model, values, revision}` / `{"revision", "running", "notConverged"}` |
-| `DELETE /api/profiles/instance/{p}/models/{m}` | administrator (`configure`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
+| `POST /api/profiles/instance/{p}/models` | administrator (`tune`) | IP4c, served (e69b8f98) | 201 `{"running", "notConverged"}` |
+| `GET` / `PUT /api/profiles/instance/{p}/models/{m}` | administrator / administrator (`tune`) | IP4c, served (e69b8f98) | `{profile, server, model, values, revision}` / `{"revision", "running", "notConverged"}` |
+| `DELETE /api/profiles/instance/{p}/models/{m}` | administrator (`tune`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
 | `PUT /api/instances/{id}/profile` | administrator (`configure`) | IP4d, served (870fa961) | `{"running", "notConverged"}` |
 | `PUT /api/instances/{id}/address` | administrator (`configure`) | IP4d, served (870fa961) | `{"running", "notConverged"}` |
 
@@ -1052,7 +1052,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>}], usedBy, revision}` | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
-| `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision | 201, the affected answer | 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-listed` |
+| `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision, and the optional source pair `fromProfile`/`fromModel`, both or neither (S17c, dd6f498f) | 201, the affected answer | 400 `instance-profile-malformed` for a one-sided or non-string source, a source the pool has not 422 `no-instance-profile-named` / `no-instance-profile-model` (`field` `from`), the missing target the plain add's 404, 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-listed` |
 | `GET /api/profiles/instance/{p}/models/{m}` | none | `{profile, server, model, values: {<key>: <value>…}, revision}`, the entry's keys in file order, name keys left out | 404 as the entry's save |
 | `PUT /api/profiles/instance/{p}/models/{m}` | `{"values", "revision"}`, a `values` value a string to write or `null` the cleared key (the model profile save's rule) | 200 `{revision, running, notConverged}` | 404 `no-instance-profile-model`, 422 `model-profile-stay-key` `[key]`, the value rules 422 (`not-whole-number-in-range`, `tensor-split-format`, `override-no-device`, the enums), 422 `model-profile-device-outside` `[model profile, instance profile, key, device]`, its `field` the entry key (`device`), 409 `stale-revision`, 422 `model-profiles-malformed` when the body carries no revision or a value that is neither a string nor `null` (IP4c, the same rule as the model profile save's) |
 | `DELETE /api/profiles/instance/{p}/models/{m}` | none | the affected answer | 404 `no-instance-profile-model` |
@@ -1070,6 +1070,17 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   copies the instance profile `from` (the manager's `CopyInstanceProfile`), `{"id", "server"}` is the
   plain create. A source the pool has no section for is 422 `no-instance-profile-named` marking the
   `from` field. The server profile's create and the model profile's take `from` the same way.
+- The add's body carries the source pair since S17c (dd6f498f), step 17's copy: `fromProfile` and
+  `fromModel` both present is a copy, the new entry holding exactly the source entry
+  `[<fromProfile>/<fromModel>]`'s settings (the manager's `AddInstanceProfileModelFrom`); both absent
+  is the plain add; one present or a non-string is 400 `instance-profile-malformed`, the manager not
+  asked. The source refusals mark the `from` field, the add form's source control: a source profile
+  the pool has no section for is 422 `no-instance-profile-named`, a source entry it does not list 422
+  `no-instance-profile-model`; the missing target keeps the plain add's 404 (the manager answers
+  `NoInstanceProfile` for the target too, its check running first, so the echoed name tells the two
+  apart, equal to the path's `p` being the target); every other failure keeps the manager's key,
+  status and `field` ([crates/bff/README.md](../../crates/bff/README.md#the-instance-profile-pool)).
+  The same copy is `pai instance-profile add --from-profile --from-model` (S17d, f9110779).
 
 ### The instance routes
 

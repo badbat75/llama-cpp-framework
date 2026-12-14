@@ -202,7 +202,7 @@ runtime (axum).
 | `GET /api/profiles/instance/{id}` | `{"id", "name", "server", "models": [{"id": <model id>, "keys": <n>}], "usedBy", "revision"}`: the profile's page, `models` one row per entry with the count of its keys, `revision` the SHA-256 hex of the profile's own sections, both read out of the pool text `GetInstanceProfile` answers; a pool with no such section is 404 `no-instance-profile-named`, answered from that text before the record is asked ([below](#the-instance-profile-pool)) |
 | `DELETE /api/profiles/instance/{id}` | 204 with no body once the manager took the profile away, as the signed-in user: 409 `instance-profile-in-use` naming an instance that runs it, 404 `no-instance-profile-named` ([below](#the-instance-profile-pool)) |
 | `PUT /api/profiles/instance/{id}/server` | `{"server"}` in: 200 with the affected answer `{"running", "notConverged"}`. No revision: the switch is one set-like change, the manager refusing it on its own. The instances the new server profile does not fit are rows of `notConverged`, not a refusal; a name that is not on the node is 422 `no-server-profile-named` with `field: "server"` ([below](#the-instance-profile-pool)) |
-| `POST /api/profiles/instance/{id}/models` | `{"model"}` in: 201 with the affected answer, an empty entry giving the profile the model profile. The add is a create, not a replace: the entry's keys belong to its save. 422 `no-model-profile-named` with `field: "model"` for a model profile that is not there, 409 `instance-profile-model-listed` for one the profile lists ([below](#the-instance-profile-pool)) |
+| `POST /api/profiles/instance/{id}/models` | `{"model"}` in, and the optional source pair `fromProfile`/`fromModel`, both or neither: 201 with the affected answer, an empty entry giving the profile the model profile, or one holding exactly the settings of the source entry `[<fromProfile>/<fromModel>]` (S17c, dd6f498f). The add is a create, not a replace: the entry's keys belong to its save. One source field present or a source that is not text is 400 `instance-profile-malformed`, the manager not asked; a source the pool has not, its profile or its entry, is 422 with `field: "from"`, a missing target the plain add's 404. 422 `no-model-profile-named` with `field: "model"` for a model profile that is not there, 409 `instance-profile-model-listed` for one the profile lists ([below](#the-instance-profile-pool)) |
 | `GET /api/profiles/instance/{id}/models/{model}` | `{"profile", "server", "model", "values", "revision"}`: the entry's page, its keys as the file holds them, the name key left out (`name` answers it), and the same hash the profile's page answers, both out of one text; an entry the profile lists nowhere is 404 `no-instance-profile-model` ([below](#the-instance-profile-pool)) |
 | `PUT /api/profiles/instance/{id}/models/{model}` | `{"values", "revision"}` in: 200 with `{"revision", "running", "notConverged"}`, the NEW hash beside the affected answer, so the page saves again without reading again. `values` holds a string to write or `null` the key the entry is not to hold (the model profile save's rule), and another value is 422 `model-profiles-malformed`; a body nothing can be made of is 400 `model-profiles-malformed` and a body with no revision 422 `model-profiles-malformed`, neither asking the manager; a hash that is not the pool's own is 409 `stale-revision`, no write asked ([below](#the-instance-profile-pool)) |
 | `DELETE /api/profiles/instance/{id}/models/{model}` | 200 with the affected answer, the entry taken away; an entry the profile lists nowhere is 404 `no-instance-profile-model` ([below](#the-instance-profile-pool)) |
@@ -1607,7 +1607,8 @@ Tests: `crates/bff/tests/downloads.rs`.
 IP4c, built 2026-11-28, e69b8f98, on the manager's verbs of IP4a (d044867d) and IP4b (4db952c7);
 `ARCHITECTURE.md` IP4, copied by [`fe/briefs/api-contract.md`](../../fe/briefs/api-contract.md)):
 the pool's list, one profile's page, one model entry of it read, saved and removed, the create (of the
-defaults, or a copy of a profile the pool holds), the removal and the server switch. All nine are
+defaults, or a copy of a profile the pool holds), the add (an empty entry, or one holding exactly a
+source entry's settings), the removal and the server switch. All nine are
 behind sign-in and every one of them asks `private-ai-manager` on **one connect
 as the signed-in user**, so the gate is the model profile pool's: 401 `session-required` with no
 session (the manager not connected to), 403 `session-not-administrator` and the end of the session
@@ -1619,13 +1620,12 @@ IP6b 2083c50c, IP6c b6080ec3: [below](#the-web-ui-fe)); the fe's stub
 What they read and write is the manager's record `instance-profiles.ini` in the engine's config
 directory (`paths::instance_profiles_ini`, beside `instances.ini`): one `[<p>]` section per profile,
 naming the server profile it binds, and one `[<p>/<m>]` entry per model profile the profile is given,
-carrying that pair's keys. The manager is the only writer, and every value here is one of its nine
+carrying that pair's keys. The manager is the only writer, and every value here is one of its ten
 verbs (`InstanceProfiles`, `GetInstanceProfile`, `CreateInstanceProfile`, `CopyInstanceProfile`,
-`DeleteInstanceProfile`,
-`AddInstanceProfileModel`, `RemoveInstanceProfileModel`, `SetInstanceProfileModel`,
-`SetInstanceProfileServer`, each with its `As` form): the bff opens no file, the entry key counts and
-the revision being read out of the pool text `GetInstanceProfile` answers, parsed with
-`pai_core::instance_profiles::parse`. The reads are on the reads' 5 s, the writes on the write's 15 s
+`DeleteInstanceProfile`, `AddInstanceProfileModel`, `AddInstanceProfileModelFrom`,
+`RemoveInstanceProfileModel`, `SetInstanceProfileModel`, `SetInstanceProfileServer`, each with its
+`As` form): the bff opens no file, the entry key counts and the revision being read out of the pool
+text `GetInstanceProfile` answers, parsed with `pai_core::instance_profiles::parse`. The reads are on the reads' 5 s, the writes on the write's 15 s
 `WRITE_TIMEOUT` ([above](#saving-the-server-file)), a write answering 503 `client-unavailable` while
 its call was never handed over the manager and 504 `client-timeout` once it was, its outcome unknown,
 as on the server profile pool.
@@ -1659,6 +1659,18 @@ as on the server profile pool.
   fit are rows of `notConverged`, not a refusal. The create answers 201 `{"id"}` (a new profile runs
   nowhere, so it renders nowhere) and the profile's removal 204; the entry's add answers 201 with the
   affected answer.
+- **The add's source pair** (S17c, dd6f498f): `fromProfile` and `fromModel`, each optional, both
+  present is a copy through the manager's `AddInstanceProfileModelFrom`, the new entry holding exactly
+  the source entry `[<fromProfile>/<fromModel>]`'s setting keys and values, the manager's checks run
+  on them before a byte; both absent is the plain add; one present or a source that is not text is
+  400 `instance-profile-malformed`, the manager not asked. The copy's source refusals mark the `from`
+  field, the add form's source control: a source profile the pool has no section for is 422
+  `no-instance-profile-named`, a source entry the profile does not list 422
+  `no-instance-profile-model` (the entry's own 404 is not what the copy's source answers); the
+  missing target keeps the plain add's 404 `no-instance-profile-named`, the manager answering
+  `NoInstanceProfile` for the target too, its check running before the source's, so the echoed name
+  tells the two apart (equal to the path's id is the target). Every other failure is the pool's write
+  failure, the check keys keeping their own status and `field` (`copy_entry_failure`).
 - **The keys** are the manager's own, except the ones the contract renames, mapped by `write_failure`
   and `refused_of`: a name the id rule refuses is 422 `invalid-instance-profile-id` with `field: "id"`,
   a name the pool has 409 `instance-profile-name-taken` with `field: "id"`, a server profile that is
@@ -1666,11 +1678,12 @@ as on the server profile pool.
   there 422 `no-model-profile-named` with `field: "model"`, a profile an instance runs 409
   `instance-profile-in-use` naming that instance. A refusal carries `{"key", "args"}` and, when it is
   of a value of the body, `field`, never the manager's detail.
-- **`crates/bff/tests/instance_profile_routes.rs` is 51 tests** over the nine routes on the same fake
+- **`crates/bff/tests/instance_profile_routes.rs` is 88 tests** over the nine routes on the same fake
   manager as the other suites: the shape of each answer, including the create from `from` (the copy of
-  a source, the 422 naming the source, the 422 of a body naming both sources), `usedBy` computed from
-  the record, the
-  revision of the entry's save and its 409 and retry, the 404 answered before the record is asked, the 422 with
+  a source, the 422 naming the source, the 422 of a body naming both sources), the add as a copy (the
+  201, the two source refusals at 422 with `field: "from"`, the missing target's 404, a check key's
+  own status and field, the two 400s), `usedBy` computed from the record, the revision of the
+  entry's save and its 409 and retry, the 404 answered before the record is asked, the 422 with
   a `field` and the 409 without one, the 503 of a write never handed over and the 504 of one that was.
   **Nothing here has been called against a real manager.**
 
