@@ -911,7 +911,17 @@ pub enum InstanceProfileCmd {
         server: String,
     },
     /// Give a profile a model profile, with an entry naming it and no key.
-    Add { profile: String, model: String },
+    /// With the source pair it copies that entry instead (S17d).
+    Add {
+        profile: String,
+        model: String,
+        /// The instance profile whose entry the add copies.
+        #[arg(long, value_name = "PROFILE", requires = "from_model")]
+        from_profile: Option<String>,
+        /// The model profile of the source entry.
+        #[arg(long, value_name = "MODEL", requires = "from_profile")]
+        from_model: Option<String>,
+    },
     /// Take a model profile out of a profile, its entry with it.
     Remove { profile: String, model: String },
     /// Edit the keys of a profile's entry for one model profile. The entry is
@@ -2965,13 +2975,30 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             print_affected(b, &a);
             Ok(())
         }
-        InstanceProfileCmd::Add { profile, model } => {
+        InstanceProfileCmd::Add {
+            profile,
+            model,
+            from_profile,
+            from_model,
+        } => {
             let names = profile_names(b)?;
             let profile = profile_of(&names, "instance", &profile)?;
             let model = profile_of(&names, "model", &model)?;
-            let a = b
-                .add_instance_profile_model(&profile, &model)
-                .map_err(refused)?;
+            // The parse keeps the pair together (both or neither), so either
+            // both sources resolve by name or id and the entry is copied, or
+            // the plain add runs (S17d).
+            let a = match (from_profile, from_model) {
+                (Some(from_profile), Some(from_model)) => {
+                    let from_profile = profile_of(&names, "instance", &from_profile)?;
+                    let from_model = profile_of(&names, "model", &from_model)?;
+                    b.add_instance_profile_model_from(&profile, &model, &from_profile, &from_model)
+                        .map_err(refused)?
+                }
+                (None, None) => b
+                    .add_instance_profile_model(&profile, &model)
+                    .map_err(refused)?,
+                _ => unreachable!("the parse requires the pair together"),
+            };
             print_affected(b, &a);
             Ok(())
         }

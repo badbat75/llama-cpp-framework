@@ -2089,6 +2089,8 @@ const IP7D_SERVER: &str = "ip7dsrv";
 const IP7D_MODEL: &str = "ip7dmodel";
 /// The profile `instance-profile create --from` copies (CP2).
 const IP7D_SOURCE: &str = "ip7dsrc";
+/// The model profile of the source entry the add copies (S17d).
+const IP7D_SOURCE_MODEL: &str = "ip7dsrcmodel";
 
 /// One `set_instance_profile_model` call, as the fake recorded it: the
 /// command's whole entry and the text it sent as the revision.
@@ -2409,6 +2411,21 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         model: &str,
     ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
         self.call(&format!("add_instance_profile_model {profile} {model}"));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    /// S17d: the copy is recorded with the four ids it sent, and answers the
+    /// affected answer like the plain add.
+    fn add_instance_profile_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "add_instance_profile_model_from {profile} {model} {from_profile} {from_model}"
+        ));
         self.refused()?;
         Ok(self.affected.clone())
     }
@@ -2939,6 +2956,131 @@ fn ip7d_add_prints_the_running_and_the_not_converged() {
     for line in &ip7d_affected_lines(&ip7d_affected()) {
         assert!(out.contains(line), "{line:?} is not printed:\n{out}");
     }
+}
+
+// ── S17d: the add's source pair ─────────────────────────────────────
+
+#[test]
+fn s17d_add_needs_both_source_flags() {
+    use clap::Parser;
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--from-profile",
+            IP7D_SOURCE,
+            "--from-model",
+            IP7D_SOURCE_MODEL,
+        ])
+        .is_ok(),
+        "the pair parses"
+    );
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--from-profile",
+            IP7D_SOURCE,
+        ])
+        .is_err(),
+        "--from-profile alone is a usage error"
+    );
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--from-model",
+            IP7D_SOURCE_MODEL,
+        ])
+        .is_err(),
+        "--from-model alone is a usage error"
+    );
+}
+
+#[test]
+fn s17d_add_copies_the_source_entry_the_names_point_at() {
+    let c = Ip7dManager::new().with_names(&[
+        ("instance", IP7D_PROFILE, "dstprofile"),
+        ("model", IP7D_MODEL, "dstmodel"),
+        ("instance", IP7D_SOURCE, "srcprofile"),
+        ("model", IP7D_SOURCE_MODEL, "srcmodel"),
+    ]);
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "add",
+            "dstprofile",
+            "dstmodel",
+            "--from-profile",
+            "srcprofile",
+            "--from-model",
+            "srcmodel",
+        ],
+    )
+    .expect("the copy runs");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_model_from {IP7D_PROFILE} {IP7D_MODEL} {IP7D_SOURCE} {IP7D_SOURCE_MODEL}"
+        )],
+        "the four resolved ids reach the manager"
+    );
+}
+
+#[test]
+fn s17d_add_prints_the_running_and_the_not_converged() {
+    let out = ip7d_out(
+        "cli::tests::s17d_add_prints_the_running_and_the_not_converged",
+        || {
+            Ip7dManager::new()
+                .with_names(&[
+                    ("instance", IP7D_PROFILE, IP7D_PROFILE),
+                    ("server", IP7D_SERVER, IP7D_SERVER),
+                    ("model", IP7D_MODEL, IP7D_MODEL),
+                    ("instance", IP7D_SOURCE, IP7D_SOURCE),
+                    ("model", IP7D_SOURCE_MODEL, IP7D_SOURCE_MODEL),
+                ])
+                .with_affected(ip7d_affected())
+        },
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--from-profile",
+            IP7D_SOURCE,
+            "--from-model",
+            IP7D_SOURCE_MODEL,
+        ],
+    );
+    let Some(out) = out else { return };
+    for line in &ip7d_affected_lines(&ip7d_affected()) {
+        assert!(out.contains(line), "{line:?} is not printed:\n{out}");
+    }
+}
+
+#[test]
+fn s17d_add_without_the_flags_is_the_plain_add() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect("add");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+        )]
+    );
 }
 
 // ── placement ───────────────────────────────────────────────────────
