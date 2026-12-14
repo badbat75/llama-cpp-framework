@@ -94,22 +94,36 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 20. The add form names the models the profile lists already (user, 2026-12-14)
+### 20. The add form names the listed models; create from a source carries the selected ones (user, 2026-12-14)
 
-In progress: the designer's brief.
+Two slices.
 
-The user's A/B flow ("more instance profiles per model profile", user, 2026-12-14) works today:
-a model profile can be listed by any number of instance profiles and the add offers every
-unlisted one. The wall the user met is that the add form silently omits the models the profile
-lists already ("si blocca ... perche non offre qwen4", user, 2026-12-14; on this node the
-profile `llm` lists Qwen4-35B-A3B-Q8_0, and a copy of it lists it too, so the add offers
-nothing for it and says why not nowhere). The slice: the add form says which of the node's
-model profiles the profile lists already and links each to its entry row, where the settings
-are changed, instead of the silent drop; the one entry per model per profile rule stays. The
-designer's brief first (the form is what users see), then the tester's tests, the coder. Done
-when: the form names every listed model with its link, the unnamed drop (28 V2b.3) and the copy
-sources (brief 81) unchanged, pinned by tests; the user's flow reads as: new profile or copy,
-open the row, save, switch the instance between the profiles.
+**S20a** (in progress: the designer's brief, fe/briefs/82): the add form silently omits the
+model profiles the profile lists already ("si blocca ... perche non offre qwen4", user,
+2026-12-14; on this node the profile `llm` lists Qwen4-35B-A3B-Q8_0, and a copy of it lists it
+too). The form gains the user's flag (user, 2026-12-14: "al massimo un flag nascondi model
+profile già in uso", placed in both forms by the user's answer the same day): with the flag on
+the listed ones stay out of the select as today; with it off the form names every listed model
+and links it to its entry row, where the settings are changed. The one entry per model per
+profile rule stays, and the flag's default is the designer's to set under one rule: the default
+state explains, never hides silently. Done when: both states pinned by tests, the unnamed drop
+(28 V2b.3) and the copy sources (brief 81) unchanged.
+
+**S20b** (architect design first): create from an existing profile carries the selected model
+profiles, and the same flag. The user's words (2026-12-14): "voglio creare un nuovo instance
+profile da uno già esistente voglio che mi sia data la possibilità di selezionare il model
+profile selezionato nell'instance profile sorgente", then "Sì, selection + flag": the pains
+behind them are that editing an entry in place loses the before state, a profile from scratch
+means reconfiguring every key, and the A/B comparison runs through the automated test
+(`bench run` per profile). Today the copy (the web copy picker 28 V2b.3, `pai instance-profile
+create --from`, the manager's `NewInstance::Copy`) carries every entry of the source with no
+choice. The slice: at create-from time the caller picks which of the source's model profiles the
+new profile carries, the rest stay behind, the carried entries' keys byte for byte as today's
+copy, the source untouched so the before state lives in it; the flag hides the model profiles
+already in use from that choice, default under S20a's rule. Done when: the design is in
+ARCHITECTURE.md before any code; then the web form and the CLI offer the choice and the flag,
+the carried entries are the picked ones, and a copy without the choice behaves as today, pinned
+by tests.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
