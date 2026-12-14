@@ -40,7 +40,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 ### Proving a red
 
 - A test that does not compile is no red. Write a throwaway probe first (call it a probe in the report).
-- A changed SIGNATURE: add the smallest production stub (`let _ = new_arg;`, marked `// <SLICE> STUB`), amend every call site, run clippy (`-D warnings`). A manager verb stubs `ManagerError::Io(ErrorKind::Unsupported)`, a `ManagerClient` method the trait-default body (`ClientError::Other(...)`), no wire stubs; a new subcommand stubs in the existing file.
+- A changed SIGNATURE: add the smallest production stub (`let _ = new_arg;`, marked `// <SLICE> STUB`), amend every call site, run clippy (`-D warnings`). A manager verb stubs `ManagerError::Io(ErrorKind::Unsupported)`, a `ManagerClient` method the trait-default body (`ClientError::Other(...)`), no wire stubs; a new subcommand stubs in the existing file. A new manager-verb stub called only from tests needs no `#[allow(dead_code)]`: `pub mod manager` makes the pub method reachable.
 - A phase prints only its FIRST panic: put the pin naming the RULE first, on a verb that already exists; report the later pins of a phase as BLOCKED, not passed. Judge a red by the CHILD's panic line, never by the `isolated.rs` wrapper's exit.
 - One test per criterion. An ABSENCE rule is a day-one green guard; a stub that answers the expected value is green BY THE STUB: name both kinds in the report. A test the coder must edit pins more than one that merely passes.
 - Read an existing pin for teeth before building on it: `Strings.t(key)` against the same file is a tautology (use a literal); a text pin must cut production at `"\n#[cfg(test)]\nmod tests"`, else its own literals satisfy it.
