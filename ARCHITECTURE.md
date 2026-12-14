@@ -10669,6 +10669,174 @@ single `<profile>/<model>` value). None of these needs a user decision: they fol
 choices and the code above. The one line step 14 owes (its source list reaching other nodes' entries) is
 added at Part 2's decision 5.
 
+## The instance profile copy carries the chosen model profiles (`PLAN.md` step 20 S20b, user 2026-12-14): designed 2026-12-14, not built
+
+An administrator creating an instance profile from an existing one chooses which of the source's model
+profiles the new profile carries, and a flag hides the model profiles already in use from that choice.
+The user's words (2026-12-14): "voglio creare un nuovo instance profile da uno già esistente voglio che
+mi sia data la possibilità di selezionare il model profile selezionato nell'instance profile sorgente",
+then "Sì, selection + flag", and "al massimo un flag nascondi model profile già in uso", the flag placed
+in both the add form (S20a) and this one. The pains behind them: editing an entry in place loses the
+before state; a profile from scratch means reconfiguring every key; the A/B comparison runs through the
+automated test (`bench run` per profile). Today the copy carries EVERY entry of the source with no
+choice, at three surfaces: the web copy picker (brief 28 V2b.3), `pai instance-profile create --from`,
+and the manager's `create_instance_profile_named` with `NewInstance::Copy(from)` ("with its entries and
+without its name", service.rs 4012-4039), behind the bff's `POST /api/profiles/instance` `{id, from}`.
+
+### What exists (read 2026-12-14 from this file; the service.rs and cli.rs line numbers are the facts verified today, this record's author not reading crates/ under this slice's brief)
+
+- The copy verb: `CopyInstanceProfile(from, profile)` copies `[<from>]` and every `[<from>/<m>]` in
+  order, gated `configure`, with its `As` form and one action record (CP1 above); the copy renders
+  nothing, no instance using it. Refusals: the target's id and existence as the creates answer them,
+  `NoInstanceProfile` for the source (422 `no-instance-profile-named`, field `from`).
+- The pool read: `GET /api/profiles/instance` rows `{id, name, server, models: [<model id>…], usedBy}`,
+  the entry model ids in the file's order (the S17 record above); the model profile list's `usedBy` is
+  the instance profiles that list the model, pool order (IP4e, IP8). A model profile may be listed by
+  several instance profiles: the add's refusal of a listed model is within the profile only (service.rs
+  4451). PROTOCOL is 13 (S17b above).
+
+### (1) The carry choice: a multi-select of the source's entries, pre-checked, default all
+
+The user's "il model profile" is read as "which of them", plural: a profile lists any number of entries
+(`models: [<model id>…]`), so the picker is a checkbox list of the source's entries, every one checked
+by default. Default all keeps an untouched copy exactly today's; a single-select is rejected: the source
+lists several, and one per copy would force N copies for N entries, against the A/B pain. The wire
+carries the pick as a SET; the carried entries render in the SOURCE's file order whatever order the
+caller listed them in; a repeated id collapses (a set).
+
+### (2) "già in uso" in this form: a model profile listed by an instance profile other than the source
+
+The source's own listing is what makes each of its entries a candidate, so hiding those would empty the
+form; the new profile does not exist yet; and a stopped instance's model profile is still in use, its
+profile listing it, so the fact is the listing, not the run state (the alternative reading, "served by a
+running instance", is rejected for that: it would un-hide a model another profile lists while that
+profile's instance is stopped). The flag hides those candidates from the choice. Its default follows
+S20a's rule, the default state explains, never hides silently: OFF, every candidate shown, the in-use
+ones marked and linked to the profile row that uses them, as S20a links a listed model to its entry row;
+the designer sets it in brief 82 under the same rule. The flag is a client-side filter and never a wire
+field: the fe computes the mark from the model list's `usedBy` minus the source's id, a read the form
+gains if it does not make it today (one GET, the add form's); neither the bff nor the manager sees the
+flag. The CLI gets no flag: its caller passes the explicit list, which is the CLI's filter.
+
+### (3) The wire shape
+
+- bff: `POST /api/profiles/instance` body gains `carry`, an optional array of model profile ids, only
+  with `from`. Absent is today's copy. An empty array, a non-array, a non-string element, or `carry`
+  without `from` is 400 `instance-profile-malformed`, the manager not asked (the S17 one-sided body
+  rule, above).
+- The manager: the copy verb's new carrying form (options below), its parameter reaching
+  `create_instance_profile_named`'s `NewInstance::Copy { from, carry }`; PROTOCOL 13 to 14; its `As`
+  form. Every wire path that reaches `NewInstance::Copy` carries the list (the explicit copy verb and
+  the id-drawing create's `from` path, if that is a second method; the coder enumerates them at S20b-2).
+- CLI: `pai instance-profile create <p> --from <q>` gains a repeatable `--model-profile <MODEL>`, each
+  occurrence one entry of the source to carry, clap `requires` `--from` (the S17d precedent), each
+  resolved by name or id as the positional arguments are (`profile_of`). Zero occurrences: today's copy.
+- Copy semantics, kept from today's Copy: the carried sections byte for byte (raw, as the pool's copy
+  writes them today), the source's order, the name dropped, `[<from>]`'s server profile reference
+  copied, the source read-only and untouched. No entry is re-checked: today's copy checks no entry value
+  either; the keys are judged when the profile is later applied or an entry saved.
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. A new verb beside `CopyInstanceProfile`** (the name per the family's convention, the parameters today's copy takes plus the carry list), PROTOCOL 14 | One method on both transports, the client, the `pai-app` passthrough (the S17b template) | An older manager answers an unknown method, loud on both transports; the existing verb's signature never moves, an older client keeps working | **Recommended** (the S17 rule above: a new method name fails closed where an optional field would not) |
+| B. The carry list as an extra parameter of today's copy verb | No new method | On the Windows pipe an older manager ignores the field and copies EVERY entry where the caller picked a subset, silently; on D-Bus the signature change breaks an older client outright | Rejected |
+
+### (4) The refusals and races
+
+In order, each before a byte is written:
+
+1. The target's id and existence, as today's create answers them.
+2. The source the pool has no section for: `NoInstanceProfile(from)`, 422 field `from`, as today.
+3. An empty carry list: the bff 400s before the call; the verb itself refuses a direct caller's empty
+   list with the new key `instance-profile-empty-carry` (`ManagerError::Invalid`, checks.rs's list,
+   `Refusal::text`, both strings files), because a copy carrying nothing is a plain create and one shape
+   keeps one meaning.
+4. A carry id the source does not list: `no-instance-profile-model` `[from, model]`, the existing key,
+   on this route 422 marking the `carry` field (the create's source-side refusals are 422, CP's line).
+5. The race: the copy holds the `writing` lock once (CP option b) and matches the carry list against
+   the source it reads UNDER that lock, so an entry deleted after the caller's picker read simply is not
+   in the locked read and answers check 4; nothing is written and a fresh pool read retries.
+
+Absent carry: today's bytes exactly, and today's copy tests pass unmodified (pinned at S20b-1 and
+S20b-3).
+
+### (5) The trust boundary: `configure`, as today's copy
+
+No new permission, group or polkit action: the carrying copy is the copy's gate, `configure`
+(`org.privateai.manager.configure`, a `pai` member; Windows: `pai`, `pai-automation` or LocalSystem),
+its `As` form answering only to the bff's account for a current member of `pai`, a refusal ending the
+session. The bff authenticates the user at sign-in as today; the manager authenticates the bff's account
+and checks the vouched principal. What an attacker gains: on the browser side, only the power to narrow
+today's copy (a subset of the source's entries); the carry list adds no entry the source lacks (check
+4), cannot touch the source (read-only), renders nothing (no instance uses the copy), and the entry
+values stay judged as today's copy leaves them. What fails closed: every refusal above writes nothing
+(one lock hold, one write); an older manager meets an unknown method and refuses loudly (option A). The
+one window, stated plainly: a new client against an OLD manager on the Windows pipe needs a broken
+install (the packages pin every framework package to `-core` at one version), and option A's verb
+answers it loudly instead of silently copying everything.
+
+### (6) The bench: no change
+
+The A/B is two instance profiles, one model each, and a `bench run` per profile: `bench run` already
+names a model profile (`--model-profile`, cli.rs 770-782) and takes an instance profile flag (cli.rs
+862-864; the facts verified today, cli.rs not re-read under this slice's brief). The carrying copy
+produces exactly that pair: a new instance profile listing the carried model profile(s). No bench
+surface changes.
+
+### (7) No migration
+
+`instance-profiles.ini` keeps its shape; `pai_core::instance_profiles::parse` is untouched; the carry
+list is a call parameter, never a file field. A file with one entry per model parses unchanged (the
+facts verified today).
+
+### Slices (each test first; Linux checked, Windows type-checked)
+
+1. **S20b-1 (the manager's carrying copy, `pai-manager`, a `pai-core` helper only if the match is not inline).**
+   `NewInstance::Copy { from, carry }` in `create_instance_profile_named`: the five checks above in
+   order, the carried sections copied byte for byte in source order under the one lock hold, the name
+   dropped, the source untouched. Red: the subset (a profile listing three, carrying two), the order
+   (the source's, not the list's), the name dropped, the source's bytes unchanged, the empty refusal, a
+   carry id the source lacks, an entry gone before the lock, and absent carry copying today's bytes.
+   Done when they pass and `pai-manager --lib`'s time is reported.
+2. **S20b-2 (the verb's wire, `pai-manager` + `pai-core` + `pai-app`).** The carrying verb on both
+   transports and its `As` form, PROTOCOL 13 to 14 (the pin test), the client method, the `pai-app`
+   `Backend` passthrough, the new key's strings. Red: both transports round trip the list and the
+   refusals' keys, the `As` form, the protocol 14 pin. Done when they pass. (The S17b shape.)
+3. **S20b-3 (the bff's body, `pai-bff`).** `carry` on the create: absent = today's call; the four 400s
+   above before the manager; `no-instance-profile-model` at 422 field `carry`; the existing `from` and
+   target mappings unchanged. Red against the fake manager. Done when they pass.
+4. **S20b-4 (the CLI, `pai-cli`).** The repeatable `--model-profile` on `instance-profile create`,
+   `requires` `--from`, resolved by name or id, zero = today's call. Red: the parse (the flag without
+   `--from` refused by clap), the resolution, the list passed, the answer printed. Done when they pass.
+5. **S20b-5 (the web, `fe`; after the designer's brief, brief 82 extended).** The copy picker's
+   multi-select (the source's entries, all pre-checked), the in-use mark and the hide flag (default OFF
+   under S20a's rule, one flag and one wording shared with the add form), the model list's `usedBy` as
+   the mark's data, the body's `carry`, the 422 `carry` landing on the picker. The brief first (the
+   designer), the tester's tests from it, red; the coder green; the designer's review. Done when the
+   brief's tests pass.
+6. **S20b-6 (docs).** `crates/bff/README.md` and `fe/briefs/api-contract.md` (the body, the refusals),
+   `crates/README.md` (the verb and PROTOCOL 14), the AGENTS.md overview line if it names the copy.
+
+S20b-1 to S20b-4 and the designer's brief do not block each other. S20a and S20b share the flag's
+default and wording, which the designer keeps in one pass over brief 82.
+
+### The drawn views
+
+No component, account, port or route group changes (an existing route's body gains a field, an existing
+verb gains a carrying form): nothing in `docs/architecture/` to update.
+
+### The settled choices, and what this record adds
+
+The user settled (2026-12-14): the selection, the flag, the flag in both forms, the default under
+S20a's rule. Within them, this record decides, as the recommendations it marks: the multi-select with
+default all (1); "in use" as listed by another instance profile, the flag client-side and default OFF
+(2); the new carrying verb over an extra parameter, PROTOCOL 14 (3); the five checks and the locked-read
+race (4); `configure`, no new permission (5); no bench change (6); no migration (7). None needs a user
+decision beyond the settled words, except one point worth the user's eye: if "già in uso" meant "served
+by a running instance" rather than "listed by another profile", the mark's data source changes (the
+instances' running state) while the flag stays client-side; the record takes the listing reading because
+the model list's `usedBy` answers it with no new read and a stopped profile stays marked.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,
