@@ -94,28 +94,21 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 20. N settings entries per model in one instance profile (user, 2026-12-14)
+### 20. More instance profiles per model profile (user, 2026-12-14)
 
-In progress: the architect's design.
+Waiting for the user's answer on which gap to close (question asked 2026-12-14).
 
-The user A/B tests new settings of one model profile against the baseline without copying the
-instance profile: after choosing "two settings for the same model in the same profile" (option B
-of the A/B question) they extended it: "si ma posso averne n di settings dello stesso profilo"
-(user, 2026-12-14), so N entries per model, not two. Today the pool keys an entry by its model,
-one `[<p>/<m>]` section per model per profile (`crates/core/src/instance_profiles.rs`), the add
-refuses a model the profile lists already (409 `instance-profile-model-listed`), and the entry
-page is routed by the model. The step lifts that: an instance profile holds N settings entries
-for the same model profile, each with its own keys, and the render follows the design's rule for
-which of them is live. Design first (the architect): the entry keying that allows N per model,
-the render semantics verified against llama.cpp's `--models-preset` matching in the release
-clone, the manager verbs, the bff routes, the CLI and the web UI (the add form offering a model
-the profile lists already, the entry list and pages keyed by the entry, the Start from source
-picker), and the migration (a file with one entry per model keeps working unchanged). Done when:
-the design that pins the keying and the render rule is in ARCHITECTURE.md before any code; then
-one instance profile holds N entries of the same model profile (added from the web UI and the
-CLI, each edited and removed on its own), the render carries the entry the design says is live,
-and a pool file with one entry per model loads unchanged, pinned by tests. A real run on this
-node needs the user's go-ahead ("Actions with real effects").
+The user A/B tests new settings of one model profile against the baseline: "voglio avere la
+possibilita di avere piu instance profile per ogni model profile" (user, 2026-12-14), after an
+earlier reading of the same request ("n di settings dello stesso profilo") was recorded here and
+proved the wrong reading, withdrawn. What the code allows today (checked 2026-12-14): a model
+profile can be listed by any number of instance profiles, the add's "already listed" refusal is
+within the profile only (`add_instance_profile_model`, `crates/manager/src/manager/service.rs`),
+and the model profile page's Used by lists them in the plural; the one entry per model per
+profile rule stays. The open question is which wall the user met: the path today (create a
+second instance profile, add the model, edit its entry, switch the instance between the two) or
+a missing shortcut for it. Done when: the user's answer names the wall; the slice or slices that
+close it are planned here; the user's A/B flow works end to end, pinned by tests.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
