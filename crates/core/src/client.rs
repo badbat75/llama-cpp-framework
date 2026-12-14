@@ -1055,6 +1055,27 @@ pub trait ManagerClient {
             "this transport of the manager has no CopyInstanceProfile".into(),
         ))
     }
+    /// Copies the instance profile `from` to a new profile `profile`, carrying
+    /// only the entries `carry` names (S20b): the carried sections cross byte
+    /// for byte in the source's order, the name drops, the source is untouched.
+    /// An empty `carry` is the keyed `instance-profile-empty-carry`, a carry id
+    /// the source does not list is `no-instance-profile-model` `[from, model]`.
+    /// Guarded as a write of a served file is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn copy_instance_profile_carrying(
+        &self,
+        from: &str,
+        profile: &str,
+        carry: &[&str],
+    ) -> Result<(), ClientError> {
+        let _ = (from, profile, carry);
+        Err(ClientError::Other(
+            "this transport of the manager has no CopyInstanceProfileCarrying".into(),
+        ))
+    }
     /// Gives the instance profile `profile` the model profile `model`, an
     /// empty entry. Guarded as a write of a served file is. Answers
     /// [`Affected`]: the add re-renders every instance running the profile.
@@ -1357,6 +1378,32 @@ pub trait ManagerClient {
         let _ = (name, server_profile, from);
         Err(ClientError::Other(
             "this transport of the manager has no CreateInstanceProfileNamed".into(),
+        ))
+    }
+    /// Creates an instance profile named `name` running `server_profile`,
+    /// copying the profile `from` and carrying only the entries `carry`
+    /// names (S20b): the carried sections cross byte for byte in the source's
+    /// order, the source's name drops, the source is untouched, and the answer
+    /// is the drawn id. An empty `carry` is the keyed
+    /// `instance-profile-empty-carry`, a carry id the source does not list is
+    /// `no-instance-profile-model` `[from, model]`, and an empty `from` with a
+    /// carry list is [`ClientError::NoInstanceProfile`]: the list takes the
+    /// copy branch whatever `from` names. Guarded as a write of a served file
+    /// is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn create_instance_profile_named_carrying(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+        carry: &[&str],
+    ) -> Result<String, ClientError> {
+        let _ = (name, server_profile, from, carry);
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateInstanceProfileNamedCarrying".into(),
         ))
     }
     /// Creates a model profile named `name` from its `values` (or a copy of the

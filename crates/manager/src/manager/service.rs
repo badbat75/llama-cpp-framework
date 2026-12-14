@@ -4008,8 +4008,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `from` is written when `from` is not empty, with the entries `carry`
     /// names when it gives a list, with every entry when it gives none, and
     /// without the source's name; an empty `from` is a new profile running
-    /// `server_profile`. The answer is the id. One action record for the call,
-    /// targeted at the drawn id once one is drawn.
+    /// `server_profile`, and a carry list takes the copy branch whatever
+    /// `from` names, an empty `from` with one refused as the copy's source
+    /// check answers it, nothing written. The answer is the id. One action
+    /// record for the call, targeted at the drawn id once one is drawn.
     pub fn create_instance_profile_named<W: AsRequester>(
         &self,
         who: &W,
@@ -4024,7 +4026,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             drawn = self.draw_instance_profile_id()?;
-            let source = if from.is_empty() {
+            let source = if from.is_empty() && carry.is_none() {
                 NewInstance::Fresh { server_profile }
             } else {
                 NewInstance::Copy { from, carry }
@@ -4032,7 +4034,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.write_new_instance_profile(&drawn, Some(name), source)
         };
         let answer = run().map(|()| drawn.clone());
-        let action = if from.is_empty() {
+        let action = if from.is_empty() && carry.is_none() {
             "create_instance_profile"
         } else {
             "copy_instance_profile"
@@ -4433,6 +4435,35 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.write_new_instance_profile(profile, None, NewInstance::Copy { from, carry: None })
+        };
+        let answer = run();
+        self.record_action("copy_instance_profile", profile, Some(&who), &answer);
+        answer
+    }
+
+    /// Copies the instance profile `from` to a new profile `profile`, carrying
+    /// only the entries `carry` names. The carried sections cross byte for byte
+    /// in the source's order, the source's name drops, and the source is
+    /// untouched. Guarded as a copy is.
+    pub fn copy_instance_profile_carrying<W: AsRequester>(
+        &self,
+        who: &W,
+        from: &str,
+        profile: &str,
+        carry: &[&str],
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.write_new_instance_profile(
+                profile,
+                None,
+                NewInstance::Copy {
+                    from,
+                    carry: Some(carry),
+                },
+            )
         };
         let answer = run();
         self.record_action("copy_instance_profile", profile, Some(&who), &answer);

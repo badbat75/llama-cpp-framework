@@ -83,7 +83,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// exactly the settings of one entry of the pool
 /// (ARCHITECTURE.md "Copy another model entry's settings when adding a
 /// model").
-pub const PROTOCOL: u32 = 13;
+/// 14 carries the PLAN.md step 20 S20b change, `CopyInstanceProfileCarrying`
+/// and `CreateInstanceProfileNamedCarrying`, each with its `As` form, the copy
+/// of an instance profile carrying only the entries a list names
+/// (ARCHITECTURE.md "The instance profile copy carries the chosen model profiles").
+pub const PROTOCOL: u32 = 14;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -133,6 +137,10 @@ enum Request {
     /// `name`, `server_profile`, `from`: writes a new instance profile whose
     /// id the manager draws (N5t). Answers the drawn id.
     CreateInstanceProfileNamed(String, String, String, Option<Principal>),
+    /// `name`, `server_profile`, `from`, `carry`: writes a new instance
+    /// profile whose id the manager draws, copying `from` and carrying only
+    /// the listed entries (N5t, S20b). Answers the drawn id.
+    CreateInstanceProfileNamedCarrying(String, String, String, Vec<String>, Option<Principal>),
     /// `name`, `from`, `values`: writes a new model profile whose id the
     /// manager draws (N5t). Answers the drawn id.
     CreateModelProfileNamed(String, String, Vec<(String, String)>, Option<Principal>),
@@ -156,6 +164,9 @@ enum Request {
     /// `from`, `profile`: copies an instance profile, its entry sections with
     /// it.
     CopyInstanceProfile(String, String, Option<Principal>),
+    /// `from`, `profile`, `carry`: copies an instance profile, carrying only
+    /// the listed entries.
+    CopyInstanceProfileCarrying(String, String, Vec<String>, Option<Principal>),
     /// `profile`, `model`: gives an instance profile a model profile.
     AddInstanceProfileModel(String, String, Option<Principal>),
     /// `profile`, `model`, `from_profile`, `from_model`: gives the instance
@@ -310,6 +321,15 @@ impl Request {
         // request: the frame's rule, what a kind means is the core's.
         let sidecars = || {
             v.get("sidecars")?
+                .as_array()?
+                .iter()
+                .map(|s| s.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        };
+        // The entries a carrying copy takes: an array of strings, as the
+        // client lists them. A value that is no array of strings is no request.
+        let carry = || {
+            v.get("carry")?
                 .as_array()?
                 .iter()
                 .map(|s| s.as_str().map(str::to_string))
@@ -500,6 +520,15 @@ impl Request {
             "CopyInstanceProfileAs" => {
                 Request::CopyInstanceProfile(arg("from")?, arg("profile")?, principal().map(Some)?)
             }
+            "CopyInstanceProfileCarrying" => {
+                Request::CopyInstanceProfileCarrying(arg("from")?, arg("profile")?, carry()?, None)
+            }
+            "CopyInstanceProfileCarryingAs" => Request::CopyInstanceProfileCarrying(
+                arg("from")?,
+                arg("profile")?,
+                carry()?,
+                principal().map(Some)?,
+            ),
             "AddInstanceProfileModel" => {
                 Request::AddInstanceProfileModel(arg("profile")?, arg("model")?, None)
             }
@@ -637,6 +666,20 @@ impl Request {
                 arg("name")?,
                 arg("server_profile")?,
                 arg("from")?,
+                principal().map(Some)?,
+            ),
+            "CreateInstanceProfileNamedCarrying" => Request::CreateInstanceProfileNamedCarrying(
+                arg("name")?,
+                arg("server_profile")?,
+                arg("from")?,
+                carry()?,
+                None,
+            ),
+            "CreateInstanceProfileNamedCarryingAs" => Request::CreateInstanceProfileNamedCarrying(
+                arg("name")?,
+                arg("server_profile")?,
+                arg("from")?,
+                carry()?,
                 principal().map(Some)?,
             ),
             "CreateModelProfileNamed" => {
@@ -1048,6 +1091,24 @@ where
                 })
                 .map(Value::String)
         }
+        Request::CreateInstanceProfileNamedCarrying(
+            name,
+            server_profile,
+            from,
+            carry,
+            principal,
+        ) => requester(caller, principal)
+            .and_then(|who| {
+                let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                manager.create_instance_profile_named(
+                    &who,
+                    &name,
+                    &server_profile,
+                    &from,
+                    Some(&carry),
+                )
+            })
+            .map(Value::String),
         Request::CreateModelProfileNamed(name, from, values, principal) => {
             requester(caller, principal)
                 .and_then(|who| manager.create_model_profile_named(&who, &name, &from, &values))
@@ -1238,6 +1299,14 @@ where
         Request::CopyInstanceProfile(from, profile, principal) => requester(caller, principal)
             .and_then(|who| manager.copy_instance_profile(&who, &from, &profile))
             .map(|()| Value::Null),
+        Request::CopyInstanceProfileCarrying(from, profile, carry, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                    manager.copy_instance_profile_carrying(&who, &from, &profile, &carry)
+                })
+                .map(|()| Value::Null)
+        }
         // An entry of the pool is the render of every instance running the
         // profile, so these two writes answer the apply as every save does
         // (IP3c, `ARCHITECTURE.md` "Convergence").

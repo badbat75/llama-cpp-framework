@@ -571,6 +571,22 @@ impl Backend {
         }
     }
 
+    /// Copies the instance profile `from` to a new profile `profile`, carrying
+    /// only the entries `carry` names (S20b), answering as the copy answers.
+    pub fn copy_instance_profile_carrying(
+        &self,
+        from: &str,
+        profile: &str,
+        carry: &[&str],
+    ) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m
+                .client()?
+                .copy_instance_profile_carrying(from, profile, carry),
+        }
+    }
+
     /// Take the model profile `model` out of the instance profile `profile`,
     /// its entry with it, answering what the removal re-rendered (IP7d).
     pub fn remove_instance_profile_model(
@@ -639,6 +655,27 @@ impl Backend {
                 m.client()?
                     .create_instance_profile_named(name, server_profile, from)
             }
+        }
+    }
+
+    /// Creates the instance profile `name` running `server_profile`, copying
+    /// `from` and carrying only the entries `carry` names (S20b); answers the
+    /// id the manager drew.
+    pub fn create_instance_profile_named_carrying(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+        carry: &[&str],
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.create_instance_profile_named_carrying(
+                name,
+                server_profile,
+                from,
+                carry,
+            ),
         }
     }
 
@@ -1761,6 +1798,31 @@ pub mod fake {
                 values.to_vec(),
             ));
             Ok("drawn-model".to_string())
+        }
+        fn copy_instance_profile_carrying(
+            &self,
+            from: &str,
+            profile: &str,
+            carry: &[&str],
+        ) -> Result<(), ClientError> {
+            self.record(
+                "copy_instance_profile_carrying",
+                &format!("{from} {profile} {}", carry.join(" ")),
+            );
+            Ok(())
+        }
+        fn create_instance_profile_named_carrying(
+            &self,
+            name: &str,
+            server_profile: &str,
+            from: &str,
+            carry: &[&str],
+        ) -> Result<String, ClientError> {
+            self.record(
+                "create_instance_profile_named_carrying",
+                &format!("{name} {server_profile} {from} {}", carry.join(" ")),
+            );
+            Ok("drawn-profile".to_string())
         }
         fn add_instance_profile_model(
             &self,

@@ -22604,6 +22604,50 @@ pub(crate) fn manager_s20b1_absent_carry_copies_today() {
     );
 }
 
+/// S20b-2 (DEFECT 2): the branch line: a carry list takes the copy branch
+/// even when `from` is empty, so check 2 refuses it there with the existing
+/// `NoInstanceProfile` key, and nothing is written: a direct caller never gets
+/// a fresh profile that silently dropped the list.
+pub(crate) fn manager_s20b2_carry_takes_the_copy_branch_with_an_empty_from() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
+                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+    std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
+    // A server profile the fresh branch would accept: today's red is the Ok,
+    // a fresh profile that dropped the list, never a NoServerProfile.
+    std::fs::write(
+        sys.join("server@srv.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8701\n",
+    )
+    .expect("server@srv.ini");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let before = pool();
+    let desktop = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new())
+    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    let answer =
+        m.create_instance_profile_named(&desktop, "Carried", "srv", "", Some(&["a1b2c3d4"]));
+    match answer {
+        Err(ManagerError::NoInstanceProfile(id)) if id.is_empty() => {}
+        other => panic!(
+            "S20b-2: a carry list with an empty source answers NoInstanceProfile, \
+             the existing key, never a fresh profile that dropped the list: {other:?}"
+        ),
+    }
+    assert_eq!(pool(), before, "S20b-2: the refused create wrote nothing");
+}
+
 /// N5: `create_model_profile_named(name, from, values)` draws the id of a new
 /// model profile, 8 hex digits no section of `models.ini` holds. A new profile
 /// is written as `create_model_profile` writes it, with its `display-name`; a

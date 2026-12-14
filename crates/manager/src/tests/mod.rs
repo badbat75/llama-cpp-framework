@@ -480,6 +480,17 @@ fn s20b1_absent_carry_copies_today() {
     );
 }
 
+// S20b-2 (DEFECT 2, ARCHITECTURE.md "The instance profile copy carries the
+// chosen model profiles" (3) "The wire shape"): the id-drawing create's
+// carrying verb, one test per row of the red list.
+#[test]
+fn s20b2_carry_takes_the_copy_branch_with_an_empty_from() {
+    isolated(
+        "tests::s20b2_carry_takes_the_copy_branch_with_an_empty_from",
+        crate::manager::service::manager_s20b2_carry_takes_the_copy_branch_with_an_empty_from,
+    );
+}
+
 #[test]
 fn manager_server_profile_crud_e2e() {
     // ── Manager core: creating and deleting the node's server profiles ────
@@ -1472,6 +1483,112 @@ fn s17b_the_dbus_client_round_trips_the_model_copy() {
     isolated(
         "tests::s17b_the_dbus_client_round_trips_the_model_copy",
         dbus_client::s17b_the_dbus_client_round_trips_the_model_copy,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_dbus_client_round_trips_the_carrying_copy() {
+    // ── pai-core's D-Bus client: the carrying copy's round trip (S20b-2) ──
+    isolated(
+        "tests::s20b2_the_dbus_client_round_trips_the_carrying_copy",
+        dbus_client::s20b2_the_dbus_client_round_trips_the_carrying_copy,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_empty_carry_refusal_round_trips() {
+    // ── the empty carry's keyed refusal, both transports (S20b-2) ────────
+    isolated(
+        "tests::s20b2_the_empty_carry_refusal_round_trips",
+        dbus_client::s20b2_the_empty_carry_refusal_round_trips,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_unlisted_carry_refusal_round_trips() {
+    // ── the unlisted carry's keyed refusal, both transports (S20b-2) ─────
+    isolated(
+        "tests::s20b2_the_unlisted_carry_refusal_round_trips",
+        dbus_client::s20b2_the_unlisted_carry_refusal_round_trips,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_carrying_copy_as_form() {
+    // ── the carrying copy's `As` form, both transports (S20b-2) ──────────
+    isolated(
+        "tests::s20b2_the_carrying_copy_as_form",
+        dbus_client::s20b2_the_carrying_copy_as_form,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s20b2_the_pipe_client_round_trips_the_carrying_copy() {
+    // ── pai-core's client over a stream: the carrying copy's round trip ──
+    // (S20b-2)
+    isolated(
+        "tests::s20b2_the_pipe_client_round_trips_the_carrying_copy",
+        pipe_client::s20b2_the_pipe_client_round_trips_the_carrying_copy,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_dbus_client_round_trips_the_named_carrying_create() {
+    // ── pai-core's D-Bus client: the named carrying create's round trip ───
+    // (S20b-2, DEFECT 2)
+    isolated(
+        "tests::s20b2_the_dbus_client_round_trips_the_named_carrying_create",
+        dbus_client::s20b2_the_dbus_client_round_trips_the_named_carrying_create,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s20b2_the_pipe_client_round_trips_the_named_carrying_create() {
+    // ── pai-core's client over a stream: the named carrying create's round
+    // trip (S20b-2, DEFECT 2)
+    isolated(
+        "tests::s20b2_the_pipe_client_round_trips_the_named_carrying_create",
+        pipe_client::s20b2_the_pipe_client_round_trips_the_named_carrying_create,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_named_carrying_create_empty_carry_refusal_round_trips() {
+    // ── the named carrying create's empty carry refusal, both transports ──
+    // (S20b-2, DEFECT 2)
+    isolated(
+        "tests::s20b2_the_named_carrying_create_empty_carry_refusal_round_trips",
+        dbus_client::s20b2_the_named_carrying_create_empty_carry_refusal_round_trips,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_named_carrying_create_unlisted_carry_refusal_round_trips() {
+    // ── the named carrying create's unlisted carry refusal, both transports
+    // (S20b-2, DEFECT 2)
+    isolated(
+        "tests::s20b2_the_named_carrying_create_unlisted_carry_refusal_round_trips",
+        dbus_client::s20b2_the_named_carrying_create_unlisted_carry_refusal_round_trips,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s20b2_the_named_carrying_create_as_form() {
+    // ── the named carrying create's `As` form, both transports (S20b-2,
+    // DEFECT 2)
+    isolated(
+        "tests::s20b2_the_named_carrying_create_as_form",
+        dbus_client::s20b2_the_named_carrying_create_as_form,
     );
 }
 

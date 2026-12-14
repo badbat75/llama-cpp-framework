@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 13}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 14}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1892,7 +1892,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 13}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 14}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1968,7 +1968,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 13,
+            protocol: 14,
         })),
         "the version this manager answers"
     );
@@ -3579,11 +3579,11 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
     );
 }
 
-/// S17b: the protocol is thirteen, the copy verb `AddInstanceProfileModelFrom`
-/// having joined the methods the manager speaks.
+/// S20b-2: the protocol is fourteen, the carrying copy verb
+/// `CopyInstanceProfileCarrying` having joined the methods the manager speaks.
 #[test]
-fn s17b_the_protocol_is_thirteen() {
-    assert_eq!(super::PROTOCOL, 13);
+fn s20b2_the_protocol_is_fourteen() {
+    assert_eq!(super::PROTOCOL, 14);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no

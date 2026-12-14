@@ -1967,6 +1967,97 @@ fn s17b_the_pipe_client_sends_the_copy_as_form() {
     );
 }
 
+/// S20b-2: the pipe client's carrying copy sends one frame, the carry list
+/// beside the two names, and reads the reply like any other.
+#[test]
+fn s20b2_the_pipe_client_sends_the_carrying_copy_request() {
+    let (client, sent) = client_on(input(&[error_reply("InvalidId", "InvalidId")]));
+    assert_eq!(
+        client
+            .copy_instance_profile_carrying("lab", "team", &["gamma", "alpha"])
+            .err(),
+        Some(ClientError::InvalidId),
+        "the reply is read as the error it is"
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "CopyInstanceProfileCarrying", "from": "lab", "profile": "team", "carry": ["gamma", "alpha"]})
+        ]
+    );
+}
+
+/// S20b-2: acting for a principal, the carrying copy rides the `As` form, the
+/// principal one named field of the request.
+#[test]
+fn s20b2_the_pipe_client_sends_the_carrying_copy_as_form() {
+    let frame = frame_sent_for("alice", error_reply("InvalidId", "InvalidId"), |c| {
+        c.copy_instance_profile_carrying("lab", "team", &["gamma"])
+            .err()
+    });
+    assert_eq!(
+        frame,
+        json!({"method": "CopyInstanceProfileCarryingAs", "principal": "alice", "from": "lab", "profile": "team", "carry": ["gamma"]})
+    );
+}
+
+/// S20b-2 (DEFECT 2): the pipe client's named carrying create sends one frame:
+/// the name, the server profile, the source and the carry list, and reads the
+/// drawn id back out of the reply.
+#[test]
+fn s20b2_the_pipe_client_sends_the_named_carrying_create_request() {
+    let (client, sent) = client_on(input(&[json!({"ok": "0a1b2c3d"})]));
+    assert_eq!(
+        client.create_instance_profile_named_carrying("Carried", "lab", "lab", &["gamma", "alpha"]),
+        Ok("0a1b2c3d".to_string()),
+        "the reply is the drawn id, read back"
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "CreateInstanceProfileNamedCarrying", "name": "Carried", "server_profile": "lab", "from": "lab", "carry": ["gamma", "alpha"]})
+        ]
+    );
+}
+
+/// S20b-2 (DEFECT 2): acting for a principal, the named carrying create rides
+/// the `As` form, the principal one named field of the request, first.
+#[test]
+fn s20b2_the_pipe_client_sends_the_named_carrying_create_as_form() {
+    let frame = frame_sent_for("alice", json!({"ok": "0a1b2c3d"}), |c| {
+        c.create_instance_profile_named_carrying("Carried", "lab", "lab", &["gamma"])
+            .err()
+    });
+    assert_eq!(
+        frame,
+        json!({"method": "CreateInstanceProfileNamedCarryingAs", "principal": "alice", "name": "Carried", "server_profile": "lab", "from": "lab", "carry": ["gamma"]})
+    );
+}
+
+/// S20b-2 (DEFECT 1, the dropped client-side gate): a manager answering
+/// protocol 13 is read through, `version()` answering it as every protocol:
+/// the loud refusal of an old manager is the manager's unknown-method answer
+/// at the carrying verb's call, not a gate here.
+#[test]
+fn s20b2_the_pipe_client_reads_a_protocol_13_answer_through() {
+    let (client, sent) = client_on(input(&[
+        json!({"ok": {"version": "0.0.0", "protocol": 13, "extra": "an older manager"}}),
+    ]));
+    assert_eq!(
+        client.version(),
+        Ok(Some(ManagerVersion {
+            version: "0.0.0".to_string(),
+            protocol: 13,
+        })),
+        "a protocol-13 answer is read through, not refused"
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "Version"})],
+        "one request"
+    );
+}
+
 /// A bound client is a `ManagerClient` a service can hand to its handler
 /// threads, and it shares the connection of the client it was made from:
 /// every call of either, in order, has its own reply.

@@ -25,7 +25,7 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// `core` served as `caller` on one end of a socket pair, on its own
 /// thread; pai-core's client on the other end. The server's thread ends
 /// with the connection.
-fn connect(
+pub(crate) fn connect(
     core: &Arc<Core>,
     caller: &Caller,
 ) -> (JoinHandle<std::io::Result<()>>, PipeClient<UnixStream>) {
@@ -59,7 +59,7 @@ fn core_units(state: UnitState, allow: bool, failing: &[&str], running: &[&str])
     )
 }
 
-fn core(allow: bool, failing: &[&str]) -> Arc<Core> {
+pub(crate) fn core(allow: bool, failing: &[&str]) -> Arc<Core> {
     core_in(UnitState::Active, allow, failing)
 }
 
@@ -72,7 +72,7 @@ fn asked(c: &Arc<Core>) -> Vec<(Caller, Action)> {
 }
 
 /// The client's connection closed: the server's thread ends cleanly.
-fn hang_up(server: JoinHandle<std::io::Result<()>>, client: PipeClient<UnixStream>) {
+pub(crate) fn hang_up(server: JoinHandle<std::io::Result<()>>, client: PipeClient<UnixStream>) {
     drop(client);
     let deadline = std::time::Instant::now() + DEADLINE;
     while !server.is_finished() {
@@ -1658,11 +1658,11 @@ pub(crate) fn manager_pipe_client_e2e() {
 
 /// The bff's account on Windows, `NT SERVICE\private-ai-bff`, by its
 /// service SID.
-const BFF_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";
+pub(crate) const BFF_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";
 
 /// A core taking the bff's SID for the bff's account over the fake
 /// accounts (alice an administrator, bob not), and its checker's log.
-fn auth_core(
+pub(crate) fn auth_core(
     passwords: crate::manager::service::fakes::FakePasswords,
 ) -> (Arc<Core>, crate::manager::service::fakes::Checked) {
     let checked = passwords.checked.clone();
@@ -3880,7 +3880,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 13,
+            protocol: 14,
         })),
         "the protocol the pipe client reads"
     );
@@ -5170,4 +5170,129 @@ pub(crate) fn s17b_the_pipe_client_round_trips_the_model_copy() {
         drop(outsider);
         hang_up(server, client);
     }
+}
+
+/// S20b-2: over the pipe the client's carrying copy lands only the entries the
+/// carry list names, in the source's order, and answers the unit: the carry
+/// list crosses the wire and the copy's result comes back.
+pub(crate) fn s20b2_the_pipe_client_round_trips_the_carrying_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let section =
+        |text: &str, id: &str| pai_core::ini::text::section_text(text, id).unwrap_or_default();
+    let body_of = |text: &str, id: &str| -> String {
+        section(text, id)
+            .split_once('\n')
+            .map(|(_, rest)| rest.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    };
+    let ids_of = |text: &str| -> Vec<String> {
+        pai_core::ini::parse_sections(text)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+
+    let c = core(true, &[]);
+    let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let (server, client) = connect(&c, &caller);
+    assert_eq!(
+        client.copy_instance_profile_carrying("lab", "team", &["gamma"]),
+        Ok(()),
+        "the carrying copy lands and answers the unit of a copy that renders nothing"
+    );
+    let p = pool();
+    assert!(
+        p.starts_with(POOL),
+        "the source's bytes keep their place: {p}"
+    );
+    assert_eq!(
+        ids_of(&p),
+        vec!["lab", "lab/alpha", "lab/gamma", "team", "team/gamma"],
+        "the carried entry alone appends, after the profile's own section: {p}"
+    );
+    assert_eq!(
+        body_of(&p, "team"),
+        body_of(POOL, "lab"),
+        "the section crosses as the source's, keys included"
+    );
+    assert_eq!(
+        body_of(&p, "team/gamma"),
+        body_of(POOL, "lab/gamma"),
+        "the carried entry crosses with its keys"
+    );
+    hang_up(server, client);
+}
+
+/// S20b-2 (DEFECT 2): over the pipe the client's named carrying create lands
+/// the drawn id: the carried entries in the source's order, the new name taken
+/// and the source's dropped, the source untouched.
+pub(crate) fn s20b2_the_pipe_client_round_trips_the_named_carrying_create() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\nName = Source\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let ids_of = |text: &str| -> Vec<String> {
+        pai_core::ini::parse_sections(text)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    let body_of = |text: &str, id: &str| -> String {
+        pai_core::ini::text::section_text(text, id)
+            .unwrap_or_default()
+            .split_once('\n')
+            .map(|(_, rest)| rest.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    };
+
+    let c = core(true, &[]);
+    let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let (server, client) = connect(&c, &caller);
+    // The list names the carried entries against the source's order.
+    let answer =
+        client.create_instance_profile_named_carrying("Carried", "lab", "lab", &["gamma", "alpha"]);
+    let drawn = answer.expect("S20b-2: the named carrying create lands");
+    assert!(
+        drawn.len() == 8
+            && drawn
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        "S20b-2: the reply is the drawn id: {drawn}"
+    );
+    let p = pool();
+    assert!(
+        p.starts_with(POOL),
+        "S20b-2: the source's bytes keep their place: {p}"
+    );
+    let ids = ids_of(&p);
+    let alpha = ids.iter().position(|id| id == &format!("{drawn}/alpha"));
+    let gamma = ids.iter().position(|id| id == &format!("{drawn}/gamma"));
+    assert!(
+        matches!((alpha, gamma), (Some(a), Some(g)) if a < g),
+        "S20b-2: the carried entries render in the source's order, not the list's: {ids:?}"
+    );
+    let names = pai_core::ini::section_keys(&p, &drawn);
+    assert!(
+        names.contains(&("Name".to_string(), "Carried".to_string())),
+        "S20b-2: the copy carries the new name: {names:?}"
+    );
+    assert!(
+        !names.contains(&("Name".to_string(), "Source".to_string())),
+        "S20b-2: the source's name is dropped: {names:?}"
+    );
+    assert_eq!(
+        body_of(&p, &format!("{drawn}/gamma")),
+        body_of(POOL, "lab/gamma"),
+        "S20b-2: the carried entry crosses with its keys"
+    );
+    hang_up(server, client);
 }

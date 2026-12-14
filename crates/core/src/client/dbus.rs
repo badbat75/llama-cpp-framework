@@ -5,7 +5,7 @@
 //! `Stop`, `Restart`, `ReadFile`, `WriteFile`, `WriteFileIf`,
 //! `SetBootEnabled`,
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
-//! `CopyInstanceProfile` and
+//! `CopyInstanceProfile`, `CopyInstanceProfileCarrying` and
 //! `SetInstanceTags` and `SetInstanceLabel` and `SetModelProfileTags` and
 //! `ModelInfo` and `NodeInfo` and
 //! `ModelFiles` and `LinkedFiles` and
@@ -27,6 +27,12 @@
 //! DeleteServerProfileAs(s principal, s engine, s profile)
 //! CopyServerProfileAs(s principal, s engine, s from, s profile)
 //! CopyInstanceProfileAs(s principal, s from, s profile)
+//! CopyInstanceProfileCarrying(s from, s profile, as carry)
+//! CopyInstanceProfileCarryingAs(s principal, s from, s profile, as carry)
+//! CreateInstanceProfileNamedCarrying(s name, s server_profile, s from,
+//!                                    as carry) -> s  (the drawn id)
+//! CreateInstanceProfileNamedCarryingAs(s principal, s name, s server_profile,
+//!                                      s from, as carry)   (the same reply)
 //! SetInstanceTagsAs(s principal, s instance, as tags)
 //! SetInstanceLabel(s instance, s label)
 //! SetInstanceLabelAs(s principal, s instance, s label)
@@ -671,6 +677,21 @@ impl ManagerClient for DbusClient {
         }
         .map(|_| ())
     }
+    fn copy_instance_profile_carrying(
+        &self,
+        from: &str,
+        profile: &str,
+        carry: &[&str],
+    ) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call(
+                "CopyInstanceProfileCarryingAs",
+                &(principal, from, profile, carry),
+            ),
+            None => self.call("CopyInstanceProfileCarrying", &(from, profile, carry)),
+        }
+        .map(|_| ())
+    }
     fn add_instance_profile_model(
         &self,
         profile: &str,
@@ -1072,6 +1093,25 @@ impl ManagerClient for DbusClient {
                 &(principal, name, server_profile, from),
             ),
             None => self.call("CreateInstanceProfileNamed", &(name, server_profile, from)),
+        }?;
+        drawn_id(reply)
+    }
+    fn create_instance_profile_named_carrying(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+        carry: &[&str],
+    ) -> Result<String, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "CreateInstanceProfileNamedCarryingAs",
+                &(principal, name, server_profile, from, carry),
+            ),
+            None => self.call(
+                "CreateInstanceProfileNamedCarrying",
+                &(name, server_profile, from, carry),
+            ),
         }?;
         drawn_id(reply)
     }

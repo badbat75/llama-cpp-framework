@@ -95,3 +95,24 @@ fn bl3b_the_instances_row_appends_the_bind_and_the_dynamic_port() {
         "BL3b: the row is today's fields, then the bind (s) and the dynamic port (b)"
     );
 }
+
+/// S20b-2 (DEFECT 2): the id-drawing create's carrying verb, as the bus
+/// carries its arguments: `CreateInstanceProfileNamedCarrying` `(s name,
+/// s server_profile, s from, as carry)`, and its `As` form the same with the
+/// principal first, `(s principal, s name, s server_profile, s from, as
+/// carry)`. The round trip that proves the client rides these shapes lives
+/// with the manager (`src/tests/dbus_client.rs`); this pin names the shapes
+/// the wire document of `crates/core/src/client/dbus.rs` lists.
+#[test]
+fn s20b2_the_named_carrying_create_is_the_signature_of_the_wire() {
+    assert_eq!(
+        <(&str, &str, &str, &[&str]) as Type>::SIGNATURE.to_string(),
+        "(sssas)",
+        "the name, the server profile, the source and the carry list"
+    );
+    assert_eq!(
+        <(&str, &str, &str, &str, &[&str]) as Type>::SIGNATURE.to_string(),
+        "(ssssas)",
+        "the principal first, then the four"
+    );
+}

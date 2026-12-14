@@ -1867,6 +1867,44 @@ where
             .await?)
     }
 
+    /// `CopyInstanceProfileCarrying`: copies an existing instance profile,
+    /// carrying only the listed entries, `(ssas)`: source, new name and the
+    /// model ids to carry. Its reply is the unit.
+    async fn copy_instance_profile_carrying(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        from: String,
+        profile: String,
+        carry: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| {
+                let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                m.copy_instance_profile_carrying(&who, &from, &profile, &carry)
+            })
+            .await?)
+    }
+
+    /// `CopyInstanceProfileCarrying` for `principal`, the principal first as
+    /// every `As` method has it (`sssas`).
+    async fn copy_instance_profile_carrying_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        from: String,
+        profile: String,
+        carry: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| {
+                let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                m.copy_instance_profile_carrying(&who, &from, &profile, &carry)
+            })
+            .await?)
+    }
+
     /// `AddInstanceProfileModel`: gives an instance profile a model profile,
     /// `(ss)`: the profile and the model.
     async fn add_instance_profile_model(
@@ -2364,6 +2402,47 @@ where
         Ok(self
             .core(move |m| {
                 m.create_instance_profile_named(&who, &name, &server_profile, &from, None)
+            })
+            .await?)
+    }
+
+    /// `CreateInstanceProfileNamedCarrying`: writes a new instance profile
+    /// whose id the manager draws, copying `from` and carrying only the listed
+    /// entries, `(sssas)`: the name, the server profile it runs, the profile to
+    /// copy and the model ids to carry. Its reply is the drawn id (N5t, S20b).
+    async fn create_instance_profile_named_carrying(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        name: String,
+        server_profile: String,
+        from: String,
+        carry: Vec<String>,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| {
+                let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                m.create_instance_profile_named(&who, &name, &server_profile, &from, Some(&carry))
+            })
+            .await?)
+    }
+
+    /// `CreateInstanceProfileNamedCarrying` for `principal`, the principal
+    /// first (`ssssas`).
+    async fn create_instance_profile_named_carrying_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        name: String,
+        server_profile: String,
+        from: String,
+        carry: Vec<String>,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| {
+                let carry: Vec<&str> = carry.iter().map(String::as_str).collect();
+                m.create_instance_profile_named(&who, &name, &server_profile, &from, Some(&carry))
             })
             .await?)
     }

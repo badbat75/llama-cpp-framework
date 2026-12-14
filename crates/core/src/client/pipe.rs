@@ -21,6 +21,7 @@
 //! {"method":"DeleteServerProfile","engine":"llama.cpp","profile":"big"}
 //! {"method":"CopyServerProfile","engine":"llama.cpp","from":"lab","profile":"team"}
 //! {"method":"CopyInstanceProfile","from":"lab","profile":"team"}
+//! {"method":"CopyInstanceProfileCarrying","from":"lab","profile":"team","carry":["gamma"]}
 //! {"method":"CreateModelProfile","profile":"qwen3","from":"","values":{"model":"/m/a.gguf"}}
 //! {"method":"DeleteModelProfile","profile":"qwen3"}
 //! {"method":"LinkedFiles","profile":"qwen3"}
@@ -49,7 +50,7 @@
 //! `Stop`, `Restart`, `ReadFile`, `WriteFile`, `WriteFileIf`,
 //! `SetBootEnabled`,
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
-//! `CopyInstanceProfile`, `CreateModelProfile`,
+//! `CopyInstanceProfile`, `CopyInstanceProfileCarrying`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
 //! `SetInstanceTags`, `SetModelProfileTags`, `Devices`, `ModelInfo`,
 //! `ModelFiles`, `LinkedFiles`, `DeleteModelProfileWithFiles`,
@@ -786,6 +787,21 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             &[("from", json!(from)), ("profile", json!(profile))],
         ))
     }
+    fn copy_instance_profile_carrying(
+        &self,
+        from: &str,
+        profile: &str,
+        carry: &[&str],
+    ) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "CopyInstanceProfileCarrying",
+            &[
+                ("from", json!(from)),
+                ("profile", json!(profile)),
+                ("carry", json!(carry)),
+            ],
+        ))
+    }
     fn add_instance_profile_model(
         &self,
         profile: &str,
@@ -1164,6 +1180,24 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                 ("name", json!(name)),
                 ("server_profile", json!(server_profile)),
                 ("from", json!(from)),
+            ],
+        ))?;
+        drawn_id(&v)
+    }
+    fn create_instance_profile_named_carrying(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+        carry: &[&str],
+    ) -> Result<String, ClientError> {
+        let v = self.call(self.guarded(
+            "CreateInstanceProfileNamedCarrying",
+            &[
+                ("name", json!(name)),
+                ("server_profile", json!(server_profile)),
+                ("from", json!(from)),
+                ("carry", json!(carry)),
             ],
         ))?;
         drawn_id(&v)

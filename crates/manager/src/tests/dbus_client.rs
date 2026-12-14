@@ -1285,7 +1285,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 13,
+            protocol: 14,
         })),
         "the version this manager answers"
     );
@@ -6232,5 +6232,496 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
             },
         );
         assert_eq!(e, Err(ClientError::NotAuthorized), "not the bff's account");
+    }
+}
+
+/// S20b-2: over D-Bus the client's carrying copy lands only the entries the
+/// carry list names, in the source's order, and answers the unit: the carry
+/// list crosses the wire and the copy's result comes back.
+pub(crate) fn s20b2_the_dbus_client_round_trips_the_carrying_copy() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let section =
+        |text: &str, id: &str| pai_core::ini::text::section_text(text, id).unwrap_or_default();
+    let body_of = |text: &str, id: &str| -> String {
+        section(text, id)
+            .split_once('\n')
+            .map(|(_, rest)| rest.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    };
+    let ids_of = |text: &str| -> Vec<String> {
+        pai_core::ini::parse_sections(text)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let answer = on("copy_instance_profile_carrying", &client, |c| {
+        c.copy_instance_profile_carrying("lab", "team", &["gamma"])
+    });
+    assert_eq!(
+        answer,
+        Ok(()),
+        "the carrying copy lands and answers the unit of a copy that renders nothing"
+    );
+    let p = pool();
+    assert!(
+        p.starts_with(POOL),
+        "the source's bytes keep their place: {p}"
+    );
+    assert_eq!(
+        ids_of(&p),
+        vec!["lab", "lab/alpha", "lab/gamma", "team", "team/gamma"],
+        "the carried entry alone appends, after the profile's own section: {p}"
+    );
+    assert_eq!(
+        body_of(&p, "team"),
+        body_of(POOL, "lab"),
+        "the section crosses as the source's, keys included"
+    );
+    assert_eq!(
+        body_of(&p, "team/gamma"),
+        body_of(POOL, "lab/gamma"),
+        "the carried entry crosses with its keys"
+    );
+}
+
+/// S20b-2: an empty carry list is the keyed `instance-profile-empty-carry` on
+/// both transports, a copy carrying nothing refused before a byte is written.
+pub(crate) fn s20b2_the_empty_carry_refusal_round_trips() {
+    use super::pipe_client::{connect as pipe_connect, core as pipe_core, hang_up as pipe_hang_up};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let refused = |key: &'static str, values: &[&str]| -> ClientError {
+        ClientError::Invalid(Refusal {
+            key,
+            values: values.iter().map(|v| v.to_string()).collect(),
+        })
+    };
+
+    // ── D-Bus ────────────────────────────────────────────────────────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on("empty carry over D-Bus", &client, |c| {
+            c.copy_instance_profile_carrying("lab", "team", &[])
+        });
+        assert_eq!(
+            e,
+            Err(refused("instance-profile-empty-carry", &[])),
+            "the empty carry is the keyed refusal, decoded"
+        );
+        assert_eq!(pool(), POOL, "the refused copy wrote the pool");
+    }
+
+    // ── The pipe ─────────────────────────────────────────────────────────
+    {
+        let c = pipe_core(true, &[]);
+        let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+        let (server, client) = pipe_connect(&c, &caller);
+        assert_eq!(
+            client.copy_instance_profile_carrying("lab", "team", &[]),
+            Err(refused("instance-profile-empty-carry", &[])),
+            "the empty carry is the keyed refusal over the pipe too"
+        );
+        assert_eq!(pool(), POOL, "the refused copy wrote the pool");
+        pipe_hang_up(server, client);
+    }
+}
+
+/// S20b-2: a carry id the source does not list is `no-instance-profile-model`
+/// with its values `[from, model]` IN ORDER on both transports (the bff mapper
+/// marks fields by position), and nothing is written.
+pub(crate) fn s20b2_the_unlisted_carry_refusal_round_trips() {
+    use super::pipe_client::{connect as pipe_connect, core as pipe_core, hang_up as pipe_hang_up};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let refused = |key: &'static str, values: &[&str]| -> ClientError {
+        ClientError::Invalid(Refusal {
+            key,
+            values: values.iter().map(|v| v.to_string()).collect(),
+        })
+    };
+
+    // ── D-Bus ────────────────────────────────────────────────────────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on("unlisted carry over D-Bus", &client, |c| {
+            c.copy_instance_profile_carrying("lab", "team", &["ghost"])
+        });
+        assert_eq!(
+            e,
+            Err(refused("no-instance-profile-model", &["lab", "ghost"])),
+            "a carry id the source lacks, the values [from, model] in order"
+        );
+        assert_eq!(pool(), POOL, "the refused copy wrote the pool");
+    }
+
+    // ── The pipe ─────────────────────────────────────────────────────────
+    {
+        let c = pipe_core(true, &[]);
+        let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+        let (server, client) = pipe_connect(&c, &caller);
+        assert_eq!(
+            client.copy_instance_profile_carrying("lab", "team", &["ghost"]),
+            Err(refused("no-instance-profile-model", &["lab", "ghost"])),
+            "the same keyed refusal over the pipe, the values in order"
+        );
+        assert_eq!(pool(), POOL, "the refused copy wrote the pool");
+        pipe_hang_up(server, client);
+    }
+}
+
+/// S20b-2: the carrying copy's `As` form rides the bff's account on both
+/// transports: a current member of `pai`'s copy lands, a name outside `pai` and
+/// a caller that is not the bff are NotAuthorized, and the refusal ends the
+/// session as every `As` form's does.
+pub(crate) fn s20b2_the_carrying_copy_as_form() {
+    use super::pipe_client::{
+        auth_core as pipe_auth_core, connect as pipe_connect, hang_up as pipe_hang_up,
+        BFF_SID as PIPE_BFF_SID,
+    };
+    use crate::manager::service::fakes::FakePasswords;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+
+    // ── D-Bus, on the bff's account ──────────────────────────────────────
+    {
+        let (c, _checked) = auth_core(":1.9", FakePasswords::new());
+        let (_server, client) = connect(&c, Some(":1.9"));
+        let client = Arc::new(client);
+        let answer = on("carrying copy as a member", &client, |c| {
+            c.acting_for("alice")
+                .copy_instance_profile_carrying("lab", "as-ip", &["gamma"])
+        });
+        assert_eq!(
+            answer,
+            Ok(()),
+            "the member's carrying copy, vouched for by the bff"
+        );
+        let e = on("carrying copy outside pai", &client, |c| {
+            c.acting_for("bob")
+                .copy_instance_profile_carrying("lab", "as-ip2", &["gamma"])
+        });
+        assert_eq!(e, Err(ClientError::NotAuthorized), "a name outside pai");
+    }
+
+    // ── A caller that is not the bff: the `As` form is refused ───────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on("carrying copy from a desktop", &client, |c| {
+            c.acting_for("alice")
+                .copy_instance_profile_carrying("lab", "as-ip3", &["gamma"])
+        });
+        assert_eq!(e, Err(ClientError::NotAuthorized), "not the bff's account");
+    }
+
+    // ── The pipe, on the bff's account ───────────────────────────────────
+    {
+        let (c, _checked) = pipe_auth_core(FakePasswords::new());
+        let (server, client) = pipe_connect(&c, &Caller(PIPE_BFF_SID.into()));
+        let member = client.acting_for("alice");
+        assert_eq!(
+            member.copy_instance_profile_carrying("lab", "as-pipe", &["gamma"]),
+            Ok(()),
+            "the member's carrying copy over the pipe"
+        );
+        drop(member);
+        let outsider = client.acting_for("bob");
+        assert_eq!(
+            outsider.copy_instance_profile_carrying("lab", "as-pipe2", &["gamma"]),
+            Err(ClientError::NotAuthorized),
+            "a name outside pai is NotAuthorized"
+        );
+        drop(outsider);
+        pipe_hang_up(server, client);
+    }
+}
+
+/// S20b-2 (DEFECT 2): over D-Bus the client's named carrying create lands the
+/// drawn id: the carried entries in the source's order, the new name taken and
+/// the source's dropped, the source untouched.
+pub(crate) fn s20b2_the_dbus_client_round_trips_the_named_carrying_create() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\nName = Source\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let ids_of = |text: &str| -> Vec<String> {
+        pai_core::ini::parse_sections(text)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    let body_of = |text: &str, id: &str| -> String {
+        pai_core::ini::text::section_text(text, id)
+            .unwrap_or_default()
+            .split_once('\n')
+            .map(|(_, rest)| rest.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    };
+
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    // The list names the carried entries against the source's order.
+    let answer = on("create_instance_profile_named_carrying", &client, |c| {
+        c.create_instance_profile_named_carrying("Carried", "lab", "lab", &["gamma", "alpha"])
+    });
+    let drawn = answer.expect("S20b-2: the named carrying create lands");
+    assert!(
+        drawn.len() == 8
+            && drawn
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        "S20b-2: the reply is the drawn id: {drawn}"
+    );
+    let p = pool();
+    assert!(
+        p.starts_with(POOL),
+        "S20b-2: the source's bytes keep their place: {p}"
+    );
+    let ids = ids_of(&p);
+    let alpha = ids.iter().position(|id| id == &format!("{drawn}/alpha"));
+    let gamma = ids.iter().position(|id| id == &format!("{drawn}/gamma"));
+    assert!(
+        matches!((alpha, gamma), (Some(a), Some(g)) if a < g),
+        "S20b-2: the carried entries render in the source's order, not the list's: {ids:?}"
+    );
+    let names = pai_core::ini::section_keys(&p, &drawn);
+    assert!(
+        names.contains(&("Name".to_string(), "Carried".to_string())),
+        "S20b-2: the copy carries the new name: {names:?}"
+    );
+    assert!(
+        !names.contains(&("Name".to_string(), "Source".to_string())),
+        "S20b-2: the source's name is dropped: {names:?}"
+    );
+    assert_eq!(
+        body_of(&p, &format!("{drawn}/gamma")),
+        body_of(POOL, "lab/gamma"),
+        "S20b-2: the carried entry crosses with its keys"
+    );
+}
+
+/// S20b-2 (DEFECT 2): an empty carry list on the named carrying create is the
+/// keyed `instance-profile-empty-carry` on both transports, refused before a
+/// byte is written.
+pub(crate) fn s20b2_the_named_carrying_create_empty_carry_refusal_round_trips() {
+    use super::pipe_client::{connect as pipe_connect, core as pipe_core, hang_up as pipe_hang_up};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let refused = |key: &'static str, values: &[&str]| -> ClientError {
+        ClientError::Invalid(Refusal {
+            key,
+            values: values.iter().map(|v| v.to_string()).collect(),
+        })
+    };
+
+    // ── D-Bus ────────────────────────────────────────────────────────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on(
+            "named carrying create empty carry over D-Bus",
+            &client,
+            |c| c.create_instance_profile_named_carrying("Carried", "lab", "lab", &[]),
+        );
+        assert_eq!(
+            e,
+            Err(refused("instance-profile-empty-carry", &[])),
+            "the empty carry is the keyed refusal, decoded"
+        );
+        assert_eq!(pool(), POOL, "the refused create wrote the pool");
+    }
+
+    // ── The pipe ─────────────────────────────────────────────────────────
+    {
+        let c = pipe_core(true, &[]);
+        let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+        let (server, client) = pipe_connect(&c, &caller);
+        assert_eq!(
+            client.create_instance_profile_named_carrying("Carried", "lab", "lab", &[]),
+            Err(refused("instance-profile-empty-carry", &[])),
+            "the empty carry is the keyed refusal over the pipe too"
+        );
+        assert_eq!(pool(), POOL, "the refused create wrote the pool");
+        pipe_hang_up(server, client);
+    }
+}
+
+/// S20b-2 (DEFECT 2): a carry id the source does not list is
+/// `no-instance-profile-model` with its values `[from, model]` IN ORDER on both
+/// transports, and nothing is written.
+pub(crate) fn s20b2_the_named_carrying_create_unlisted_carry_refusal_round_trips() {
+    use super::pipe_client::{connect as pipe_connect, core as pipe_core, hang_up as pipe_hang_up};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+    let refused = |key: &'static str, values: &[&str]| -> ClientError {
+        ClientError::Invalid(Refusal {
+            key,
+            values: values.iter().map(|v| v.to_string()).collect(),
+        })
+    };
+
+    // ── D-Bus ────────────────────────────────────────────────────────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on(
+            "named carrying create unlisted carry over D-Bus",
+            &client,
+            |c| c.create_instance_profile_named_carrying("Carried", "lab", "lab", &["ghost"]),
+        );
+        assert_eq!(
+            e,
+            Err(refused("no-instance-profile-model", &["lab", "ghost"])),
+            "a carry id the source lacks, the values [from, model] in order"
+        );
+        assert_eq!(pool(), POOL, "the refused create wrote the pool");
+    }
+
+    // ── The pipe ─────────────────────────────────────────────────────────
+    {
+        let c = pipe_core(true, &[]);
+        let caller = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+        let (server, client) = pipe_connect(&c, &caller);
+        assert_eq!(
+            client.create_instance_profile_named_carrying("Carried", "lab", "lab", &["ghost"]),
+            Err(refused("no-instance-profile-model", &["lab", "ghost"])),
+            "the same keyed refusal over the pipe, the values in order"
+        );
+        assert_eq!(pool(), POOL, "the refused create wrote the pool");
+        pipe_hang_up(server, client);
+    }
+}
+
+/// S20b-2 (DEFECT 2): the named carrying create's `As` form rides the bff's
+/// account on both transports: a current member of `pai`'s create lands, a
+/// name outside `pai` and a caller that is not the bff are NotAuthorized.
+pub(crate) fn s20b2_the_named_carrying_create_as_form() {
+    use super::pipe_client::{
+        auth_core as pipe_auth_core, connect as pipe_connect, hang_up as pipe_hang_up,
+        BFF_SID as PIPE_BFF_SID,
+    };
+    use crate::manager::service::fakes::FakePasswords;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("system config dir");
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
+
+    // ── D-Bus, on the bff's account ──────────────────────────────────────
+    {
+        let (c, _checked) = auth_core(":1.9", FakePasswords::new());
+        let (_server, client) = connect(&c, Some(":1.9"));
+        let client = Arc::new(client);
+        let answer = on("named carrying create as a member", &client, |c| {
+            c.acting_for("alice")
+                .create_instance_profile_named_carrying("Carried dbus", "lab", "lab", &["gamma"])
+        });
+        let drawn = answer.expect("S20b-2: the member's create, vouched for by the bff");
+        assert!(
+            pool().contains(&format!("[{drawn}]\n")),
+            "the member's create landed: {drawn}"
+        );
+        let e = on("named carrying create outside pai", &client, |c| {
+            c.acting_for("bob").create_instance_profile_named_carrying(
+                "Carried bob",
+                "lab",
+                "lab",
+                &["gamma"],
+            )
+        });
+        assert_eq!(e, Err(ClientError::NotAuthorized), "a name outside pai");
+    }
+
+    // ── A caller that is not the bff: the `As` form is refused ───────────
+    {
+        let c = core(true, &[]);
+        let (_server, client) = connect(&c, Some(":1.42"));
+        let client = Arc::new(client);
+        let e = on("named carrying create from a desktop", &client, |c| {
+            c.acting_for("alice")
+                .create_instance_profile_named_carrying("Carried desktop", "lab", "lab", &["gamma"])
+        });
+        assert_eq!(e, Err(ClientError::NotAuthorized), "not the bff's account");
+    }
+
+    // ── The pipe, on the bff's account ───────────────────────────────────
+    {
+        let (c, _checked) = pipe_auth_core(FakePasswords::new());
+        let (server, client) = pipe_connect(&c, &Caller(PIPE_BFF_SID.into()));
+        let member = client.acting_for("alice");
+        let drawn = member
+            .create_instance_profile_named_carrying("Carried pipe", "lab", "lab", &["gamma"])
+            .expect("S20b-2: the member's create over the pipe");
+        assert!(
+            pool().contains(&format!("[{drawn}]\n")),
+            "the member's create landed over the pipe: {drawn}"
+        );
+        drop(member);
+        let outsider = client.acting_for("bob");
+        assert_eq!(
+            outsider.create_instance_profile_named_carrying(
+                "Carried pipe2",
+                "lab",
+                "lab",
+                &["gamma"]
+            ),
+            Err(ClientError::NotAuthorized),
+            "a name outside pai is NotAuthorized"
+        );
+        drop(outsider);
+        pipe_hang_up(server, client);
     }
 }

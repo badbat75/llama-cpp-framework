@@ -441,3 +441,42 @@ fn s17b_the_backend_passes_the_model_copy_to_the_client() {
         "the client was asked with the four names: {acts:?}"
     );
 }
+
+/// S20b-2: the Backend passes the carrying copy to the client's method: the
+/// two names and the carry list reach it, and the answer travels back out.
+#[test]
+fn s20b2_the_backend_passes_the_carrying_copy_to_the_client() {
+    let (log, c) = manager_with_big();
+    let c = c.with_profile("desk", "big", "rev-1");
+    let b = fake::backend(c);
+    assert_eq!(
+        b.copy_instance_profile_carrying("desk", "team", &["gamma"]),
+        Ok(()),
+        "the answer the client gave travels back"
+    );
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(&"copy_instance_profile_carrying desk team gamma".to_string()),
+        "the client was asked with the two names and the carry list: {acts:?}"
+    );
+}
+
+/// S20b-2 (DEFECT 2): the Backend passes the named carrying create to the
+/// client's method: the name, the server profile, the source and the carry
+/// list reach it, and the drawn id travels back out.
+#[test]
+fn s20b2_the_backend_passes_the_named_carrying_create_to_the_client() {
+    let (log, c) = manager_with_big();
+    let c = c.with_profile("desk", "big", "rev-1");
+    let b = fake::backend(c);
+    assert_eq!(
+        b.create_instance_profile_named_carrying("Carried", "big", "desk", &["gamma"]),
+        Ok("drawn-profile".to_string()),
+        "the answer the client gave travels back"
+    );
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(&"create_instance_profile_named_carrying Carried big desk gamma".to_string()),
+        "the client was asked with the name, the server profile, the source and the carry list: {acts:?}"
+    );
+}
