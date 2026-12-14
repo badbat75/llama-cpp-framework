@@ -56,7 +56,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 ### Concurrency
 
 - The local model server, Strata on :8580: up to 4 OpenCode runs at once (user, 2026-12-09); the coder, the tester and the docs agent all run there (user, 2026-12-12: "esegui anche i tester e i doc su opencode"), each in a background Bash task described by the work; the reviewer, designer and architect are Claude and do
-  not count. A tester or docs brief names what it may write (tests and marked stubs only; docs only), since `--auto` has no other limit. Count the live runs before launching (`pgrep -fc 'opencode run'`).
+  not count. A tester or docs brief names what it may write (tests and marked stubs only; docs only), since `--auto` has no other limit. If a brief's stub instruction would green the slice's own red list by the stub, brief the error-return stub shape instead and let the tester name the deviation (S17d, 2026-12-14). Count the live runs before launching (`pgrep -fc 'opencode run'`).
 - Launch every OpenCode agent with plain `opencode run` (owner rule, 2026-11-25): never `--standalone`,
   whose private server writes the same `~/.local/share/opencode/opencode.db` as the background service
   (`opencode serve --service`), and the two collide (`database is locked`, seen as `Error: Failed to
