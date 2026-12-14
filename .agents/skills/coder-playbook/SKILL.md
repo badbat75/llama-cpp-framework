@@ -10,206 +10,107 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 
 ### Working in the shared tree
 
-- Before starting: `ls` the named test files, `git log --oneline -3`, `git status`. A slice with no test
-  file has nothing to turn green: report it. Re-derive every red carried from a report with a fresh run
-  (`grep -rn <test-name> crates` first: a carried name can name no test).
-- Never `git stash`, `checkout`, `restore` or `reset`. For a HEAD baseline: `git worktree add --detach
-  /tmp/<x> HEAD` (copy in the tester's untracked files, symlink `fe/node_modules`), remove it after.
-- To prove a hypothesis, copy the tree (`rsync -a --exclude build --exclude .git --exclude dist --exclude
-  node_modules`) with its OWN `CARGO_TARGET_DIR` (`paths::strings_dir()` is baked in at compile time), patch
-  there, never in the repo's tests, and `rm -rf` the copy before you report.
-- Scripted edits: `timeout 120 python3 -I - <<'EOF'`, anchored on exact text with `assert count == 1`, never
-  on a line number; delete ranges before rewriting headers above them; a fixture anchor with `\r\n` is a raw
-  literal. Mirror new files to `/tmp/opencode/` as you write them: the tree moves under you.
-- A check red in a crate or file you are not working on, untracked or mid-edit, is another agent's state:
-  rerun once before reporting and fix nothing there.
-- Tests are the tester's. In them you apply only mechanical, assertion-neutral fixes (a lint, `rustfmt`, a
-  `type` alias, a dead helper deleted, a `#[cfg(unix)]` gate, `single_element_loop` unwrapped) and name the
-  file. Anything that changes what a test asserts stays the tester's.
-- Reds unsatisfiable together: prove it in a copy and report the WITNESS PAIR (the two tests, file:line, that
-  no production shape satisfies), never pad production. An older pin a newer design overrides is reported as
-  superseded, with its lines. A fixture comment is not the fixture: read the seed's bytes.
+- Before starting: `ls` the named test files, `git log --oneline -3`, `git status`. A slice with no test file has nothing to turn green: report it. Re-derive every red carried from a report with a fresh run (`grep -rn <test-name> crates` first: a carried name can name no test).
+- Never `git stash`, `checkout`, `restore` or `reset`. For a HEAD baseline: `git worktree add --detach /tmp/<x> HEAD` (copy in the tester's untracked files, symlink `fe/node_modules`), remove it after.
+- To prove a hypothesis, copy the tree (`rsync -a --exclude build --exclude .git --exclude dist --exclude node_modules`) with its OWN `CARGO_TARGET_DIR` (`paths::strings_dir()` is baked in at compile time), patch there, never in the repo's tests, and `rm -rf` the copy before you report.
+- Scripted edits: `timeout 120 python3 -I - <<'EOF'`, anchored on exact text with `assert count == 1`, never on a line number; delete ranges before rewriting headers above them; a fixture anchor with `\r\n` is a raw literal. Mirror new files to `/tmp/opencode/` as you write them: the tree moves under you.
+- A check red in a crate or file you are not working on, untracked or mid-edit, is another agent's state: rerun once before reporting and fix nothing there.
+- Tests are the tester's. In them you apply only mechanical, assertion-neutral fixes (a lint, `rustfmt`, a `type` alias, a dead helper deleted, a `#[cfg(unix)]` gate, `single_element_loop` unwrapped) and name the file. Anything that changes what a test asserts stays the tester's.
+- Reds unsatisfiable together: prove it in a copy and report the WITNESS PAIR (the two tests, file:line, that no production shape satisfies), never pad production. An older pin a newer design overrides is reported as superseded, with its lines. A fixture comment is not the fixture: read the seed's bytes.
 - A comment states what the code does; a rejected design goes in `ARCHITECTURE.md`, not in the code.
 
 ### Running the checks
 
-- `echo $CARGO_TARGET_DIR` first and keep a set value; only when unset export `build/linux/cargo-target`
-  (Linux has no generated `.cargo/config.toml`, so unset means `target/` at the repo root).
-- `pai-app`/`pai-cli` need `PRIVATE_AI_LLAMA_CPP_DIR` = the clone of the RECORDED build root (the
-  `llama_cpp_dir` line of `build/linux/config-build.*`, here `~/.cache/private-ai/build-linux/llama.cpp`).
-- Measure a slice with `cargo test -p <crate> --no-fail-fast` (a bare `-p` stops at the first red target);
-  `--lib` for unit reds; one phase alone: `cargo test -p <crate> --lib -- --exact tests::<phase>`; one
-  integration-test file: `--test <file>` (a bare file-name filter matches test names, silently runs 0
-  tests and looks green). A plain run captures a passing phase's child report; `-- --nocapture` shows
-  each child's `finished in`.
+- `echo $CARGO_TARGET_DIR` first and keep a set value; only when unset export `build/linux/cargo-target` (Linux has no generated `.cargo/config.toml`, so unset means `target/` at the repo root).
+- `pai-app`/`pai-cli` need `PRIVATE_AI_LLAMA_CPP_DIR` = the clone of the RECORDED build root (the `llama_cpp_dir` line of `build/linux/config-build.*`, here `~/.cache/private-ai/build-linux/llama.cpp`).
+- Measure a slice with `cargo test -p <crate> --no-fail-fast` (a bare `-p` stops at the first red target); `--lib` for unit reds; one phase alone: `cargo test -p <crate> --lib -- --exact tests::<phase>`; one integration-test file: `--test <file>` (a bare file-name filter matches test names, silently runs 0 tests and looks green). A plain run captures a passing phase's child report; `-- --nocapture` shows each child's `finished in`.
 - Capture output before judging: `out=$(eval "$c" 2>&1); code=$?`; judge from `FAILED`/`panicked`/`error`.
-- Production green without the tests: `cargo clippy -p <crate> -- -D warnings` (no `--all-targets`); a
-  missing `include_str!` file shows only in `cargo clippy --all-targets` (cached `--no-run` hides it).
-- After a field on a shared struct or a trait signature change: `cargo check --workspace --all-targets`
-  (the literals and fakes sit in OTHER crates' test targets, eight bff fakes for the trait).
-- Windows code: `cargo check` then `cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-gnu --
-  -D warnings`; nothing runs, say so. `client/dbus.rs` is Linux-only; a lib-root `use` only Linux code needs
-  is gated. Gate a Windows-only module at its `pub mod` `#[cfg(any(windows, test))]` so its tests run on Linux (`licenses.rs`, xtask's `common/dlopened.rs`). A `#[path]` sibling's presence in a target's graph: `cargo rustc -p <crate> --profile test --
-  --emit dep-info` and grep the `.d`.
-- fmt: `rustfmt --edition 2021 <your files>` then `cargo fmt -p <crate> --check`; read `--check`'s diff
-  before any whole-crate `cargo fmt`, and prove with `git status --porcelain` before/after that no other
-  file moved.
-- `cargo test -p pai-bff` embeds `fe/dist` at build-script time and watches `fe/src`, not the built
-  assets: after `npm run build`, rerun with `PRIVATE_AI_FE_DIST=$PWD/fe/dist` (it recompiles the crate).
-- Known load flakes (green solo; rerun before reporting): manager D-Bus phases (2 s/10 s bus bounds,
-  `WouldBlock`), the GPU-probe flooding test, `isolated`'s grandchild test, xtask script-sandbox tests, the
-  bff's `session.rs` timing tests, scattered fe page tests under a full run. Never run two suites back to
-  back when judging the manager.
+- Production green without the tests: `cargo clippy -p <crate> -- -D warnings` (no `--all-targets`); a missing `include_str!` file shows only in `cargo clippy --all-targets` (cached `--no-run` hides it).
+- After a field on a shared struct or a trait signature change: `cargo check --workspace --all-targets` (the literals and fakes sit in OTHER crates' test targets, eight bff fakes for the trait).
+- Windows code: `cargo check` then `cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-gnu -- -D warnings`; nothing runs, say so. `client/dbus.rs` is Linux-only; a lib-root `use` only Linux code needs is gated. Gate a Windows-only module at its `pub mod` `#[cfg(any(windows, test))]` so its tests run on Linux (`licenses.rs`, xtask's `common/dlopened.rs`). A `#[path]` sibling's presence in a target's graph: `cargo rustc -p <crate> --profile test --emit dep-info` and grep the `.d`.
+- fmt: `rustfmt --edition 2021 <your files>` then `cargo fmt -p <crate> --check`; read `--check`'s diff before any whole-crate `cargo fmt`, and prove with `git status --porcelain` before/after that no other file moved.
+- `cargo test -p pai-bff` embeds `fe/dist` at build-script time and watches `fe/src`, not the built assets: after `npm run build`, rerun with `PRIVATE_AI_FE_DIST=$PWD/fe/dist` (it recompiles the crate).
+- Known load flakes (green solo; rerun before reporting): manager D-Bus phases (2 s/10 s bus bounds, `WouldBlock`), the GPU-probe flooding test, `isolated`'s grandchild test, xtask script-sandbox tests, the bff's `session.rs` timing tests, scattered fe page tests under a full run. Never run two suites back to back when judging the manager.
 
 ### Rust conventions here
 
-- Strings: a new refusal key joins `checks::KEYS`, a `Refusal::text` arm and a commented section at the TAIL
-  of `crates/core/strings/cli.toml`; `checks_tests::every_check_key_has_its_own_text` fills v0..v7.
-  `Refusal::new` is private to `checks.rs` (build the struct literally elsewhere). Reuse a key when the text
-  must carry no path (`not-one-of`).
-- A new top-level `pai` command joins the exact list of `crates/cli/tests/pai_binary.rs`; a new
-  `pai-manager` verb changes `manager-usage`, pinned by `strings::tests::the_manager_usage_names_pai_manager`
-  (the tester's to amend).
-- A verb whose Ok type grows: map it away at the transport wrappers (`.map(|_| ())`, `|_| Value::Null`) and
-  keep the `?`; the wire shape is its own slice. A protocol bump is pinned in `pipe_tests.rs`,
-  `dbus_tests.rs` and `service_tests.rs` (`PROTOCOL`): grep, the compiler finds none.
-- A D-Bus row whose signature a test pins grows only with the tester. A zbus handler over 7 args (the
-  `#[zbus(header)]` counts) takes `#[allow(clippy::too_many_arguments)]`.
-- A verb added to the transports rides BOTH clients' acting frame, reads included (`pipe.rs`
-  `self.guarded(..)`, `dbus.rs` `match self.acting()`).
-- INI writers use `pai_core::ini`: `ini::text::set_key`/`remove_key` keep the trailing blank line and edit in
-  place (a re-render from `parse_sections` drops comments and key order), `rename_section`,
-  `delete_section`, `section_text`, `key_of_line` (the one key-line reader), `detect_eol` for appended text.
-  `set_key` with an equal line returns the text unchanged; on a missing section it changes nothing.
-- Idempotence: a second start or migration changes no byte and no mtime, so every writer at start skips an
-  unchanged text; a migration gate keys on the PRESENCE of the new marker (`InstanceProfile` on every section);
-  a crash-point rerun reads what it already wrote and never invents a value from an input that lost it.
-  Backups go to `<name>.2.99.0.tmp` then rename.
-- `assign::render_profile` owns the render: the entry's key wins over the pool's line, the header is written
-  from `display-name`, `profile_ids::NAME_KEYS` lines are stripped. A per-instance render rule goes in
-  `manager/service.rs` `render_of` (a Linux-only rule has a `#[cfg(not(target_os = "linux"))]` twin).
-- A pool write that renders nothing is `write_pool_quiet`. A verb that answers the running instances reads
-  `service.status(id)` through `running_using_profile` in the VERB, not in the shared write body.
+- Strings: a new refusal key joins `checks::KEYS`, a `Refusal::text` arm and a commented section at the TAIL of `crates/core/strings/cli.toml`; `checks_tests::every_check_key_has_its_own_text` fills v0..v7. `Refusal::new` is private to `checks.rs` (build the struct literally elsewhere). Reuse a key when the text must carry no path (`not-one-of`).
+- A new top-level `pai` command joins the exact list of `crates/cli/tests/pai_binary.rs`; a new `pai-manager` verb changes `manager-usage`, pinned by `strings::tests::the_manager_usage_names_pai_manager` (the tester's to amend).
+- A verb whose Ok type grows: map it away at the transport wrappers (`.map(|_| ())`, `|_| Value::Null`) and keep the `?`; the wire shape is its own slice. A protocol bump is pinned in `pipe_tests.rs`, `dbus_tests.rs` and `service_tests.rs` (`PROTOCOL`): grep, the compiler finds none.
+- A wire verb that names its target profile writes through the named-copy path; `create_instance_profile_named` draws a fresh id and cannot serve a caller's target.
+- A subset copy keeps the source's order and collapses repeats: filter the SOURCE's entries by the carry list, never the carry list by the source.
+- A D-Bus row whose signature a test pins grows only with the tester. A zbus handler over 7 args (the `#[zbus(header)]` counts) takes `#[allow(clippy::too_many_arguments)]`.
+- A verb added to the transports rides BOTH clients' acting frame, reads included (`pipe.rs` `self.guarded(..)`, `dbus.rs` `match self.acting()`).
+- INI writers use `pai_core::ini`: `ini::text::set_key`/`remove_key` keep the trailing blank line and edit in place (a re-render from `parse_sections` drops comments and key order), `rename_section`, `delete_section`, `section_text`, `key_of_line` (the one key-line reader), `detect_eol` for appended text. `set_key` with an equal line returns the text unchanged; on a missing section it changes nothing.
+- Idempotence: a second start or migration changes no byte and no mtime, so every writer at start skips an unchanged text; a migration gate keys on the PRESENCE of the new marker (`InstanceProfile` on every section); a crash-point rerun reads what it already wrote and never invents a value from an input that lost it. Backups go to `<name>.2.99.0.tmp` then rename.
+- `assign::render_profile` owns the render: the entry's key wins over the pool's line, the header is written from `display-name`, `profile_ids::NAME_KEYS` lines are stripped. A per-instance render rule goes in `manager/service.rs` `render_of` (a Linux-only rule has a `#[cfg(not(target_os = "linux"))]` twin).
+- A pool write that renders nothing is `write_pool_quiet`. A verb that answers the running instances reads `service.status(id)` through `running_using_profile` in the VERB, not in the shared write body.
 - `paths::instance_ids()` keeps only valid ids (lowercase, digits, `-`): fixtures use valid ids.
-- Display names come from core's `ids::instance_display` (label, else `<engine> :<port>`, else the id); never
-  guess them in a caller.
-- An HTTP call to the engine is `pai_core::http::request`/`request_host` (map `0.0.0.0`/`::` to
-  `http::LOOPBACK`); a polling verb takes its `/proc` read, clock, sleep and HTTP read as arguments.
-- `isolated` (core `isolated.rs`): the child leads its own process group and is killed by group; the parent
-  owns the base dir. A phase body hands data to the parent through a file named outside the test function.
-- A `pub` fn of a lib warns nothing when its last caller goes: grep the name across `crates/` and check the
-  brief's "keep" list before deleting; its own tests and helpers go with it.
-- Gate a test-only item `#[cfg(test)]` (never `allow(dead_code)`); `cargo clippy --all-targets` builds the
-  lib without tests, so a `#[cfg(test)]`-only caller leaves it dead.
-- Text pins read code with whole-line comments dropped and production cut at the first `#[cfg(test)]`; a
-  pin counting a literal also counts a comment, and `!body.contains("name()")` matches a longer name ending
-  that way (`default_build_root()`). Before folding a helper out of a file those pins read, grep the pins: a
-  moved literal reddens one.
+- Display names come from core's `ids::instance_display` (label, else `<engine> :<port>`, else the id); never guess them in a caller.
+- An HTTP call to the engine is `pai_core::http::request`/`request_host` (map `0.0.0.0`/`::` to `http::LOOPBACK`); a polling verb takes its `/proc` read, clock, sleep and HTTP read as arguments.
+- `isolated` (core `isolated.rs`): the child leads its own process group and is killed by group; the parent owns the base dir. A phase body hands data to the parent through a file named outside the test function.
+- A `pub` fn of a lib warns nothing when its last caller goes: grep the name across `crates/` and check the brief's "keep" list before deleting; its own tests and helpers go with it.
+- Gate a test-only item `#[cfg(test)]` (never `allow(dead_code)`); `cargo clippy --all-targets` builds the lib without tests, so a `#[cfg(test)]`-only caller leaves it dead.
+- Text pins read code with whole-line comments dropped and production cut at the first `#[cfg(test)]`; a pin counting a literal also counts a comment, and `!body.contains("name()")` matches a longer name ending that way (`default_build_root()`). Before folding a helper out of a file those pins read, grep the pins: a moved literal reddens one.
 
 ### bff (Rust)
 
-- Every body route gates and parses with `session::json_body` (its `*-malformed` 400 first); the session is
-  read before the body; a write with nothing to show gates the body before connecting. A both-or-neither pair
-  of optional body fields reads presence with `names()` and values with `one_string`; `one_string` alone cannot
-  tell absent from non-text and silently takes the plain path on a non-text source. A clap both-or-neither flag
-  pair declares `requires` on both fields; a parse test asserting each flag alone is a usage error pins both
-  directions.
-- Status mapping: a failed connect or a read is 503, a write that crossed and lost the manager 504 (the
-  shared `timeout_answer`), a manager `NotAuthorized` on an `As` route 403, a keyed refusal relayed with its
-  `key` and `values`. A degraded read still propagates `NotAuthorized` (never `unwrap_or_default` the
-  whole `Result`).
-- The 422 field map: fixed names for form keys, then an EXPLICIT list of value-rule keys whose first value is
-  the field; never `values.first()` unguarded. A 409 state refusal with no field falls through to the keyed arm.
-- Every router builder funnels into `router_with_policy`: a new injected dependency is one parameter there
-  plus the production runner at each builder. The `Hf` state is built once per router and shared.
-- A concurrency slot stays with the async handler, never moved into `spawn_blocking`. A cache keeps what no
-  caller owns (the tree), never a built answer.
+- Every body route gates and parses with `session::json_body` (its `*-malformed` 400 first); the session is read before the body; a write with nothing to show gates the body before connecting. A both-or-neither pair of optional body fields reads presence with `names()` and values with `one_string`; `one_string` alone cannot tell absent from non-text and silently takes the plain path on a non-text source. A clap both-or-neither flag pair declares `requires` on both fields; a parse test asserting each flag alone is a usage error pins both directions.
+- Status mapping: a failed connect or a read is 503, a write that crossed and lost the manager 504 (the shared `timeout_answer`), a manager `NotAuthorized` on an `As` route 403, a keyed refusal relayed with its `key` and `values`. A degraded read still propagates `NotAuthorized` (never `unwrap_or_default` the whole `Result`).
+- The 422 field map: fixed names for form keys, then an EXPLICIT list of value-rule keys whose first value is the field; never `values.first()` unguarded. A 409 state refusal with no field falls through to the keyed arm.
+- Every router builder funnels into `router_with_policy`: a new injected dependency is one parameter there plus the production runner at each builder. The `Hf` state is built once per router and shared.
+- A concurrency slot stays with the async handler, never moved into `spawn_blocking`. A cache keeps what no caller owns (the tree), never a built answer.
 - An axum handler takes `Path` first and `Bytes` last; pass a boxed client as `&*boxed`.
 
 ### xtask and packaging
 
-- `util::build_root()` answers the recorded dir; the config file itself and `dist/` resolve from
-  `util::default_build_dir()`.
-- `components::of` is a PREFIX ladder (a rule for a file inside an owned folder goes first); the engine
-  revision is `components::LLAMA_CPP_REVISION`.
-- Linux bundles: every dist directory mirrored under `RT_DIR` needs its `RUNPATH` entry; a runtime reached
-  through a symlink stages in the link's directory (`rocm_stage_path`).
-- `system_files::files()` lists plain text files (0644); a symlink is linked outside that loop and has its
-  own `%files` line.
-- xtask's `names_lint.rs` reads every line under `xtask/src`, comments and tests included: spell a retired
-  name from its constant.
+- `util::build_root()` answers the recorded dir; the config file itself and `dist/` resolve from `util::default_build_dir()`.
+- `components::of` is a PREFIX ladder (a rule for a file inside an owned folder goes first); the engine revision is `components::LLAMA_CPP_REVISION`.
+- Linux bundles: every dist directory mirrored under `RT_DIR` needs its `RUNPATH` entry; a runtime reached through a symlink stages in the link's directory (`rocm_stage_path`).
+- `system_files::files()` lists plain text files (0644); a symlink is linked outside that loop and has its own `%files` line.
+- xtask's `names_lint.rs` reads every line under `xtask/src`, comments and tests included: spell a retired name from its constant.
 - The Windows CI workflow is pinned as text by `xtask/src/ci_windows.rs`; `wix msi validate` runs only in CI.
 
 ### Refreshing the llama.cpp patches
 
 - Never touch `build/<os>/llama.cpp`: `git -C <clone> worktree add /tmp/<x> <tag>`, remove it at the end.
-- `git apply --check` every patch on the pristine tag, in name order; a failing hunk usually means moved
-  trailing context. Regenerate a patch with `git diff` in its own format (`0001` bare diff, others
-  `format-patch`); `patches/llama.cpp/README.md` records the sha256.
+- `git apply --check` every patch on the pristine tag, in name order; a failing hunk usually means moved trailing context. Regenerate a patch with `git diff` in its own format (`0001` bare diff, others `format-patch`); `patches/llama.cpp/README.md` records the sha256.
 
 ### The web UI (fe/)
 
-- Run `npm --prefix fe test -- src/<File>.test.tsx [-t '<title>']` (path relative to `fe/`), then
-  `typecheck`, `lint`, `format:check`; fix formatting with `cd fe && npx prettier --write <files>` (from
-  outside `fe/` Prettier's defaults apply). The fe checks are exactly those four scripts: an unknown
-  `npm run <name>` runs a PATH binary.
-- The full suite under load times out page tests: `npm --prefix fe test -- --maxWorkers=4`, and rerun a red
-  file solo before believing it. Judge a run by file names you can open (another role's run can interleave).
-- Shared logic is ONE exported module both pages import (`boxed.ts`, `modelProfileDelete.ts`, `save.ts`'s
-  one answer mapper). Refusal tables are PER PAGE: a new 422 key needs its `case` in each page's tables.
-- Strings: a key is pinned by `App.test.tsx` `1a strings` (against `EN` in `fe/src/test/bff.ts`, same order)
-  and `strings.test.ts` "every value is used", which scans for `t('literal'`: write `on ? t('a') : t('b')`,
-  and refusal tables as `(args) => t('api-...', ...args)` closures. Deleting a key's last caller means
-  pruning `en_US.json` (and the tester's `EN`).
-- A card list a slice cuts down is filtered ONCE (`pageCards()`), and every page-scoped reader takes the
-  filter (`checkRows`, `numberStates`, `fieldId`, `fieldNames`, `writtenAs`), not `CARDS`.
-- CSS: `Reflow.test.ts` freezes class names (`CLASSES`, namespaces open) and `overflow-wrap`/`box-shadow`
-  rules; `HearthTokens.test.ts` H1a.12 lists every `min-height`/`min-width` in order and H1a.7 allows only
-  `var(--fs-*)` font sizes; `HearthH2b.test.ts` lists shadows. Reuse existing classes, put layout in the
-  sheet (never inline style), and leave the list entries to the tester.
-- A `@media` adds no specificity: raise a narrow rule with an element or class, never `!important`. A
-  folded table column keeps its slot (`visibility: hidden; width: 0; max-width: 0; padding: 0; overflow:
-  hidden`). A field child the 720 px grid must place goes in ONE wrapper with a rule inside that block.
-- React: derive from props during render or key the component (`set-state-in-effect`); a read `useCallback`
-  answers a value and the effect's `.then` sets state; `flushSync` makes a committed state readable in the
-  next statement; an `aria-disabled` button's `onClick` still runs, so the handler refuses too.
-- Put state that must outlive a form (a delete's 204, a 404 re-read's focus) in the OUTER component; key the
-  form by the sign-in count, not by re-reads. A child that stays mounted while its data changes is keyed by
-  the data's identity.
-- An optimistic control refused by the write goes back to the value it SHOWED in the same handler; a failed
-  re-read does not replace the write's alert (functional updater).
-- Text that must outlive the node that had the focus: render it as `p[role="alert"][tabindex="-1"]` and focus
-  it from an effect keyed on the read.
+- Run `npm --prefix fe test -- src/<File>.test.tsx [-t '<title>']` (path relative to `fe/`), then `typecheck`, `lint`, `format:check`; fix formatting with `cd fe && npx prettier --write <files>` (from outside `fe/` Prettier's defaults apply). The fe checks are exactly those four scripts: an unknown `npm run <name>` runs a PATH binary.
+- The full suite under load times out page tests: `npm --prefix fe test -- --maxWorkers=4`, and rerun a red file solo before believing it. Judge a run by file names you can open (another role's run can interleave).
+- Shared logic is ONE exported module both pages import (`boxed.ts`, `modelProfileDelete.ts`, `save.ts`'s one answer mapper). Refusal tables are PER PAGE: a new 422 key needs its `case` in each page's tables.
+- Strings: a key is pinned by `App.test.tsx` `1a strings` (against `EN` in `fe/src/test/bff.ts`, same order) and `strings.test.ts` "every value is used", which scans for `t('literal'`: write `on ? t('a') : t('b')`, and refusal tables as `(args) => t('api-...', ...args)` closures. Deleting a key's last caller means pruning `en_US.json` (and the tester's `EN`).
+- A card list a slice cuts down is filtered ONCE (`pageCards()`), and every page-scoped reader takes the filter (`checkRows`, `numberStates`, `fieldId`, `fieldNames`, `writtenAs`), not `CARDS`.
+- CSS: `Reflow.test.ts` freezes class names (`CLASSES`, namespaces open) and `overflow-wrap`/`box-shadow` rules; `HearthTokens.test.ts` H1a.12 lists every `min-height`/`min-width` in order and H1a.7 allows only `var(--fs-*)` font sizes; `HearthH2b.test.ts` lists shadows. Reuse existing classes, put layout in the sheet (never inline style), and leave the list entries to the tester.
+- A `@media` adds no specificity: raise a narrow rule with an element or class, never `!important`. A folded table column keeps its slot (`visibility: hidden; width: 0; max-width: 0; padding: 0; overflow: hidden`). A field child the 720 px grid must place goes in ONE wrapper with a rule inside that block.
+- React: derive from props during render or key the component (`set-state-in-effect`); a read `useCallback` answers a value and the effect's `.then` sets state; `flushSync` makes a committed state readable in the next statement; an `aria-disabled` button's `onClick` still runs, so the handler refuses too.
+- Put state that must outlive a form (a delete's 204, a 404 re-read's focus) in the OUTER component; key the form by the sign-in count, not by re-reads. A child that stays mounted while its data changes is keyed by the data's identity.
+- An optimistic control refused by the write goes back to the value it SHOWED in the same handler; a failed re-read does not replace the write's alert (functional updater).
+- Text that must outlive the node that had the focus: render it as `p[role="alert"][tabindex="-1"]` and focus it from an effect keyed on the read.
 - A `role="status"` line carries only its text; a retry or Sign in sits beside it.
 
 ### The UX check
 
-- Build IMMEDIATELY before `npm --prefix fe/ux run check` and never during it (the stub serves `fe/dist` per
-  request). The stub's documents must carry every value a control needs to render.
-- Read the stub before changing it: `python3 -I fe/ux/stub.py <abs fe/dist> 0` prints its port; `/__set`
-  is a GET. Start it under `timeout` with a `trap` that kills it.
-- `check.js` clicks verbs by `#id` and by icon stroke (the plus's `M12 5v14`): keep the id on the clicked
-  element. Playwright treats `aria-disabled="true"` as disabled, so a verb whose page check is the rule stays
-  enabled.
+- Build IMMEDIATELY before `npm --prefix fe/ux run check` and never during it (the stub serves `fe/dist` per request). The stub's documents must carry every value a control needs to render.
+- Read the stub before changing it: `python3 -I fe/ux/stub.py <abs fe/dist> 0` prints its port; `/__set` is a GET. Start it under `timeout` with a `trap` that kills it.
+- `check.js` clicks verbs by `#id` and by icon stroke (the plus's `M12 5v14`): keep the id on the clicked element. Playwright treats `aria-disabled="true"` as disabled, so a verb whose page check is the rule stays enabled.
 
 ## Pitfalls
-- A new manager refusal needs its `cli.toml` text, its `checks::KEYS` entry and its `Refusal::text` arm in the same slice, never a neighbour's key. A shared write body assumes the `writing` lock: its caller takes it.
+
+- A shared write body assumes the `writing` lock: its caller takes it.
 - A new file under `usr/lib` in xtask falls to the engine in `components::of`: give it its owner there.
 - `service.rs` in pai-manager may hold no `strings::fill(` (`manager_action_log_e2e` pins it): a notice's text needs a helper in `manager.rs`.
 - An effect that moves focus after an async read moves it only when `document.activeElement` is the control it belongs to or `body`, never from where the user went.
 - A live region (`role="status"`) is always rendered and changes its text; a Read again that runs is `aria-disabled`, not `disabled` (which drops the focus).
-
-- A copy sharing `CARGO_TARGET_DIR` hands its binaries to the real tree (tests that exist nowhere, string
-  pins red with the bare key).
-- `cargo fmt -p <crate>` rewraps doc lists in files another slice is editing: read `--check` first.
-- zbus: an `a{sv}` reply is a `HashMap<String, Value>` (not `BTreeMap`); every variant value arrives wrapped
-  as `Value::Value`, so unwrap before matching or rows come back blank; `OwnedValue::inner()` is private.
+- A copy sharing `CARGO_TARGET_DIR` hands its binaries to the real tree (tests that exist nowhere, string pins red with the bare key).
+- zbus: an `a{sv}` reply is a `HashMap<String, Value>` (not `BTreeMap`); every variant value arrives wrapped as `Value::Value`, so unwrap before matching or rows come back blank; `OwnedValue::inner()` is private.
 - A zbus p2p server connection dropped (`let _ = served.join()`) makes every call `Broken pipe`.
 - `acting_for` shares the one stream: a bound acting handle keeps the pipe open past `hang_up`.
 - A manager phase on `FakeGpus` still runs the production GPU probe when the engine exe is missing: slow, not hung.
 - `start_up()` over a migrated record deletes `assignments.ini` and `models.ini.disabled` (backed up as `.2.99.0`).
-- jsdom fires no `focusin` for `focus()` on the already focused element; `fireEvent.click` and `change` move
-  no focus.
+- jsdom fires no `focusin` for `focus()` on the already focused element; `fireEvent.click` and `change` move no focus.
 - jsdom bubbles a `<dialog>`'s form submit into an enclosing `<form>`: render the dialog as a sibling.
 - dom-accessibility-api joins child text with no separator: put a `{' '}` before a hidden span.
 - The react-hooks lints: `immutability` on a prop ref's `.current`, `refs` on `ref.current =` in render.
