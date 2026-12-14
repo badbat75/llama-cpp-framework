@@ -80,8 +80,8 @@ Linux system files in `xtask/src/linux/system_files.rs`.
 | `private-ai-bff` / `NT SERVICE\private-ai-bff` | No file but `bff.ini`; the manager's unauthenticated reads; no right of its own | Reads; asking the manager to check a password (`Authenticate`); naming the signed-in user on guarded calls (the `As` methods), the manager re-checking that user's `pai` membership at each call. The manager answers both only to this account ("Acting for a signed-in user") |
 | A desktop user | Their own tree (`settings.ini`, `bench.db`) | `control` (start, stop, restart) in the active session without a password (Linux), as an interactive user (Windows) |
 | An administrator | | `configure` (write a file, start at boot, read the API key) |
-| `private-ai-observer` (designed 2026-12-11, "LV"; built 2026-12-11 and 12: LV2 and LV3 83bb97c0, LV2f aae09710; the bff's side LV4 499c978a, LV5 1543d5c3, LV6 57c9d10f; the web screen LV7 not built) | The system journal, read only (`systemd-journal`); no network, no device | Answering the bff alone (socket group, `SO_PEERCRED`) the four logs, masked, for a current `pai` member |
-| A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (model profiles: write, create, copy, delete the section; an instance profile's per-model entries: write, add, remove) with no password, from any session |
+| `private-ai-observer` (designed 2026-12-11, "LV"; built 2026-12-11 and 12: LV2 and LV3 83bb97c0, LV2f aae09710; the bff's side LV4 499c978a, LV5 1543d5c3, LV6 57c9d10f; the web screen LV7 built 2026-12-12 (286dd3c9)) | The system journal, read only (`systemd-journal`); no network, no device | Answering the bff alone (socket group, `SO_PEERCRED`) the four logs, masked, for a current `pai` member |
+| A member of `pai-automation` (designed 2026-12-06, built 2026-12-11 and 12: "Unattended clients") | Nothing of its own | `control` and `tune` (model profiles: write, create, copy, delete the section; an instance profile's per-model entries: write, add, remove) with no password, from any session |
 
 **Who is an administrator** (user, 2026-11-15, `PLAN.md` step 10 slice 6): a member of the group `pai`,
 created empty by the packages, on every client. On Linux the shipped action `configure` defaults to
@@ -2686,7 +2686,8 @@ p99) on the user's node and on one NVIDIA machine if there is one, and the resid
 the file size and the bytes written per simulated hour. A number above the estimate by more than ten
 times reopens the design.
 
-**A dedicated monitoring crate** (the user asked whether to make one). Yes: `pai-hwmon`
+**A dedicated monitoring crate** (the user asked whether to make one. Superseded: the sampler was
+moved to the observer, see "Metrics in the observer" below). Yes: `pai-hwmon`
 (`crates/hwmon`), a library with the readings (numbers with units, per device, the Linux and Windows
 sources, NVML), the live ring and the tier fold; no text, no formatting, no SQLite. The manager links
 it with the store; `pai-config`'s HW window links it through `pai-app`, which keeps the formatting,
@@ -5012,7 +5013,8 @@ port).
   It fits `paths::valid_instance_id` (1 to 32 of `a-z0-9-`, starting with a letter or digit)
   unchanged, so every path, unit, service and section rule holds.
   - The Windows virtual account `NT SERVICE\llama.cpp_<id>` becomes 18 characters, the service name
-    within it. It is type-checked only until GR4's Windows CI run.
+    within it. It is type-checked only: the Windows installers CI run of 2026-11-29 starts no
+    instance, so this path is not exercised.
   - **Collisions** (user, 2026-11-27): 2^32 values make a clash rare but possible. So the manager
     draws the id **under its `writing` lock**, checks it against every id of the same kind on the
     node, and draws again on a clash. Two concurrent creates therefore cannot draw the same id.
@@ -5124,7 +5126,8 @@ restarts llama-server.
 **Restore** (IP9 documents it as one script): stop and disable every `llama.cpp@<n>`; put back
 `instances.ini.pre-uuid`; move each `state/<n>` back to `state/<o>`; enable the old units that were
 enabled; start what should run. On Windows the services are re-created under the old names by the
-manager's sync. Type-checked only, so the Windows path is first run in GR4's CI.
+manager's sync. Type-checked only: the Windows installers CI run of 2026-11-29 starts no
+instance, so this path is not exercised.
 
 **Slices** (moved to **2.99.2** by the user's scope freeze of 2026-11-27; they follow the instance
 profile slices of 2.99.1):
@@ -5144,7 +5147,8 @@ profile slices of 2.99.1):
 5. **UL5** (docs agent): the id rule and the display name in the bff README, the packaging guide and
    AGENTS.md.
 
-The Windows virtual account length is checked at GR4's Windows CI run (the user starts it).
+The Windows virtual account length is type-checked only: the Windows installers CI run of 2026-11-29
+starts no instance, so this path is not exercised.
 
 #### Amendment: generated ids for every profile, names as editable fields (user, 2026-11-27): accepted (user, 2026-11-27)
 
@@ -6465,7 +6469,7 @@ chose:
     a save's `running` (it already reads `pendingRestart`, once after the deploy).
 - **IP6** (briefs 26, 16 and the Overview): the two marks and the status lists.
 
-### Amendment: the instance profile switch judges the address it leaves (architect, 2026-12-09): proposed, not built
+### Amendment: the instance profile switch judges the address it leaves (architect, 2026-12-09): built 2026-12-09 and 10 (IA1 dc2c1936, IA2 1cf75dc6, `Manager::judge_switch`)
 
 IP4's contract lists 409 `address-in-use [instance]` on `PUT /api/instances/{id}/profile`, and
 `check_binding`'s doc names "the switch of an instance" among its callers, but
@@ -6508,7 +6512,7 @@ pointer, every instance on that profile) has the same exposure; the same judgmen
 section names the profile is slice IA2, which can wait.
 
 **Slices.**
-- **IA1** (manager only). Done when, through `set_instance_profile` with nothing written on a refusal
+- **IA1** (manager only; built 2026-12-09, dc2c1936). Done when, through `set_instance_profile` with nothing written on a refusal
   (record bytes unchanged): a section with no `Port` switched to a profile whose server profile's
   `Port` is another instance's port is `AddressInUse` naming that instance; the same with the port of
   `bff.ini`'s `Listen` names the web service and of `gateway.ini` the gateway; a server profile whose
@@ -6664,7 +6668,7 @@ address contradicts reads unticked.
 3. A tick on an instance already on a free pool port: (a) keep its port, change only the host; (b)
    always draw the lowest free port.
 
-## Bind addresses as a choice, and a dynamic port (user, 2026-12-10, `PLAN.md` step 13f "the bind address as a list"): designed 2026-12-10, BL1 to BL5u built 2026-12-11 (5e690979 to b46560ac), reconciled with the code by BL8a (2026-12-11); BL5n (91b0caba) and BL8b built 2026-12-11; BL3d, BL6, BL7 and the rest of BL8 not built
+## Bind addresses as a choice, and a dynamic port (user, 2026-12-10, `PLAN.md` step 13f "the bind address as a list"): designed 2026-12-10, BL1 to BL5u built 2026-12-11 (5e690979 to b46560ac), reconciled with the code by BL8a (2026-12-11); BL5n (91b0caba) and BL8b built 2026-12-11; BL3d built (9312de23, Windows type-checked only), BL6 built (brief 66's web UI, 66a to 66c, done 2026-12-12); BL7 (optional, later) and the rest of BL8 not built
 
 **Amended by GQ2 (user, 2026-12-11):** the gateway's address leaves Settings > Network for Settings > Gateway, where one Save writes it with the gateway's four limits as the one setting `gateway` ("Waiting for a place" under the gateway); `gateway.listen` stays as a write and a row, its `{bind, port}` form going through the same path. Settings > Network keeps the Web UI and the instances' ports.
 
@@ -7015,7 +7019,7 @@ The user chose: (1) the manager converts the earlier single addresses at its fir
 7. **Windows interface identity.** (a) The adapter's friendly name, as shown (a rename reads as an unknown interface); (b) the
    adapter GUID stored, the friendly name shown.
 
-## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 waiting for the user's Windows and macOS CI runs
+## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 verified by the Windows and macOS CI runs, green 2026-11-29 (Windows run 46252362064, macOS run 46244584794)
 
 The requirement (user, relayed 2026-11-26, narrowed 2026-11-27): the native GUI `pai-config` is
 deprecated and removed from every OS in 2.99.1. The release follows Linux first and Windows second.
@@ -7034,8 +7038,8 @@ end of this section and blocks no release.
 - **Packages**: no `-config` package on any OS. Linux `-core` carries `Conflicts` and `Replaces`
   (deb) and `Obsoletes` (rpm) on `private-ai-framework-config` (GR3). The framework MSI carries no
   `pai-config.exe`, and its Start Menu shortcut runs `pai.exe web` minimized (GR4). The macOS `.pkg`
-  set has no `-config` receipt (GR5). GR4 and GR5 pass their text checks on Linux; their CI runs
-  (Windows install, repair, uninstall; macOS reinstall) wait for the user.
+  set has no `-config` receipt (GR5). GR4 and GR5 pass their text checks on Linux, and their CI runs
+  (Windows install, repair, uninstall; macOS reinstall) ran green on 2026-11-29 (Windows run 46252362064, macOS run 46244584794).
 - **The icon**: `resources/llama.ico` is generated by xtask for both MSIs.
 - **What was there before** (2026-11-27): the crate with the tray and the Slint e2e tests,
   `en_US.toml` shipped with the GUI component, four binaries in `configurator.rs`, the MSI's
@@ -7221,7 +7225,7 @@ A phase that still fails intermittently alone (the `Err(Unavailable)` seen near 
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m built 2026-12-12 (0e1ddf16, `failovers_total` in its fix round), GW5 onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d); TCP keepalive on its sockets (GQ7) designed 2026-12-12, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m built 2026-12-12 (0e1ddf16, `failovers_total` in its fix round), GW5 built 2026-12-12 (77880664, conversation stickiness, web 286dd3c9), GW6 onward not built; the queue for a place (GQ1) designed 2026-12-11, built 2026-12-11 (GQ1a 673c8c88, GQ1b 097e321d); TCP keepalive on its sockets (GQ7) designed 2026-12-12, built 2026-12-12 (GQ7a df2716e1, GQ7b 3f50120c)
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -7365,7 +7369,7 @@ backend lists it (`source` `preset`), so a renamed or not yet reloaded model is 
 - Nothing a client sends selects a host, and no redirect is followed: no SSRF. **Loop guard**: it sends `X-Private-AI-Gateway: 1` and answers 508 to a request that carries it.
 - Port squatting: after a stop a local process may take the port and read a prompt, up to 5 s with the source up; accepted, the port being open to local users anyway.
 
-### The address of an instance pending restart (the gateway bug of 2026-12-10, `PLAN.md` 13f): designed 2026-12-13, not built
+### The address of an instance pending restart (the gateway bug of 2026-12-10, `PLAN.md` 13f): designed 2026-12-13, built 2026-12-13 (cdacb100)
 
 **The bug.** `GatewayConfig` answers each instance's address from the saved record: `gateway_backends`
 reads `instances.ini` and resolves the address over it (`instance_cfg`, the launch's
@@ -7675,7 +7679,7 @@ Waiting until asked: a switch to require keys with none (the gateway off is that
 - **Order of the checks**: the head's size 431; `GET /health`; no answer from the source yet 503 for every other request; key 401 (skipped while the answer is keyless); loop guard 508; route 404, method 405; a place, else the queue (GQ1), 429 `too_many_requests` when it is full, 429 `queue_timeout` when the wait ends; body 408, 413, 400; model 404, 503.
   So an unknown route without a key is 401, and nothing about the routes is learned without one; `OPTIONS` without a key is 401 too.
 
-### Waiting for a place (GQ1, user 2026-12-11): designed 2026-12-11, GQ1 to GQ5 built 2026-12-11 and 12 (GQ1a 673c8c88, GQ1b 097e321d, GQ2a 1ebd4b3c, GQ2b bf5004d9, GQ2c b2a8294d, GQ3 045a46a1, GQ4 4ba7fb7f, GQ5a in babc4c9a and a2f3c0cf, GQ5b 75f512cc and 5a0e0610, GQ5c 7aed6b63), GQ6 (docs) not done
+### Waiting for a place (GQ1, user 2026-12-11): designed 2026-12-11, GQ1 to GQ5 built 2026-12-11 and 12 (GQ1a 673c8c88, GQ1b 097e321d, GQ2a 1ebd4b3c, GQ2b bf5004d9, GQ2c b2a8294d, GQ3 045a46a1, GQ4 4ba7fb7f, GQ5a in babc4c9a and a2f3c0cf, GQ5b 75f512cc and 5a0e0610, GQ5c 7aed6b63), GQ6 (docs) partly done (`crates/README.md` and `crates/bff/README.md` carry the figures, 78fdccd7; `fe/briefs/api-contract.md` pending)
 
 **User, 2026-12-11:** Open WebUI's ingestion sent more than 50 embeddings at once and got 19 429s in 25 ms. Over the cap a request **waits in a FIFO queue, at most 256, up to 30 s each, and goes on when a place frees**; 429 only when the queue is full or the wait ends.
 The same day, later: **the cap (32), the queue length (256), the wait (30 s) and the body size (32 MiB) are settings**, written only through the manager like `Bind` and `Port`; the gateway's address moves to Settings > Gateway, whose one Save writes the address and the four figures as one atomic write; a save restarts a running gateway at once; the end of the wait is its own 429 code.
@@ -7769,7 +7773,7 @@ Read at cd0cc56a: `crates/gateway/src/{lib.rs,router.rs,relay.rs,line.rs,listene
 
 Waiting until asked: a queue per model or per key, a priority between chat and embeddings, live changes without a restart (option B), a `Retry-After` computed from the queue.
 
-### TCP keepalive on the gateway's sockets (GQ7, user 2026-12-12): designed 2026-12-12, revised the same day on the user's answers, not built
+### TCP keepalive on the gateway's sockets (GQ7, user 2026-12-12): designed 2026-12-12, revised the same day on the user's answers, built 2026-12-12 and 13 (GQ7a df2716e1, GQ7b 3f50120c, the page in brief 77)
 
 **User, 2026-12-12:** keepalive on the gateway's sockets, toward the clients and toward the backends, configurable, for when a firewall or a NAT sits between the components. Read at d06dc318: `crates/gateway/src/{listener.rs,client.rs,relay.rs,probe.rs,lib.rs,run.rs}`, `crates/gateway/Cargo.toml`, `crates/core/src/gateway_cfg.rs`, `crates/core/Cargo.toml`, GW5c's commit 95d5b4e1 (every place a `gateway` member touches), `crates/bff/src/{serve.rs,logs.rs}`, `crates/manager/src/manager/service.rs`.
 
@@ -7952,7 +7956,7 @@ leftover must not look applied).
 
 **Decisions.** None open. The user (2026-12-03): only instances marked `GatewayStart`, off until set; 300 s and 120 s fixed; the manager decides. The step 14 lines are proposals for that step.
 
-## Default TCP ports (`PLAN.md` step 10 item 13e, user 2026-12-03): designed 2026-12-03, not built
+## Default TCP ports (`PLAN.md` step 10 item 13e, user 2026-12-03): designed 2026-12-03, built 2026-12-03 (b9349c21, P1 to P4)
 
 | Port | Who | Where it is set |
 |---|---|---|
@@ -8677,7 +8681,7 @@ the same right through the web UI and so across the LAN. No new account, right o
 
 Waiting until asked: last used (decision 4 (b)), a key's rename, expiry, per-key models, TLS for the web UI.
 
-## Revisions that do not go stale on their own (defect 19d, `PLAN.md` step 19): designed 2026-12-04, not built
+## Revisions that do not go stale on their own (defect 19d, `PLAN.md` step 19): designed 2026-12-04, built and closed 2026-12-04 (63ab8839)
 
 **What exists** (read 2026-12-04 at 8ccc6d6b). Three revisions guard the web saves:
 
@@ -8757,7 +8761,7 @@ nothing written.
 Docs after B2: `crates/bff/README.md` (the model revision is no longer keyed; the entry revision is per entry; the retry),
 `fe/briefs/api-contract.md`.
 
-## Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06): designed 2026-12-06, not built
+## Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06): designed 2026-12-06, built 2026-12-11 and 12 (AU1 f9cd3213, AU2 3446f06e, AU3 09ff417e, AU4 677c8d7b, AU5 aacf82ff)
 
 Amended 2026-12-06 with the user's choices (`PLAN.md` step 20): their own account `emiliano` joins `pai-automation`; `tune` widened to
 creating, copying and deleting model profiles and adding or removing a model in an instance profile; no lease.
@@ -9008,9 +9012,9 @@ distinct folder set per write.
 | **a. The instance's `warning`, from the check** | The cause, keyed, naming the folder and the account, before the load fails | One additive field on the pipe's state row and one sibling bus method (DW4) | **Recommended, this fix** |
 | b. The router's `/models` `status.failed` and `exit_code`, read by the manager | Which model profile failed, not why | An HTTP read of each instance with its API key, and a poll | Not now |
 | c. The journal's tail matched against llama.cpp's texts | The cause of known failures | Breaks at each llama.cpp release that rewords a line | Rejected |
-| d. The instance's log lines shown to an administrator | Every cause, raw | The log consultation of "Monitoring and log consultation" (13d), accepted, not built | The general answer, later |
+| d. The instance's log lines shown to an administrator | Every cause, raw | The log consultation of "Monitoring and log consultation" (13d), accepted, built as LV (the log screen) | The general answer, later |
 
-So the page shows this class of failure by its cause, and other load failures wait for 13d's log consultation (or b, if the user
+So the page shows this class of failure by its cause, and other load failures can be read in 13d's log consultation (built as LV, the log screen; or b, if the user
 wants which-model-failed sooner: a question below).
 
 **Windows.** Not in this fix. The default folder `%ProgramData%\private-ai\models` grants ALL SERVICES (`S-1-5-80-0`, every
@@ -9073,7 +9077,7 @@ it asks access(2), which on this node's ntfs3 mount with `acl` answered "not wri
 
 No drawn view changes: the probe is a child of the manager, no new component, port or account.
 
-## An instance serves only its own model profiles (`PLAN.md` bugs, "every instance lists every cached model"): designed 2026-12-06, option G chosen by the user 2026-12-06, not built
+## An instance serves only its own model profiles (`PLAN.md` bugs, "every instance lists every cached model"): designed 2026-12-06, option G chosen by the user 2026-12-06, built 2026-12-06 to 2026-12-09 (CM1 608ac301 to CM8b 00a033c0); CM9 (optional) not built
 
 **The bug** (seen 2026-12-06 after the `dedup-cache-models` restart, 239eb181). The embedder instance 39740683 on :8581 lists its
 own `Qwen3-Embedding-0.6B-Q8_0` and also `ggml-org/Qwen4-35B-A3B-GGUF:Q8_0`, a repository another instance downloaded. A request
@@ -9434,7 +9438,7 @@ No drawn view changes: no new component, port, account or route group.
 1. Where the reading travels: (a) on the existing node read (`/api/node`), no new verb; (b) a verb and route of its own.
 2. The iGPU at `0000:80:00.0`: (a) shown as its own row, its meter the 2 GiB carve-out; (b) left off the memory section.
 
-## BLs: a start that fails at once is reported as failed (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, revised the same day after the user's decisions, not built
+## BLs: a start that fails at once is reported as failed (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, revised the same day after the user's decisions, built 2026-12-11 (BLs1 c3ea70a4 to BLs5e 07a47105); BLs6 (Windows) not built
 
 **What was seen.** Four `start` calls of instance `e3c2f44b` logged `outcome=ok`; each run of
 `llama.cpp@e3c2f44b.service` exited about 200 ms after systemd's `Started` line with
