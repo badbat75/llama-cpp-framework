@@ -12,7 +12,8 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 
 - Name every text the page shows as a key in `fe/src/strings/en_US.json` with its English text, never
   inline (the project's "No user-visible text in the code"); numbers, units, acronyms and paths stay out
-  of the strings. No em-dashes in briefs, `fe/DESIGN.md` and proposed texts.
+  of the strings. No em-dashes in briefs, `fe/DESIGN.md` and proposed texts. `fe/DESIGN.md` bullet
+  continuations indent two spaces, not three (the read tool's line prefix makes three look right).
 - Split a big slice: the tester and coder run on a small local model and a slice of more than ~12
   criteria fails. The first sub-slice settles every shared rule, the rest are field tables (key, label
   key with toml line, hint, control, absent value, enable rule), each in its own brief file so the
