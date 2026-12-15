@@ -166,8 +166,7 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
   on the line: a bullet can sit inside one outer parenthetical.
 - Start an Edit `oldString` mid-line: Read's line prefix makes an indent look one space wider.
 - Raw strings for Windows paths in Python (`\b` becomes a backspace): `grep -c $'\x08'` after.
-- A table row is ONE line: every `^|` line ends with `|`. bff README prose wraps near 100 columns;
-  `fe/briefs/` are wrapped by hand.
+- A table row is ONE line: every `^|` line ends with `|`. bff README prose wraps near 100 columns, `fe/ux/README.md` near 78 (Prettier excludes `fe/ux/`, it wraps by hand); `fe/briefs/` are wrapped by hand.
 - Check the em-dash in `git diff -- <your paths>`, not in the whole file (`AGENTS.md` quotes the glyph).
 
 ### Running a check
