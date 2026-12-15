@@ -133,6 +133,22 @@ Pre-empting the duplicate add at choice time: the S25 design review proposes sho
 before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
 It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
 
+### 28. The same model twice in one instance profile, with other instance settings (user, 2026-12-15)
+
+The user wants to reuse a model profile in the same instance profile with different context, GPUs,
+layers, batch or cache. An entry is keyed by the model profile id (`[<p>/<m>]`) and its rendered
+section's name is what a client asks for, so one model profile is listed once per instance profile.
+The user chose (2026-12-15) the clone made convenient over true variants (no architecture change): one
+action on the instance profile page clones the model profile under a new name, adds the clone to the
+same instance profile starting from the source entry's placement and memory, and opens the clone's
+entry; the copies do not follow each other afterwards, and the page says so. Built from the existing
+routes (the model profile copy, the add with `fromProfile`/`fromModel`). The same slice carries the
+designer's wording review of 2026-12-15 (option A): the instance profile page, the entry page and the
+model profile page name where context, GPUs, layers, batch and cache are set and link the other half.
+Later, on the user's word: a content summary in the table (B), a Common card first on the entry page
+(B), copy from another entry onto an existing entry (C). Done when the brief's criteria pass, the UX
+check passes on the touched states, and the guides say so.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
