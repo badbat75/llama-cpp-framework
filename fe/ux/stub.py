@@ -126,6 +126,11 @@ STATE = {
     # Brief 16 17a: `pool=long` adds the widest row to the server profile pool,
     # for the pool list's state.
     "pool": "short",
+    # Brief 87 slice 87a (87.8, the state `instance-profile-placement-long` of
+    # check.js): `placement=long` names the coder profile's first model with the
+    # 64-character LONG_LABEL and gives it six GPUs, ctx-size 4096 and two more
+    # keys, in the page's reply and in the entry route.
+    "placement": "default",
     # Brief 28 V2f.7 (the states `model-profile-rename` and
     # `server-profile-rename-taken` of check.js): `long` makes the own reads of
     # the server profile `default` and of the model profile page answer the
@@ -216,6 +221,7 @@ STATE = {
     # answers. Every /__set carrying `dup` forgets the copies made so far. Left at
     # `0`, the create draws an id the pool does not list, so the add answers 422
     # `no-model-profile-named` (the state `instance-profile-duplicate-unlisted`).
+    # `gone` answers the same, for the state `instance-profile-duplicate-unlisted-gone`.
     "dup": "0",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
@@ -1048,6 +1054,31 @@ ENTRY_ORDER = ["ctx-size", "device"] + [
 def entry_values(count):
     return {k: ENTRY_VALUES[k] for k in ENTRY_ORDER[:count]}
 
+# Brief 87 slice 87a (87.8): under `placement=long` the coder profile's first
+# model is LONG_LABEL, with six GPUs, ctx-size 4096 and two more keys.
+PLACEMENT_GPUS = "CUDA0,CUDA1,CUDA2,ROCm0,ROCm1,ROCm2"
+# The name the names read gives LONG_LABEL under `placement=long`: long enough
+# to wrap at 320 px, with break points (a name, not an id, so it can break).
+PLACEMENT_LONG_NAME = "Qwen3.6 35B A3B coder placement check, a long display name"
+
+
+def profile_models(row):
+    models = list(row["models"])
+    if STATE["placement"] == "long" and row["id"] == "coder":
+        models[0] = LONG_LABEL
+    return models
+
+
+def entry_values_of(pid, model):
+    if STATE["placement"] == "long" and pid == "coder" and model == LONG_LABEL:
+        return {
+            "ctx-size": "4096",
+            "device": PLACEMENT_GPUS,
+            "parallel": "2",
+            "batch-size": "2048",
+        }
+    return entry_values(PROFILE_ENTRIES.get(pid, {}).get(model, 0))
+
 # Brief 21 (fe/briefs/21-tensor-placement.md section 7): the rules of the
 # `model-profile-placement` state, `ot=1`: the experts of a run of layers on the
 # CPU, the embedding table on a GPU, and a hand-written pattern no kind owns, so
@@ -1847,6 +1878,9 @@ class Handler(SimpleHTTPRequestHandler):
             rows = SERVER_PROFILES + (
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
+            models = {r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES}
+            if STATE["placement"] == "long":
+                models[LONG_LABEL] = PLACEMENT_LONG_NAME
             return self.json(
                 200,
                 {
@@ -1854,9 +1888,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "instance": {
                         r["id"]: r.get("name", r["id"]) for r in INSTANCE_PROFILES
                     },
-                    "model": {
-                        r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES
-                    },
+                    "model": models,
                 },
             )
         # Brief 26 section 0 (the states `instance-profiles` and
@@ -1883,7 +1915,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}
                 )
-            keys = PROFILE_ENTRIES.get(pid, {})
             return self.json(
                 200,
                 {
@@ -1893,10 +1924,10 @@ class Handler(SimpleHTTPRequestHandler):
                     "models": [
                         {
                             "id": m,
-                            "keys": keys.get(m, 0),
-                            "values": entry_values(keys.get(m, 0)),
+                            "keys": len(entry_values_of(pid, m)),
+                            "values": entry_values_of(pid, m),
                         }
-                        for m in row["models"]
+                        for m in profile_models(row)
                     ],
                     "usedBy": row["usedBy"],
                     "revision": "rev-" + row["id"],
@@ -1918,7 +1949,7 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
             row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
-            if row is None or model not in row["models"]:
+            if row is None or model not in profile_models(row):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
@@ -1930,7 +1961,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
-            values = entry_values(PROFILE_ENTRIES.get(pid, {}).get(model, 0))
+            values = entry_values_of(pid, model)
             if STATE["split"] == "layer":
                 # The file's mode, where the GPU card's block controls show
                 # (brief 19, 19 G.4): `split-mode` absent, the ratio the facts

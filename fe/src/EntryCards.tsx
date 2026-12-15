@@ -14,6 +14,7 @@
 //
 // No user-visible text is here: every text is a key of
 // `fe/src/strings/en_US.json`, read by `t`.
+import type { ReactNode } from 'react'
 import {
   CARDS,
   ProfileCard,
@@ -113,7 +114,7 @@ function onEntry(row: Row): boolean {
   if (row.kind === 'group')
     return row.rows.some((one) => onEntry(one) && one.kind !== 'note')
   if (row.kind === 'note') return ENTRY_NOTES.includes(row.key)
-  if (row.kind === 'facts') return true
+  if (row.kind === 'facts' || row.kind === 'gpu-summary') return true
   return ENTRY_KEYS.includes(row.key)
 }
 
@@ -137,8 +138,8 @@ const COMMON_KEYS = [
   'ubatch-size',
   'cache-type-k',
   'cache-type-v',
-  'device',
   'n-gpu-layers',
+  'device',
 ]
 
 /** The cards of the entry page (26.10): `CARDS` filtered by `ENTRY_KEYS`, in
@@ -242,13 +243,34 @@ export function numberStates(values: Record<string, string>) {
 
 /** What the entry page gives the card list: the model page's props, and the
  * server profile whose `Devices` limit the GPU list and every device select. */
-type EntryCardsProps = CardsProps & { devicesOf: string }
+type EntryCardsProps = CardsProps & {
+  devicesOf: string
+  /** 87.22: the GPU card's intro link opens the Common card and focuses its
+   * first GPU checkbox. */
+  gpuCommon: () => void
+}
+
+/** The GPU card's intro (87.22): the sentence with its {0} a text-link button
+ * that names the Common card. */
+function gpuIntro(onCommon: () => void): ReactNode {
+  const [before, after] = t('instance-profile-entry-gpu-intro').split('{0}')
+  return (
+    <>
+      {before}
+      <button type="button" className="text-link" onClick={onCommon}>
+        {t('instance-profile-entry-gpu-intro-link')}
+      </button>
+      {after}
+    </>
+  )
+}
 
 /** The cards, in the order of the table, each with the fields of its rows. The
  * GPUs fieldset in Common is hinted with the server profile its devices come
  * from (86.22b); the GPU distribution card's intro speaks for the entry alone. */
 export default function EntryCards({
   devicesOf,
+  gpuCommon,
   gpu,
   ...page
 }: EntryCardsProps) {
@@ -268,8 +290,8 @@ export default function EntryCards({
         <ProfileCard
           key={card.title}
           card={
-            card.id === 'gpu' && card.introLines !== undefined
-              ? { ...card, introLines: [t('instance-profile-entry-gpu-intro')] }
+            card.id === 'gpu'
+              ? { ...card, introNode: gpuIntro(gpuCommon) }
               : card
           }
           page={{ ...page, gpu: entryGpu }}

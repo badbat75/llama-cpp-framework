@@ -214,7 +214,20 @@ test('67 DC.7: the cpu note reads the E3 words in en_US.json, no new key', () =>
   expect(s['instance-profile-entry-gpu-outside-note-cpu']).toBe(
     'The server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.',
   )
+  // 87c (87.23) adds the intro link and the summary keys.
   expect(
-    Object.keys(s).filter((k) => k.startsWith('instance-profile-entry-gpu-')),
-  ).toHaveLength(7)
+    Object.keys(s)
+      .filter((k) => k.startsWith('instance-profile-entry-gpu-'))
+      .sort(),
+  ).toEqual([
+    'instance-profile-entry-gpu-default-all',
+    'instance-profile-entry-gpu-default-cpu',
+    'instance-profile-entry-gpu-default-set',
+    'instance-profile-entry-gpu-intro',
+    'instance-profile-entry-gpu-intro-link',
+    'instance-profile-entry-gpu-outside',
+    'instance-profile-entry-gpu-outside-note',
+    'instance-profile-entry-gpu-outside-note-cpu',
+    'instance-profile-entry-gpu-summary',
+  ])
 })

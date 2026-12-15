@@ -363,6 +363,22 @@ a {
   color: var(--muted);
 }
 
+/* 87.22: a button that reads as a link inside a sentence. */
+.text-link {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  min-height: 24px;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* 87.21, 87.26: the GPU card's one-line summary wraps a long id anywhere. */
+.gpu-summary {
+  overflow-wrap: anywhere;
+}
+
 .intro code {
   display: inline-block;
   max-width: 100%;
@@ -1056,6 +1072,11 @@ tr:last-child td {
   text-align: start;
 }
 
+/* Brief 87.14: the link row sits under the unlisted alert's paragraph. */
+.unlisted-actions {
+  margin-top: var(--space-2);
+}
+
 /* Every cell of the three lists centres its content (22 D4.25), the model
    entries of one instance profile and the API keys table included (brief 26,
    26.7, brief 61 GK.14 as the GK2a review amends it): the cells are
@@ -1175,6 +1196,39 @@ tr:last-child td {
    ", " or anywhere, so a long id cannot widen the table. */
 .instance-profile-models td:nth-child(2) {
   overflow-wrap: anywhere;
+}
+
+/* Brief 87, slice 87a (87.4, 87.5, 87.7): each part of the Placement text is
+   one inline-block, whole while it fits and breaking anywhere when it is wider
+   than its line. The in-cell copy under the model name is the same text, muted,
+   in the cell's font; from 480 px the column shows it and the copy is hidden,
+   below 480 px the column is hidden and the copy shows (the rules below sit
+   after the base rules they override). */
+.placement-part {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.placement-inline {
+  color: var(--muted);
+}
+
+@media (min-width: 480px) {
+  .placement-inline {
+    display: none;
+  }
+}
+
+@media (max-width: 479px) {
+  .instance-profile-models th:nth-child(2),
+  .instance-profile-models td:nth-child(2) {
+    display: none;
+  }
+
+  .placement-inline {
+    display: block;
+  }
 }
 
 /* Each row's switch (02-models.md 2c.39): the drawn checkbox centred in a
@@ -3476,6 +3530,33 @@ p + .ot-add {
   position: sticky;
   left: 0;
   max-width: calc(100cqi - 2 * var(--space-2));
+}
+
+/* Brief 87, 87.27 and 87.28: the copy settings panel of the instance profile's
+   model entry page is a box in the page, with the look of the Download panel.
+   The confirm group's table-cell sticky and cap do not apply to it. */
+.entry-copy-panel {
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  box-shadow: var(--shadow);
+  margin-top: var(--space-3);
+  min-width: 0;
+  position: static;
+  max-width: none;
+}
+
+.entry-copy-panel > * + * {
+  margin-top: var(--space-2);
+}
+
+.entry-copy-panel > h3 {
+  margin-top: 0;
+}
+
+.entry-copy-panel select {
+  min-width: min(16rem, 100%);
 }
 
 /* The confirm of a list's row delete (22 D4.4): a row of the table right after

@@ -129,18 +129,6 @@ Pre-empting the duplicate add at choice time: the S25 design review proposes sho
 before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
 It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
 
-### 30. The instance profile pages, the designer's advice after step 29 (user, 2026-12-15: "yes, now")
-
-Brief 87. (a) At 320 px the Models table breaks a long model name over six lines: below 480 px stack
-Placement under the name, the buttons in the last cell; (b) keep "ctx 4096" and "1 more" whole when the
-Placement cell wraps; (c) a button for the unlisted alert's action instead of a sentence asking for it;
-(d) the Common card is tall: GPU layers before the GPUs fieldset, a GPU split summary line in the GPU
-card, a link from its intro to Common; (e) About texts for K-cache and V-cache; (f) a visible container
-for the copy panel and a wider select. Small leftovers: reset the five stub keys `inst`, `key`, `pool`,
-`removable`, `unfit` in `fe/ux/check.js` load(). Not in this step: `moe-cache-mib` stays not editable on
-the entry page until it is a supported key. Done when the brief's criteria pass, the UX check passes on
-the touched states, the bff README says so, and it is deployed here.
-
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
@@ -751,6 +739,9 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
+- **One full UX check matrix to list leaking states** (brief 87.3, 2026-12-15): `load()` now resets every
+  stub key, but no full run of all states has listed a state that still leaks a value (about 35 min per
+  engine). The instance profile states ran in Chromium, Firefox and WebKit with 0 failing.
 - **A profile id column in `bench.db`** (UR6, after 2.99.1; the user, 2026-12-15, kept it tracked and
   unordered): a `schema.sql` change in the public database so a run names the model profile it measured by
   id as well as by name. Not designed beyond ARCHITECTURE.md's record; the architect settles the migration

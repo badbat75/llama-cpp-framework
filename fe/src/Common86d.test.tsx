@@ -58,8 +58,9 @@ const CARDS = [
 /** The ids of the cards after the Common one, as `cardHeadingId` spells them. */
 const OLD_CARD_IDS = ['gpu', 'hardware', 'resource-context', 'kv-cache']
 
-/** The eight rows the Common card holds, in the order 86.21 gives. The GPUs
- * fieldset is two rows: its `device` checkboxes, then its `tensor-split` weights. */
+/** The nine rows the Common card holds, in the order 86.21 gives and 87.20
+ * moves the layers to: the layers before the GPUs fieldset. The GPUs fieldset
+ * is two rows: its `device` checkboxes, then its `tensor-split` weights. */
 const COMMON_KEYS = [
   'ctx-size',
   'parallel',
@@ -67,9 +68,9 @@ const COMMON_KEYS = [
   'ubatch-size',
   'cache-type-k',
   'cache-type-v',
+  'n-gpu-layers',
   'device',
   'tensor-split',
-  'n-gpu-layers',
 ]
 
 const POOL: InstanceProfile[] = [
@@ -274,7 +275,7 @@ test('86.21: the Common card is the first card of the entry page, titled Common,
   )
 })
 
-test('86.21: the Common card holds exactly the rows of the brief, in its order: context, parallel, batch sizes, cache types, the GPUs and the layers', async () => {
+test('86.21: the Common card holds exactly the rows of the brief, in its order: context, parallel, batch sizes, cache types, the layers (87.20) and the GPUs', async () => {
   const { main } = await loaded()
   expect(rowKeysOf(cardOf('common')), 'the Common card rows').toEqual(
     COMMON_KEYS,
@@ -373,6 +374,9 @@ test('86.25: a context typed in the Common card is sent by Save as ctx-size, and
 /** The English of 86.22b, pinned here so a stale strings file fails by name. */
 const GPU_INTRO =
   'How this model is split across the GPUs. Which GPUs, and how much each holds, are set in Common.'
+/** The intro as strings/en_US.json holds it from 87.22: `{0}` is the link. */
+const GPU_INTRO_TEMPLATE =
+  'How this model is split across the GPUs. Which GPUs, and how much each holds, are set in {0}.'
 /** The devices sentence, as 86.22b keeps it (unchanged), for the server profile. */
 const DEVICES_OF = 'The devices of the server profile office-server.'
 const GPU_FIELDSET = 'model-profile-gpu-devices'
@@ -429,12 +433,12 @@ test('86.22b.2: the GPU card intro is the new English alone, one paragraph', asy
   ).toBe(GPU_INTRO)
 })
 
-test('86.22b.2: strings/en_US.json holds the new English of the GPU intro, under the same key', () => {
+test('86.22b.2 (87.22): strings/en_US.json holds the new English of the GPU intro, under the same key, with the link word in its place', () => {
   const english = strings as Record<string, string>
   expect(
     english['instance-profile-entry-gpu-intro'],
     'the value of the key the GPU card intro reads',
-  ).toBe(GPU_INTRO)
+  ).toBe(GPU_INTRO_TEMPLATE)
 })
 
 test('86.22b.3: the GPU card keeps its About; the Common card has none', async () => {

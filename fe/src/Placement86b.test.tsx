@@ -92,14 +92,21 @@ function rowOf(values: Record<string, string>) {
 function visibleText(cell: HTMLElement): string {
   const copy = cell.cloneNode(true) as HTMLElement
   copy.querySelectorAll('.visually-hidden').forEach((el) => el.remove())
-  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+  // Brief 87.7: the dot's separator is a no-break space; read it as a space.
+  return (copy.textContent ?? '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /** The cell's text as a screen reader speaks it: the aria-hidden dots left out. */
 function spokenText(cell: HTMLElement): string {
   const copy = cell.cloneNode(true) as HTMLElement
   copy.querySelectorAll('[aria-hidden="true"]').forEach((el) => el.remove())
-  return (copy.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return (copy.textContent ?? '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 // ── 86.6: the three parts, in order ─────────────────────────────────────

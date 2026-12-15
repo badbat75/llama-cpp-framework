@@ -1254,21 +1254,30 @@ const STATES = [
     name: 'instance-profile-placement',
     set: 'session=admin',
     hash: '#/profiles/instance/coder',
+    // The row's first cell shows at both widths; the parts are read by
+    // `placement-default` from the cell the width shows (86.6, 87.8).
+    probe: 'placement-default',
     expect: [
       {
-        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
-        text: S['instance-profile-placement-ctx'].replace('{0}', '4096'),
-        message: 'the context part of the cell, from ctx-size (86.6)',
+        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:first-child',
+        message: 'the Qwen3-27B row with its first cell (86.6)',
       },
+    ],
+  },
+  {
+    // Brief 87, slice 87a (87.8): the Placement column at 320 px, the long
+    // state: the first row's name is 64 characters and its GPU list has six
+    // ids. The probe reads the column's switch at both widths and the cell's
+    // lines at 320 px (`placementStacked`).
+    name: 'instance-profile-placement-long',
+    set: 'session=admin&placement=long',
+    hash: '#/profiles/instance/coder',
+    probe: ['instance-profile-models-narrow', 'placement-stacked', 'placement-long'],
+    expect: [
       {
-        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
-        text: 'CUDA0, ROCm0',
-        message: 'the GPUs part of the cell, from device (86.6)',
-      },
-      {
-        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
-        text: S['instance-profile-placement-more-one'],
-        message: 'the count of the other keys (86.6)',
+        selector: 'main table.instance-profile-models tbody tr td:first-child',
+        text: 'Qwen3.6 35B A3B',
+        message: 'the first row, its model read by name (87.8)',
       },
     ],
   },
@@ -1404,6 +1413,35 @@ const STATES = [
       {
         click: 'main form button.primary',
         then: `main table.instance-profile-models tr td[colspan="3"] [role="alert"]:has-text("${S['instance-profile-duplicate-unlisted'].split('{0}')[0].trim()}")`,
+      },
+      // Brief 87 (87.14): the alert's link row, after the alert, in the same cell.
+      {
+        wait: `main table.instance-profile-models td.unlisted-cell p.unlisted-actions a:has-text("${S['instance-profile-duplicate-open-list']}")`,
+      },
+    ],
+  },
+  {
+    // Brief 87 (87.13, 87.19): `dup=gone` makes the add refuse the unlisted copy
+    // with no-model-profile-named, and the alert says the copy is not in the
+    // model profiles list now, with the link to the list.
+    name: 'instance-profile-duplicate-unlisted-gone',
+    set: 'session=admin&dup=gone',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      {
+        selector: '#model-Qwen3-27B-duplicate',
+        message: 'the row has its Duplicate (85.6)',
+      },
+    ],
+    opens: [
+      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
+      {
+        click: 'main form button.primary',
+        then: `main table.instance-profile-models tr td[colspan="3"] [role="alert"]:has-text("${S['instance-profile-duplicate-gone']}")`,
+      },
+      {
+        wait: `main table.instance-profile-models td.unlisted-cell p.unlisted-actions a:has-text("${S['instance-profile-duplicate-open-list']}")`,
       },
     ],
   },
@@ -2470,9 +2508,12 @@ const STATES = [
           'the split paragraph of 85.3 links the model profile and the instance profile',
       },
       {
-        selector: 'main p.intro',
-        text: S['instance-profile-entry-gpu-intro'],
-        message: 'the GPU card intro of the entry (86.22b)',
+        selector: 'main div.intro > p',
+        text: S['instance-profile-entry-gpu-intro'].replace(
+          '{0}',
+          S['instance-profile-entry-gpu-intro-link'],
+        ),
+        message: 'the GPU card intro of the entry (86.22b, the link of 87.22)',
       },
       {
         selector: 'section.card:has(h3#model-profile-card-common) #model-profile-gpu-devices-hint',
@@ -2487,6 +2528,7 @@ const STATES = [
         message: "the Save bar's Save changes of 26.11",
       },
     ],
+    probe: 'common-order',
   },
   {
     // Brief 86 (86.27, 86d): the entry's first model of the stub's `coder`
@@ -2501,6 +2543,31 @@ const STATES = [
         message: 'the context field sits in the Common card (86.21)',
       },
     ],
+    probe: 'common-order',
+  },
+  {
+    // Brief 87 (87.25, 87c): the GPU card's intro link opens the Common card and
+    // takes the focus to its first GPU checkbox, which is in the viewport. The
+    // Common card is folded first, so the link has something to open; the probe
+    // reads the focus where the page stands after the link's click.
+    name: 'instance-profile-entry-gpu-link',
+    set: 'session=admin',
+    hash: ENTRY,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        script: () => {
+          for (const b of document.querySelectorAll('h3#model-profile-card-common button'))
+            if (b.getAttribute('aria-expanded') === 'true') b.click()
+        },
+      },
+      { wait: 'main h3#model-profile-card-common button[aria-expanded="false"]' },
+      {
+        click: `main div.intro button.text-link:has-text("${S['instance-profile-entry-gpu-intro-link']}")`,
+        then: 'main h3#model-profile-card-common button[aria-expanded="true"]',
+      },
+    ],
+    probe: 'gpu-link-focus',
   },
   {
     // Brief 86 (86.28 to 86.31, 86e): the copy control of the entry page. The
@@ -2540,6 +2607,7 @@ const STATES = [
         message: 'the copy control is drawn on the entry (86.28)',
       },
     ],
+    probe: 'copy-panel-box',
     opens: [
       {
         click: `main button:has-text("${S['instance-profile-entry-copy-open']}")`,
@@ -6820,6 +6888,42 @@ async function gpuMemoryIndent(page, width) {
   }, width)
 }
 
+/** Brief 87.25 (87c): the GPU layers field sits above the GPUs fieldset in the
+ *  Common card: its top is above the fieldset's top. */
+async function commonOrder(page, width) {
+  return page.evaluate((w) => {
+    const layers = document.querySelector(
+      'section.card:has(h3#model-profile-card-common) #model-profile-n-gpu-layers-control',
+    )
+    const gpus = document.getElementById('model-profile-gpu-devices')
+    if (layers === null || gpus === null)
+      return [`common-order: the GPU layers field or the GPUs fieldset is missing at ${w} px (87.25)`]
+    if (layers.getBoundingClientRect().top >= gpus.getBoundingClientRect().top)
+      return [`common-order: the GPU layers field is not above the GPUs fieldset at ${w} px (87.25)`]
+    return []
+  }, width)
+}
+
+/** Brief 87.25 (87c): after the GPU card's intro link, the Common card is
+ *  expanded, the focus is on its first GPU checkbox and that checkbox is inside
+ *  the viewport. */
+async function gpuLinkFocus(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const toggle = document.querySelector('h3#model-profile-card-common button')
+    if (toggle === null || toggle.getAttribute('aria-expanded') !== 'true')
+      found.push(`gpu-link-focus: the Common card is not expanded at ${w} px (87.22)`)
+    const first = document.querySelector('#model-profile-gpu-devices input[data-gpu-box]')
+    if (first === null) return [...found, `gpu-link-focus: no GPU checkbox at ${w} px (87.22)`]
+    if (document.activeElement !== first)
+      found.push(`gpu-link-focus: the focus is not on the first GPU checkbox at ${w} px (87.22)`)
+    const r = first.getBoundingClientRect()
+    if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth)
+      found.push(`gpu-link-focus: the first GPU checkbox is outside the viewport at ${w} px (87.22)`)
+    return found
+  }, width)
+}
+
 /** Brief 69 FG.4: from 720 px, with the page's text at 200 %, the GPU list is at
  *  least 45 % of its fieldset and nothing scrolls sideways. Below 720 px the
  *  grid is one column and it says nothing. */
@@ -7087,7 +7191,175 @@ async function browseUnder(page, width) {
   )
 }
 
+/** Brief 87, slice 87a (87.8): the Placement column and its in-cell copy, by
+ *  width. From 480 px the column shows and the copy does not; below it the
+ *  reverse. At 320 px the first cell's link is at most four lines, the context
+ *  part is one line, and no line of the cell starts with a middle dot. */
+async function placementStacked(page, width) {
+  return page.evaluate(({ narrow, width }) => {
+    const found = []
+    const table = document.querySelector('main table.instance-profile-models')
+    if (table === null) return ['placement: no models table (87.8)']
+    const row = [...table.tBodies[0].rows].find(
+      (r) => r.cells[0].querySelector('.placement-inline') !== null,
+    )
+    if (row === undefined) return ['placement: no row holds the in-cell copy (87.4)']
+    const shown = (el) => el.getClientRects().length > 0
+    // 87.7 at both widths: the dot and the next part's first letter on one
+    // line keep a gap of at least 0.15 x the next part's font size, on the
+    // copy the width shows. A dot at a line's end has no next letter on its
+    // line, so it is not measured. At the wide width, where all parts share
+    // one line, the row must measure at least one such pair.
+    const dotGaps = (host, wide) => {
+      let measured = 0
+      const firstText = (el) =>
+        [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data !== '') ?? null
+      const dotNodes = [...host.querySelectorAll('[aria-hidden="true"]')]
+      const partNodes = [...host.querySelectorAll('.placement-part')]
+      dotNodes.forEach((dot, i) => {
+        const dotText = firstText(dot)
+        const nextPart = partNodes[i + 1]
+        const nextText = nextPart ? firstText(nextPart) : null
+        if (dotText === null || nextText === null) return
+        const at = dotText.data.indexOf('\u00b7')
+        if (at < 0) return
+        const dotRange = document.createRange()
+        dotRange.setStart(dotText, at)
+        dotRange.setEnd(dotText, at + 1)
+        const nextRange = document.createRange()
+        nextRange.setStart(nextText, 0)
+        nextRange.setEnd(nextText, 1)
+        const d = dotRange.getBoundingClientRect()
+        const n = nextRange.getBoundingClientRect()
+        if (Math.abs(d.top - n.top) > 2) return
+        measured += 1
+        const gap = n.left - d.right
+        const fontSize = parseFloat(getComputedStyle(nextPart).fontSize)
+        if (gap < 0.15 * fontSize) {
+          found.push(
+            `placement: the gap after the dot at ${width} px is ${gap.toFixed(1)} px, under 0.15 x the ${fontSize} px font (87.7)`,
+          )
+        }
+      })
+      // Only a host whose parts all share one line must measure a pair: a
+      // wrapped list has no same-line pair, so it has nothing to count.
+      const oneLine =
+        partNodes.length >= 2 &&
+        partNodes.every(
+          (p) => Math.abs(p.getBoundingClientRect().top - partNodes[0].getBoundingClientRect().top) <= 2,
+        )
+      if (wide && oneLine && measured === 0) {
+        found.push(`placement: no dot gap measured at ${width} px (87.7)`)
+      }
+    }
+    const cell = row.cells[1]
+    const copy = row.cells[0].querySelector('.placement-inline')
+    if (narrow) {
+      if (shown(cell)) found.push('placement: the Placement cell shows below 480 px (87.5)')
+      if (!shown(copy)) found.push('placement: the in-cell copy is hidden below 480 px (87.5)')
+    } else {
+      if (!shown(cell)) found.push('placement: the Placement cell is hidden from 480 px (87.5)')
+      if (shown(copy)) found.push('placement: the in-cell copy shows from 480 px (87.5)')
+      dotGaps(cell, true)
+      return found
+    }
+    const style = getComputedStyle(copy)
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2
+    const link = row.cells[0].querySelector('a')
+    if (link.getBoundingClientRect().height / line > 4.5) {
+      found.push('placement: the name link takes more than 4 lines at 320 px (87.8)')
+    }
+    const ctx = [...copy.querySelectorAll('.placement-part')].find((p) =>
+      (p.textContent ?? '').startsWith('ctx '),
+    )
+    if (ctx === undefined) {
+      found.push('placement: no ctx part in the in-cell copy (87.7)')
+    } else if (ctx.getBoundingClientRect().height / line > 1.5) {
+      found.push('placement: the ctx part wraps at 320 px (87.8)')
+    }
+    const left = copy.getBoundingClientRect().left
+    for (const dot of copy.querySelectorAll('[aria-hidden="true"]')) {
+      if (dot.getBoundingClientRect().left <= left + 1) {
+        found.push('placement: a line of the cell starts with a middle dot (87.8)')
+      }
+    }
+    dotGaps(copy, false)
+    return found
+  }, { narrow: width <= NARROW_MAX, width })
+}
+
+/** Brief 87, slice 87a (87.8): the words of one model row's Placement, as the
+ *  width shows them: the Placement cell from 480 px, the in-cell copy below it.
+ *  `rowText` finds the row, `want` are the parts it must hold. The state's
+ *  expect marks the row by its first cell, which shows at both widths. */
+async function placementTexts(page, width, rowText, want) {
+  const found = await page.evaluate(
+    ({ narrow, rowText, want }) => {
+      const table = document.querySelector('main table.instance-profile-models')
+      if (table === null) return ['placement: no models table (87.8)']
+      const row = [...table.tBodies[0].rows].find((r) =>
+        (r.cells[0].textContent ?? '').includes(rowText),
+      )
+      if (row === undefined) return [`placement: no row holds "${rowText}" (87.8)`]
+      const cell = narrow
+        ? row.cells[0].querySelector('.placement-inline')
+        : row.cells[1]
+      const text = cell?.textContent ?? ''
+      return want
+        .filter((part) => !text.includes(part))
+        .map((part) => `placement: "${part}" missing from the cell at ${narrow ? 'the in-cell copy' : 'the Placement cell'} (87.8)`)
+    },
+    { narrow: width <= NARROW_MAX, rowText, want },
+  )
+  return found
+}
+
+/** The default placement row of `instance-profile-placement` (86.6). */
+function placementDefault(page, width) {
+  return placementTexts(page, width, 'Qwen3-27B', [
+    S['instance-profile-placement-ctx'].replace('{0}', '4096'),
+    'CUDA0, ROCm0',
+    S['instance-profile-placement-more-one'],
+  ])
+}
+
+/** The long placement row of `instance-profile-placement-long` (87.8). */
+function placementLong(page, width) {
+  return placementTexts(page, width, 'Qwen3.6 35B A3B', ['ctx 4096', 'CUDA0, CUDA1, CUDA2'])
+}
+
+/** Brief 87, 87d (87.31): the copy settings panel of the entry page is a box
+ *  (a radius, a shadow and a background), its select is at least 256 px wide
+ *  in a wide window and fills the content width in a narrow one, and the panel
+ *  does not scroll sideways. The panel is open when this runs (the state's
+ *  `opens`). */
+async function copyPanelBox(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const panel = document.querySelector('.entry-copy-panel')
+    if (panel === null) return ['copy-panel-box: no copy panel on the entry page (87.31)']
+    const cs = getComputedStyle(panel)
+    if (cs.borderRadius === 'none' || cs.boxShadow === 'none')
+      found.push(`copy-panel-box: the panel has no radius or shadow (${cs.borderRadius}, ${cs.boxShadow}) at ${w} px (87.31)`)
+    if (cs.backgroundColor === 'transparent' || cs.backgroundColor === 'rgba(0, 0, 0, 0)')
+      found.push(`copy-panel-box: the panel has a transparent background at ${w} px (87.31)`)
+    const select = panel.querySelector('select')
+    if (select === null) return [...found, `copy-panel-box: no select in the panel at ${w} px (87.31)`]
+    const sw = select.getBoundingClientRect().width
+    const inner = panel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    if (w > 320 && sw < 256 - 0.5)
+      found.push(`copy-panel-box: the select is ${Math.round(sw)} px at ${w} px, under 256 px (87.31)`)
+    if (w <= 320 && (sw < inner - 1 || sw > inner + 0.5))
+      found.push(`copy-panel-box: the select is ${Math.round(sw)} px in a ${Math.round(inner)} px content box at ${w} px (87.31)`)
+    if (panel.scrollWidth > panel.clientWidth + 0.5)
+      found.push(`copy-panel-box: the panel is ${panel.scrollWidth} px wide in ${panel.clientWidth} px at ${w} px (87.31)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'placement-default': placementDefault,
+  'placement-long': placementLong,
   'tile-failure-clamp': tileFailureClamp,
   'tile-failure-whole': tileFailureWhole,
   'instance-failure-gap': instanceFailureGap,
@@ -7114,6 +7386,7 @@ const PROBES = {
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
+  'placement-stacked': placementStacked,
   'duplicate-alert-cell': duplicateAlertCell,
   'duplicate-notice-span': duplicateNoticeSpan,
   'server-profiles-narrow': serverListNarrow,
@@ -7129,6 +7402,9 @@ const PROBES = {
   'instance-notice': instanceNotice,
   'elsewhere-wrap': elsewhereWrap,
   'browse-under': browseUnder,
+  'common-order': commonOrder,
+  'gpu-link-focus': gpuLinkFocus,
+  'copy-panel-box': copyPanelBox,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText, 'local-notice-text': localNoticeText }
@@ -7168,7 +7444,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0&copygone=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0&copygone=0&inst=active&key=withheld&pool=short&placement=default&removable=0&unfit=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

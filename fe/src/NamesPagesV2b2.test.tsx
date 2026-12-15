@@ -23,6 +23,7 @@ import {
   deferred,
   en,
   fakeBff,
+  findText,
   instanceProfileModelEntryDoc,
   modelProfileDoc,
   navigate,
@@ -470,7 +471,13 @@ test('28 V2b.3: the devices hint of the entry names the server profile', async (
   await within(main).findByText(
     en('instance-profile-entry-devices-of', SERVER_NAME),
   )
-  await within(main).findByText(en('instance-profile-entry-gpu-intro'))
+  await findText(
+    main,
+    en(
+      'instance-profile-entry-gpu-intro',
+      en('instance-profile-entry-gpu-intro-link'),
+    ),
+  )
   expectNoId(main, SERVER_ID)
 })
 

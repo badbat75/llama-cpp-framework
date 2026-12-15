@@ -680,7 +680,7 @@ test.each([
     '422 no-model-profile-named',
     422,
     { key: 'no-model-profile-named', args: [], field: 'model' },
-    en('api-no-model-profile-named'),
+    en('instance-profile-duplicate-gone'),
   ],
   [
     '409 instance-profile-model-listed',

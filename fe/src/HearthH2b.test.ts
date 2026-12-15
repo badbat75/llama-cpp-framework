@@ -484,6 +484,8 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
     [
       '.card',
       '.dialog',
+      // Brief 87, 87d (87.27): the copy settings panel is a lifted box too.
+      '.entry-copy-panel',
       '.hint-tip',
       '.logs-box',
       '.save-bar',

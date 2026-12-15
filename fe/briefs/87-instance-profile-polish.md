@@ -115,7 +115,7 @@ the same selectors (playbook: a media block above its base loses).
 `colSpan={3}`) still span the whole table at 320 px (their cell's width equals the table's).
 **87.7 The parts.** Each part (`ctx 4096`, the GPU list, `N more`) is `span.placement-part` with
 `display: inline-block; max-width: 100%; overflow-wrap: anywhere`, in both copies. The separator
-stays `aria-hidden`, written ` · ` (a no-break space before the dot, a plain space after): the
+stays `aria-hidden`, written `U+00A0 · U+00A0` (a no-break space on BOTH sides of the dot: a plain space after it is collapsed at the end of an inline-block and the next part then touches the dot, measured in the three engines at 1280 px in the review): the
 dot stays at the end of its line and a line never starts with it. The visually hidden ", " after each
 part but the last stays. The cell text of 86b (`ctx 32768 · CUDA0, ROCm0 · 2 more`) is unchanged
 but for U+00A0 before each dot: the 86b tests compare after replacing U+00A0 with a space (name them
@@ -174,7 +174,7 @@ a screen reader reads the alert, then finds the link by Tab.
 stays on the first line of the text.
 **87.19 UX check.** The existing `instance-profile-duplicate-unlisted` state also expects the link
 `Open the model profiles list` inside the alert's cell; a new state
-`instance-profile-duplicate-unlisted-gone` (stub `dup=gone`, which makes the second call answer 404
+`instance-profile-duplicate-unlisted-gone` (stub `dup=gone`, which makes the second call answer 422
 `no-model-profile-named`) expects the words "The copy was deleted elsewhere." and that the page has no
 "Open the list of all model profiles" text. Reset `dup` is already in `load()`.
 
@@ -199,7 +199,7 @@ The "%" and the ids are not language (they stay in the code). It is not a live r
 while typing); `aria-describedby` of the GPUs fieldset names nothing new.
 **87.22 The intro's link.** `instance-profile-entry-gpu-intro` becomes "How this model is split
 across the GPUs. Which GPUs, and how much each holds, are set in {0}." with `{0}` a button of the
-class `text-link` (a NEW class: no border or background, `--link` colour, underline, `font: inherit`,
+class `text-link` (a NEW class: no border or background, `--accent` colour, underline, `font: inherit`,
 min-height 24 px, `padding: 0`; a button because the route is a hash and `#id` cannot jump; 2.5.8
 https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum, an inline sentence target is
 exempt) whose text is `instance-profile-entry-gpu-intro-link`: "Common". Pressing it opens the Common
@@ -246,8 +246,9 @@ and `scrollWidth <= clientWidth` of the document. Take both screenshots and look
 each before their "Default:" line, the same words in both except for the half: "q8_0 takes about half
 the memory of f16, q4_0 about a quarter." (sizes follow llama.cpp's block formats: 8.5 and 4.5 bits per
 value against 16; the quality cost is not stated, it is the model's and the user's to measure). The
-hint's other lines (V needs flash attention; Flag) are unchanged. Both pages show the hints (shared
-rows), so this changes the model profile page too, on purpose.
+hint's other lines (V needs flash attention; Flag) are unchanged. The K and V cache rows are only on the
+entry page of an instance profile's model (the model profile page no longer has them: found by the
+tester), so only that page changes.
 **87.33** The tests that pin these two strings (grep `k-cache-type-hint` in `fe/src`) are updated, not
 duplicated; no markup or style changes.
 (Source for the sizes: llama.cpp's `ggml` quantisation block sizes, `ggml-common.h`

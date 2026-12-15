@@ -320,16 +320,18 @@ function placementCell(entry: Entry): ReactNode {
             : t('instance-profile-placement-more', String(others)),
         ]),
   ]
+  // Each part but the last holds its own separator, so no line break falls
+  // between a part and its dot (87.7).
   return parts.map((part, i) => (
-    <Fragment key={i}>
-      {i > 0 && (
+    <span key={i} className="placement-part">
+      {part}
+      {i < parts.length - 1 && (
         <>
           <span className="visually-hidden">, </span>
-          <span aria-hidden="true">{' · '}</span>
+          <span aria-hidden="true">{'\u00a0\u00b7\u00a0'}</span>
         </>
       )}
-      {part}
-    </Fragment>
+    </span>
   ))
 }
 
@@ -1500,7 +1502,7 @@ function ModelSection({
           field: '',
         },
         'no-model-profile-named': {
-          words: () => t('api-no-model-profile-named'),
+          words: () => t('instance-profile-duplicate-gone'),
           field: '',
         },
         'instance-profile-model-listed': {
@@ -1552,20 +1554,28 @@ function ModelSection({
   // source's row while that row is listed, else after the table. Never both.
   const unlistedNotice = (copied: NonNullable<typeof unlisted>) => (
     <>
-      <p role="alert">
-        <Sentence
-          text={t('instance-profile-duplicate-unlisted')}
-          nodes={[
-            <a
-              key="copy"
-              id={`${fieldId}-copy-link`}
-              href={modelProfileHref(copied.made)}
-            >
-              {copied.copy}
-            </a>,
-            copied.reason,
-          ]}
-        />
+      <p role="alert" className="notice">
+        <Icon name="triangle-alert" />
+        <span>
+          <Sentence
+            text={t('instance-profile-duplicate-unlisted')}
+            nodes={[
+              <a
+                key="copy"
+                id={`${fieldId}-copy-link`}
+                href={modelProfileHref(copied.made)}
+              >
+                {copied.copy}
+              </a>,
+              copied.reason,
+            ]}
+          />
+        </span>
+      </p>
+      <p className="unlisted-actions">
+        <a id={`${fieldId}-copy-list`} href="#/profiles/model">
+          {t('instance-profile-duplicate-open-list')}
+        </a>
       </p>
       {copied.signIn === true && (
         <button
@@ -1619,6 +1629,14 @@ function ModelSection({
                       >
                         {nameOfModel(entry.id)}
                       </a>
+                      {/* Brief 87.4: the same Placement text under the name, shown
+                          below 480 px (index.css); its lead is the column's word. */}
+                      <span className="placement-inline">
+                        <span className="visually-hidden">
+                          {`${t('instance-profile-models-column-placement')}: `}
+                        </span>
+                        {placementCell(entry)}
+                      </span>
                     </td>
                     <td>{placementCell(entry)}</td>
                     <td>

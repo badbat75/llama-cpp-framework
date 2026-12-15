@@ -784,6 +784,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // automatic minimum size is its longest word: a 64-character display name
     // with no break point scrolled the page sideways at 320 px (1.4.10).
     'h1: min-width: 0',
+    // Brief 87, slice 87c (87.22): the Common button of the GPU card's intro
+    // is a text link, 24 px high (2.5.8 exempts an inline sentence target).
+    '.text-link: min-height: 24px',
     'button: min-height: var(--control-h)',
     'button: min-width: 24px',
     // H5a.5: the icon-only theme switch below 480 px keeps the --control-h
@@ -870,6 +873,11 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // id wraps instead of widening the scroll box (1.4.10).
     '.hf-code strong: min-width: 0',
     '.confirm-group: min-width: 0',
+    // Brief 87, 87d (87.27, 87.28): the copy settings panel may shrink in its
+    // parent, and its select is min(16rem, 100%) wide, so an entry named a is
+    // not a 3-character box.
+    '.entry-copy-panel: min-width: 0',
+    '.entry-copy-panel select: min-width: min(16rem, 100%)',
     // 22 D4.24 (the 22D4 composition amendment) takes the 7rem floor off
     // `.hint-box`: the box of a row's − and its reason is as wide as the −, so
     // the Actions column shrinks to its button (ListColumns.test.tsx pins the

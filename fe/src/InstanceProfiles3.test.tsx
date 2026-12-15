@@ -709,7 +709,10 @@ test('26.10, IP6c review R12, 86.22b: the GPU card intro speaks for the entry al
   const gpu = card(main, 'model-profile-gpu-distribution')
   const intro = text(gpu.querySelector('.intro'))
   expect(intro, 'the GPU card intro is the entry intro, alone').toBe(
-    words('instance-profile-entry-gpu-intro'),
+    words('instance-profile-entry-gpu-intro').replace(
+      '{0}',
+      words('instance-profile-entry-gpu-intro-link'),
+    ),
   )
   expect(
     text(gpu),

@@ -38,7 +38,7 @@
 // Speculative decoding card (112) and, with it, the group row of 90: a card row
 // that is the GUI's bold sub-heading and the rows under it, so a card's rows
 // nest and the one renderer still shows them all.
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
@@ -58,6 +58,8 @@ import {
   factsLine,
   factsRead,
   gpuFacts,
+  gpuFileIds,
+  gpuSummary,
   type FactsState,
   type GpuCardProps,
   type GpuProbe,
@@ -228,6 +230,11 @@ type TensorCardRow = RowBase & { kind: 'tensor' }
  *  file, and holds no control: its `key` is only the list's. */
 type FactsRow = { kind: 'facts'; key: string }
 
+/** 87.21: the one-line summary of the GPU distribution card, after its intro and
+ *  before its first field. It reads the draft's `device`, `split-mode` and the
+ *  GPUs' weights, and holds no control: its `key` is only the list's. */
+type GpuSummaryRow = { kind: 'gpu-summary'; key: string }
+
 /** A note between fields (criterion 90): the GUI's muted paragraph. Its `key`
  * is only the list's: a note reads no key of the file. `shownWithout` is the
  * key of 177's rule: the note speaks for the controls the `file` rule of 176
@@ -387,6 +394,7 @@ type Row =
   | GpuRow
   | TensorCardRow
   | FactsRow
+  | GpuSummaryRow
   | NoteRow
   | NgramUseRow
   | GroupRow
@@ -413,6 +421,9 @@ export type CardFields = {
    *  22 D4.31 as its D1 review (2026-11-27) amends it: the intro is the card's
    *  one sentence, and what the card goes on to say is `about`. */
   introLines?: string[]
+  /** 87.22: the intro as a node, for an intro that holds a control (the GPU
+   *  card's link to Common). Drawn in place of `introLines`. */
+  introNode?: ReactNode
   /** 22 D4.31 review D1: the words behind the card's About, the rest of the
    *  intro the card used to show, `\n` breaks included. */
   about?: string
@@ -518,6 +529,7 @@ export const CARDS: CardFields[] = [
     about: t('model-profile-gpu-distribution-about'),
     rows: [
       { kind: 'facts', key: 'model-info' },
+      { kind: 'gpu-summary', key: 'gpu-summary' },
       {
         kind: 'select',
         key: 'split-mode',
@@ -2239,6 +2251,23 @@ function ModelProfileField({
       </p>
     )
   }
+  if (row.kind === 'gpu-summary') {
+    // 87.21: the GPU card's one-line summary, after its intro, before Split mode.
+    // A plain paragraph in reading order, not a live region.
+    const line =
+      gpu === undefined
+        ? null
+        : gpuSummary(
+            gpuFileIds(values['device'] ?? null),
+            gpu.weights,
+            values['split-mode'] ?? null,
+          )
+    return line === null ? null : (
+      <p className="gpu-summary">
+        {t('instance-profile-entry-gpu-summary', line)}
+      </p>
+    )
+  }
   if (row.kind === 'facts') {
     // Brief 19 (fe/briefs/19-layer-sliders.md), 19 G.2: what the model file is,
     // the page's one read of it. A plain muted paragraph in reading order, after
@@ -2783,7 +2812,7 @@ function stays(row: Row): boolean {
   // 42 NG.1: the In use boxes are the page's, every one of them.
   if (row.kind === 'ngram') return true
   if (row.kind === 'note') return STAY_NOTES.includes(row.key)
-  if (row.kind === 'facts') return false
+  if (row.kind === 'facts' || row.kind === 'gpu-summary') return false
   return STAY_KEYS.includes(row.key)
 }
 
@@ -2847,6 +2876,7 @@ export function fieldPlace(
         // switch, named by the type, not a field of the bar).
         return row.kind === 'note' ||
           row.kind === 'facts' ||
+          row.kind === 'gpu-summary' ||
           row.kind === 'group' ||
           row.kind === 'ngram'
           ? null
@@ -2857,6 +2887,7 @@ export function fieldPlace(
           if (inner.key === key) {
             return inner.kind === 'note' ||
               inner.kind === 'facts' ||
+              inner.kind === 'gpu-summary' ||
               inner.kind === 'ngram'
               ? null
               : { card: card.title, label: inner.label }
@@ -2876,22 +2907,31 @@ export function fieldPlace(
  * (`ProfileCard`, 22 D4.31 review A2): no new word, no new look. */
 function CardIntro({
   lines,
+  node,
   about,
   hintId,
   open,
 }: {
   /** The intro as the strings file gives it, one entry per line. */
   lines: string[]
+  /** The intro as a node, drawn in place of `lines` (87.22). */
+  node?: ReactNode
   /** 22 D4.31 review D1: the words of the panel, `\n` breaks included. */
   about?: string
   /** The panel's id, named by the heading row's toggle. */
   hintId: string
   open: boolean
 }) {
-  if (lines.length === 0) return null
+  if (node === undefined && lines.length === 0) return null
   return (
     <>
-      <p className="intro">{lines[0]}</p>
+      {node === undefined ? (
+        <p className="intro">{lines[0]}</p>
+      ) : (
+        <div className="intro">
+          <p>{node}</p>
+        </div>
+      )}
       {about === undefined ? null : (
         <Hint id={hintId} text={about} open={open} />
       )}
@@ -2978,7 +3018,12 @@ export function fieldChanged(row: Row, changes?: Changes): boolean {
   if (row.kind === 'gpu')
     return 'device' in changes || 'tensor-split' in changes
   if (row.kind === 'tensor') return 'override-tensor' in changes
-  if (row.kind === 'group' || row.kind === 'note' || row.kind === 'facts')
+  if (
+    row.kind === 'group' ||
+    row.kind === 'note' ||
+    row.kind === 'facts' ||
+    row.kind === 'gpu-summary'
+  )
     return false
   return row.key in changes
 }
@@ -3112,9 +3157,10 @@ export function ProfileCard({
           : undefined
       }
     >
-      {card.introLines === undefined ? null : (
+      {card.introLines === undefined && card.introNode === undefined ? null : (
         <CardIntro
-          lines={card.introLines}
+          lines={card.introLines ?? []}
+          node={card.introNode}
           about={card.about}
           hintId={hintId}
           open={open}

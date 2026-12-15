@@ -317,6 +317,9 @@ export const EN: Record<string, string> = {
     'The copy {0} was made, but adding it here failed. {1} If it is not in the list below, add it here with + or delete it on its page.',
   'instance-profile-duplicate-add-unknown':
     'The manager did not answer in time.',
+  'instance-profile-duplicate-gone':
+    'It is not in the model profiles list now.',
+  'instance-profile-duplicate-open-list': 'Open the model profiles list',
   'instance-profile-duplicated':
     '{0} is a copy of {1} with the same settings. Change them here; {1} stays as it is. Instances running this instance profile serve {0} from their next restart.',
   // R10 (26.8): a remove is not a delete, so the confirm's status while the
@@ -360,8 +363,12 @@ export const EN: Record<string, string> = {
     'The server profile runs on the CPU only, so this model does too, whatever is checked here. Uncheck {0} so this list matches what runs.',
   // Brief 28 (V2b.2, V2b.3, V2b.5): the keys the names tests read, as en_US.json has them.
   'instance-profile-back': 'All instance profiles',
+  // Brief 87 (87c): the GPU card's intro links to the Common card, and its
+  // one-line summary of the shares.
   'instance-profile-entry-gpu-intro':
-    'How this model is split across the GPUs. Which GPUs, and how much each holds, are set in Common.',
+    'How this model is split across the GPUs. Which GPUs, and how much each holds, are set in {0}.',
+  'instance-profile-entry-gpu-intro-link': 'Common',
+  'instance-profile-entry-gpu-summary': 'Now: {0}',
   // Brief 86 (86d): the Common card of the entry page, first on the page.
   'instance-profile-entry-common-card': 'Common',
   'instance-profile-entry-common-intro':
@@ -1176,10 +1183,10 @@ export const EN: Record<string, string> = {
   'model-profile-kv-cache': 'KV cache',
   'model-profile-k-cache-type': 'K-cache type',
   'model-profile-k-cache-type-hint':
-    "Compresses the K half of the KV cache. Lower types use less VRAM but reduce quality.\nDefault: f16 (llama.cpp's own).\nFlag: --cache-type-k",
+    "Compresses the K half of the KV cache. Lower types use less VRAM but reduce quality. q8_0 takes about half the memory of f16, q4_0 about a quarter.\nDefault: f16 (llama.cpp's own).\nFlag: --cache-type-k",
   'model-profile-v-cache-type': 'V-cache type',
   'model-profile-v-cache-type-hint':
-    "Compresses the V half of the KV cache. Lower types use less VRAM but reduce quality; usually set to match K.\nA quantized V needs flash attention: with Flash attention off, the model does not load.\nDefault: f16 (llama.cpp's own).\nFlag: --cache-type-v",
+    "Compresses the V half of the KV cache. Lower types use less VRAM but reduce quality; usually set to match K. q8_0 takes about half the memory of f16, q4_0 about a quarter.\nA quantized V needs flash attention: with Flash attention off, the model does not load.\nDefault: f16 (llama.cpp's own).\nFlag: --cache-type-v",
   'model-profile-flash-attention': 'Flash attention',
   'model-profile-flash-attention-hint':
     "A faster attention method: faster prefill and less KV memory.\nDefault: auto (llama.cpp's own): on wherever the backend supports it.\non forces it. off disables it, which loses most of the gain of a quantized K cache and stops a quantized V cache from loading.\nFlag: --flash-attn",

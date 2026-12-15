@@ -354,6 +354,39 @@ export function gpuLayout(
   return layout(facts.blockCount, gpuLayersCount(layers))
 }
 
+/** The one-line summary of the GPU distribution card (87.21): the checked GPUs
+ * in their order, with their shares when the form holds an explicit split of
+ * two or more of them. The shares are the weights' shares of the total, rounded
+ * to whole numbers by the largest remainder so they add up to 100. Otherwise
+ * the ids alone; null with no GPU checked. */
+export function gpuSummary(
+  checked: string[],
+  weights: Record<string, string>,
+  mode: string | null,
+): string | null {
+  if (checked.length === 0) return null
+  const list = checked.map((id) => gpuWeight(weights, id))
+  const words = list.map((weight) => Number(weight))
+  const sum = words.reduce((all, word) => all + word, 0)
+  const shares =
+    checked.length > 1 &&
+    splits(mode) &&
+    list.every((weight) => GPU_WEIGHT_RULE.test(weight)) &&
+    sum > 0
+  if (!shares) return checked.join(', ')
+  const exact = words.map((word) => (word * 100) / sum)
+  const share = exact.map((part) => Math.floor(part))
+  const order = exact
+    .map((_, index) => index)
+    .sort((a, b) => exact[b]! - share[b]! - (exact[a]! - share[a]!) || a - b)
+  for (const index of order.slice(
+    0,
+    100 - share.reduce((all, one) => all + one, 0),
+  ))
+    share[index]! += 1
+  return checked.map((id, index) => `${id} ${share[index]}%`).join(', ')
+}
+
 /** What each checked row's weight is worth, as the text beside the field
  * (GD2.2): with `none`, the first row is all of it and the rest go unused;
  * with one row, that row is all of it; a vector of nothing is `even` under
@@ -798,7 +831,9 @@ export function GpuFieldset({
           .join(' ') || undefined
       }
     >
-      <legend>
+      {/* 87.22: with no GPU listed the link focuses the legend, so it takes a
+          tabindex only then. */}
+      <legend tabIndex={all.length === 0 ? -1 : undefined}>
         <span className="field-label" id="model-profile-gpu-devices-label">
           {t('model-profile-gpus')}
         </span>

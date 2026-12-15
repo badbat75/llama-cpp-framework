@@ -1330,8 +1330,15 @@ test('18 AN.14: the sheet needs no rule for a GPU: the Value list breaks anywher
     RULES.filter((r) => /\bgpu\b/.test(r.sel) && !/gpu-rows/.test(r.sel)).map(
       (r) => r.sel,
     ),
-    'the sheet gains no rule for the GPU blocks: the only selectors naming a gpu are the Models page check-list, there before this slice. The blocks ride on the lists of 13 (18 AN.8, 13 N.12).',
-  ).toEqual(['.check-list .gpu-id', '.check-list .gpu-weight', '.gpu-label'])
+    'the sheet gains no rule for the GPU blocks: the only selectors naming a gpu are the Models page check-list, there before this slice, and the one-line summary of the instance profile entry’s GPU card (brief 87 slice 87c, 87.21), which is not a node page block. The blocks ride on the lists of 13 (18 AN.8, 13 N.12).',
+  ).toEqual([
+    // 87c (87.21): the entry page's GPU summary, a rule of its own; it names
+    // a gpu, so the census lists it rather than the scan excluding it.
+    '.gpu-summary',
+    '.check-list .gpu-id',
+    '.check-list .gpu-weight',
+    '.gpu-label',
+  ])
   // 32 L3.3: the GPU rows are styled by rules of their own, the only ones
   // that name gpu-rows.
   expect(

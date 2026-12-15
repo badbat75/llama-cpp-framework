@@ -712,7 +712,7 @@ function CopyControl({
       {open && (
         <div
           id={ids.panel}
-          className="confirm-group"
+          className="confirm-group entry-copy-panel"
           role="group"
           aria-labelledby={ids.title}
           onKeyDown={(e) => {
@@ -1859,6 +1859,18 @@ function Content({
     focusField(key)
   }
 
+  /** 87.22: the GPU card's intro link opens the Common card and takes the focus
+   * to its first GPU checkbox, or to the GPUs legend when no GPU is listed. */
+  function gpuCommon() {
+    flushSync(() => reveal('device'))
+    const fieldset = document.getElementById(GPU_DEVICES_ID)
+    const target =
+      fieldset?.querySelector<HTMLElement>('input[data-gpu-box]') ??
+      fieldset?.querySelector<HTMLElement>('legend')
+    target?.focus()
+    target?.scrollIntoView?.({ block: 'center' })
+  }
+
   /** Brief 41 (F1.7, R3): "Use this value" takes the fresh value of a key; the
    * GPUs take back both of their keys; the other edits stay on the form. */
   function useElsewhere(key: string) {
@@ -2097,6 +2109,7 @@ function Content({
           gpu={gpu}
           tensor={tensor}
           devicesOf={serverName}
+          gpuCommon={gpuCommon}
         />
         <SaveBar
           bar={bar}
