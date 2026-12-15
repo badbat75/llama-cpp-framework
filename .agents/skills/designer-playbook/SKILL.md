@@ -62,6 +62,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - The UX check runs 233 states per browser, three in parallel: ~5 min idle, ~30-35 min under contention, and it prints nothing until its last `summary:` line, so elapsed time and a truncated tail are no death proof: read the summary and the file's mtime before diagnosing a hang. Run `node check.js` (cwd `fe/ux`) under `timeout --foreground --kill-after=30 3300`, not the npm script: `timeout` on npm orphans `node` (npm forwards no SIGTERM) and the orphan doubles the next run. Send it to a file (`> build/ux-review/<slice>/check.txt`); the stub's BrokenPipe tracebacks are noise.
 - Stop every stub or server you start before you report (`kill <pid>` of the one you launched, never by
   pattern), and start none in the background that you would wait on.
+- The full matrix can die mid-run on a loaded machine (per-engine `check threw: ... Target page, context or browser has been closed` lines, zero state lines, no summary inside the timeout): read those aborts as infrastructure, verify one state by temporarily filtering `STATES` and running `node check.js` directly under `timeout --foreground --kill-after`, and rerun the matrix on an idle machine (2026-12-15).
 
 ### Driving and measuring a page
 
