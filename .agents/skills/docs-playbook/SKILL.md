@@ -42,8 +42,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". Guid
   add-none text), report the mismatch instead of fixing it.
 - A llama.cpp rule is readable offline in the clone under the RECORDED build root (the `llama_cpp_dir` line of
   `build/linux/config-build.toml`); paths move between releases, so read them there.
-- PowerShell syntax is Windows PowerShell 5.1's; a Rust lint is checked in a scratch crate under
-  `/tmp/opencode`; an npm lock claim with `npm ci --dry-run` on a copy of the two JSON files.
 - Count from the code and say what you counted: guarded methods with `grep -c "async fn .*_as("
   crates/manager/src/manager/dbus.rs`; `[Server]` keys from `FIELDS` in `crates/bff/src/server.rs`; tests with
   `grep -cE '#\[(tokio::)?test(\(|\])'` (attributes, not a run, which can be larger); isolated phases
@@ -123,8 +121,6 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
   list, the `Version` number with what it added, the source map's row. A verb or reply pair added with no
   `PROTOCOL` bump needs the sentence saying the number does not name it. A widened row: grep the old signature
   in `.md` and `.rs`.
-- A document field: the route row, the "exactly N fields" lead and the 200 row. A route with its own bound:
-  `keep the 5 s`, `limits the service runs with`, `504`, `routes that write a file`.
 - A package added, split or renamed: `docs/build-packaging.md`, `build-pipeline.md`, `build-macos.md`,
   `README.md`, the `release` skill (package files and upload globs); macOS shares `components::of` and
   `file_stem`.
@@ -141,7 +137,6 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - A CI run gone green or an OS gap closed: `untested`, `never run on a`, `type-checked only`, `not run on
   Windows`, `latest green run`, `no green run`, `have never run`, `does not yet`, `Unlike Linux`.
 - A closed `PLAN.md` step: grep `step <N>` and point to the file that now holds it.
-- A test-topology change: the comments of `crates/*/src/tests/*.rs` and `service_tests.rs`, and the playbooks.
 - A retired name or verb (grep to find live mentions): `assignments.ini`, `models.ini.disabled` and per-user
   `presets.ini` outside macOS and the import, `pai-config` outside the MSI stopper and `login.rs`; a manager
   verb against `RETIRED_VERBS` in `assignments_lint.rs`. Dated records keep theirs with an inline "(retired,
@@ -177,20 +172,14 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
   `#slug` against the target's headings with a Python pass, fences and inline code skipped. GitHub's slug
   keeps hyphens and drops dots (`### Migration from 2.4` is `#migration-from-24`). The one expected miss is
   `#6-linux-against-windows` in `docs/AGENTS.md` and `write-docs`.
-- `cargo test -p pai-bff` prints one block
-  per suite: scope with `--test <name>` (or `--lib` for `src/tests/`) and grep `test result`; a red on a dirty
-  crate (`git status --porcelain -- <crate>`) is the coder's, its total no fact.
+- A red on a dirty crate (`git status --porcelain -- <crate>`) is the coder's, its total no fact.
 - A bff route by hand with no manager: the debug `pai-bff` with `PRIVATE_AI_DATA_ROOT` set and a port in
   `<root>/system-config/bff.ini`; a manager route answers 503.
-- A printable page: Playwright from `fe/ux/node_modules/playwright`, in a script under `/tmp`,
-  `page.pdf({preferCSSPageSize: true, printBackground: true})`, then `pdftoppm -r 60 -png`.
 - Never `cargo doc` a crate that depends on `pai-app`: its build script needs the clone, and a failed run
   poisons the cache. Restore with `PRIVATE_AI_LLAMA_CPP_DIR=<clone> cargo test -p pai-cli --lib`.
 
 ## Pitfalls
 
-- A source about something similar looks like a source, but is only a hint.
-- The last docs commit is no baseline for a served/not-served claim: check it against HEAD's routes.
 - A slice id, a file or a step you did not read is made up: grep `ARCHITECTURE.md` and `PLAN.md`, `git ls-files`.
 - `PLAN.md` step numbers are reused, and the installer test plan numbers its own steps.
 - A code comment's pointer into `PLAN.md`, a `xtask` message or a commit's reason can be stale: cite the code, report it.
@@ -208,5 +197,4 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - A `](#slug)` to a bolded bullet resolves nowhere; a repeated heading's bare slug is the first (`### The list` in the bff README).
 - `grep` here is ugrep (a `.{0,120}` context regex fails, "exceeds complexity limits"): use Python; `pgrep -f cargo` matches your own argv, use `pgrep -xc cargo`.
 - `npx prettier --check fe/briefs/<file>` warns by design; `npm --prefix fe run format:check` decides.
-- A fixed-height print page with `overflow: hidden` hides overflow: compare `scrollHeight` and `clientHeight` in print media. SVG paints in document order.
 - Never search from `/`: it hangs on the busy data disk; cite the upstream repository at its commit.

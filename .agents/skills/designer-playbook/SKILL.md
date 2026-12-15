@@ -192,3 +192,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - A new UX-check state on the instance profile add form needs a stub profile that lists entries
   (`default` or `coder`): `office` lists nothing, so new form content renders nothing there and the
   state proves nothing (2026-12-14).
+- Measuring with injected CSS (`addStyleTag`, a `<style>` from `evaluate`) is blocked by the page's CSP (`style-src 'self'`) unless the Playwright context has `bypassCSP: true`, and fails silently: a 200% pass without it measures 100%.
