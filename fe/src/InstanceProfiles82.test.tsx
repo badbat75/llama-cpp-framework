@@ -372,11 +372,11 @@ test("83.2: the select lists every named model profile of the pool in the pool's
   ).toEqual(['', UNLISTED, LISTED, LISTED2])
   expect(
     [...select.options].map((o) => (o.textContent ?? '').trim()),
-    'the choose words, then the names',
+    'the choose words, then the names, the listed one suffixed (84.3)',
   ).toEqual([
     words('instance-profile-models-add-choose'),
     UNLISTED_NAME,
-    LISTED_NAME,
+    `${LISTED_NAME} (listed)`,
     LISTED2_NAME,
   ])
 })

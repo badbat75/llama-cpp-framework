@@ -958,8 +958,9 @@ function ModelSection({
   const signIn = useSectionSignIn(onRenewed, onKept)
 
   const listed = models.map((entry) => entry.id)
-  // The add lists the node's model profiles (83: the listed ones included),
-  // in the pool's order; a profile with no name is not offered (28 V2b.3).
+  // The add lists the node's model profiles (83: the listed ones included,
+  // 84: their options carry the "(listed)" suffix), in the pool's order; a
+  // profile with no name is not offered (28 V2b.3).
   const left =
     pool !== null && 'ids' in pool
       ? pool.ids.filter((id) => names.nameOf('model', id) !== null)
@@ -1068,7 +1069,15 @@ function ModelSection({
           field: 'model',
         },
         'instance-profile-model-listed': {
-          words: (args) => t('api-instance-profile-model-listed', ...args),
+          // 84 (brief 84.1): {0} is the model the form sent, by the names
+          // store's name, the raw id when it lacks it; never the reply's args,
+          // which are [<profile id>, <model id>], so args[0] is the page's own
+          // profile (the precedent is no-instance-profile-model below).
+          words: () =>
+            t(
+              'api-instance-profile-model-listed',
+              names.nameOf('model', model) ?? model,
+            ),
           field: '',
           // The review: the 409 says the entry is on the manager after all,
           // so the read shows the file.
@@ -1137,8 +1146,8 @@ function ModelSection({
         setAlert({ text: result.text, signIn: result.signIn })
       }
       // Section 3: the 409 that says the entry is on the manager leaves the
-      // record read again. The refusal's words stay: they are what the manager
-      // answered.
+      // record read again. The refusal's words stay: they name the model the
+      // form sent, resolved by the page (brief 84, the mapping above).
       if (result.reread && !(await onChanged()))
         setAlert((now) => now ?? { text: t('request-failed'), signIn: false })
     }
@@ -1426,7 +1435,9 @@ function ModelSection({
                   </option>
                   {left.map((id) => (
                     <option key={id} value={id}>
-                      {nameOfModel(id)}
+                      {listed.includes(id)
+                        ? `${nameOfModel(id)} ${t('instance-profile-models-add-listed')}`
+                        : nameOfModel(id)}
                     </option>
                   ))}
                 </select>

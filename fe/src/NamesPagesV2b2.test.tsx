@@ -331,9 +331,10 @@ test('28 V2b.3: the add a model picker offers each model profile by its name, va
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-models-add-label'),
   })) as HTMLSelectElement
-  // 83.2: every named model of the pool, the listed one (MODEL_ID) included.
+  // 83.2, 84.3: every named model of the pool, the listed one (MODEL_ID)
+  // included, its text carrying the (listed) suffix.
   expect(optionsOf(select)).toEqual([
-    [MODEL_NAME, MODEL_ID],
+    [`${MODEL_NAME} (listed)`, MODEL_ID],
     [OTHER_MODEL_NAME, OTHER_MODEL_ID],
   ])
 })

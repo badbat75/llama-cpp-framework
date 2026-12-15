@@ -168,11 +168,15 @@ const DELETE_QUESTION = S['model-profile-delete-question']?.split('{0}')[0]
 const IN_USE = (id) =>
   (S['api-instance-profile-in-use'] ?? '{0}').replace('{0}', id)
 
-// The refusal of an add of a model the profile lists (brief 83, S22): the bff's
-// words up to the name, which the stub leaves unfilled (stub.py answers the 409
-// with no args, and `t` leaves a placeholder with no value, so the page's text
-// keeps `{0}`).
-const MODEL_LISTED = S['api-instance-profile-model-listed'].split('{0}')[0]
+// The refusal of an add of a model the profile lists (brief 84, S25): the whole
+// sentence with the name, the stub's listed model (the pool names it by its
+// id, stub.py). The page fills {0} from the names store and the model it sent,
+// so the stub's args-less 409 renders the name too. Absent from the strings
+// file it reads the text "undefined" and the state fails, as it asks.
+const MODEL_LISTED = S['api-instance-profile-model-listed']?.replace(
+  '{0}',
+  'Qwen3-27B',
+)
 
 // Brief 26, slice IP6b (26.8): the add of the Model profiles section, named by
 // the key the slice adds. Absent from the strings file it names a button of the
@@ -1285,19 +1289,20 @@ const STATES = [
     ],
   },
   {
-    // Brief 83 (S22, the 2026-12-15 ruling): the add form is back to before
-    // S20a, no flag and no listed-models block, and its select offers every
-    // named model of the pool, the listed ones included. The stub's `default`
-    // instance profile lists Qwen3-27B (stub.py INSTANCE_PROFILES) and the pool
-    // names it, so the chain proves the select offers it: a `script` step sets
-    // the select to it (the carry state's way, the prototype's value setter and
-    // a bubbling change), then Add is pressed, which the stub answers 409
-    // `instance-profile-model-listed` (stub.py's add: one already listed is its
-    // 409). The wait on the refusal's words is the proof: with no such option
-    // the set leaves the choice empty, Add answers `field-error-choose` instead
-    // and the wait fails. The words keep their `{0}`: the stub answers the 409
-    // with no args. `office` lists nothing and would prove none of this (the
-    // 2026-12-14 lesson).
+    // Brief 84 (S25, the user's screenshot of the live dead end, 2026-12-15):
+    // the add form's listed options carry the "(listed)" suffix and the 409's
+    // words name the model. The stub's `default` instance profile lists
+    // Qwen3-27B (stub.py INSTANCE_PROFILES) and the pool names it by its id,
+    // so the chain first waits the suffixed option (`:has-text` on the select
+    // sees the option's text; an `option:` selector never matches, hidden, so
+    // it is not used), then a `script` step sets the select to it (the carry
+    // state's way, the prototype's value setter and a bubbling change), then
+    // Add is pressed, which the stub answers 409 `instance-profile-model-listed`
+    // (stub.py's add: one already listed is its 409), and the wait reads the
+    // refusal's whole sentence with the name: the stub answers the 409 with no
+    // args and the page fills {0} from the names store and the model it sent,
+    // so the words name Qwen3-27B either way. `office` lists nothing and would
+    // prove none of this (the 2026-12-14 lesson).
     name: 'instance-profile-add-listed',
     set: 'session=admin',
     hash: '#/profiles/instance/default',
@@ -1307,6 +1312,9 @@ const STATES = [
     ],
     opens: [
       { click: IP_ADD, then: 'main form select' },
+      {
+        wait: `main form select[id$="-add-control"]:has-text("Qwen3-27B ${S['instance-profile-models-add-listed']}")`,
+      },
       {
         script: () => {
           const sel = document.querySelector(

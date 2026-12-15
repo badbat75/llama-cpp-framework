@@ -125,6 +125,7 @@
   "instance-profile-models-add-title": "Add a model profile",
   "instance-profile-models-add-label": "Model profile",
   "instance-profile-models-add-choose": "Choose a model profile",
+  "instance-profile-models-add-listed": "(listed)",
   "instance-profile-models-add-button": "Add",
   "instance-profile-models-add-none": "Every model profile is already listed. Create one on the Model profiles page.",
   "instance-profile-model-added": "{0} added. It runs with llama.cpp's defaults until you set its placement.",

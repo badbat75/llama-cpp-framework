@@ -284,6 +284,7 @@ export const EN: Record<string, string> = {
   'instance-profile-models-add': 'Add a model profile',
   'instance-profile-models-add-title': 'Add a model profile',
   'instance-profile-models-add-label': 'Model profile',
+  'instance-profile-models-add-listed': '(listed)',
   'instance-profile-models-add-button': 'Add',
   'instance-profile-models-add-none':
     'Every model profile is already listed. Create one on the Model profiles page.',

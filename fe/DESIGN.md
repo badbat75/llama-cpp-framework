@@ -697,7 +697,11 @@ Each is one React component, reused by every page.
   as the secret's length).
 - **Select**: a native `<select>`. A value from a file that the select does not list is shown as
   one extra, last option whose value and text are the value as written, selected, never silently
-  read as the default (as the "(not available)" engine of section 2.2).
+  read as the default (as the "(not available)" engine of section 2.2). In the instance profile's
+  add form the listed options say so in their text: the name plus one space plus
+  `t('instance-profile-models-add-listed')` ("(listed)"), the value still the id, only the listed
+  options suffixed and all still selectable, so a dead-end add is visible before it is pressed
+  (brief 84). The create form's picker gains no suffix.
 - **Switch**: an on/off state written at once and named by a thing rather than a sentence (a
   model profile's row): a native `<input type="checkbox" role="switch">`, state in `checked`, never
   `aria-checked`, made inactive exactly as a checkbox and drawn with the checkbox's fills as a 44 by
@@ -1346,8 +1350,13 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 - **Errors from the API** arrive as `{"key": "<strings key>", "args": [...]}`, the key reusing the
   configurator's where a check exists (bff contract). The fe shows the text of `api-<key>` filled with
   `args` by position, its English copied from `crates/core/strings/en_US.toml` (or `cli.toml`) so the
-  web and the GUI say the same thing. The key picks the message, never the status, except 401
-  (sign in). A refusal (422, a check that failed) with a key the fe does not know shows `api-other`
+  web and the GUI say the same thing. A placeholder the page can resolve from what it sent it
+  resolves there, never from the reply: `instance-profile-model-listed`'s `{0}` is the model the
+  form sent, the names store's name of it or the raw id when it lacks it
+  (`names.nameOf('model', model) ?? model`), since the wire's args are `[<profile id>, <model id>]`
+  and `args[0]` is the page's own profile (the S25 screenshot's bug); the page decides this, as
+  `no-instance-profile-model` already does. The key picks the message, never the status, except
+  401 (sign in). A refusal (422, a check that failed) with a key the fe does not know shows `api-other`
   with the key as its value: better a diagnostic than nothing. Any other reply with an unknown key or
   no valid key, a malformed body or a network failure is `failed`. Every request has a time
   limit (15 s for a `GET`, 120 s for any other method; reasons in `fe/briefs/01-server.md` 4.8;
