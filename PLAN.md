@@ -115,7 +115,19 @@ pool holds no named model at all; the proposal is "No named model profile to add
 on the Model profiles page." (2) A duplicate add is a dead end the user learns about only
 after pressing Add (the refusal lands on the section's line, the ruling of record); the
 proposal is a "(listed)" suffix on the listed options of the add form's select, the model
-staying selectable, reusing the UI's own "listed" word.
+staying selectable, reusing the UI's own "listed" word. Advice 2 became step 25 (the user's
+screenshot of the live dead end, 2026-12-15); advice 1 still waits.
+
+### 25. The add form's duplicate add says what it means (user's screenshot, 2026-12-15)
+
+The user's screenshot of the live node (2026-12-15, profile "llm"): with the add form open,
+selecting the listed Qwen4-35B-A3B-Q8_0 and pressing Add answers the section's refusal line
+"This instance profile already lists 8af019de.", naming the model by its raw id, a path S22
+made reachable from the form (before S20a's block the listed models stayed out of the select).
+Done when: the refusal names the model by its name (the names store, the id as the fallback),
+the select's already-listed options carry a "(listed)" suffix reusing the UI's own word (the
+designer's advice 2, the model staying selectable per the ruling of record), the tests and the
+UX check's states follow, and the guides say so.
 
 ### 24. WebKit hangs in `ctx.newPage()` on this machine (found by step 21, 2026-12-15)
 
