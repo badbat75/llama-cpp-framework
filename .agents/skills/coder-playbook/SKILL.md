@@ -19,6 +19,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - Reds unsatisfiable together: prove it in a copy and report the WITNESS PAIR (the two tests, file:line, that no production shape satisfies), never pad production. An older pin a newer design overrides is reported as superseded, with its lines. A fixture comment is not the fixture: read the seed's bytes.
 - A comment states what the code does; a rejected design goes in `ARCHITECTURE.md`, not in the code.
 - When a slice removes a component, grep its import and the comments describing it too: the last use takes the import with it, and a comment on kept code goes false with the removal; fix both in the same edit (S22, 2026-12-15).
+- A refusal's words need not come from the reply's args: when the wire's args name a record other than the one the words are about, resolve the placeholder on the page from the id it sent, `?? id` as the fallback, never `...args` (S25, 2026-12-15).
 
 ### Running the checks
 
