@@ -197,6 +197,18 @@ function sentence(el: Element | null): string {
   return (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
+/** The arrival line of 85.11 as one element: the paragraph in the status slot
+ *  whose text is the sentence. Its names are links from 86.17 on, so no single
+ *  text node holds the sentence; the match is on the element's text (brief 86). */
+function arrivalText(_content: string, el: Element | null): boolean {
+  return (
+    el !== null &&
+    el.tagName === 'P' &&
+    el.closest('[role="status"]') !== null &&
+    sentence(el) === en('instance-profile-duplicated', COPY, SOURCE_NAME)
+  )
+}
+
 /** The POST calls to one path, in order. */
 function posts(bff: ReturnType<typeof fakeBff>, path: string) {
   return bff.to('POST', path)
@@ -784,9 +796,7 @@ test('85.11: the new entry shows the arrival line once, in a status region', asy
   const form = await openDuplicate(main)
   press(primary(form))
   await within(main).findByRole('heading', { level: 1, name: COPY })
-  const line = await within(main).findByText(
-    en('instance-profile-duplicated', COPY, SOURCE_NAME),
-  )
+  const line = await within(main).findByText(arrivalText)
   expect(
     line.closest('[role="status"]'),
     'the line is announced',
@@ -798,9 +808,7 @@ test('85.11: a later arrival at the entry, after the list, shows no arrival line
   const form = await openDuplicate(main)
   press(primary(form))
   await within(main).findByRole('heading', { level: 1, name: COPY })
-  await within(main).findByText(
-    en('instance-profile-duplicated', COPY, SOURCE_NAME),
-  )
+  await within(main).findByText(arrivalText)
   // The positive control above is red until the line is built; this arrival
   // is the one the brief says shows no line (a Back, a reload, a link).
   navigate(instanceProfileHref(PROFILE))
@@ -809,9 +817,7 @@ test('85.11: a later arrival at the entry, after the list, shows no arrival line
   await within(main).findByRole('heading', { level: 1, name: COPY })
   await quiet(bff)
   expect(
-    within(main).queryByText(
-      en('instance-profile-duplicated', COPY, SOURCE_NAME),
-    ),
+    within(main).queryByText(arrivalText),
     'no arrival line on a later arrival',
   ).toBeNull()
 })
@@ -881,9 +887,7 @@ test('85.11: a later plain arrival at the copy entry shows no arrival line for a
   )
   await quiet(bff)
   expect(
-    within(main).queryByText(
-      en('instance-profile-duplicated', COPY, SOURCE_NAME),
-    ),
+    within(main).queryByText(arrivalText),
     'no line for the copy the user left the page for',
   ).toBeNull()
 })
@@ -901,19 +905,12 @@ test('85.11: under StrictMode the copy entry shows its arrival line once', async
   const form = await openDuplicate(main)
   press(primary(form))
   await within(main).findByRole('heading', { level: 1, name: COPY })
-  const line = await within(main).findByText(
-    en('instance-profile-duplicated', COPY, SOURCE_NAME),
-  )
+  const line = await within(main).findByText(arrivalText)
   expect(
     line.closest('[role="status"]'),
     'the line is announced',
   ).not.toBeNull()
-  expect(
-    within(main).getAllByText(
-      en('instance-profile-duplicated', COPY, SOURCE_NAME),
-    ),
-    'once',
-  ).toHaveLength(1)
+  expect(within(main).getAllByText(arrivalText), 'once').toHaveLength(1)
 })
 
 test('85.8: the names are read after the add succeeds and before the page moves to the copy', async () => {

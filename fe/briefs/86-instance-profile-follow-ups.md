@@ -112,10 +112,11 @@ table; the alert role announces it. (4.1.3 Status Messages:
 https://www.w3.org/WAI/WCAG22/Understanding/status-messages)
 **86.14 Sign-in.** The Sign in button of a 401 (`${fieldId}-copy-sign-in`) moves into the same cell,
 after the alert's paragraph, with the same behaviour and the same focus return.
-**86.15 Focus and life.** The focus goes to the alert's link as today (85.10). The row leaves in the
-same cases the alert leaves today (the next duplicate opened, a remove, the next read of the page
-that replaces it); the coder keeps the existing conditions and names them in the report. Only one
-such row exists. The section's own alert (`p role="alert"` after the status line) is unchanged for the
+**86.15 Focus and life.** The focus goes to the alert's link as today (85.10). The alert leaves in
+the same cases it leaves today (the next duplicate opened; the page's next read that replaces it).
+A remove does NOT clear it (decision of the coordinator, 2026-12-15, after the reviewer's finding):
+when the source row is no longer listed (removed, or gone after a read), the same alert shows right
+after the table, before the add button, never in both places. Only one such alert exists. The section's own alert (`p role="alert"` after the status line) is unchanged for the
 other refusals.
 **86.16 Arrival: first, as a notice.** `instance-profile-duplicated` leaves its place after the
 split paragraph and becomes the FIRST thing in the entry page's content, before `Summary`: a

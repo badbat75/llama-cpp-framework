@@ -1046,6 +1046,16 @@ tr:last-child td {
   text-align: end;
 }
 
+/* Brief 86c: the unlisted alert row's one cell spans the table, so it is the
+   last cell too; it must wrap and start at the left, not be clipped at 1%
+   (screenshot build/ux-review/86c/unlisted-1280.png). Classed, so the confirm
+   and duplicate rows keep td:last-child's look. */
+.instance-profile-models td.unlisted-cell {
+  width: auto;
+  white-space: normal;
+  text-align: start;
+}
+
 /* Every cell of the three lists centres its content (22 D4.25), the model
    entries of one instance profile and the API keys table included (brief 26,
    26.7, brief 61 GK.14 as the GK2a review amends it): the cells are

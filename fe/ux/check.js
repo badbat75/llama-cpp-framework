@@ -1390,6 +1390,8 @@ const STATES = [
     name: 'instance-profile-duplicate-unlisted',
     set: 'session=admin&dup=0',
     hash: '#/profiles/instance/coder',
+    // Brief 86c A: the alert cell wraps inside the table (read after the opens).
+    probe: 'duplicate-alert-cell',
     expect: [
       { selector: '#page-heading', text: 'coder' },
       {
@@ -1401,7 +1403,7 @@ const STATES = [
       { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
       {
         click: 'main form button.primary',
-        then: `main p[role="alert"]:has-text("${S['instance-profile-duplicate-unlisted'].split('{0}')[0].trim()}")`,
+        then: `main table.instance-profile-models tr td[colspan="3"] [role="alert"]:has-text("${S['instance-profile-duplicate-unlisted'].split('{0}')[0].trim()}")`,
       },
     ],
   },
@@ -1411,6 +1413,8 @@ const STATES = [
     name: 'instance-profile-duplicate-done',
     set: 'session=admin&dup=ok',
     hash: '#/profiles/instance/coder',
+    // Brief 86c B: the notice's sentence sits inside the notice (read after the opens).
+    probe: 'duplicate-notice-span',
     expect: [
       { selector: '#page-heading', text: 'coder' },
       {
@@ -1422,8 +1426,10 @@ const STATES = [
       { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
       { click: 'main form button.primary', then: 'main' },
       {
-        wait: `main p[role="status"]:has-text("${S['instance-profile-duplicated'].split('{0}')[1].split('{1}')[0].trim()}")`,
+        wait: `main [role="status"] p.notice:has-text("${S['instance-profile-duplicated'].split('{0}')[1].split('{1}')[0].trim()}") a[href="#/profiles/instance/coder/models/Qwen3-27B"]`,
       },
+      // 86.16: the notice's status slot comes before the Summary.
+      { wait: 'main [role="status"]:has(p.notice) ~ #instance-profile-entry-summary' },
     ],
   },
   {
@@ -6938,6 +6944,37 @@ async function instanceNotice(page, width) {
   }, width)
 }
 
+/** Brief 86c A: the unlisted alert is the one cell of its row, the spanning
+ *  cell, and it wraps: its content is not wider than the cell. */
+async function duplicateAlertCell(page, width) {
+  return page.evaluate((w) => {
+    const cell = document.querySelector('main table.instance-profile-models td.unlisted-cell')
+    if (cell === null) return ['duplicate-unlisted: no alert cell in the Models table (86c A)']
+    if (cell.scrollWidth > cell.clientWidth)
+      return [
+        `duplicate-unlisted: the alert cell is ${cell.scrollWidth} px in ${cell.clientWidth} px, cut at ${w} px (86c A)`,
+      ]
+    return []
+  }, width)
+}
+
+/** Brief 86c B: the arrival notice's sentence is one span inside the notice,
+ *  and that span is no wider than the notice. */
+async function duplicateNoticeSpan(page, width) {
+  return page.evaluate((w) => {
+    const notice = document.querySelector('main [role="status"] p.notice')
+    const span = notice === null ? null : notice.querySelector(':scope > span')
+    if (span === null) return ['duplicate-done: no sentence span in the arrival notice (86c B)']
+    const box = notice.getBoundingClientRect().width
+    const text = span.getBoundingClientRect().width
+    if (text > box + 0.5)
+      return [
+        `duplicate-done: the notice's sentence is ${text.toFixed(1)} px, the notice ${box.toFixed(1)} px, at ${w} px (86c B)`,
+      ]
+    return []
+  }, width)
+}
+
 /** Brief 80 (80.4a): the "Changed elsewhere to ..." value reflows: no sideways
  *  scroll at any width, and at 320 px it wraps rather than runs on one line, so
  *  the <wbr> break hints (pinned in ElsewhereBreak80.test.tsx) and the
@@ -7028,6 +7065,8 @@ const PROBES = {
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
+  'duplicate-alert-cell': duplicateAlertCell,
+  'duplicate-notice-span': duplicateNoticeSpan,
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
   'clash-geometry': clashGeometry,

@@ -45,7 +45,12 @@ export function Sentence({
  *  page takes it once, to show its arrival line (85.11); it lives in memory only,
  *  so a reload or a Back shows none, and the next hash change that does not land
  *  on that entry drops it. */
-let arrival: { hash: string; copy: string; source: string } | null = null
+let arrival: {
+  hash: string
+  copy: string
+  source: string
+  sourceModel: string
+} | null = null
 
 function dropUnlessArrived() {
   if (arrival !== null && window.location.hash !== arrival.hash) arrival = null
@@ -55,8 +60,13 @@ function dropUnlessArrived() {
 
 /** The copy the page is about to show, by the hash of its entry: its id, the
  *  name sent and the source's. Called right before the hash is written. */
-export function announceCopy(hash: string, copy: string, source: string) {
-  arrival = { hash, copy, source }
+export function announceCopy(
+  hash: string,
+  copy: string,
+  source: string,
+  sourceModel: string,
+) {
+  arrival = { hash, copy, source, sourceModel }
   window.addEventListener('hashchange', dropUnlessArrived)
 }
 
@@ -64,12 +74,16 @@ export function announceCopy(hash: string, copy: string, source: string) {
  *  null. Taken once: a second call finds none. */
 export function takeCopyArrival(
   hash: string,
-): { copy: string; source: string } | null {
+): { copy: string; source: string; sourceModel: string } | null {
   const taken = arrival
   if (taken === null || taken.hash !== hash) return null
   arrival = null
   window.removeEventListener('hashchange', dropUnlessArrived)
-  return { copy: taken.copy, source: taken.source }
+  return {
+    copy: taken.copy,
+    source: taken.source,
+    sourceModel: taken.sourceModel,
+  }
 }
 
 /** The form a row's Duplicate opens after the row (85.7): the heading names the

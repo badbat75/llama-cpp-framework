@@ -32,7 +32,7 @@ import {
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
-import { takeCopyArrival } from './ModelDuplicate.tsx'
+import { Sentence as NodeSentence, takeCopyArrival } from './ModelDuplicate.tsx'
 import { cardHeadingId } from './ModelProfileCards.tsx'
 import EntryCards, {
   cardIds,
@@ -797,7 +797,11 @@ function Content({
   // initializer would take the hand-over away from). The line is mounted empty
   // and its text lands once it is in the page, so it is announced.
   const taken = useRef(false)
-  const [arrived, setArrived] = useState('')
+  const [arrived, setArrived] = useState<{
+    copy: string
+    source: string
+    sourceModel: string
+  } | null>(null)
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
@@ -1647,6 +1651,43 @@ function Content({
 
   return (
     <>
+      {/* 86.16: the arrival notice of a copy comes first. The slot is always
+          mounted and empty until the copy's page has rendered (85.11), so the
+          text is announced; the source's name links to its entry (86.17). */}
+      <div
+        role="status"
+        ref={(slot) => {
+          if (slot === null || taken.current) return
+          taken.current = true
+          const copied = takeCopyArrival(
+            instanceProfileModelHref(profile, model),
+          )
+          if (copied !== null) setArrived(copied)
+        }}
+      >
+        {arrived !== null && (
+          <p className="notice">
+            <Icon name="info" />
+            <span>
+              <NodeSentence
+                text={t('instance-profile-duplicated')}
+                nodes={[
+                  arrived.copy,
+                  <a
+                    key="source"
+                    href={instanceProfileModelHref(
+                      profile,
+                      arrived.sourceModel,
+                    )}
+                  >
+                    {arrived.source}
+                  </a>,
+                ]}
+              />
+            </span>
+          </p>
+        )}
+      </div>
       {/* 26.9: the summary line names the instance profile and the server
           profile, then the link to the model profile's own page. */}
       <Summary
@@ -1678,24 +1719,6 @@ function Content({
           />
         </p>
       )}
-      {/* 85.11: the arrival line of a copy, once; empty until the page has
-          rendered, so the text is announced. */}
-      <p
-        role="status"
-        ref={(line) => {
-          if (line === null || taken.current) return
-          taken.current = true
-          const copied = takeCopyArrival(
-            instanceProfileModelHref(profile, model),
-          )
-          if (copied !== null)
-            setArrived(
-              t('instance-profile-duplicated', copied.copy, copied.source),
-            )
-        }}
-      >
-        {arrived}
-      </p>
       <section>
         <h2 className="visually-hidden">{t('model-profile-settings-title')}</h2>
         {dropped && (

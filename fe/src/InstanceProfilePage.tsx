@@ -1094,6 +1094,7 @@ function ModelSection({
     made: string
     reason: string
     signIn: boolean
+    row: string
   } | null>(null)
 
   const listed = models.map((entry) => entry.id)
@@ -1525,6 +1526,7 @@ function ModelSection({
           made,
           reason,
           signIn: second.signIn,
+          row: source,
         })
       })
       document.getElementById(`${fieldId}-copy-link`)?.focus()
@@ -1540,12 +1542,43 @@ function ModelSection({
       return
     }
     const hash = instanceProfileModelHref(profile, made)
-    announceCopy(hash, name, sourceName)
+    announceCopy(hash, name, sourceName, source)
     window.location.hash = hash
     done()
   }
 
   const showTable = models.length > 0
+  // The copy the add did not list (85.10, 86.13, 86.15): one notice, in the
+  // source's row while that row is listed, else after the table. Never both.
+  const unlistedNotice = (copied: NonNullable<typeof unlisted>) => (
+    <>
+      <p role="alert">
+        <Sentence
+          text={t('instance-profile-duplicate-unlisted')}
+          nodes={[
+            <a
+              key="copy"
+              id={`${fieldId}-copy-link`}
+              href={modelProfileHref(copied.made)}
+            >
+              {copied.copy}
+            </a>,
+            copied.reason,
+          ]}
+        />
+      </p>
+      {copied.signIn === true && (
+        <button
+          type="button"
+          id={`${fieldId}-copy-sign-in`}
+          className="secondary"
+          onClick={() => signIn.ask(`${fieldId}-copy-sign-in`)}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
+    </>
+  )
 
   return (
     <section>
@@ -1676,11 +1709,23 @@ function ModelSection({
                       }
                     />
                   )}
+                  {unlisted !== null && unlisted.row === entry.id && (
+                    // The copy the add did not list (85.10, 86.13): a row after
+                    // its source's, its link the focus's place.
+                    <tr>
+                      <td colSpan={3} className="unlisted-cell">
+                        {unlistedNotice(unlisted)}
+                      </td>
+                    </tr>
+                  )}
                 </Fragment>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {unlisted !== null && !listed.includes(unlisted.row) && (
+        <>{unlistedNotice(unlisted)}</>
       )}
       {/* The add, after the table's place (26.8): the button opens the form;
           Cancel and Escape close it, and a press while the form is open leaves
@@ -1865,34 +1910,6 @@ function ModelSection({
           id={`${fieldId}-models-sign-in`}
           className="secondary"
           onClick={() => signIn.ask(`${fieldId}-models-sign-in`)}
-        >
-          {t('session-sign-in')}
-        </button>
-      )}
-      {unlisted !== null && (
-        // The copy the add did not list (85.10): its link is the focus's place.
-        <p role="alert">
-          <Sentence
-            text={t('instance-profile-duplicate-unlisted')}
-            nodes={[
-              <a
-                key="copy"
-                id={`${fieldId}-copy-link`}
-                href={modelProfileHref(unlisted.made)}
-              >
-                {unlisted.copy}
-              </a>,
-              unlisted.reason,
-            ]}
-          />
-        </p>
-      )}
-      {unlisted?.signIn === true && (
-        <button
-          type="button"
-          id={`${fieldId}-copy-sign-in`}
-          className="secondary"
-          onClick={() => signIn.ask(`${fieldId}-copy-sign-in`)}
         >
           {t('session-sign-in')}
         </button>
