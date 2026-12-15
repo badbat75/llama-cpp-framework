@@ -5742,133 +5742,196 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Variants: one model profile listed more than once in one instance profile (user, 2026-12-15): designed, not built
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): designed, not built
 
-The user asked (2026-12-15) whether the manager can track the same model on two entries, each with its own placement and
-memory settings, llama.cpp seeing two sections, a change to the model profile reaching every entry that uses it. Today an
-entry is `[<p>/<m>]` and the pair is unique (`instance_profiles::parse` joins a repeated `<m>`, `crates/core/src/instance_profiles.rs:69-84`;
-`add_instance_profile_model` refuses a second one with `instance-profile-model-listed`, `crates/manager/src/manager/service.rs:4505-4515`),
-so a second configuration of one model is made today by Duplicate (S17: a new model profile, `create_model_profile` with `from`,
-`service.rs:3123`, the clone stripped of entry keys by `cloned_section`, `service.rs:8548`), which copies the stay keys once and
-lets them drift. The render writes one section per entry, the model profile's section with the entry's keys over it
-(`pai_core::assign::render_profile`, `crates/core/src/assign.rs:253-299`), under the model's served name (`served_name`, its
-`display-name`, else the id; `assign.rs:318`); the engine never sees an id. This record keeps all of that and adds a second
-key shape.
+This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
+default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
+model's own settings (sampling, chat, speculation, source) exactly once and is a template, NO instance serves it directly;
+every time one is added to an instance profile a **Shadow** is created, with a name the user types at creation (what a
+client sees and selects; locked afterwards, no rename) and no model settings of its own; the render takes every model key from
+the original and the hardware keys (placement and memory) from the Shadow's entry; Shadows are not in the model profile list
+and not editable as model profiles, they are rows of the instance profile page ("Shadow of <original>") whose entry page edits
+the hardware keys as today; one original may have several Shadows in one instance profile (`Qwen4`, `Qwen4_v2`), each with its
+own hardware, all served; deleting the original deletes its Shadows and their entries; removing a Shadow from an instance
+profile deletes it.
 
-### What the user's rule means here
+### What exists today (read in the code)
 
-An entry's keys are the hardware half (`checks::PLACEMENT_KEYS`, `crates/core/src/checks.rs:546`); everything else (the file,
-sampling, template, speculation) is the model profile's and is shared. A variant therefore differs from its model only in
-placement and memory (ctx, GPUs, layers, batch, cache). It cannot differ in sampling or template: that is the one thing
-Duplicate could do and a variant cannot (open question 1).
+- An entry is `[<p>/<m>]` in `instance-profiles.ini`, unique per pair: `instance_profiles::parse` joins a repeated model
+  (`crates/core/src/instance_profiles.rs:42-105`), `add_instance_profile_model` refuses a second with
+  `instance-profile-model-listed` (`crates/manager/src/manager/service.rs:4485-4516`). The entry's keys are the hardware half
+  (`checks::PLACEMENT_KEYS`, `crates/core/src/checks.rs:546`); `check_entry_values` refuses any other key with
+  `model-profile-stay-key` (`service.rs:8849-8862`).
+- The render walks the POOL's ids in the pool's order and, for each id that has an entry, writes the model profile's section
+  under its served name (`display-name`, else the id) with the entry's keys over it, the name keys left out
+  (`pai_core::assign::render_profile`, `crates/core/src/assign.rs:253-299`; `served_name`, `assign.rs:318`). The engine never
+  sees an id. A pool id with no entry renders nothing (`assign.rs:263-265`), and an entry naming no pool section too
+  (`assign.rs:266-268`).
+- The gateway maps each section of an instance's render back to a model profile through the POOL's served names
+  (`served_profiles`, `crates/manager/src/manager/gateway.rs:264-278`, used by `gateway_models`, `gateway.rs:283-296`).
+- Deleting a model profile is refused while any instance profile lists it (`model-profile-assigned`, `service.rs:3333-3380`,
+  `entry_profile_owners`, `service.rs:8598`). `set_entry_keys` rewrites the whole entry from the key list it is given
+  (`instance_profiles.rs:171-180`). PROTOCOL is 14 (`crates/manager/src/manager/pipe.rs:90`).
 
-### Options
+### Options: where a Shadow lives
 
 | Option | Cost | Risk | Verdict |
 | --- | --- | --- | --- |
-| **A. A variant is an entry with a second key part, `[<p>/<m>#<v>]`**, `v` an 8-hex id the manager draws (`pai_core::ids`), the served name in the entry's own `display-name` key | `parse`, `render_profile`, the entry verbs' model argument accept the `m#v` form; one new verb to create | `#` is outside the model id rule (`valid_model_profile_id`, `checks.rs:743`: letters, digits, `.-_`), so no existing id reads as a variant, and `parse_sections` takes a `[` line as a header before it tests for a `#` comment (`crates/core/src/ini.rs:73-91`); an older manager reads `m#v` as an unknown model and renders nothing for it (`render_profile` loops the pool's ids) | **Taken** |
-| B. An entry id of its own, `[<p>/<entry id>]` with a `Model = <m>` key | Every reader of an entry that assumes the key is the model id changes (delete's owners, rekey, copy, the entry page) | The default variant's key changes, so a migration of every pool; two truths for "which model" (key and header) | Rejected |
-| C. Name in the key, `[<p>/<m>#<name>]` | No id | A rename rewrites the section header (the director copies sections by name; the id invariant says a name is data, not a key) | Rejected |
-| D. Per-model list in one section | | The INI reader and the director's copy by section (S1, S3 above) | Rejected |
+| A. A hidden section `[<id>]` in `models.ini` with `same-as = <original>` and `display-name`, plus the entry `[<p>/<id>]` | Two files per create, delete and copy (models.ini, then instance-profiles.ini), a crash between leaves an orphan | EVERY reader of `models.ini` must learn to skip it: the model profile list, tags and their prune, `model-profile-no-model` (`checks.rs:1534`, a Shadow has no `model`), bench, the import, the gateway, `pai model` listing, the re-key. One missed reader shows a Shadow as an editable profile or refuses the file | Rejected |
+| **B. The Shadow IS the entry: `[<p>/<s>]` in `instance-profiles.ini`, holding `same-as = <original id>`, `display-name = <name>` and the hardware keys** | One file, one write, one lock hold; no reader of `models.ini` changes (the pool holds originals only, so "hidden and not editable as a model profile" is true by construction) | The readers of ENTRIES that treat the entry id as a pool id change (the render, the owners, the gateway map, bench's entry lookup); an older manager reads `[p/<s>]` as a model the pool lacks and renders nothing for it (fails closed, never another entry's hardware) | **Taken** |
+| C. Shadows in a third file | A new file, a new record | Another file to migrate, back up, copy and keep in step | Rejected |
 
-### Design (A)
+B is "the design's equivalent" the user allowed for a hidden model profile `same-as`: the Shadow is a model id, namely the
+`<s>` of its entry, so every route keyed by a model id stays keyed by one.
 
-**Keys.** The default variant is `[<p>/<m>]`, unchanged, so nothing migrates. A variant is `[<p>/<m>#<v>]`; its keys are the entry's
-placement keys plus `display-name = <name>` (a name key: `profile_ids::NAME_KEYS`, `crates/core/src/profile_ids.rs:34`,
-already left out of the render, `assign.rs:271`). An instance profile may hold variants of `m` with no default entry (deleting
-the default entry is allowed; nothing forces one to exist), and adding the model plain (`instance-profile-model-listed`) tests
-only the default key.
+### Design (B)
 
-**What each rendered section is called.** The default variant: the model's served name, as today. A variant: its `display-name`,
-as the section header (the same `Some(name)` branch of `render_profile`, `assign.rs:275-280`). The body is the model profile's section with
-the variant's keys over it, so a change to the model profile's stay keys reaches every variant at the next render (the user's
-rule, free, since the render already rebuilds the file from both). Every variant's section is a separate model to llama-server
-(router: a section is a model, `tools/server/README.md` "Using multiple models"); two loaded variants hold two copies of the
-weights in memory unless the engine shares the mapped file; `ModelsMax` and the render's fit check (`check_render_memory`,
-judged per section) bound it, no new rule. The KV snapshot is named by the served name (`dump_file_name`, `crates/core/src/slot_save.rs:484`),
-so variants do not share one.
+**Keys and ids.** An entry that is a Shadow carries two reserved keys, `same-as` (the original's model profile id, exact
+spelling of the pool's section) and `display-name` (the served name, `profile_ids::MODEL_NAME_KEY`, already a name key the render
+leaves out, `profile_ids.rs:34`); every other key is hardware. `<s>` is an 8-hex id the manager draws under `writing`
+(`pai_core::ids::generate_id`, `crates/core/src/ids.rs:16`), taken from the ids of the entries of THAT instance profile
+only: an entry is addressed by the pair `(p, s)`, so no node-wide uniqueness is needed and an instance profile copy
+(S20) carries its entries, ids included, unchanged. `same-as` and `display-name` are NOT placement keys, so `check_entry_values`
+already refuses them in an entry save (`model-profile-stay-key`): the name is locked and the original cannot be re-pointed.
+The entry writers must KEEP the two lines when they rewrite the keys (`set_entry_keys` replaces the entry, `instance_profiles.rs:171`:
+the save takes the reserved lines from the entry it replaces and puts them first; a test names it).
 
-**How a client chooses.** By name, the way it picks any model: `model` in the OpenAI body, the chat UI's model list, `/v1/models`
-of the gateway (`crates/gateway/src/router.rs:196`, built from the engines' own lists), so no gateway or client change. `pai`
-takes the entry reference `m#v` where it takes a model of an instance profile (`#` inside a shell word is no comment).
+**Name rules.** The name is judged at creation only: the model id charset (`checks::model_profile_id`, letters, digits, `.-_`,
+`checks.rs:749`, what a client may type; refusal `invalid-model-profile-id`, an empty name included), and unique, ignoring
+case, among the `display-name` values of the entries of THIS instance profile (`profile_ids::check_names_unique`,
+`profile_ids.rs:118`, key `profile-name-taken`). One instance profile is rendered by every instance that runs it, so
+uniqueness per instance profile is exactly uniqueness within one render, which is the only place a collision matters to
+llama-server (two `[name]` sections in one `models@<id>.ini`). Across instance profiles a name may repeat: two instances already
+serve a model under one name today, and the gateway already folds equal names from several engines (the same rule as now). No
+node-wide rule, so the migration below never has to rename. The original's own `display-name` is no longer a served name: it
+is the template's label in the model profile list, and the three node-wide name checks on a model profile
+(`service.rs:3187`, `3944`, `4082`) keep judging it as a label, unchanged.
 
-**Names: uniqueness and rules.** A variant name follows the model id rule (`checks::model_profile_id`: letters, digits, `.-_`,
-what a client may type; the same words Duplicate's name hint says). It is unique, ignoring case, among the served names of ONE
-instance profile's render: the default variants' served names and the other variants' names (`profile-name-taken`, the key
-`check_names_unique` answers, `profile_ids.rs:118`). Across instance profiles a name may repeat, as a model name may on two
-instances today. The same check runs when a model profile's `display-name` changes (it moves its default variants' served
-names) and when a variant is renamed. The manager refuses; the bff and the web UI only relay.
+**The render** (`assign.rs:253`). Same loop over the pool's ids in the pool's order; for each id the entries of the instance
+profile whose `same-as` equals the id (any letter case, as the pool is read), in the entry file's order, each written as: the
+header `[<display-name>]`, the original's section body with the name keys stripped, the original's own key lines dropped where
+the entry names the key (the existing rule, `assign.rs:285-291`), then the entry's hardware keys, with `same-as` and
+`display-name` left out like every name key (`same-as` joins the left-out list beside `profile_ids::NAME_KEYS`; the engine
+refuses an unknown key). An entry with no `same-as` renders nothing (nothing is served directly, whatever the pool holds under
+that id), an entry whose `same-as` names no pool section renders nothing. Because the order is the pool's, then the file's,
+a profile of one Shadow per model renders byte for byte what it renders today (the `launch@<id>.ini` digest does not move, so no
+running instance drifts at the upgrade).
 
-**Verbs and protocol (PROTOCOL 14 to 15).** The model argument of `AddInstanceProfileModel`, `RemoveInstanceProfileModel`,
-`SetInstanceProfileModel` and `AddInstanceProfileModelFrom` (its source and target) becomes an entry reference: `m` or `m#v`.
-No signature changes, no `As` forms added. `AddInstanceProfileModel(p, "m#v")` is refused (a variant is made only by the new verb:
-`variant-needs-name`). One new verb with its `As` form, `AddInstanceProfileVariant(profile, model, name, fromEntry)`: under the
-`writing` lock it copies the keys of the entry `fromEntry` (an entry of THIS profile and this model, the default or a variant,
-else `no-instance-profile-model`) under a fresh `v`, runs the entry save's checks (`check_entry_values`, `service.rs:8849`),
-the name rules, writes once, and answers `{variant id, running, notConverged}`. Rename is the entry save: `values` of a variant
-may carry `display-name` (judged by the name rules; refused with `model-profile-stay-key` on a default entry). A bump to 15 is
-for the record (a 14 manager answers `m#v` as no model); no client gate, local skew needs a broken install (playbook). The right
-is `tune`, as the entry verbs (`Action::Tune`). Pipe and D-Bus both, with the client trait methods and `pai-app`'s `Backend`.
+**Resolving a Shadow, one place.** `pai_core::instance_profiles` gains `Entry.same_as: Option<String>` and `Entry.name:
+Option<String>` read by `parse`, and one function `shadows_of(profiles_text, original) -> Vec<(profile, id)>`; the manager's
+`entry_profile_owners` (`service.rs:8598`) is rebuilt on it. The gateway's map (`served_profiles`, `gateway.rs:264`) is built
+from the instance profile's entries (served name to `same-as`) instead of the pool's names, since a Shadow's name is in no pool
+section; a render section with no such entry is dropped as today.
 
-**What the model profile's delete, rename and copy do.** Delete: `entry_profile_owners` (`service.rs:8598`) counts a profile that
-lists only variants of `m` as an owner, so `model-profile-assigned` still blocks; the user removes the variants first. Id rekey:
-`map_profile_header` (`profile_ids.rs:225`) maps the model half of `m#v` keeping `#v`. Instance profile copy carries the variant
-sections whole (the copy loops `row.entries`, `service.rs:4140`; `entry_models` returns `m#v` names) and a variant name stays
-unique, the copy being a different profile. Model-info (`/model/{m}/model-info`) is the model's, unchanged.
+**Migration of today's entries** (new step in `Manager::start_up`, `service.rs:6264`, after `migrate_model` and the M8
+re-key so `same-as` takes final ids, before the render pass; under `writing`; one read and one write of
+`instance-profiles.ini`, so a crash leaves the old file or the new one). For every entry `[<p>/<m>]` with no `same-as`:
+if `m` is a pool section, the section becomes `[<p>/<s>]` with a drawn `<s>` free in `p`, the lines `same-as = <m>` and
+`display-name = <served_name(pool, m) or m>` first, the hardware keys after, in order; if `m` is no pool section the entry is
+dropped (it rendered nothing: pruned). The served name is the one the render writes today (the model's own name, the first name of the prefill order, so no suffix is ever added), so a client sees the SAME names
+before and after, and the whole render is byte identical (above). A model listed by two instance profiles gets two Shadows,
+the same name in both profiles: safe (above), and each keeps its own hardware as it has. Idempotent: after the pass every entry
+has `same-as`, so a second run finds nothing and writes nothing; an entry an older client adds later (no `same-as`) is converted
+at the next start. The same pass prunes the Shadows whose `same-as` names no pool section (a hand delete, a crash in the
+cascade below). What the user feels: the entry page URL changes (its id is the Shadow's, not the model's), and a later rename of the
+model profile no longer renames what clients select (the name is locked, the user's rule).
 
-**The bff.** `/api/profiles/instance/{p}/models/{m}` (GET, PUT, DELETE, `crates/bff/src/instance_pool.rs:224`) stays the DEFAULT
-variant, as is. New: `POST /api/profiles/instance/{p}/models/{m}/variants` `{name, from?}` (`from` a variant id or absent for the
-default) answering 201 `{id, name}` with the affected answer; `GET|PUT|DELETE .../models/{m}/variants/{v}` with the entry
-page's shape plus `name`. A path segment, not an encoded `m%23v` in `{m}`: an unencoded `#` is a URL fragment, so a client
-that forgets to encode would silently write the default entry, which fails open. Rows of `GET .../instance/{p}` gain `variant`
-(null, or `{id, name}`) and `servedName` beside `id`, additive (the fe's guards ignore extras). `GET /api/profiles/instance` row
-`models` stays a list of model ids, each once. New keyed refusals ride the existing `{key, args}` shape: `profile-name-taken`
-(409, field `name`), `invalid-model-profile-id` (422), `variant-needs-name`, `no-instance-profile-model` (404).
+**What Duplicate becomes.** The entry menu's Duplicate (brief 85, `create_model_profile` with `from` followed by an add;
+`instance-profile-duplicate-*`, `fe/src/strings/en_US.json:138-149`) is replaced by **Add another Shadow**: the same name
+dialog, then `AddInstanceProfileShadow` with this entry as the hardware source; it makes no model profile, so a change to the
+original reaches it (the user's rule), and what it cannot do (a different sampling) is done as before from the MODEL PROFILE
+page's own Duplicate (S17), which makes an independent template. Existing Duplicate copies stay independent model profiles and
+are NOT converted. The add form's "start from another entry" (brief 81, `add_instance_profile_model_from`, `service.rs:4544`) is
+the same verb's `from`. Briefs 82 and 84 (the listed-model marks, the 409) lose their reason: a model may be added any number of
+times, so the picker never hides or marks a listed model and `instance-profile-model-listed` is gone.
 
-**The web UI.** On the instance profile page an entry's menu gets "Add a variant": name, then the entry form pre-filled from the
-chosen source, replacing the Duplicate dialog (`instance-profile-duplicate-*` strings, `fe/src/strings/en_US.json:138-144`).
-Variants list under their model with their name; the entry page shows the name, editable. Model profiles made by Duplicate
-before this stay what they are, independent model profiles; they are NOT converted. An optional later "Turn into a variant"
-needs the copy's stay keys equal to the original's (else it would drop settings) and is not designed here.
+**Verbs and protocol (PROTOCOL 14 to 15).** New, with `As` forms, the right `tune` (`Action::Tune`), pipe and D-Bus, client trait
+and `pai-app`'s `Backend`: `AddInstanceProfileShadow(profile, original, name, fromProfile, fromEntry)` (both `from` strings empty
+for none; under `writing`: the profile, the original in the pool (`no-model-profile-named`), the name rules, the source entry
+of the given profile (`no-instance-profile-model`), `check_entry_values` and `check_entry_device_bound` on the source keys as
+`add_instance_profile_model_from` judges them, then one write) answering `{shadow id, running}` as the add answers its running
+list. REMOVED: `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`; an older client meets an unknown method, loud on both
+transports (the S17 rule: a new name fails closed where an optional field would not). UNCHANGED: `RemoveInstanceProfileModel`
+(removing the entry IS deleting the Shadow), `SetInstanceProfileModel` and the instance profile copy verbs, their model argument now
+the Shadow id; a copy carries Shadow sections whole, so the copy has the same names (a different profile). The pipe parser ignores
+unknown fields, so the bump is for the record: local skew needs a broken install (playbook).
+
+**Deleting the original.** `delete_model_profile` (`service.rs:3333`) no longer refuses with `model-profile-assigned`: it removes
+every entry whose `same-as` is the id from every instance profile, writes `instance-profiles.ini` FIRST, then removes the pool
+section (two writes under one lock; a crash between leaves a pool template with no Shadows, or on a retry the same delete; the
+opposite order would leave Shadows over a missing template, which the start prune removes anyway). It answers the affected list
+as every write that re-renders does (`affected_of`, `drift_running`). **A running instance does not block it**: removing an
+entry is allowed while the instance runs today (`remove_instance_profile_model`), the router re-reads its file and unloads the
+model, the running list is the answer, and a refusal would only send the user to remove each Shadow by hand. The web UI asks
+first, naming every Shadow (its name, its instance profile) and the instances running them. `model-profile-assigned` is retired
+as a refusal and its `args` become the confirmation's data: `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName,
+id, name}]` and `runningInstances`, additive. The delete with files (`DeleteModelProfileWithFilesAs`) is the same cascade.
+
+**The bff.** The routes stay keyed by a model id, which for an entry is the Shadow's: `GET|PUT|DELETE
+/api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:224`) unchanged in path, `{m}` the Shadow id. `POST
+.../{p}/models` takes `{model, name, from?}` (`model` the original) and answers 201 `{id, name}` with the affected answer; the
+old body without `name` is 400. The entry page and the rows of `GET .../instance/{p}` gain `name` and `shadowOf: {id, name}`
+(additive; the fe's guards ignore extras). `GET /api/profiles/instance` row `models` stays a list of ORIGINAL ids, each once
+(additive consumers keep their meaning). Keyed refusals on the existing `{key, args}` shape: `profile-name-taken` (409, field
+`name`), `invalid-model-profile-id` (422, field `name`), `no-model-profile-named` (404), `no-instance-profile-model`. The model
+profile routes, list and tags do not change: no Shadow is in `models.ini`.
+
+**The web UI** (designer's brief first). The add form asks for the Shadow's name (prefilled with the first free name in this order,
+user 2026-12-15: the model profile's own name, then `<name>_cp01`, `<name>_cp02`, and so on; "free" means not the `display-name` of
+an entry of THIS instance profile, ignoring case, the same test the manager's `profile-name-taken` applies, and it does NOT look at
+the node: other instance profiles and model profile names are not consulted; the user may overtype it, the manager judges the
+result; no other automatic suffix anywhere; the charset hint is Duplicate's); "Add another Shadow" uses the same order. The WEB UI computes the suggestion from the rows it already holds (`GET .../instance/{p}` gives every entry's `name`), so no bff route or manager verb is added; the manager only enforces uniqueness and charset at the add (`profile-name-taken`), so a stale suggestion that lost a race is a keyed 409 shown on the name field, never a silent rename, the instance profile page lists Shadows as rows
+with their name and a "Shadow of <original>" line, the entry menu's Duplicate becomes "Add another Shadow", the entry page shows
+the name read-only and edits the hardware keys as today, the model profile list is untouched, the model profile's delete dialog
+lists its Shadows and the running instances before confirming. `pai` takes the Shadow id where it takes an entry and a `--name`
+on the add.
+
+**Other readers named.** Bench (`crates/app/src/bench/sweep.rs:1348`, `entry_in`) looks an entry up by the model profile id: it
+takes the Shadow id or a served name resolved through the profile's rows (the coder checks every `bench run
+--model-profile` path in slice 3). Model-info stays the original's (`/model/{m}/model-info` is asked with `shadowOf.id`).
+Tags stay the original's.
 
 ### Trust boundaries and failure
 
-No new boundary: the same `tune` right as every entry write, the same bff session and `Origin` guards, no new file or account.
-What fails closed: a name that collides, a bad name, a missing source entry, and `m#v` on a verb that cannot take it write
-nothing (checked before the write, under `writing`); a variant section the pool holds but an older manager cannot read renders
-nothing (the model is missing, never served with another entry's placement). Downgrade: a 14 manager keeps the file and ignores
-the variants; documented, not guarded.
+No new boundary, file, account or right: the same `tune`, the same bff session and `Origin` guards, the manager the only writer
+and judge (the bff relays refusals). What fails closed: a bad or taken name, a missing original or source, and any `from` that
+fails the entry checks write nothing (judged before the write, under `writing`); an entry the render cannot resolve renders
+nothing; a Shadow cannot change its original or name through any verb (`model-profile-stay-key`). A Shadow is no new engine
+input: the engine reads the render only, and `same-as` never reaches it. Downgrade to a 14 manager: the file is kept and the
+Shadow entries render nothing (the models vanish from the instance; documented, not guarded).
 
-### Slices (each leaves a working install)
+### Slices (each leaves a working install; test first, each with its check)
 
-1. **pai-core.** `instance_profiles::parse` and `add_entry`/`remove`/section writers address `<m>#<v>`; `render_profile` renders
-   variant sections under the variant name; `profile_ids` rekey keeps `#v`. Check: unit tests of a pool with `[p/m]` and
-   `[p/m#ab12cd34]` render two sections with their keys and names, the model profile's stay key in both, `display-name` in neither;
-   a pool with only the default renders byte-identical to today.
-2. **manager.** `AddInstanceProfileVariant`, the `m#v` model argument on the four verbs, the uniqueness and rename rules, the
-   owners and copy fixes, PROTOCOL 15, D-Bus and pipe, the `pai-core` client and `Backend`. Check: service tests (duplicate
-   name refused and nothing written; a model profile `display-name` change refused when it collides with a variant; delete blocked
-   by a variants-only profile; copy carries variants) and one pipe and one bus test of the new verb.
-3. **bff.** The `variants` routes and the row fields, the api contract page. Check: route tests with a stub client (201,
-   404, 409 with `name`, the default route untouched).
-4. **web UI** (designer's brief first). "Add a variant" replaces Duplicate; variants listed and editable. Check: the brief's
-   tests and the UX check.
-5. **docs, `pai`.** `pai` takes `m#v` (no new command), the contract and README pages, the Duplicate text. Check: docs build.
+1. **pai-core.** `parse` reads `same-as` and `display-name`; `shadows_of`; the render resolves Shadows and leaves `same-as` out;
+   the pure migration function (entries to Shadows, drop of unresolvable ones, prune by `same-as`). Check: unit tests: a pool with
+   the old entries renders byte for byte what `render_profile` rendered before, from the converted file; two Shadows of one model
+   render two sections with their names and hardware, the original's keys in both, neither `same-as` nor `display-name`; an entry
+   with no `same-as` renders nothing; the migration is a no-op on its own output.
+2. **manager.** `AddInstanceProfileShadow`, the retired add verbs, the name rules, the entry save keeping the two lines, the
+   delete cascade, the start step, the gateway's map, PROTOCOL 15, D-Bus and pipe, client and `Backend`. Check: service tests (name
+   taken or invalid writes nothing; two Shadows of one model in one profile, both rendered; a save keeps `same-as` and the name and
+   refuses them as input; deleting the original removes its Shadows from two profiles and answers the running instances, with a
+   running instance not blocking; the start migration converts a fixture of today's two-profile install with the same model and
+   changes no render digest; a second start writes nothing), one pipe and one bus test of the verb, a gateway test that a Shadow's
+   name resolves to its original.
+3. **bff, `pai`, bench lookup.** The routes and rows, the model delete data, the api contract page, `pai`'s `--name`, bench's entry
+   lookup. Check: route tests with a stub client (201 with `name`, 409 `name`, 422, the old body 400, rows with `shadowOf`).
+4. **web UI** (designer's brief first, replacing briefs 82, 84 and 85's parts). Check: the brief's tests and the UX check.
+5. **docs.** The contract, README, guides, the Duplicate text. Check: docs build.
 
 ### Questions only the user can answer
 
-1. **Sampling per variant.** Variants share the model profile's sampling and template; Duplicate was the only way to give one copy
-   a different `temp`. Recommendation: accept the limit (a different sampling is a different model profile, made from the model
-   profile page, which keeps its copy), and remove Duplicate from the instance profile page only. The alternative, a short
-   whitelist of stay keys a variant may override, breaks "the entry is the hardware half" and is a later step.
-2. **A variant name in the chat UI.** The name is the user's, in the model id charset (no spaces). Recommendation: keep; free text
-   would need a client-safe alias separate from the label.
+1. **A later rename of the model profile.** Today a rename moves the name clients select; with locked Shadow names it does not,
+   and a client must be given the new name by adding a new Shadow. Recommendation: accept (it is the ruling, and it protects the
+   clients). No other open choice: the name scope, the delete rule and the migration follow from the ruling.
 
 ### Settled choices, and what this record decided
 
-User, 2026-12-15: the same model more than once in one instance profile, a change to the model reaching every entry. Architect:
-the `#v` key with the default unchanged (no migration), the name in the entry, entry references in the existing verbs and one new
-verb, PROTOCOL 15 for the record, path segments in the bff, Duplicate replaced and its copies left alone.
+User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is the instance profile entry itself (`same-as` and
+`display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); names unique per
+instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
+no digest; the delete of an original cascades and is not blocked by a running instance; Duplicate on the instance profile page
+becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
