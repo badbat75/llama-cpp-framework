@@ -464,10 +464,12 @@ test('28 V2b.3: the entry model link names the model profile, its href the id', 
 
 test('28 V2b.3: the devices hint of the entry names the server profile', async () => {
   const { main } = entryPage()
-  // 26.10: the GPU intro and the devices sentence are one paragraph.
+  // 86.22b: the devices sentence is the hint of the GPUs fieldset in Common,
+  // and the GPU card's intro is the entry intro, alone: two elements.
   await within(main).findByText(
-    `${en('instance-profile-entry-gpu-intro')} ${en('instance-profile-entry-devices-of', SERVER_NAME)}`,
+    en('instance-profile-entry-devices-of', SERVER_NAME),
   )
+  await within(main).findByText(en('instance-profile-entry-gpu-intro'))
   expectNoId(main, SERVER_ID)
 })
 

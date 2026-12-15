@@ -167,7 +167,8 @@ function card(main: HTMLElement, titleKey: string): HTMLElement {
 
 /** The GPUs fieldset, named by its legend (GD1.4). */
 function gpuFieldset(main: HTMLElement): HTMLElement {
-  return within(card(main, 'model-profile-gpu-distribution')).getByRole(
+  // 86.21: the GPUs fieldset is in the Common card.
+  return within(card(main, 'instance-profile-entry-common-card')).getByRole(
     'group',
     { name: en('model-profile-gpus') },
   )

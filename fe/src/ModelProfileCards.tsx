@@ -2270,6 +2270,7 @@ function ModelProfileField({
         deviceError={errors[row.key]}
         splitError={errors['tensor-split']}
         splitErrorIds={gpu.weightIds ?? undefined}
+        devicesHint={gpu.devicesHint}
         onToggle={gpu.onToggle}
         onMove={gpu.onMove}
         onWeight={gpu.onWeight}

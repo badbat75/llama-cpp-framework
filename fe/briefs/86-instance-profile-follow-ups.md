@@ -154,6 +154,28 @@ KV cache: the rest); a card left with no field is not drawn (`entryCards()` alre
 entry: its context, parallel requests, batch sizes, cache types and GPUs. Everything else is in the
 cards below." No About. (2.4.6 Headings and Labels:
 https://www.w3.org/WAI/WCAG22/Understanding/headings-and-labels)
+**86.22b Where the GPU sentences go (amends 86.21/86.22).** Nothing about the GPUs stays in the GPU
+card that is not about what it keeps (the model file's facts line and Split mode):
+1. The sentence naming the server profile, `instance-profile-entry-devices-of` ("The devices of the
+server profile {0}.", unchanged), is the HINT of row 7, the GPUs fieldset, inside Common: shown under
+the fieldset's legend and named by its `aria-describedby`, like every row's hint (1.3.1
+https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships). It is no longer joined to any intro.
+2. The GPU distribution card's intro is the key `instance-profile-entry-gpu-intro`, same key, new text:
+"How this model is split across the GPUs. Which GPUs, and how much each holds, are set in Common."
+Alone, one paragraph; `EntryCards.tsx` no longer rewrites `introLines` for `gpu` (the `devicesOf` prop
+goes to the Common card's GPU row only).
+3. The card About `model-profile-gpu-distribution-about` stays on the GPU distribution card (it also
+explains Split mode layer and the ratios), text unchanged, shared with the model profile page; no
+About is added to Common. Its words on checkboxes and Move up/Move down are read from the GPU row in
+Common: the intro above says so (2.4.6).
+Tests: InstanceProfiles3.test.tsx ~710-721 (R12): the GPU card intro is now exactly
+`words('instance-profile-entry-gpu-intro')`, still no `models.ini`; ~742-745: the devices-of text is
+found in the Common card (`card(main,'instance-profile-entry-common-card')` area), not the GPU card, and
+the GPUs fieldset has it in its `aria-describedby`; ~768-784: the About button and panel are still in
+the GPU distribution card, unchanged; NamesPagesV2b2.test.tsx ~469: find
+`en('instance-profile-entry-devices-of', SERVER_NAME)` alone (it is its own element now), and the GPU
+intro text separately; still no server profile id on the page. Strings: the value of
+`instance-profile-entry-gpu-intro` changes, no key is added or removed.
 **86.23 How, kept small.** The card is made in `EntryCards.tsx` (`entryCards()`): the entry page's
 list is built from the `CARDS` rows by key and a Common card is put in front, the rows removed from
 the others by the same filter. The model profile page's cards (`CARDS`, `pageCards`) are NOT changed:

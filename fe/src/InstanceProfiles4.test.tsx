@@ -147,7 +147,8 @@ function words(key: string, ...args: string[]): string {
   return out
 }
 
-const GPU = 'model-profile-gpu-distribution'
+// 86.21: the GPUs fieldset and its status moved to the Common card.
+const COMMON = 'instance-profile-entry-common-card'
 const GPUS = 'model-profile-gpus'
 const CARD = 'model-profile-tensor-placement'
 const UP = words('model-profile-gpu-move-up')
@@ -262,7 +263,7 @@ function card(main: HTMLElement, titleKey: string): HTMLElement {
 
 /** The GPUs fieldset, named by its legend (GD1.4). */
 function gpuFieldset(main: HTMLElement): HTMLElement {
-  return within(card(main, GPU)).getByRole('group', { name: words(GPUS) })
+  return within(card(main, COMMON)).getByRole('group', { name: words(GPUS) })
 }
 
 /** The GPUs fieldset's rows, by the id of each row's checkbox, in page order. */
@@ -524,7 +525,7 @@ test('GD2.6: Auto is the exempt state: with every weight empty the save is not s
     'tensor-split': '3/1',
   })
   typeWeight(main, 'CUDA0', '')
-  const auto = within(card(main, GPU))
+  const auto = within(card(main, COMMON))
     .getAllByRole('button')
     .find((b) => nameOf(b) === words('model-profile-gpu-auto'))
   expect(auto, 'GD2.4: the card has Auto').toBeTruthy()
@@ -562,7 +563,7 @@ test('GD2.6: typing a good weight, Auto, and a change of the checked rows each c
   typeWeight(main, 'ROCm0', 'x')
   failSave()
   await within(gpuFieldset(main)).findByText(incomplete)
-  const auto = within(card(main, GPU))
+  const auto = within(card(main, COMMON))
     .getAllByRole('button')
     .find((b) => nameOf(b) === words('model-profile-gpu-auto'))
   press(auto!)
@@ -694,7 +695,7 @@ test('GD1.9: the GPU card has one visually hidden role=status, in the DOM and em
     'tensor-split': '3,1',
   })
   expect(gpuRowIds(main), 'the two rows').toEqual(['CUDA0', 'ROCm0'])
-  const section = card(main, GPU)
+  const section = card(main, COMMON)
   const live = () => within(section).queryAllByRole('status')
   expect(live(), 'GD1.9: one move status in the card').toHaveLength(1)
   expect(live()[0]!.textContent, 'GD1.9: nothing before a move').toBe('')
@@ -737,7 +738,7 @@ test('GD1.9: the move status region is in the DOM and empty with no row checked'
     boxes.filter((b) => b.checked),
     'GD1.9: no row checked',
   ).toHaveLength(0)
-  const live = within(card(main, GPU)).queryAllByRole('status')
+  const live = within(card(main, COMMON)).queryAllByRole('status')
   expect(live, 'GD1.9: the region is there with no row checked').toHaveLength(1)
   expect(live[0]!.textContent, 'GD1.9: and empty').toBe('')
 })

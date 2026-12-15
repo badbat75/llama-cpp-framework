@@ -205,6 +205,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // column's cells break a long model name anywhere, in a 479px block that
       // follows the base rule above.
       '.instance-profile-models th:first-child, .instance-profile-models td:first-child = anywhere',
+      // Brief 86, slice 86b, 86.10: the Placement cell (the second column) wraps
+      // a long device list at ", " or anywhere, so a long id cannot widen the
+      // table; a cell's rule beats the base rule by specificity, not by order.
+      '.instance-profile-models td:nth-child(2) = anywhere',
       // Brief 67 (SF.3, SF.11): the engine's failure line is data with no break
       // point, in the instance page and in the tile.
       '.instance-failure = anywhere',

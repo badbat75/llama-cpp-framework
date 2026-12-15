@@ -1161,6 +1161,12 @@ tr:last-child td {
   }
 }
 
+/* Brief 86, slice 86b, 86.10: the Placement cell wraps a long device list at
+   ", " or anywhere, so a long id cannot widen the table. */
+.instance-profile-models td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
 /* Each row's switch (02-models.md 2c.39): the drawn checkbox centred in a
    24 by 24 px label, its hit area, then its word. The word sits --space-2
    beside the box (22 D4.32), so it reads as the switch's and not as the next

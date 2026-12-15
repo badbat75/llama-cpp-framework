@@ -1245,6 +1245,34 @@ const STATES = [
     ],
   },
   {
+    // Brief 86 (86.12, 86b): the Placement cell of a row built from the stub's
+    // values. The stub's `coder` profile lists Qwen3-27B with three keys:
+    // ctx-size 4096, device CUDA0,ROCm0 and one more, so its cell reads the
+    // context, the GPUs, then "1 more". The first row has no keys (the muted
+    // defaults line), so the state reads the second row. The dot and the hidden
+    // comma are not in the text, so each part is checked on its own.
+    name: 'instance-profile-placement',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      {
+        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
+        text: S['instance-profile-placement-ctx'].replace('{0}', '4096'),
+        message: 'the context part of the cell, from ctx-size (86.6)',
+      },
+      {
+        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
+        text: 'CUDA0, ROCm0',
+        message: 'the GPUs part of the cell, from device (86.6)',
+      },
+      {
+        selector: 'main table.instance-profile-models tbody tr:has-text("Qwen3-27B") td:nth-child(2)',
+        text: S['instance-profile-placement-more-one'],
+        message: 'the count of the other keys (86.6)',
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6b (26.8, the brief's item 15): the add form of the
     // Model profiles section, opened in place. The chain is the section's `+`,
     // then the form's primary verb with nothing chosen: the page check says
@@ -2414,15 +2442,21 @@ const STATES = [
     // entry page of one model of one instance profile, at rest. The head is the
     // h1 of the model id; the cards are the placement cards IP5 took off the
     // model page (26.10); the Save bar of 26.11 ends the form. The GPU card's
-    // intro is the entry's own sentence, then the sentence naming the server
-    // profile its devices come from (26.10, R12):
-    // `instance-profile-entry-gpu-intro` is R12's new key, so the state reads
-    // the text "undefined" and fails until the slice lands, as the check asks.
+    // intro is the entry's own sentence (86.22b); the sentence naming the
+    // server profile its devices come from sits in the Common card as the
+    // devices hint:
     name: 'instance-profile-entry',
     set: 'session=admin',
     hash: ENTRY,
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      // Brief 86 (86.27): the Common card is the first card, before GPU
+      // distribution, so the first h3 of the page is its heading.
+      {
+        selector: 'main h3 >> nth=0',
+        text: S['instance-profile-entry-common-card'],
+        message: 'the Common card is the first card of the entry (86.21)',
+      },
       { selector: 'h3', text: S['model-profile-gpu-distribution'] },
       {
         selector: '#instance-profile-entry-split a',
@@ -2431,19 +2465,34 @@ const STATES = [
       },
       {
         selector: 'main p.intro',
-        text: `${S['instance-profile-entry-gpu-intro']} ${S['instance-profile-entry-devices-of'].replace(
-          '{0}',
-          ENTRY_SERVER,
-        )}`,
+        text: S['instance-profile-entry-gpu-intro'],
+        message: 'the GPU card intro of the entry (86.22b)',
+      },
+      {
+        selector: 'section.card:has(h3#model-profile-card-common) #model-profile-gpu-devices-hint',
+        text: S['instance-profile-entry-devices-of'].replace('{0}', ENTRY_SERVER),
         message:
-          'the GPU card intro of the entry, then the sentence naming its' +
-          ' server profile: the first key is R12\'s new one, so the state' +
-          ' reads "undefined" and fails until the slice lands.',
+          'the sentence naming the server profile the devices come from sits' +
+          ' in the Common card',
       },
       {
         selector: 'main .save-bar button',
         text: S['save-button'],
         message: "the Save bar's Save changes of 26.11",
+      },
+    ],
+  },
+  {
+    // Brief 86 (86.27, 86d): the entry's first model of the stub's `coder`
+    // profile. Its Common card holds the context field (86.21).
+    name: 'instance-profile-entry-common',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder/models/Qwen3.6-35B-A3B-UD-Q4_K_XL',
+    expect: [
+      {
+        selector:
+          'section.card:has(h3#model-profile-card-common) #model-profile-ctx-size-control',
+        message: 'the context field sits in the Common card (86.21)',
       },
     ],
   },
@@ -2753,8 +2802,8 @@ const STATES = [
         then: 'main .field.changed:has(#model-profile-ctx-size-control)',
       },
       {
-        click: `main h3 button:has-text("${S['model-profile-gpu-distribution']}")`,
-        then: `main h3 button:has-text("${S['model-profile-gpu-distribution']} ${S['card-changed'].replace('{0}', '1')}")`,
+        click: `main h3 button:has-text("${S['instance-profile-entry-common-card']}")`,
+        then: `main h3 button:has-text("${S['instance-profile-entry-common-card']} ${S['card-changed'].replace('{0}', '2')}")`,
       },
     ],
   },

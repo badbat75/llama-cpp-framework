@@ -69,9 +69,9 @@ import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
 
-/** One model entry of the profile: its id, and how many placement keys it has
- *  (26.7's Placement column). */
-type Entry = { id: string; keys: number }
+/** One model entry of the profile: its id, how many placement keys it has
+ *  (26.7's Placement column), and their values when the reply gives them (86.1). */
+type Entry = { id: string; keys: number; values?: Record<string, string> }
 
 /** What one profile's read gave: the head's facts and the two sections' file,
  *  a message, or the session. */
@@ -274,6 +274,65 @@ function count(value: unknown): number {
   return typeof value === 'number' && value > 0 ? Math.trunc(value) : 0
 }
 
+/** The keys the Placement cell shows by name (86.6); the others are counted. */
+const PLACED_KEYS = ['ctx-size', 'device', 'tensor-split']
+
+/** An entry's values as the reply gives them (86.1); none when the reply has none. */
+function valuesOf(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined
+  const values: Record<string, string> = {}
+  for (const [key, text] of Object.entries(value)) {
+    if (typeof text === 'string') values[key] = text
+  }
+  return values
+}
+
+/** The Placement cell (brief 86.6 to 86.9): the context, the GPUs, then the count of the other keys,
+ *  from the entry's values; the count in words when neither the context nor a GPU is set. */
+function placementCell(entry: Entry): ReactNode {
+  if (entry.keys === 0) {
+    return (
+      <span className="muted">{t('instance-profile-placement-default')}</span>
+    )
+  }
+  const values = entry.values
+  const ctx = values?.['ctx-size']?.trim() ?? ''
+  const devices = (values?.device ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '')
+  if (!values || (ctx === '' && devices.length === 0)) {
+    return entry.keys === 1
+      ? t('instance-profile-placement-count-one')
+      : t('instance-profile-placement-count', String(entry.keys))
+  }
+  const others = Object.keys(values).filter(
+    (key) => !PLACED_KEYS.includes(key),
+  ).length
+  const parts = [
+    ...(ctx === '' ? [] : [t('instance-profile-placement-ctx', ctx)]),
+    ...(devices.length === 0 ? [] : [devices.join(', ')]),
+    ...(others === 0
+      ? []
+      : [
+          others === 1
+            ? t('instance-profile-placement-more-one')
+            : t('instance-profile-placement-more', String(others)),
+        ]),
+  ]
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          <span className="visually-hidden">, </span>
+          <span aria-hidden="true">{' · '}</span>
+        </>
+      )}
+      {part}
+    </Fragment>
+  ))
+}
+
 async function readProfile(id: string): Promise<Answer> {
   try {
     const reply = await call(profilePath(id))
@@ -298,7 +357,13 @@ async function readProfile(id: string): Promise<Answer> {
     const models = Array.isArray(body.models)
       ? body.models.flatMap((entry) =>
           isRecord(entry) && typeof entry.id === 'string'
-            ? [{ id: entry.id, keys: count(entry.keys) }]
+            ? [
+                {
+                  id: entry.id,
+                  keys: count(entry.keys),
+                  values: valuesOf(entry.values),
+                },
+              ]
             : [],
         )
       : []
@@ -1522,20 +1587,7 @@ function ModelSection({
                         {nameOfModel(entry.id)}
                       </a>
                     </td>
-                    <td>
-                      {entry.keys === 0 ? (
-                        <span className="muted">
-                          {t('instance-profile-placement-default')}
-                        </span>
-                      ) : entry.keys === 1 ? (
-                        t('instance-profile-placement-count-one')
-                      ) : (
-                        t(
-                          'instance-profile-placement-count',
-                          String(entry.keys),
-                        )
-                      )}
-                    </td>
+                    <td>{placementCell(entry)}</td>
                     <td>
                       <button
                         type="button"

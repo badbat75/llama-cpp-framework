@@ -57,7 +57,8 @@ const PROFILE = 'office'
 const SERVER = 'office-server'
 const ENTRY_MODEL = MODEL_PROFILE_ID
 const ENTRY_HASH = instanceProfileModelHref(PROFILE, ENTRY_MODEL)
-const GPU_CARD = en('model-profile-gpu-distribution')
+// 86.21: the GPUs fieldset of the entry page is in the Common card.
+const COMMON_CARD = en('instance-profile-entry-common-card')
 const TENSOR_CARD = en('model-profile-tensor-placement')
 const POOL: InstanceProfile[] = [
   { id: PROFILE, server: SERVER, models: [ENTRY_MODEL], usedBy: ['default'] },
@@ -241,7 +242,7 @@ function saveBarButton(main: HTMLElement, name: string): HTMLElement {
 }
 
 function gpuFieldset(main: HTMLElement): HTMLElement {
-  return within(card(main, GPU_CARD)).getByRole('group', {
+  return within(card(main, COMMON_CARD)).getByRole('group', {
     name: words('model-profile-gpus'),
   })
 }
@@ -396,14 +397,14 @@ test('17 U17e.15: unchecking a GPU marks the GPUs fieldset once; its card closed
     'the GPUs fieldset is marked',
   ).toBe(true)
   expect(
-    within(card(main, GPU_CARD))
+    within(card(main, COMMON_CARD))
       .getAllByRole('group')
       .filter((g) => g.classList.contains('changed')),
     'once',
   ).toHaveLength(1)
-  fireEvent.click(toggleNamed(main, GPU_CARD))
+  fireEvent.click(toggleNamed(main, COMMON_CARD))
   expect(
-    toggleNamed(main, `${GPU_CARD} ${words('card-changed', '1')}`),
+    toggleNamed(main, `${COMMON_CARD} ${words('card-changed', '1')}`),
     'the closed card counts 1',
   ).toBeTruthy()
 })

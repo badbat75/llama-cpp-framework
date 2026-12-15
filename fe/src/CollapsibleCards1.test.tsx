@@ -185,7 +185,9 @@ const KINDS: Kind[] = [
   {
     label: 'entry page',
     hash: instanceProfileModelHref(PROFILE, MODEL),
+    // 86.21: the Common card is first on the entry page.
     ids: [
+      'common',
       'gpu',
       'tensor',
       'hardware',
@@ -569,16 +571,16 @@ test('23 K.6, model profile page: a 422 naming a field opens its card before the
   expect(isOpen(id), 'a refusal with no field opens nothing').toBe(false)
 })
 
-test('23 K.6, entry page: a GPU weight that fails the check opens the GPU card before the focus moves to the weight', async () => {
+test('23 K.6, entry page: a GPU weight that fails the check opens the Common card, which holds the GPUs (86.21), before the focus moves to the weight', async () => {
   const main = await openEntryPage()
   const weight = main.querySelector<HTMLInputElement>(
     '#model-profile-gpu-weight-ROCm0',
   )
   expect(weight, 'the weight field of ROCm0').not.toBeNull()
   fireEvent.change(weight!, { target: { value: 'x' } })
-  press(cardOf('gpu').toggle)
-  expect(isOpen('gpu'), 'closed with the error in it').toBe(false)
-  const { body } = cardOf('gpu')
+  press(cardOf('common').toggle)
+  expect(isOpen('common'), 'closed with the error in it').toBe(false)
+  const { body } = cardOf('common')
   const saw: boolean[] = []
   const real = weight!.focus.bind(weight!)
   weight!.focus = () => {
@@ -587,7 +589,7 @@ test('23 K.6, entry page: a GPU weight that fails the check opens the GPU card b
   }
   fireEvent.click(within(main).getByRole('button', { name: en('save-button') }))
   await waitFor(() => expect(saw).toEqual([false]))
-  expect(isOpen('gpu'), 'the card is open again').toBe(true)
+  expect(isOpen('common'), 'the card is open again').toBe(true)
 })
 
 // ── 23 K.5: Discard leaves the cards ────────────────────────────────────────

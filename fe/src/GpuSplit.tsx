@@ -457,6 +457,9 @@ export type GpuCardProps = {
   /** The server profile's `Devices` as the four cases of brief 67 B1: the set
    * the entry's checks follow, read beside the device probe. */
   serverGpus: ServerGpus
+  /** The hint of the GPUs fieldset (86.22b): the sentence naming the server
+   * profile the list comes from. Absent on the model profile page. */
+  devicesHint?: string
   /** The model file's layer facts, read once per arrival beside the device
    * read (brief 19, 19 G.1): `undefined` while it runs. The card's facts line
    * speaks it (19 G.2), and blocks mode needs it, so a read that answered
@@ -609,6 +612,7 @@ export function GpuFieldset({
   moved,
   changed,
   elsewhere,
+  devicesHint,
 }: GpuFieldProps) {
   const checked = gpuFileIds(device)
   // Brief 67 (B1, B2): the server profile's GPUs the entry's checks follow.
@@ -784,6 +788,7 @@ export function GpuFieldset({
       aria-labelledby="model-profile-gpu-devices-label"
       aria-describedby={
         [
+          devicesHint !== undefined ? 'model-profile-gpu-devices-hint' : '',
           changed ? 'model-profile-gpu-devices-changed' : '',
           elsewhere?.id ?? '',
           note !== null ? 'model-profile-gpu-outside-note' : '',
@@ -812,6 +817,11 @@ export function GpuFieldset({
       ) : null}
       {defaultText !== null ? (
         <p id="model-profile-gpu-default">{defaultText}</p>
+      ) : null}
+      {devicesHint !== undefined ? (
+        <p id="model-profile-gpu-devices-hint" className="field-hint">
+          {devicesHint}
+        </p>
       ) : null}
       {cpu ? null : (
         <>

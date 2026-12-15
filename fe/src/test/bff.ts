@@ -281,6 +281,10 @@ export const EN: Record<string, string> = {
   'instance-profile-placement-default': "llama.cpp's defaults",
   'instance-profile-placement-count': '{0} settings',
   'instance-profile-placement-count-one': '1 setting',
+  // Brief 86 (86b, 86.8): the Placement cell's parts, the context, the GPUs and the count.
+  'instance-profile-placement-ctx': 'ctx {0}',
+  'instance-profile-placement-more': '{0} more',
+  'instance-profile-placement-more-one': '1 more',
   'instance-profile-models-empty':
     'This instance profile serves no model yet. An instance running it cannot start until it serves one.',
   'instance-profile-models-add': 'Add a model profile',
@@ -357,7 +361,11 @@ export const EN: Record<string, string> = {
   // Brief 28 (V2b.2, V2b.3, V2b.5): the keys the names tests read, as en_US.json has them.
   'instance-profile-back': 'All instance profiles',
   'instance-profile-entry-gpu-intro':
-    'Which GPUs run this model in this instance profile, and how much each holds.',
+    'How this model is split across the GPUs. Which GPUs, and how much each holds, are set in Common.',
+  // Brief 86 (86d): the Common card of the entry page, first on the page.
+  'instance-profile-entry-common-card': 'Common',
+  'instance-profile-entry-common-intro':
+    'What is changed most often for one entry: its context, parallel requests, batch sizes, cache types and GPUs. Everything else is in the cards below.',
   // The refusal reasons of 26.8 whose sentence section 3 does not give stay out
   // of this mirror: their words are the coder's to write, and
   // InstanceProfiles2.test.tsx reads them from strings/en_US.json with `words`
@@ -2662,6 +2670,35 @@ export type InstanceProfile = {
   server: string
   models: string[]
   usedBy: string[]
+}
+
+/**
+ * The reply of GET /api/profiles/instance/{p} (brief 86a, 86.1): each model row
+ * carries its `keys` (the count of the entry's keys) and its `values` (the
+ * entry's keys as GET .../models/{m} gives them). `models` is built from
+ * `[id, values]` pairs the way the bff builds the rows; a test that needs a row
+ * with no `values` builds the reply by hand.
+ */
+export function instanceProfileReadBody(
+  models: Array<{ id: string; values: Record<string, string> }>,
+): {
+  id: string
+  server: string
+  models: Array<{ id: string; keys: number; values: Record<string, string> }>
+  usedBy: string[]
+  revision: string
+} {
+  return {
+    id: 'default',
+    server: 'default',
+    models: models.map((m) => ({
+      id: m.id,
+      keys: Object.keys(m.values).length,
+      values: m.values,
+    })),
+    usedBy: ['default'],
+    revision: 'r1',
+  }
 }
 
 /**

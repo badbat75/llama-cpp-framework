@@ -127,14 +127,40 @@ function entryRows(rows: Row[]): Row[] {
     .filter(onEntry)
 }
 
+/** The rows the Common card takes out of the cards that held them (86.21), in
+ * the order it draws them. `device` is the GPUs fieldset: its row composes the
+ * `tensor-split` weights too. */
+const COMMON_KEYS = [
+  'ctx-size',
+  'parallel',
+  'batch-size',
+  'ubatch-size',
+  'cache-type-k',
+  'cache-type-v',
+  'device',
+  'n-gpu-layers',
+]
+
 /** The cards of the entry page (26.10): `CARDS` filtered by `ENTRY_KEYS`, in
  * the model page's order, with a card left with no field dropped. The three
  * cards the entry leaves no field on (Embeddings, Chat / reasoning and Sampling
- * overrides) are not drawn; every card keeps its own intro and About. */
+ * overrides) are not drawn; every card keeps its own intro and About. The
+ * Common card comes first (86.21, 86.23): its rows leave the cards below. */
 function entryCards(): CardFields[] {
-  return CARDS.map((card) => ({ ...card, rows: entryRows(card.rows) })).filter(
-    (card) => card.rows.some((row) => onEntry(row) && row.kind !== 'note'),
+  const cards = CARDS.map((card) => ({
+    ...card,
+    rows: entryRows(card.rows).filter((row) => !COMMON_KEYS.includes(row.key)),
+  })).filter((card) =>
+    card.rows.some((row) => onEntry(row) && row.kind !== 'note'),
   )
+  const every = CARDS.flatMap((card) => entryRows(card.rows))
+  const common: CardFields = {
+    id: 'common',
+    title: t('instance-profile-entry-common-card'),
+    introLines: t('instance-profile-entry-common-intro').split('\n'),
+    rows: COMMON_KEYS.flatMap((key) => every.filter((row) => row.key === key)),
+  }
+  return [common, ...cards]
 }
 
 /** The ids of the cards the page draws, in page order (23 K.5). */
@@ -219,9 +245,23 @@ export function numberStates(values: Record<string, string>) {
 type EntryCardsProps = CardsProps & { devicesOf: string }
 
 /** The cards, in the order of the table, each with the fields of its rows. The
- * GPU distribution card says which server profile its devices come from (26.10),
- * in its intro's second sentence; the intro itself speaks for the entry (R12). */
-export default function EntryCards({ devicesOf, ...page }: EntryCardsProps) {
+ * GPUs fieldset in Common is hinted with the server profile its devices come
+ * from (86.22b); the GPU distribution card's intro speaks for the entry alone. */
+export default function EntryCards({
+  devicesOf,
+  gpu,
+  ...page
+}: EntryCardsProps) {
+  const entryGpu =
+    gpu === undefined
+      ? undefined
+      : {
+          ...gpu,
+          devicesHint:
+            devicesOf === ''
+              ? undefined
+              : t('instance-profile-entry-devices-of', devicesOf),
+        }
   return (
     <>
       {entryCards().map((card) => (
@@ -229,15 +269,10 @@ export default function EntryCards({ devicesOf, ...page }: EntryCardsProps) {
           key={card.title}
           card={
             card.id === 'gpu' && card.introLines !== undefined
-              ? {
-                  ...card,
-                  introLines: [
-                    `${t('instance-profile-entry-gpu-intro')} ${t('instance-profile-entry-devices-of', devicesOf)}`,
-                  ],
-                }
+              ? { ...card, introLines: [t('instance-profile-entry-gpu-intro')] }
               : card
           }
-          page={page}
+          page={{ ...page, gpu: entryGpu }}
         />
       ))}
     </>

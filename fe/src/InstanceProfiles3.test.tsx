@@ -514,21 +514,26 @@ const NOT_ON_ENTRY = [
 /** One key the eight cards keep, so a card is shown to hold its fields and not
  *  only to hide the other's. */
 const ONE_KEY_PER_CARD: Record<string, string> = {
+  // 86.21: the Common card holds ctx-size, cache-type-k and n-gpu-layers; the
+  // cards they left keep the rows named here.
+  'instance-profile-entry-common-card': 'ctx-size',
   'model-profile-gpu-distribution': 'split-mode',
   'model-profile-tensor-placement': 'override-tensor',
-  'model-profile-hardware-config': 'n-gpu-layers',
-  'model-profile-resource-context': 'ctx-size',
-  'model-profile-kv-cache': 'cache-type-k',
+  'model-profile-hardware-config': 'fit',
+  'model-profile-resource-context': 'kv-unified',
+  'model-profile-kv-cache': 'flash-attn',
   'model-profile-advanced': 'load-on-startup',
   'model-profile-vision': 'mmproj-device',
   'model-profile-speculative-decoding': 'spec-draft-n-ubatch',
 }
 
-test('26.10: the cards are the eight that keep a placement key, in the model page order, the three left with none are not drawn, and the jump list reads the same eight', async () => {
+test('26.10 (86.21 amends it): the Common card first, then the eight that keep a placement key, in the model page order, the three left with none are not drawn, and the jump list reads the same nine', async () => {
   const { main } = await loaded()
-  const titles = CARDS.map((key) => words(key))
-  expect(cardTitles(main), 'the eight cards, in this order').toEqual(titles)
-  expect(jumpTitles(main), 'the jump list of the same eight').toEqual(titles)
+  const titles = ['instance-profile-entry-common-card', ...CARDS].map((key) =>
+    words(key),
+  )
+  expect(cardTitles(main), 'the nine cards, in this order').toEqual(titles)
+  expect(jumpTitles(main), 'the jump list of the same nine').toEqual(titles)
   for (const key of NO_PLACEMENT) {
     expect(
       within(main).queryByRole('heading', { level: 3, name: words(key) }),
@@ -699,20 +704,17 @@ test('26.10, IP6c review R13 withdrawn: the entry draws the Draft model group la
   }
 })
 
-test('26.10, IP6c review R12: the GPU card intro speaks for the entry, and the sentence naming the server profile follows it', async () => {
+test('26.10, IP6c review R12, 86.22b: the GPU card intro speaks for the entry alone, and the sentence naming the server profile is not in it', async () => {
   const { main } = await loaded()
-  const intro = text(
-    card(main, 'model-profile-gpu-distribution').querySelector('.intro'),
+  const gpu = card(main, 'model-profile-gpu-distribution')
+  const intro = text(gpu.querySelector('.intro'))
+  expect(intro, 'the GPU card intro is the entry intro, alone').toBe(
+    words('instance-profile-entry-gpu-intro'),
   )
   expect(
-    intro,
-    'the entry intro, then the sentence naming the server profile',
-  ).toBe(
-    `${words('instance-profile-entry-gpu-intro')} ${words(
-      'instance-profile-entry-devices-of',
-      SERVER,
-    )}`,
-  )
+    text(gpu),
+    'the sentence naming the server profile is the Common card hint, not the GPU card',
+  ).not.toContain(words('instance-profile-entry-devices-of', SERVER))
   expect(
     intro,
     'the entry is saved to the instance profile: the intro says no models.ini',
@@ -734,8 +736,8 @@ test('26.10: the GPU list and every device select are the server profile of this
     'the Draft device select lists the same devices',
   ).toEqual(['', ...DEVICES_OF_SERVER])
   expect(
-    text(card(main, 'model-profile-gpu-distribution')),
-    'the hint names the server profile the list comes from',
+    text(card(main, 'instance-profile-entry-common-card')),
+    '86.22b: the hint of the GPUs fieldset in the Common card names the server profile the list comes from',
   ).toContain(words('instance-profile-entry-devices-of', SERVER))
   await waitFor(() =>
     expect(
