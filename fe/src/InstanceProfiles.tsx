@@ -25,7 +25,7 @@ import {
   type Reply,
 } from './api.ts'
 import Dialog from './Dialog.tsx'
-import { FieldError, Hint, HintToggle } from './Field.tsx'
+import { Check, FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import { useNames } from './names.ts'
@@ -658,10 +658,25 @@ function CreateForm({
   const [server, setServer] = useState('')
   const [source, setSource] = useState<Source>('first')
   const [from, setFrom] = useState('')
+  // The carry pick of the copy form (brief 82 section 8): the checked candidate
+  // ids in the source's file order, `null` while every candidate is checked (an
+  // untouched copy posts no `carry`); reset to all checked when the source
+  // changes. The hide flag is client-side only, never a wire field, and the
+  // form mounts fresh at every opening, so it starts unchecked.
+  const [carryPick, setCarryPick] = useState<string[] | null>(null)
+  const [carryHide, setCarryHide] = useState(false)
+  // The model list's `usedBy` per model id, for the picker's in-use marks
+  // (82.16): `null` until the one read of the copy radio's first check answers
+  // with them; a failure or a malformed body leaves it `null`, no mark, no line.
+  const [modelUses, setModelUses] = useState<Record<string, string[]> | null>(
+    null,
+  )
+  const modelReadRef = useRef(false)
   const [errors, setErrors] = useState<{
     id?: string
     server?: string
     from?: string
+    carry?: string
   }>({})
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -687,6 +702,52 @@ function CreateForm({
     document.getElementById(nameId)?.focus()
   }, [nameId])
 
+  // The carry candidates of the chosen source (brief 82 section 8): its row's
+  // models in the file's order, the picker shown only when the copy radio is
+  // checked, a source is chosen and every one of them is named (82.20: an
+  // unnamed entry hides the picker, such a copy carries every entry as today).
+  const candidates = rows.find((p) => p.id === from)?.models ?? []
+  const pickerShown =
+    source === 'copy' &&
+    candidates.length > 0 &&
+    candidates.every((id) => poolNames.nameOf('model', id) !== null)
+  const checkedIds = carryPick ?? candidates
+
+  /** One candidate toggled (82.14): the pick keeps the source's file order. */
+  function toggleCarry(id: string, on: boolean) {
+    const current = carryPick ?? candidates
+    setCarryPick(
+      on
+        ? candidates.filter((c) => c === id || current.includes(c))
+        : current.filter((c) => c !== id),
+    )
+    setErrors((e) => (e.carry === undefined ? e : { ...e, carry: undefined }))
+  }
+
+  /** The model list behind the in-use marks (82.16): one read for the form's
+   *  life, when the copy radio is first checked; a failure, a malformed body or
+   *  a 401 leaves it unread, no mark and no line, as an optional read. */
+  async function readModelUses() {
+    try {
+      const reply = await call('/api/profiles/model')
+      if (!reply.ok || !Array.isArray(reply.body)) return
+      const uses: Record<string, string[]> = {}
+      for (const row of reply.body) {
+        if (
+          isRecord(row) &&
+          typeof row.id === 'string' &&
+          Array.isArray(row.usedBy)
+        )
+          uses[row.id] = row.usedBy.filter(
+            (user): user is string => typeof user === 'string',
+          )
+      }
+      setModelUses(uses)
+    } catch {
+      // An optional read: no mark, no line.
+    }
+  }
+
   /** The create, the client checks first (26.4, in the CP.3 order the IP6a
    *  review R3 reads): an empty Name first, also when the pool has nothing to
    *  choose; then no server profile chosen, when there is a pool to choose
@@ -701,27 +762,53 @@ function CreateForm({
     const id = name.trim()
     const chosen = server
     const copying = source === 'copy'
-    const next: { id?: string; server?: string; from?: string } = {}
+    const next: {
+      id?: string
+      server?: string
+      from?: string
+      carry?: string
+    } = {}
     if (id === '') next.id = t('field-error-required')
     else if (!copying && servers.length === 0)
       // The pool has nothing to choose (26.4): Create answers the choose check,
       // the server profile being the one thing the profile cannot do without.
       next.server = t('field-error-choose')
     else if (copying && from === '') next.from = t('field-error-choose')
+    // 82.18: the pick's own check, after the source's choose check: with every
+    // candidate unchecked nothing is sent, the words go under the list and the
+    // focus lands on the picker's first checkbox.
+    else if (pickerShown && checkedIds.length === 0)
+      next.carry = t('field-error-choose')
     else if (!copying && chosen === '') next.server = t('field-error-choose')
     if (
       next.id === undefined &&
       next.server === undefined &&
-      next.from === undefined
+      next.from === undefined &&
+      next.carry === undefined
     ) {
       setErrors({})
       setStatus('')
-      void send(id, copying ? { from } : { server: chosen })
+      // 82.15: `carry` rides only once any candidate is unchecked, the checked
+      // ids in the source's file order; an untouched copy posts today's body.
+      void send(
+        id,
+        copying
+          ? checkedIds.length === candidates.length
+            ? { from }
+            : { from, carry: checkedIds }
+          : { server: chosen },
+      )
       return
     }
     // The words are in the DOM, and name the field, before the focus lands
-    // (17b review D1).
-    flushSync(() => setErrors(next))
+    // (17b review D1). The carry error brings the hide flag down in the same
+    // flush (brief 82 section 8, 82.18): the flag only hides the picker, and
+    // the error answers with the list, the words and the focus together, the
+    // pick kept.
+    flushSync(() => {
+      setErrors(next)
+      if (next.carry !== undefined) setCarryHide(false)
+    })
     const note =
       next.server !== undefined && servers.length === 0
         ? noteRef.current?.querySelector('a')
@@ -734,14 +821,16 @@ function CreateForm({
             ? nameId
             : next.from !== undefined
               ? `${nameId}-copy`
-              : serverId,
+              : next.carry !== undefined
+                ? `${nameId}-carry-${candidates[0]}`
+                : serverId,
         )
         ?.focus()
   }
 
   async function send(
     id: string,
-    start: { server: string } | { from: string },
+    start: { server: string } | { from: string; carry?: string[] },
   ) {
     const hashAtSend = window.location.hash
     sendingRef.current = true
@@ -823,6 +912,33 @@ function CreateForm({
       document.getElementById(`${nameId}-copy`)?.focus()
       return
     }
+    // 82.19: the refusal on the carry field lands on the picker: the words
+    // under the list, the focus on its first checkbox, the pick kept, and the
+    // hide flag comes down in the same flush as the error (brief 82 section 8):
+    // the flag only hides the picker. The key the manager answers for a carry
+    // id it refuses names the model; its text names the model from the names
+    // store, never the raw arg, and any other key reads as api-other.
+    if (
+      reply.status === 422 &&
+      key !== undefined &&
+      isRecord(reply.body) &&
+      reply.body.field === 'carry'
+    ) {
+      const args = apiError(reply.body)?.args ?? []
+      const text =
+        key === 'no-instance-profile-model'
+          ? t(
+              'api-no-instance-profile-model',
+              poolNames.nameOf('model', args[0] ?? '') ?? t('name-unread'),
+            )
+          : t('api-other', key)
+      flushSync(() => {
+        setErrors({ carry: text })
+        setCarryHide(false)
+      })
+      document.getElementById(`${nameId}-carry-${candidates[0]}`)?.focus()
+      return
+    }
     setAlert({
       text:
         refusal?.text ??
@@ -877,7 +993,15 @@ function CreateForm({
         <StartFromRadios
           id={nameId}
           source={source}
-          onSource={setSource}
+          onSource={(next) => {
+            setSource(next)
+            // 82.16: the model list behind the marks is read once, when the
+            // copy radio is first checked, and kept for the form's life.
+            if (next === 'copy' && !modelReadRef.current) {
+              modelReadRef.current = true
+              void readModelUses()
+            }
+          }}
           firstLabel={t('instance-profile-source-new')}
           copyLabel={t('instance-profile-source-copy')}
           showCopy={rows.length > 0}
@@ -947,12 +1071,81 @@ function CreateForm({
             hidden={source !== 'copy'}
             onValue={(v) => {
               setFrom(v)
+              // 82.14: a new source resets the pick to every candidate checked.
+              setCarryPick(null)
               setErrors((e) =>
-                e.from === undefined ? e : { ...e, from: undefined },
+                e.from === undefined && e.carry === undefined
+                  ? e
+                  : { ...e, from: undefined, carry: undefined },
               )
               setStatus('')
             }}
           />
+        )}
+        {/* 82.13: the carry picker, below the CopyField: the hide flag, the
+            lead and one row per candidate in the source's file order, each
+            named by the names store and checked, then the in-use mark (82.16).
+            The flag drops the lead and the list from the DOM and back, the
+            pick kept (82.17); the words of a check or a refusal sit under the
+            list (82.18, 82.19). */}
+        {pickerShown && (
+          <>
+            <Check
+              id={`${nameId}-carry-hide`}
+              text={t('instance-profile-models-add-hide')}
+              checked={carryHide}
+              onChange={setCarryHide}
+            />
+            {!carryHide && (
+              <>
+                <p>{t('instance-profile-copy-carried')}</p>
+                <ul className="check-list" role="list">
+                  {candidates.map((id) => {
+                    // The model's users other than the source (82.16): the
+                    // source's own listing is what makes the entry a candidate.
+                    const users = (modelUses?.[id] ?? []).filter(
+                      (user) => user !== from,
+                    )
+                    return (
+                      <li key={id}>
+                        <Check
+                          id={`${nameId}-carry-${id}`}
+                          text={poolNames.nameOf('model', id) ?? ''}
+                          checked={checkedIds.includes(id)}
+                          onChange={(on) => toggleCarry(id, on)}
+                          aria={
+                            errors.carry === undefined
+                              ? undefined
+                              : { 'aria-describedby': `${nameId}-carry-error` }
+                          }
+                        />
+                        {users.length > 0 && (
+                          <span className="muted">
+                            {t('instance-profile-copy-in-use')}
+                            {users.map((user, n) => (
+                              <Fragment key={user}>
+                                {n === 0 ? ' ' : ', '}
+                                <a href={instanceProfileHref(user)}>
+                                  {poolNames.nameOf('instance', user) ??
+                                    t('name-unread')}
+                                </a>
+                              </Fragment>
+                            ))}
+                          </span>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+                {errors.carry !== undefined && (
+                  <FieldError
+                    id={`${nameId}-carry-error`}
+                    text={errors.carry}
+                  />
+                )}
+              </>
+            )}
+          </>
         )}
         <div className="save-actions">
           <button

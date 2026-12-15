@@ -1109,6 +1109,53 @@ const STATES = [
     ],
   },
   {
+    // Brief 82 section 8 (slice S20b-5, 82.23): the create form's carry picker,
+    // `instance-profiles-new-copy`'s chain plus the source chosen: the stub's
+    // `coder` row lists three named models, so the picker shows with the flag,
+    // the lead and the three checked rows, each carrying its in-use mark (the
+    // stub's model rows list `default`, which is not the source). The select is
+    // set by a `script` step: the opens' `fill` writes text inputs, a select
+    // needs its value set through the prototype's setter and a change event,
+    // the way fireEvent.change does. The picker's pieces are `wait` steps of
+    // the chain, not `expect` markers: the check reads a state's `expect`
+    // before its `opens` run, and the picker exists only once the chain has
+    // chosen the source (as `instance-profiles-new-copy` proves its form the
+    // same way). The row count (three) is pinned by the slice's tests.
+    name: 'instance-profiles-new-carry',
+    set: 'session=admin',
+    hash: '#/profiles/instance',
+    expect: [{ selector: '#page-heading', text: S['instance-profiles-title'] }],
+    opens: [
+      {
+        click: 'main button:has(svg path[d="M12 5v14"])',
+        then: 'main form',
+      },
+      {
+        click: `main form label:has-text("${S['instance-profile-source-copy']}")`,
+        then: `main form label:has-text("${S['instance-profile-copy-from']}")`,
+      },
+      {
+        script: () => {
+          const sel = document.querySelector('main form select[id$="-copy"]')
+          const set = Object.getOwnPropertyDescriptor(
+            HTMLSelectElement.prototype,
+            'value',
+          ).set
+          set.call(sel, 'coder')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      { wait: `main form p:text-is("${S['instance-profile-copy-carried']}")` },
+      {
+        wait: `main form label.check:has-text("${S['instance-profile-models-add-hide']}")`,
+      },
+      { wait: 'main form ul.check-list li input[type="checkbox"]' },
+      {
+        wait: `main form ul.check-list li span.muted:has-text("${S['instance-profile-copy-in-use']}")`,
+      },
+    ],
+  },
+  {
     // Brief 26, 26.3, as the IP6a review reads it: the refusal of a delete the
     // bff answers 409 `instance-profile-in-use`. The pool at rest has a row whose
     // trash acts (`coder`: the stub lists no instance running it), and its

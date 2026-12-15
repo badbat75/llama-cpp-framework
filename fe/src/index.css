@@ -3853,6 +3853,15 @@ html:has(.save-bar) {
   position: relative;
 }
 
+/* The carry picker's list and the save bar below it (brief 82 section 8,
+   fe/DESIGN.md): the picker's ul.check-list is the create form's direct child
+   with the bar as its next sibling, and the two meet with no gap; --space-3
+   opens them. The form's direct child is the selector's anchor, so no nested
+   list of another form takes the rule. */
+form > ul.check-list + .save-actions {
+  margin-block-start: var(--space-3);
+}
+
 /* The page's Delete, named by a class of its own (22 D4.30 with the user's
    L2.A2 of 2026-11-26, which moves 22 D4.10's verb from the group's first place
    to its last, and the code review of 2026-11-27, which takes the verb out of

@@ -840,6 +840,10 @@ export const EN: Record<string, string> = {
   'instance-profile-copy-hint':
     "Its server profile and every model with its placement and memory settings are copied. No instance runs the copy until you choose it on an instance's page.",
   'instance-profile-copy-choose': 'Choose an instance profile',
+  // Brief 82 section 8 (slice S20b-5): the create-from picker's lead and the
+  // in-use mark's words.
+  'instance-profile-copy-carried': 'The copy carries:',
+  'instance-profile-copy-in-use': 'In use by',
   'model-profile-copy-from': 'Model profile to copy',
   'model-profile-copy-hint':
     'Every setting of that profile is copied, comments included. No instance profile lists the copy until you add it to one.',
