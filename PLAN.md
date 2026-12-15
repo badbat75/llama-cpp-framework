@@ -148,7 +148,9 @@ manager verb, name rules, locked save, delete cascade, start step, gateway map, 
 The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which
 live in the Shadows of step 31) are written with neutral names, not as one engine's flags, and each engine's render
 translates them into its own (llama-server's flags today). It pays off when a second engine is packaged (step 11
-decoupled the packages, `pai_core::versions::installed` already lists engines). After step 31; the architect designs
+decoupled the packages, `pai_core::versions::installed` already lists engines). The Shadow is the model's form for
+one engine (user, 2026-12-15): its instance profile lives in that engine's config directory, its hardware keys are
+in that engine's terms, and that engine's render joins it with the neutral profile. After step 31; the architect designs
 it first: the neutral vocabulary, the mapping per engine, what happens to a key one engine lacks, and the migration of
 today's `models.ini`.
 
