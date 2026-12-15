@@ -366,6 +366,17 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-common-card': 'Common',
   'instance-profile-entry-common-intro':
     'What is changed most often for one entry: its context, parallel requests, batch sizes, cache types and GPUs. Everything else is in the cards below.',
+  // Brief 86e (86.29 to 86.31): the copy control of the entry page.
+  'instance-profile-entry-copy-open': 'Copy settings from another entry',
+  'instance-profile-entry-copy-from': 'Copy from',
+  'instance-profile-entry-copy-note':
+    "Replaces this entry's context, GPUs, layers, batch and cache in the form with those of the entry you choose, and clears the ones it does not set. Nothing is saved until you press Save changes.",
+  'instance-profile-entry-copy-dirty':
+    'Your unsaved edits on this page are replaced too.',
+  'instance-profile-entry-copy-button': 'Replace settings',
+  'instance-profile-entry-copy-reading': 'Reading {0}…',
+  'instance-profile-entry-copy-done':
+    'Settings of {0} are in the form. Save changes to keep them, or Discard to go back.',
   // The refusal reasons of 26.8 whose sentence section 3 does not give stay out
   // of this mirror: their words are the coder's to write, and
   // InstanceProfiles2.test.tsx reads them from strings/en_US.json with `words`

@@ -26,6 +26,7 @@ import {
   instanceProfileModelEntryDoc,
   modelProfileDoc,
   navigate,
+  quiet,
   reply,
   serverProfileDoc,
   flushEffects,
@@ -640,13 +641,24 @@ test('28 V2b.2 (review B5): an entry whose profile name is unread has the back l
   ).toBe(en('instance-profile-entry-summary', en('name-unread'), SERVER_NAME))
 })
 
-test('28 V2b.3 (review item 4): the entry page names its instance profile from the names store, with no GET of the profile', async () => {
-  const { bff, main } = entryPage()
+test('28 V2b.3 (review item 4, 86.28): the entry page names its instance profile from the names store, and reads the profile once on arrival', async () => {
+  // The profile document carries no name, so the summary's name can only come
+  // from the names store. The one read is the one 86.28 asks for (the other
+  // entries of the profile).
+  const { bff, main } = entryPage({
+    instanceProfile: () => profileDoc({ name: null }),
+  })
   await within(main).findByRole('heading', { level: 1, name: MODEL_NAME })
+  await waitFor(() =>
+    expect(main.textContent ?? '').toContain(
+      en('instance-profile-entry-summary', PROFILE_NAME, SERVER_NAME),
+    ),
+  )
+  await quiet(bff)
   expect(
     bff.to('GET', `/api/profiles/instance/${PROFILE_ID}`),
-    'no read of the profile for its name',
-  ).toHaveLength(0)
+    'the profile read once on arrival, not zero and not twice',
+  ).toHaveLength(1)
 })
 
 test('28 V2b.3 (review A1): the add a model picker with only unnamed unlisted profiles says names-failed, not the none text', async () => {

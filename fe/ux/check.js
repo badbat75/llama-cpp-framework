@@ -2503,6 +2503,55 @@ const STATES = [
     ],
   },
   {
+    // Brief 86 (86.28 to 86.31, 86e): the copy control of the entry page. The
+    // `coder` profile lists two other entries, so the control is drawn; its
+    // button opens the panel with the note, and Replace takes the first other
+    // entry's settings into the form and says so.
+    name: 'instance-profile-entry-copy',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder/models/Qwen3.6-35B-A3B-UD-Q4_K_XL',
+    expect: [
+      {
+        selector: `main button:has-text("${S['instance-profile-entry-copy-open']}")`,
+        message: 'the copy control is drawn on the entry (86.28)',
+      },
+    ],
+    opens: [
+      {
+        click: `main button:has-text("${S['instance-profile-entry-copy-open']}")`,
+        then: `main p:has-text("${S['instance-profile-entry-copy-note']}")`,
+      },
+      {
+        click: `main button:has-text("${S['instance-profile-entry-copy-button']}")`,
+        then: `main [role="status"]:has-text("${S['instance-profile-entry-copy-done'].split('{0}')[1]}")`,
+      },
+    ],
+  },
+  {
+    // Brief 86 (86.32, 86.36, 86e): the same page with the copy's source gone
+    // (`copygone=1`): Replace says the entry is no longer listed, and the panel
+    // stays open.
+    name: 'instance-profile-entry-copy-gone',
+    set: 'session=admin&copygone=1',
+    hash: '#/profiles/instance/coder/models/Qwen3.6-35B-A3B-UD-Q4_K_XL',
+    expect: [
+      {
+        selector: `main button:has-text("${S['instance-profile-entry-copy-open']}")`,
+        message: 'the copy control is drawn on the entry (86.28)',
+      },
+    ],
+    opens: [
+      {
+        click: `main button:has-text("${S['instance-profile-entry-copy-open']}")`,
+        then: `main p:has-text("${S['instance-profile-entry-copy-note']}")`,
+      },
+      {
+        click: `main button:has-text("${S['instance-profile-entry-copy-button']}")`,
+        then: `main [role="status"]:has-text("${S['api-no-instance-profile-model'].split('{0}')[1]}")`,
+      },
+    ],
+  },
+  {
     // Brief 19, 19 G.4 and 19 G.5, on the entry page since brief 26 IP6c (R14):
     // the same page with the split in the file's mode and a ratio the facts read
     // projects to block counts (stub.py `split=layer`, and the model-info read
@@ -7119,7 +7168,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0&copygone=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

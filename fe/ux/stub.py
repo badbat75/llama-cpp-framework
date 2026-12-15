@@ -111,6 +111,11 @@ STATE = {
     # so the page's read again finds values changed elsewhere.
     "conflict": "0",
     "moved": "0",
+    # Brief 86 (86.36, the states `instance-profile-entry-copy` and
+    # `instance-profile-entry-copy-gone` of check.js): `copygone=1` answers the
+    # entry route of the coder profile's second entry, the one the copy's select
+    # starts on, 404 as a list that lost it (86.32).
+    "copygone": "0",
     # Brief 28 V2a (the state `profiles-names-failed` of check.js): `failed`
     # answers GET /api/profiles/names 503, so the names store keeps none.
     "names": "ok",
@@ -1914,6 +1919,14 @@ class Handler(SimpleHTTPRequestHandler):
             model = unquote(p.split("/")[6])
             row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
             if row is None or model not in row["models"]:
+                return self.json(
+                    404, {"key": "no-instance-profile-model", "args": [model]}
+                )
+            if (
+                STATE["copygone"] == "1"
+                and len(row["models"]) > 1
+                and model == row["models"][1]
+            ):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )

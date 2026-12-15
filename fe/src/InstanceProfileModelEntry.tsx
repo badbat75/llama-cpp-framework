@@ -148,6 +148,8 @@ import { t } from './strings.ts'
  * that lends two file paths, and the server profile that names the GPUs. */
 const entryPath = (profile: string, model: string): string =>
   `/api/profiles/instance/${encodeURIComponent(profile)}/models/${encodeURIComponent(model)}`
+const profilePath = (profile: string): string =>
+  `/api/profiles/instance/${encodeURIComponent(profile)}`
 const modelPath = (model: string): string =>
   `/api/profiles/model/${encodeURIComponent(model)}`
 const serverPath = (server: string): string =>
@@ -171,6 +173,21 @@ type Answer =
   | 'signed-out'
   | 'revoked'
 
+/** The entry a read's body holds, `null` when the body holds none. */
+function entryOf(body: unknown): EntryDoc | null {
+  if (
+    !isRecord(body) ||
+    typeof body.server !== 'string' ||
+    typeof body.revision !== 'string' ||
+    !isRecord(body.values)
+  )
+    return null
+  const values: Record<string, string> = {}
+  for (const [key, value] of Object.entries(body.values))
+    if (value !== null) values[key] = String(value)
+  return { server: body.server, revision: body.revision, values }
+}
+
 async function readEntry(
   profile: string,
   model: string,
@@ -182,21 +199,68 @@ async function readEntry(
     if (sessionEnded(reply)) return 'signed-out'
     if (sessionRevoked(reply)) return 'revoked'
     if (reply.status === 404) return 'missing'
-    const body = reply.body
-    if (
-      !reply.ok ||
-      !isRecord(body) ||
-      typeof body.server !== 'string' ||
-      typeof body.revision !== 'string' ||
-      !isRecord(body.values)
-    )
-      return 'failed'
-    const values: Record<string, string> = {}
-    for (const [key, value] of Object.entries(body.values))
-      if (value !== null) values[key] = String(value)
-    return { doc: { server: body.server, revision: body.revision, values } }
+    const doc = entryOf(reply.body)
+    if (!reply.ok || doc === null) return 'failed'
+    return { doc }
   } catch {
     return 'failed'
+  }
+}
+
+/** What the copy's read of the chosen entry answered (86.31, 86.32). */
+type CopyRead =
+  | { kind: 'doc'; doc: EntryDoc }
+  | { kind: 'missing' }
+  | { kind: 'signed-out' }
+  | { kind: 'revoked' }
+  | { kind: 'refused'; key: string }
+  | { kind: 'none' }
+
+/** The chosen entry's values, read for the copy (86.31). A refusal names its
+ * key when the reply carries one; a read that answered nothing is `none`. */
+async function readCopy(profile: string, model: string): Promise<CopyRead> {
+  try {
+    const reply = await call(entryPath(profile, model))
+    if (sessionEnded(reply)) return { kind: 'signed-out' }
+    if (sessionRevoked(reply)) return { kind: 'revoked' }
+    if (reply.status === 404) return { kind: 'missing' }
+    const doc = entryOf(reply.body)
+    if (reply.ok && doc !== null) return { kind: 'doc', doc }
+    const key = apiError(reply.body)?.key
+    return key === undefined ? { kind: 'none' } : { kind: 'refused', key }
+  } catch {
+    return { kind: 'none' }
+  }
+}
+
+/** The status line's words of a refused copy (86.32). */
+function copyRefusalText(read: CopyRead, name: string): string {
+  switch (read.kind) {
+    case 'missing':
+      return t('api-no-instance-profile-model', name)
+    case 'signed-out':
+      return t('session-ended-retry')
+    case 'revoked':
+      return t('session-revoked')
+    case 'refused':
+      return t('api-other', read.key)
+    default:
+      return t('request-failed')
+  }
+}
+
+/** The model ids the instance profile lists, in the file's order: `null` when
+ * the read answers none (86.28, the control is then not drawn). */
+async function readModels(profile: string): Promise<string[] | null> {
+  try {
+    const reply = await call(profilePath(profile))
+    const body = reply.body
+    if (!reply.ok || !isRecord(body) || !Array.isArray(body.models)) return null
+    return body.models.flatMap((row) =>
+      isRecord(row) && typeof row.id === 'string' ? [row.id] : [],
+    )
+  } catch {
+    return null
   }
 }
 
@@ -209,6 +273,8 @@ type Beside = {
   modelInfo: ModelInfoRead
   fromModel: Record<string, string>
   devices: ServerGpus
+  /** The model ids the instance profile lists (86e); `null` when unread. */
+  models: string[] | null
 }
 
 /** The keys of the model profile that the entry's rules follow: its model
@@ -316,11 +382,12 @@ function limitedProbe(
 async function readAll(profile: string, model: string): Promise<Answer> {
   const entry = await readEntry(profile, model)
   if (typeof entry === 'string') return entry
-  const [probe, modelInfo, fromModel, devices] = await Promise.all([
+  const [probe, modelInfo, fromModel, devices, models] = await Promise.all([
     readGpuProbe(),
     readModelInfo(model),
     readFromModel(model),
     readServerDevices(entry.doc.server),
+    readModels(profile),
   ])
   return {
     doc: entry.doc,
@@ -329,6 +396,7 @@ async function readAll(profile: string, model: string): Promise<Answer> {
       modelInfo,
       fromModel,
       devices,
+      models,
     },
   }
 }
@@ -563,6 +631,149 @@ function Sentence({ text, link }: { text: string; link: ReactNode }) {
       {before}
       {link}
       {after}
+    </>
+  )
+}
+
+/** The ids of the copy control (86e) from the form's id base. */
+function copyIds(base: string) {
+  return {
+    button: `${base}-copy-open`,
+    panel: `${base}-copy-panel`,
+    title: `${base}-copy-title`,
+    select: `${base}-copy-from`,
+    note: `${base}-copy-note`,
+    replace: `${base}-copy-replace`,
+  }
+}
+
+/** The copy control of 86e (86.29 to 86.35): the button, the panel it opens in
+ * place, and the done line that stays after the panel closes. The state is the
+ * form's; this draws it and reports the presses. */
+function CopyControl({
+  base,
+  options,
+  picked,
+  dirty,
+  open,
+  busy,
+  status,
+  signIn,
+  done,
+  onOpen,
+  onClose,
+  onPick,
+  onReplace,
+  onSignIn,
+}: {
+  base: string
+  /** One per other entry of the profile, in the file's order. */
+  options: { id: string; name: string }[]
+  picked: string
+  /** The form has unsaved edits: the note says the copy replaces them too. */
+  dirty: boolean
+  open: boolean
+  /** A read runs: Replace is aria-disabled. */
+  busy: boolean
+  /** The panel's status line. */
+  status: string
+  /** A 401: the panel offers the sign-in. */
+  signIn: boolean
+  /** The line the last copy left, read once the panel is closed. */
+  done: string
+  onOpen: () => void
+  onClose: () => void
+  onPick: (id: string) => void
+  onReplace: () => void
+  onSignIn: () => void
+}) {
+  const ids = copyIds(base)
+  const text = t('instance-profile-entry-copy-open')
+  // The select takes the focus when the panel opens (86.30).
+  useEffect(() => {
+    if (open) document.getElementById(ids.select)?.focus()
+  }, [open, ids.select])
+  return (
+    <>
+      <p>
+        <button
+          type="button"
+          id={ids.button}
+          className="secondary icon-button-gap"
+          aria-expanded={open}
+          aria-controls={open ? ids.panel : undefined}
+          onClick={() => (open ? onClose() : onOpen())}
+        >
+          <Icon name="copy" />
+          {text}
+        </button>
+      </p>
+      <p role="status">{done}</p>
+      {open && (
+        <div
+          id={ids.panel}
+          className="confirm-group"
+          role="group"
+          aria-labelledby={ids.title}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose()
+          }}
+        >
+          <h3 id={ids.title}>{text}</h3>
+          <div className="field">
+            <div className="field-label">
+              <label htmlFor={ids.select}>
+                {t('instance-profile-entry-copy-from')}
+              </label>
+            </div>
+            <div className="field-control">
+              <select
+                id={ids.select}
+                value={picked}
+                aria-describedby={ids.note}
+                onChange={(e) => onPick(e.currentTarget.value)}
+              >
+                {options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              <p id={ids.note}>
+                {t('instance-profile-entry-copy-note')}
+                {dirty ? ` ${t('instance-profile-entry-copy-dirty')}` : ''}
+              </p>
+            </div>
+          </div>
+          <p role="status">{status}</p>
+          {signIn && (
+            <p>
+              <button type="button" className="secondary" onClick={onSignIn}>
+                {t('session-sign-in')}
+              </button>
+            </p>
+          )}
+          <div className="save-actions">
+            <button
+              type="button"
+              id={ids.replace}
+              className="primary"
+              aria-disabled={busy || undefined}
+              onClick={onReplace}
+            >
+              {t('instance-profile-entry-copy-button')}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              aria-disabled={busy || undefined}
+              onClick={onClose}
+            >
+              {t('create-cancel')}
+            </button>
+          </div>
+        </div>
+      )}
     </>
   )
 }
@@ -832,6 +1043,23 @@ function Content({
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   // The jump list is closed every time the form mounts (H10.2).
   const [jumpOpen, setJumpOpen] = useState(false)
+  // 86e: the instance profile's entries (read on arrival, 86.28) and the copy
+  // panel: open, the entry picked, its status line, a read running, the done line.
+  const [models, setModels] = useState<string[] | null>(beside.models)
+  const [copyPanel, setCopyPanel] = useState({
+    open: false,
+    pick: '',
+    status: '',
+    signIn: false,
+    busy: false,
+    done: '',
+  })
+  // A Replace press while the chosen entry is read sends nothing (86.31).
+  const copying = useRef(false)
+  const others = (models ?? []).filter((id) => id !== model)
+  const picked = others.includes(copyPanel.pick)
+    ? copyPanel.pick
+    : (others[0] ?? '')
   const fields = useFieldErrors<string>()
   const { probe, modelInfo, fromModel, devices } = beside
   const names = useNames()
@@ -1649,6 +1877,78 @@ function Content({
     focusClash(key)
   }
 
+  /** The entry's name as the copy says it (`name-unread` for one with none). */
+  function copyNameOf(id: string): string {
+    return names.nameOf('model', id) ?? t('name-unread')
+  }
+
+  /** Opens the panel in place (86.30); the done line of a copy goes. */
+  function copyOpen() {
+    setCopyPanel((c) => ({
+      ...c,
+      open: true,
+      status: '',
+      signIn: false,
+      done: '',
+    }))
+  }
+
+  /** Closes the panel and returns the focus to its button (86.30). Nothing
+   * closes while a read runs. */
+  function copyClose() {
+    if (copying.current) return
+    setCopyPanel((c) => ({ ...c, open: false, status: '', signIn: false }))
+    document.getElementById(copyIds(fid).button)?.focus()
+  }
+
+  /** Replace (86.31, 86.32): reads the chosen entry, takes its values whole
+   * into the form (unsaved until Save changes), then closes the panel. */
+  async function copyReplace() {
+    const source = picked
+    if (copying.current || source === '') return
+    const name = copyNameOf(source)
+    // The press holds the focus on Replace, whatever the browser did with the click.
+    document.getElementById(copyIds(fid).replace)?.focus()
+    copying.current = true
+    setCopyPanel((c) => ({
+      ...c,
+      busy: true,
+      signIn: false,
+      status: t('instance-profile-entry-copy-reading', name),
+    }))
+    const read = await readCopy(profile, source)
+    copying.current = false
+    if (read.kind === 'doc') {
+      reinit(read.doc.values)
+      setCopyPanel((c) => ({
+        ...c,
+        open: false,
+        busy: false,
+        status: '',
+        done: t('instance-profile-entry-copy-done', name),
+      }))
+      document.getElementById(copyIds(fid).button)?.focus()
+      return
+    }
+    setCopyPanel((c) => ({
+      ...c,
+      busy: false,
+      status: copyRefusalText(read, name),
+      signIn: read.kind === 'signed-out',
+    }))
+    // The entry is gone: the profile is read again and its option drops (86.32).
+    if (read.kind === 'missing') {
+      const list = await readModels(profile)
+      setModels((prev) => (list ?? prev)?.filter((id) => id !== source) ?? null)
+    }
+  }
+
+  /** Sign in from the panel (86.32): the dialog gives the focus back to Replace. */
+  function copySignIn() {
+    offerControl.current = copyIds(fid).replace
+    askSignIn.open()
+  }
+
   return (
     <>
       {/* 86.16: the arrival notice of a copy comes first. The slot is always
@@ -1725,6 +2025,25 @@ function Content({
           <p role="alert" className="alert">
             {t('server-edits-dropped')}
           </p>
+        )}
+        {/* 86.28: the control is drawn only when another entry is listed. */}
+        {others.length > 0 && (
+          <CopyControl
+            base={fid}
+            options={others.map((id) => ({ id, name: copyNameOf(id) }))}
+            picked={picked}
+            dirty={dirty}
+            open={copyPanel.open}
+            busy={copyPanel.busy}
+            status={copyPanel.status}
+            signIn={copyPanel.signIn}
+            done={copyPanel.done}
+            onOpen={copyOpen}
+            onClose={copyClose}
+            onPick={(id) => setCopyPanel((c) => ({ ...c, pick: id }))}
+            onReplace={() => void copyReplace()}
+            onSignIn={copySignIn}
+          />
         )}
         {/* The jump list of the cards the page draws: a list of buttons that
             move the focus to a card's heading, opened below 1280 px by its

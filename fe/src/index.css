@@ -4156,6 +4156,14 @@ form > ul.check-list + .save-actions {
   gap: var(--space-2);
 }
 
+/* Brief 86 slice 86e (the designer's review of the copy button): a button that
+   holds an icon beside its words gets the same icon gap as the icon rules above. */
+.icon-button-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* The Search dialog's results (brief 38, 38 S.4, S.12): one full-width button
    per repo, never a pill (a pill of several lines draws an oval), --space-2
    apart; its text on the left breaks an id with no break point, the chevron at
