@@ -55,11 +55,15 @@ and exit 1.
 One line per failing state (browser, width, theme, state, the axe rule ids, the
 overflow, `not rendered`, a `click` that never opened, or what a stored choice
 left unseen; the theme of a stored pass is tagged `light+dark`, a line of the
-text pass names its mode `200%` or `200%+1.4.12`), printed in the fixed browser
-order (chromium, firefox, webkit) whatever order the parallel browsers finished
-in, then a summary
-line naming the browsers that ran.
-Exit 0 with nothing failing, 1 otherwise. A browser that does not start is
+text pass names its mode `200%` or `200%+1.4.12`), each printed as it is found,
+the three browsers interleaved, and one `progress:` line per state (browser,
+width, theme, state, its number and its milliseconds, ` failed` when the state
+failed). The run always ends with a `summary:` line, on every path (the normal
+end, a throw, a kill by signal): the browsers that ran and the skipped, the
+states per browser and the failing count.
+Exit 0 with nothing failing, 1 otherwise; a kill by signal exits 1. A hung
+browser fails its setup (the CSP proof and the two theme reads) on the 120 s
+bound, in one line, and its states are not run. A browser that does not start is
 reported and skipped: the check still runs on the others and a skipped browser
 is no failure. When no browser starts, nothing has been checked: the run says
 `no browser started: nothing was checked` and exits 1. Node 18 or newer: the
