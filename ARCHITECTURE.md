@@ -1585,7 +1585,7 @@ changed `model` must be in the manager's walk (`ModelFilesAs`, asked once per sa
 `model-profile-bad-source`. The manager adds nothing: a `pai` member may already name any path through
 `pai` (the same trust). The Hugging Face half (`hf-repo` plus `hf-file` checked against the cached
 listing, `model-profile-file-not-listed`, the user accepting a save failing while HF is unreachable)
-is history since CM4.
+is gone since CM4b: `model-profile-file-not-listed` no longer exists, and the bff fetches nothing at a save.
 
 **(8) Decisions (user, 2026-11-21): the recommended answer to each.** 1. Public repos only now; the
 token with item 13's machine-wide state (became (9) M5). 2. Every models folder of the node's server

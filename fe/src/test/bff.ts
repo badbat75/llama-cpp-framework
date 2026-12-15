@@ -1069,8 +1069,6 @@ export const EN: Record<string, string> = {
     'Save removes the download hf-repo-draft = {0} and its file. Pick a drafter file to keep a draft model.',
   'api-model-profile-model-not-listed':
     '{0} is no longer in the models folder. Read the folder again and pick a file.',
-  'api-model-profile-file-not-listed':
-    '{1} is no longer a file of {0}. Show quants again and pick one.',
   'api-model-profile-bad-source':
     'Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.',
   'api-model-profile-bad-draft-source':

@@ -206,9 +206,7 @@ fn curl_failure(code: i32, stderr: &str) -> HfError {
 }
 
 /// The route's refusal: the design's key, the args its text fills, and the
-/// status the key answers with (section (5)). The model profile save answers
-/// the same keys ([`Refused::save_response`]), so the listing of slice M2 and
-/// the save of slice M3b speak one key list.
+/// status the key answers with (section (5)).
 pub(crate) struct Refused {
     status: StatusCode,
     key: &'static str,
@@ -315,23 +313,6 @@ impl Refused {
         )
             .into_response()
     }
-
-    /// The same key and args, at the status a model profile save gives (slice
-    /// M3b): the save has handed nothing over to write, so a listing that never
-    /// reached Hugging Face, and a node with no `curl` to reach it with, answer
-    /// the 503 every read that cannot answer gives, not the 504 of a write whose
-    /// outcome is unknown. HF's own refusals keep the status of `response`.
-    pub(crate) fn save_response(&self) -> Response {
-        let status = match self.key {
-            "hf-unreachable" | "hf-tool-missing" => StatusCode::SERVICE_UNAVAILABLE,
-            _ => self.status,
-        };
-        (
-            status,
-            axum::Json(serde_json::json!({ "key": self.key, "args": self.args })),
-        )
-            .into_response()
-    }
 }
 
 /// One repo's tree as the cache keeps it: the commit the tree was listed at,
@@ -367,9 +348,8 @@ pub(crate) fn none() -> TokenOf {
 }
 
 /// The route's state, shared by every request of one router: the fetch, the
-/// clock the cache ages by, the cache, and the slots a listing takes. The model
-/// profile save shares it with the route, so a repo the picker listed is checked
-/// against that listing (slice M3b, [`file_is_listed`]).
+/// clock the cache ages by, the cache, and the slots a listing takes. Shared with
+/// the files route and the account only.
 pub(crate) struct Hf {
     fetch: Arc<dyn Fetch + Send + Sync>,
     clock: Clock,
@@ -566,8 +546,8 @@ impl Hf {
 }
 
 /// The listing state of one router, from its fetch and the clock its cache ages
-/// by: the router hands it to `routes` and to the model profile save, so the two
-/// read one cache.
+/// by: the router hands it to `routes` and to the account, so the two read one
+/// cache.
 pub(crate) fn state(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock, token: TokenOf) -> Arc<Hf> {
     Arc::new(Hf::new(fetch, clock, token))
 }
@@ -682,48 +662,6 @@ fn search_rows(fetch: &dyn Fetch, url: &str) -> Result<serde_json::Value, Refuse
         })
         .collect();
     Ok(serde_json::json!({ "repos": repos, "more": more }))
-}
-
-/// The listing of `spec`'s repo as a save checks a projector or a repo draft
-/// against it (ARCHITECTURE.md "(11)", (c)): the document `GET /api/hf/files`
-/// answers, through this cache, so its `projectors`, `drafters` and `files` rows
-/// are the ones the page offered. Its failures are this module's refusals.
-pub(crate) async fn repo_listing(
-    hf: &Arc<Hf>,
-    spec: &RepoSpec,
-) -> Result<serde_json::Value, Refused> {
-    let tree = hf.tree(&spec.repo).await?;
-    document(&tree, spec)
-}
-
-/// The save's check of a `hf-file` (slice M3b of "Choosing the model file on the
-/// web"): `true` when `file` is one of `repo`'s listing, read through this
-/// cache, warm when the picker listed the repo just before the save; `false`
-/// when the listing answered and names no such file. The listing's own failures
-/// are this module's refusals, as on the route, and the save answers them at
-/// [`Refused::save_response`].
-pub(crate) async fn file_is_listed(hf: &Arc<Hf>, repo: &str, file: &str) -> Result<bool, Refused> {
-    let tree = hf.tree(repo).await?;
-    Ok(tree.files.iter().any(|kept| kept.path == file))
-}
-
-/// The save's check of a `hf-repo-draft`: `true` when `sent` is the `hf-repo`
-/// value of a candidate of `repo`'s listing that needs no `hf-file`, read through
-/// this cache. A tag naming no candidate is `false`, as is a shared tag.
-pub(crate) async fn repo_is_listed(hf: &Arc<Hf>, repo: &str, sent: &str) -> Result<bool, Refused> {
-    let tree = hf.tree(repo).await?;
-    let Ok(spec) = pai_core::hf::parse_spec(repo) else {
-        return Ok(false);
-    };
-    let doc = match document(&tree, &spec) {
-        Ok(doc) => doc,
-        Err(_) => return Ok(false),
-    };
-    Ok(doc["files"].as_array().is_some_and(|files| {
-        files
-            .iter()
-            .any(|file| file["value"]["hf-repo"] == sent && file["value"].get("hf-file").is_none())
-    }))
 }
 
 /// The answer to `GET /api/hf/files?repo=<id>`: 401 `session-required` with

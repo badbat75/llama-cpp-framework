@@ -414,6 +414,65 @@ impl Outcome {
     }
 }
 
+/// The manager's refusal of a write holding a download key, as the real
+/// `checks::download_key` words it: its one value is the key as written.
+fn download_key_refusal(key: &str) -> Outcome {
+    Outcome::Invalid {
+        key: "model-profile-download-key",
+        values: vec![key.to_string()],
+    }
+}
+
+/// What is wrong with one CM4b case, as lines (empty when it is right): the
+/// answer is the manager's `model-profile-download-key` refusal for `key` (422,
+/// `args` the key, `field` the key), Hugging Face was asked for nothing, the
+/// write reached the manager once and the file is still `base`. Nothing
+/// panics, so a table collects every red case and asserts once
+/// ([`assert_no_problems`]).
+fn download_key_problems(
+    case: &str,
+    rep: &Reply,
+    key: &str,
+    app: &HfApp,
+    base: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let doc: Value = serde_json::from_str(&rep.body).unwrap_or(Value::Null);
+    if rep.status != StatusCode::UNPROCESSABLE_ENTITY
+        || doc["key"] != json!("model-profile-download-key")
+        || doc["args"] != json!([key])
+        || doc["field"] != json!(key)
+    {
+        out.push(format!(
+            "{case}: not the manager's download-key refusal for {key}: {} {}",
+            rep.status, rep.body
+        ));
+    }
+    if !app.hf_asked().is_empty() {
+        out.push(format!("{case}: fetched {:?}", app.hf_asked()));
+    }
+    if app.app.writes().len() != 1 {
+        out.push(format!(
+            "{case}: {} write(s) reached the manager, wanted 1",
+            app.app.writes().len()
+        ));
+    }
+    if app.app.file_text(MODELS).as_deref() != Some(base) {
+        out.push(format!("{case}: the file changed"));
+    }
+    out
+}
+
+/// The one assertion of a table: every red case is in the message.
+fn assert_no_problems(problems: Vec<String>) {
+    assert!(
+        problems.is_empty(),
+        "{} problem(s):\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
 type Log = Arc<Mutex<Vec<String>>>;
 
 /// The principal every connect was asked for, in order: `None` is a call the
@@ -1333,21 +1392,11 @@ impl Reply {
         );
     }
 
-    /// CM4 (decision 6): a save holding a download key is refused with 422 and
-    /// the key; the args and the field are not pinned here.
-    fn assert_download_key_refused(&self) {
-        assert_eq!(
-            self.status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "{}",
-            self.body
-        );
-        assert_eq!(
-            self.json()["key"],
-            json!("model-profile-download-key"),
-            "{}",
-            self.body
-        );
+    /// CM4b: the manager's rule-6 refusal as the real manager words it (its
+    /// `args` are the download key as written), relayed as the bff's usual 422
+    /// for a manager refusal, the field the key itself.
+    fn assert_download_key_for(&self, key: &str) {
+        self.assert_refused("model-profile-download-key", &[key], key);
     }
 
     /// A 422 value refusal: `{"key", "args", "field"}`, the key the form marks
@@ -1503,15 +1552,6 @@ impl App {
     /// Answer the write at `position` (1-based) with `outcome`, the others land.
     fn set_write_outcome_at(&self, position: usize, outcome: Outcome) {
         *self.live.write_outcome_at.lock().unwrap() = Some((position, outcome));
-    }
-
-    /// The node's models folder the manager answers the listing with.
-    fn set_models_dir(&self, dir: &str) {
-        *self
-            .live
-            .models_dir
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(dir.to_string());
     }
 
     /// Refuse the write of `user`: the member of `pai` removed between the read
@@ -3583,37 +3623,32 @@ async fn save_a_listed_model_writes_it_and_drops_the_hf_keys() {
     );
 }
 
-/// A repo and a file of its listing are checked, then refused: a download key is
-/// in no save (CM4, decision 6). The cache is warm, the picker having just listed
-/// the repo, so the save asks Hugging Face for nothing.
+/// A repo and a file of its listing: a download key is in no save (CM4,
+/// decision 6). The cache is COLD: the bff does not list the repo, it sends the
+/// write and relays the manager's refusal (CM4b), so Hugging Face is asked for
+/// nothing.
 #[tokio::test]
 async fn save_a_listed_repo_and_file_is_refused_as_a_download_key() {
     let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    // The manager refuses the write (CM4, decision 6); the bff relays its answer.
-    app.app.set_write_outcome(Outcome::Invalid {
-        key: "model-profile-download-key",
-        values: Vec::new(),
-    });
-    app.warm_hf().await;
-    let warmed = app.hf_asked().len();
-    assert_eq!(warmed, 2, "the picker's listing asked the two GETs");
+    app.app.set_write_outcome(download_key_refusal("hf-repo"));
     app.save_alpha(json!({
         "model": null,
         "hf-repo": "o/r:Q4_K_M",
         "hf-file": REPO_FILE,
     }))
     .await
-    .assert_download_key_refused();
+    .assert_download_key_for("hf-repo");
     assert_eq!(
         app.app.file_text(MODELS).as_deref(),
         Some(FILE_ON),
         "CM4: a save holding `hf-repo` writes nothing, the section keeps its file"
     );
-    assert_eq!(
-        app.hf_asked().len(),
-        warmed,
-        "the save read the cached listing: Hugging Face was asked for nothing more"
+    assert!(
+        app.hf_asked().is_empty(),
+        "CM4b: the save fetched nothing: {:?}",
+        app.hf_asked()
     );
+    assert_eq!(app.app.writes().len(), 1, "the write reached the manager");
 }
 
 /// A `model` the manager's listing does not name is refused, naming the path,
@@ -3639,128 +3674,76 @@ async fn save_an_unlisted_model_path_is_refused_with_nothing_written() {
     );
 }
 
-/// An `hf-file` that is not a file of the repo's listing is refused, naming the
-/// repo and the file. The cache is cold, so the save lists the repo itself,
-/// through M2's fetch, and writes nothing.
+/// An `hf-file` that is not a file of the repo's listing is no longer looked up
+/// (CM4b): the manager's download-key refusal is the answer, nothing fetched.
 #[tokio::test]
-async fn save_an_unlisted_repo_file_is_refused_with_nothing_written() {
+async fn save_an_unlisted_repo_file_is_the_managers_download_key_refusal_and_fetches_nothing() {
     let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.app.set_write_outcome(download_key_refusal("hf-repo"));
     app.save_alpha(json!({
         "model": null,
         "hf-repo": "o/r:Q4_K_M",
         "hf-file": "nope.gguf",
     }))
     .await
-    .assert_refused(
-        "model-profile-file-not-listed",
-        &[REPO, "nope.gguf"],
-        "hf-file",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    .assert_download_key_for("hf-repo");
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
-    assert_eq!(
-        app.hf_asked().len(),
-        2,
-        "the save listed the repo through M2's fetch: {:?}",
+    assert!(
+        app.hf_asked().is_empty(),
+        "no listing fetched: {:?}",
         app.hf_asked()
     );
+    assert_eq!(app.app.writes().len(), 1, "the write reached the manager");
 }
 
 /// A changed `hf-repo` with the `hf-file` left exactly as the section holds it
-/// (M3b review D2): the file was listed in the repo the section named, so
-/// "unchanged" proves nothing about the NEW repo. The save checks it against the
-/// new repo's listing: it is not there, so the refusal names the new repo and
-/// the file, and nothing is written.
+/// (M3b review D2, CM4b): the bff no longer checks the file against either
+/// repo's listing, whether the new listing holds it or not. The save is the
+/// manager's download-key refusal and nothing is fetched.
 #[tokio::test]
-async fn m3b_review_d2_a_changed_repo_checks_the_unchanged_file_against_the_new_listing() {
-    let app = app_with_hf(
-        FILE_ON_HF,
-        FILE_OFF,
-        vec![(200, refs_json()), (200, other_tree_json())],
-    );
-    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
-    app.app
-        .save_on_revision(
-            ALPHA,
-            &revision,
-            json!({ "model": null, "hf-repo": "n/r:Q8_0", "hf-file": REPO_FILE }),
-        )
-        .await
-        .assert_refused(
-            "model-profile-file-not-listed",
-            &[OTHER_REPO, REPO_FILE],
-            "hf-file",
-        );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(
-        app.app.file_text(MODELS).as_deref(),
-        Some(FILE_ON_HF),
-        "the section keeps the repo and the file it had"
-    );
-    let asked = app.hf_asked();
-    assert_eq!(
-        asked.len(),
-        2,
-        "the save listed the repo it is writing: {asked:?}"
-    );
-    assert!(
-        asked.iter().all(|url| url.contains(OTHER_REPO))
-            && !asked.iter().any(|url| url.contains(REPO)),
-        "the listing asked is the NEW repo's, not the one the section held: {asked:?}"
-    );
+async fn m3b_review_d2_a_changed_repo_with_the_held_file_is_the_managers_refusal_and_fetches_nothing(
+) {
+    let mut problems = Vec::new();
+    for (case, answers) in [
+        (
+            "the new listing lacks the file",
+            vec![(200, refs_json()), (200, other_tree_json())],
+        ),
+        ("the new listing holds the file", hf_answers()),
+    ] {
+        let app = app_with_hf(FILE_ON_HF, FILE_OFF, answers);
+        app.app.set_write_outcome(download_key_refusal("hf-repo"));
+        let rep = app
+            .app
+            .save_on_revision(
+                ALPHA,
+                &rev(MODELS, FILE_ON_HF, ALPHA),
+                json!({ "model": null, "hf-repo": "n/r:Q8_0", "hf-file": REPO_FILE }),
+            )
+            .await;
+        problems.extend(download_key_problems(
+            case, &rep, "hf-repo", &app, FILE_ON_HF,
+        ));
+    }
+    assert_no_problems(problems);
 }
 
-/// The other half of the same rule (M3b review D2): the file IS one of the new
-/// repo's listing, so the listing check passes; the save is still refused, the
-/// changed `hf-repo` being a download key (CM4, decision 6).
+/// A repo id `parse_spec` would refuse is no longer the bff's to judge (CM4b):
+/// the save is the manager's single refusal, `model-profile-download-key`, and
+/// nothing is fetched.
 #[tokio::test]
-async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_is_refused() {
-    let app = app_with_hf(FILE_ON_HF, FILE_OFF, hf_answers());
-    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
-    // The manager refuses the changed repo's write (CM4); the bff relays it.
-    app.app.set_write_outcome(Outcome::Invalid {
-        key: "model-profile-download-key",
-        values: Vec::new(),
-    });
-    app.app
-        .save_on_revision(
-            ALPHA,
-            &revision,
-            json!({ "model": null, "hf-repo": "n/r:Q8_0", "hf-file": REPO_FILE }),
-        )
-        .await
-        .assert_download_key_refused();
-    assert_eq!(
-        app.app.file_text(MODELS).as_deref(),
-        Some(FILE_ON_HF),
-        "CM4: a changed `hf-repo` is a download key in a save: refused, the section keeps its repo"
-    );
-    let asked = app.hf_asked();
-    assert_eq!(
-        asked.len(),
-        2,
-        "the save listed the new repo through M2's fetch: {asked:?}"
-    );
-    assert!(
-        asked.iter().all(|url| url.contains(OTHER_REPO)),
-        "the listing asked is the new repo's: {asked:?}"
-    );
-}
-
-/// A repo id the rule refuses is refused with M2's key, and nothing is fetched:
-/// a hostile id never reaches the network.
-#[tokio::test]
-async fn save_an_invalid_repo_is_refused_and_fetches_nothing() {
+async fn save_an_invalid_repo_is_the_managers_download_key_refusal_and_fetches_nothing() {
     let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.app.set_write_outcome(download_key_refusal("hf-repo"));
     app.save_alpha(json!({ "model": null, "hf-repo": "not-a-repo" }))
         .await
-        .assert_refused("hf-repo-invalid", &["not-a-repo"], "hf-repo");
+        .assert_download_key_for("hf-repo");
     assert!(
         app.hf_asked().is_empty(),
-        "nothing fetched for an id the rule refuses: {:?}",
+        "nothing fetched: {:?}",
         app.hf_asked()
     );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.writes().len(), 1, "the write reached the manager");
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
 }
 
@@ -3820,57 +3803,6 @@ async fn save_leaving_an_out_of_folder_model_untouched_saves() {
         "an unchanged model is not checked against the listing: {:?}",
         app.calls()
     );
-}
-
-/// Hugging Face was never reached at a changed `hf-file`: the save answers M2's
-/// key for that, at 503, and writes nothing, so the file keeps the source it
-/// had.
-#[tokio::test]
-async fn save_a_changed_hf_file_while_hf_is_unreachable_is_refused() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    app.fetch.fail_next(1);
-    app.save_alpha(json!({
-        "model": null,
-        "hf-repo": "o/r:Q4_K_M",
-        "hf-file": REPO_FILE,
-    }))
-    .await
-    .assert_error(StatusCode::SERVICE_UNAVAILABLE, "hf-unreachable");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
-}
-
-/// HF's 404 at a changed `hf-file` is M2's `hf-repo-unavailable`, with the repo
-/// as its arg, and nothing written.
-#[tokio::test]
-async fn save_a_changed_hf_file_while_hf_answers_404_is_refused() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, vec![(404, json!({}).to_string())]);
-    app.save_alpha(json!({
-        "model": null,
-        "hf-repo": "o/r:Q4_K_M",
-        "hf-file": REPO_FILE,
-    }))
-    .await
-    .assert_error_with_args(StatusCode::NOT_FOUND, "hf-repo-unavailable", &[REPO]);
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
-}
-
-/// A 3xx at a changed `hf-file` is M2's `hf-repo-moved`: the listing stops at
-/// the bff and no request reaches the host the answer names. Nothing is
-/// written.
-#[tokio::test]
-async fn save_a_changed_hf_file_while_hf_redirects_is_refused() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, vec![(302, String::new())]);
-    app.save_alpha(json!({
-        "model": null,
-        "hf-repo": "o/r:Q4_K_M",
-        "hf-file": REPO_FILE,
-    }))
-    .await
-    .assert_error_with_args(StatusCode::BAD_GATEWAY, "hf-repo-moved", &[REPO]);
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
 }
 
 // ── V2d: a save that does not send the name keeps it ─────────────────────
@@ -4018,18 +3950,6 @@ async fn k2_an_untouched_out_of_folder_mmproj_and_draft_are_not_checked() {
     );
 }
 
-/// 38 K.3: a draft repo that fails `parse_spec` is 422 `hf-repo-invalid`,
-/// field `hf-repo-draft`, with nothing fetched.
-#[tokio::test]
-async fn k3_an_invalid_draft_repo_is_refused_and_fetches_nothing() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    app.save_alpha(json!({ "hf-repo-draft": "not-a-repo" }))
-        .await
-        .assert_refused("hf-repo-invalid", &["not-a-repo"], "hf-repo-draft");
-    assert!(app.hf_asked().is_empty(), "{:?}", app.hf_asked());
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
 /// 38 K.3: a draft quant of the listing (a candidate with no `hf-file`) saves
 /// from the warm cache, Hugging Face asked for nothing more.
 #[tokio::test]
@@ -4043,55 +3963,6 @@ async fn k3_a_listed_draft_quant_saves_from_the_cache() {
         .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
     assert_eq!(app.hf_asked().len(), warmed);
-}
-
-/// 38 K.3: a tag naming no candidate is 422 `model-profile-file-not-listed`
-/// `[repo, tag]`, field `hf-repo-draft`.
-#[tokio::test]
-async fn k3_an_unlisted_draft_tag_is_refused_with_nothing_written() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q8_0" }))
-        .await
-        .assert_refused(
-            "model-profile-file-not-listed",
-            &[REPO, "Q8_0"],
-            "hf-repo-draft",
-        );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
-}
-
-/// 38 K.3: a tag shared by two files has an `hf-file` in its listing value, so
-/// the repo key alone does not name it: refused the same way.
-#[tokio::test]
-async fn k3_a_draft_tag_shared_by_two_files_is_refused() {
-    let tree = json!([
-        {"type": "file", "path": "a-Q4_K_M.gguf",
-         "lfs": {"oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "size": 1000}},
-        {"type": "file", "path": "b-Q4_K_M.gguf",
-         "lfs": {"oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "size": 1000}}
-    ])
-    .to_string();
-    let app = app_with_hf(FILE_ON, FILE_OFF, vec![(200, refs_json()), (200, tree)]);
-    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
-        .await
-        .assert_refused(
-            "model-profile-file-not-listed",
-            &[REPO, "Q4_K_M"],
-            "hf-repo-draft",
-        );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 38 K.3: Hugging Face unreachable answers the listing's key at 503, nothing written.
-#[tokio::test]
-async fn k3_a_draft_repo_while_hf_is_unreachable_is_503() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    app.fetch.fail_next(1);
-    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
-        .await
-        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "hf-unreachable");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
 }
 
 /// 38 K.4, rewritten by 19c K3 (ARCHITECTURE.md "(11)", (d)): a draft file and a
@@ -4611,243 +4482,105 @@ async fn save_of(app: &HfApp, base: &str, values: Value) -> Reply {
         .await
 }
 
-/// 19c K3: a projector URL the repo does not list (no `projectors` entry) is
-/// 422 `model-profile-projector-not-in-repo` `[repo, file]`, field `mmproj`,
-/// nothing written.
+/// CM4b (ARCHITECTURE.md "An instance serves only its own model profiles",
+/// decision 6): `mmproj-url` is a download key like `hf-repo`. A save holding it,
+/// in every shape the old projector pre-check judged (a URL the repo does not
+/// list, one of another repo, one under a local-file main model, one beside an
+/// `mmproj` path or `no-mmproj = true`, a listed one, Hugging Face down, the repo
+/// changed under a held projector URL), goes to the manager untouched: its
+/// `model-profile-download-key` refusal is the one answer, Hugging Face is asked
+/// for nothing, the write is asked once, the file is unchanged. Every case is
+/// judged before the one assertion, so a later case shows red too.
 #[tokio::test]
-async fn k3_a_projector_url_the_repo_does_not_list_is_refused_with_nothing_written() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "mmproj-url": "https://huggingface.co/o/r/resolve/main/nope-F16.gguf" }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-projector-not-in-repo",
-        &[REPO, "nope-F16.gguf"],
-        "mmproj",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
+async fn cm4b_a_save_holding_mmproj_url_is_the_managers_refusal_and_fetches_nothing() {
+    let repo = repo_on("");
+    let held = repo_on(&format!(
+        "mmproj-url = {PROJECTOR_URL}\r\nmmproj = {PROJECTOR_PATH}\r\n"
+    ));
+    let cases: Vec<(&str, &str, Value, &str, usize)> = vec![
+        (
+            "url the repo does not list",
+            &repo,
+            json!({ "mmproj-url": "https://huggingface.co/o/r/resolve/main/nope-F16.gguf" }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "url of another repo",
+            &repo,
+            json!({ "mmproj-url": "https://huggingface.co/n/r/resolve/main/mmproj-F16.gguf" }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "url under a local-file main model",
+            FILE_ON,
+            json!({ "mmproj-url": PROJECTOR_URL }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "url beside an mmproj path",
+            &repo,
+            json!({ "mmproj-url": PROJECTOR_URL, "mmproj": LISTED_MMPROJ }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "url beside no-mmproj = true",
+            &repo,
+            json!({ "no-mmproj": "true", "mmproj-url": PROJECTOR_URL }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "listed url",
+            &repo,
+            json!({ "mmproj-url": PROJECTOR_URL }),
+            "mmproj-url",
+            0,
+        ),
+        (
+            "Hugging Face down",
+            &repo,
+            json!({ "mmproj-url": PROJECTOR_URL }),
+            "mmproj-url",
+            10,
+        ),
+        (
+            "repo changed under a held projector url",
+            &held,
+            json!({ "hf-repo": OTHER_REPO }),
+            "hf-repo",
+            0,
+        ),
+    ];
+    let mut problems = Vec::new();
+    for (case, base, body, key, hf_down) in cases {
+        let app = app_with_hf(base, FILE_OFF, repo_answers());
+        app.fetch.fail_next(hf_down);
+        app.app.set_write_outcome(download_key_refusal(key));
+        let rep = save_of(&app, base, body).await;
+        problems.extend(download_key_problems(case, &rep, key, &app, base));
+    }
+    assert_no_problems(problems);
 }
 
-/// 19c K3: a projector URL of another repo is refused the same way: the URL's
-/// own repo and file name the refusal.
+/// CM4b (b), positive control: a save with a `model` file and an `mmproj` file
+/// (no URL) is unchanged: it saves, the bff asks Hugging Face for nothing.
 #[tokio::test]
-async fn k3_a_projector_url_of_another_repo_is_refused_with_nothing_written() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "mmproj-url": "https://huggingface.co/n/r/resolve/main/mmproj-F16.gguf" }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-projector-not-in-repo",
-        &["n/r", "mmproj-F16.gguf"],
-        "mmproj",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a projector URL under a main model that is a local file (no repo to
-/// list) is refused: the repo's projector cannot be the file's projector.
-#[tokio::test]
-async fn k3_a_projector_url_under_a_file_main_model_is_refused() {
+async fn cm4b_a_save_with_a_model_file_and_an_mmproj_file_is_unchanged() {
     let app = app_with_hf(FILE_ON, FILE_OFF, repo_answers());
-    save_of(&app, FILE_ON, json!({ "mmproj-url": PROJECTOR_URL }))
-        .await
-        .assert_refused(
-            "model-profile-projector-not-in-repo",
-            &[REPO, "mmproj-F16.gguf"],
-            "mmproj",
-        );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a projector URL beside an `mmproj` path is 422
-/// `model-profile-bad-source` field `mmproj`: the node writes the path itself.
-#[tokio::test]
-async fn k3_a_projector_url_beside_an_mmproj_path_is_bad_source() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "mmproj-url": PROJECTOR_URL, "mmproj": LISTED_MMPROJ }),
-    )
-    .await
-    .assert_refused("model-profile-bad-source", &[ALPHA], "mmproj");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: `no-mmproj = true` beside a projector URL is 422
-/// `model-profile-bad-source` field `mmproj`: the child would load it while the
-/// router reports none.
-#[tokio::test]
-async fn k3_no_mmproj_true_beside_a_projector_url_is_bad_source() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "no-mmproj": "true", "mmproj-url": PROJECTOR_URL }),
-    )
-    .await
-    .assert_refused("model-profile-bad-source", &[ALPHA], "mmproj");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a draft file the repo holds neither as a `drafters` entry nor as a
-/// `files` row is 422 `model-profile-draft-not-in-repo` `[repo, file]`, field
-/// `model-draft`, nothing written.
-#[tokio::test]
-async fn k3_a_draft_file_the_repo_does_not_hold_is_refused_with_nothing_written() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "hf-repo-draft": REPO, "model-draft": "nope.gguf" }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-draft-not-in-repo",
-        &[REPO, "nope.gguf"],
-        "model-draft",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
-}
-
-/// 19c K3: the main model's own file as its draft is 422
-/// `model-profile-draft-is-model` `[file]`, field `model-draft`.
-#[tokio::test]
-async fn k3_the_main_model_file_as_its_own_draft_is_refused() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "hf-repo-draft": REPO, "model-draft": REPO_FILE, "spec-type": "draft-simple" }),
-    )
-    .await
-    .assert_refused("model-profile-draft-is-model", &[REPO_FILE], "model-draft");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a sidecar drafter whose `spec-type` names another kind is 422
-/// `model-profile-draft-spec-type` `[spec-type, expected]`, field `model-draft`:
-/// the MTP file runs as `draft-mtp` and no other.
-#[tokio::test]
-async fn k3_a_sidecar_draft_with_another_spec_type_is_refused() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({
-            "hf-repo-draft": REPO,
-            "model-draft": "mtp-Q8_0.gguf",
-            "spec-type": "draft-dflash",
-        }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-draft-spec-type",
-        &["draft-dflash", "draft-mtp"],
-        "model-draft",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a sidecar drafter saved with no `spec-type` is refused the same way:
-/// the engine must not guess the kind. The expected kind is the last argument.
-#[tokio::test]
-async fn k3_a_sidecar_draft_without_a_spec_type_is_refused() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    let rep = save_of(
-        &app,
-        &base,
-        json!({ "hf-repo-draft": REPO, "model-draft": "mtp-Q8_0.gguf" }),
-    )
-    .await;
-    assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
-    let doc = rep.json();
-    assert_eq!(
-        doc["key"],
-        json!("model-profile-draft-spec-type"),
-        "{}",
-        rep.body
-    );
-    assert_eq!(doc["field"], json!("model-draft"), "{}", rep.body);
-    assert_eq!(
-        doc["args"].as_array().and_then(|a| a.last()),
-        Some(&json!("draft-mtp"))
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: a repo draft of the MAIN model's own repo with no file is 422
-/// `model-profile-draft-needs-file` `[repo]`, field `hf-repo-draft`: the
-/// engine would load the full model twice, so the save never lets it guess.
-#[tokio::test]
-async fn k3_a_same_repo_draft_with_no_file_is_refused_with_nothing_written() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(&app, &base, json!({ "hf-repo-draft": REPO }))
-        .await
-        .assert_refused("model-profile-draft-needs-file", &[REPO], "hf-repo-draft");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3: the listing of the main repo unreachable while a projector URL is
-/// checked answers 503 `hf-unreachable`, nothing written.
-#[tokio::test]
-async fn k3_a_projector_check_while_hf_is_unreachable_is_503() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    app.fetch.fail_next(1);
-    save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL }))
-        .await
-        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "hf-unreachable");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c K3 happy path: a listed projector pick writes `mmproj-url` and the
-/// `mmproj` the node derives for it. The derived path is not in the walk (no
-/// download yet), and the save is not refused for that. The section's keys are
-/// exactly the base's plus those two.
-#[tokio::test]
-async fn k3_a_listed_projector_pick_writes_the_url_and_the_derived_path() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
+    let rep = save_of(&app, FILE_ON, json!({ "mmproj": LISTED_MMPROJ })).await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
     let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(value_of(&written, "mmproj").as_deref(), Some(LISTED_MMPROJ));
     assert_eq!(
-        keys_of(&written),
-        sorted(&[
-            "ctx-size",
-            "hf-file",
-            "hf-repo",
-            "mmproj",
-            "mmproj-url",
-            "n-gpu-layers"
-        ]),
+        value_of(&written, "model").as_deref(),
+        Some("C:\\Models\\alpha.gguf")
     );
-    assert_eq!(
-        value_of(&written, "mmproj-url").as_deref(),
-        Some(PROJECTOR_URL)
-    );
-    assert_eq!(
-        value_of(&written, "mmproj").as_deref(),
-        Some(PROJECTOR_PATH)
-    );
+    assert_eq!(value_of(&written, "mmproj-url"), None);
+    assert!(app.hf_asked().is_empty(), "{:?}", app.hf_asked());
     rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
 }
 
@@ -4963,50 +4696,6 @@ async fn k3_a_repo_separate_model_draft_saves_as_draft_simple() {
     rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
 }
 
-/// 19c-K4 review (K3): the node's models folder is the manager's, not the
-/// default one: a projector pick derives its `mmproj` under the folder the
-/// listing names, so a path written for `MODELS_DIR` would fail here.
-#[tokio::test]
-async fn k3_review_a_projector_pick_derives_its_path_under_the_listed_folder() {
-    const OTHER_DIR: &str = "/srv/stub-models";
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    app.app.set_models_dir(OTHER_DIR);
-    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
-    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
-    let written = app.app.file_text(MODELS).expect("models.ini");
-    assert_eq!(
-        value_of(&written, "mmproj").as_deref(),
-        Some("/srv/stub-models/mmprojs/o/r/mmproj-F16.gguf"),
-    );
-}
-
-/// 19c-K4 review (K3): a `Changed` on the first write is retried once, and the
-/// retry writes the projector pair the body asked for.
-#[tokio::test]
-async fn k3_review_a_changed_retry_writes_a_projector_pick() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    app.app.set_write_outcome_at(1, Outcome::Changed);
-    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
-    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
-    assert_eq!(
-        app.app.writes().len(),
-        2,
-        "refused, then retried: {:?}",
-        app.app.calls()
-    );
-    let written = app.app.file_text(MODELS).expect("models.ini");
-    assert_eq!(
-        value_of(&written, "mmproj-url").as_deref(),
-        Some(PROJECTOR_URL)
-    );
-    assert_eq!(
-        value_of(&written, "mmproj").as_deref(),
-        Some(PROJECTOR_PATH)
-    );
-}
-
 /// 19c-K4 review (K3): a `Changed` on the first write is retried once, and the
 /// retry writes the repo draft the body asked for, with its `spec-type`.
 #[tokio::test]
@@ -5041,72 +4730,6 @@ async fn k3_review_a_changed_retry_writes_a_repo_draft() {
         value_of(&written, "spec-type").as_deref(),
         Some("draft-mtp")
     );
-}
-
-/// 19c-K4 review (K3): a changed `hf-repo` alone, with the projector URL of the
-/// OLD repo still held, is refused: the URL is judged against the new repo's
-/// listing (`hf-file` is held and listed there, so only the projector fails).
-#[tokio::test]
-async fn k3_review_touching_only_hf_repo_refuses_the_held_projector_url() {
-    let held = format!("mmproj-url = {PROJECTOR_URL}\r\nmmproj = {PROJECTOR_PATH}\r\n");
-    let base = repo_on(&held);
-    let new_tree = json!([
-        {"type": "file", "path": REPO_FILE,
-         "lfs": {"oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "size": 1000}}
-    ])
-    .to_string();
-    let app = app_with_hf(&base, FILE_OFF, vec![(200, refs_json()), (200, new_tree)]);
-    save_of(&app, &base, json!({ "hf-repo": OTHER_REPO }))
-        .await
-        .assert_refused(
-            "model-profile-projector-not-in-repo",
-            &[REPO, "mmproj-F16.gguf"],
-            "mmproj",
-        );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
-}
-
-/// 19c-K4 review (K3): a repo draft whose file is the main model's primary
-/// is refused when the section holds no `hf-file`: the primary is then the
-/// listing's default row of the repo, which here is the main file.
-#[tokio::test]
-async fn k3_review_draft_is_model_with_no_hf_file_uses_the_default_row() {
-    let base = on_with("").replace("model = C:\\Models\\alpha.gguf\r\n", "hf-repo = o/r\r\n");
-    assert!(!base.contains("hf-file"), "{base}");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "hf-repo-draft": REPO, "model-draft": REPO_FILE, "spec-type": "draft-simple" }),
-    )
-    .await
-    .assert_refused("model-profile-draft-is-model", &[REPO_FILE], "model-draft");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 19c-K4 review (K3): two `draft-*` entries in `spec-type` are refused: the
-/// list holds ONE drafter, the file's own type.
-#[tokio::test]
-async fn k3_review_two_draft_entries_in_spec_type_are_refused() {
-    let base = repo_on("");
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({
-            "hf-repo-draft": REPO,
-            "model-draft": "mtp-Q8_0.gguf",
-            "spec-type": "draft-mtp,draft-dflash",
-        }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-draft-spec-type",
-        &["draft-mtp,draft-dflash", "draft-mtp"],
-        "model-draft",
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
 }
 
 /// 19c K3 happy path: the n-gram entries of `spec-type` are kept beside the
@@ -5172,64 +4795,6 @@ async fn ng10_an_ngram_only_spec_type_edit_saves_while_hf_is_unreachable() {
     app.fetch.fail_next(10);
     let rep = save_of(&app, &base, json!({ "spec-type": "draft-mtp,ngram-mod" })).await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
-}
-
-/// 42 NG.10 guard: a `spec-type` edit that changes the drafter's own entry still
-/// reads Hugging Face, and the listing refuses the kind the file is not.
-#[tokio::test]
-async fn ng10_a_draft_entry_change_still_reads_hf_and_is_judged() {
-    let base = same_repo_draft_on();
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(
-        &app,
-        &base,
-        json!({ "spec-type": "draft-dflash,ngram-mod" }),
-    )
-    .await
-    .assert_refused(
-        "model-profile-draft-spec-type",
-        &["draft-dflash,ngram-mod", "draft-mtp"],
-        "model-draft",
-    );
-    assert!(
-        !app.hf_asked().is_empty(),
-        "a draft-entry change asked Hugging Face nothing"
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 42 NG.10 round 2 (1): a `spec-type` with the drafter's own entry twice is
-/// judged like two different drafters: HF asked, 422, nothing written.
-#[tokio::test]
-async fn ng10_a_repeated_draft_entry_is_judged_and_refused() {
-    let base = same_repo_draft_on();
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    save_of(&app, &base, json!({ "spec-type": "draft-mtp,draft-mtp" }))
-        .await
-        .assert_refused(
-            "model-profile-draft-spec-type",
-            &["draft-mtp,draft-mtp", "draft-mtp"],
-            "model-draft",
-        );
-    assert!(
-        !app.hf_asked().is_empty(),
-        "a repeated draft entry asked Hugging Face nothing"
-    );
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-}
-
-/// 42 NG.10 round 2 (2) guard: a `spec-type` that drops the drafter's entry
-/// (`draft-mtp` to `ngram-mod`) still reads Hugging Face and is judged.
-#[tokio::test]
-async fn ng10_dropping_the_drafter_entry_still_reads_hf_and_is_judged() {
-    let base = same_repo_draft_on();
-    let app = app_with_hf(&base, FILE_OFF, repo_answers());
-    let rep = save_of(&app, &base, json!({ "spec-type": "ngram-mod" })).await;
-    assert!(
-        !app.hf_asked().is_empty(),
-        "dropping the drafter entry asked Hugging Face nothing"
-    );
-    assert!(rep.status != StatusCode::OK, "{}", rep.body);
 }
 
 /// 42 NG.10 round 2 (3) guard: with no drafter in the section, an n-gram entry
@@ -5404,4 +4969,172 @@ temp = 0.7\r\n\
     );
     assert!(app.no_write_asked(), "nothing written: {:?}", app.writes());
     assert_eq!(app.file_text(MODELS).as_deref(), Some(file));
+}
+
+// ── CM4b: the bff pre-validates and fetches nothing for a download key ────
+
+/// CM4b (ARCHITECTURE.md "An instance serves only its own model profiles",
+/// decision 6): a save holding `hf-repo-draft`, in every shape the old pre-check
+/// judged (an id `parse_spec` refuses, a tag the listing lacks, a draft file the
+/// repo lacks, the main model as its own draft, a wrong or missing `spec-type`,
+/// a same-repo draft with no file, two drafter entries, Hugging Face down), goes
+/// to the manager untouched. Its `model-profile-download-key` refusal is the one
+/// answer: 422 with `args` the key and `field` the key, as the bff relays any
+/// manager refusal. Hugging Face is asked for nothing, the write is asked once,
+/// the file is unchanged.
+#[tokio::test]
+async fn cm4b_a_save_holding_hf_repo_draft_is_the_managers_refusal_and_fetches_nothing() {
+    let held_repo = repo_on("");
+    let held_draft = same_repo_draft_on();
+    let plain = FILE_ON.to_string();
+    let cases: Vec<(&str, &str, Value, usize)> = vec![
+        (
+            "invalid id",
+            &plain,
+            json!({ "hf-repo-draft": "not-a-repo" }),
+            0,
+        ),
+        (
+            "valid id with a tag",
+            &plain,
+            json!({ "hf-repo-draft": "o/r:Q4_K_M" }),
+            0,
+        ),
+        (
+            "tag the listing lacks",
+            &plain,
+            json!({ "hf-repo-draft": "o/r:Q8_0" }),
+            0,
+        ),
+        (
+            "draft file the repo lacks",
+            &held_repo,
+            json!({ "hf-repo-draft": REPO, "model-draft": "nope.gguf" }),
+            0,
+        ),
+        (
+            "main model as its own draft",
+            &held_repo,
+            json!({ "hf-repo-draft": REPO, "model-draft": REPO_FILE, "spec-type": "draft-simple" }),
+            0,
+        ),
+        (
+            "wrong spec-type",
+            &held_repo,
+            json!({
+                "hf-repo-draft": REPO,
+                "model-draft": "mtp-Q8_0.gguf",
+                "spec-type": "draft-dflash",
+            }),
+            0,
+        ),
+        (
+            "no spec-type",
+            &held_repo,
+            json!({ "hf-repo-draft": REPO, "model-draft": "mtp-Q8_0.gguf" }),
+            0,
+        ),
+        (
+            "two drafter entries",
+            &held_repo,
+            json!({
+                "hf-repo-draft": REPO,
+                "model-draft": "mtp-Q8_0.gguf",
+                "spec-type": "draft-mtp,draft-dflash",
+            }),
+            0,
+        ),
+        (
+            "same repo, no file",
+            &held_repo,
+            json!({ "hf-repo-draft": REPO }),
+            0,
+        ),
+        (
+            "drafter entry changed on a held draft",
+            &held_draft,
+            json!({ "spec-type": "draft-dflash,ngram-mod" }),
+            0,
+        ),
+        (
+            "Hugging Face down",
+            &plain,
+            json!({ "hf-repo-draft": "o/r:Q4_K_M" }),
+            10,
+        ),
+    ];
+    let mut problems = Vec::new();
+    for (case, base, body, hf_down) in cases {
+        let app = app_with_hf(base, FILE_OFF, repo_answers());
+        app.fetch.fail_next(hf_down);
+        app.app
+            .set_write_outcome(download_key_refusal("hf-repo-draft"));
+        let rep = save_of(&app, base, body).await;
+        problems.extend(download_key_problems(
+            case,
+            &rep,
+            "hf-repo-draft",
+            &app,
+            base,
+        ));
+    }
+    assert_no_problems(problems);
+}
+
+/// CM4b: the same for the main model's keys, in the shapes of the old
+/// pre-check not covered by the neighbours above: a valid id and an invalid one,
+/// each with and without `hf-file`, and an `hf-file` the listing lacks, with
+/// Hugging Face down for all of them (a fetch would answer 503 `hf-unreachable`,
+/// not the manager's refusal).
+#[tokio::test]
+async fn cm4b_a_save_holding_hf_repo_is_the_managers_refusal_and_fetches_nothing() {
+    let mut problems = Vec::new();
+    for (case, body) in [
+        (
+            "valid id",
+            json!({ "model": null, "hf-repo": "o/r:Q4_K_M" }),
+        ),
+        (
+            "invalid id",
+            json!({ "model": null, "hf-repo": "not-a-repo" }),
+        ),
+        (
+            "valid id and file",
+            json!({ "model": null, "hf-repo": "o/r:Q4_K_M", "hf-file": REPO_FILE }),
+        ),
+        (
+            "invalid id and file",
+            json!({ "model": null, "hf-repo": "not-a-repo", "hf-file": REPO_FILE }),
+        ),
+        (
+            "file the listing lacks",
+            json!({ "model": null, "hf-repo": "o/r:Q4_K_M", "hf-file": "nope.gguf" }),
+        ),
+    ] {
+        let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+        app.fetch.fail_next(10);
+        app.app.set_write_outcome(download_key_refusal("hf-repo"));
+        let rep = app.save_alpha(body).await;
+        problems.extend(download_key_problems(case, &rep, "hf-repo", &app, FILE_ON));
+    }
+    assert_no_problems(problems);
+}
+
+/// CM4b (b): a body with a `model` file is unchanged by all this: it saves, and
+/// the bff asks Hugging Face for nothing (positive control: the unchanged path
+/// stays green).
+#[tokio::test]
+async fn cm4b_a_save_with_a_model_file_is_unchanged_and_fetches_nothing() {
+    let app = app_with_hf(FILE_ON_HF, FILE_OFF, hf_answers());
+    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
+    let rep = app
+        .app
+        .save_on_revision(
+            ALPHA,
+            &revision,
+            json!({ "model": LISTED_MODEL, "hf-repo": null, "hf-file": null }),
+        )
+        .await;
+    rep.assert_saved(&rev(MODELS, ON_MODEL_LISTED, ALPHA), &[], &[]);
+    assert!(app.hf_asked().is_empty(), "{:?}", app.hf_asked());
 }

@@ -974,8 +974,6 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
         // 22 E.6: the sources the picker names.
         case 'model-profile-model-not-listed':
           return t('api-model-profile-model-not-listed', ...args)
-        case 'model-profile-file-not-listed':
-          return t('api-model-profile-file-not-listed', ...args)
         case 'model-profile-bad-source':
           return field === 'model-draft'
             ? t('api-model-profile-bad-draft-source', ...args)

@@ -920,6 +920,7 @@ async fn create_refusals_answer_422_with_the_field_the_design_marks() {
         ("no-model-profile-named", &["gamma"], "from"),
         ("model-profile-no-model", &["new"], "values"),
         ("model-profile-bad-source", &["new"], "values"),
+        ("model-profile-download-key", &["hf-repo"], "hf-repo"),
     ] {
         let fixture = Fixture {
             create: Err(refusal(key, args)),

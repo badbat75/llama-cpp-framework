@@ -553,7 +553,6 @@ fn router_with_policy(
     };
     let save_model_profile = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
-        let hf = hf.clone();
         move |Path(id): Path<String>,
               headers: axum::http::HeaderMap,
               body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
@@ -562,7 +561,6 @@ fn router_with_policy(
                 timeout,
                 write_timeout,
                 sessions.clone(),
-                hf.clone(),
                 id,
                 headers,
                 body,

@@ -674,27 +674,17 @@ then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404
   only beside a repo, else 422 `model-profile-bad-source` (`args: [id]`, `field` `model`). A `model`
   the body changed must be a path the manager's walk of the engine's models folder names
   (`GET /api/node/model-files`'s rows): 422 `model-profile-model-not-listed` (`args: [path]`, `field`
-  `model`). A `hf-repo` must pass `pai_core::hf::parse_spec`: 422 `hf-repo-invalid` (`args: [repo]`,
-  `field` `hf-repo`), nothing fetched. An `hf-file` must be a file of that repo's `GET /api/hf/files`
-  listing (read through its cache): 422 `model-profile-file-not-listed` (`args: [repo, file]`, `field`
-  `hf-file`); a file the body left alone counts as changed when the repo changed. A source the body
-  leaves alone is never checked, so one the configurator wrote outside the lists stays saveable. A
-  listing that never reached Hugging Face is 503 `hf-unreachable` or `hf-tool-missing`. Nothing is
-  written.
-- **Repo assets** (19c-K3, b607b459; `mmproj`, `mmproj-url`, `no-mmproj`, `model-draft`, `hf-repo-draft`
-  and `spec-type` are accepted keys now, only `moe-cache-mib` is not). A `mmproj-url` must be a `url` of
-  the main repo's `projectors`: 422 `model-profile-projector-not-in-repo` (`args: [repo, file]`, `field`
-  `mmproj`); the save writes `mmproj` beside it (`<models dir>/mmprojs/<org>/<repo>/<file>`) and a
-  cleared URL clears it; a URL that is no `resolve/main` file is `model-profile-bad-projector-url`
-  (`args: [url]`); a body `mmproj` beside a URL, or `no-mmproj = true` beside either, is
-  `model-profile-bad-source` (`field` `mmproj`); the manager also answers `model-profile-projector-off`
-  (`args: [value]`). A `model-draft` beside `hf-repo-draft` must be a `drafters` entry or a `files` row of
-  the draft repo (`model-profile-draft-not-in-repo`, `args: [repo, file]`), not the main model's own file
-  when the repos are the same (`model-profile-draft-is-model`, `args: [file]`), and the `draft-*` entries
-  of `spec-type` must be exactly that drafter's `specType` (`draft-simple` for a plain row, n-gram
-  entries kept): `model-profile-draft-spec-type` (`args: [spec-type, expected]`); all three `field`
-  `model-draft`. A draft repo equal to the main repo with no file is `model-profile-draft-needs-file`
-  (`args: [repo]`, `field` `hf-repo-draft`).
+  `model`). A `mmproj` or a non-repo `model-draft` the body changed is walked the same way
+  (`model-profile-model-not-listed`, `field` the key). A source the body leaves alone is never checked,
+  so one the configurator wrote outside the lists stays saveable. Nothing is written on a refusal.
+- **Download keys are the manager's** (CM4, rule 6; CM4b): the bff no longer parses, lists or fetches
+  for `hf-repo`, `hf-repo-draft`, `mmproj-url` or `hf-file`. A body that sets one reaches the manager,
+  whose `model-profile-download-key` comes back as 422 (`args: [key]`, `field` the key). Gone from the
+  save: `hf-repo-invalid`, `model-profile-file-not-listed`, `model-profile-projector-not-in-repo`, the
+  `model-profile-draft-*` refusals, the projector `model-profile-bad-source` rule and the derivation of
+  `mmproj` from `mmproj-url`; a cleared `mmproj-url` still clears the `mmproj` beside it. The manager
+  also answers `model-profile-bad-projector-url` (`args: [url]`) and `model-profile-projector-off`
+  (`args: [value]`). `hf-repo-invalid` stays for `GET /api/hf/files`.
 - **400 `model-profiles-malformed`**, `args: []`: a non-JSON body or another content type; `revision` not
   a string or `values` not an object; a key outside the list; a value neither a string nor `null`;
   a value empty after trimming spaces and tabs (clearing a key is `null`); a value holding a

@@ -1245,7 +1245,7 @@ answers the same.
 | 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`. `args` as the page read's |
 | 409 | `model-profile-changed-elsewhere` | the body's revision is not the section's, or the compare and swap found its file changed and the section with it (a file changed beside the section is retried once, [above](#the-save)): nothing written |
 | 413 | `payload-too-large` | a body over the bff's 64 KiB limit ([above](#saving-the-server-file)) |
-| 422 | `{"key", "args", "field"}` | the bff's comment-marker check of a value, or the manager's refusal of the new file, among them `model-profile-model-missing` (args the model profile, the instance and the file, `field` `model`: a file the new render puts in effect on an instance is not on the node), `model-profile-over-memory` (args the model profile, the instance, the MiB it needs and the MiB those GPUs have, no `field`: a model profile the write makes larger does not fit the usable memory of the GPUs the instance's server profile names, 5fb7b0e), `device-bad-name` (args the key and the entry, `field` the key: a `device`, `device-draft` or `mmproj-device` entry llama.cpp's parser throws on, judged on the value the preset reader sees, never against the node's probe) and `tensor-split-format` (args the whole value, `field` `tensor-split`: weights the engine's parser throws on); `override-no-pattern`, `override-no-device`, and on a changed line `override-tensor-space` (a space at the ends of a rule's pattern or device) and `override-bad-device` (a device not of letters, digits and `_`, or the CPU not spelled `CPU`), args the rule's position first, `field` `override-tensor`; `model-profile-device-outside` (args the model profile, the instance, the key and the device, 4cfa909: see [the device bound](#the-device-bound)), `model-profile-placement-key` (args and `field` the key: a key of `checks::PLACEMENT_KEYS` left in the section, the manager's check above), the repo assets (19c-K1, K3: [the source a save carries](#the-source-a-save-carries)): the manager's `model-profile-bad-projector-url` (args the URL) and `model-profile-projector-off` (args the value), and the bff's `model-profile-projector-not-in-repo` (args the repo and the file, `field` `mmproj`), `model-profile-draft-not-in-repo` (args the repo and the file, `field` `model-draft`), `model-profile-draft-is-model` (args the file, `field` `model-draft`), `model-profile-draft-spec-type` (args the section's `spec-type` and the one expected, `field` `model-draft`) and `model-profile-draft-needs-file` (args the repo, `field` `hf-repo-draft`) |
+| 422 | `{"key", "args", "field"}` | the bff's comment-marker check of a value, or the manager's refusal of the new file, among them `model-profile-model-missing` (args the model profile, the instance and the file, `field` `model`: a file the new render puts in effect on an instance is not on the node), `model-profile-over-memory` (args the model profile, the instance, the MiB it needs and the MiB those GPUs have, no `field`: a model profile the write makes larger does not fit the usable memory of the GPUs the instance's server profile names, 5fb7b0e), `device-bad-name` (args the key and the entry, `field` the key: a `device`, `device-draft` or `mmproj-device` entry llama.cpp's parser throws on, judged on the value the preset reader sees, never against the node's probe) and `tensor-split-format` (args the whole value, `field` `tensor-split`: weights the engine's parser throws on); `override-no-pattern`, `override-no-device`, and on a changed line `override-tensor-space` (a space at the ends of a rule's pattern or device) and `override-bad-device` (a device not of letters, digits and `_`, or the CPU not spelled `CPU`), args the rule's position first, `field` `override-tensor`; `model-profile-device-outside` (args the model profile, the instance, the key and the device, 4cfa909: see [the device bound](#the-device-bound)), `model-profile-placement-key` (args and `field` the key: a key of `checks::PLACEMENT_KEYS` left in the section, the manager's check above), the manager's `model-profile-bad-projector-url` (args the URL) and `model-profile-projector-off` (args the value), and its `model-profile-download-key` (CM4, rule 6: args the key, `field` the key; a body that sets `hf-repo`, `hf-repo-draft`, `mmproj-url`, `hf-file` or another download key is refused there, the bff fetches and checks nothing for them: [the source a save carries](#the-source-a-save-carries)) |
 | 503 | `client-unavailable` | no manager, with no write asked yet |
 | 504 | `client-timeout` | from the moment a write was asked and its outcome is unknown, the rule the server save shares ([above](#saving-the-server-file)): a limit that runs out before any write is 503 and the file is what it was, one that runs out after the write landed is the 200 above. The writes' 15 s are counted from the request, the reads' 5 s spent first taken off |
 | 502 | `client-other` | anything else, never the manager's detail |
@@ -1261,39 +1261,19 @@ the file holding the source it had.
 - **A `model` the body changed** is a path the manager's walk of the engine's models folder names
   ([above](#the-node), asked inside this save): else 422 `model-profile-model-not-listed`
   `[path]`, `field` `model`.
-- **A `hf-repo` of a source the save has to look at** goes through `pai_core::hf::parse_spec` before
-  anything is fetched, so a hostile id never reaches the network: else 422 `hf-repo-invalid` `[repo]`,
-  `field` `hf-repo`. The tag `parse_spec` cuts off is no refusal.
-- **An `hf-file` of a source the save has to look at** is a file of that repo's listing, read through
-  [the cache](#the-hugging-face-file-listing) (`hf::file_is_listed`): else 422
-  `model-profile-file-not-listed` `[repo, file]`, `field` `hf-file`. A file the body left alone counts as
-  changed when the repo changed, that file having been listed in the repo the section named.
-- **A value the body leaves alone beside a source it leaves alone is never checked**, so a source the
-  `pai` wrote outside the lists stays saveable, and no listing is asked for at all.
-- **A projector pick, `mmproj-url`** (19c-K3, b607b459; ARCHITECTURE.md (11)), judged when the body
-  touches `mmproj-url`, `hf-repo` or `model`: the URL must parse as a `huggingface.co` `resolve/main`
-  file (`pai_core::hf::parse_resolve_url`) and be a `projectors` entry, by its `url`, of the MAIN model's
-  repository listing (the cache), else 422 `model-profile-projector-not-in-repo` `[repo, file]`, `field`
-  `mmproj` (a URL that does not parse is `model-profile-bad-projector-url` `[url]`, the manager's key,
-  the same `field`). The save then writes `mmproj` beside it: the path `projector_dest` derives under
-  the models folder the manager's walk names, so the manager's binding finds the pair it wants; a cleared
-  URL clears the `mmproj` it wrote, unless the body sets one. A body `mmproj` path beside a URL, or
-  `no-mmproj = true` beside a URL or a path, is `model-profile-bad-source` `[id]`, `field` `mmproj`.
-- **A repo draft, `hf-repo-draft`** (K3), judged when the body touches `model-draft`, `hf-repo-draft` or
-  `spec-type`; the id rule first (`hf-repo-invalid`, `field` `hf-repo-draft`). With a `model-draft`
-  file beside it (`check_repo_draft`), each 422 with `field` `model-draft` except the last: the file is
-  not the main model's own primary, in the same repository (`hf-file` of the section, else the
-  listing's `default` row): `model-profile-draft-is-model` `[file]`; it is a `drafters` entry or a
-  `files` row of the DRAFT repository's listing: `model-profile-draft-not-in-repo` `[repo, file]`; and
-  the section's `draft-*` entries of `spec-type` are exactly that one, the drafter's `specType` or
-  `draft-simple` for a plain row, the n-gram entries staying: `model-profile-draft-spec-type`
-  `[spec-type, expected]`. A repo draft in the main model's own repository with no file is
-  `model-profile-draft-needs-file` `[repo]`, `field` `hf-repo-draft` (the engine would load the main
-  model twice). A different repository with no file keeps the 38K rule (a listed quant whose tag names
-  one file, `model-profile-file-not-listed`). A draft file beside its repo is no node path, so the
-  folder walk does not list it. The web texts of the five new keys come with 19c-F.
-- A listing that never reached Hugging Face answers that route's key at 503 instead (
-  `hf-unreachable`, `hf-tool-missing`: [above](#the-hugging-face-file-listing)), the file untouched.
+- **A `mmproj` or a non-repo `model-draft` the body changed** is a path of the same walk: else 422
+  `model-profile-model-not-listed` `[path]`, `field` the key. A `model-draft` beside an `hf-repo-draft`
+  is no node path and is not walked.
+- **A cleared `mmproj-url`** clears the `mmproj` beside it, unless the body sets one.
+- **Every download key goes to the manager** (CM4, rule 6): `hf-repo`, `hf-repo-draft`, `mmproj-url`,
+  `hf-file` and the rest of `checks::DOWNLOAD_KEYS` are neither parsed, listed nor fetched by the bff;
+  the manager's `model-profile-download-key` refusal comes back as 422 with `field` the key. Gone from
+  the save since CM4b: `hf-repo-invalid`, `model-profile-file-not-listed`,
+  `model-profile-projector-not-in-repo`, the `model-profile-draft-*` refusals, the projector
+  `model-profile-bad-source` rule and the derivation of `mmproj` from `mmproj-url`. `hf-repo-invalid`
+  stays for [`GET /api/hf/files`](#the-hugging-face-file-listing).
+- **A value the body leaves alone is never checked**, so a source the `pai` wrote outside the lists
+  stays saveable.
 
 ### The device bound
 
