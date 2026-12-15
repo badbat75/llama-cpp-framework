@@ -5789,9 +5789,19 @@ B is "the design's equivalent" the user allowed for a hidden model profile `same
 **Keys and ids.** An entry that is a Shadow carries two reserved keys, `same-as` (the original's model profile id, exact
 spelling of the pool's section) and `display-name` (the served name, `profile_ids::MODEL_NAME_KEY`, already a name key the render
 leaves out, `profile_ids.rs:34`); every other key is hardware. `<s>` is an 8-hex id the manager draws under `writing`
-(`pai_core::ids::generate_id`, `crates/core/src/ids.rs:16`), taken from the ids of the entries of THAT instance profile
-only: an entry is addressed by the pair `(p, s)`, so no node-wide uniqueness is needed and an instance profile copy
-(S20) carries its entries, ids included, unchanged. `same-as` and `display-name` are NOT placement keys, so `check_entry_values`
+(`pai_core::ids::generate_id`, `crates/core/src/ids.rs:16`), **unique on the node like every other profile id** (user,
+2026-12-15, replacing a per-profile draw): the draw's `taken` is every id in `instance-profiles.ini` (each entry's model part,
+each instance profile id) and every `models.ini` section id, compared ignoring case. So no Shadow id ever equals a model
+profile id or another Shadow's, a log line or refusal naming `<s>` names one thing, and a later move of entries between
+profiles needs no rename. An entry is still addressed by the pair `(p, s)`: routes, verbs, `shadows_of` and the delete refusal
+are unchanged by this rule. Every path that writes an entry into another instance profile draws a FRESH `<s>` for it and keeps
+its `same-as`, `display-name` and hardware keys: today that is the one copy branch, `write_new_instance_profile`'s
+`NewInstance::Copy` (`crates/manager/src/manager/service.rs:4137-4147`, which renames each `[<from>/<m>]` to
+`[<profile>/<m>]` unchanged), reached from `copy_instance_profile` (`:4427`), `copy_instance_profile_carrying` (`:4448`) and
+`create_instance_profile_named` with a `from` or a carry list (`:4015`); the carry list keeps naming the SOURCE's Shadow ids.
+The draws of the other kinds widen the same way: `draw_model_profile_id` (`service.rs:3288`, today the pool's sections only)
+and `draw_instance_profile_id` (`:4158`, today the profile rows only) also skip every Shadow id, so a later model or instance
+profile never takes a Shadow's id. `same-as` and `display-name` are NOT placement keys, so `check_entry_values`
 already refuses them in an entry save (`model-profile-stay-key`): the name is locked and the original cannot be re-pointed.
 The entry writers must KEEP the two lines when they rewrite the keys (`set_entry_keys` replaces the entry, `instance_profiles.rs:171`:
 the save takes the reserved lines from the entry it replaces and puts them first; a test names it).
@@ -5826,7 +5836,8 @@ section; a render section with no such entry is dropped as today.
 **Migration of today's entries** (new step in `Manager::start_up`, `service.rs:6264`, after `migrate_model` and the M8
 re-key so `same-as` takes final ids, before the render pass; under `writing`; one read and one write of
 `instance-profiles.ini`, so a crash leaves the old file or the new one). For every entry `[<p>/<m>]` with no `same-as`:
-if `m` is a pool section, the section becomes `[<p>/<s>]` with a drawn `<s>` free in `p`, the lines `same-as = <m>` and
+if `m` is a pool section, the section becomes `[<p>/<s>]` with a drawn `<s>` free on the node (the rule above: no id of
+`instance-profiles.ini` nor of `models.ini`, nor one drawn earlier in the same pass), the lines `same-as = <m>` and
 `display-name = <served_name(pool, m) or m>` first, the hardware keys after, in order; if `m` is no pool section the entry is
 dropped (it rendered nothing: pruned). The served name is the one the render writes today (the model's own name, the first name of the prefill order, so no suffix is ever added), so a client sees the SAME names
 before and after, and the whole render is byte identical (above). A model listed by two instance profiles gets two Shadows,
@@ -5852,7 +5863,8 @@ of the given profile (`no-instance-profile-model`), `check_entry_values` and `ch
 list. REMOVED: `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`; an older client meets an unknown method, loud on both
 transports (the S17 rule: a new name fails closed where an optional field would not). UNCHANGED: `RemoveInstanceProfileModel`
 (removing the entry IS deleting the Shadow), `SetInstanceProfileModel` and the instance profile copy verbs, their model argument now
-the Shadow id; a copy carries Shadow sections whole, so the copy has the same names (a different profile). The pipe parser ignores
+the Shadow id; a copy carries each Shadow under a freshly drawn id with its keys whole, so the copy has the same names (a
+different profile), and its answer is unchanged (`()`, or the new profile's id), the new Shadow ids read from the profile like any entry. The pipe parser ignores
 unknown fields, so the bump is for the record: local skew needs a broken install (playbook).
 
 **Deleting the original.** No cascade (user, 2026-12-15). `delete_model_profile` (`service.rs:3333`) keeps its refusal
@@ -5902,12 +5914,21 @@ Shadow entries render nothing (the models vanish from the instance; documented, 
 ### Slices (each leaves a working install; test first, each with its check)
 
 1. **pai-core.** `parse` reads `same-as` and `display-name`; `shadows_of`; the render resolves Shadows and leaves `same-as` out;
-   the pure migration function (entries to Shadows, drop of unresolvable ones, prune by `same-as`). Check: unit tests: a pool with
+   the pure migration function (entries to Shadows, drop of unresolvable ones, prune by `same-as`), its draw node-wide (it holds
+   both texts: every id of `instance-profiles.ini` and of the pool is taken). Check: unit tests: a pool with
    the old entries renders byte for byte what `render_profile` rendered before, from the converted file; two Shadows of one model
    render two sections with their names and hardware, the original's keys in both, neither `same-as` nor `display-name`; an entry
-   with no `same-as` renders nothing; the migration is a no-op on its own output.
+   with no `same-as` renders nothing; the migration is a no-op on its own output; with a random source whose first draws
+   are a pool section id, another profile's entry id and an instance profile id, the migration skips all three.
 2. **manager.** `AddInstanceProfileShadow`, the retired add verbs, the name rules, the entry save keeping the two lines, the
-   delete refusal on Shadows, the start step, the gateway's map, PROTOCOL 15, D-Bus and pipe, client and `Backend`. Check: service tests (name
+   delete refusal on Shadows, the start step, the gateway's map, PROTOCOL 15, D-Bus and pipe, client and `Backend`; the node-wide
+   Shadow draw (the add, and the copy branch drawing a fresh `<s>` per carried entry), the model and instance profile draws
+   skipping Shadow ids, and the re-key's model map applied to `same-as` values too (`rekey.rs` maps entry headers, `profile_ids.rs:225`,
+   but not `same-as`: a re-keyed hand-added pool section would otherwise leave its Shadows pointing nowhere, pruned at the next pass).
+   Check: service tests (a copy, whole and carrying, gives each Shadow a new id no other profile or pool section holds, with the
+   source's `same-as`, name and hardware lines, the source untouched; an add whose first draw is a pool section id or another
+   profile's Shadow id takes the next; a model profile create whose first draw is a Shadow id takes the next; a re-key of a
+   non-generated pool id rewrites the `same-as` of its Shadows; name
    taken or invalid writes nothing; two Shadows of one model in one profile, both rendered; a save keeps `same-as` and the name and
    refuses them as input; deleting the original is refused with `model-profile-assigned` naming both profiles while Shadows exist in two
    profiles and writes nothing, and is allowed after the last Shadow entry is removed; the start migration converts a fixture of today's two-profile install with the same model and
@@ -5927,7 +5948,8 @@ Shadow entries render nothing (the models vanish from the instance; documented, 
 ### Settled choices, and what this record decided
 
 User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is the instance profile entry itself (`same-as` and
-`display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); names unique per
+`display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); the Shadow id
+unique on the node like every profile id, a copy drawing fresh ones (user, 2026-12-15); names unique per
 instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
 no digest; the delete of an original is refused while any Shadow of it exists (user, 2026-12-15, no cascade); Duplicate on the instance profile page
 becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15.
