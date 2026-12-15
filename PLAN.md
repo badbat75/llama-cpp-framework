@@ -179,7 +179,7 @@ Done when each category's keys are read and saved from its page, each save check
 19c (the Hugging Face repo's own projector and drafter pickers, K1 to K4 and F, DR and NG, brief 40, 42, 43, 74) and 19e-A (the Draft model picker lists only the drafters the manager recognises, user 2026-12-06: MTP, DFlash, DSpark, Eagle3, from the models folder by the `mtp-`/`dflash-`/`dspark-`/`eagle3-` name rule; a profile that already names a plain draft model keeps and shows it) are built; the record is `git log`. 19e-B was dropped 2026-12-09 (brief 49 took every Hugging Face choice off the page and the manager refuses `hf-repo-draft` on every write since CM4). Left:
 
 - Review leftovers of the folder-only draft picker, unchecked whether they still apply: the list error named twice by the group's `aria-describedby` (gate it on `listEmpty`); the UX state `model-profile-repo-rebased` whose draft click is a no-op (click None); the designer's advice (a model file reached from another saved source starts empty, a kept plain draft whose spec-type names a drafter kind says so, shorter kept lines, drafter rows by base name, the Assets Drafter row in words, a "Drafter file" label on the draft's folder field).
-- R: one real load on this node (the user's GPU go-ahead). Done when each pick saves, renders and loads.
+- R: one real load on this node (the user's GPU go-ahead) of a profile whose projector and draft model are picked from the models folder (the Hugging Face repo picks went with brief 49, 2026-12-09). Done when the picks save, render into the launch and the instance loads.
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
