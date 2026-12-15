@@ -108,7 +108,7 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/instances/{id}/profiles/model` | administrator (`configure`) | 15, served (2d9a4c8); **removed by IP4 (404)** | `{"running"}` |
 | `POST /api/instances` | administrator (`configure`) | 16, served (e262708); IP4d's `instanceProfile` body and `{id, port}` answer, served (870fa961) | 201 `{"id", "port"}` |
 | `DELETE /api/instances/{id}` | administrator (`configure`) | 16, served (e262708) | 204 |
-| `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `name` V1a, V1c (05348241, 98081817); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `{"rows": [rows]}` / 201 `{"id"}` |
+| `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `name` V1a, V1c (05348241, 98081817); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46); `carry` picks the copied entries, S20b (f63aacae) | `{"rows": [rows]}` / 201 `{"id"}` |
 | `GET` / `DELETE /api/profiles/instance/{p}` | administrator / administrator (`configure`) | IP4c, served (e69b8f98) | `{id, server, models, usedBy, revision}` / 204 |
 | `PUT /api/profiles/instance/{p}/server` | administrator (`configure`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
 | `POST /api/profiles/instance/{p}/models` | administrator (`tune`) | IP4c, served (e69b8f98) | 201 `{"running", "notConverged"}` |
@@ -1048,7 +1048,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | Method and path | Body | Answer | Refusals beside the rules above |
 | --- | --- | --- | --- |
 | `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], usedBy: [<instance id>…]}]}`, pool order | none of its own: the list's 503 and 502 |
-| `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`) |
+| `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c); a `from` takes the optional `carry`, a non-empty array of model profile ids kept in the body's order (S20b, f63aacae) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`), 400 `instance-profile-malformed` for a carry that is not a non-empty array of strings or a carry with no `from`, 422 `no-instance-profile-model` (`field` `carry`) |
 | `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>}], usedBy, revision}` | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
@@ -1069,7 +1069,13 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 - The create's body carries `from` since CP2 (1724495d), as brief 26 CP.0 asks: `{"id", "from"}`
   copies the instance profile `from` (the manager's `CopyInstanceProfile`), `{"id", "server"}` is the
   plain create. A source the pool has no section for is 422 `no-instance-profile-named` marking the
-  `from` field. The server profile's create and the model profile's take `from` the same way.
+  `from` field. Since S20b (f63aacae) the copy takes an optional `carry`, a non-empty array of model
+  profile ids kept in the body's order: the copy carries only those entries, in the source's order
+  (the manager's `CopyInstanceProfileCarrying` and `CreateInstanceProfileNamedCarrying`,
+  [crates/README.md](../../crates/README.md#through-the-manager-linux-windows)); a carry that is not
+  that, or without `from`, is 400 `instance-profile-malformed`, and a carry id the source lists
+  nowhere is 422 `no-instance-profile-model` marking the `carry` field. The server profile's create
+  and the model profile's take `from` the same way.
 - The add's body carries the source pair since S17c (dd6f498f), step 17's copy: `fromProfile` and
   `fromModel` both present is a copy, the new entry holding exactly the source entry
   `[<fromProfile>/<fromModel>]`'s settings (the manager's `AddInstanceProfileModelFrom`); both absent

@@ -94,33 +94,27 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 20. The add form names the listed models; create from a source carries the selected ones (user, 2026-12-14)
+### 20. A visible close for the add form's no-model branches (open question, designer, 2026-12-14)
 
-S20a (the add form's flag and the listed-models block, brief fe/briefs/82) is built and closed
-2026-12-14; the record is `git log`.
+The rest of this step is built and closed: S20a (the add form's flag and the listed-models block,
+brief fe/briefs/82, 2026-12-14) and S20b (create from a source carries the selected model
+profiles, S20b-1 to S20b-6, 2026-12-15; the design is in ARCHITECTURE.md "The instance profile
+copy carries the chosen model profiles"); the record is `git log`. What is left is the designer's
+advice from the S20a review: the add form's add-none and unnamedLeft branches close on Escape
+only, no visible close (pre-existing since 26.8). If the user wants a visible close for mouse
+users, a Cancel-only `.save-actions` row is the smallest fix; it is a new state shape, so its
+own slice.
 
-Open question for a later slice (the designer's advice, S20a review 2026-12-14): the add form's
-add-none and unnamedLeft branches close on Escape only, no visible close (pre-existing since 26.8).
-If the user wants a visible close for mouse users, a Cancel-only `.save-actions` row is the smallest
-fix; it is a new state shape, so its own slice, not S20a.
+### 21. The UX check's matrix run hangs on a loaded machine (user, 2026-12-15)
 
-**S20b** (design in ARCHITECTURE.md "The instance profile copy carries the chosen model
-profiles"; S20b-1 to S20b-4 closed, S20b-5 to S20b-6 follow): create from an existing
-profile carries the selected model
-profiles, and the same flag. The user's words (2026-12-14): "voglio creare un nuovo instance
-profile da uno già esistente voglio che mi sia data la possibilità di selezionare il model
-profile selezionato nell'instance profile sorgente", then "Sì, selection + flag": the pains
-behind them are that editing an entry in place loses the before state, a profile from scratch
-means reconfiguring every key, and the A/B comparison runs through the automated test
-(`bench run` per profile). Today the copy (the web copy picker 28 V2b.3, `pai instance-profile
-create --from`, the manager's `NewInstance::Copy`) carries every entry of the source with no
-choice. The slice: at create-from time the caller picks which of the source's model profiles the
-new profile carries, the rest stay behind, the carried entries' keys byte for byte as today's
-copy, the source untouched so the before state lives in it; the flag hides the model profiles
-already in use from that choice, default under S20a's rule. Done when: the design is in
-ARCHITECTURE.md before any code; then the web form and the CLI offer the choice and the flag,
-the carried entries are the picked ones, and a copy without the choice behaves as today, pinned
-by tests.
+`node check.js` froze twice on 2026-12-15 on this machine (logs in `build/ux-review/s20b5/`):
+one run died mid-run with one `check threw: ... Target page, context or browser has been closed`
+per browser and no state failure recorded, a second made no progress for 14 minutes and was
+killed at the 3300 s timeout with no summary. Done when: the check bounds every wait it makes
+(a stuck page, request or browser fails that state on a bound and the run moves on), prints
+progress as it goes, and always ends with its `summary:` line whatever happened; a full-matrix
+run on this machine completes and reports 0 failing, which also closes the S20b-5 gate's pending
+matrix rerun. The designer owns `fe/ux/`; the harness change lands there.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
