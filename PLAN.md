@@ -129,6 +129,14 @@ UX check's states follow, and the guides say so.
 
 Step 21's hardening proved it machine-level, not the harness's: WebKit hangs deterministically before the first state, single-engine runs included, while Chromium and Firefox passed the same 1410 states 0 failing in the full matrix of 2026-12-15 (36m49s). The check now fails WebKit on its 120 s setup bound with one line and still prints its summary, so "0 failing" on all three browsers is unattainable until this is solved. Done when: the hang's cause is found (the WPE/WebKit build, this machine's GPU/driver stack, the Playwright version) and WebKit is fixed or a bounded workaround documented, the user ruling whether WebKit stays in the matrix. The designer owns `fe/ux/`.
 
+### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
+
+The user kept CM9 as a planned step. Today the command deletes the linked files in the client, as the
+desktop user; under the manager it calls `DeleteModelProfileWithFilesAs` instead, as the web UI does
+(design: ARCHITECTURE.md "An instance serves only its own model profiles", "Unattended clients" "Files
+on disk"). Done when: the command goes through the manager on Linux and Windows, refuses as the web route
+does while an instance profile lists the model, the tests pin it and the guides say so.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
@@ -739,6 +747,10 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
+- **A profile id column in `bench.db`** (UR6, after 2.99.1; the user, 2026-12-15, kept it tracked and
+  unordered): a `schema.sql` change in the public database so a run names the model profile it measured by
+  id as well as by name. Not designed beyond ARCHITECTURE.md's record; the architect settles the migration
+  of the committed rows first.
 - **Drop the password for the `pai` group on `configure` and `tune`** (user, 2026-12-13): the Linux polkit
   rule answers `auth_self_keep` to a member of `pai` for both actions, so a member must type their own
   password; over SSH, with no polkit agent, the call hangs or is refused (met live 2026-12-13: `pai key
