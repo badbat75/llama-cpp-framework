@@ -7527,7 +7527,20 @@ async function main() {
         BROWSERS.map(async (name, i) => {
           let browser
           try {
-            browser = await pw[name].launch({ timeout: LAUNCH_MS })
+            // WebKit on this node segfaults in the system libatk-bridge during
+            // the automation session's a11y init (kernel: "segfault at 18 ...
+            // in libatk-bridge-2.0.so.0.0.0[+0x11778]", dmesg 2026-12-15; the
+            // pw_run.sh "Segmentation fault (core dumped)" line and the hung
+            // newPage: build/ux-review/s24/repro-plain.txt). NO_AT_BRIDGE=1 is
+            // ATK's own opt-out and makes the minimal repro green (repro.js).
+            // The check reads no OS a11y tree (axe runs in the page), so the
+            // bridge is dead weight here. Only WebKit loads it.
+            browser = await pw[name].launch({
+              timeout: LAUNCH_MS,
+              ...(name === 'webkit'
+                ? { env: { ...process.env, NO_AT_BRIDGE: '1' } }
+                : {}),
+            })
           } catch (e) {
             console.log(`${name}: did not start (${firstLine(e)})`)
             return
