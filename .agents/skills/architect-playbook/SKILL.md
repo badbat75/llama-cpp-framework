@@ -12,6 +12,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Read `PLAN.md` step 10 (the bff's decisions, with their dates) before designing anything the web UI touches.
 - Before inventing a framework key for `models.ini`, grep llama.cpp's `common/arg.cpp` for a native option (`--tags`, `--alias`): a key llama.cpp already reads is not a new one.
 - Write the design in `ARCHITECTURE.md`, then update the drawn views ("Drawn views").
+- When a slice removes a built feature, update the design record in one pass: the heading status, the design sections, the slice list and the settled-choices paragraph, quoting the user's ruling as the reason and keeping the decision history (S22, 2026-12-15).
 - Read each commit with `git show <commit> -- <path>` and the tree with `git diff HEAD -- crates/<x>`; the manager's guarded methods sit around `authorize_as`, `check_principal`, `record_action`, the pipe parser is `manager/pipe.rs` `Request::parse`.
 - Check every edge-case clause of the design text against the code, not only the "done when" list: a clause in no done-when item is the one that goes unbuilt.
 - Every new reader of an instance's server file goes through `paths::instance_server_profile`, and its test names a server profile different from the instance id; for a render-based check look for an e2e calling `set_model_profile`, not only `write_file`.
