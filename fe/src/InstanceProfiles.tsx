@@ -661,10 +661,8 @@ function CreateForm({
   // The carry pick of the copy form (brief 82 section 8): the checked candidate
   // ids in the source's file order, `null` while every candidate is checked (an
   // untouched copy posts no `carry`); reset to all checked when the source
-  // changes. The hide flag is client-side only, never a wire field, and the
-  // form mounts fresh at every opening, so it starts unchecked.
+  // changes.
   const [carryPick, setCarryPick] = useState<string[] | null>(null)
-  const [carryHide, setCarryHide] = useState(false)
   // The model list's `usedBy` per model id, for the picker's in-use marks
   // (82.16): `null` until the one read of the copy radio's first check answers
   // with them; a failure or a malformed body leaves it `null`, no mark, no line.
@@ -801,13 +799,10 @@ function CreateForm({
       return
     }
     // The words are in the DOM, and name the field, before the focus lands
-    // (17b review D1). The carry error brings the hide flag down in the same
-    // flush (brief 82 section 8, 82.18): the flag only hides the picker, and
-    // the error answers with the list, the words and the focus together, the
-    // pick kept.
+    // (17b review D1). The carry error answers with the list, the words and
+    // the focus together, the pick kept (brief 82 section 8, 82.18).
     flushSync(() => {
       setErrors(next)
-      if (next.carry !== undefined) setCarryHide(false)
     })
     const note =
       next.server !== undefined && servers.length === 0
@@ -913,11 +908,10 @@ function CreateForm({
       return
     }
     // 82.19: the refusal on the carry field lands on the picker: the words
-    // under the list, the focus on its first checkbox, the pick kept, and the
-    // hide flag comes down in the same flush as the error (brief 82 section 8):
-    // the flag only hides the picker. The key the manager answers for a carry
-    // id it refuses names the model; its text names the model from the names
-    // store, never the raw arg, and any other key reads as api-other.
+    // under the list, the focus on its first checkbox, the pick kept. The key
+    // the manager answers for a carry id it refuses names the model; its text
+    // names the model from the names store, never the raw arg, and any other
+    // key reads as api-other.
     if (
       reply.status === 422 &&
       key !== undefined &&
@@ -934,7 +928,6 @@ function CreateForm({
           : t('api-other', key)
       flushSync(() => {
         setErrors({ carry: text })
-        setCarryHide(false)
       })
       document.getElementById(`${nameId}-carry-${candidates[0]}`)?.focus()
       return
@@ -1082,68 +1075,53 @@ function CreateForm({
             }}
           />
         )}
-        {/* 82.13: the carry picker, below the CopyField: the hide flag, the
-            lead and one row per candidate in the source's file order, each
-            named by the names store and checked, then the in-use mark (82.16).
-            The flag drops the lead and the list from the DOM and back, the
-            pick kept (82.17); the words of a check or a refusal sit under the
-            list (82.18, 82.19). */}
+        {/* 82.13: the carry picker, below the CopyField: the lead and one row
+            per candidate in the source's file order, each named by the names
+            store and checked, then the in-use mark (82.16). The words of a
+            check or a refusal sit under the list (82.18, 82.19). */}
         {pickerShown && (
           <>
-            <Check
-              id={`${nameId}-carry-hide`}
-              text={t('instance-profile-models-add-hide')}
-              checked={carryHide}
-              onChange={setCarryHide}
-            />
-            {!carryHide && (
-              <>
-                <p>{t('instance-profile-copy-carried')}</p>
-                <ul className="check-list" role="list">
-                  {candidates.map((id) => {
-                    // The model's users other than the source (82.16): the
-                    // source's own listing is what makes the entry a candidate.
-                    const users = (modelUses?.[id] ?? []).filter(
-                      (user) => user !== from,
-                    )
-                    return (
-                      <li key={id}>
-                        <Check
-                          id={`${nameId}-carry-${id}`}
-                          text={poolNames.nameOf('model', id) ?? ''}
-                          checked={checkedIds.includes(id)}
-                          onChange={(on) => toggleCarry(id, on)}
-                          aria={
-                            errors.carry === undefined
-                              ? undefined
-                              : { 'aria-describedby': `${nameId}-carry-error` }
-                          }
-                        />
-                        {users.length > 0 && (
-                          <span className="muted">
-                            {t('instance-profile-copy-in-use')}
-                            {users.map((user, n) => (
-                              <Fragment key={user}>
-                                {n === 0 ? ' ' : ', '}
-                                <a href={instanceProfileHref(user)}>
-                                  {poolNames.nameOf('instance', user) ??
-                                    t('name-unread')}
-                                </a>
-                              </Fragment>
-                            ))}
-                          </span>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-                {errors.carry !== undefined && (
-                  <FieldError
-                    id={`${nameId}-carry-error`}
-                    text={errors.carry}
-                  />
-                )}
-              </>
+            <p>{t('instance-profile-copy-carried')}</p>
+            <ul className="check-list" role="list">
+              {candidates.map((id) => {
+                // The model's users other than the source (82.16): the
+                // source's own listing is what makes the entry a candidate.
+                const users = (modelUses?.[id] ?? []).filter(
+                  (user) => user !== from,
+                )
+                return (
+                  <li key={id}>
+                    <Check
+                      id={`${nameId}-carry-${id}`}
+                      text={poolNames.nameOf('model', id) ?? ''}
+                      checked={checkedIds.includes(id)}
+                      onChange={(on) => toggleCarry(id, on)}
+                      aria={
+                        errors.carry === undefined
+                          ? undefined
+                          : { 'aria-describedby': `${nameId}-carry-error` }
+                      }
+                    />
+                    {users.length > 0 && (
+                      <span className="muted">
+                        {t('instance-profile-copy-in-use')}
+                        {users.map((user, n) => (
+                          <Fragment key={user}>
+                            {n === 0 ? ' ' : ', '}
+                            <a href={instanceProfileHref(user)}>
+                              {poolNames.nameOf('instance', user) ??
+                                t('name-unread')}
+                            </a>
+                          </Fragment>
+                        ))}
+                      </span>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            {errors.carry !== undefined && (
+              <FieldError id={`${nameId}-carry-error`} text={errors.carry} />
             )}
           </>
         )}

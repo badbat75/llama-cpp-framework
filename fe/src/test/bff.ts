@@ -306,11 +306,6 @@ export const EN: Record<string, string> = {
     'Every placement and memory setting of that entry is copied.',
   'instance-profile-models-copy-choose': 'Choose a model entry',
   'instance-profile-model-added-copied': '{0} added from {1}.',
-  // 82 (S20a): the add form's listed-models block and its hide flag
-  // (fe/briefs/82-add-form-listed-models.md, section 3).
-  'instance-profile-models-already':
-    'Open a listed model to change its settings:',
-  'instance-profile-models-add-hide': 'Hide listed model profiles',
   // 26.9 and 26.10: the model entry page. Every English is the brief's section 4
   // word; `1a strings` in App.test.tsx pins these against strings/en_US.json.
   'instance-profile-entry-back': 'Instance profile {0}',

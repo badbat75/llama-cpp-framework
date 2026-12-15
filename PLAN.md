@@ -105,28 +105,18 @@ only, no visible close (pre-existing since 26.8). If the user wants a visible cl
 users, a Cancel-only `.save-actions` row is the smallest fix; it is a new state shape, so its
 own slice.
 
-### 22. The forms' hide flag is gone; the add form goes back to before S20a and its select offers every named model (user, 2026-12-15)
+### 23. The S22 designer's advice, waiting the user's ruling (designer, 2026-12-15)
 
-The user, on the create form after the S20b deploy: "la creazione del nuovo profilo ora è
-veramente confusionaria. tornerei allo stato precedente questa change", then "dovevi solo
-togliere il filtro dei modelli già usati, ora non si capisce nulla", then the full scope:
-"ripartire dallo stato precedente alle modifiche fatte e devi permettere di selezionare
-nella lista model profile anche i model profile già in uso. rimuovi Hide listed model
-profiles", with the ruling "Entrambe le liste" on where the in-use model must be selectable
-(Qwen4-35B-A3B-Q8_0, used by another instance profile, is their example). So: the hide flag
-"Hide listed model profiles" (`instance-profile-models-add-hide`) is gone from both forms;
-the add form goes back to before S20a (the flag and the "Open a listed model to change its
-settings:" block with its links are gone, the lead's string goes with it) and its select
-lists every named model profile of the node in the pool's order, the ones the profile lists
-already included (adding one is the manager's existing refusal, 409
-`instance-profile-model-listed` with no `field`, the page's existing mapping keeping its words
-on the section's refusal line, the form open with its choice: no new wire work, coordinator's
-ruling 2026-12-15); the create form's carry picker keeps its list, selection and in-use
-marks, always rendered while the picker shows, the flag's bring-downs gone with the flag.
-The wire, the CLI and the carry behaviour are untouched. Done when: no flag and no block in
-the add form, its select offers the listed models, the picker shows every candidate with its
-marks, the tests and the UX check's states follow, the briefs say so, and no guide carries
-the flag's or the block's text.
+Two pieces of advice from the S22 design review; each changes a pinned text or the select's
+options, so both wait the user's ruling before a brief. (1) The add-none text misdescribes
+its state since S22: `instance-profile-models-add-none` reads "Every model profile is
+already listed. Create one on the Model profiles page.", but the branch now fires when the
+pool holds no named model at all; the proposal is "No named model profile to add. Create one
+on the Model profiles page." (2) A duplicate add is a dead end the user learns about only
+after pressing Add (the refusal lands on the section's line, the ruling of record); the
+proposal is a "(listed)" suffix on the listed options of the add form's select, the model
+staying selectable, reusing the UI's own "listed" word. The fourth piece of advice (the
+`instance-profile-add-listed` expect message still cites "(82)") folds into step 21.
 
 ### 21. The UX check's matrix run hangs on a loaded machine (user, 2026-12-15)
 
@@ -137,7 +127,12 @@ killed at the 3300 s timeout with no summary. Done when: the check bounds every 
 (a stuck page, request or browser fails that state on a bound and the run moves on), prints
 progress as it goes, and always ends with its `summary:` line whatever happened; a full-matrix
 run on this machine completes and reports 0 failing, which also closes the S20b-5 gate's pending
-matrix rerun. The designer owns `fe/ux/`; the harness change lands there.
+matrix rerun. The designer owns `fe/ux/`; the harness change lands there. New evidence (S22
+designer, 2026-12-15): WebKit hangs deterministically in `ctx.newPage()` on this machine
+before any state runs (three-browser filtered runs at 600 s and 1500 s, exit 124; Chromium
+and Firefox pass the same states single-engine), so the hardening covers one hung engine
+failing its browser's states on a bound while the others go on; and the
+`instance-profile-add-listed` expect message's "(82)" citation folds in (advice 4, step 23).
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 

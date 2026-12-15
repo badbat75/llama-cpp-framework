@@ -25,7 +25,7 @@ import {
   sessionEnded,
   sessionRevoked,
 } from './api.ts'
-import { Check, FieldError, Hint } from './Field.tsx'
+import { FieldError, Hint } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import {
   NamesFailed,
@@ -922,9 +922,6 @@ function ModelSection({
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
-  // The hide flag of the listed-models block (82): unchecked at every opening,
-  // it sends nothing and is never disabled.
-  const [hideListed, setHideListed] = useState(false)
   // The add's Start from (81): the choice, the pool rows the copy picker lists
   // (null while its read is awaited, failed or malformed), the chosen pair and
   // the words under the copy select; and the read's number, so an answer that
@@ -961,13 +958,11 @@ function ModelSection({
   const signIn = useSectionSignIn(onRenewed, onKept)
 
   const listed = models.map((entry) => entry.id)
-  // The add lists the node's model profiles the profile does not list yet
-  // (26.8), in the pool's order; a profile with no name is not offered (28 V2b.3).
+  // The add lists the node's model profiles (83: the listed ones included),
+  // in the pool's order; a profile with no name is not offered (28 V2b.3).
   const left =
     pool !== null && 'ids' in pool
-      ? pool.ids.filter(
-          (id) => !listed.includes(id) && names.nameOf('model', id) !== null,
-        )
+      ? pool.ids.filter((id) => names.nameOf('model', id) !== null)
       : []
   // The add says names-failed when the unlisted ones are unnamed (28 V2b.3).
   const unnamedLeft =
@@ -979,13 +974,6 @@ function ModelSection({
     )
   const pickerUnread = unnamedLeft && !namesAbove
   const nameOfModel = (id: string) => refName(names, 'model', id)
-  // The add's block (82): the listed models the names store names, in the page
-  // read's order; a listed model with no name is out (28 V2b.3), and while the
-  // names are unread the list is empty. The flag and the block render only when
-  // the pool read answered: the loading and failure branches show neither.
-  const listedNamed = listed.filter((id) => names.nameOf('model', id) !== null)
-  const showListed =
-    pool !== null && !('failed' in pool) && listedNamed.length > 0
 
   // The copy sources (81, brief 81 1.2): every (row, model) in the pool's order
   // then the file's; a pair missing either name is not offered (28 V2b.3), and
@@ -1006,8 +994,7 @@ function ModelSection({
     name: `${pair.profile} · ${pair.modelName}`,
   }))
 
-  /** The add's choice back to rest: the defaults radio, no pair, no words, the
-   *  hide flag off (82: no persistence). */
+  /** The add's choice back to rest: the defaults radio, no pair, no words. */
   function resetAdd() {
     setChosen('')
     setError('')
@@ -1015,7 +1002,6 @@ function ModelSection({
     setFrom('')
     setFromError('')
     setSourceRows(null)
-    setHideListed(false)
   }
 
   /** The `+`: the form opens with its choice at rest, and one read of the copy
@@ -1084,8 +1070,8 @@ function ModelSection({
         'instance-profile-model-listed': {
           words: (args) => t('api-instance-profile-model-listed', ...args),
           field: '',
-          // The review: the 409 says the entry is on the manager after all, so
-          // the read shows the file and the open form stops listing it.
+          // The review: the 409 says the entry is on the manager after all,
+          // so the read shows the file.
           reread: true,
         },
         // Brief 44 (DW6b): a write that asks for a download the instance cannot
@@ -1151,8 +1137,8 @@ function ModelSection({
         setAlert({ text: result.text, signIn: result.signIn })
       }
       // Section 3: the 409 that says the entry is on the manager leaves the
-      // record read again, so the option the file already lists goes out of the
-      // open form. The refusal's words stay: they are what the manager answered.
+      // record read again. The refusal's words stay: they are what the manager
+      // answered.
       if (result.reread && !(await onChanged()))
         setAlert((now) => now ?? { text: t('request-failed'), signIn: false })
     }
@@ -1402,9 +1388,10 @@ function ModelSection({
               )}
             </>
           ) : left.length === 0 ? (
-            // Every model profile is listed already: the form says so, with the
-            // way to create one, and the add stays (26.8). When the unlisted ones
-            // are unnamed, the names-failed line above says why instead (28 V2b.3).
+            // No named model profile exists in the pool: the form says so,
+            // with the way to create one, and the add stays (26.8). When the
+            // unlisted ones are unnamed, the names-failed line above says why
+            // instead (28 V2b.3).
             unnamedLeft ? null : (
               <>
                 <p>{t('instance-profile-models-add-none')}</p>
@@ -1453,40 +1440,6 @@ function ModelSection({
                 )}
               </div>
             </div>
-          )}
-          {/* 82.1 and 82.2: the block the add names the listed models in, below
-              the field (or the add-none text, or the names-failed line) and
-              above the buttons: the flag, then the lead and the list of the
-              named listed ones, each a link to its entry. The flag hides the
-              lead and the list (82.7); both render only when the names store
-              names the model and the pool read answered (82.4, 82.5). */}
-          {showListed && (
-            <>
-              {/* A bare div, no class and no style (82.1): a block box, so the
-                  flag sits on its own line in every branch (D2). */}
-              <div>
-                <Check
-                  id={`${fieldId}-add-hide`}
-                  text={t('instance-profile-models-add-hide')}
-                  checked={hideListed}
-                  onChange={setHideListed}
-                />
-              </div>
-              {!hideListed && (
-                <>
-                  <p>{t('instance-profile-models-already')}</p>
-                  <ul>
-                    {listedNamed.map((id) => (
-                      <li key={id}>
-                        <a href={instanceProfileModelHref(profile, id)}>
-                          {names.nameOf('model', id)}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </>
           )}
           {/* The Start from choice and the copy picker (81): with a named
               pair the fieldset offers the two sources and CopyField the

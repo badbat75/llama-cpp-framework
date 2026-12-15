@@ -148,6 +148,12 @@ const DELETE_QUESTION = S['model-profile-delete-question']?.split('{0}')[0]
 const IN_USE = (id) =>
   (S['api-instance-profile-in-use'] ?? '{0}').replace('{0}', id)
 
+// The refusal of an add of a model the profile lists (brief 83, S22): the bff's
+// words up to the name, which the stub leaves unfilled (stub.py answers the 409
+// with no args, and `t` leaves a placeholder with no value, so the page's text
+// keeps `{0}`).
+const MODEL_LISTED = S['api-instance-profile-model-listed'].split('{0}')[0]
+
 // Brief 26, slice IP6b (26.8): the add of the Model profiles section, named by
 // the key the slice adds. Absent from the strings file it names a button of the
 // text "undefined", so the state fails until the slice lands, as it asks.
@@ -1109,11 +1115,12 @@ const STATES = [
     ],
   },
   {
-    // Brief 82 section 8 (slice S20b-5, 82.23): the create form's carry picker,
-    // `instance-profiles-new-copy`'s chain plus the source chosen: the stub's
-    // `coder` row lists three named models, so the picker shows with the flag,
-    // the lead and the three checked rows, each carrying its in-use mark (the
-    // stub's model rows list `default`, which is not the source). The select is
+    // Brief 82 section 8 (slice S20b-5, 82.23), minus the flag (brief 83.3): the
+    // create form's carry picker, `instance-profiles-new-copy`'s chain plus the
+    // source chosen: the stub's `coder` row lists three named models, so the
+    // picker shows with the lead and the three checked rows, each carrying its
+    // in-use mark (the stub's model rows list `default`, which is not the
+    // source). The select is
     // set by a `script` step: the opens' `fill` writes text inputs, a select
     // needs its value set through the prototype's setter and a change event,
     // the way fireEvent.change does. The picker's pieces are `wait` steps of
@@ -1146,9 +1153,6 @@ const STATES = [
         },
       },
       { wait: `main form p:text-is("${S['instance-profile-copy-carried']}")` },
-      {
-        wait: `main form label.check:has-text("${S['instance-profile-models-add-hide']}")`,
-      },
       { wait: 'main form ul.check-list li input[type="checkbox"]' },
       {
         wait: `main form ul.check-list li span.muted:has-text("${S['instance-profile-copy-in-use']}")`,
@@ -1261,13 +1265,19 @@ const STATES = [
     ],
   },
   {
-    // Brief 82 (S20a, section 5): the add form's listed-models block. The stub's
-    // `default` instance profile lists Qwen3-27B (stub.py INSTANCE_PROFILES) and
-    // the pool's other three are named, so the open form offers them in the
-    // select and names the listed one below it: the hide flag, the lead and the
-    // list of links. The chain waits for the flag, the lead and the list, so the
-    // state proves the block renders: `office` lists nothing and would render
-    // none of it (the 2026-12-14 lesson).
+    // Brief 83 (S22, the 2026-12-15 ruling): the add form is back to before
+    // S20a, no flag and no listed-models block, and its select offers every
+    // named model of the pool, the listed ones included. The stub's `default`
+    // instance profile lists Qwen3-27B (stub.py INSTANCE_PROFILES) and the pool
+    // names it, so the chain proves the select offers it: a `script` step sets
+    // the select to it (the carry state's way, the prototype's value setter and
+    // a bubbling change), then Add is pressed, which the stub answers 409
+    // `instance-profile-model-listed` (stub.py's add: one already listed is its
+    // 409). The wait on the refusal's words is the proof: with no such option
+    // the set leaves the choice empty, Add answers `field-error-choose` instead
+    // and the wait fails. The words keep their `{0}`: the stub answers the 409
+    // with no args. `office` lists nothing and would prove none of this (the
+    // 2026-12-14 lesson).
     name: 'instance-profile-add-listed',
     set: 'session=admin',
     hash: '#/profiles/instance/default',
@@ -1277,9 +1287,23 @@ const STATES = [
     ],
     opens: [
       { click: IP_ADD, then: 'main form select' },
-      { wait: 'main form input[id$="-add-hide"]' },
-      { wait: `main form p:has-text("${S['instance-profile-models-already']}")` },
-      { wait: 'main form ul li a' },
+      {
+        script: () => {
+          const sel = document.querySelector(
+            'main form select[id$="-add-control"]',
+          )
+          const set = Object.getOwnPropertyDescriptor(
+            HTMLSelectElement.prototype,
+            'value',
+          ).set
+          set.call(sel, 'Qwen3-27B')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      { click: 'main form button.primary', then: 'main form' },
+      {
+        wait: `main p[role="alert"]:has-text("${MODEL_LISTED}")`,
+      },
     ],
   },
   {

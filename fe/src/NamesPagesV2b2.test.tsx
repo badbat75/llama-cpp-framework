@@ -331,7 +331,11 @@ test('28 V2b.3: the add a model picker offers each model profile by its name, va
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-models-add-label'),
   })) as HTMLSelectElement
-  expect(optionsOf(select)).toEqual([[OTHER_MODEL_NAME, OTHER_MODEL_ID]])
+  // 83.2: every named model of the pool, the listed one (MODEL_ID) included.
+  expect(optionsOf(select)).toEqual([
+    [MODEL_NAME, MODEL_ID],
+    [OTHER_MODEL_NAME, OTHER_MODEL_ID],
+  ])
 })
 
 test('28 V2b.5: a server switch refused with no-server-profile-named shows the reworded text, and no id', async () => {
@@ -639,7 +643,9 @@ test('28 V2b.3 (review item 4): the entry page names its instance profile from t
 test('28 V2b.3 (review A1): the add a model picker with only unnamed unlisted profiles says names-failed, not the none text', async () => {
   const { main } = open(PROFILE_HASH, {
     instanceProfile: () => profileDoc(),
-    modelProfiles: [MODELS[0]!, MODELS[2]!],
+    // 83.2: names-failed now needs a pool with no named model at all, the
+    // listed one (MODELS[0]) out of it.
+    modelProfiles: [MODELS[2]!],
   })
   fireEvent.click(
     await within(main).findByRole('button', {

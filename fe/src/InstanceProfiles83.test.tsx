@@ -1,10 +1,12 @@
-// Brief 82 section 8 (slice S20b-5, fe/briefs/82-add-form-listed-models.md):
-// the create-from form's carry picker and hide flag, the criteria 82.13 to
-// 82.23. One test per criterion; the test name cites the criterion. The fixture
-// is the worked example of 8.1's shape: the source Alpha lists its models in
-// the file's order (ModelTwo, ModelOne, ModelThree), one of them used by
-// another profile (the mark), one user of a model unnamed (the name-unread
-// fallback), and the source itself never marks.
+// Brief 82 section 8 (slice S20b-5, fe/briefs/82-add-form-listed-models.md),
+// minus the hide flag (brief 83.3, slice S22): the create-from form's carry
+// picker, the criteria 82.13 to 82.23 and 83.3, 83.4. One test per criterion;
+// the test name cites the criterion. The fixture is the worked example of
+// 8.1's shape: the source Alpha lists its models in the file's order (ModelTwo,
+// ModelOne, ModelThree), one of them used by another profile (the mark), one
+// user of a model unnamed (the name-unread fallback), and the source itself
+// never marks. The flag's words leave the strings file with the slice, so the
+// absence pins read the literal, never `en` of a retired key.
 //
 // What jsdom cannot see is left to the designer's `fe/ux` run: the geometry of
 // 82.22 (the rows wrapping at 320 px and at 200 % text, no sideways scroll) and
@@ -109,6 +111,10 @@ const MODEL_POOL: ModelProfile[] = [
 const MODEL_LIST = '/api/profiles/model'
 const CREATE = '/api/profiles/instance'
 
+/** The flag's words as they were (83.3): the key leaves the strings file with
+ *  the slice, so the absence pins read the literal, never `en` of it. */
+const HIDE_WORDS = 'Hide listed model profiles'
+
 beforeEach(() => startAt('#/'))
 
 afterEach(() => {
@@ -182,20 +188,13 @@ async function pickSource(form: HTMLElement, source: string) {
   fireEvent.change(select, { target: { value: source } })
 }
 
-/** The copy radio checked and the source chosen, then the picker's first
- *  control: the flag (82.13's place), named by its visible label. */
+/** The copy radio checked and the source chosen, then the picker's lead
+ *  (83.4: the picker's first piece, the flag being gone). */
 async function showPicker(form: HTMLElement, source = 'src1') {
   type(nameBox(form), 'copy1')
   press(copyRadio(form))
   await pickSource(form, source)
-  return carryHide(form)
-}
-
-/** The hide flag: the Check reused, named by its visible text. */
-function carryHide(form: HTMLElement): HTMLInputElement {
-  return within(form).getByRole('checkbox', {
-    name: en('instance-profile-models-add-hide'),
-  }) as HTMLInputElement
+  return leadP(form)
 }
 
 /** The picker's lead paragraph. */
@@ -240,22 +239,20 @@ function picks(list: HTMLElement): boolean[] {
     .map((b) => (b as HTMLInputElement).checked)
 }
 
-// ── 82.13: the picker's place and shape ─────────────────────────────────
+// ── 83.4: the picker's place and shape, the flag gone ───────────────────
 
-test('82.13: with the copy radio checked and Alpha chosen (listing ModelTwo, ModelOne, ModelThree in the file order), after the CopyField the form holds the unchecked flag with id -carry-hide named by its visible label, the lead p, and a ul.check-list with role list of one li per candidate in the file order, each label.check with a checked input and the model name, then the mark when in use, and no new class', async () => {
+test('83.4: with the copy radio checked and Alpha chosen (listing ModelTwo, ModelOne, ModelThree in the file order), after the CopyField the form holds the lead p and a ul.check-list with role list of one checked li per candidate in the file order, each label.check with a checked input and the model name, then the mark when in use, and no flag: no element carries the id ending -carry-hide and no text "Hide listed model profiles" renders', async () => {
   const { bff, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
-  const flag = carryHide(form)
-  expect(flag.id, 'the flag carries the form id and -carry-hide').toBe(
-    `${nameBox(form).id}-carry-hide`,
-  )
-  expect(flag.getAttribute('type'), 'a native checkbox').toBe('checkbox')
-  expect(flag.checked, 'unchecked (the default explains)').toBe(false)
   expect(
-    flag.closest('label')?.classList.contains('check'),
-    'the Check reused: a label.check',
-  ).toBe(true)
+    form.querySelector('[id$="-carry-hide"]'),
+    'no element carries the flag id',
+  ).toBeNull()
+  expect(
+    within(form).queryByText(HIDE_WORDS),
+    "the flag's words render nowhere",
+  ).toBeNull()
   const lead = leadP(form)
   expect(lead.tagName, 'a plain p').toBe('P')
   expect(lead.className, 'no class of its own').toBe('')
@@ -266,8 +263,7 @@ test('82.13: with the copy radio checked and Alpha chosen (listing ModelTwo, Mod
   )
   const copyField = copySelect(form).closest('.field')
   expect(copyField, 'the CopyField is there').not.toBeNull()
-  expect(before(copyField!, flag), 'the flag follows the CopyField').toBe(true)
-  expect(before(flag, lead), 'the lead follows the flag').toBe(true)
+  expect(before(copyField!, lead), 'the lead follows the CopyField').toBe(true)
   expect(before(lead, list), 'the list follows the lead').toBe(true)
   const items = within(list).getAllByRole('listitem')
   expect(items, 'one li per candidate').toHaveLength(3)
@@ -502,52 +498,41 @@ test('82.16: a candidate whose usedBy minus the source names others carries the 
   }
 })
 
-// ── 82.17: the flag ─────────────────────────────────────────────────────
+// ── 83.3: the flag is gone ──────────────────────────────────────────────
 
-test('82.17: checked drops the lead and the ul from the DOM, the flag stays and the pick is kept; unchecked brings both back; the flag is client-side only, unchecked on every opening; toggling sends nothing and moves no focus', async () => {
-  const { bff, form } = await openForm()
+test('83.3: the create form\'s flag is gone: in the picker no element carries the id ending -carry-hide and no text "Hide listed model profiles" renders, at the first opening and at the next one, the form mounting fresh', async () => {
+  const { bff, main, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
-  // Uncheck one: the pick the flag must keep.
-  press(within(form).getByRole('checkbox', { name: 'ModelOne' }))
-  const flag = carryHide(form)
-  const n = bff.calls.length
-  press(flag)
-  expect(flag.checked, 'checked').toBe(true)
-  expect(document.activeElement, 'checking moves no focus').toBe(flag)
   expect(
-    within(form).queryByText(en('instance-profile-copy-carried')),
-    'the lead is gone',
+    form.querySelector('[id$="-carry-hide"]'),
+    'no element carries the flag id',
   ).toBeNull()
-  expect(within(form).queryByRole('list'), 'the list is gone').toBeNull()
-  expect(carryHide(form), 'the flag stays').toBeTruthy()
-  await quiet(bff)
-  expect(bff.calls.length, 'toggling sends nothing').toBe(n)
-  press(flag)
-  expect(flag.checked, 'unchecked again').toBe(false)
-  expect(document.activeElement, 'unchecking moves no focus').toBe(flag)
-  expect(leadP(form), 'the lead returns').toBeTruthy()
-  expect(picks(carryList(form)), 'the pick is kept').toEqual([
-    true,
-    false,
-    true,
-  ])
-  // The flag is client-side: checked, the create body carries no field of it.
-  press(flag)
-  press(createButton(form))
-  await waitFor(() => expect(creates(bff)).toHaveLength(1))
-  expect(creates(bff)[0], 'no wire field carries the flag').toEqual({
-    name: 'copy1',
-    from: 'src1',
-    carry: ['m2', 'm3'],
+  expect(
+    within(form).queryByText(HIDE_WORDS),
+    "the flag's words render nowhere",
+  ).toBeNull()
+  // The picker stands without it: the lead and the list.
+  expect(leadP(form), 'the lead renders').toBeTruthy()
+  expect(
+    within(carryList(form)).getAllByRole('listitem'),
+    'and the three rows',
+  ).toHaveLength(3)
+  press(cancelButton(form))
+  await flushTasks()
+  press(document.getElementById('instance-profiles-new')!)
+  const form2 = await within(main).findByRole('form', {
+    name: en('instance-profiles-new-title'),
   })
-  cleanup()
-  // Unchecked on every opening: the form mounts fresh.
-  const second = await openForm()
-  await showPicker(second.form)
-  expect(carryHide(second.form).checked, 'unchecked on the next opening').toBe(
-    false,
-  )
+  await showPicker(form2)
+  expect(
+    form2.querySelector('[id$="-carry-hide"]'),
+    'the next opening holds no flag either',
+  ).toBeNull()
+  expect(
+    within(form2).queryByText(HIDE_WORDS),
+    "and no flag's words",
+  ).toBeNull()
 })
 
 // ── 82.18: the empty pick ───────────────────────────────────────────────
@@ -653,11 +638,11 @@ test('82.19: a 422 with field carry answering no-instance-profile-model shows ap
 
 // ── 82.20: the picker's absence ─────────────────────────────────────────
 
-test('82.20: a source whose row lists no model, an unnamed entry, or unread names shows no flag, no lead and no ul, and the copy posts {name, from} carrying every entry; a source listing named models shows the picker', async () => {
+test('82.20: a source whose row lists no model, an unnamed entry, or unread names shows no lead and no ul, and the copy posts {name, from} carrying every entry; a source listing named models shows the picker', async () => {
   // (0) the control: a source listing named models shows the picker.
   const ctrl = await openForm()
   await showPicker(ctrl.form)
-  expect(carryHide(ctrl.form), 'the picker shows').toBeTruthy()
+  expect(leadP(ctrl.form), 'the picker shows').toBeTruthy()
   cleanup()
   // (a) a source with no model at all.
   const a = await openForm({
@@ -667,12 +652,6 @@ test('82.20: a source whose row lists no model, an unnamed entry, or unread name
   })
   press(copyRadio(a.form))
   await pickSource(a.form, 'src0')
-  expect(
-    within(a.form).queryByRole('checkbox', {
-      name: en('instance-profile-models-add-hide'),
-    }),
-    'no flag',
-  ).toBeNull()
   expect(
     within(a.form).queryByText(en('instance-profile-copy-carried')),
     'no lead',
@@ -700,12 +679,6 @@ test('82.20: a source whose row lists no model, an unnamed entry, or unread name
   })
   press(copyRadio(b.form))
   await pickSource(b.form, 'src3')
-  expect(
-    within(b.form).queryByRole('checkbox', {
-      name: en('instance-profile-models-add-hide'),
-    }),
-    'no flag',
-  ).toBeNull()
   expect(
     within(b.form).queryByText(en('instance-profile-copy-carried')),
     'no lead',
@@ -735,21 +708,15 @@ test('82.20: a source whose row lists no model, an unnamed entry, or unread name
   press(copyRadio(c.form))
   await pickSource(c.form, 'src1')
   expect(
-    within(c.form).queryByRole('checkbox', {
-      name: en('instance-profile-models-add-hide'),
-    }),
-    'no flag',
-  ).toBeNull()
-  expect(
     within(c.form).queryByText(en('instance-profile-copy-carried')),
     'no lead',
   ).toBeNull()
   expect(within(c.form).queryByRole('list'), 'no list').toBeNull()
 })
 
-// ── 82.21: accessibility (the jsdom-visible parts) ──────────────────────
+// ── 82.21, 83.8: accessibility (the jsdom-visible parts) ────────────────
 
-test('82.21: the list is announced as a list with its item count, each checkbox is named by its visible label with the mark read after it, the flag is named by its visible label, the tab order is the copy select, the flag, the checkboxes and their marks, Create, Cancel, and the checkboxes are native', async () => {
+test("82.21, 83.8: the list is announced as a list with its item count, each checkbox is named by its visible label with the mark read after it, the checkboxes are native, and the tab order is the copy select, the checkboxes and their marks, Create, Cancel: the flag's stop is gone", async () => {
   const { bff, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
@@ -763,28 +730,52 @@ test('82.21: the list is announced as a list with its item count, each checkbox 
       box.closest('label')?.textContent?.trim(),
       `named by its visible label: ${name}`,
     ).toBe(name)
+    expect(
+      (box as HTMLInputElement).getAttribute('type'),
+      'native: the browser toggles it with Space',
+    ).toBe('checkbox')
     const mark = markOf(li)
     if (mark !== null)
       expect(before(box, mark), `the mark reads after ${name}`).toBe(true)
   })
-  const flag = carryHide(form)
-  expect(
-    flag.getAttribute('type'),
-    'native: the browser toggles it with Space',
-  ).toBe('checkbox')
-  expect(
-    flag.closest('label')?.textContent?.trim(),
-    'the flag is named by its visible label',
-  ).toBe(en('instance-profile-models-add-hide'))
   const select = copySelect(form)
-  expect(before(select, flag), 'the copy select, then the flag').toBe(true)
-  expect(before(flag, items[0]!), 'the flag, then the checkboxes').toBe(true)
+  expect(
+    before(select, items[0]!),
+    'the copy select, then the checkboxes',
+  ).toBe(true)
   expect(before(items[0]!, items[1]!), 'the checkboxes in order').toBe(true)
   expect(before(items[1]!, items[2]!), 'and their marks with them').toBe(true)
   expect(before(items[2]!, createButton(form)), 'then Create').toBe(true)
   expect(before(createButton(form), cancelButton(form)), 'then Cancel').toBe(
     true,
   )
+  // The tab order from the copy select on: the checkboxes and their marks'
+  // links, Create, Cancel; no flag stop between the select and the checkboxes.
+  const stops = [...form.querySelectorAll('a, button, input, select')]
+    .filter((el) => el.closest('[hidden]') === null)
+    .map((el) =>
+      el instanceof HTMLSelectElement
+        ? 'select'
+        : el instanceof HTMLInputElement
+          ? el.type
+          : el.tagName === 'A'
+            ? 'a'
+            : 'button',
+    )
+  expect(
+    stops.slice(stops.indexOf('select')),
+    'the copy select, the checkboxes and their marks, Create, Cancel',
+  ).toEqual([
+    'select',
+    'checkbox',
+    'a',
+    'a',
+    'checkbox',
+    'a',
+    'checkbox',
+    'button',
+    'button',
+  ])
 })
 
 // ── 82.22: responsive (the DOM shape the reflow acts on) ────────────────
@@ -811,7 +802,7 @@ test('82.22: each row holds the name and the mark as its two pieces (the li star
 
 // ── 82.23: the UX check state (the DOM shape it reads) ──────────────────
 
-test('82.23: the 8.5 state chain (the opener, the copy radio, the source chosen) lands on main form ul.check-list li input[type=checkbox] with three, the marks and the flag included', async () => {
+test('82.23: the 8.5 state chain (the opener, the copy radio, the source chosen) lands on main form ul.check-list li input[type=checkbox] with three and the marks included, and holds no flag', async () => {
   const { bff, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
@@ -819,7 +810,11 @@ test('82.23: the 8.5 state chain (the opener, the copy radio, the source chosen)
     'main form ul.check-list li input[type="checkbox"]',
   )
   expect(boxes, 'the state expects three checkboxes').toHaveLength(3)
-  expect(carryHide(form), 'the flag is in the state').toBeTruthy()
+  expect(
+    form.querySelector('[id$="-carry-hide"]'),
+    'the state holds no flag',
+  ).toBeNull()
+  expect(within(form).queryByText(HIDE_WORDS), "and no flag's words").toBeNull()
   expect(
     markOf(rowOf(form, 'ModelTwo')),
     'the marks are in the state',
@@ -855,11 +850,11 @@ test('82.15: a recheck keeps the source file order, uncheck ModelTwo and ModelTh
   ).toEqual({ name: 'copy1', from: 'src1', carry: ['m2', 'm1'] })
 })
 
-test('82.18: the empty pick with the flag checked is no dead end, the second Create unchecks the flag and the list returns with the words and the focus on the first candidate, nothing posted (S20b-5 review defect 1a)', async () => {
+test('82.18: the empty pick answered twice is no dead end: the words and the focus on the first candidate answer the second Create too, nothing posted (S20b-5 review defect 1a, flag-free)', async () => {
   const { bff, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
-  // The 82.18 baseline, the flag unchecked: the words answer, nothing posts.
+  // The 82.18 baseline: the words answer, nothing posts.
   for (const name of ['ModelTwo', 'ModelOne', 'ModelThree'])
     press(within(form).getByRole('checkbox', { name }))
   expect(picks(carryList(form)), 'every candidate unchecked').toEqual([
@@ -874,21 +869,11 @@ test('82.18: the empty pick with the flag checked is no dead end, the second Cre
   ).toBeTruthy()
   await quiet(bff)
   expect(creates(bff), 'the baseline: nothing posted').toHaveLength(0)
-  // The flag checked and Create again: the words and the focus come with it.
-  const flag = carryHide(form)
-  press(flag)
-  expect(flag.checked, 'the flag checked').toBe(true)
+  // Create again: the words stand, the focus lands, the list never went.
   press(createButton(form))
-  await waitFor(() =>
-    expect(flag.checked, 'the flag is unchecked again').toBe(false),
-  )
-  expect(
-    within(form).getAllByRole('listitem'),
-    'the list is back with its three rows',
-  ).toHaveLength(3)
   expect(
     within(form).getByText(en('field-error-choose')),
-    'the words render with the list',
+    'the words render again',
   ).toBeTruthy()
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -899,32 +884,30 @@ test('82.18: the empty pick with the flag checked is no dead end, the second Cre
   expect(creates(bff), 'nothing posted, twice over').toHaveLength(0)
 })
 
-test('82.18: a non-carry error with the flag checked leaves the flag checked and the picker hidden, the error flush clearing the flag only for a carry error (S20b-5 review defect 1a, the non-carry guard)', async () => {
+test('82.18: a non-carry error leaves the picker untouched: the name error answers under the name, the lead and the list stand, no carry error, nothing sent (S20b-5 review defect 1a, the non-carry guard, flag-free)', async () => {
   const { bff, form } = await openForm()
   await showPicker(form)
   await quiet(bff)
-  const flag = carryHide(form)
-  press(flag)
-  expect(flag.checked, 'the flag checked, the picker hidden').toBe(true)
-  expect(
-    within(form).queryByRole('list'),
-    'the list is out of the DOM',
-  ).toBeNull()
   type(nameBox(form), '')
   press(createButton(form))
   expect(
     await within(form).findByText(en('field-error-required')),
-    'the name error answers: the flush ran',
+    'the name error answers',
   ).toBeTruthy()
-  expect(flag.checked, 'the flag stays checked: the guard is carry-only').toBe(
-    true,
-  )
-  expect(within(form).queryByRole('list'), 'the picker stays hidden').toBeNull()
+  expect(
+    within(form).queryByText(en('field-error-choose')),
+    'no carry error: the guard is carry-only',
+  ).toBeNull()
+  expect(leadP(form), 'the lead stands').toBeTruthy()
+  expect(
+    within(form).getAllByRole('listitem'),
+    'and the list with its three rows',
+  ).toHaveLength(3)
   await quiet(bff)
   expect(creates(bff), 'nothing sent').toHaveLength(0)
 })
 
-test('82.19: the 422 on carry with the flag checked unchecks the flag, the list returns with the words and the focus lands, the refused POST carried the reduced carry and the pick stays reduced (S20b-5 review defect 1b)', async () => {
+test('82.19: the 422 on carry answers under the ul with the words, the focus on the first checkbox and the pick kept reduced; the refused POST carried the reduced carry (S20b-5 review defect 1b, flag-free)', async () => {
   const { bff, form } = await openForm({
     instanceProfileCreate: () =>
       reply(422, {
@@ -937,19 +920,15 @@ test('82.19: the 422 on carry with the flag checked unchecks the flag, the list 
   await quiet(bff)
   // Uncheck ModelThree: the pick the 422 flush must keep.
   press(within(form).getByRole('checkbox', { name: 'ModelThree' }))
-  const flag = carryHide(form)
-  press(flag)
-  expect(flag.checked, 'the flag checked').toBe(true)
   press(createButton(form))
   const text = en('api-no-instance-profile-model', 'ModelTwo')
-  await waitFor(() => {
-    expect(flag.checked, 'the flag is unchecked again').toBe(false)
-    expect(within(form).queryByRole('list'), 'the list is back').not.toBeNull()
-    expect(within(form).queryByText(text), 'the words render').not.toBeNull()
-  })
+  const error = await within(form).findByText(text)
+  expect(before(carryList(form), error), 'the words are under the ul').toBe(
+    true,
+  )
   expect(
     within(form).getAllByRole('listitem'),
-    'the list is back with its three rows',
+    'the list stands with its three rows',
   ).toHaveLength(3)
   expect(creates(bff)[0], 'the refused POST carried the reduced carry').toEqual(
     { name: 'copy1', from: 'src1', carry: ['m2', 'm1'] },

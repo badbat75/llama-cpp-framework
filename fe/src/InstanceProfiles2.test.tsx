@@ -116,8 +116,8 @@ const SERVERS: ServerProfile[] = [
   { id: 'lab', tags: [], port: 8082 },
 ]
 
-/** The model profile pool: the page's two entries, so the add has nothing left
- *  to list, and a test that leaves one out of the entries has one. */
+/** The model profile pool: the page's two entries, every one of them named, so
+ *  the add lists both (83.2), and a test that names no pool has none to list. */
 const MODEL_POOL: ModelProfile[] = [
   {
     id: 'Qwen3-27B',
@@ -913,7 +913,7 @@ function values(select: HTMLSelectElement): string[] {
   return [...select.options].map((o) => o.value).filter((v) => v !== '')
 }
 
-test('26.8: the add opens a form in place named instance-profile-models-add-title, whose select lists the model profiles not yet listed by id, with a primary Add and a Cancel; no choice gives field-error-choose on the select, described by it, with the focus there after the words, and sends nothing', async () => {
+test('26.8: the add opens a form in place named instance-profile-models-add-title, whose select lists every named model profile of the pool by id, the listed one included (83.2), with a primary Add and a Cancel; no choice gives field-error-choose on the select, described by it, with the focus there after the words, and sends nothing', async () => {
   const { bff, main } = await loaded({
     instanceProfile: () =>
       reply(200, doc({ models: [{ id: 'Qwen3-27B', keys: 0 }] })),
@@ -923,8 +923,8 @@ test('26.8: the add opens a form in place named instance-profile-models-add-titl
   const select = addSelect(form)
   expect(
     values(select),
-    'the pool less what the profile already lists (26.8)',
-  ).toEqual(['gemma-3-12b-it'])
+    'every named model of the pool, the listed one included (26.8, 83.2)',
+  ).toEqual(['Qwen3-27B', 'gemma-3-12b-it'])
   expect(select.value, 'nothing chosen at rest').toBe('')
   const verb = addVerb(form)
   const cancel = within(form).getByRole('button', {
@@ -1004,8 +1004,8 @@ test('26.8: Add sends POST .../models with the model alone; the form closes, the
   ).toBe(2)
 })
 
-test('26.8: with every model profile of the pool listed, the form says instance-profile-models-add-none with a link to the Model profiles page, has no select, and the add stays', async () => {
-  const { main } = await loaded()
+test('26.8: with no named model profile in the pool, the form says instance-profile-models-add-none with a link to the Model profiles page, has no select, and the add stays', async () => {
+  const { main } = await loaded({ modelProfiles: [] })
   const s = await modelsSection(main)
   const form = await addForm(s)
   expect(
@@ -1060,12 +1060,12 @@ test('26.8: the add refusal of the page check goes in the section alert by its f
   expect(select.value, 'with its choice').toBe('gemma-3-12b-it')
 })
 
-test('26.8, the review: an add refused 409 instance-profile-model-listed reads the profile again, so the option the file already lists goes out of the form', async () => {
-  // The reviewer's second finding, half two. The 409 says the entry is on the
-  // manager after all: the open form lists what the profile does not have, so
-  // the page reads the profile again and the select follows. With the model
-  // listed, 26.8 leaves the form saying every profile is listed, and its way to
-  // create one.
+test("26.8, the review (83.2): an add refused 409 instance-profile-model-listed puts the manager's words on the section's refusal line, marks no field, keeps the form open with its choice and the listed model offered, and reads the record again", async () => {
+  // The reviewer's second finding, as brief 83 rules it: the 409 says the entry
+  // is on the manager after all. The words go on the section's refusal line (no
+  // field is marked, the mapping of the page stays), the form stays open with
+  // its choice, the select still offers the listed model (every named model is
+  // offered now), and the record is read again, so the table shows the file.
   const { bff, main } = await loaded({
     instanceProfile: readsInOrder([
       doc({ models: [{ id: 'Qwen3-27B', keys: 0 }] }),
@@ -1080,24 +1080,29 @@ test('26.8, the review: an add refused 409 instance-profile-model-listed reads t
   const s = await modelsSection(main)
   const form = await addForm(s)
   const reads = readCount(bff)
-  choose(addSelect(form), 'gemma-3-12b-it')
+  const select = addSelect(form)
+  choose(select, 'gemma-3-12b-it')
   press(addVerb(form))
   await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
   await flushTasks(8)
   const sentence = en('api-instance-profile-model-listed', 'gemma-3-12b-it')
   expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
   expect(
+    select.getAttribute('aria-invalid'),
+    'no field is marked on the 409',
+  ).toBeNull()
+  expect(s.querySelector('form'), 'the form stays open').not.toBeNull()
+  expect(select.value, 'with its choice').toBe('gemma-3-12b-it')
+  expect(
+    [...select.options].map((o) => o.value),
+    'the listed model is still offered',
+  ).toEqual(['', 'Qwen3-27B', 'gemma-3-12b-it'])
+  expect(
     modelRows(s).map((r) => text(r.querySelector('a'))),
     'the row the file lists is on the table',
   ).toEqual(['Qwen3-27B', 'gemma-3-12b-it'])
-  expect(s.querySelector('form'), 'the form stays open').not.toBeNull()
-  expect(
-    within(form).queryByRole('combobox'),
-    'the stale option is gone: nothing is left to add, so the form says so',
-  ).toBeNull()
-  within(form).getByText(en('instance-profile-models-add-none'))
   await quiet(bff)
-  expect(readCount(bff), 'the refusal read the profile again').toBeGreaterThan(
+  expect(readCount(bff), 'the refusal read the record again').toBeGreaterThan(
     reads,
   )
 })
