@@ -63,6 +63,9 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - Stop every stub or server you start before you report (`kill <pid>` of the one you launched, never by
   pattern), and start none in the background that you would wait on.
 - The full matrix can die mid-run on a loaded machine (per-engine `check threw: ... Target page, context or browser has been closed` lines, zero state lines): read those aborts as infrastructure, verify one state by temporarily filtering `STATES` and running `node check.js` directly under `timeout --foreground --kill-after`, one browser at a time (patch `BROWSERS` in a copy: a three-browser run on a machine where one engine hangs looks exactly like a slice failure, 2026-12-15), and rerun the matrix on an idle machine (2026-12-15).
+- A check.js marker constant built on a strings key takes `?.` (`S[key]?.replace(...)`): an absent key
+  then fails its one state on the "undefined" marker as the comment promises, a bare `.replace`/`.split`
+  dies at module load and kills every state (S25, 2026-12-15).
 
 ### Driving and measuring a page
 

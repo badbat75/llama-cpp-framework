@@ -137,6 +137,13 @@ desktop user; under the manager it calls `DeleteModelProfileWithFilesAs` instead
 on disk"). Done when: the command goes through the manager on Linux and Windows, refuses as the web route
 does while an instance profile lists the model, the tests pin it and the guides say so.
 
+### 27. The S25 designer's advice, waiting the user's ruling (designer, 2026-12-15)
+
+Pre-empting the duplicate add at choice time: the S25 design review proposes showing a short
+"already listed" note under the add form's select when a listed option is chosen, as guidance
+before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
+It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
