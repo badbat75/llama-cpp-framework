@@ -1039,7 +1039,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | --- | --- | --- | --- |
 | `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], usedBy: [<instance id>…]}]}`, pool order | none of its own: the list's 503 and 502 |
 | `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c); a `from` takes the optional `carry`, a non-empty array of model profile ids kept in the body's order (S20b, f63aacae) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`), 400 `instance-profile-malformed` for a carry that is not a non-empty array of strings or a carry with no `from`, 422 `no-instance-profile-model` (`field` `carry`) |
-| `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>}], usedBy, revision}` | 404 `no-instance-profile-named` |
+| `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>, values: {<key>: <value>…}}], usedBy, revision}`, each row's `values` the entry route's `values` (name keys left out, 86.1) | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
 | `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision, and the optional source pair `fromProfile`/`fromModel`, both or neither (S17c, dd6f498f) | 201, the affected answer | 400 `instance-profile-malformed` for a one-sided or non-string source, a source the pool has not 422 `no-instance-profile-named` / `no-instance-profile-model` (`field` `from`), the missing target the plain add's 404, 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-listed` |
@@ -1049,7 +1049,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 
 - `usedBy` is computed by the bff from the instance rows' `instanceProfile`, in pool order; the
   list's `models` are the model profile ids, the page's rows count each entry's keys so the
-  Placement column can say "llama.cpp's defaults" for 0 (26.7). The counts and the hash come from
+  Placement column can say "llama.cpp's defaults" for 0 (26.7). Each row also carries `values`, the entry's map as the entry route serves it (name keys hidden, 86.1). The counts and the hash come from
   the pool text `GetInstanceProfile` answers, read with `pai-core`'s INI reader: no new verb.
 - The server switch refuses nothing for a device the new server profile has not got: the instances
   that no longer fit are rows of `notConverged`.

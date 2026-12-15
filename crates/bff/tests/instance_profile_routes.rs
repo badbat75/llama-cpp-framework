@@ -1494,7 +1494,10 @@ async fn v1a_the_page_whose_names_read_fails_answers_a_null_name() {
             "id": "alpha",
             "name": null,
             "server": "default",
-            "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
+            "models": [
+                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "keys": 0, "values": {} }
+            ],
             "usedBy": ["default"]
         }),
         "{}",
@@ -1660,7 +1663,10 @@ async fn the_page_answers_its_rows_its_users_and_its_revision() {
             "id": "alpha",
             "name": "alpha",
             "server": "default",
-            "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
+            "models": [
+                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "keys": 0, "values": {} }
+            ],
             "usedBy": ["default"]
         }),
         "{}",
@@ -1734,7 +1740,10 @@ async fn a_profile_id_in_another_letter_case_is_the_profile_as_the_file_spells_i
             "id": "alpha",
             "name": "alpha",
             "server": "default",
-            "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
+            "models": [
+                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "keys": 0, "values": {} }
+            ],
             "usedBy": ["default"]
         }),
         "the id and the entries as the file spells them: {}",
@@ -1746,6 +1755,117 @@ async fn a_profile_id_in_another_letter_case_is_the_profile_as_the_file_spells_i
         same.revision(),
         "one profile is one hash, asked in any letter case"
     );
+}
+
+// ── 86a: the page's model rows carry their values (brief 86) ──────────────
+
+/// The row of `model` in a page answer's `models`.
+fn model_row(doc: &Value, model: &str) -> Value {
+    doc["models"]
+        .as_array()
+        .expect("models is an array")
+        .iter()
+        .find(|row| row["id"] == model)
+        .cloned()
+        .unwrap_or_else(|| panic!("no row for {model} in {doc}"))
+}
+
+/// 86.1: each `models` row of the page carries `values`, the same map the
+/// entry route answers for that entry.
+#[tokio::test]
+async fn s86a_1_the_page_row_values_are_the_entry_route_values() {
+    let app = app_for(Fixture::default().with_pool());
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    for model in ["alpha1", "alpha2"] {
+        let (entry, _) = app.entry("alpha", model).await;
+        assert_eq!(entry.status, StatusCode::OK, "{}", entry.body);
+        assert_eq!(
+            model_row(&page.json(), model)["values"],
+            entry.json()["values"],
+            "the row of {model} carries the entry route's values: {}",
+            page.body
+        );
+    }
+}
+
+/// 86.1: an entry with no keys has `"values": {}` on its row, not no field.
+#[tokio::test]
+async fn s86a_1_an_entry_without_keys_has_empty_row_values() {
+    let app = app_for(Fixture::default().with_pool());
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        model_row(&page.json(), "alpha2")["values"],
+        json!({}),
+        "{}",
+        page.body
+    );
+}
+
+/// 86.1: a row's `values` hides the name keys the entry route hides
+/// (`display-name` here), and keeps the placement key beside them.
+#[tokio::test]
+async fn s86a_1_the_page_row_values_hide_the_name_keys() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default")],
+        &[(
+            "alpha",
+            "alpha1",
+            &[("display-name", "Alpha tuned"), ("device", "cuda0")],
+        )],
+    );
+    let app = app_for(fixture);
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        model_row(&page.json(), "alpha1")["values"],
+        json!({ "device": "cuda0" }),
+        "{}",
+        page.body
+    );
+}
+
+/// 86.2: `keys` keeps counting every key the entry holds, the name key too,
+/// so it is not the count of `values`.
+#[tokio::test]
+async fn s86a_2_the_row_keys_still_count_the_name_key() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default")],
+        &[(
+            "alpha",
+            "alpha1",
+            &[("display-name", "Alpha tuned"), ("device", "cuda0")],
+        )],
+    );
+    let app = app_for(fixture);
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(
+        model_row(&page.json(), "alpha1")["keys"],
+        json!(2),
+        "{}",
+        page.body
+    );
+}
+
+/// 86.3: the list route's rows carry no `values`: `models` stays the ids.
+#[tokio::test]
+async fn s86a_3_the_list_rows_carry_no_values() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    let row = doc["rows"]
+        .as_array()
+        .expect("rows is an array")
+        .iter()
+        .find(|row| row["id"] == "alpha")
+        .expect("the alpha row");
+    assert!(row.get("values").is_none(), "{}", reply.body);
+    assert_eq!(row["models"], json!(["alpha1", "alpha2"]), "{}", reply.body);
 }
 
 // ── The profile create ───────────────────────────────────────────────────
@@ -2151,7 +2271,14 @@ async fn an_add_of_a_model_the_profile_lists_is_409() {
     let (page, _) = app.page("alpha").await;
     assert_eq!(
         page.json()["models"],
-        json!([{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }]),
+        json!([
+            {
+                "id": "alpha1",
+                "keys": 2,
+                "values": { "device": "cuda0", "n-gpu-layers": "99" }
+            },
+            { "id": "alpha2", "keys": 0, "values": {} }
+        ]),
         "the refused add leaves the page alone: {}",
         page.body
     );
@@ -2883,7 +3010,7 @@ async fn the_entry_delete_answers_the_affected_answer() {
     let (page, _) = app.page("alpha").await;
     assert_eq!(
         page.json()["models"],
-        json!([{ "id": "alpha2", "keys": 0 }]),
+        json!([{ "id": "alpha2", "keys": 0, "values": {} }]),
         "the entry is gone from the page: {}",
         page.body
     );

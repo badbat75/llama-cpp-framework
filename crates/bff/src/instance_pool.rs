@@ -322,7 +322,13 @@ async fn page(
                 "models": found
                     .entries
                     .iter()
-                    .map(|entry| json!({ "id": entry.model, "keys": entry.keys.len() }))
+                    .map(|entry| {
+                        json!({
+                            "id": entry.model,
+                            "keys": entry.keys.len(),
+                            "values": entry_values(entry),
+                        })
+                    })
                     .collect::<Vec<_>>(),
                 "usedBy": used_by(&rows, &found.id),
                 "revision": revision(&info.revision, &id),
@@ -367,12 +373,7 @@ async fn entry(
                 "profile": found.id,
                 "server": found.server_profile.clone().unwrap_or_default(),
                 "model": held.model,
-                "values": held
-                    .keys
-                    .iter()
-                    .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
-                    .map(|(key, value)| (key.clone(), json!(value)))
-                    .collect::<Map<_, _>>(),
+                "values": entry_values(held),
                 "revision": entry_revision(&found.id, held),
             }))
         },
@@ -1001,6 +1002,17 @@ fn revision(text: &str, profile: &str) -> String {
         .map(|found| own_bytes(&found))
         .unwrap_or_default();
     sha256_hex(bytes.as_bytes())
+}
+
+/// The entry's keys as the page and the entry route show them: its keys in the
+/// file's order, the name keys left out (`pai_core::profile_ids::is_name_key`).
+fn entry_values(entry: &Entry) -> Map<String, Value> {
+    entry
+        .keys
+        .iter()
+        .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
+        .map(|(key, value)| (key.clone(), json!(value)))
+        .collect()
 }
 
 /// The entry's revision: SHA-256 in lowercase hex of the entry's OWN bytes, the

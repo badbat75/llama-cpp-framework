@@ -1032,6 +1032,17 @@ ENTRY_VALUES = {
     "load-on-startup": "true",
 }
 
+# The entry's keys by count (86.1): a page row and the entry route serve the
+# same map, the first `count` keys of this order, so a 3-key entry shows
+# ctx-size, device and one more, and a 0-key entry `{}`.
+ENTRY_ORDER = ["ctx-size", "device"] + [
+    k for k in ENTRY_VALUES if k not in ("ctx-size", "device")
+]
+
+
+def entry_values(count):
+    return {k: ENTRY_VALUES[k] for k in ENTRY_ORDER[:count]}
+
 # Brief 21 (fe/briefs/21-tensor-placement.md section 7): the rules of the
 # `model-profile-placement` state, `ot=1`: the experts of a run of layers on the
 # CPU, the embedding table on a GPU, and a hand-written pattern no kind owns, so
@@ -1854,8 +1865,10 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 26 slice IP6b (fe/briefs/api-contract.md IP4, the states
         # `instance-profile`, `instance-profile-add` and `instance-profile-remove`
         # of check.js): one profile's page. The body is `{id, server, models:
-        # [{id, keys}], usedBy, revision}`, read off the pool above and
-        # PROFILE_ENTRIES; `revision` is a constant, as only the entry's save
+        # [{id, keys, values}], usedBy, revision}`, read off the pool above and
+        # PROFILE_ENTRIES (86.1: a row's `values` is the entry route's values,
+        # entry_values(count) of that entry);
+        # `revision` is a constant, as only the entry's save
         # sends one (IP4's "Revisions"). `/api/profiles/instance/<id>` has four
         # slashes; the model routes below have six.
         if p.startswith("/api/profiles/instance/") and p.count("/") == 4:
@@ -1873,7 +1886,12 @@ class Handler(SimpleHTTPRequestHandler):
                     "name": row["id"],
                     "server": row["server"],
                     "models": [
-                        {"id": m, "keys": keys.get(m, 0)} for m in row["models"]
+                        {
+                            "id": m,
+                            "keys": keys.get(m, 0),
+                            "values": entry_values(keys.get(m, 0)),
+                        }
+                        for m in row["models"]
                     ],
                     "usedBy": row["usedBy"],
                     "revision": "rev-" + row["id"],
@@ -1899,7 +1917,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
-            values = dict(ENTRY_VALUES)
+            values = entry_values(PROFILE_ENTRIES.get(pid, {}).get(model, 0))
             if STATE["split"] == "layer":
                 # The file's mode, where the GPU card's block controls show
                 # (brief 19, 19 G.4): `split-mode` absent, the ratio the facts
