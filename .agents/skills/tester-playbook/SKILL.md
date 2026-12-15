@@ -142,3 +142,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A cross-transport red row (round trips on both transports) fits one phase per row when the pipe helpers are `pub(crate)`; the D-Bus and pipe blocks share one data root, so a refused write must not leak between the two blocks.
 - A pin for "resolve every element before any verb" needs the bad element at a position other than the first: with one bad occurrence a send-after-first-resolve mutant stays green.
 - A vitest `toEqual` failure summary truncates nested objects (`…(1)`): to prove a mutant's exact diff, grep the Expected/Received block under the AssertionError line, not the summary.
+- A `src/Hearth*.test.tsx` glob silently misses `HearthH2b.test.ts` (`.ts`): a slice touching `fe/src/index.css` runs `src/HearthH2b.test.ts` by name too (the frozen-CSS list names it).
