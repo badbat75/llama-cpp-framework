@@ -143,3 +143,4 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A pin for "resolve every element before any verb" needs the bad element at a position other than the first: with one bad occurrence a send-after-first-resolve mutant stays green.
 - A vitest `toEqual` failure summary truncates nested objects (`…(1)`): to prove a mutant's exact diff, grep the Expected/Received block under the AssertionError line, not the summary.
 - A `src/Hearth*.test.tsx` glob silently misses `HearthH2b.test.ts` (`.ts`): a slice touching `fe/src/index.css` runs `src/HearthH2b.test.ts` by name too (the frozen-CSS list names it).
+- A mutant that resets a state setter to its initial value stays green unless the fixture first moves that state off its default: pin "state kept" only after a fixture action changed it.
