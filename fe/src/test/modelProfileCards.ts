@@ -93,7 +93,7 @@ export const MODEL_PROFILE_CARDS: Card[] = [
     fields: ['model-profile-embedding-mode', 'model-profile-pooling'],
   },
   {
-    heading: 'model-profile-kv-cache',
+    heading: 'model-profile-cache-reuse-card',
     fields: ['model-profile-cache-reuse'],
   },
   {
@@ -599,6 +599,9 @@ export function pageTopTabStops(): string[] {
     en('model-profile-back'),
     // 28 V2d: the h1's Edit name pencil stands right after the back link.
     en('profile-name-edit'),
+    // 85.4: a model no instance profile lists says so, and its note links
+    // Instance profiles: the note sits under the head, before the jumps.
+    en('nav-instance-profiles'),
     en('model-profile-jump-label'),
     ...cardHeadings(),
     // 23 K.7, K.8: Expand all and Collapse all, then the Tags card's toggle,

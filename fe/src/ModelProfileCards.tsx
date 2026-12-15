@@ -2815,6 +2815,7 @@ export function pageCards(): CardFields[] {
     return {
       ...card,
       rows,
+      title: t('model-profile-cache-reuse-card'),
       introLines: t('model-profile-kv-cache-reuse-intro').split('\n'),
       about: undefined,
     }

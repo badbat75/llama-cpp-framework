@@ -367,9 +367,16 @@ test('28 V2b.3: Used by of a model profile links the instance profile by its nam
   const { main } = open(MODEL_HASH, {
     modelProfile: () => reply(200, modelDoc({ usedBy: [INSTANCE_ID] })),
   })
-  const link = await within(main).findByRole('link', {
-    name: INSTANCE_PROFILE_NAME,
-  })
+  // 85.4: the placement note links the same profile too, so the query is
+  // scoped to the Used by row (the dt's own dd).
+  const row = await within(main).findByText(
+    en('model-profiles-column-used-by'),
+    { selector: 'dt' },
+  )
+  const link = await within(row.nextElementSibling as HTMLElement).findByRole(
+    'link',
+    { name: INSTANCE_PROFILE_NAME },
+  )
   expect(link.getAttribute('href')).toBe(`#/profiles/instance/${INSTANCE_ID}`)
   expectNoId(main, INSTANCE_ID)
 })
@@ -378,12 +385,26 @@ test('28 V2b.3: Placement in names the instance profile, and its link goes to th
   const { main } = open(MODEL_HASH, {
     modelProfile: () => reply(200, modelDoc({ usedBy: [INSTANCE_ID] })),
   })
-  const link = await within(main).findByRole('link', {
-    name: en('model-profile-placement-link', INSTANCE_PROFILE_NAME),
+  // 85.4: the note links each instance profile that lists the model, named by
+  // its name; this one's link goes to its entry of the model.
+  // The query is scoped to the note itself: the page's other links to the
+  // profile (its Used by row) are not the note's.
+  const note = await waitFor(() => {
+    const p = [...main.querySelectorAll<HTMLElement>('p.intro')].find((el) =>
+      (el.textContent ?? '').startsWith(
+        en('model-profile-placement-elsewhere'),
+      ),
+    )
+    expect(p, 'the placement note of the model page').toBeDefined()
+    return p!
   })
-  expect(link.getAttribute('href')).toBe(
-    instanceProfileModelHref(INSTANCE_ID, MODEL_ID),
-  )
+  const links = within(note).getAllByRole('link', {
+    name: INSTANCE_PROFILE_NAME,
+  })
+  expect(
+    links.map((a) => a.getAttribute('href')),
+    'the link of the note goes to the entry of the model',
+  ).toEqual([instanceProfileModelHref(INSTANCE_ID, MODEL_ID)])
   expectNoId(main, INSTANCE_ID)
 })
 

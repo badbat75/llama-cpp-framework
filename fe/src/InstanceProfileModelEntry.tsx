@@ -11,7 +11,14 @@
 // may use. This file reads, edits, saves and moves the focus; the mechanics of
 // the number, select, checkbox and device fields are the cards' own.
 // Every text is in strings/en_US.json.
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import {
   apiError,
@@ -543,6 +550,18 @@ function Summary({
         </Fragment>
       ))}
     </p>
+  )
+}
+
+/** A sentence of the strings file, its {0} replaced by the link it is given. */
+function Sentence({ text, link }: { text: string; link: ReactNode }) {
+  const [before, after] = text.split('{0}')
+  return (
+    <>
+      {before}
+      {link}
+      {after}
+    </>
   )
 }
 
@@ -1628,13 +1647,29 @@ function Content({
         server={doc.server}
         serverName={serverName}
       />
-      <p>
-        <a href={modelProfileHref(model)}>
-          {modelName === ''
-            ? t('model-profile-heading')
-            : t('instance-profile-entry-model-link', modelName)}
-        </a>
-      </p>
+      {/* 85.3: the paragraph says what this page sets and what the model
+          profile holds, and duplicates the entry from the instance profile.
+          Nothing while the first names read is awaited (28 V2a.3). */}
+      {names.names !== null && (
+        <p id="instance-profile-entry-split">
+          <Sentence
+            text={t('instance-profile-entry-split')}
+            link={
+              modelName === '' ? null : (
+                <a href={modelProfileHref(model)}>{modelName}</a>
+              )
+            }
+          />{' '}
+          <Sentence
+            text={t('instance-profile-entry-duplicate-hint')}
+            link={
+              profileName === '' ? null : (
+                <a href={instanceProfileHref(profile)}>{profileName}</a>
+              )
+            }
+          />
+        </p>
+      )}
       <section>
         <h2 className="visually-hidden">{t('model-profile-settings-title')}</h2>
         {dropped && (

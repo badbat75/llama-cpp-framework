@@ -982,10 +982,11 @@ test('81.9: en_US.json holds the six keys of section 3 with the brief English an
   const table: Record<string, string> = strings
   const brief: Record<string, string> = {
     'instance-profile-models-source-defaults': "llama.cpp's defaults",
-    'instance-profile-models-source-copy': "Another model's settings",
+    'instance-profile-models-source-copy': "Another entry's settings",
     'instance-profile-models-copy-from': 'Model entry to copy',
+    // 85.2: the copy choice's hint names what is copied (brief 85).
     'instance-profile-models-copy-hint':
-      'Every placement and memory setting of that entry is copied.',
+      "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings stay shared, not copied.",
     'instance-profile-models-copy-choose': 'Choose a model entry',
     'instance-profile-model-added-copied': '{0} added from {1}.',
   }

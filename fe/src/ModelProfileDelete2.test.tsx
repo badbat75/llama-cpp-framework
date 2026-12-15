@@ -490,7 +490,12 @@ test('22 D2.7 (as 22 D4.11, 22 L2.B1 and 22 IP5.1 amend it): Tab reaches the bac
   expect(stops[1], '28 V2d: the h1’s pencil follows the back link').toBe(
     en('profile-name-edit'),
   )
-  expect(stops[2], '22 IP5.1: the jump disclosure is the third stop').toBe(
+  // 85.4: no instance profile lists this model, so the placement note's link
+  // to Instance profiles is the third stop; the jump disclosure follows it.
+  expect(stops[2], '85.4: the placement link is the third stop').toBe(
+    en('nav-instance-profiles'),
+  )
+  expect(stops[3], '22 IP5.1: the jump disclosure is the fourth stop').toBe(
     en('model-profile-jump-label'),
   )
   expect(

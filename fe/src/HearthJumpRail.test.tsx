@@ -206,10 +206,15 @@ test('H9b.4: the disclosure and the entries are the stops right after the save b
   const pencil = within(main).getByRole('button', {
     name: en('profile-name-edit'),
   })
+  // 85.4: the placement note's link to Instance profiles stands between the
+  // pencil and the disclosure (no instance profile lists this model).
+  const placement = within(main).getByRole('link', {
+    name: en('nav-instance-profiles'),
+  })
   expect(
-    stops.slice(1, buttons.length + 3),
-    'H10.10 with 22 L2.B1 and 22 IP5.1: the pencil, then the disclosure and the entries, are the stops right after the back link',
-  ).toEqual([pencil, toggle, ...buttons])
+    stops.slice(1, buttons.length + 4),
+    'H10.10 with 22 L2.B1 and 22 IP5.1: the pencil, the placement link, then the disclosure and the entries, are the stops right after the back link',
+  ).toEqual([pencil, placement, toggle, ...buttons])
   expect(
     stops.slice(-barStops.length),
     '22 L2.B1, 22 D4.10, 22 D4.30: the bar’s Discard, Save and Delete are the page’s last stops',

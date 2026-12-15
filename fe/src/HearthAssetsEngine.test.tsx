@@ -296,6 +296,9 @@ describe('H11b.4: the tab order', () => {
       en('model-profile-back'),
       // 28 V2d: the h1's Edit name pencil stands right after the back link.
       en('profile-name-edit'),
+      // 85.4: the placement note under the head links Instance profiles, as no
+      // instance profile lists this model; it stands before the jumps.
+      en('nav-instance-profiles'),
       // 22 L2.B1 moved the bar to the end of the settings section, so the
       // jumps lead the page; 22 IP5.1 took the state line's switch of 24 A2.1
       // off the page, so nothing stands between the back link and the jumps.

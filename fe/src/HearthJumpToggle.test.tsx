@@ -492,12 +492,14 @@ test('H10.10 (22 D2.5 as 22 L2.B1 amends it): in jsdom, with no CSS, Tab from th
   const head = [
     en('model-profile-back'),
     en('profile-name-edit'),
+    // 85.4: the placement note's link, as no instance profile lists the model.
+    en('nav-instance-profiles'),
     en('model-profile-jump-label'),
     ...TITLES,
   ]
   expect(
     names.slice(0, head.length),
-    'H10.10 with 22 L2.B1 and 22 IP5.1: back link, toggle, the entries in card order',
+    'H10.10 with 22 L2.B1 and 22 IP5.1: back link, placement link, toggle, the entries in card order',
   ).toEqual(head)
   expect(
     names.slice(-saveBarTabStops().length),

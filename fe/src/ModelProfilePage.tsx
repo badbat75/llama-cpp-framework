@@ -1194,6 +1194,8 @@ function Content({
   // the placement note's link, and the reason the Delete cannot act (IP5.6). A
   // read that names none is a profile nobody lists, the list's rule (IP5.3).
   const usedBy = doc.usedBy ?? []
+  // 85.4: the sentence a model no instance profile lists shows, its {0} the link.
+  const [noneBefore, noneAfter] = t('model-profile-placement-none').split('{0}')
   // Brief 48, CM7d: where the profile was downloaded from, the head's last row.
   const origin = originOf(doc.origin)
   const [loaded, setLoaded] = useState<Loaded>({
@@ -2495,23 +2497,29 @@ function Content({
           </Fragment>
         )}
       </dl>
-      {/* IP5.5: one note under the head says where the placement lives now.
-          The first instance profile that lists the model is the link to its
-          placement entry; a model none lists leaves it out. */}
-      <p className="intro">
-        {t('model-profile-placement-elsewhere')}
-        {usedBy.length > 0 && (
-          <>
-            {' '}
-            <a href={instanceProfileModelHref(usedBy[0]!, doc.id)}>
-              {t(
-                'model-profile-placement-link',
-                names.nameOf('instance', usedBy[0]!) ?? t('name-unread'),
-              )}
-            </a>
-          </>
-        )}
-      </p>
+      {/* IP5.5, 85.4: one note under the head says where the placement lives
+          now. Each instance profile that lists the model is linked to its
+          entry of it; a model none lists says so and names where to add it. */}
+      {usedBy.length === 0 ? (
+        <p className="intro">
+          {noneBefore}
+          <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
+          {noneAfter}
+        </p>
+      ) : (
+        <p className="intro">
+          {t('model-profile-placement-elsewhere')}{' '}
+          {usedBy.map((one, n) => (
+            <Fragment key={one}>
+              {n > 0 && ', '}
+              <a href={instanceProfileModelHref(one, doc.id)}>
+                {names.nameOf('instance', one) ?? t('name-unread')}
+              </a>
+            </Fragment>
+          ))}
+          .
+        </p>
+      )}
       <section>
         {/* 22 D4.32: the heading is for the outline, so the page keeps one
             title above the form; the eye sees the cards' own headings. */}

@@ -271,10 +271,12 @@ export const EN: Record<string, string> = {
     'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and nothing else may share it on any address. Pick another port.',
   'api-gateway-port-in-use':
     'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and nothing else may share it on any address. Pick another port.',
-  'instance-profile-models-title': 'Model profiles',
+  // 85a (fe/briefs/85-duplicate-entry.md, 85.1 and 85.2): the words that say
+  // where each setting lives.
+  'instance-profile-models-title': 'Models',
   'instance-profile-models-intro':
-    'The models every instance running this profile serves, in this order. Open one to set where it runs and its memory.',
-  'instance-profile-models-column-name': 'Model profile',
+    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; duplicate one to serve it again with other settings.',
+  'instance-profile-models-column-name': 'Model',
   'instance-profile-models-column-placement': 'Placement',
   'instance-profile-placement-default': "llama.cpp's defaults",
   'instance-profile-placement-count': '{0} settings',
@@ -301,18 +303,23 @@ export const EN: Record<string, string> = {
   // 81 (S17e): the add form's Start from fieldset and its copy picker
   // (fe/briefs/81-model-entry-start-from.md, section 3).
   'instance-profile-models-source-defaults': "llama.cpp's defaults",
-  'instance-profile-models-source-copy': "Another model's settings",
+  'instance-profile-models-source-copy': "Another entry's settings",
   'instance-profile-models-copy-from': 'Model entry to copy',
+  // 85a (85.2): what the copy choice copies, and what stays shared.
   'instance-profile-models-copy-hint':
-    'Every placement and memory setting of that entry is copied.',
+    "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings stay shared, not copied.",
   'instance-profile-models-copy-choose': 'Choose a model entry',
   'instance-profile-model-added-copied': '{0} added from {1}.',
   // 26.9 and 26.10: the model entry page. Every English is the brief's section 4
   // word; `1a strings` in App.test.tsx pins these against strings/en_US.json.
   'instance-profile-entry-back': 'Instance profile {0}',
   'instance-profile-entry-summary':
-    'In the instance profile {0}, on the server profile {1}.',
-  'instance-profile-entry-model-link': 'Model profile {0}',
+    'A model in the instance profile {0}, on the server profile {1}.',
+  // 85a (85.3): the paragraph that replaces the model profile link.
+  'instance-profile-entry-split':
+    'This page sets its context, GPUs, layers, batch and cache in this instance profile only. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every instance profile that lists it.',
+  'instance-profile-entry-duplicate-hint':
+    'To serve it a second time here with other settings, duplicate it in the list of {0}.',
   'instance-profile-entry-missing': '{0} is not in the instance profile {1}.',
   'instance-profile-entry-devices-of': 'The devices of the server profile {0}.',
   // Brief 67 (DV2, B3): the GPUs fieldset's default line and outside notes.
@@ -996,13 +1003,16 @@ export const EN: Record<string, string> = {
   // its short texts are gone; the head gains a Used by row (its links are the
   // list's, IP5.2) and a note saying where the hardware settings live now, with
   // a link to the first instance profile's entry page. The words are the brief's.
+  // 85a (85.4, 85.5): the note of the model profile page and its cache card.
   'model-profile-placement-elsewhere':
-    'Where the model runs, its context and its memory are set per model in each instance profile that lists it.',
-  'model-profile-placement-link': 'Placement in {0}',
+    'Context, GPUs, layers, batch and cache are set for this model in each instance profile that lists it:',
+  'model-profile-placement-none':
+    'No instance profile lists this model yet, so it runs nowhere: add it to one in {0}, where its context, GPUs, layers, batch and cache are set.',
+  'model-profile-cache-reuse-card': 'Cache reuse',
   // IP5.5: the KV cache card keeps `cache-reuse` alone, and its intro says what
   // moved away.
   'model-profile-kv-cache-reuse-intro':
-    "How much of the last prompt's cache a new request may reuse. The cache's size and types are set per model in the instance profile.",
+    "How much of the last prompt's cache a new request may reuse. The cache's size and types are set with the context in each instance profile that lists this model.",
   'model-profile-delete-question':
     'Delete the model profile {0}? Its settings are removed, with any unsaved changes on this page. This cannot be undone.',
   'model-profile-deleted': 'The model profile {0} was deleted.',

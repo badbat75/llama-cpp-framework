@@ -81,10 +81,11 @@ async function cardsPage(options: BffOptions = {}): Promise<HTMLElement> {
   fakeBff(options)
   render(<App />)
   const main = screen.getByRole('main')
-  // The cards come with the read, so the KV cache card stands for them all.
+  // The cards come with the read, so the Cache reuse card stands for them all
+  // (85 wording: the model page titles it so, the entry page keeps KV cache).
   await within(main).findByRole('heading', {
     level: 3,
-    name: en('model-profile-kv-cache'),
+    name: en('model-profile-cache-reuse-card'),
   })
   return main
 }
@@ -129,7 +130,9 @@ test('22 L2 D4.31, 22 IP5.5: no card of the page carries a card-level About pane
       within(main).queryByRole('heading', { level: 3, name: c.title }),
       `${c.title}: the card is not drawn (22 IP5.5)`,
     ).toBeNull()
-  const kv = card(main, en('model-profile-kv-cache'))
+  // 85 wording: the model page's card is titled Cache reuse (the entry page
+  // keeps KV cache).
+  const kv = card(main, en('model-profile-cache-reuse-card'))
   const intros = [...kv.querySelectorAll('.intro')]
   expect(intros.length, 'the KV cache card shows one intro').toBe(1)
   expect(
@@ -142,24 +145,44 @@ test('22 L2 D4.31, 22 IP5.5: no card of the page carries a card-level About pane
   for (const h3 of within(main).getAllByRole('heading', { level: 3 })) {
     const title = (h3.textContent ?? '').trim()
     const box = h3.closest('section')!
+    // 85 wording: the Cache reuse card's own field is also labelled Cache
+    // reuse, so its field About has the same name as a card-level one. A
+    // card-level toggle is one outside every field row; the field's toggle is
+    // pinned by its row below, never by a count of toggles with that name.
+    const cardToggles = within(box)
+      .queryAllByRole('button', { name: `${en('field-about')} ${title}` })
+      .filter((b) => b.closest('.field') === null)
     expect(
-      within(box).queryByRole('button', {
-        name: `${en('field-about')} ${title}`,
-      }),
+      cardToggles,
       `${title}: the card carries no card-level About toggle`,
-    ).toBeNull()
+    ).toHaveLength(0)
     // A card-level panel is what that toggle opens, so with no toggle the card
     // has no panel a reader can reach.
-    for (const el of box.querySelectorAll('[aria-expanded]')) {
-      const name = (
-        el.getAttribute('aria-label') ??
-        el.textContent ??
-        ''
-      ).trim()
+    const expanders = [...box.querySelectorAll('[aria-expanded]')].filter(
+      (el) =>
+        el.closest('.field') === null &&
+        (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() ===
+          `${en('field-about')} ${title}`,
+    )
+    expect(
+      expanders,
+      `${title}: nothing in this card expands a card-level panel`,
+    ).toHaveLength(0)
+    // The field's own toggle is the one toggle of that name, and it sits in
+    // its field's label row, not in the card's heading.
+    if (title === en('model-profile-cache-reuse')) {
+      const fieldToggles = within(box).getAllByRole('button', {
+        name: `${en('field-about')} ${title}`,
+      })
+      expect(fieldToggles, `${title}: one field toggle`).toHaveLength(1)
       expect(
-        name,
-        `${title}: nothing in this card expands a card-level panel`,
-      ).not.toBe(`${en('field-about')} ${title}`)
+        fieldToggles[0]!.parentElement?.classList.contains('field-label'),
+        `${title}: the toggle sits in its field's label row`,
+      ).toBe(true)
+      expect(
+        fieldToggles[0]!.closest('.field'),
+        `${title}: the toggle sits in a field row`,
+      ).not.toBeNull()
     }
   }
 })

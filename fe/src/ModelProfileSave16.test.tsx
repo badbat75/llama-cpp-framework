@@ -46,7 +46,7 @@ const PUT = `/api/profiles/model/${ID}`
 const TITLES = cardHeadings()
 // The Tags card leads the list (31 A.2): Assets is its second card.
 const ASSETS = en('model-profile-assets')
-const KV = en('model-profile-kv-cache')
+const KV = en('model-profile-cache-reuse-card')
 const SPEC = TITLES[TITLES.length - 1]!
 /** 198 as H10.5 rewords it: the label the nav, the label p and the toggle share. */
 const JUMP_LABEL = 'On this page'
@@ -379,6 +379,8 @@ test('2h.197 (22 D2.5): Tab from the top reaches the back link, then the save ba
   const start = [
     en('model-profile-back'),
     en('profile-name-edit'),
+    // 85.4: the placement note's link, as no instance profile lists the model.
+    en('nav-instance-profiles'),
     en('model-profile-jump-label'),
     ...TITLES,
     // 23 K.7, K.8: Expand all and Collapse all stand before the Assets toggle.

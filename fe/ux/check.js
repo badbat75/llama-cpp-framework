@@ -2179,7 +2179,7 @@ const STATES = [
     // instance profile's entry page: IP6c (R14) moved those two below, beside
     // the entry page's own state.
     name: 'model-profile',
-    set: 'session=admin',
+    set: 'session=admin&used=2',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
@@ -2192,6 +2192,38 @@ const STATES = [
           ' IP5.8\'s new one, so the state reads the text "undefined" and fails' +
           ' until the slice lands, as the check asks (a raw `S[key]` here would be' +
           ' undefined and the harness would read the selector alone).',
+      },
+    ],
+  },
+  {
+    // Brief 85 (85.4, 85.13): the note of a model two instance profiles list
+    // links each of their entries, in order (stub `used=2`).
+    name: 'model-profile-placement-links',
+    set: 'session=admin&used=2',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: `main p.intro a[href="#/profiles/instance/default/models/${MODEL_PROFILE_ID}"]`,
+        message: 'the note links the entry of the model in default',
+      },
+      {
+        selector: `main p.intro a[href="#/profiles/instance/coder/models/${MODEL_PROFILE_ID}"]`,
+        message: 'the note links the entry of the model in coder',
+      },
+    ],
+  },
+  {
+    // Brief 85 (85.4, 85.13): a model no instance profile lists says so and
+    // links the instance profiles list, where its settings are set (stub default).
+    name: 'model-profile-placement-none',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: 'main p.intro a[href="#/profiles/instance"]',
+        message: 'the sentence links the instance profiles list (85.4)',
       },
     ],
   },
@@ -2328,6 +2360,11 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
       { selector: 'h3', text: S['model-profile-gpu-distribution'] },
+      {
+        selector: '#instance-profile-entry-split a',
+        message:
+          'the split paragraph of 85.3 links the model profile and the instance profile',
+      },
       {
         selector: 'main p.intro',
         text: `${S['instance-profile-entry-gpu-intro']} ${S['instance-profile-entry-devices-of'].replace(

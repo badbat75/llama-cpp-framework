@@ -201,7 +201,9 @@ STATE = {
     "ot": "none",
     # Brief 22 slice IP5 (IP5.6, the state `model-profile-delete-tip` of
     # check.js): `used=1` reads the model profile listed by the `default` instance
-    # profile, where its Delete is switched off.
+    # profile, where its Delete is switched off. Brief 85 (85.4, the state
+    # `model-profile-placement-links`): `used=2` lists it in `default` and `coder`,
+    # so the page's note links both entries.
     "used": "0",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
@@ -2160,6 +2162,10 @@ class Handler(SimpleHTTPRequestHandler):
                     # Brief 22 slice IP5 (IP5.6): the profile an instance profile
                     # lists, the page whose Delete is switched off.
                     doc["usedBy"] = ["default"]
+                if STATE["used"] == "2":
+                    # Brief 85 (85.4): listed by two instance profiles, so the
+                    # note links each entry of the model.
+                    doc["usedBy"] = ["default", "coder"]
                 if (
                     STATE["conflict"] == "1"
                     and STATE["moved"] == "1"

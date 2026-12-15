@@ -450,8 +450,14 @@ test('28 V2b.3: the entry back link names the instance profile', async () => {
 
 test('28 V2b.3: the entry model link names the model profile, its href the id', async () => {
   const { main } = entryPage()
-  const link = await within(main).findByRole('link', {
-    name: en('instance-profile-entry-model-link', MODEL_NAME),
+  // 85.3: the model profile link sits in the split paragraph, named by the model.
+  const split = await waitFor(() => {
+    const el = main.querySelector('#instance-profile-entry-split')
+    expect(el, 'the split paragraph is on the page').not.toBeNull()
+    return el as HTMLElement
+  })
+  const link = await within(split).findByRole('link', {
+    name: MODEL_NAME,
   })
   expect(link.getAttribute('href')).toBe(modelProfileHref(MODEL_ID))
 })

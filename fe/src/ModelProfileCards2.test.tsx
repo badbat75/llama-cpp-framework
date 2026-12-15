@@ -115,7 +115,7 @@ type Row = {
 /** The field table of 96, 97 and 98, in the cards' and the GUI's order. */
 const FIELDS_IP5_ALL: Row[] = [
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'cache-type-k',
     label: en('model-profile-k-cache-type'),
     hint: 'model-profile-k-cache-type-hint',
@@ -127,7 +127,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: 'q8_0',
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'cache-type-v',
     label: en('model-profile-v-cache-type'),
     hint: 'model-profile-v-cache-type-hint',
@@ -139,7 +139,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: 'q8_0',
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'flash-attn',
     label: en('model-profile-flash-attention'),
     hint: 'model-profile-flash-attention-hint',
@@ -150,7 +150,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: en('option-on'),
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'cache-ram',
     label: en('model-profile-cache-ram'),
     hint: 'model-profile-cache-ram-hint',
@@ -161,7 +161,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: '-1',
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'cache-reuse',
     label: en('model-profile-cache-reuse'),
     hint: 'model-profile-cache-reuse-hint',
@@ -171,7 +171,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: '256',
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'ctx-checkpoints',
     label: en('model-profile-context-checkpoints'),
     hint: 'model-profile-context-checkpoints-hint',
@@ -181,7 +181,7 @@ const FIELDS_IP5_ALL: Row[] = [
     shown: '0',
   },
   {
-    card: 'model-profile-kv-cache',
+    card: 'model-profile-cache-reuse-card',
     key: 'checkpoint-min-step',
     label: en('model-profile-checkpoint-step'),
     hint: 'model-profile-checkpoint-step-hint',
@@ -292,7 +292,7 @@ const FIELDS: Row[] = FIELDS_IP5_ALL.filter(
 
 /** The cards of 2e.2, in the order of criterion 83. */
 const CARDS = [
-  'model-profile-kv-cache',
+  'model-profile-cache-reuse-card',
   'model-profile-sampling-overrides',
   'model-profile-advanced',
 ]
@@ -300,7 +300,7 @@ const CARDS = [
 /** The cards of 2e.2 that 2h.164 made editable: every control of these is
  * enabled, every control of a card not listed stays natively disabled (2e.85). */
 const EDITABLE_CARDS = [
-  'model-profile-kv-cache',
+  'model-profile-cache-reuse-card',
   'model-profile-sampling-overrides',
   'model-profile-advanced',
 ]
@@ -856,7 +856,7 @@ test.each(CHAT_KWARGS_VALUES.slice(2))(
 
 test('2e.90: the three cards of 2e.2 are tables only, so no card has an h4, a role=group division or a note paragraph; the KV cache card shows only the intro of 22 IP5', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
-  const kv = 'model-profile-kv-cache'
+  const kv = 'model-profile-cache-reuse-card'
   for (const title of CARDS) {
     const card = cardOf(main, title)
     for (const sel of ['h4', '[role="group"]', '.note'])
@@ -869,7 +869,7 @@ test('2e.90: the three cards of 2e.2 are tables only, so no card has an h4, a ro
     const intros = [...card.querySelectorAll('.intro')]
     expect(
       intros.length,
-      `${en(title)}: ${title === 'model-profile-kv-cache' ? 'one intro' : 'no intro'}`,
+      `${en(title)}: ${title === 'model-profile-cache-reuse-card' ? 'one intro' : 'no intro'}`,
     ).toBe(title === kv ? 1 : 0)
     if (title === kv)
       expect(text(intros[0]!), 'the intro is the strings sentence').toBe(
@@ -969,9 +969,9 @@ test('2e.91: Tab in main reaches the back link, the save bar of 22 D2.5, the ten
 test('2e.100: the three cards, every label, every hint and every option of 2e.2 that IP5 leaves show the English of the strings of 100, and Top-K, Top-P and Min-P are literals', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   expect(
-    text(cardOf(main, 'model-profile-kv-cache').querySelector('h3')!),
+    text(cardOf(main, 'model-profile-cache-reuse-card').querySelector('h3')!),
     'the KV cache card',
-  ).toBe(en('model-profile-kv-cache'))
+  ).toBe(en('model-profile-cache-reuse-card'))
   expect(
     text(cardOf(main, 'model-profile-sampling-overrides').querySelector('h3')!),
     'the Sampling overrides card',

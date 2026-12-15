@@ -394,9 +394,10 @@ test('26.9: the head is the back link to the instance profile, the h1 of the mod
       .getByRole('link', { name: SERVER })
       .getAttribute('href'),
   ).toBe(serverProfileHref(SERVER))
-  const model = within(main).getByRole('link', {
-    name: words('instance-profile-entry-model-link', MODEL),
-  })
+  // 85.3: the model profile link sits in the split paragraph, named by the model.
+  const split = main.querySelector('#instance-profile-entry-split')
+  expect(split, 'the split paragraph is on the page').not.toBeNull()
+  const model = within(split as HTMLElement).getByRole('link', { name: MODEL })
   expect(
     model.getAttribute('href'),
     'the model profile link goes to the model profile page',
@@ -1027,7 +1028,8 @@ const KEYS = [
   // 26.9, the head.
   'instance-profile-entry-back',
   'instance-profile-entry-summary',
-  'instance-profile-entry-model-link',
+  'instance-profile-entry-split',
+  'instance-profile-entry-duplicate-hint',
   'instance-profile-entry-missing',
   // 26.10, the cards: the titles, the jump list's words, and the two notes of
   // the rules that read the model profile. No new text: these are the model

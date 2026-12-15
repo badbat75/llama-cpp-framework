@@ -233,7 +233,7 @@ test('IP5.5: the page draws the Tags card (31 A.2) and the eight cards of IP5.5,
     en('model-profile-tags'),
     en('model-profile-assets'),
     en('model-profile-embeddings'),
-    en('model-profile-kv-cache'),
+    en('model-profile-cache-reuse-card'),
     en('model-profile-chat-reasoning'),
     en('model-profile-sampling-overrides'),
     en('model-profile-advanced'),
@@ -252,7 +252,7 @@ test('IP5.5: the page draws the Tags card (31 A.2) and the eight cards of IP5.5,
 
 test('IP5.5: the KV cache card keeps cache-reuse alone, and its intro is the new key that says where the rest went', async () => {
   const { main } = await page()
-  const card = cardOf(main, 'model-profile-kv-cache')
+  const card = cardOf(main, 'model-profile-cache-reuse-card')
   expect(
     cardFieldKeys(card),
     'IP5.5: the card keeps cache-reuse and nothing else (the context, the sizes and the cache types are the instance profile’s)',
@@ -356,20 +356,26 @@ test('IP5.5: the note under the head says where the placement lives, and links t
     'IP5.5: one p.intro after the Used by row, the words of model-profile-placement-elsewhere',
   ).not.toBeUndefined()
   expect(
-    links(note!.parentElement!),
-    'IP5.5: the first instance profile’s entry page follows as a link named by the key, with its name in it',
-  ).toContainEqual({
-    text: en('model-profile-placement-link', 'Main profile'),
-    href: `#/profiles/instance/default/models/${MODEL_PROFILE_ID}`,
-  })
+    links(note as HTMLElement),
+    '85.4: every instance profile that lists the model follows in order, each linked to its entry of the model, named by its name',
+  ).toEqual([
+    {
+      text: 'Main profile',
+      href: `#/profiles/instance/default/models/${MODEL_PROFILE_ID}`,
+    },
+    {
+      text: 'Spare profile',
+      href: `#/profiles/instance/unassigned/models/${MODEL_PROFILE_ID}`,
+    },
+  ])
 })
 
 test('IP5.5: the note stands with no link when no instance profile lists the model', async () => {
   const { main } = await page()
   expect(
     main.textContent,
-    'IP5.5: the note is the page’s own, so it shows whatever lists the model',
-  ).toContain(en('model-profile-placement-elsewhere'))
+    '85.4: with usedBy empty the note says the model runs nowhere and names where to add it',
+  ).toContain(en('model-profile-placement-none', en('nav-instance-profiles')))
   expect(
     links(main).map((l) => l.href ?? ''),
     'IP5.5: with usedBy empty there is no placement link',
