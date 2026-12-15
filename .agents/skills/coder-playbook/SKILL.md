@@ -18,6 +18,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - Tests are the tester's. In them you apply only mechanical, assertion-neutral fixes (a lint, `rustfmt`, a `type` alias, a dead helper deleted, a `#[cfg(unix)]` gate, `single_element_loop` unwrapped) and name the file. Anything that changes what a test asserts stays the tester's.
 - Reds unsatisfiable together: prove it in a copy and report the WITNESS PAIR (the two tests, file:line, that no production shape satisfies), never pad production. An older pin a newer design overrides is reported as superseded, with its lines. A fixture comment is not the fixture: read the seed's bytes.
 - A comment states what the code does; a rejected design goes in `ARCHITECTURE.md`, not in the code.
+- When a slice removes a component, grep its import and the comments describing it too: the last use takes the import with it, and a comment on kept code goes false with the removal; fix both in the same edit (S22, 2026-12-15).
 
 ### Running the checks
 
