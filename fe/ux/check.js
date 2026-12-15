@@ -65,6 +65,26 @@ const RENDER_MS = 5000
 // rendered (the server document, the model profile, arrive after the heading).
 const SETTLE_MS = 400
 
+// The bounds of step 21 (PLAN, 2026-12-15): every wait of the check ends on a
+// bound, so a stuck page, request or browser fails what it holds and the run
+// moves on. A state takes seconds even on a loaded machine (the full run of
+// 2026-12-14 averaged one state per second over three browsers), so these are
+// generous: they catch a hang, never a slow state.
+// How long a browser may take to launch (Playwright's own default is 180 s).
+const LAUNCH_MS = 120000
+// How long a browser's setup (the CSP proof and the two theme background
+// reads) may take: it opens three pages, and a browser that will not open a
+// page at all (the WebKit hang of 2026-12-15) fails here, once.
+const SETUP_MS = 120000
+// How long one state, one context or one page of a context may take.
+const STATE_MS = 60000
+// How long a context or browser close may take before the run moves on.
+const CLOSE_MS = 20000
+// How many failures in a row stop one browser: a browser that stops answering
+// fails its setup or its first states on the bounds above and is left, so a
+// hung engine costs minutes, not 1410 bounds.
+const STRIKES = 3
+
 // The stub's data, as stub.py gives it: the signed-in user name in the banner,
 // the model profile that is there and the one that is not.
 const USER = 'abcdefghijklmnopqrstuvwxyz012345'
@@ -1283,7 +1303,7 @@ const STATES = [
     hash: '#/profiles/instance/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
-      { selector: IP_ADD, message: 'the section has its add (82)' },
+      { selector: IP_ADD, message: 'the section has its add (83)' },
     ],
     opens: [
       { click: IP_ADD, then: 'main form select' },
@@ -4539,6 +4559,35 @@ const STATES = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** Runs `fn` under a bound (step 21): when the bound wins, the rejection names
+ *  what was waiting and the caller fails that state and moves on. The work
+ *  itself cannot be cancelled: it keeps running orphaned, and its late
+ *  rejection is swallowed here so it cannot crash the run. */
+function withBound(fn, ms, what) {
+  const work = (async () => fn())()
+  work.catch(() => {})
+  let timer
+  return Promise.race([
+    work,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${what} timed out after ${ms / 1000}s`)),
+        ms,
+      )
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/** Records a failing line and prints it at once: the run's findings survive a
+ *  kill at any later point, and the summary counts the recorded lines. */
+function say(lines, line) {
+  lines.push(line)
+  console.log(line)
+}
+
+/** The first line of an error message: Playwright's carry a stack. */
+const firstLine = (e) => String(e.message ?? e).split('\n')[0]
+
 /** The port the stub printed on its first stdout line. Rejects when the stub
  * exits, errors, prints no port, or stays silent past STUB_START_MS. */
 function stubPort(stub) {
@@ -7080,56 +7129,89 @@ async function clockPage(browser, options) {
 
 /** The text pass: every state, at TEXT_WIDTH in TEXT_THEME, once per mode. The
  *  mode's CSS is added after the page settles, and only its scrollWidth is
- *  read. One line per state with something to say, naming the mode. */
-async function textPass(browser, name, base, lines) {
+ *  read. One line per state with something to say, naming its mode. Every wait
+ *  is bounded like the main pass's (step 21), through the same strike guard. */
+async function textPass(browser, name, base, lines, guard) {
   // The 200 % and 1.4.12 passes inject their CSS with addStyleTag, an inline
   // style the policy refuses: they bypass it, and the other contexts collect
   // what the policy refuses.
-  const ctx = await browser.newContext({
-    viewport: { width: TEXT_WIDTH, height: HEIGHT },
-    colorScheme: TEXT_THEME,
-    bypassCSP: true,
+  const ctx = await withBound(
+    () =>
+      browser.newContext({
+        viewport: { width: TEXT_WIDTH, height: HEIGHT },
+        colorScheme: TEXT_THEME,
+        bypassCSP: true,
+      }),
+    STATE_MS,
+    'browser context',
+  ).catch((e) => {
+    say(lines, `${name} text: ${firstLine(e)}; the text pass is not run`)
+    return null
   })
+  if (ctx === null) return
   try {
     await routeHostName(ctx, base)
-    const shared = await ctx.newPage()
+    const shared = await withBound(
+      () => ctx.newPage(),
+      STATE_MS,
+      'the page',
+    ).catch((e) => {
+      say(lines, `${name} text: ${firstLine(e)}; the text pass is not run`)
+      return null
+    })
+    if (shared === null) return
     for (const [mode, css] of TEXT_MODES) {
-      for (const state of STATES) {
-        const page = state.clock
-          ? await clockPage(browser, {
-              viewport: { width: TEXT_WIDTH, height: HEIGHT },
-              colorScheme: TEXT_THEME,
-              bypassCSP: true,
-            })
-          : shared
-        const found = await load(page, state, base)
-        found.push(...(await menuOpened(page, state)))
-        const missing = await rendered(page, state)
-        if (missing !== null) {
-          found.push(missing)
-        } else {
-          found.push(...(await clicked(page, state)))
-          found.push(...(await opened(page, state)))
-          found.push(...(await openedChain(page, state)))
-          found.push(...(await hovered(page, state)))
-          found.push(...(await focused(page, state)))
-          await sleep(SETTLE_MS)
-          await page.addStyleTag({ content: css })
-          await sleep(TEXT_SETTLE_MS)
-          found.push(...(await sideways(page, TEXT_WIDTH)))
-          if (state.textProbe !== undefined)
-            found.push(...(await TEXT_PROBES[state.textProbe](page)))
+      for (const [index, state] of STATES.entries()) {
+        if (guard.count >= STRIKES) return
+        const at = Date.now()
+        const where = `${name} ${TEXT_WIDTH}px ${TEXT_THEME} ${mode}`
+        let found
+        try {
+          found = await withBound(async () => {
+            const page = state.clock
+              ? await clockPage(browser, {
+                  viewport: { width: TEXT_WIDTH, height: HEIGHT },
+                  colorScheme: TEXT_THEME,
+                  bypassCSP: true,
+                })
+              : shared
+            const f = await load(page, state, base)
+            f.push(...(await menuOpened(page, state)))
+            const missing = await rendered(page, state)
+            if (missing !== null) {
+              f.push(missing)
+            } else {
+              f.push(...(await clicked(page, state)))
+              f.push(...(await opened(page, state)))
+              f.push(...(await openedChain(page, state)))
+              f.push(...(await hovered(page, state)))
+              f.push(...(await focused(page, state)))
+              await sleep(SETTLE_MS)
+              await page.addStyleTag({ content: css })
+              await sleep(TEXT_SETTLE_MS)
+              f.push(...(await sideways(page, TEXT_WIDTH)))
+              if (state.textProbe !== undefined)
+                f.push(...(await TEXT_PROBES[state.textProbe](page)))
+            }
+            if (state.clock) await page.context().close()
+            return f
+          }, STATE_MS, 'the state')
+          guard.count = 0
+        } catch (e) {
+          if (guard.fail(e, `${where} ${state.name}`)) return
         }
-        if (found.length > 0) {
-          lines.push(
-            `${name} ${TEXT_WIDTH}px ${TEXT_THEME} ${mode} ${state.name}: ${found.join('; ')}`,
-          )
+        console.log(
+          `progress: ${where} ${index + 1}/${STATES.length} ${state.name} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
+        )
+        if (found !== undefined && found.length > 0) {
+          say(lines, `${where} ${state.name}: ${found.join('; ')}`)
         }
-        if (state.clock) await page.context().close()
       }
     }
   } finally {
-    await ctx.close()
+    await withBound(() => ctx.close(), CLOSE_MS, 'context close').catch(
+      () => {},
+    )
   }
 }
 
@@ -7165,31 +7247,79 @@ async function proveCspCollector(browser, name, base, lines) {
  *  state, its theme tag `light+dark` when a choice is stored. The text pass
  *  runs last and names its mode. */
 async function check(browser, name, base, lines) {
+  // The strike guard of step 21: every failure of this browser (a state, a
+  // context, a page) goes through `fail`, which records the line and, on the
+  // STRIKES-th in a row, says the browser is left. A success resets the count.
+  const guard = {
+    count: 0,
+    fail(e, where) {
+      if (++this.count >= STRIKES) {
+        say(
+          lines,
+          `${name}: the browser stopped answering (${firstLine(e)}); its remaining states are not run`,
+        )
+      } else {
+        say(lines, `${where}: ${firstLine(e)}`)
+      }
+      return this.count >= STRIKES
+    },
+  }
   // The dark scheme has to reach the page: index.css sets --bg under
   // prefers-color-scheme, so body's background differs between the themes.
-  const light = await bodyBackground(browser, 'light', base, name, lines)
-  const dark = await bodyBackground(browser, 'dark', base, name, lines)
+  // The setup is bounded as a whole (step 21): it opens three pages, and a
+  // browser that will not open a page at all (the WebKit hang of 2026-12-15)
+  // fails here, once, and its states are not run.
+  let light, dark
+  try {
+    ;({ light, dark } = await withBound(
+      async () => {
+        await proveCspCollector(browser, name, base, lines)
+        const l = await bodyBackground(browser, 'light', base, name, lines)
+        const d = await bodyBackground(browser, 'dark', base, name, lines)
+        return { light: l, dark: d }
+      },
+      SETUP_MS,
+      'setup',
+    ))
+  } catch (e) {
+    say(lines, `${name}: ${firstLine(e)}; its states are not run`)
+    return
+  }
   if (light === dark) {
-    lines.push(
+    say(
+      lines,
       `${name} theme: dark did not change the page (body background ${dark}, as in light)`,
     )
   }
-  for (const width of WIDTHS) {
+  outer: for (const width of WIDTHS) {
     for (const theme of THEMES) {
       // The scheme a stored choice goes against, and what this browser paints
       // for it with nothing stored.
       const other = theme === 'light' ? 'dark' : 'light'
       const otherBackground = other === 'dark' ? dark : light
       for (const choice of CHOICES) {
+        if (guard.count >= STRIKES) break outer
         const stored = choice !== null
         const states = stored
           ? STATES.filter((s) => CHOICE_STATES.includes(s.name))
           : STATES
         const tag = stored ? `${theme}+${other}` : theme
-        const ctx = await browser.newContext({
-          viewport: { width, height: HEIGHT },
-          colorScheme: theme,
+        const ctx = await withBound(
+          () =>
+            browser.newContext({
+              viewport: { width, height: HEIGHT },
+              colorScheme: theme,
+            }),
+          STATE_MS,
+          'browser context',
+        ).catch((e) => {
+          guard.fail(e, `${name} ${width}px ${tag}`)
+          return null
         })
+        if (ctx === null) {
+          if (guard.count >= STRIKES) break outer
+          continue
+        }
         try {
           await watchCsp(ctx)
           await routeHostName(ctx, base)
@@ -7202,50 +7332,78 @@ async function check(browser, name, base, lines) {
               } catch {}
             }, other)
           }
-          const shared = await ctx.newPage()
-          for (const state of states) {
-            const page = state.clock
-              ? await clockPage(browser, {
-                  viewport: { width, height: HEIGHT },
-                  colorScheme: theme,
-                })
-              : shared
-            const found = await load(page, state, base)
-            found.push(...(await menuOpened(page, state)))
-            const missing = await rendered(page, state)
-            if (missing !== null) {
-              found.push(missing)
-            } else {
-              // The clicks run on the rendered page, before the settle: the
-              // page at rest is read with them done.
-              found.push(...(await clicked(page, state)))
-              found.push(...(await opened(page, state)))
-              found.push(...(await openedChain(page, state)))
-              found.push(...(await hovered(page, state)))
-              found.push(...(await focused(page, state)))
-              await sleep(SETTLE_MS)
-              found.push(...(await probed(page, state, width)))
-              found.push(...(await problems(page, width)))
-              if (width === 320) found.push(...(await barTall(page, state)))
-              if (stored) {
-                found.push(...(await chosen(page, other, otherBackground)))
-              }
+          const shared = await withBound(
+            () => ctx.newPage(),
+            STATE_MS,
+            'the page',
+          ).catch((e) => {
+            guard.fail(e, `${name} ${width}px ${tag}`)
+            return null
+          })
+          if (shared === null) {
+            if (guard.count >= STRIKES) break outer
+            continue
+          }
+          for (const [index, state] of states.entries()) {
+            if (guard.count >= STRIKES) break outer
+            const at = Date.now()
+            const where = `${name} ${width}px ${tag} ${state.name}`
+            let found
+            try {
+              found = await withBound(async () => {
+                const page = state.clock
+                  ? await clockPage(browser, {
+                      viewport: { width, height: HEIGHT },
+                      colorScheme: theme,
+                    })
+                  : shared
+                const f = await load(page, state, base)
+                f.push(...(await menuOpened(page, state)))
+                const missing = await rendered(page, state)
+                if (missing !== null) {
+                  f.push(missing)
+                } else {
+                  // The clicks run on the rendered page, before the settle: the
+                  // page at rest is read with them done.
+                  f.push(...(await clicked(page, state)))
+                  f.push(...(await opened(page, state)))
+                  f.push(...(await openedChain(page, state)))
+                  f.push(...(await hovered(page, state)))
+                  f.push(...(await focused(page, state)))
+                  await sleep(SETTLE_MS)
+                  f.push(...(await probed(page, state, width)))
+                  f.push(...(await problems(page, width)))
+                  if (width === 320) f.push(...(await barTall(page, state)))
+                  if (stored) {
+                    f.push(...(await chosen(page, other, otherBackground)))
+                  }
+                }
+                f.push(...(await cspFound(page)))
+                if (state.clock) await page.context().close()
+                return f
+              }, STATE_MS, 'the state')
+              guard.count = 0
+            } catch (e) {
+              if (guard.fail(e, where)) break outer
             }
-            found.push(...(await cspFound(page)))
-            if (found.length > 0) {
-              lines.push(
-                `${name} ${width}px ${tag} ${state.name}: ${found.join('; ')}`,
-              )
+            console.log(
+              `progress: ${where} ${index + 1}/${states.length} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
+            )
+            if (found !== undefined && found.length > 0) {
+              say(lines, `${where}: ${found.join('; ')}`)
             }
-            if (state.clock) await page.context().close()
           }
         } finally {
-          await ctx.close()
+          await withBound(() => ctx.close(), CLOSE_MS, 'context close').catch(
+            () => {},
+          )
         }
       }
     }
   }
-  await textPass(browser, name, base, lines)
+  if (guard.count < STRIKES) {
+    await textPass(browser, name, base, lines, guard)
+  }
 }
 
 async function main() {
@@ -7260,89 +7418,102 @@ async function main() {
   const killStubs = () => {
     for (const stub of stubs) stub.kill()
   }
-  // Ctrl+C and a kill must not leave a stub behind.
+  const linesByBrowser = BROWSERS.map(() => [])
+  const started = BROWSERS.map(() => false)
+  // Step 21: the run ends with its summary line whatever happened. The failing
+  // lines print as they are found (say), so the summary only counts them and
+  // names the browsers; a kill by signal prints it too, before exiting.
+  const printSummary = () => {
+    const ran = BROWSERS.filter((name, i) => started[i])
+    const skipped = BROWSERS.filter((name, i) => !started[i])
+    const failing = linesByBrowser.reduce((n, lines) => n + lines.length, 0)
+    const plain = WIDTHS.length * THEMES.length * STATES.length
+    const stored = WIDTHS.length * THEMES.length * CHOICE_STATES.length
+    const text = TEXT_MODES.length * STATES.length
+    console.log(
+      `summary: browsers ${ran.join(' ') || 'none'}${
+        skipped.length ? ` (skipped: ${skipped.join(' ')})` : ''
+      }; ${STATES.length} states x ${WIDTHS.length} widths x ${
+        THEMES.length
+      } themes = ${plain}, plus the ${
+        CHOICE_STATES.length
+      } stored-choice states and the ${TEXT_MODES.length} text modes x ${
+        STATES.length
+      } states = ${plain + stored + text} per browser; ${failing} failing`,
+    )
+    if (ran.length === 0) {
+      console.log('no browser started: nothing was checked')
+    }
+  }
+  // Ctrl+C and a kill must not leave a stub behind, and the run still ends
+  // with its summary line.
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       killStubs()
+      printSummary()
       process.exit(1)
     })
   }
   let bases
+  let code = 1
   try {
-    const ports = await Promise.all(
-      BROWSERS.map(async () => {
-        const stub = spawn(
-          'python3',
-          ['-I', path.join(__dirname, 'stub.py'), DIST, '0'],
-          { stdio: ['ignore', 'pipe', 'inherit'] },
-        )
-        stubs.push(stub)
-        return stubPort(stub)
-      }),
-    )
-    bases = ports.map((port) => `http://127.0.0.1:${port}`)
-    BROWSERS.forEach((name, i) => console.log(`stub bff ${name}: ${bases[i]}`))
-  } catch (e) {
-    killStubs()
-    console.log(`stub bff ${e.message}: nothing to check`)
-    return 1
-  }
-  const linesByBrowser = BROWSERS.map(() => [])
-  const started = BROWSERS.map(() => false)
-  try {
-    await Promise.all(
-      BROWSERS.map(async (name, i) => {
-        let browser
-        try {
-          browser = await pw[name].launch()
-        } catch (e) {
-          console.log(`${name}: did not start (${e.message.split('\n')[0]})`)
-          return
-        }
-        started[i] = true
-        try {
-          await proveCspCollector(browser, name, bases[i], linesByBrowser[i])
-          await check(browser, name, bases[i], linesByBrowser[i])
-        } catch (e) {
-          // One throw in one browser must not lose what every state of every
-          // browser produced: the failing line is recorded like a finding,
-          // the other browsers run, and the summary prints.
-          linesByBrowser[i].push(
-            `${name}: check threw: ${e.message.split('\n')[0]}`,
+    try {
+      const ports = await Promise.all(
+        BROWSERS.map(async () => {
+          const stub = spawn(
+            'python3',
+            ['-I', path.join(__dirname, 'stub.py'), DIST, '0'],
+            { stdio: ['ignore', 'pipe', 'inherit'] },
           )
-        } finally {
-          await browser.close()
-        }
-      }),
-    )
+          stubs.push(stub)
+          return stubPort(stub)
+        }),
+      )
+      bases = ports.map((port) => `http://127.0.0.1:${port}`)
+      BROWSERS.forEach((name, i) =>
+        console.log(`stub bff ${name}: ${bases[i]}`),
+      )
+    } catch (e) {
+      console.log(`stub bff ${e.message}: nothing to check`)
+      return 1
+    }
+    try {
+      await Promise.all(
+        BROWSERS.map(async (name, i) => {
+          let browser
+          try {
+            browser = await pw[name].launch({ timeout: LAUNCH_MS })
+          } catch (e) {
+            console.log(`${name}: did not start (${firstLine(e)})`)
+            return
+          }
+          started[i] = true
+          try {
+            await check(browser, name, bases[i], linesByBrowser[i])
+          } catch (e) {
+            // One throw in one browser must not lose what every state of every
+            // browser produced: the failing line is recorded like a finding,
+            // the other browsers run, and the summary prints.
+            say(linesByBrowser[i], `${name}: check threw: ${firstLine(e)}`)
+          } finally {
+            // A browser that will not close must not hold the summary: the
+            // bound lets the run end. A browser left by a hung close is the
+            // engine's own process, headless and stubless once the stubs die.
+            await withBound(() => browser.close(), CLOSE_MS, 'browser close').catch(
+              () => {},
+            )
+          }
+        }),
+      )
+    } finally {
+      killStubs()
+    }
+    code = !started.some(Boolean) ? 1 : linesByBrowser.some((lines) => lines.length > 0) ? 1 : 0
   } finally {
     killStubs()
+    printSummary()
   }
-  const ran = BROWSERS.filter((name, i) => started[i])
-  const skipped = BROWSERS.filter((name, i) => !started[i])
-  // The lines print in the fixed browser order (chromium, firefox, webkit),
-  // whatever order the concurrent browsers finished in.
-  const lines = linesByBrowser.flat()
-  for (const line of lines) console.log(line)
-  const plain = WIDTHS.length * THEMES.length * STATES.length
-  const stored = WIDTHS.length * THEMES.length * CHOICE_STATES.length
-  const text = TEXT_MODES.length * STATES.length
-  console.log(
-    `summary: browsers ${ran.join(' ') || 'none'}${
-      skipped.length ? ` (skipped: ${skipped.join(' ')})` : ''
-    }; ${STATES.length} states x ${WIDTHS.length} widths x ${
-      THEMES.length
-    } themes = ${plain}, plus the ${
-      CHOICE_STATES.length
-    } stored-choice states and the ${TEXT_MODES.length} text modes x ${
-      STATES.length
-    } states = ${plain + stored + text} per browser; ${lines.length} failing`,
-  )
-  if (ran.length === 0) {
-    console.log('no browser started: nothing was checked')
-    return 1
-  }
-  return lines.length > 0 ? 1 : 0
+  return code
 }
 
 main().then(

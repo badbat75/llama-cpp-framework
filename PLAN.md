@@ -115,24 +115,11 @@ pool holds no named model at all; the proposal is "No named model profile to add
 on the Model profiles page." (2) A duplicate add is a dead end the user learns about only
 after pressing Add (the refusal lands on the section's line, the ruling of record); the
 proposal is a "(listed)" suffix on the listed options of the add form's select, the model
-staying selectable, reusing the UI's own "listed" word. The fourth piece of advice (the
-`instance-profile-add-listed` expect message still cites "(82)") folds into step 21.
+staying selectable, reusing the UI's own "listed" word.
 
-### 21. The UX check's matrix run hangs on a loaded machine (user, 2026-12-15)
+### 24. WebKit hangs in `ctx.newPage()` on this machine (found by step 21, 2026-12-15)
 
-`node check.js` froze twice on 2026-12-15 on this machine (logs in `build/ux-review/s20b5/`):
-one run died mid-run with one `check threw: ... Target page, context or browser has been closed`
-per browser and no state failure recorded, a second made no progress for 14 minutes and was
-killed at the 3300 s timeout with no summary. Done when: the check bounds every wait it makes
-(a stuck page, request or browser fails that state on a bound and the run moves on), prints
-progress as it goes, and always ends with its `summary:` line whatever happened; a full-matrix
-run on this machine completes and reports 0 failing, which also closes the S20b-5 gate's pending
-matrix rerun. The designer owns `fe/ux/`; the harness change lands there. New evidence (S22
-designer, 2026-12-15): WebKit hangs deterministically in `ctx.newPage()` on this machine
-before any state runs (three-browser filtered runs at 600 s and 1500 s, exit 124; Chromium
-and Firefox pass the same states single-engine), so the hardening covers one hung engine
-failing its browser's states on a bound while the others go on; and the
-`instance-profile-add-listed` expect message's "(82)" citation folds in (advice 4, step 23).
+Step 21's hardening proved it machine-level, not the harness's: WebKit hangs deterministically before the first state, single-engine runs included, while Chromium and Firefox passed the same 1410 states 0 failing in the full matrix of 2026-12-15 (36m49s). The check now fails WebKit on its 120 s setup bound with one line and still prints its summary, so "0 failing" on all three browsers is unattainable until this is solved. Done when: the hang's cause is found (the WPE/WebKit build, this machine's GPU/driver stack, the Playwright version) and WebKit is fixed or a bounded workaround documented, the user ruling whether WebKit stays in the matrix. The designer owns `fe/ux/`.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
