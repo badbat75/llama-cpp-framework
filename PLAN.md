@@ -105,6 +105,29 @@ only, no visible close (pre-existing since 26.8). If the user wants a visible cl
 users, a Cancel-only `.save-actions` row is the smallest fix; it is a new state shape, so its
 own slice.
 
+### 22. The forms' hide flag is gone; the add form goes back to before S20a and its select offers every named model (user, 2026-12-15)
+
+The user, on the create form after the S20b deploy: "la creazione del nuovo profilo ora è
+veramente confusionaria. tornerei allo stato precedente questa change", then "dovevi solo
+togliere il filtro dei modelli già usati, ora non si capisce nulla", then the full scope:
+"ripartire dallo stato precedente alle modifiche fatte e devi permettere di selezionare
+nella lista model profile anche i model profile già in uso. rimuovi Hide listed model
+profiles", with the ruling "Entrambe le liste" on where the in-use model must be selectable
+(Qwen4-35B-A3B-Q8_0, used by another instance profile, is their example). So: the hide flag
+"Hide listed model profiles" (`instance-profile-models-add-hide`) is gone from both forms;
+the add form goes back to before S20a (the flag and the "Open a listed model to change its
+settings:" block with its links are gone, the lead's string goes with it) and its select
+lists every named model profile of the node in the pool's order, the ones the profile lists
+already included (adding one is the manager's existing refusal, 409
+`instance-profile-model-listed` with no `field`, the page's existing mapping keeping its words
+on the section's refusal line, the form open with its choice: no new wire work, coordinator's
+ruling 2026-12-15); the create form's carry picker keeps its list, selection and in-use
+marks, always rendered while the picker shows, the flag's bring-downs gone with the flag.
+The wire, the CLI and the carry behaviour are untouched. Done when: no flag and no block in
+the add form, its select offers the listed models, the picker shows every candidate with its
+marks, the tests and the UX check's states follow, the briefs say so, and no guide carries
+the flag's or the block's text.
+
 ### 21. The UX check's matrix run hangs on a loaded machine (user, 2026-12-15)
 
 `node check.js` froze twice on 2026-12-15 on this machine (logs in `build/ux-review/s20b5/`):
