@@ -32,6 +32,7 @@ import {
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
+import { takeCopyArrival } from './ModelDuplicate.tsx'
 import { cardHeadingId } from './ModelProfileCards.tsx'
 import EntryCards, {
   cardIds,
@@ -117,6 +118,7 @@ import {
 } from './SaveBar.tsx'
 import {
   instanceProfileHref,
+  instanceProfileModelHref,
   modelProfileHref,
   serverProfileHref,
 } from './route.ts'
@@ -790,6 +792,12 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
+  // The arrival line of a copy (85.11): taken once, by the first commit of the
+  // status line (a ref guards the second call StrictMode makes, which a state
+  // initializer would take the hand-over away from). The line is mounted empty
+  // and its text lands once it is in the page, so it is announced.
+  const taken = useRef(false)
+  const [arrived, setArrived] = useState('')
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
@@ -1670,6 +1678,24 @@ function Content({
           />
         </p>
       )}
+      {/* 85.11: the arrival line of a copy, once; empty until the page has
+          rendered, so the text is announced. */}
+      <p
+        role="status"
+        ref={(line) => {
+          if (line === null || taken.current) return
+          taken.current = true
+          const copied = takeCopyArrival(
+            instanceProfileModelHref(profile, model),
+          )
+          if (copied !== null)
+            setArrived(
+              t('instance-profile-duplicated', copied.copy, copied.source),
+            )
+        }}
+      >
+        {arrived}
+      </p>
       <section>
         <h2 className="visually-hidden">{t('model-profile-settings-title')}</h2>
         {dropped && (

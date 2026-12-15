@@ -1153,6 +1153,14 @@ tr:last-child td {
   overflow-wrap: normal;
 }
 
+/* Brief 85.12: at 320 px a long model name breaks anywhere in the first column. */
+@media (max-width: 479px) {
+  .instance-profile-models th:first-child,
+  .instance-profile-models td:first-child {
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Each row's switch (02-models.md 2c.39): the drawn checkbox centred in a
    24 by 24 px label, its hit area, then its word. The word sits --space-2
    beside the box (22 D4.32), so it reads as the switch's and not as the next
@@ -3247,6 +3255,14 @@ fieldset.delete-files label.check > span + span {
    is the room a + after a list needs, not a row's. */
 .ot-add.ot-delete {
   margin-top: 0;
+}
+
+/* The Duplicate of a row (brief 85, 85.12): the box beside the − in the actions
+   cell, `--space-2` apart, with no list margin above it, so the pair stays on one
+   line at 320 px as the cell is nowrap. */
+.instance-profile-models .ot-add.ot-duplicate {
+  margin-top: 0;
+  margin-inline-end: var(--space-2);
 }
 
 /* The hover of an icon button that can act (22 D4.21): the fill of a card, the

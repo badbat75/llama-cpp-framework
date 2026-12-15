@@ -142,9 +142,18 @@ after 85.3's paragraph, new `instance-profile-duplicated`: "{0} is a copy of {1}
 or any other arrival shows no line. The hand-over between the two pages is in memory only (no
 storage, no hash parameter). The focus follows the page's usual arrival.
 
-**85.12 320 px.** In the actions cell the Duplicate and the minus stay on one line, `--space-2`
-apart; the name column wraps (`anywhere`); no sideways page scroll. The form row's field takes
-the row's width; its buttons wrap under it. (1.4.10 Reflow: https://www.w3.org/WAI/WCAG22/Understanding/reflow;
+**85.12 320 px.** Markup, tab order and the wide layout do not change: the Duplicate and the minus stay
+in the actions cell, one line, `--space-2` apart (the cell is nowrap). The fix is CSS only, in a
+`@media (max-width: 479px)` block: `.instance-profile-models td:first-child, .instance-profile-models
+th:first-child { overflow-wrap: anywhere; }` (the table's base rule is `normal`, so a long model name
+is an unbreakable min-content word that the 40 px button pushes past the box; `anywhere` counts break
+points in min-content, so the column shrinks by the whole overflow, more than the 41 px Firefox
+lacks; CSS Text 3 `overflow-wrap: anywhere`). A name then breaks at any letter at 320 px only; no
+button shrinks (2.5.8 Target Size keeps 40x40). The form row's field takes the row's width; its buttons
+wrap under it. Check: UX R5 at 320 in Chromium and Firefox (table not wider than its box). The R7
+probe `instanceProfileModelsNarrow` skips the Models table's first column below 480 px, since this
+rule lets those names break anywhere; every other column keeps R7's no-mid-word rule.
+(1.4.10 Reflow: https://www.w3.org/WAI/WCAG22/Understanding/reflow;
 2.4.11 Focus Not Obscured (Minimum): https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum)
 
 **85.13 UX check states** (`fe/ux/check.js`; the stub on `coder`, which lists three entries):

@@ -201,6 +201,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // word at 320 px: every head and cell keeps every word whole, and an id
       // keeps its own break points.
       '.instance-profile-models th, .instance-profile-models td = normal',
+      // Brief 85, slice 85b, 85.12 (CSS only, amended): at 320 px the first
+      // column's cells break a long model name anywhere, in a 479px block that
+      // follows the base rule above.
+      '.instance-profile-models th:first-child, .instance-profile-models td:first-child = anywhere',
       // Brief 67 (SF.3, SF.11): the engine's failure line is data with no break
       // point, in the instance page and in the tile.
       '.instance-failure = anywhere',

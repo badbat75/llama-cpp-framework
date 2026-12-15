@@ -15,6 +15,7 @@ import {
   useId,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -47,10 +48,20 @@ import {
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import { instanceProfileModelHref, serverProfileHref } from './route.ts'
+import {
+  instanceProfileModelHref,
+  modelProfileHref,
+  serverProfileHref,
+} from './route.ts'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
+import {
+  announceCopy,
+  copyNameFor,
+  DuplicateRow,
+  Sentence,
+} from './ModelDuplicate.tsx'
 import { SignInDialog } from './SignIn.tsx'
 import { LoadingText } from './Skeleton.tsx'
 import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
@@ -214,6 +225,41 @@ async function write(
   } catch {
     return { ok: false, ...FAILED }
   }
+}
+
+/** A POST of the Duplicate's two writes (85.8 to 85.10): the session's answers and
+ *  the add's refusal mapping (`refusalOf`), and `unknown` for the answers that
+ *  leave the outcome open (a 503 or 504, or a create answered with no id). */
+type Posted =
+  { ok: true; body: unknown } | ({ ok: false; unknown: boolean } & Refusal)
+
+async function post(
+  path: string,
+  body: Record<string, string>,
+  profile: string,
+  keys: RefusalKeys,
+  needId: boolean,
+): Promise<Posted> {
+  let reply: Reply
+  try {
+    reply = await call(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    return { ok: false, unknown: false, ...FAILED }
+  }
+  const gone = sessionRefusal(reply)
+  if (gone !== null) return { ok: false, unknown: false, ...gone }
+  if (reply.status === 503 || reply.status === 504)
+    return { ok: false, unknown: true, ...FAILED }
+  if (!reply.ok)
+    return { ok: false, unknown: false, ...refusalOf(profile, reply, keys) }
+  const made = isRecord(reply.body) ? reply.body.id : undefined
+  if (needId && (typeof made !== 'string' || made === ''))
+    return { ok: false, unknown: true, ...FAILED }
+  return { ok: true, body: reply.body }
 }
 
 /** The path of one profile, and of its three model routes (IP4). */
@@ -956,6 +1002,34 @@ function ModelSection({
   // The rows the last write left unapplied (30 N2.7).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
+  // The Duplicate (85.6 to 85.10): the row whose form is open, the words under
+  // the name and in the form, the status line the copy writes, the copy in
+  // flight (a ref, read by a press before the state lands), and the section's
+  // alert for a copy the add did not list.
+  const [copyOf, setCopyOf] = useState<string | null>(null)
+  const [copyError, setCopyError] = useState('')
+  const [copyAlert, setCopyAlert] = useState<{
+    content: ReactNode
+    signIn: boolean
+  } | null>(null)
+  const [copyStatus, setCopyStatus] = useState('')
+  const [copying, setCopying] = useState(false)
+  const copyInFlight = useRef(false)
+  // False once the section has gone: a copy in flight then still sends its add
+  // (no rollback), but nothing after it moves the page or announces the copy.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const [unlisted, setUnlisted] = useState<{
+    copy: string
+    made: string
+    reason: string
+    signIn: boolean
+  } | null>(null)
 
   const listed = models.map((entry) => entry.id)
   // The add lists the node's model profiles (83: the listed ones included,
@@ -1237,6 +1311,175 @@ function ModelSection({
     document.getElementById(`${rowId(model)}-minus`)?.focus()
   }
 
+  /** The Duplicate of a row: its form opens after the row, the row's remove
+   *  confirm goes, and the name is offered (85.7). */
+  function openCopy(model: string) {
+    if (copying || copyOf === model) return
+    flushSync(() => {
+      setRemoving(null)
+      setConfirmAlert(null)
+      setUnlisted(null)
+      setCopyError('')
+      setCopyAlert(null)
+      setCopyStatus('')
+      setCopyOf(model)
+    })
+  }
+
+  /** Cancel, or Escape: the form goes and the focus returns to the row's
+   *  Duplicate (85.7). Nothing goes while a copy runs. */
+  function closeCopy() {
+    if (copyInFlight.current || copyOf === null) return
+    const row = copyOf
+    flushSync(() => {
+      setCopyOf(null)
+      setCopyError('')
+      setCopyAlert(null)
+      setCopyStatus('')
+    })
+    document.getElementById(`${rowId(row)}-duplicate`)?.focus()
+  }
+
+  /** The Duplicate's send (85.8 to 85.10): the copy by name from the source, then
+   *  the add of the copy with the source's pair. A refused create leaves the form
+   *  open with the name kept; a refused add leaves the copy made and unlisted,
+   *  with a link to it, and nothing is rolled back. */
+  const copy = async (source: string, typed: string) => {
+    if (copyInFlight.current) return
+    const name = typed.trim()
+    if (name === '') {
+      flushSync(() => setCopyError(t('field-error-required')))
+      document.getElementById(`${rowId(source)}-copy-name`)?.focus()
+      return
+    }
+    const sourceName = nameOfModel(source)
+    copyInFlight.current = true
+    flushSync(() => {
+      setCopying(true)
+      setCopyError('')
+      setCopyAlert(null)
+      setCopyStatus(t('instance-profile-duplicating'))
+      setUnlisted(null)
+    })
+    const done = () => {
+      copyInFlight.current = false
+      setCopying(false)
+      setCopyStatus('')
+    }
+    const first = await post(
+      '/api/profiles/model',
+      { name, from: source },
+      profile,
+      {
+        'model-profile-name-taken': {
+          words: (args) => t('api-model-profile-name-taken', ...args),
+          field: 'name',
+        },
+        'invalid-model-profile-id': {
+          words: (args) => t('api-invalid-model-profile-id', ...args),
+          field: 'name',
+        },
+        // The source was deleted elsewhere: the words go under the form, and the
+        // page reads again.
+        'no-model-profile-named': {
+          words: () => t('api-no-model-profile-named'),
+          field: 'from',
+          reread: true,
+        },
+      },
+      true,
+    )
+    if (!first.ok) {
+      if (first.unknown) {
+        // The copy may or may not exist: the words say so and point to the list.
+        setCopyAlert({
+          content: (
+            <Sentence
+              text={t('instance-profile-duplicate-unknown')}
+              nodes={[
+                <a key="list" href="#/profiles/model">
+                  {t('nav-model-profiles')}
+                </a>,
+              ]}
+            />
+          ),
+          signIn: false,
+        })
+      } else if (first.field === 'name') {
+        // The name is refused: the field is marked, and takes the focus.
+        flushSync(() => setCopyError(first.text))
+        document.getElementById(`${rowId(source)}-copy-name`)?.focus()
+      } else {
+        setCopyAlert({ content: first.text, signIn: first.signIn })
+      }
+      if (first.reread) await onChanged()
+      done()
+      return
+    }
+    const made =
+      isRecord(first.body) && typeof first.body.id === 'string'
+        ? first.body.id
+        : ''
+    const second = await post(
+      modelsPath(profile),
+      { model: made, fromProfile: profile, fromModel: source },
+      profile,
+      {
+        'no-instance-profile-named': {
+          words: () => t('api-no-instance-profile-named'),
+          field: '',
+        },
+        'no-instance-profile-model': {
+          words: () => t('api-no-instance-profile-model', sourceName),
+          field: '',
+        },
+        'no-model-profile-named': {
+          words: () => t('api-no-model-profile-named'),
+          field: '',
+        },
+        'instance-profile-model-listed': {
+          words: () => t('api-instance-profile-model-listed', name),
+          field: '',
+          reread: true,
+        },
+      },
+      false,
+    )
+    if (!second.ok) {
+      // The copy exists and is not listed here: the form closes, the section says
+      // so with a link to the copy, and the focus goes to that link.
+      const reason = second.unknown
+        ? t('instance-profile-duplicate-add-unknown')
+        : second.text
+      flushSync(() => {
+        setCopyOf(null)
+        setCopyError('')
+        setCopyAlert(null)
+        setUnlisted({
+          copy: name,
+          made,
+          reason,
+          signIn: second.signIn,
+        })
+      })
+      document.getElementById(`${fieldId}-copy-link`)?.focus()
+      void names.read()
+      await onChanged()
+      done()
+      return
+    }
+    // The names are read before the page moves; a failed read still goes on.
+    await names.read().catch(() => false)
+    if (!mounted.current) {
+      done()
+      return
+    }
+    const hash = instanceProfileModelHref(profile, made)
+    announceCopy(hash, name, sourceName)
+    window.location.hash = hash
+    done()
+  }
+
   const showTable = models.length > 0
 
   return (
@@ -1294,6 +1537,28 @@ function ModelSection({
                       )}
                     </td>
                     <td>
+                      <button
+                        type="button"
+                        id={`${rowId(entry.id)}-duplicate`}
+                        className="ot-add ot-duplicate"
+                        aria-expanded={copyOf === entry.id}
+                        aria-disabled={copying || undefined}
+                        onClick={() => {
+                          if (copyOf === entry.id)
+                            document
+                              .getElementById(`${rowId(entry.id)}-copy-name`)
+                              ?.focus()
+                          else openCopy(entry.id)
+                        }}
+                      >
+                        <Icon name="copy" />
+                        <span className="visually-hidden">
+                          {t(
+                            'instance-profile-duplicate-title',
+                            nameOfModel(entry.id),
+                          )}
+                        </span>
+                      </button>
                       <RowDelete
                         domId={`${rowId(entry.id)}-minus`}
                         name={t(
@@ -1304,7 +1569,7 @@ function ModelSection({
                         // (26.8): only this profile's entry goes.
                         reason={null}
                         disabled={false}
-                        busy={deleting}
+                        busy={deleting || copying}
                         open={removing === entry.id}
                         onPress={() => openRemove(entry.id)}
                         // R6: the row removes the entry, the model profile
@@ -1336,6 +1601,29 @@ function ModelSection({
                       onSignIn={() => signIn.ask('session-sign-in')}
                     />
                   )}
+                  {copyOf === entry.id && (
+                    // The form in place, after its row (85.7): the name it
+                    // offers is the one no model profile name holds.
+                    <DuplicateRow
+                      rowDomId={rowId(entry.id)}
+                      sourceName={nameOfModel(entry.id)}
+                      prefill={copyNameFor(
+                        nameOfModel(entry.id),
+                        names.names === null
+                          ? []
+                          : Object.values(names.names.model),
+                      )}
+                      busy={copying}
+                      status={copyStatus}
+                      error={copyError}
+                      alert={copyAlert}
+                      onCopy={(typed) => void copy(entry.id, typed)}
+                      onCancel={closeCopy}
+                      onSignIn={() =>
+                        signIn.ask(`${rowId(entry.id)}-duplicate`)
+                      }
+                    />
+                  )}
                 </Fragment>
               ))}
             </tbody>
@@ -1350,8 +1638,9 @@ function ModelSection({
         id={ADD_ID}
         className="ot-add"
         aria-expanded={adding}
+        aria-disabled={copying || undefined}
         onClick={() => {
-          if (!adding) openAdd()
+          if (!adding && !copying) openAdd()
         }}
       >
         <Icon name="plus" />
@@ -1524,6 +1813,34 @@ function ModelSection({
           id={`${fieldId}-models-sign-in`}
           className="secondary"
           onClick={() => signIn.ask(`${fieldId}-models-sign-in`)}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
+      {unlisted !== null && (
+        // The copy the add did not list (85.10): its link is the focus's place.
+        <p role="alert">
+          <Sentence
+            text={t('instance-profile-duplicate-unlisted')}
+            nodes={[
+              <a
+                key="copy"
+                id={`${fieldId}-copy-link`}
+                href={modelProfileHref(unlisted.made)}
+              >
+                {unlisted.copy}
+              </a>,
+              unlisted.reason,
+            ]}
+          />
+        </p>
+      )}
+      {unlisted?.signIn === true && (
+        <button
+          type="button"
+          id={`${fieldId}-copy-sign-in`}
+          className="secondary"
+          onClick={() => signIn.ask(`${fieldId}-copy-sign-in`)}
         >
           {t('session-sign-in')}
         </button>

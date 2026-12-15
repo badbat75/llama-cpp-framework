@@ -296,6 +296,25 @@ export const EN: Record<string, string> = {
   'instance-profile-models-remove-question':
     'Remove {0} from this instance profile? Its placement settings here are removed; the model profile stays.',
   'instance-profile-models-remove': 'Remove',
+  // Brief 85b (Duplicate of a listed model, criteria 85.6 to 85.11): the
+  // strings the duplicate's form, its sequence and its arrival say. The same
+  // keys are in `src/strings/en_US.json`; the two stay in step.
+  'instance-profile-duplicate-title': 'Duplicate {0}',
+  'instance-profile-duplicate-name': 'Name of the copy',
+  'instance-profile-duplicate-name-hint':
+    "Clients ask for the copy by this name. Letters, digits, '.', '-' and '_'.",
+  'instance-profile-duplicate-note':
+    "The copy is a new model profile with {0}'s settings, listed here with this entry's context, GPUs, layers, batch and cache. From then on the two are separate: a change to {0} does not reach the copy.",
+  'instance-profile-duplicate-button': 'Duplicate',
+  'instance-profile-duplicating': 'Duplicating…',
+  'instance-profile-duplicate-unknown':
+    'The manager did not answer in time, so the copy may or may not have been made, and nothing was added here. {0} shows it if it was.',
+  'instance-profile-duplicate-unlisted':
+    'The copy {0} was made, but adding it here failed. {1} If it is not in the list below, add it here with + or delete it on its page.',
+  'instance-profile-duplicate-add-unknown':
+    'The manager did not answer in time.',
+  'instance-profile-duplicated':
+    '{0} is a copy of {1} with the same settings. Change them here; {1} stays as it is. Instances running this instance profile serve {0} from their next restart.',
   // R10 (26.8): a remove is not a delete, so the confirm's status while the
   // DELETE runs is this, not `confirm-deleting` ("Deleting…").
   'instance-profile-model-removing': 'Removing…',

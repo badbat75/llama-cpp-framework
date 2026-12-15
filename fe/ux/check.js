@@ -1335,6 +1335,70 @@ const STATES = [
     ],
   },
   {
+    // Brief 85 (85.6, 85.7, 85.13): the Duplicate of a listed model opens its form
+    // in place, after the row; the stub's `coder` lists three entries, and the
+    // name the form offers is Qwen3-27B-2.
+    name: 'instance-profile-duplicate-form',
+    set: 'session=admin&dup=0',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      {
+        selector: '#model-Qwen3-27B-duplicate',
+        message: 'the row has its Duplicate (85.6)',
+      },
+    ],
+    opens: [
+      {
+        click: '#model-Qwen3-27B-duplicate',
+        then: `main form:has-text("${S['instance-profile-duplicate-note'].replaceAll('{0}', 'Qwen3-27B')}")`,
+      },
+    ],
+  },
+  {
+    // Brief 85 (85.10, 85.13): the copy is made, but the stub's add refuses it
+    // (`dup` is off, so the create draws an id the pool does not list: 422
+    // `no-model-profile-named`), and the section says so with a link to the copy.
+    name: 'instance-profile-duplicate-unlisted',
+    set: 'session=admin&dup=0',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      {
+        selector: '#model-Qwen3-27B-duplicate',
+        message: 'the row has its Duplicate (85.6)',
+      },
+    ],
+    opens: [
+      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
+      {
+        click: 'main form button.primary',
+        then: `main p[role="alert"]:has-text("${S['instance-profile-duplicate-unlisted'].split('{0}')[0].trim()}")`,
+      },
+    ],
+  },
+  {
+    // Brief 85 (85.11, 85.13): with `dup=ok` the copy is listed, the page goes to
+    // its entry, and the arrival line says it is a copy of the source.
+    name: 'instance-profile-duplicate-done',
+    set: 'session=admin&dup=ok',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      {
+        selector: '#model-Qwen3-27B-duplicate',
+        message: 'the row has its Duplicate (85.6)',
+      },
+    ],
+    opens: [
+      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
+      { click: 'main form button.primary', then: 'main' },
+      {
+        wait: `main p[role="status"]:has-text("${S['instance-profile-duplicated'].split('{0}')[1].split('{1}')[0].trim()}")`,
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6b (26.8, the brief's item 15): the confirm of a row's
     // minus, opened in place under the row of the widest model id of the pool.
     // The chain stops at the red verb: the check never removes an entry, so the
@@ -1353,7 +1417,7 @@ const STATES = [
     ],
     opens: [
       {
-        click: 'main tbody .ot-add:not([aria-disabled="true"])',
+        click: 'main tbody .ot-add:not(.ot-duplicate):not([aria-disabled="true"])',
         then: 'main [role="group"] button.danger',
       },
     ],
@@ -5231,7 +5295,10 @@ async function instanceListNarrow(page, width) {
  *  stacked rows (what R3 did to the list) passes on the same words. */
 async function instanceProfileModelsNarrow(page, width) {
   if (width > NARROW_MAX) return []
-  return page.evaluate((title) => {
+  // Below 480 px the model names (first column) may break inside a word (brief 85.12).
+  const namesBreak = width < NARROW_MAX
+  return page.evaluate((args) => {
+    const [title, skipNames] = args
     const found = []
     const head = [...document.querySelectorAll('main h2')].find(
       (h) => (h.textContent ?? '').trim() === title,
@@ -5252,6 +5319,11 @@ async function instanceProfileModelsNarrow(page, width) {
     // R5: the width the eye has, and the width the table takes. The box's
     // clientWidth is its content less its border and its scrollbar.
     const table = section.querySelector('table')
+    const nameCells = new Set(
+      skipNames && table !== null
+        ? [...table.rows].map((row) => row.cells[0]).filter((c) => c !== undefined)
+        : [],
+    )
     if (table !== null) {
       const box = table.parentElement
       if (box === null) {
@@ -5287,6 +5359,7 @@ async function instanceProfileModelsNarrow(page, width) {
       if (text.trim() === '' || host === null || hidden(host) || taken(host)) {
         continue
       }
+      if (nameCells.has(host.closest('th, td'))) continue
       const tops = []
       for (let i = 0; i < text.length; i++) {
         const r = doc.createRange()
@@ -5306,7 +5379,7 @@ async function instanceProfileModelsNarrow(page, width) {
       }
     }
     return found
-  }, S['instance-profile-models-title'])
+  }, [S['instance-profile-models-title'], namesBreak])
 }
 
 // Brief 28 V2f.4 and V2f.3: the Server profiles table at 320 px fits its box
@@ -6958,7 +7031,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

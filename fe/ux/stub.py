@@ -205,6 +205,13 @@ STATE = {
     # `model-profile-placement-links`): `used=2` lists it in `default` and `coder`,
     # so the page's note links both entries.
     "used": "0",
+    # Brief 85 (85.13, the state `instance-profile-duplicate-done` of check.js):
+    # `dup=ok` makes the model create with `from` list the copy it draws, in
+    # MODEL_PROFILES and in the names store, so the add lists it and its entry
+    # answers. Every /__set carrying `dup` forgets the copies made so far. Left at
+    # `0`, the create draws an id the pool does not list, so the add answers 422
+    # `no-model-profile-named` (the state `instance-profile-duplicate-unlisted`).
+    "dup": "0",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
     # takes, so the check reads the Used by cell where an id has to break.
@@ -698,6 +705,20 @@ def model_tags(pid):
     if pid != "Qwen3-27B":
         return []
     return list(LONG_OWN) if STATE["tags"] == "long" else ["coding", "fast"]
+
+
+# The copies a Duplicate made under `dup=ok`, forgotten by the next /__set that
+# carries `dup` (brief 85, 85.13).
+DUP_MADE = []
+
+
+def forget_dup():
+    for copy_id in DUP_MADE:
+        MODEL_PROFILES[:] = [m for m in MODEL_PROFILES if m["id"] != copy_id]
+        for row in INSTANCE_PROFILES:
+            if copy_id in row["models"]:
+                row["models"].remove(copy_id)
+    DUP_MADE.clear()
 
 
 # GET /api/profiles/model: rows with every engine shape the list shows. Brief 22
@@ -1596,6 +1617,8 @@ class Handler(SimpleHTTPRequestHandler):
                     GW_KEYS_ADDED.clear()
                 if k == "stale":
                     STALE_READS.clear()
+                if k == "dup":
+                    forget_dup()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -2586,9 +2609,17 @@ class Handler(SimpleHTTPRequestHandler):
         # never presses Create, so the answer is a plain 201.
         if p == "/api/profiles/model":
             try:
-                new_id = hashlib.sha256(json.loads(body)["name"].encode("utf-8")).hexdigest()[:8]
+                doc = json.loads(body)
+                new_id = hashlib.sha256(doc["name"].encode("utf-8")).hexdigest()[:8]
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.json(400, {"key": "model-profiles-malformed", "args": []})
+            # Brief 85 (85.13): under `dup=ok` the copy of a `from` is listed in
+            # the pool and the names; the add then finds it.
+            if STATE["dup"] == "ok" and "from" in doc and new_id not in DUP_MADE:
+                MODEL_PROFILES.append(
+                    {"id": new_id, "name": doc["name"], "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": ""}
+                )
+                DUP_MADE.append(new_id)
             return self.json(201, {"id": new_id})
         # Brief 26 slice IP6b (26.8, fe/briefs/api-contract.md IP4, the state
         # `instance-profile-add` of check.js): the section's add. The body is
