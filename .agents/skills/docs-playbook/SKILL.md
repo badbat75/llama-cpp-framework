@@ -37,7 +37,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". Guid
   - licences, per product: `readme()`, `installer_page()`, `rpm_license()` in
     `xtask/src/common/licenses.rs`.
 - Read a string's current value in `crates/core/strings/cli.toml`, `fe/src/strings/en_US.json` or the `.wxs`
-  before quoting or paraphrasing it; grep the key, since a test can pin a dropped text's absence.
+  before quoting or paraphrasing it; grep the key, since a test can pin a dropped text's absence, and when a slice
+  removes a filter grep the VALUES too: a kept string can come to describe the old trigger of its branch (S22's
+  add-none text), report the mismatch instead of fixing it.
 - A llama.cpp rule is readable offline in the clone under the RECORDED build root (the `llama_cpp_dir` line of
   `build/linux/config-build.toml`); paths move between releases, so read them there.
 - PowerShell syntax is Windows PowerShell 5.1's; a Rust lint is checked in a scratch crate under
