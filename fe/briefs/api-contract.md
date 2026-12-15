@@ -1292,9 +1292,9 @@ Bodies, replies, revisions, statuses and time limits unchanged. Unchanged routes
     `instance-exists` (`args` the id, no `field`), `client-server-profile-in-use` (`args` the profile
     and the instance that runs it). The manager's other checks keep their key as a 422 with no `field`.
   - `DELETE /api/instances/{id}`: 204. 404 `client-no-instance` (no `args`, an id the record does not
-    name and an id that is no name at all); 409 `instance-protected` (`args` the id, `default`) and
-    `instance-running` (`args` the id, an instance that is up: stop it first, the fe offers Remove only
-    for a stopped one); the server profile it ran stays in the pool.
+    name and an id that is no name at all); 409 `instance-running` (`args` the display name, an instance that is up: stop
+    it first, the fe offers Remove only for a stopped one) and `instance-rekeying` (`args` the display
+    name, an instance the manager is moving to a new id); the server profile it ran stays in the pool.
   - Both: 401, 403 `session-not-administrator` (the session ended), 503 `client-unavailable` (no
     manager, or the 15 s ran out before the call was handed over), 504 `client-timeout` (the call
     handed over, its outcome unknown: a retried create is then 409 `instance-exists`), 502
