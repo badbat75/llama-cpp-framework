@@ -129,6 +129,15 @@ Pre-empting the duplicate add at choice time: the S25 design review proposes sho
 before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
 It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
 
+### 29. The instance profile page, after step 28 (user, 2026-12-15: "complete them now")
+
+The designer's review of 2026-12-15, ordered now by the user: (a) the Models table's Placement column
+shows its values (context, GPUs) instead of a count; (b) a Common card first on the entry page (context,
+parallel, batch, cache types, GPU layers, GPUs); (c) copy another entry's settings onto an existing entry;
+(d) the Duplicate's unlisted alert near its row, and the arrival line first under the heading with a link
+to the source entry. Brief 86. Done when the brief's criteria pass, the UX check passes on the touched
+states, the bff README says so, and it is deployed here.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
@@ -739,11 +748,6 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
-- **The instance profile page, after step 28** (designer's review 2026-12-15, on the user's word): the
-  Models table's Placement column showing its values (context, GPUs) instead of a count (check what the
-  list read returns first); a Common card first on the entry page (context, parallel, batch, cache types,
-  GPU layers, GPUs); copying another entry's settings onto an existing entry; the Duplicate's unlisted
-  alert near its row, the arrival line first under the heading with a link to the source entry.
 - **A profile id column in `bench.db`** (UR6, after 2.99.1; the user, 2026-12-15, kept it tracked and
   unordered): a `schema.sql` change in the public database so a run names the model profile it measured by
   id as well as by name. Not designed beyond ARCHITECTURE.md's record; the architect settles the migration
