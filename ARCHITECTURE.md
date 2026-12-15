@@ -10669,19 +10669,27 @@ single `<profile>/<model>` value). None of these needs a user decision: they fol
 choices and the code above. The one line step 14 owes (its source list reaching other nodes' entries) is
 added at Part 2's decision 5.
 
-## The instance profile copy carries the chosen model profiles (`PLAN.md` step 20 S20b, user 2026-12-14): designed 2026-12-14, not built
+## The instance profile copy carries the chosen model profiles (`PLAN.md` step 20 S20b, user 2026-12-14): designed 2026-12-14, S20b-1 to S20b-6 built 2026-12-14 to 15 (S20b-1 297c8d09, S20b-2 c03080cf, S20b-3 f63aacae, S20b-4 bc6ef810, S20b-5 2ef145b8, S20b-6 1f13cc91); the hide flag built with S20a (ba79c7a4) and removed by the user's ruling of 2026-12-15 (S22 f13f10be)
 
 An administrator creating an instance profile from an existing one chooses which of the source's model
-profiles the new profile carries, and a flag hides the model profiles already in use from that choice.
-The user's words (2026-12-14): "voglio creare un nuovo instance profile da uno già esistente voglio che
-mi sia data la possibilità di selezionare il model profile selezionato nell'instance profile sorgente",
-then "Sì, selection + flag", and "al massimo un flag nascondi model profile già in uso", the flag placed
-in both the add form (S20a) and this one. The pains behind them: editing an entry in place loses the
-before state; a profile from scratch means reconfiguring every key; the A/B comparison runs through the
-automated test (`bench run` per profile). Today the copy carries EVERY entry of the source with no
-choice, at three surfaces: the web copy picker (brief 28 V2b.3), `pai instance-profile create --from`,
-and the manager's `create_instance_profile_named` with `NewInstance::Copy(from)` ("with its entries and
-without its name", service.rs 4012-4039), behind the bff's `POST /api/profiles/instance` `{id, from}`.
+profiles the new profile carries. The user's words (2026-12-14): "voglio creare un nuovo instance profile
+da uno già esistente voglio che mi sia data la possibilità di selezionare il model profile selezionato
+nell'instance profile sorgente", then "Sì, selection + flag", and "al massimo un flag nascondi model
+profile già in uso", the flag placed in both the add form (S20a) and this one. The flag was built (S20a
+ba79c7a4 on the add form, S20b-5 on the picker) and removed by the user's ruling of 2026-12-15
+("ripartire dallo stato precedente alle modifiche fatte e devi permettere di selezionare nella lista
+model profile anche i model profile già in uso. rimuovi Hide listed model profiles"; on which list the
+in-use model must be selectable: "Entrambe le liste"), landed in S22 f13f10be: the add form is back to
+before S20a, its select offering every named model profile of the pool including the listed ones, a
+duplicate add the manager's existing 409 `instance-profile-model-listed` with the pre-S20a rendering,
+and the create picker keeps its lead, checked list, in-use marks, pick and carry errors with no flag.
+The pains behind them: editing an entry in place loses the before state; a profile from scratch means
+reconfiguring every key; the A/B comparison runs through the automated test (`bench run` per profile).
+At design time the copy carried EVERY entry of the source with no choice, at three surfaces: the web
+copy picker (brief 28 V2b.3), `pai instance-profile create --from`, and the manager's
+`create_instance_profile_named` with `NewInstance::Copy(from)` ("with its entries and without its name",
+service.rs 4012-4039), behind the bff's `POST /api/profiles/instance` `{id, from}`; the carrying copy is
+built, the carry list choosing the subset, no list carrying every entry as before.
 
 ### What exists (read 2026-12-14 from this file; the service.rs and cli.rs line numbers are the facts verified today, this record's author not reading crates/ under this slice's brief)
 
@@ -10710,13 +10718,13 @@ The source's own listing is what makes each of its entries a candidate, so hidin
 form; the new profile does not exist yet; and a stopped instance's model profile is still in use, its
 profile listing it, so the fact is the listing, not the run state (the alternative reading, "served by a
 running instance", is rejected for that: it would un-hide a model another profile lists while that
-profile's instance is stopped). The flag hides those candidates from the choice. Its default follows
-S20a's rule, the default state explains, never hides silently: OFF, every candidate shown, the in-use
-ones marked and linked to the profile row that uses them, as S20a links a listed model to its entry row;
-the designer sets it in brief 82 under the same rule. The flag is a client-side filter and never a wire
-field: the fe computes the mark from the model list's `usedBy` minus the source's id, a read the form
-gains if it does not make it today (one GET, the add form's); neither the bff nor the manager sees the
-flag. The CLI gets no flag: its caller passes the explicit list, which is the CLI's filter.
+profile's instance is stopped). This record designed a flag hiding those candidates, default OFF under
+S20a's rule, the in-use ones marked and linked to the profile row that uses them; the flag was built
+(S20a on the add form, S20b-5 here) and removed by the user's ruling of 2026-12-15 (S22 f13f10be):
+every candidate shows, the in-use ones stay marked and linked (brief 83, 83.5, keeping 82.16). The mark
+is client-side and never a wire field: the fe computes it from the model list's `usedBy` minus the
+source's id (one GET, the add form's); neither the bff nor the manager sees it. The CLI gets no flag:
+its caller passes the explicit list, which is the CLI's filter.
 
 ### (3) The wire shape
 
@@ -10837,16 +10845,17 @@ facts verified today).
    `requires` `--from`, resolved by name or id, zero = today's call. Red: the parse (the flag without
    `--from` refused by clap), the resolution, the list passed, the answer printed. Done when they pass.
 5. **S20b-5 (the web, `fe`; after the designer's brief, brief 82 extended).** The copy picker's
-   multi-select (the source's entries, all pre-checked), the in-use mark and the hide flag (default OFF
-   under S20a's rule, one flag and one wording shared with the add form), the model list's `usedBy` as
-   the mark's data, the body's `carry`, the 422 `carry` landing on the picker. The brief first (the
+   multi-select (the source's entries, all pre-checked), the in-use mark, the model list's `usedBy` as
+   the mark's data, the body's `carry`, the 422 `carry` landing on the picker. The hide flag designed
+   with it is gone (the user's ruling of 2026-12-15, S22 f13f10be, brief 83). The brief first (the
    designer), the tester's tests from it, red; the coder green; the designer's review. Done when the
    brief's tests pass.
 6. **S20b-6 (docs).** `crates/bff/README.md` and `fe/briefs/api-contract.md` (the body, the refusals),
    `crates/README.md` (the verb and PROTOCOL 14), the AGENTS.md overview line if it names the copy.
 
-S20b-1 to S20b-4 and the designer's brief do not block each other. S20a and S20b share the flag's
-default and wording, which the designer keeps in one pass over brief 82.
+S20b-1 to S20b-4 and the designer's brief do not block each other. The flag S20a and S20b were to share
+is gone from both forms (the user's ruling of 2026-12-15, S22 f13f10be), so no wording is shared any
+more.
 
 ### The drawn views
 
@@ -10860,12 +10869,15 @@ S20a's rule. Within them, this record decides, as the recommendations it marks: 
 default all (1); "in use" as listed by another instance profile, the flag client-side and default OFF
 (2); the new carrying verbs over an extra parameter, PROTOCOL 14, the id-drawing create's `from` path
 among them through its own new verb, and no client-side protocol gate (3); the five checks and the
-locked-read race (4); `configure`, no new permission (5); no bench change (6); no migration (7). None
-needs a user
-decision beyond the settled words, except one point worth the user's eye: if "già in uso" meant "served
-by a running instance" rather than "listed by another profile", the mark's data source changes (the
-instances' running state) while the flag stays client-side; the record takes the listing reading because
-the model list's `usedBy` answers it with no new read and a stopped profile stays marked.
+locked-read race (4); `configure`, no new permission (5); no bench change (6); no migration (7). The
+flag half of the settled words is superseded by the user's ruling of 2026-12-15 (S22 f13f10be): no flag
+in either form, the listed ones selectable in both lists ("Entrambe le liste"); the selection, the
+carrying verbs, the checks and the rest stand as settled and built. None of the record's decisions needs
+a user decision beyond the settled words, except one point worth the user's eye: if "già in uso" meant
+"served by a running instance" rather than "listed by another profile", the mark's data source changes
+(the instances' running state); the record takes the listing reading because the model list's `usedBy`
+answers it with no new read and a stopped profile stays marked, and the 2026-12-15 ruling leaves the
+reading untouched (the marks stay, only the flag goes).
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
