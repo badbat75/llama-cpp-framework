@@ -9,25 +9,21 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ### Briefing a local agent
 
-- Write the brief to a file with a quoted heredoc (`<<'EOF'`) and pass `"$(cat file)"`.
+- Write a long brief to a file (quoted heredoc, `<<'EOF'`) and name its path in the agent's prompt, telling it to read that file first.
 - Start every brief with the hard limits: which files it may edit, and "do not read or write fe/" (and
   any other folder outside the slice).
 - Brief long runs to write their file early, in steps.
 - Every fe brief says "always run npm with `--prefix fe` from the repo root".
 - The coder's fe report needs `npm --prefix fe run typecheck` (with the linter and format check):
   `npm --prefix fe run build` does not type-check the test files.
-- Every designer brief says: stop the stubs you started, answer with SendMessage, no background job to
+- Every designer brief says: stop the stubs you started, no background job to
   wait on.
 - Say what you expect from a real run before it starts; when the result differs, say so plainly and find out why: an unexpected result is often the most useful finding.
 - Ask the user for real runs one at a time, with the exact command and the expected result.
 - Read each report's "Lesson for the playbook:" line: add it to that role's playbook as one line, merged with what is
   there, or drop it; prune a playbook past about 200 lines first. Only you edit the skills (AGENTS.md "Skills").
 - Check results by the output in the agents' reports, not their summary, and read the end of the log before trusting a run.
-- Run an OpenCode agent, or a chain of them, as the Bash tool's `run_in_background` command itself:
-  never in the foreground (a 40-minute run leaves the session deaf to the user and to peers) and never
-  as a `( ... ) &` or `nohup ... &` inside a foreground call (no exit notification). Its exit is the
-  notification (IT-Admin, for the owner, 2026-11-26), and it is what shows the run in the user's running
-  table: a `nohup` chain is invisible there (user, 2026-12-02).
+- Launch every agent (tester, coder, designer, reviewer, architect, docs) through the `subagent` tool (user, 2026-12-15: "dovrebbe essere una regola"): it runs in the background and its completion is the notification. Never `opencode run` via shell for an agent: harness on harness, and the superseded owner rules of 2026-11-25 and 2026-12-12 said otherwise. A long brief goes in a file whose path the prompt names; the prompt is all the context the agent gets, so it carries the goal, the files and what is ruled out.
 - After each run check `git status` for paths outside the allowed list before reading the report.
 - Give the coder one test file or one criterion group per run, tell it to run the tests and read only
   failing assertions (a working run is never stopped: user, 2026-12-11).
@@ -49,17 +45,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ### Concurrency
 
-- The local model server, Strata on :8580: up to 4 OpenCode runs at once (user, 2026-12-09); the coder, the tester and the docs agent all run there (user, 2026-12-12: "esegui anche i tester e i doc su opencode"), each in a background Bash task described by the work; the reviewer, designer and architect are Claude and do
-  not count. A tester or docs brief names what it may write (tests and marked stubs only; docs only), since `--auto` has no other limit. If a brief's stub instruction would green the slice's own red list by the stub, brief the error-return stub shape instead and let the tester name the deviation (S17d, 2026-12-14). Count the live runs before launching (`pgrep -fc 'opencode run'`).
-- Launch every OpenCode agent with plain `opencode run` (owner rule, 2026-11-25): that is the tester, the coder and the docs, on the local model; the designer, the reviewer and the architect go through the `subagent` tool, never `opencode run --agent <role>` (harness on harness, user 2026-12-15). Never `--standalone`,
-  whose private server writes the same `~/.local/share/opencode/opencode.db` as the background service
-  (`opencode serve --service`), and the two collide (`database is locked`, seen as `Error: Failed to
-  execute statement`). A run then lives in the service and keeps editing files after its client is killed
-  (bb-auth, 2026-11-24; again 2026-12-15: a tester's shell killed and its test files restored, the service-side run rewrote them a minute later: interrupt FIRST, restore after), so to stop a stalled one: `opencode api session.active` (running ids),
-  `opencode api session.get --param sessionID=<id>` (its title), then `opencode api session.interrupt
-  --param sessionID=<id> --param resume=false`, and kill the client; after a chain, interrupt any of
-  yours the service still lists as running. The service log stamps time in UTC; a store error while
-  another `--standalone` run is alive is that run's lock: wait for it to exit, then relaunch. Service log: `~/.local/share/opencode/log/opencode.log`.
+- The local model server, Strata on :8580: up to 4 agents at once (user, 2026-12-09); count the live ones before launching. A tester or docs brief names what it may write (tests and marked stubs only; docs only). If a brief's stub instruction would green the slice's own red list by the stub, brief the error-return stub shape instead and let the tester name the deviation (S17d, 2026-12-14).
+- No agent goes through `opencode run` any more (rule above). If a CLI run is ever unavoidable: never `--standalone` (its private server writes the same `~/.local/share/opencode/opencode.db` as the background service `opencode serve --service` and the two collide, `database is locked`), and a killed client leaves its session RUNNING in the service and editing files: interrupt FIRST (`opencode api session.active` for the ids, `session.get --param sessionID=<id>` for the title, `session.interrupt --param sessionID=<id> --param resume=false`), kill the client, and only then restore files (bb-auth, 2026-11-24; again 2026-12-15: a tester's test files rewritten after their restore). The service log stamps time in UTC; Service log: `~/.local/share/opencode/log/opencode.log`.
 - RAM is the other limit: one cargo build at a time, and one npm user in `fe/`, so pair a crate run with
   an `fe/` run or a docs run, not two crate builds. Never the designer's browsers (the UX check) and a
   Vitest run together.
