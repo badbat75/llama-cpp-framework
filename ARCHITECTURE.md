@@ -5742,6 +5742,134 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
+## Variants: one model profile listed more than once in one instance profile (user, 2026-12-15): designed, not built
+
+The user asked (2026-12-15) whether the manager can track the same model on two entries, each with its own placement and
+memory settings, llama.cpp seeing two sections, a change to the model profile reaching every entry that uses it. Today an
+entry is `[<p>/<m>]` and the pair is unique (`instance_profiles::parse` joins a repeated `<m>`, `crates/core/src/instance_profiles.rs:69-84`;
+`add_instance_profile_model` refuses a second one with `instance-profile-model-listed`, `crates/manager/src/manager/service.rs:4505-4515`),
+so a second configuration of one model is made today by Duplicate (S17: a new model profile, `create_model_profile` with `from`,
+`service.rs:3123`, the clone stripped of entry keys by `cloned_section`, `service.rs:8548`), which copies the stay keys once and
+lets them drift. The render writes one section per entry, the model profile's section with the entry's keys over it
+(`pai_core::assign::render_profile`, `crates/core/src/assign.rs:253-299`), under the model's served name (`served_name`, its
+`display-name`, else the id; `assign.rs:318`); the engine never sees an id. This record keeps all of that and adds a second
+key shape.
+
+### What the user's rule means here
+
+An entry's keys are the hardware half (`checks::PLACEMENT_KEYS`, `crates/core/src/checks.rs:546`); everything else (the file,
+sampling, template, speculation) is the model profile's and is shared. A variant therefore differs from its model only in
+placement and memory (ctx, GPUs, layers, batch, cache). It cannot differ in sampling or template: that is the one thing
+Duplicate could do and a variant cannot (open question 1).
+
+### Options
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. A variant is an entry with a second key part, `[<p>/<m>#<v>]`**, `v` an 8-hex id the manager draws (`pai_core::ids`), the served name in the entry's own `display-name` key | `parse`, `render_profile`, the entry verbs' model argument accept the `m#v` form; one new verb to create | `#` is outside the model id rule (`valid_model_profile_id`, `checks.rs:743`: letters, digits, `.-_`), so no existing id reads as a variant, and `parse_sections` takes a `[` line as a header before it tests for a `#` comment (`crates/core/src/ini.rs:73-91`); an older manager reads `m#v` as an unknown model and renders nothing for it (`render_profile` loops the pool's ids) | **Taken** |
+| B. An entry id of its own, `[<p>/<entry id>]` with a `Model = <m>` key | Every reader of an entry that assumes the key is the model id changes (delete's owners, rekey, copy, the entry page) | The default variant's key changes, so a migration of every pool; two truths for "which model" (key and header) | Rejected |
+| C. Name in the key, `[<p>/<m>#<name>]` | No id | A rename rewrites the section header (the director copies sections by name; the id invariant says a name is data, not a key) | Rejected |
+| D. Per-model list in one section | | The INI reader and the director's copy by section (S1, S3 above) | Rejected |
+
+### Design (A)
+
+**Keys.** The default variant is `[<p>/<m>]`, unchanged, so nothing migrates. A variant is `[<p>/<m>#<v>]`; its keys are the entry's
+placement keys plus `display-name = <name>` (a name key: `profile_ids::NAME_KEYS`, `crates/core/src/profile_ids.rs:34`,
+already left out of the render, `assign.rs:271`). An instance profile may hold variants of `m` with no default entry (deleting
+the default entry is allowed; nothing forces one to exist), and adding the model plain (`instance-profile-model-listed`) tests
+only the default key.
+
+**What each rendered section is called.** The default variant: the model's served name, as today. A variant: its `display-name`,
+as the section header (the same `Some(name)` branch of `render_profile`, `assign.rs:275-280`). The body is the model profile's section with
+the variant's keys over it, so a change to the model profile's stay keys reaches every variant at the next render (the user's
+rule, free, since the render already rebuilds the file from both). Every variant's section is a separate model to llama-server
+(router: a section is a model, `tools/server/README.md` "Using multiple models"); two loaded variants hold two copies of the
+weights in memory unless the engine shares the mapped file; `ModelsMax` and the render's fit check (`check_render_memory`,
+judged per section) bound it, no new rule. The KV snapshot is named by the served name (`dump_file_name`, `crates/core/src/slot_save.rs:484`),
+so variants do not share one.
+
+**How a client chooses.** By name, the way it picks any model: `model` in the OpenAI body, the chat UI's model list, `/v1/models`
+of the gateway (`crates/gateway/src/router.rs:196`, built from the engines' own lists), so no gateway or client change. `pai`
+takes the entry reference `m#v` where it takes a model of an instance profile (`#` inside a shell word is no comment).
+
+**Names: uniqueness and rules.** A variant name follows the model id rule (`checks::model_profile_id`: letters, digits, `.-_`,
+what a client may type; the same words Duplicate's name hint says). It is unique, ignoring case, among the served names of ONE
+instance profile's render: the default variants' served names and the other variants' names (`profile-name-taken`, the key
+`check_names_unique` answers, `profile_ids.rs:118`). Across instance profiles a name may repeat, as a model name may on two
+instances today. The same check runs when a model profile's `display-name` changes (it moves its default variants' served
+names) and when a variant is renamed. The manager refuses; the bff and the web UI only relay.
+
+**Verbs and protocol (PROTOCOL 14 to 15).** The model argument of `AddInstanceProfileModel`, `RemoveInstanceProfileModel`,
+`SetInstanceProfileModel` and `AddInstanceProfileModelFrom` (its source and target) becomes an entry reference: `m` or `m#v`.
+No signature changes, no `As` forms added. `AddInstanceProfileModel(p, "m#v")` is refused (a variant is made only by the new verb:
+`variant-needs-name`). One new verb with its `As` form, `AddInstanceProfileVariant(profile, model, name, fromEntry)`: under the
+`writing` lock it copies the keys of the entry `fromEntry` (an entry of THIS profile and this model, the default or a variant,
+else `no-instance-profile-model`) under a fresh `v`, runs the entry save's checks (`check_entry_values`, `service.rs:8849`),
+the name rules, writes once, and answers `{variant id, running, notConverged}`. Rename is the entry save: `values` of a variant
+may carry `display-name` (judged by the name rules; refused with `model-profile-stay-key` on a default entry). A bump to 15 is
+for the record (a 14 manager answers `m#v` as no model); no client gate, local skew needs a broken install (playbook). The right
+is `tune`, as the entry verbs (`Action::Tune`). Pipe and D-Bus both, with the client trait methods and `pai-app`'s `Backend`.
+
+**What the model profile's delete, rename and copy do.** Delete: `entry_profile_owners` (`service.rs:8598`) counts a profile that
+lists only variants of `m` as an owner, so `model-profile-assigned` still blocks; the user removes the variants first. Id rekey:
+`map_profile_header` (`profile_ids.rs:225`) maps the model half of `m#v` keeping `#v`. Instance profile copy carries the variant
+sections whole (the copy loops `row.entries`, `service.rs:4140`; `entry_models` returns `m#v` names) and a variant name stays
+unique, the copy being a different profile. Model-info (`/model/{m}/model-info`) is the model's, unchanged.
+
+**The bff.** `/api/profiles/instance/{p}/models/{m}` (GET, PUT, DELETE, `crates/bff/src/instance_pool.rs:224`) stays the DEFAULT
+variant, as is. New: `POST /api/profiles/instance/{p}/models/{m}/variants` `{name, from?}` (`from` a variant id or absent for the
+default) answering 201 `{id, name}` with the affected answer; `GET|PUT|DELETE .../models/{m}/variants/{v}` with the entry
+page's shape plus `name`. A path segment, not an encoded `m%23v` in `{m}`: an unencoded `#` is a URL fragment, so a client
+that forgets to encode would silently write the default entry, which fails open. Rows of `GET .../instance/{p}` gain `variant`
+(null, or `{id, name}`) and `servedName` beside `id`, additive (the fe's guards ignore extras). `GET /api/profiles/instance` row
+`models` stays a list of model ids, each once. New keyed refusals ride the existing `{key, args}` shape: `profile-name-taken`
+(409, field `name`), `invalid-model-profile-id` (422), `variant-needs-name`, `no-instance-profile-model` (404).
+
+**The web UI.** On the instance profile page an entry's menu gets "Add a variant": name, then the entry form pre-filled from the
+chosen source, replacing the Duplicate dialog (`instance-profile-duplicate-*` strings, `fe/src/strings/en_US.json:138-144`).
+Variants list under their model with their name; the entry page shows the name, editable. Model profiles made by Duplicate
+before this stay what they are, independent model profiles; they are NOT converted. An optional later "Turn into a variant"
+needs the copy's stay keys equal to the original's (else it would drop settings) and is not designed here.
+
+### Trust boundaries and failure
+
+No new boundary: the same `tune` right as every entry write, the same bff session and `Origin` guards, no new file or account.
+What fails closed: a name that collides, a bad name, a missing source entry, and `m#v` on a verb that cannot take it write
+nothing (checked before the write, under `writing`); a variant section the pool holds but an older manager cannot read renders
+nothing (the model is missing, never served with another entry's placement). Downgrade: a 14 manager keeps the file and ignores
+the variants; documented, not guarded.
+
+### Slices (each leaves a working install)
+
+1. **pai-core.** `instance_profiles::parse` and `add_entry`/`remove`/section writers address `<m>#<v>`; `render_profile` renders
+   variant sections under the variant name; `profile_ids` rekey keeps `#v`. Check: unit tests of a pool with `[p/m]` and
+   `[p/m#ab12cd34]` render two sections with their keys and names, the model profile's stay key in both, `display-name` in neither;
+   a pool with only the default renders byte-identical to today.
+2. **manager.** `AddInstanceProfileVariant`, the `m#v` model argument on the four verbs, the uniqueness and rename rules, the
+   owners and copy fixes, PROTOCOL 15, D-Bus and pipe, the `pai-core` client and `Backend`. Check: service tests (duplicate
+   name refused and nothing written; a model profile `display-name` change refused when it collides with a variant; delete blocked
+   by a variants-only profile; copy carries variants) and one pipe and one bus test of the new verb.
+3. **bff.** The `variants` routes and the row fields, the api contract page. Check: route tests with a stub client (201,
+   404, 409 with `name`, the default route untouched).
+4. **web UI** (designer's brief first). "Add a variant" replaces Duplicate; variants listed and editable. Check: the brief's
+   tests and the UX check.
+5. **docs, `pai`.** `pai` takes `m#v` (no new command), the contract and README pages, the Duplicate text. Check: docs build.
+
+### Questions only the user can answer
+
+1. **Sampling per variant.** Variants share the model profile's sampling and template; Duplicate was the only way to give one copy
+   a different `temp`. Recommendation: accept the limit (a different sampling is a different model profile, made from the model
+   profile page, which keeps its copy), and remove Duplicate from the instance profile page only. The alternative, a short
+   whitelist of stay keys a variant may override, breaks "the entry is the hardware half" and is a later step.
+2. **A variant name in the chat UI.** The name is the user's, in the model id charset (no spaces). Recommendation: keep; free text
+   would need a client-safe alias separate from the label.
+
+### Settled choices, and what this record decided
+
+User, 2026-12-15: the same model more than once in one instance profile, a change to the model reaching every entry. Architect:
+the `#v` key with the default unchanged (no migration), the name in the entry, entry references in the existing verbs and one new
+verb, PROTOCOL 15 for the record, path segments in the bff, Duplicate replaced and its copies left alone.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,

@@ -129,6 +129,20 @@ Pre-empting the duplicate add at choice time: the S25 design review proposes sho
 before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
 It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
 
+### 31. Variants: one model profile listed more than once in one instance profile (user, 2026-12-15)
+
+The user: "can't the manager track the same model on two entries? ... If a model parameter changes, every
+entry using it changes llama's file." Design: ARCHITECTURE.md "Variants: one model profile listed more
+than once in one instance profile" (option A: `[<p>/<m>#<v>]`, the default keeps `[<p>/<m>]`, a variant
+rendered under its `display-name`, verb `AddInstanceProfileVariant`, PROTOCOL 15, bff
+`/models/{m}/variants/{v}`). Taken as the architect recommended: a variant differs only in placement and
+memory keys (a different sampling stays a copy made from the model profile page); a variant name uses the
+model id charset. Slices: (1) pai-core parse, writers, render, rekey; (2) manager verb, name rules,
+owners, copy, PROTOCOL 15, pipe and bus; (3) bff routes and rows, api contract; (4) web UI "Add a variant"
+in place of Duplicate on the instance profile page (designer brief first); (5) docs and `pai m#v`. Done
+when each slice's check passes, a profile with two variants of one model renders two llama-server
+sections and both load in a test, and it is deployed here.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
