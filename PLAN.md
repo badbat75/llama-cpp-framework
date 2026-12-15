@@ -143,6 +143,17 @@ profile does not rename what clients select. Slices: (1) pai-core parse, render,
 manager verb, name rules, locked save, delete cascade, start step, gateway map, PROTOCOL 15; (3) bff,
 `pai --name`, bench lookup; (4) web UI (designer brief first); (5) docs. Waits for the user's go-ahead
 (2026-12-15: "stop everything").
+### 32. Engine-neutral model profiles (user, 2026-12-15)
+
+The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which
+live in the Shadows of step 31) are written with neutral names, not as one engine's flags, and each engine's render
+translates them into its own (llama-server's flags today). It pays off when a second engine is packaged (step 11
+decoupled the packages, `pai_core::versions::installed` already lists engines). After step 31; the architect designs
+it first: the neutral vocabulary, the mapping per engine, what happens to a key one engine lacks, and the migration of
+today's `models.ini`.
+
+- Done when: the design is accepted and built, today's profiles migrate with an unchanged llama-server render.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
