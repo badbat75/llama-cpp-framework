@@ -468,8 +468,14 @@ test('17 U17e.16: ux/check.js has instance-profile-entry-changed: a GPU unchecke
   expect(block, 'it unchecks a GPU').toMatch(/gpu-box-/)
   expect(block, 'it edits Context size').toMatch(/ctx-size-control/)
   expect(block, 'it expects a marked field').toContain('.field.changed')
-  expect(block, 'it expects the GPU card to read "1 changed"').toMatch(
-    /S\['card-changed'\]\.replace\('\{0\}',\s*'1'\)|'1 changed'/,
+  expect(block, 'it clicks the Common card (86.21)').toContain(
+    'click: `main h3 button:has-text("${S[\'instance-profile-entry-common-card\']}")`',
+  )
+  expect(
+    block,
+    'it expects the Common card to read "Common 2 changed"',
+  ).toContain(
+    "then: `main h3 button:has-text(\"${S['instance-profile-entry-common-card']} ${S['card-changed'].replace('{0}', '2')}\")`",
   )
 })
 
