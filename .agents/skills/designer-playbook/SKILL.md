@@ -59,10 +59,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `prefs.js` after.
 - Text at 200 %: inject `html { font-size: 200% !important }` (every size is in `rem`; equals Firefox's
   real 32 px default, `font.size.variable.x-western`).
-- The UX check runs 230 states per browser, its three browsers in parallel, in about 5 minutes (it took 12 one after another): near the 600 s foreground
-  limit, so run it in the background with `timeout 3300` (15 to 20 min while a model server loads the CPUs; 1500 s killed one run) and wait for its notification (a `timeout 590`
-  killed it during WebKit). Send it to a file (`> build/ux-review/<slice>/check.txt`) and read the lines
-  without a leading space (the stub's BrokenPipe tracebacks are noise).
+- The UX check runs 233 states per browser, three in parallel: ~5 min idle, ~30-35 min under contention, and it prints nothing until its last `summary:` line, so elapsed time and a truncated tail are no death proof: read the summary and the file's mtime before diagnosing a hang. Run `node check.js` (cwd `fe/ux`) under `timeout --foreground --kill-after=30 3300`, not the npm script: `timeout` on npm orphans `node` (npm forwards no SIGTERM) and the orphan doubles the next run. Send it to a file (`> build/ux-review/<slice>/check.txt`); the stub's BrokenPipe tracebacks are noise.
 - Stop every stub or server you start before you report (`kill <pid>` of the one you launched, never by
   pattern), and start none in the background that you would wait on.
 
@@ -190,11 +187,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   its box at 320 px (CSS Text 3 `overflow-wrap`); the same goes for `nowrap` on a link holding an id.
 - A nav label wider than bold "Model profiles" drops under its icon in the 224 px column (H8a.5's wrap):
   brief a nav entry with its measured height (`build/ux-review/ip6a/nav.js` injects a column width).
-- The node page's live GPU rows come from `GET /api/node/metrics` (brief 70), not `/api/node`'s `memory`
-  (brief 52, removed by brief 73): read newer briefs before following up old advice; in `fe/ux/check.js`
-  an `expect` `count` asserts at least n (`nth(count-1)`), not exactly n (2026-12-13), and `then:` is
-  `locator(sel).first().waitFor` (first DOM-order match, visible): a new visible control before existing
-  ones breaks a state's `then:` chain, so put it after them (2026-12-14).
+- The node page's live GPU rows come from `GET /api/node/metrics` (brief 70), not `/api/node`'s `memory` (brief 52, removed by 73): read newer briefs first. In `fe/ux/check.js`: an `expect` `count` asserts at least n, not exactly (2026-12-13); `then:` is `locator(sel).first().waitFor` (first DOM-order match, visible), so a new visible control before existing ones breaks a state's chain, put it after (2026-12-14); an `expect` is read before `opens`, so content the chain creates belongs in the chain's `wait` steps; the chain has no select verb, a `script` step sets a select through the prototype's value setter and a bubbling `change` (2026-12-15).
 - A new UX-check state on the instance profile add form needs a stub profile that lists entries
   (`default` or `coder`): `office` lists nothing, so new form content renders nothing there and the
   state proves nothing (2026-12-14).
