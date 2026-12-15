@@ -114,10 +114,6 @@ proposal is a "(listed)" suffix on the listed options of the add form's select, 
 staying selectable, reusing the UI's own "listed" word. Advice 2 became step 25 (the user's
 screenshot of the live dead end, 2026-12-15); advice 1 still waits.
 
-### 24. WebKit hangs in `ctx.newPage()` on this machine (found by step 21, 2026-12-15)
-
-Step 21's hardening proved it machine-level, not the harness's: WebKit hangs deterministically before the first state, single-engine runs included, while Chromium and Firefox passed the same 1410 states 0 failing in the full matrix of 2026-12-15 (36m49s). The check now fails WebKit on its 120 s setup bound with one line and still prints its summary, so "0 failing" on all three browsers is unattainable until this is solved. Done when: the hang's cause is found (the WPE/WebKit build, this machine's GPU/driver stack, the Playwright version) and WebKit is fixed or a bounded workaround documented, the user ruling whether WebKit stays in the matrix. The designer owns `fe/ux/`.
-
 ### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
 
 The user kept CM9 as a planned step. Today the command deletes the linked files in the client, as the
