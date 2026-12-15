@@ -5752,8 +5752,8 @@ client sees and selects; locked afterwards, no rename) and no model settings of 
 the original and the hardware keys (placement and memory) from the Shadow's entry; Shadows are not in the model profile list
 and not editable as model profiles, they are rows of the instance profile page ("Shadow of <original>") whose entry page edits
 the hardware keys as today; one original may have several Shadows in one instance profile (`Qwen4`, `Qwen4_v2`), each with its
-own hardware, all served; deleting the original deletes its Shadows and their entries; removing a Shadow from an instance
-profile deletes it.
+own hardware, all served; deleting the original is REFUSED while any Shadow of it exists in any instance profile (user, 2026-12-15, replacing
+a delete cascade: the user first removes each entry that cites it); removing a Shadow from an instance profile deletes it.
 
 ### What exists today (read in the code)
 
@@ -5832,8 +5832,7 @@ dropped (it rendered nothing: pruned). The served name is the one the render wri
 before and after, and the whole render is byte identical (above). A model listed by two instance profiles gets two Shadows,
 the same name in both profiles: safe (above), and each keeps its own hardware as it has. Idempotent: after the pass every entry
 has `same-as`, so a second run finds nothing and writes nothing; an entry an older client adds later (no `same-as`) is converted
-at the next start. The same pass prunes the Shadows whose `same-as` names no pool section (a hand delete, a crash in the
-cascade below). What the user feels: the entry page URL changes (its id is the Shadow's, not the model's), and a later rename of the
+at the next start. The same pass prunes the Shadows whose `same-as` names no pool section (a hand edit of the file). What the user feels: the entry page URL changes (its id is the Shadow's, not the model's), and a later rename of the
 model profile no longer renames what clients select (the name is locked, the user's rule).
 
 **What Duplicate becomes.** The entry menu's Duplicate (brief 85, `create_model_profile` with `from` followed by an add;
@@ -5856,16 +5855,16 @@ transports (the S17 rule: a new name fails closed where an optional field would 
 the Shadow id; a copy carries Shadow sections whole, so the copy has the same names (a different profile). The pipe parser ignores
 unknown fields, so the bump is for the record: local skew needs a broken install (playbook).
 
-**Deleting the original.** `delete_model_profile` (`service.rs:3333`) no longer refuses with `model-profile-assigned`: it removes
-every entry whose `same-as` is the id from every instance profile, writes `instance-profiles.ini` FIRST, then removes the pool
-section (two writes under one lock; a crash between leaves a pool template with no Shadows, or on a retry the same delete; the
-opposite order would leave Shadows over a missing template, which the start prune removes anyway). It answers the affected list
-as every write that re-renders does (`affected_of`, `drift_running`). **A running instance does not block it**: removing an
-entry is allowed while the instance runs today (`remove_instance_profile_model`), the router re-reads its file and unloads the
-model, the running list is the answer, and a refusal would only send the user to remove each Shadow by hand. The web UI asks
-first, naming every Shadow (its name, its instance profile) and the instances running them. `model-profile-assigned` is retired
-as a refusal and its `args` become the confirmation's data: `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName,
-id, name}]` and `runningInstances`, additive. The delete with files (`DeleteModelProfileWithFilesAs`) is the same cascade.
+**Deleting the original.** No cascade (user, 2026-12-15). `delete_model_profile` (`service.rs:3333`) keeps its refusal
+`model-profile-assigned`, now judged on Shadows: `entry_profile_owners` (`service.rs:8598`, rebuilt on `shadows_of`) lists the
+instance profiles holding an entry whose `same-as` is the id, and any one refuses the delete with `args` naming them (profile id
+and name, the Shadow's name); nothing is written. To delete the original the user first removes every Shadow, that is removes each
+entry that cites it from its instance profile (`RemoveInstanceProfileModel`, unchanged: removing the entry IS deleting the Shadow,
+no second step, no orphan); once the last is gone the delete is allowed and removes the pool section only, one write. A running
+instance does not matter to the delete (the Shadows are gone by then; removing an entry while its instance runs is allowed today and
+answers the running list). The delete with files (`DeleteModelProfileWithFilesAs`) has the same refusal and deletes no file when it
+refuses. `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName, id, name}]` (additive), so the page can say why
+delete is refused and link to each instance profile; no confirmation lists running instances.
 
 **The bff.** The routes stay keyed by a model id, which for an entry is the Shadow's: `GET|PUT|DELETE
 /api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:224`) unchanged in path, `{m}` the Shadow id. `POST
@@ -5882,8 +5881,8 @@ an entry of THIS instance profile, ignoring case, the same test the manager's `p
 the node: other instance profiles and model profile names are not consulted; the user may overtype it, the manager judges the
 result; no other automatic suffix anywhere; the charset hint is Duplicate's); "Add another Shadow" uses the same order. The WEB UI computes the suggestion from the rows it already holds (`GET .../instance/{p}` gives every entry's `name`), so no bff route or manager verb is added; the manager only enforces uniqueness and charset at the add (`profile-name-taken`), so a stale suggestion that lost a race is a keyed 409 shown on the name field, never a silent rename, the instance profile page lists Shadows as rows
 with their name and a "Shadow of <original>" line, the entry menu's Duplicate becomes "Add another Shadow", the entry page shows
-the name read-only and edits the hardware keys as today, the model profile list is untouched, the model profile's delete dialog
-lists its Shadows and the running instances before confirming. `pai` takes the Shadow id where it takes an entry and a `--name`
+the name read-only and edits the hardware keys as today, the model profile list is untouched, the model profile page, from `shadows`, disables Delete (or shows the keyed refusal)
+and says which instance profiles hold Shadows of it, each a link, so the user removes them there first. `pai` takes the Shadow id where it takes an entry and a `--name`
 on the add.
 
 **Other readers named.** Bench (`crates/app/src/bench/sweep.rs:1348`, `entry_in`) looks an entry up by the model profile id: it
@@ -5908,14 +5907,14 @@ Shadow entries render nothing (the models vanish from the instance; documented, 
    render two sections with their names and hardware, the original's keys in both, neither `same-as` nor `display-name`; an entry
    with no `same-as` renders nothing; the migration is a no-op on its own output.
 2. **manager.** `AddInstanceProfileShadow`, the retired add verbs, the name rules, the entry save keeping the two lines, the
-   delete cascade, the start step, the gateway's map, PROTOCOL 15, D-Bus and pipe, client and `Backend`. Check: service tests (name
+   delete refusal on Shadows, the start step, the gateway's map, PROTOCOL 15, D-Bus and pipe, client and `Backend`. Check: service tests (name
    taken or invalid writes nothing; two Shadows of one model in one profile, both rendered; a save keeps `same-as` and the name and
-   refuses them as input; deleting the original removes its Shadows from two profiles and answers the running instances, with a
-   running instance not blocking; the start migration converts a fixture of today's two-profile install with the same model and
+   refuses them as input; deleting the original is refused with `model-profile-assigned` naming both profiles while Shadows exist in two
+   profiles and writes nothing, and is allowed after the last Shadow entry is removed; the start migration converts a fixture of today's two-profile install with the same model and
    changes no render digest; a second start writes nothing), one pipe and one bus test of the verb, a gateway test that a Shadow's
    name resolves to its original.
-3. **bff, `pai`, bench lookup.** The routes and rows, the model delete data, the api contract page, `pai`'s `--name`, bench's entry
-   lookup. Check: route tests with a stub client (201 with `name`, 409 `name`, 422, the old body 400, rows with `shadowOf`).
+3. **bff, `pai`, bench lookup.** The routes and rows, `shadows` on the model profile read (the delete refusal's data), the api contract page, `pai`'s `--name`, bench's entry
+   lookup. Check: route tests with a stub client (201 with `name`, 409 `name`, 422, the old body 400, rows with `shadowOf`, the model read with `shadows`, the delete refused 409 `model-profile-assigned` with its args).
 4. **web UI** (designer's brief first, replacing briefs 82, 84 and 85's parts). Check: the brief's tests and the UX check.
 5. **docs.** The contract, README, guides, the Duplicate text. Check: docs build.
 
@@ -5930,7 +5929,7 @@ Shadow entries render nothing (the models vanish from the instance; documented, 
 User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is the instance profile entry itself (`same-as` and
 `display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); names unique per
 instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
-no digest; the delete of an original cascades and is not blocked by a running instance; Duplicate on the instance profile page
+no digest; the delete of an original is refused while any Shadow of it exists (user, 2026-12-15, no cascade); Duplicate on the instance profile page
 becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)

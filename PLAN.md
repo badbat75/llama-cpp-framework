@@ -136,7 +136,7 @@ model's own settings once and no instance serves it directly; adding it to an in
 Shadow, named by the user (prefilled: the model's name, then `_cp01`, `_cp02`, ... the first free in that
 instance profile), locked afterwards, with its own hardware keys, served under its name; several Shadows of
 one original may sit in one instance profile; Shadows are not model profiles in the list; deleting the
-original deletes its Shadows. Design: ARCHITECTURE.md "Shadows: a model profile is a template, each
+original is refused while any Shadow of it exists: remove the entries citing it first, each removal deletes its Shadow (user, 2026-12-15, no cascade). Design: ARCHITECTURE.md "Shadows: a model profile is a template, each
 instance profile entry is a Shadow of it" (the Shadow is the entry `[<p>/<s>]` with `same-as`, migration
 at the manager's start keeps today's served names, PROTOCOL 15). Accepted as recommended: renaming a model
 profile does not rename what clients select. Slices: (1) pai-core parse, render, pure migration; (2)
