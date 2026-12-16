@@ -67,10 +67,16 @@ fn msiexec(args: &[String], log: &Path) -> Result<()> {
     }
 }
 
-pub fn run(dry_run: bool, files: Vec<PathBuf>) -> Result<()> {
+pub fn run(dry_run: bool, product: Option<Product>, files: Vec<PathBuf>) -> Result<()> {
     let out_dir = util::repo_root().join("dist");
-    let plan = if files.is_empty() {
+    let plan: Vec<PathBuf> = if files.is_empty() {
         msi::install_plan(&out_dir)
+            .into_iter()
+            .filter(|msi| {
+                product
+                    .is_none_or(|want| msi::msi_product(&name(msi)).is_some_and(|(p, _)| p == want))
+            })
+            .collect()
     } else {
         for f in &files {
             if !f.is_file() {

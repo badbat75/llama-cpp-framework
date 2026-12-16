@@ -25,6 +25,7 @@
 use crate::common::components::{self, Component};
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd, which};
+use crate::Product;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -309,7 +310,13 @@ fn install_commands(pkgs: &[Package], deb: bool, has: &dyn Fn(&str) -> bool) -> 
     )]
 }
 
-pub fn run(format: Option<&str>, force: bool, dry_run: bool, files: Vec<PathBuf>) -> Result<()> {
+pub fn run(
+    format: Option<&str>,
+    force: bool,
+    dry_run: bool,
+    product: Option<Product>,
+    files: Vec<PathBuf>,
+) -> Result<()> {
     let out_dir = util::repo_root().join("dist");
     let mut format = format.map(str::to_string);
 
@@ -354,6 +361,7 @@ pub fn run(format: Option<&str>, force: bool, dry_run: bool, files: Vec<PathBuf>
         };
         let found: Vec<PathBuf> = components::newest_in(&out_dir, &format!("-{arch}.{format}"))
             .into_iter()
+            .filter(|(c, _)| product.is_none_or(|p| c.product() == p))
             .map(|(_, p)| p)
             .collect();
         if found.is_empty() {

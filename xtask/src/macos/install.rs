@@ -12,6 +12,7 @@ use crate::common::components::{self, Component};
 use crate::common::macos_pkg::{self, ENGINE_DIR, FRAMEWORK_DIR};
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd};
+use crate::Product;
 use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
 
@@ -22,11 +23,17 @@ fn name(p: &Path) -> String {
         .into_owned()
 }
 
-pub fn run(force: bool, dry_run: bool, files: Vec<PathBuf>) -> Result<()> {
+pub fn run(
+    force: bool,
+    dry_run: bool,
+    product: Option<Product>,
+    files: Vec<PathBuf>,
+) -> Result<()> {
     let out_dir = util::repo_root().join("dist");
     let pkgs: Vec<PathBuf> = if files.is_empty() {
         let found: Vec<PathBuf> = components::newest_in(&out_dir, "-arm64.pkg")
             .into_iter()
+            .filter(|(c, _)| product.is_none_or(|p| c.product() == p))
             .map(|(_, p)| p)
             .collect();
         if found.is_empty() {

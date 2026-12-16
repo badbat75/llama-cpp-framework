@@ -38,16 +38,55 @@ mod names_lint;
 #[cfg(windows)]
 mod windows;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use common::ui;
 use std::path::PathBuf;
 
+/// The command line. The derive reads the phase; `Cli` moves a bare product
+/// name in an install's files into the install's product, which no derive
+/// can do.
+struct Cli {
+    phase: Phase,
+}
+
 #[derive(Parser)]
 #[command(name = "xtask", about = "Private AI Framework build orchestrator")]
-struct Cli {
+struct Root {
     #[command(subcommand)]
     phase: Phase,
 }
+
+impl CommandFactory for Cli {
+    fn command() -> clap::Command {
+        Root::command()
+    }
+
+    fn command_for_update() -> clap::Command {
+        Root::command_for_update()
+    }
+}
+
+impl FromArgMatches for Cli {
+    fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        let mut phase = Root::from_arg_matches(matches)?.phase;
+        if let Phase::Install { product, files, .. } = &mut phase {
+            if let [file] = files.as_slice() {
+                if let Ok(named) = Module::from_str(&file.to_string_lossy(), false) {
+                    *product = Some(named);
+                    files.clear();
+                }
+            }
+        }
+        Ok(Cli { phase })
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &ArgMatches) -> Result<(), clap::Error> {
+        *self = Self::from_arg_matches(matches)?;
+        Ok(())
+    }
+}
+
+impl Parser for Cli {}
 
 #[derive(Subcommand)]
 enum Phase {
@@ -83,10 +122,15 @@ enum Phase {
         #[arg(long)]
         minimal: bool,
     },
-    /// Build llama.cpp and/or the framework (default: both, in that order).
+    /// Build llama.cpp and/or pai (default: both, in that order); strata is
+    /// not built yet.
     Build {
         #[arg(value_enum)]
         module: Option<Module>,
+        /// The GPU backend strata is built for (required with strata, refused
+        /// with anything else).
+        #[arg(long, value_enum)]
+        backend: Option<Backend>,
     },
     /// Package the build in ./dist/: the .deb and .rpm packages on Linux, an
     /// MSI per product on Windows, the .pkg packages on macOS.
@@ -94,7 +138,11 @@ enum Phase {
         /// The product to package (every OS; default: both). The
         /// packages of the other one in ./dist/ are left as they are.
         #[arg(value_enum)]
-        product: Option<Product>,
+        product: Option<Module>,
+        /// The GPU backend strata is built for (required with strata, refused
+        /// with anything else).
+        #[arg(long, value_enum)]
+        backend: Option<Backend>,
         /// Build the .deb (Linux; default: both formats).
         #[arg(long)]
         deb: bool,
@@ -128,8 +176,17 @@ enum Phase {
         /// Print the command instead of running it.
         #[arg(long)]
         dry_run: bool,
-        /// Install these files instead of the newest in ./dist/: on Linux and
-        /// macOS, leave out the runtime of a GPU this machine does not have.
+        /// Set by `Cli` from a bare product name in `files`.
+        #[arg(skip)]
+        product: Option<Module>,
+        /// The GPU backend strata is installed for (required with strata,
+        /// refused with anything else).
+        #[arg(long, value_enum)]
+        backend: Option<Backend>,
+        /// Install these files instead of the newest in ./dist/, or the
+        /// newest of one product (`llama.cpp`, `strata` or `pai`, as a bare
+        /// name); on Linux and macOS, leave out the runtime of a GPU this
+        /// machine does not have.
         files: Vec<PathBuf>,
     },
     /// Run the full suite on this machine: the workspace's cargo tests in the
@@ -138,9 +195,9 @@ enum Phase {
     Test,
 }
 
-/// The two products, built and packaged apart (`xtask build|package
-/// [llama|framework]`): the engine with its runtimes, and the framework.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+/// The two products the packaging code builds and packages apart: the engine
+/// with its runtimes, and the framework.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Product {
     /// llama.cpp: CMake configure + Ninja build; the engine's package and
     /// its runtimes
@@ -150,12 +207,74 @@ pub enum Product {
     Framework,
 }
 
-/// What `build` takes: one of the two products.
-type Module = Product;
+/// The products `build`, `package` and `install` name: `llama.cpp` (alias
+/// `llama`), `strata` (its `--backend`) and `pai` (alias `framework`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Module {
+    /// llama.cpp: the engine, with its package and its runtimes
+    #[value(name = "llama.cpp", alias = "llama")]
+    LlamaCpp,
+    /// Strata, the second engine: not built yet
+    Strata,
+    /// pai, pai-manager, pai-bff, pai-gateway and the web UI: the framework
+    #[value(alias = "framework")]
+    Pai,
+}
+
+/// The GPU backend strata is built for; `build`, `package` and `install`
+/// take it with `strata`, and no default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Backend {
+    Hip,
+    Cuda,
+}
+
+/// The message for strata, which no phase builds, packages or installs yet.
+const STRATA_NOT_BUILT: &str =
+    "strata cannot be built, packaged or installed yet (PLAN.md step 13c); llama.cpp and pai can";
+
+/// Refuses the product and backend combinations the command line cannot
+/// take: strata needs a backend, a backend is strata's only, and strata is
+/// not built yet.
+fn check_product(product: Option<Module>, backend: Option<Backend>) -> anyhow::Result<()> {
+    match (product, backend) {
+        (Some(Module::Strata), None) => anyhow::bail!(
+            "strata needs --backend hip or --backend cuda (the GPU backend it is built for)"
+        ),
+        (named, Some(_)) if named != Some(Module::Strata) => {
+            anyhow::bail!("--backend is for strata only")
+        }
+        (Some(Module::Strata), Some(_)) => anyhow::bail!(STRATA_NOT_BUILT),
+        _ => Ok(()),
+    }
+}
+
+/// The packaging product a named product builds. `None` (no product) keeps
+/// both. Strata is refused by `check_product` before any run.
+fn products_of(module: Option<Module>) -> anyhow::Result<Option<Product>> {
+    Ok(match module {
+        None => None,
+        Some(Module::LlamaCpp) => Some(Product::Llama),
+        Some(Module::Pai) => Some(Product::Framework),
+        Some(Module::Strata) => anyhow::bail!(STRATA_NOT_BUILT),
+    })
+}
 
 fn main() {
     let cli = Cli::parse();
-    if let Err(e) = run(cli) {
+    let checked = match &cli.phase {
+        Phase::Build {
+            module, backend, ..
+        } => check_product(*module, *backend),
+        Phase::Package {
+            product, backend, ..
+        }
+        | Phase::Install {
+            product, backend, ..
+        } => check_product(*product, *backend),
+        _ => Ok(()),
+    };
+    if let Err(e) = checked.and_then(|()| run(cli)) {
         ui::err(format!("ERROR: {e:#}"));
         std::process::exit(1);
     }
@@ -176,11 +295,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             linux::configure::run(llama_cpp_dir, dist_root, build_dir)
         }
-        Phase::Build { module } => {
-            if module != Some(Module::Framework) {
+        Phase::Build { module, .. } => {
+            let product = products_of(module)?;
+            if product != Some(Product::Framework) {
                 linux::build_llama::run()?;
             }
-            if module != Some(Module::Llama) {
+            if product != Some(Product::Llama) {
                 linux::build_config()?;
             }
             Ok(())
@@ -190,8 +310,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             deb,
             rpm,
             keep_staging,
-            wix: _,
+            ..
         } => {
+            let product = products_of(product)?;
             let both = !deb && !rpm;
             linux::package::run(product, deb || both, rpm || both, keep_staging)
         }
@@ -200,7 +321,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             rpm,
             force,
             dry_run,
+            product,
             files,
+            ..
         } => {
             let format = if deb {
                 Some("deb")
@@ -209,7 +332,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             } else {
                 None
             };
-            linux::install::run(format, force, dry_run, files)
+            let product = products_of(product)?;
+            linux::install::run(format, force, dry_run, product, files)
         }
         Phase::Test => common::test_phase::run(),
     }
@@ -227,11 +351,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             minimal,
             build_dir,
         } => windows::configure::run(llama_cpp_dir, dist_root, minimal, build_dir),
-        Phase::Build { module } => {
-            if module != Some(Module::Framework) {
+        Phase::Build { module, .. } => {
+            let product = products_of(module)?;
+            if product != Some(Product::Framework) {
                 windows::build_llama::run()?;
             }
-            if module != Some(Module::Llama) {
+            if product != Some(Product::Llama) {
                 windows::build_config()?;
             }
             Ok(())
@@ -242,12 +367,14 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             rpm,
             keep_staging,
             wix,
+            ..
         } => {
             if deb || rpm {
                 anyhow::bail!(
                     "--deb and --rpm are Linux packages; on Windows the package is the MSI"
                 );
             }
+            let product = products_of(product)?;
             windows::package::run(product, keep_staging, wix)
         }
         Phase::Install {
@@ -255,14 +382,17 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             rpm,
             force: _,
             dry_run,
+            product,
             files,
+            ..
         } => {
             if deb || rpm {
                 anyhow::bail!(
                     "--deb and --rpm are Linux packages; on Windows the package is the MSI"
                 );
             }
-            windows::install::run(dry_run, files)
+            let product = products_of(product)?;
+            windows::install::run(dry_run, product, files)
         }
         Phase::Test => common::test_phase::run(),
     }
@@ -285,11 +415,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             macos::configure::run(llama_cpp_dir, dist_root, minimal)
         }
-        Phase::Build { module } => {
-            if module != Some(Module::Framework) {
+        Phase::Build { module, .. } => {
+            let product = products_of(module)?;
+            if product != Some(Product::Framework) {
                 macos::build_llama::run()?;
             }
-            if module != Some(Module::Llama) {
+            if product != Some(Product::Llama) {
                 macos::build_config()?;
             }
             Ok(())
@@ -300,10 +431,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             rpm,
             keep_staging,
             wix,
+            ..
         } => {
             if deb || rpm || wix.is_some() {
                 anyhow::bail!("--deb, --rpm and --wix are other systems' packages; on macOS the packages are .pkg files");
             }
+            let product = products_of(product)?;
             macos::package::run(product, keep_staging)
         }
         Phase::Install {
@@ -311,14 +444,17 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             rpm,
             force,
             dry_run,
+            product,
             files,
+            ..
         } => {
             if deb || rpm {
                 anyhow::bail!(
                     "--deb and --rpm are Linux packages; on macOS the packages are .pkg files"
                 );
             }
-            macos::install::run(force, dry_run, files)
+            let product = products_of(product)?;
+            macos::install::run(force, dry_run, product, files)
         }
         Phase::Test => common::test_phase::run(),
     }
@@ -326,27 +462,135 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod cli_tests {
-    use super::{Cli, Phase};
+    use super::{Backend, Cli, Module, Phase};
     use clap::{Parser, ValueEnum};
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("xtask").chain(args.iter().copied()))
     }
 
-    /// `xtask build` names the two products: `llama` and `framework`.
+    /// `xtask build` names the products `llama.cpp`, `strata` and `pai`;
+    /// `llama` and `framework` stay as aliases of `llama.cpp` and `pai`.
     #[test]
     fn build_takes_the_engine_or_the_framework() {
-        for name in ["llama", "framework"] {
+        for (name, canonical) in [("llama", "llama.cpp"), ("framework", "pai")] {
             let cli = parse(&["build", name]).unwrap_or_else(|e| panic!("build {name}: {e}"));
             match cli.phase {
-                Phase::Build { module: Some(m) } => assert_eq!(
+                Phase::Build {
+                    module: Some(m), ..
+                } => assert_eq!(
                     m.to_possible_value().unwrap().get_name(),
-                    name,
+                    canonical,
                     "build {name}"
                 ),
                 _ => panic!("build {name} is not a build of one product"),
             }
         }
+    }
+
+    /// The error text a refused command gives: the parse's, or, when the
+    /// parse accepts it, the run-time check's on the parsed product and
+    /// backend. Panics when both accept.
+    fn refusal_of(args: &[&str]) -> String {
+        let cli = match parse(args) {
+            Err(e) => return e.to_string(),
+            Ok(cli) => cli,
+        };
+        let (product, backend) = match cli.phase {
+            Phase::Build {
+                module, backend, ..
+            } => (module, backend),
+            Phase::Package {
+                product, backend, ..
+            } => (product, backend),
+            Phase::Install {
+                product, backend, ..
+            } => (product, backend),
+            _ => panic!("{args:?} names no product"),
+        };
+        match super::check_product(product, backend) {
+            Err(e) => format!("{e:#}"),
+            Ok(()) => panic!("{args:?} is accepted"),
+        }
+    }
+
+    /// The product and the files an `install` run names.
+    fn install_product_and_files(args: &[&str]) -> (Option<Module>, Vec<std::path::PathBuf>) {
+        match parse(args)
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"))
+            .phase
+        {
+            Phase::Install { product, files, .. } => (product, files),
+            _ => panic!("{args:?} is not an install run"),
+        }
+    }
+
+    /// S1: `xtask build` takes the canonical product names `llama.cpp` and
+    /// `pai`.
+    #[test]
+    fn s1_build_takes_the_canonical_product_names() {
+        for name in ["llama.cpp", "pai"] {
+            parse(&["build", name]).unwrap_or_else(|e| panic!("build {name}: {e}"));
+        }
+    }
+
+    /// S1: `xtask build strata` is refused without `--backend`, and the
+    /// refusal names both backends, `hip` and `cuda`.
+    #[test]
+    fn s1_build_strata_without_a_backend_names_hip_and_cuda() {
+        let text = refusal_of(&["build", "strata"]);
+        for backend in ["hip", "cuda"] {
+            assert!(
+                text.contains(backend),
+                "the refusal does not name `{backend}`: {text}"
+            );
+        }
+    }
+
+    /// S1: `xtask build strata --backend hip|cuda` parses; the backend is
+    /// the one Strata's build takes (ARCHITECTURE.md, "xtask products").
+    #[test]
+    fn s1_build_strata_takes_a_backend() {
+        for backend in ["hip", "cuda"] {
+            parse(&["build", "strata", "--backend", backend])
+                .unwrap_or_else(|e| panic!("build strata --backend {backend}: {e}"));
+        }
+    }
+
+    /// S1 day-one guard: a backend outside `hip` and `cuda` is refused.
+    #[test]
+    fn s1_build_strata_refuses_an_unknown_backend() {
+        assert!(parse(&["build", "strata", "--backend", "vulkan"]).is_err());
+    }
+
+    /// S1: a `--backend` with no `strata` is refused, with or without a
+    /// product, and the refusal names `strata`.
+    #[test]
+    fn s1_backend_without_strata_is_refused() {
+        for args in [
+            &["build", "--backend", "hip"][..],
+            &["build", "llama.cpp", "--backend", "cuda"][..],
+            &["install", "llama.cpp", "--backend", "hip"][..],
+        ] {
+            let text = refusal_of(args);
+            assert!(
+                text.contains("strata"),
+                "{args:?} is refused without naming strata: {text}"
+            );
+        }
+    }
+
+    /// S1: the run-time refusal of `strata` (no build, package or install
+    /// yet) names the plan step that builds it.
+    #[test]
+    fn s1_strata_is_refused_at_run_time_naming_plan_13c() {
+        let err = super::check_product(Some(Module::Strata), Some(Backend::Hip))
+            .expect_err("strata is accepted");
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("PLAN.md step 13c"),
+            "the refusal does not name PLAN.md step 13c: {text}"
+        );
     }
 
     /// With no product, `xtask build` builds both (the run builds llama.cpp
@@ -355,7 +599,7 @@ mod cli_tests {
     fn build_with_no_product_builds_both() {
         assert!(matches!(
             parse(&["build"]).unwrap().phase,
-            Phase::Build { module: None }
+            Phase::Build { module: None, .. }
         ));
     }
 
@@ -428,14 +672,147 @@ mod cli_tests {
         assert!(help.contains("release"), "--minimal help: {help}");
     }
 
-    /// The products' names as the command line spells them.
+    /// S1: the products' canonical names as the command line spells them:
+    /// `llama.cpp`, `strata` and `pai` (`llama` and `framework` are aliases).
     #[test]
-    fn the_products_are_named_llama_and_framework() {
+    fn s1_the_products_are_named_llama_cpp_strata_and_pai() {
         let names: Vec<String> = super::Module::value_variants()
             .iter()
             .map(|m| m.to_possible_value().unwrap().get_name().to_string())
             .collect();
-        assert_eq!(names, ["llama", "framework"]);
+        assert_eq!(names, ["llama.cpp", "strata", "pai"]);
+    }
+
+    /// S1: `xtask package` takes the canonical names `llama.cpp` and `pai`.
+    #[test]
+    fn s1_package_takes_the_canonical_names() {
+        for args in [
+            &["package", "llama.cpp"][..],
+            &["package", "pai"],
+            &["package", "pai", "--deb"],
+        ] {
+            let cli = parse(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            assert!(
+                matches!(cli.phase, Phase::Package { .. }),
+                "{args:?} is not a package run"
+            );
+        }
+    }
+
+    /// S1: `xtask package strata --backend hip` parses; its run-time refusal
+    /// is pinned by `s1_strata_is_refused_at_run_time_naming_plan_13c`.
+    #[test]
+    fn s1_package_strata_with_a_backend_parses() {
+        let cli = parse(&["package", "strata", "--backend", "hip"])
+            .unwrap_or_else(|e| panic!("package strata --backend hip: {e}"));
+        assert!(matches!(cli.phase, Phase::Package { .. }));
+    }
+
+    /// S1: `xtask package strata` without `--backend` is refused, naming
+    /// both backends.
+    #[test]
+    fn s1_package_strata_without_a_backend_names_hip_and_cuda() {
+        let text = refusal_of(&["package", "strata"]);
+        for backend in ["hip", "cuda"] {
+            assert!(
+                text.contains(backend),
+                "the refusal does not name `{backend}`: {text}"
+            );
+        }
+    }
+
+    /// S1: a bare product name given to `install` is the product, with no
+    /// files: `llama.cpp` and `llama` are llama.cpp, `pai` and `framework`
+    /// are pai.
+    #[test]
+    fn s1_install_bare_product_names_mean_the_product() {
+        for (name, expected) in [
+            ("llama.cpp", Module::LlamaCpp),
+            ("llama", Module::LlamaCpp),
+            ("pai", Module::Pai),
+            ("framework", Module::Pai),
+        ] {
+            let (product, files) = install_product_and_files(&["install", name]);
+            assert_eq!(product, Some(expected), "install {name}");
+            assert!(
+                files.is_empty(),
+                "install {name} is also read as the file(s) {files:?}"
+            );
+        }
+    }
+
+    /// S1: `xtask install strata --backend cuda` names the strata product,
+    /// with no files.
+    #[test]
+    fn s1_install_strata_with_a_backend_is_the_product() {
+        let (product, files) =
+            install_product_and_files(&["install", "strata", "--backend", "cuda"]);
+        assert_eq!(product, Some(Module::Strata));
+        assert!(
+            files.is_empty(),
+            "install strata is read as the file(s) {files:?}"
+        );
+    }
+
+    /// S1: `xtask install strata` is refused without `--backend`, naming
+    /// both backends.
+    #[test]
+    fn s1_install_strata_without_a_backend_names_hip_and_cuda() {
+        let text = refusal_of(&["install", "strata"]);
+        for backend in ["hip", "cuda"] {
+            assert!(
+                text.contains(backend),
+                "the refusal does not name `{backend}`: {text}"
+            );
+        }
+    }
+
+    /// S1: the four framework packages a deploy installs are four files and
+    /// no product.
+    #[test]
+    fn s1_install_deploy_paths_are_files_not_a_product() {
+        let paths: Vec<String> = ["core", "bff", "cli", "gateway"]
+            .map(|c| format!("dist/private-ai-framework-{c}-v2.99.6-amd64.deb"))
+            .into();
+        let mut args = vec!["install"];
+        args.extend(paths.iter().map(String::as_str));
+        let (product, files) = install_product_and_files(&args);
+        assert_eq!(files.len(), 4, "the four packages are read as {files:?}");
+        assert_eq!(product, None);
+    }
+
+    /// S1 day-one guard: a single package file is still a file, not a product.
+    #[test]
+    fn s1_install_still_takes_a_package_file() {
+        let (product, files) = install_product_and_files(&[
+            "install",
+            "dist/private-ai-framework-core-v1.0.0-amd64.deb",
+        ]);
+        assert_eq!(files.len(), 1);
+        assert_eq!(product, None);
+    }
+
+    /// S1: a path form of a product name, `./pai`, is a file, not the
+    /// product: only a bare name means the product.
+    #[test]
+    fn s1_install_a_path_form_of_a_product_is_a_file() {
+        let (product, files) = install_product_and_files(&["install", "./pai"]);
+        assert_eq!(product, None, "./pai is read as the product");
+        assert_eq!(files.len(), 1);
+    }
+
+    /// S1: `products_of` gives `pai` the framework's packages and
+    /// `llama.cpp` the engine's.
+    #[test]
+    fn s1_products_of_pai_is_the_framework_and_llama_cpp_the_engine() {
+        assert_eq!(
+            super::products_of(Some(Module::Pai)).expect("pai is refused"),
+            Some(super::Product::Framework)
+        );
+        assert_eq!(
+            super::products_of(Some(Module::LlamaCpp)).expect("llama.cpp is refused"),
+            Some(super::Product::Llama)
+        );
     }
 
     /// `install --force` names what it overrides on each OS: on macOS a
