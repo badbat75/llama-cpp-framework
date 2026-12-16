@@ -141,6 +141,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+
+- A key added to a `checks.rs` key list (PLACEMENT_KEYS, the web lists) is also read by `pai-app`'s `ModelProfile` and `render_section`: brief the tester and coder for `pai-app` too, or the full suite reds after the commit (brief 94, 49f6f740).
 - Every Bash tool command line starts with the harness preamble, which holds `while :; do`, so a `ps | grep 'until \|while '` hunt for wait loops matches every background shell, the coders' launchers included: find a wait loop by its own text (`until ! pgrep`), and check a PID's children (`ps --ppid`) before killing it (2026-12-12: two coders' launchers killed, the coders survived but sent no exit line).
 - Slipped three times on 2026-12-11: a coder started with `&` (even `( ... ) & disown`) inside another command; it must be its own `run_in_background` call, and a deploy command holds build, package, install and checks only, never a `cargo test` (the tester's job).
 - Never wrap `opencode run` in `timeout` (user, 2026-12-11: a working coder is not stopped); a stuck one shows as a log that stops growing. Killing the wrapper kills opencode too.
