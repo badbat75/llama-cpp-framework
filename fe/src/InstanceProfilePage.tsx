@@ -736,13 +736,13 @@ function useSectionSignIn(
   }
 }
 
-/** The section of 26.6: the server profile the instance profile runs, as a link
- *  to that profile, and the switch to every other profile of the pool. The
- *  select alone sends nothing: the button writes the choice. A refusal that
- *  names the field marks the select, says its words under it and takes the
- *  focus there; every other one goes to the section's alert, with a Sign in
- *  when the session ended. A 200 that names running instances leaves the
- *  restart offer (26.12). */
+/** The section of 26.6: the server profile the instance profile runs, in a
+ *  select of the pool's named profiles (90c) with the one in use selected, and
+ *  the button that writes the choice. The select alone sends nothing: the button
+ *  writes the choice. A refusal that names the field marks the select, says its
+ *  words under it and takes the focus there; every other one goes to the
+ *  section's alert, with a Sign in when the session ended. A 200 that names
+ *  running instances leaves the restart offer (26.12). */
 function ServerSection({
   profile,
   server,
@@ -768,10 +768,28 @@ function ServerSection({
 }) {
   const fieldId = useId()
   const names = useNames()
-  // The server profile the section shows it runs. It starts as the file says
-  // and a switch sets it to the profile chosen: the write is the section's own
-  // knowledge, and the read that follows it shows the same.
-  const [runs, setRuns] = useState(server)
+  // The profile a switch wrote, with the `server` it was written over: it
+  // stands for `server` until the page's read has caught up (90c, as 90a 90.5).
+  const [written, setWritten] = useState<{
+    was: string
+    profile: string
+  } | null>(null)
+  // The `server` the page shows now, read by the send's answer (as runsNow in
+  // InstanceProfileSection.tsx).
+  const serverNow = useRef(server)
+  useEffect(() => {
+    serverNow.current = server
+  })
+  // The `server` the stand-in was last checked against: when the page's read
+  // moves to another server profile, the stand-in is gone (90a review).
+  const [seenServer, setSeenServer] = useState(server)
+  if (seenServer !== server) {
+    setSeenServer(server)
+    setWritten(null)
+  }
+  // The server profile the section shows it runs (90c).
+  const runs =
+    written !== null && written.was === server ? written.profile : server
   // The pool: null while the read is awaited, and the words of one that failed.
   const [rows, setRows] = useState<PoolRow[] | null>(null)
   const [failed, setFailed] = useState<{
@@ -811,19 +829,36 @@ function ServerSection({
     }
   }, [renewals])
 
+  // The pool's server profiles in its order, the one in use included (90.19).
+  const listed = (rows ?? []).map((row) => row.id)
+  const runsListed = runs !== '' && listed.includes(runs)
+  const serverName = (id: string) => names.nameOf('server', id)
   // A profile with no name is not offered (28 V2b.3).
-  const free = (rows ?? []).filter(
-    (row) => row.id !== runs && names.nameOf('server', row.id) !== null,
-  )
-  // A profile with no name is not offered: when the rest are unnamed too, the
-  // names-failed words say why (28 V2b.3).
-  const unnamedLeft =
+  const others = listed.filter((id) => id !== runs && serverName(id) !== null)
+  // The select is drawn only when another named profile is there to switch to
+  // (90.19 d).
+  const showSelect = rows !== null && others.length > 0
+  // While the pool is read, nothing of the block under the h2 is drawn (90.19 e).
+  const awaiting = rows === null && failed === null
+  // When the rest are unnamed too, the names-failed words say why (28 V2b.3).
+  const unnamedOthers =
     names.names !== null &&
-    (rows ?? []).some(
-      (row) => row.id !== runs && names.nameOf('server', row.id) === null,
-    )
-  const pickerUnread = unnamedLeft && !namesAbove
-  const canSwitch = !busy && chosen !== ''
+    listed.some((id) => id !== runs && serverName(id) === null)
+  // The profile in use has no name yet (90.19 c).
+  const currentUnread =
+    runsListed && names.names !== null && serverName(runs) === null
+  // The page's own names-failed line is up when its reference is unread: one
+  // line only (namesAbove).
+  const sectionUnread =
+    !namesAbove && (currentUnread || (!showSelect && unnamedOthers))
+  // An unread name reads name-unread (28 V2b.2).
+  const shownOf = (id: string): string =>
+    serverName(id) ?? (names.names === null ? '' : t('name-unread'))
+  // The select shows the choice, else the profile in use (90.1).
+  const shownChoice = chosen !== '' ? chosen : runsListed ? runs : ''
+  // The button is on only for a different profile, and never while a write is
+  // in flight (90.3).
+  const canSwitch = !busy && chosen !== '' && chosen !== runs
 
   const send = async () => {
     // The button is switched off while the write runs and until there is a
@@ -856,7 +891,9 @@ function ServerSection({
       },
     )
     if (result.ok) {
-      setRuns(chosenId)
+      // The server the page shows when the answer arrives, not the one the
+      // send's render saw (90c): the page may have moved on during the write.
+      setWritten({ was: serverNow.current, profile: chosenId })
       setStatus(
         t(
           'instance-profile-server-switched',
@@ -888,17 +925,18 @@ function ServerSection({
   return (
     <section>
       <h2>{t('instance-profile-server-title')}</h2>
-      {/* The profile it runs, as a link to that profile (26.6). */}
-      {runs === '' ? (
-        <p>{t('instance-server-none')}</p>
-      ) : (
-        <p>
-          <a href={serverProfileHref(runs)}>{refName(names, 'server', runs)}</a>
-        </p>
-      )}
-      {/* Always mounted, so its effect moves the focus once the names are read
-          (28 V2b.1), and its words land in a live region (round 4 F6). */}
-      <NamesFailed unread={free.length === 0 && pickerUnread} />
+      {/* With no select, the profile it runs as a link to that profile (26.6). */}
+      {!showSelect &&
+        !awaiting &&
+        (runs === '' ? (
+          <p>{t('instance-server-none')}</p>
+        ) : (
+          <p>
+            <a href={serverProfileHref(runs)}>
+              {refName(names, 'server', runs)}
+            </a>
+          </p>
+        ))}
       {failed !== null ? (
         <>
           <p>{failed.text}</p>
@@ -913,7 +951,7 @@ function ServerSection({
             </button>
           )}
         </>
-      ) : rows === null || free.length === 0 ? null : (
+      ) : !showSelect ? null : (
         <div className="field">
           <div className="field-label">
             <label htmlFor={`${fieldId}-control`}>
@@ -923,7 +961,7 @@ function ServerSection({
           <div className="field-control">
             <select
               id={`${fieldId}-control`}
-              value={chosen}
+              value={shownChoice}
               aria-disabled={busy || undefined}
               aria-invalid={error === '' ? undefined : true}
               aria-describedby={
@@ -937,15 +975,19 @@ function ServerSection({
                 setError('')
               }}
             >
-              <option value="">{t('instance-profile-server-choose')}</option>
-              {free.map((row) => (
-                // R8 (26.6): the id alone. The port belongs to an instance
-                // since IP6, and this profile has none: naming one here would
-                // name a port the profile does not have.
-                <option key={row.id} value={row.id}>
-                  {names.nameOf('server', row.id)}
-                </option>
-              ))}
+              {!runsListed && (
+                <option value="">{t('instance-profile-server-choose')}</option>
+              )}
+              {listed
+                .filter((id) => id === runs || serverName(id) !== null)
+                .map((id) => (
+                  // R8 (26.6): the id alone. The port belongs to an instance
+                  // since IP6, and this profile has none: naming one here would
+                  // name a port the profile does not have.
+                  <option key={id} value={id}>
+                    {shownOf(id)}
+                  </option>
+                ))}
             </select>
             <button
               type="button"
@@ -965,16 +1007,23 @@ function ServerSection({
           {error !== '' && (
             <FieldError id={`${fieldId}-error`} text={error} alert />
           )}
+          {runsListed && (
+            <p>
+              <a href={serverProfileHref(runs)}>
+                {t('instance-profile-server-open')}
+              </a>
+            </p>
+          )}
         </div>
       )}
+      {/* Always mounted, so its effect moves the focus once the names are read
+          (28 V2b.1), and its words land in a live region (round 4 F6). After
+          the field and its Open link (90.19). */}
+      <NamesFailed unread={sectionUnread} />
       {/* The section's one status line, and its alert, with the Sign in the
           session's end asks for after it (26.6). */}
       <p role="status" className="save-status">
-        {statusWithNames(
-          status,
-          free.length === 0 && pickerUnread,
-          names.reading,
-        )}
+        {statusWithNames(status, sectionUnread, names.reading)}
       </p>
       <NotConvergedRows rows={unfit} nameOf={nameOf} />
       {alert !== null && <p role="alert">{alert.text}</p>}

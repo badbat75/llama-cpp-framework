@@ -149,7 +149,6 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
-- 90c: the same select for the server profile switch on the instance profile page (90.19-90.21).
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not

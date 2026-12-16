@@ -291,9 +291,15 @@ test('28 V2b.1: while the first read runs the h1 is the instance profile heading
   expect(document.activeElement).toBe(focused)
 })
 
-test('28 V2b.3: the Server profile of the instance profile is a link named by the server profile, its href the id', async () => {
+test('28 V2b.3, 90.19: the Server profile of the instance profile is named by the select (its selected option is the server profile by its name) and its Open link goes to the server profile by its id', async () => {
   const { main } = open(PROFILE_HASH, { instanceProfile: () => profileDoc() })
-  const link = await within(main).findByRole('link', { name: SERVER_NAME })
+  const select = (await within(main).findByRole('combobox', {
+    name: en('instance-profile-server-switch-label'),
+  })) as HTMLSelectElement
+  expect(select.selectedOptions[0]?.textContent).toBe(SERVER_NAME)
+  const link = await within(main).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   expect(link.getAttribute('href')).toBe(serverProfileHref(SERVER_ID))
   expectNoId(main, SERVER_ID)
 })
@@ -319,14 +325,18 @@ test('28 V2b.3: the model rows of the instance profile name each model profile, 
 
 // ── The pickers ─────────────────────────────────────────────────────────
 
-test('28 V2b.3: the Switch to server picker offers each server profile by its name, valued by its id, in the read order, leaves out the one the profile runs and offers no null-named one', async () => {
+test('28 V2b.3, 90.19: the server picker offers each server profile by its name, valued by its id, in the read order, the one the profile runs included in its place and selected, and offers no null-named one', async () => {
   const { main } = open(PROFILE_HASH, { instanceProfile: () => profileDoc() })
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-server-switch-label'),
   })) as HTMLSelectElement
-  // The profile runs SERVER_ID, which the picker leaves out (26.6).
+  // The profile runs SERVER_ID: the picker lists it in its place (90.19), selected.
   const offered = optionsOf(select)
-  expect(offered).toEqual([[OTHER_SERVER_NAME, OTHER_SERVER_ID]])
+  expect(offered).toEqual([
+    [SERVER_NAME, SERVER_ID],
+    [OTHER_SERVER_NAME, OTHER_SERVER_ID],
+  ])
+  expect(select.value, '90.19 (a): the one in use is selected').toBe(SERVER_ID)
 })
 
 test('28 V2b.3: the add a model picker offers each model profile by its name, valued by its id, and offers no null-named one', async () => {
@@ -786,7 +796,9 @@ test('28 V2b.3 (review): while the first names read is awaited, the references s
   await act(async () => {
     pending.resolve(reply(200, NAMES))
   })
-  await within(main).findByRole('link', { name: SERVER_NAME })
+  await within(main).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
 })
 
 // ── Review round 3 (designer R2, R3, S1, wording; reviewer N1, N2) ───────

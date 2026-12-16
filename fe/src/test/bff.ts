@@ -198,8 +198,11 @@ export const EN: Record<string, string> = {
   // `no-model-profile-named` stays out: the brief keeps the key and the text the
   // strings file had before IP6b, so the file is its source.
   'instance-profile-server-title': 'Server profile',
-  'instance-profile-server-switch-label': 'Switch to',
-  'instance-profile-server-switch': 'Use this server profile',
+  // Brief 90c (90.20): the select's label and the button's words change; the
+  // link to the profile in use is new (`instance-profile-server-open`).
+  'instance-profile-server-switch-label': 'Server profile in use',
+  'instance-profile-server-switch': 'Switch server profile',
+  'instance-profile-server-open': 'Open this server profile',
   'instance-profile-server-switch-hint':
     "Every instance running this instance profile uses it from its next start. The models' devices are checked against its devices.",
   'instance-profile-server-switching': 'Switching the server profile…',

@@ -394,6 +394,24 @@ test('28 V2b.3 (V2d rest 4): the server picker of the instance profile page says
     within(main).getAllByRole('button', { name: en('read-again') }),
     'one Read again on the page',
   ).toHaveLength(1)
+  // 90.19 (d): the other server profile has no name to offer, so no select and
+  // no button; the one in use is shown as its name link, and no Open link.
+  expect(
+    within(section).queryByRole('combobox'),
+    '90.19 (d): no select when no other server profile has a name',
+  ).toBeNull()
+  expect(
+    within(section)
+      .getByRole('link', { name: SERVER_NAME })
+      .getAttribute('href'),
+    '90.19 (d): the one in use as its name link',
+  ).toBe(serverProfileHref(SERVER_ID))
+  expect(
+    within(section).queryByRole('link', {
+      name: en('instance-profile-server-open'),
+    }),
+    '90.19 (d): no Open link',
+  ).toBeNull()
 })
 
 test('28 V2b.2 (V2d rest 4): the profile section of the instance page says names-failed in its one status line, with one Read again and no plain paragraph', async () => {

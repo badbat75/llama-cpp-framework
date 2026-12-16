@@ -1284,6 +1284,101 @@ const STATES = [
     ],
   },
   {
+    // Brief 90, slice 90c (90.19 (a), 90.21): the Server profile section when the
+    // profile's server is in the pool (stub `office`, server `default`): the one
+    // select lists the profiles with the one in use selected, the button is off,
+    // the Open link to that profile sits under the field, and no p above the
+    // field holds only a link (absent: the name line is gone).
+    name: 'instance-profile-server-open',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default',
+    probe: 'instance-profile-server-open',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: `main h2:has-text("${S['instance-profile-server-title']}")` },
+      {
+        selector: 'main section select',
+        count: 1,
+        message: 'the Server profile in use select is the section\'s one field (90.19)',
+      },
+      {
+        selector: `main section button[aria-disabled="true"]:has-text("${S['instance-profile-server-switch']}")`,
+        count: 1,
+        message: 'the switch button is off until a different server profile is chosen (90.19)',
+      },
+      {
+        selector: `main section a:has-text("${S['instance-profile-server-open']}")`,
+        count: 1,
+        message: 'the Open this server profile link is drawn in case (a) (90.19)',
+      },
+      {
+        selector: 'main section > p:has(> a)',
+        absent: true,
+        message: 'no p above the field holds only a link: the name line is gone (90.19)',
+      },
+    ],
+  },
+  {
+    // Brief 90, slice 90c (90.19 (b), 90.21): the Server profile section when the
+    // profile names no server profile the pool has (stub `coder`, server `coder`,
+    // not in the pool): the choose option is selected, the button is off and no
+    // Open link is drawn.
+    name: 'instance-profile-server-none',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder',
+    probe: 'instance-profile-server-none',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      { selector: `main h2:has-text("${S['instance-profile-server-title']}")` },
+      {
+        selector: 'main section select',
+        count: 1,
+        message: 'the Server profile in use select is the section\'s one field (90.19)',
+      },
+      {
+        selector: `main section button[aria-disabled="true"]:has-text("${S['instance-profile-server-switch']}")`,
+        count: 1,
+        message: 'the switch button is off in case (b) (90.19)',
+      },
+      {
+        selector: `main section a:has-text("${S['instance-profile-server-open']}")`,
+        absent: true,
+        message: 'no Open link in case (b) (90.19)',
+      },
+    ],
+  },
+  {
+    // Brief 90, slice 90c (90.5, 90.21): the switch of the server profile. The
+    // select is set to another server profile of the pool (the first option that
+    // is not the one in use, by the value setter of the prototype and a bubbling
+    // change), the button is pressed, and the status line reads the switch's
+    // words. The stub records the server, so the page's next read agrees.
+    name: 'instance-profile-server-switch-done',
+    set: 'session=admin',
+    hash: '#/profiles/instance/office',
+    probe: 'instance-profile-server-switch-done',
+    expect: [
+      { selector: '#page-heading', text: 'office' },
+      { selector: `main h2:has-text("${S['instance-profile-server-title']}")` },
+    ],
+    opens: [
+      { wait: `main section label:has-text("${S['instance-profile-server-switch-label']}")` },
+      {
+        script: () => {
+          const sel = document.querySelector('main section select')
+          const other = [...sel.options].find((o) => o.value !== '' && o.value !== sel.value)
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, other.value)
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      {
+        click: `main section button:has-text("${S['instance-profile-server-switch']}")`,
+        then: `main section p[role="status"]:has-text("${S['instance-profile-server-switched']?.split('{0}')[0].trim()}")`,
+      },
+    ],
+  },
+  {
     // Brief 86 (86.12, 86b): the Placement cell of a row built from the stub's
     // values. The stub's `coder` profile lists Qwen3-27B with three keys:
     // ctx-size 4096, device CUDA0,ROCm0 and one more, so its cell reads the
@@ -5813,6 +5908,85 @@ async function navInstanceLine(page) {
  *  select shows the profile the instance runs, the button is off, the open
  *  link leads to the profile, and at 320 px the section does not scroll
  *  sideways. */
+/** The Server profile section of the instance profile page (90.19): one select
+ *  labelled by the server switch label, its selected option by its value, the
+ *  button and the Open link by their S keys, no p above the field holding only
+ *  a link, and at 320 px no sideways scroll. `want` is the value that must be
+ *  selected, `choose` true when the choose option must be the selected one. */
+async function serverSectionProbe(page, width, want, opts) {
+  return page.evaluate(
+    (args) => {
+      const [label, button, open, title, narrow, wantValue, choose, chooseText, switched, linkWanted] = args
+      const found = []
+      const head = [...document.querySelectorAll('main h2')].find(
+        (h) => (h.textContent ?? '').trim() === title,
+      )
+      const section = head?.closest('section')
+      if (!section) return ['server profile: no section under its heading']
+      const sel = [...section.querySelectorAll('select')].find(
+        (s) => (s.labels?.[0]?.textContent ?? '').trim() === label,
+      )
+      if (!sel) return ['server profile: no select labelled by the server switch label']
+      if (wantValue === null) {
+        if (sel.value === '') found.push('server profile: the select lost the profile just written')
+      } else if (sel.value !== wantValue) {
+        found.push(`server profile: the select shows "${sel.value}", not "${wantValue}"`)
+      }
+      const shown = sel.selectedOptions[0]?.textContent?.trim() ?? ''
+      if (choose && shown !== chooseText) found.push(`server profile: the selected option reads "${shown}", not the choose option`)
+      const btn = [...section.querySelectorAll('button')].find(
+        (b) => (b.textContent ?? '').trim() === button,
+      )
+      if (!btn || btn.getAttribute('aria-disabled') !== 'true') {
+        found.push('server profile: the switch button is not aria-disabled')
+      }
+      const link = [...section.querySelectorAll('a')].find(
+        (a) => (a.textContent ?? '').trim() === open,
+      )
+      const want = wantValue ?? sel.value
+      if (linkWanted && link && link.getAttribute('href') !== '#/profiles/server/' + want) {
+        found.push('server profile: the Open link does not lead to the profile in use')
+      }
+      if (linkWanted && !link) found.push('server profile: no Open link to the profile in use')
+      if (!linkWanted && link) found.push('server profile: an Open link is drawn where it must not be (90.19)')
+      const loneLink = [...section.querySelectorAll('p')].some(
+        (p) => p.querySelector('a') !== null && p.closest('.field') === null,
+      )
+      if (loneLink) found.push('server profile: a p above the field holds only a link')
+      if (narrow && section.scrollWidth > section.clientWidth) {
+        found.push('server profile: the section scrolls sideways at 320 px')
+      }
+      if (switched && sel.value === '') found.push('server profile: the select lost the profile just written')
+      return found
+    },
+    [
+      S['instance-profile-server-switch-label'],
+      S['instance-profile-server-switch'],
+      S['instance-profile-server-open'],
+      S['instance-profile-server-title'],
+      width === 320,
+      want,
+      opts.choose === true,
+      S['instance-profile-server-choose'],
+      opts.switched === true,
+      opts.link === true,
+    ],
+  )
+}
+
+async function instanceProfileServerOpen(page, width) {
+  return serverSectionProbe(page, width, 'default', { link: true })
+}
+
+async function instanceProfileServerNone(page, width) {
+  return serverSectionProbe(page, width, '', { link: false, choose: true })
+}
+
+async function instanceProfileServerSwitchDone(page, width) {
+  // The script picks the first other server profile of the pool (default).
+  return serverSectionProbe(page, width, null, { link: true, switched: true })
+}
+
 async function instanceProfileSwitch(page, width) {
   return page.evaluate(
     (args) => {
@@ -7569,6 +7743,9 @@ async function copyPanelBox(page, width) {
 
 const PROBES = {
   'instance-profile-switch': instanceProfileSwitch,
+  'instance-profile-server-open': instanceProfileServerOpen,
+  'instance-profile-server-none': instanceProfileServerNone,
+  'instance-profile-server-switch-done': instanceProfileServerSwitchDone,
   'instance-profile-switch-done': instanceProfileSwitchDone,
   'placement-default': placementDefault,
   'placement-long': placementLong,

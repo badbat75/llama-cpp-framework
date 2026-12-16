@@ -191,6 +191,7 @@ const KEYS = [
   'instance-profile-server-switch-label',
   'instance-profile-server-switch',
   'instance-profile-server-switch-hint',
+  'instance-profile-server-open',
   'instance-profile-server-choose',
   'instance-profile-server-switching',
   'instance-profile-server-switched',
@@ -357,10 +358,13 @@ function alertOf(root: HTMLElement, wanted: string): HTMLElement {
 
 // ── 26.6: the Server profile section ────────────────────────────────────
 
-/** The section of 26.6, with its heading and its link to the server it runs. */
+/** The section of 26.6, with its heading and, once the pool is read, its link to
+ *  the server profile it runs (90.19: "Open this server profile", case (a)). */
 async function serverSection(main: HTMLElement): Promise<HTMLElement> {
   const s = await section(main, 'instance-profile-server-title')
-  await within(s).findByRole('link', { name: 'default' })
+  await within(s).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   return s
 }
 
@@ -436,27 +440,34 @@ test('26.6: the section is named instance-profile-server-title, names the server
     level: 2,
     name: en('instance-profile-server-title'),
   })
-  const link = within(s).getByRole('link', { name: 'default' })
-  expect(before(h2, link), 'the link is under the heading').toBe(true)
-  expect(
-    link.getAttribute('href'),
-    'the link leads to that server profile',
-  ).toBe('#/profiles/server/default')
   const select = switchSelect(s)
   const button = switchButton(s)
-  expect(before(link, select), 'the field follows the link').toBe(true)
+  const link = within(s).getByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
+  expect(before(h2, select), 'the field is under the heading (90.19)').toBe(
+    true,
+  )
   expect(before(select, button), 'the button follows the select').toBe(true)
+  expect(before(button, link), 'the link follows the field (90.19)').toBe(true)
   expect(
-    [...select.options].map((o) => o.value).filter((v) => v !== ''),
-    'every other server profile of the pool, the one it runs left out (26.6, P1)',
-  ).toEqual(['fast', 'lab'])
+    link.getAttribute('href'),
+    'the link leads to the server profile it runs',
+  ).toBe('#/profiles/server/default')
+  // 90.19: every server profile of the pool, the one in use included in its
+  // place, the one in use selected, and no choose option in case (a).
+  expect(
+    [...select.options].map((o) => o.value),
+    '90.19: every server profile of the pool, in the pool order (26.6, P1)',
+  ).toEqual(['default', 'fast', 'lab'])
+  expect(select.value, '90.19 (a): the one in use is selected').toBe('default')
   // R8 (26.6): the option is named by the id alone. The port is the instance's
   // since IP6, so `instance-server-option` ("{0} (port {1})") has no place on
   // this page: it would name a port this profile does not have.
   expect(
     [...select.options].map((o) => text(o)),
     'R8: each option says its server profile id, nothing else',
-  ).toEqual([en('instance-profile-server-choose'), 'fast', 'lab'])
+  ).toEqual(['default', 'fast', 'lab'])
   expect(
     [...select.options].map((o) => text(o)).join(' '),
     'R8: no option names a port',
@@ -477,8 +488,14 @@ test('26.6, 17d2.3: the field shows only when the pool holds another server prof
   const { main } = await loaded({
     serverProfiles: [{ id: 'default', tags: [] }],
   })
-  const s = await serverSection(main)
-  within(s).getByRole('link', { name: 'default' })
+  const s = await section(main, 'instance-profile-server-title')
+  await within(s).findByRole('link', { name: 'default' })
+  expect(
+    within(s).queryByRole('link', {
+      name: en('instance-profile-server-open'),
+    }),
+    '90.19 (d): no other profile: the Open link is not drawn, the name link is',
+  ).toBeNull()
   expect(
     within(s).queryByRole('combobox', {
       name: en('instance-profile-server-switch-label'),
@@ -520,7 +537,14 @@ test('26.6: the switch sends PUT .../server with the chosen id alone, reads inst
   expect(text(sectionStatus(s)), 'the answer').toBe(
     en('instance-profile-server-switched', 'fast'),
   )
-  const link = within(s).getByRole('link', { name: 'fast' })
+  expect(
+    switchSelect(s).value,
+    '90.5: the select shows the server profile just written',
+  ).toBe('fast')
+  expect(inactive(switchButton(s)), '90.5: the button is off').toBe(true)
+  const link = within(s).getByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   expect(
     link.getAttribute('href'),
     'the section names the server profile it runs now',
@@ -684,9 +708,13 @@ test('26.6: the refusals go in the section alert by their own words, and the sec
     await flushTasks(6)
     expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
     expect(
-      text(within(s).getByRole('link', { name: 'default' })),
+      within(s)
+        .getByRole('link', {
+          name: en('instance-profile-server-open'),
+        })
+        .getAttribute('href'),
       `${sentence}: the link stays on the server profile it runs`,
-    ).toBe('default')
+    ).toBe('#/profiles/server/default')
     cleanup()
   }
   const signed = await loaded({

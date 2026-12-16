@@ -192,7 +192,9 @@ test('30 N2.7: the server switch shows its rows under its own status line, the w
         : reply(200, { running: [], notConverged: [] }),
   })
   const s = await section(main, 'instance-profile-server-title')
-  await within(s).findByRole('link', { name: 'default' })
+  await within(s).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   choose(
     within(s).getByRole('combobox', {
       name: en('instance-profile-server-switch-label'),
@@ -492,7 +494,9 @@ test('30 N2.10: a row for an id the list does not hold reads name-unread on the 
       reply(200, { running: [], notConverged: [row('deadbeef')] }),
   })
   const s = await section(main, 'instance-profile-server-title')
-  await within(s).findByRole('link', { name: 'default' })
+  await within(s).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   choose(
     within(s).getByRole('combobox', {
       name: en('instance-profile-server-switch-label'),
@@ -542,7 +546,9 @@ test('30 N3.4: a row on the instance profile page is a p.notice of the icon and 
       reply(200, { running: [], notConverged: [row('coder')] }),
   })
   const s = await section(main, 'instance-profile-server-title')
-  await within(s).findByRole('link', { name: 'default' })
+  await within(s).findByRole('link', {
+    name: en('instance-profile-server-open'),
+  })
   choose(
     within(s).getByRole('combobox', {
       name: en('instance-profile-server-switch-label'),

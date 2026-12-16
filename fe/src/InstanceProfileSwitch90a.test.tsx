@@ -658,10 +658,12 @@ test('90.6: the retired wording of the switch is in no value of en_US.json', () 
   expect(values, 'Use this instance profile is gone').not.toContain(
     'Use this instance profile',
   )
+  // 90.20 (slice 90c): the server switch's label is "Server profile in use",
+  // so no label of the switches reads Switch to any more.
   expect(
     values.filter((v) => v === 'Switch to'),
-    'only the server switch keeps Switch to',
-  ).toHaveLength(1)
+    '90.20: no switch keeps Switch to',
+  ).toHaveLength(0)
 })
 
 // ── 90.7: keyboard, focus, screen reader ──────────────────────────────────
