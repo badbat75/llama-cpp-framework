@@ -8,9 +8,12 @@
 //! the whole build there, this file staying in build/linux/.
 
 use super::config::{self, BuildConfig};
-use crate::common::dists::Dists;
+use crate::common::dists::{dist_version, newest_dist, Dists};
 use crate::common::report::Rows;
 use crate::common::rocm::{gpu_targets, GPU_TARGETS_FALLBACK};
+use crate::common::strata::{
+    cmake_extra, cuda_variant, default_jobs, keep_hand_edits, StrataSection, HIP_ARCHS,
+};
 use crate::common::ui;
 use crate::common::util::{self, which};
 use anyhow::{bail, Result};
@@ -22,6 +25,7 @@ pub fn run(
     build_dir: Option<PathBuf>,
 ) -> Result<()> {
     let recorded = config::load_optional().ok().flatten();
+    let old_strata = recorded.as_ref().and_then(|c| c.strata.clone());
     let dists = Dists::resolve(
         dist_root.as_deref(),
         recorded.as_ref().map(|c| c.dist_root.as_str()),
@@ -189,6 +193,78 @@ pub fn run(
         ""
     };
 
+    // Strata (the second engine): its own dists, which need more files than llama.cpp's, and its
+    // [strata] part. A re-run keeps the hand edits of the old part (keep_hand_edits).
+    let strata_hip = newest_dist(
+        &dists.rocm_root(),
+        &[
+            &dists.sources.rocm.marker,
+            "lib/llvm/bin/clang++",
+            "lib/cmake/hip/hip-config.cmake",
+            "lib/llvm/amdgcn/bitcode",
+            "lib/rocblas/library",
+            "lib/hipblaslt/library",
+        ],
+    );
+    let strata_cuda = newest_dist(
+        &dists.cuda_root(),
+        &[
+            &dists.sources.cuda.marker,
+            "bin/nvcc",
+            "lib64/libcudart.so",
+            "lib64/libcublas.so",
+            "lib64/libcublasLt.so",
+        ],
+    )
+    .filter(|d| cuda_variant(&dist_version(d)).is_some());
+    let (cuda_variant_name, cuda_archs) = strata_cuda
+        .as_deref()
+        .and_then(|d| cuda_variant(&dist_version(d)))
+        .map(|(v, a)| (v.to_string(), a.to_string()))
+        .unwrap_or_default();
+    let sccache = which("sccache");
+    let strata = keep_hand_edits(
+        StrataSection {
+            hip_path: strata_hip
+                .as_deref()
+                .map(|h| h.display().to_string())
+                .unwrap_or_default(),
+            cuda_path: strata_cuda
+                .as_deref()
+                .map(|c| c.display().to_string())
+                .unwrap_or_default(),
+            gpu_targets: HIP_ARCHS.into(),
+            cuda_variant: cuda_variant_name,
+            cuda_archs,
+            build_jobs: default_jobs(
+                std::thread::available_parallelism()
+                    .map(|n| n.get() as u32)
+                    .unwrap_or(1),
+            ),
+            lto: false,
+            offload_jobs: 4,
+            cmake_extra: cmake_extra(sccache.as_deref(), None),
+        },
+        old_strata,
+    );
+    match &strata_hip {
+        Some(h) => rows.ok("Strata HIP", h.display().to_string()),
+        None => rows.opt(
+            "Strata HIP",
+            "no complete TheRock dist (build strata --backend hip cannot run)",
+        ),
+    }
+    match &strata_cuda {
+        Some(c) => rows.ok(
+            "Strata CUDA",
+            format!("{} ({})", c.display(), strata.cuda_variant),
+        ),
+        None => rows.opt(
+            "Strata CUDA",
+            "no CUDA 12 or 13 dist (build strata --backend cuda cannot run)",
+        ),
+    }
+
     // nvcc compiles the host half of every .cu with a HOST compiler, and
     // supports a narrow range of them: the distro's g++, not the ROCm clang.
     let cuda_host = which("g++")
@@ -209,6 +285,7 @@ pub fn run(
         cuda_host_compiler: cuda_host,
         build_jobs: util::default_build_jobs(),
         build_dir,
+        strata: Some(strata),
     }
     .save()?;
     ui::ok(format!(

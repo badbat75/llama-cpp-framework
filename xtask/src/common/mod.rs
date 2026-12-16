@@ -22,6 +22,8 @@ pub mod prereq;
 pub mod report;
 #[cfg(not(target_os = "macos"))]
 pub mod rocm;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod strata;
 pub mod strings_share;
 pub mod test_phase;
 pub mod ui;

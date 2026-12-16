@@ -122,8 +122,8 @@ enum Phase {
         #[arg(long)]
         minimal: bool,
     },
-    /// Build llama.cpp and/or pai (default: both, in that order); strata is
-    /// not built yet.
+    /// Build llama.cpp and/or pai (default: both, in that order); strata (on
+    /// Linux, with its --backend) is built on its own.
     Build {
         #[arg(value_enum)]
         module: Option<Module>,
@@ -214,7 +214,7 @@ pub enum Module {
     /// llama.cpp: the engine, with its package and its runtimes
     #[value(name = "llama.cpp", alias = "llama")]
     LlamaCpp,
-    /// Strata, the second engine: not built yet
+    /// Strata, the second engine: built on Linux
     Strata,
     /// pai, pai-manager, pai-bff, pai-gateway and the web UI: the framework
     #[value(alias = "framework")]
@@ -229,14 +229,32 @@ pub enum Backend {
     Cuda,
 }
 
-/// The message for strata, which no phase builds, packages or installs yet.
+/// The message for strata, which no phase packages or installs yet (S3).
+const STRATA_NOT_PACKAGED: &str =
+    "strata cannot be packaged or installed yet (PLAN.md step 13c); llama.cpp and pai can";
+
+/// The message for strata on an OS that does not build it yet (S10 for Windows and macOS).
 const STRATA_NOT_BUILT: &str =
-    "strata cannot be built, packaged or installed yet (PLAN.md step 13c); llama.cpp and pai can";
+    "strata is built on Linux only for now (PLAN.md step 13c); llama.cpp and pai build on every OS";
+
+/// The phase a product and backend are checked for: `build`, `package` or
+/// `install`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    Build,
+    Package,
+    Install,
+}
 
 /// Refuses the product and backend combinations the command line cannot
 /// take: strata needs a backend, a backend is strata's only, and strata is
-/// not built yet.
-fn check_product(product: Option<Module>, backend: Option<Backend>) -> anyhow::Result<()> {
+/// not packaged yet (`build` takes it from S2 on, `package` and `install`
+/// until S3).
+fn check_product(
+    verb: Verb,
+    product: Option<Module>,
+    backend: Option<Backend>,
+) -> anyhow::Result<()> {
     match (product, backend) {
         (Some(Module::Strata), None) => anyhow::bail!(
             "strata needs --backend hip or --backend cuda (the GPU backend it is built for)"
@@ -244,7 +262,9 @@ fn check_product(product: Option<Module>, backend: Option<Backend>) -> anyhow::R
         (named, Some(_)) if named != Some(Module::Strata) => {
             anyhow::bail!("--backend is for strata only")
         }
-        (Some(Module::Strata), Some(_)) => anyhow::bail!(STRATA_NOT_BUILT),
+        (Some(Module::Strata), Some(_)) if verb != Verb::Build => {
+            anyhow::bail!(STRATA_NOT_PACKAGED)
+        }
         _ => Ok(()),
     }
 }
@@ -265,13 +285,13 @@ fn main() {
     let checked = match &cli.phase {
         Phase::Build {
             module, backend, ..
-        } => check_product(*module, *backend),
+        } => check_product(Verb::Build, *module, *backend),
         Phase::Package {
             product, backend, ..
-        }
-        | Phase::Install {
+        } => check_product(Verb::Package, *product, *backend),
+        Phase::Install {
             product, backend, ..
-        } => check_product(*product, *backend),
+        } => check_product(Verb::Install, *product, *backend),
         _ => Ok(()),
     };
     if let Err(e) = checked.and_then(|()| run(cli)) {
@@ -295,6 +315,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             linux::configure::run(llama_cpp_dir, dist_root, build_dir)
         }
+        Phase::Build {
+            module: Some(Module::Strata),
+            backend: Some(backend),
+        } => linux::build_strata::run(backend),
         Phase::Build { module, .. } => {
             let product = products_of(module)?;
             if product != Some(Product::Framework) {
@@ -496,19 +520,19 @@ mod cli_tests {
             Err(e) => return e.to_string(),
             Ok(cli) => cli,
         };
-        let (product, backend) = match cli.phase {
+        let (verb, product, backend) = match cli.phase {
             Phase::Build {
                 module, backend, ..
-            } => (module, backend),
+            } => (super::Verb::Build, module, backend),
             Phase::Package {
                 product, backend, ..
-            } => (product, backend),
+            } => (super::Verb::Package, product, backend),
             Phase::Install {
                 product, backend, ..
-            } => (product, backend),
+            } => (super::Verb::Install, product, backend),
             _ => panic!("{args:?} names no product"),
         };
-        match super::check_product(product, backend) {
+        match super::check_product(verb, product, backend) {
             Err(e) => format!("{e:#}"),
             Ok(()) => panic!("{args:?} is accepted"),
         }
@@ -580,17 +604,45 @@ mod cli_tests {
         }
     }
 
-    /// S1: the run-time refusal of `strata` (no build, package or install
-    /// yet) names the plan step that builds it.
+    /// S1: the run-time refusal of `strata` (no package yet, S3) names the
+    /// plan step that builds it.
     #[test]
     fn s1_strata_is_refused_at_run_time_naming_plan_13c() {
-        let err = super::check_product(Some(Module::Strata), Some(Backend::Hip))
-            .expect_err("strata is accepted");
+        let err = super::check_product(
+            super::Verb::Package,
+            Some(Module::Strata),
+            Some(Backend::Hip),
+        )
+        .expect_err("strata is accepted");
         let text = format!("{err:#}");
         assert!(
             text.contains("PLAN.md step 13c"),
             "the refusal does not name PLAN.md step 13c: {text}"
         );
+    }
+
+    /// S2: `xtask build strata --backend hip|cuda` passes the run-time check
+    /// (the build runs after it; before S2 the check refuses it).
+    #[test]
+    fn s2_build_strata_with_a_backend_passes_the_check() {
+        for backend in [Backend::Hip, Backend::Cuda] {
+            let r = super::check_product(super::Verb::Build, Some(Module::Strata), Some(backend));
+            assert!(r.is_ok(), "build strata {backend:?} is refused: {r:?}");
+        }
+    }
+
+    /// S2 day-one guard: `package` and `install` of strata stay refused
+    /// until S3 (the packages), whatever the backend.
+    #[test]
+    fn s2_package_and_install_of_strata_stay_refused() {
+        for verb in [super::Verb::Package, super::Verb::Install] {
+            for backend in [Backend::Hip, Backend::Cuda] {
+                assert!(
+                    super::check_product(verb, Some(Module::Strata), Some(backend)).is_err(),
+                    "{verb:?} strata {backend:?} is accepted before S3"
+                );
+            }
+        }
     }
 
     /// With no product, `xtask build` builds both (the run builds llama.cpp

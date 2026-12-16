@@ -2,6 +2,7 @@
 //! archives, CUDA + Vulkan + HIP (ROCm), a .deb and an .rpm.
 
 pub mod build_llama;
+pub mod build_strata;
 pub mod config;
 pub mod configure;
 pub mod dists;

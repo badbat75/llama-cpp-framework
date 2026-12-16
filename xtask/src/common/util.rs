@@ -670,11 +670,12 @@ mod tests {
     #[test]
     fn bd1_the_linux_config_records_the_build_dir() {
         let config = code_of("linux/config.rs");
-        let save = function(&config, "save");
+        let render = function(&config, "render");
         assert!(
-            save.lines()
+            render
+                .lines()
                 .any(|l| l.trim_start().starts_with("build_dir") && l.contains('=')),
-            "linux/config.rs: save() writes no build_dir entry:\n{save}"
+            "linux/config.rs: render() writes no build_dir entry:\n{render}"
         );
         assert!(
             function(&config, "load").contains("build_dir")
