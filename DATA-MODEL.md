@@ -381,3 +381,8 @@ silently by the reader.
     `server@<id>.ini` and `launch@<id>.ini` 0640 group `private-ai` (`write_hf_files`, `api_keys.rs`,
     `file_mode`).
 13. **The observer's store never stops the observer**; a bad store is set aside (section 3.2).
+14. **No file names an environment variable.** What the framework adds to an engine's environment is
+    the closed list `launch::env_vars` derives from typed `[Server]` keys of the server profile (one key
+    per variable, `MoeCacheDirectIo` designed 2026-12-16), plus `LLAMA_CACHE` and `HF_TOKEN` set by
+    `launch::instance_command`; a key's value is judged by `checks::server_file` before the manager
+    writes it.

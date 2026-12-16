@@ -2609,6 +2609,113 @@ too. **Decision (user, 2026-11-24): both variables on every instance, every back
   Playwright runs and a cargo build. How to check a running instance: `/proc/<pid>/environ` holds both;
   `/sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms` stays flat under load.
 
+### llama.cpp's environment switches: `MoeCacheDirectIo` (`PLAN.md` step 36, user 2026-12-16): designed, not built
+
+**The requirement** (user, 2026-12-16): an administrator sets llama.cpp's runtime switch
+`LLAMA_MOE_CACHE_DIRECT_IO` from the web UI, the first entry of an allowlist: `1` forces direct I/O,
+`0` forces mmap, unset lets llama.cpp decide. No arbitrary environment.
+
+**What llama.cpp does** (read in v1.2.0, the clone of the build root):
+- `src/llama-moe-cache.cpp` around line 1499 reads it with `getenv` and `atoi` (any non-zero integer is
+  on), only when the MoE cache holds unpinned mmapped host experts (`mapped > 0`, so only with the
+  model profile's `--moe-cache-mib` above 0). Unset, it picks direct I/O when those experts exceed
+  1.2 times the available memory. It logs `direct I/O on|off (LLAMA_MOE_CACHE_DIRECT_IO)` at load, the
+  way to check a running instance.
+- The reader opens the files with `O_DIRECT` (Linux), `F_NOCACHE` (macOS) or `FILE_FLAG_NO_BUFFERING`
+  (Windows), around lines 560 to 600; a failed read logs `direct I/O read failed, reading the experts
+  through mmap from now on` (line 792) and falls back. Measured by hand on this node (2026-12-16,
+  `llama.cpp@e3c2f44b`, a systemd drop-in removed after): the variable reached llama-server; on ntfs3
+  (`/mnt/data`) the first direct read failed and llama.cpp fell back to mmap.
+- Its 8 reader threads are a constant (`n_threads = 8`, line 498): not settable without a patch.
+- **Scope, from the router** (`tools/server/server-models.cpp`): a child for a model of the preset file
+  gets the router's own environment (`base_env`, from `environ`, line 1270); only the router's spawn API
+  sets a per-child environment (`spawn_env`), and only for names `is_spawn_env_allowed` passes
+  (`LLAMA_CACHE`, the arg table's variables, the `GGML_`/`CUDA_`/`HIP_`... prefixes), which this
+  variable is not. A preset key cannot carry it either: it is no option of `common/arg.cpp`, and the
+  router refuses an unknown preset key. So the switch is **per llama-server process, that is per
+  instance**; per model profile or per Shadow is not possible without a llama.cpp patch.
+
+**Options for where the value lives.**
+- (a) **A typed `[Server]` key of the server profile**, `MoeCacheDirectIo` (`true`, `false`, absent),
+  exported by `pai_core::launch::env_vars` as `LLAMA_MOE_CACHE_DIRECT_IO=1` or `=0`, absent exporting
+  nothing. The pattern of the seven switches already there (`RocblasUseHipblaslt` is the same
+  tri-state, `RocmHostMemoryGtt`, `CudaAllreduce`, `CudaDisableGraphs`, `AttnRotDisable`...). The
+  allowlist is the closed set of keys `env_vars` reads: a name not in the code cannot reach the
+  environment. Costs: one field in `ServerConfig` (read and render, since every server save renders the
+  whole file from it), one line in `env_vars`, one value check, one bff field, one form control. Scope:
+  every instance whose instance profile names that server profile (the server profile is where
+  llama-server's process-level settings already live).
+- (b) **A generic `[Environment]` section** in `server@<id>.ini`, keyed by the variable's real name,
+  judged against an allowlist of names and values in `pai-core` `checks.rs`. Costs: a map in
+  `ServerConfig` and its render, a name-and-value table, a new bff kind and a generic form; a second way
+  to set the variables (a)'s keys already export, so the two must be kept from naming the same
+  variable. It pays only when many switches with the same shape come; each still needs its wording on
+  the page, so the generic form saves little.
+- (c) **A key of the instance record** (`instances.ini`) or the instance profile: per instance without
+  touching shared profiles, but a new record key, a new verb or a widened one, and the launch reading a
+  second file; and it splits llama-server's process settings over two files.
+- (d) **The unit's `Environment=`** (the hand test): Linux only, in llama.cpp's package (a unit change
+  ships only with an engine install), not per instance. Rejected, as for GT1 above.
+
+**Decision (architect, 2026-12-16): (a)**, the smallest design that reuses the existing write; (b) can
+come later if the list grows, and (a)'s keys would then be its first entries.
+
+**The design.**
+- **File and key**: `server@<id>.ini` `[Server] MoeCacheDirectIo = true|false`; no line is "llama.cpp
+  decides". The render writes the commented hint when absent (`bool_line_or_hint`, as
+  `RocblasUseHipblaslt`). `launch@<id>.ini` carries it as every `[Server]` key (the server profile's
+  text), so the launch reads it from there.
+- **Who writes**: only the manager, through the existing server profile write (right `configure`,
+  group `pai`), so **no new verb, no protocol change**. `checks::server_file` refuses a value
+  `ini::parse_bool` does not read (`bool_value`, the existing refusal `not-one-of`), as for `RocmHostMemoryGtt`:
+  a word the reader drops would leave a file that says one thing and a launch that does another.
+- **How it reaches llama-server**: `env_vars` (shared by `launch_command`), so on Linux `run-instance`
+  sets it before its exec, on Windows `instance_main` passes it to the child it spawns, and on macOS
+  `pai`'s own start does the same; the router's per-model children inherit it. Benchmarks
+  (`bench/exec.rs`) and the bench record's `env` (`bench/record.rs`) carry it with no further change.
+- **When it takes effect**: at the instance's restart. A save re-renders `launch@<id>.ini`, and a
+  running instance shows pending restart ("Convergence"); nothing restarts on its own.
+- **The bff**: one entry in `server.rs` `FIELDS`, kind `Tri` (`"on"`, `"off"`, `null`), as
+  `RocblasUseHipblaslt`; both server document routes carry it. No new route.
+- **The web UI** (facts for the designer's brief, wording theirs): one three-way control, Default / On /
+  Off, on the server profile form. What the page must say: it applies to MoE models with the MoE cache
+  on (`moe-cache-mib` above 0) whose experts are read from the model file; Default lets llama.cpp choose
+  (direct I/O when those experts do not fit in about the free memory); On helps only on a filesystem
+  that supports direct reads (on one that does not, ntfs3 measured here, llama.cpp falls back to mmap
+  and says so in the log); it applies to every instance that uses this server profile, at its next
+  restart.
+- **The CLI**: nothing required (the user asked for the web UI). `pai server set` has a flag per
+  switch (`--rocm-host-memory-gtt`); a `--moe-cache-direct-io` flag can come in the core slice if the
+  coordinator wants parity (preference: leave it out until asked).
+
+**Trust boundaries.** None new: the value crosses bff to manager inside the server profile write, as
+today, authorized `configure`. The key is a closed tri-state, `parse_bool` takes exactly `true` or
+`false`, and the export is a fixed name and `1`/`0`, so no caller text reaches the environment. What a
+`pai` member can do with it: make one instance's MoE loads slower (mmap or a failing direct read); no
+file, account or privilege changes.
+
+**What it keeps, moves, removes.** Keeps the server profile write, the render, the convergence and the
+launch as they are; adds one key; removes nothing. `LLAMA_MOE_CACHE_IN_GRAPH` (named in `PLAN.md`)
+waits: the same four touch points when asked, with its own semantics (unset is on where eligible, `0`
+keeps the host lookup).
+
+**Slices (each test first).**
+1. **36a core**: `ServerConfig.moe_cache_direct_io: Option<bool>`, read from `MoeCacheDirectIo`,
+   rendered (line or hint); `env_vars` exports `1`/`0`, nothing when absent; `checks::server_file`
+   refuses a non-bool. Pins: the round trip of the three states; `env_vars` per state; the instance
+   launch (`instance_command`, from a `launch@` file) carries the variable; `MoeCacheDirectIo = yes`
+   refused with `not-one-of` (`bool_value`).
+2. **36b bff**: the `FIELDS` entry. Pins: the read answers `"on"`, `"off"`, `null`; a save of `"on"`
+   writes `MoeCacheDirectIo = true` through the manager, `null` writes no line; another word is the
+   route's existing `Tri` refusal.
+3. **36c web UI**: the designer's brief, then the control. Pins: the brief's states.
+4. **36d docs**: `fe/briefs/api-contract.md`, `crates/bff/README.md` (the server document's keys),
+   `crates/README.md` (the server file's keys).
+
+Done when the four are closed and deployed, and on this node an instance whose server profile says
+`MoeCacheDirectIo = false` logs `direct I/O off (LLAMA_MOE_CACHE_DIRECT_IO)` after its restart (a check
+on the GPUs: the user's go-ahead).
+
 ## ROCm instances load models with `load-mode = none` (GT5, accepted 2026-11-25): built (GT5a f545865f, GT5b ecab98bf, GT5c 0501b748, 2026-11-25)
 
 Why (the GT4 measurement): on the R9700s an mmapped model's weights are pinned by ROCclr and registered

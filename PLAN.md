@@ -210,7 +210,14 @@ Done when: the five slices are closed and deployed, and on this node an off conf
 
 ### 36. llama.cpp environment switches on the web UI (user, 2026-12-16)
 
-After step 35. Let an administrator set llama.cpp's runtime environment switches from the web UI, starting with the MoE cache ones (`LLAMA_MOE_CACHE_DIRECT_IO`, read in `src/llama-moe-cache.cpp` of v1.2.0; also `LLAMA_MOE_CACHE_IN_GRAPH`). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server, which inherits the manager's launch environment. The direct I/O reader's 8 threads are a constant in v1.2.0 (`n_threads = 8`), not a variable, so a thread count is not settable without a patch. To design first (architect): the scope (per instance or per instance profile: the router's children inherit the process environment, so per configuration may not be possible), an allowlist of names and values written only by the manager, and how it is written (the unit's environment or the launch).
+After step 35. Let an administrator set llama.cpp's runtime environment switch `LLAMA_MOE_CACHE_DIRECT_IO` from the web UI (`1` direct I/O, `0` mmap, unset llama.cpp decides; read in `src/llama-moe-cache.cpp` of v1.2.0). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server; on ntfs3 the first direct read failed and llama.cpp fell back to mmap. The reader's 8 threads are a constant (`n_threads = 8`), not settable without a patch. Design: ARCHITECTURE.md "llama.cpp's environment switches: `MoeCacheDirectIo`": a typed tri-state `[Server] MoeCacheDirectIo` of the server profile (per instance is the finest scope: the router's preset children inherit its environment, so not per Shadow), exported by `launch::env_vars`, written through the existing server profile write (no new verb, no protocol change), effective at the instance's restart. `LLAMA_MOE_CACHE_IN_GRAPH` waits (same four touch points when asked).
+
+- 36a core: `ServerConfig` field, read and render, `env_vars` export, `checks::server_file` refuses a non-bool (`not-one-of`).
+- 36b bff: the `FIELDS` entry (`Tri`: `"on"`, `"off"`, `null`).
+- 36c web UI: the designer's brief (one Default / On / Off control on the server profile form, with the facts in the design record), then the control.
+- 36d docs: api contract, crates/bff/README.md, crates/README.md.
+
+Done when: the four slices are closed and deployed, and on this node an instance whose server profile says `MoeCacheDirectIo = false` logs `direct I/O off (LLAMA_MOE_CACHE_DIRECT_IO)` after its restart (on the GPUs: the user's go-ahead).
 
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
