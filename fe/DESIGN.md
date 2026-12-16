@@ -153,6 +153,17 @@ Decided with the user on 2026-11-14.
     save.
   - The model profile list's Engine column is always shown (each row has an engine), sorted with the list.
 - Engine names are data (`llama.cpp`, `Strata`): never in the strings file, never translated.
+- **The second engine, Strata** (briefs 98 to 98d, user 2026-12-16). The engine is chosen once, where an object is born:
+  the Engine radio on New server profile and New model profile, drawn only when `GET /api/engines` lists two engines
+  (Strata is listed only with a backend installed). A new instance profile takes its server profile's engine, a new
+  instance its instance profile's, so those forms ask nothing and their selects name an option "Name (Engine)".
+  **The engine rule**: an object's engine shows, as a muted line under its title or the second line of a list's name
+  cell, when the node has two engines or the object's engine is not llama.cpp; a llama.cpp-only node sees no engine
+  text. A page of an engine draws that engine's own form (the same route, shell and Save bar), never the other engine's
+  controls disabled. Pickers list objects of the object's own engine. A Strata model profile pool, server profile and
+  configuration have their own field tables (briefs 98b, 98c, 98d); a Strata instance profile holds one configuration
+  on at a time (the others' switches are disabled with a tip, an added one arrives off). A profile of an engine that is
+  no longer installed shows one Notice and its fields disabled, without a Save bar.
 
 ### 2.3 Navigation
 
