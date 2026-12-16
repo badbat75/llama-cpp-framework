@@ -89,9 +89,9 @@ share one, the server profile and instance ids have their own:
 | Id of | Drawn by | Skips |
 | --- | --- | --- |
 | Model profile | `service.rs` `draw_model_profile_id` | every `models.ini` section, every instance profile id and Shadow id (`profiles_hold`) |
-| Shadow (add, copy) | `service.rs` `add_instance_profile_shadow`, `write_new_instance_profile` | every instance profile id, Shadow id and `models.ini` section |
+| Shadow (add, copy) | `service.rs` `add_instance_profile_shadow`, `write_new_instance_profile` | every instance profile id, Shadow id and `models.ini` section, the section in any letter case (`pool_holds`) |
 | Shadow (start migration) | `instance_profiles::migrate_to_shadows` | the same, compared lowercased, and the ids drawn earlier in the pass |
-| Instance profile | `service.rs` `draw_instance_profile_id` | every instance profile id and Shadow id; NOT the `models.ini` sections |
+| Instance profile | `service.rs` `draw_instance_profile_id` | every instance profile id and Shadow id, and every `models.ini` section in any letter case (`ini::text::section_text`) |
 | Server profile | `service.rs` `draw_server_profile_id` | any entry at the path `server@<id>.ini` (a dangling link counts) |
 | Instance (create) | `service.rs` `generated_id` | the `instances.ini` sections and their `RekeyTo` and `RekeyFrom` values (`rekey_instance::taken`) |
 | Instance (M8 re-key) | `rekey_instance::intent` | the same, re-read under `writing` before each try |
@@ -100,8 +100,8 @@ share one, the server profile and instance ids have their own:
 
 So a Shadow id never equals a model profile id, an instance profile id or another Shadow's id, which is
 the user's ruling of 2026-12-15 ("unique on the node"); a model profile id never equals an instance
-profile or Shadow id. Not checked: an instance profile id equal to a model profile id, and a server
-profile or instance id equal to any profile id. No file or reader confuses them (each sits in its own
+profile or Shadow id, nor an instance profile id a model profile id (checked by both draws). Not
+checked: a server profile or instance id equal to any profile id. No file or reader confuses them (each sits in its own
 file or header shape), so a clash only makes a log line name two things; at 2^32 values it is rare.
 
 ## 2. Files
@@ -171,7 +171,7 @@ when that is absolute) and `~/.local/share/private-ai/`. Windows: `%LOCALAPPDATA
 
 | File | Content | Writer | Readers | Source |
 | --- | --- | --- | --- | --- |
-| `config/settings.ini`, section `[Settings]` | `BenchDb` (the working benchmark database, empty for the default), `BenchPromptFile`, `LogRotate` and `LogRotateKb` (default 1024), `ImportedDisabled` (the hash of the imported pool files), `StartServerOnLaunch`; the window keys `MainWindowSize`, `LogWindowSize`, `DownloadsWindowSize`, `HwMonitorWindowSize`, `HwMonitorHidden` are still read, a leftover of the removed `pai-config` | `pai` | `pai` | `crates/app/src/settings.rs` |
+| `config/settings.ini`, section `[Settings]` | `BenchDb` (the working benchmark database, empty for the default), `BenchPromptFile`, `LogRotate` and `LogRotateKb` (default 1024), `ImportedDisabled` (the hash of the imported pool files), `StartServerOnLaunch`, `HwMonitorHidden` (the HW Monitor's hidden devices, still read and written). The retired window keys of the removed `pai-config` (`MainWindowSize`, `LogWindowSize`, `DownloadsWindowSize`, `HwMonitorWindowSize`) are no longer read or written: an old file that holds them loads, and the next save drops them | `pai` | `pai` | `crates/app/src/settings.rs` |
 | `bench/bench.db` | The working benchmark database (section 3.1) | `pai` (`pai bench run`) | `pai bench` | `crates/app/src/bench.rs` `bench_dir`, `bench/db.rs` `default_path` |
 | `bench/sweep-pending-<stamp>.json` | Exists only while a sweep has not put its key back: the value to restore | `pai bench run` sweep | `pai` (puts the key back, removes it) | `bench/sweep.rs` |
 | `config/server.ini`, `config/models.ini`, `config/models.ini.disabled` | macOS only: the server and model profiles `pai` runs llama-server with. On Linux and Windows the per-user files are an earlier install's, under the names it wrote (`server.ini`, `presets.ini`, `presets.ini.disabled`), read on request by `pai config import` | `pai` (macOS) | `pai` (macOS); the import (`crates/app/src/migration.rs` `USER_FILES`) | `paths::server_ini`, `models_ini`, `models_disabled_ini` |
@@ -358,7 +358,9 @@ silently by the reader.
 4. **The port of an engine belongs to one instance of the node**, whatever the host (`AddressInUse`,
    `service.rs`); a label never has the form `<engine> :<digits>` (`instance-bad-label`).
 5. **Every Shadow's `same-as` names a model profile section.** Enforced at creation
-   (`no-model-profile-named`), by step 4 (which prunes a dangling Shadow at the next start), and by the
+   (`no-model-profile-named`): the add's original must match a `models.ini` header exactly, letter case
+   included (`pool_names_exactly`), though its id draw skips a section in any letter case (`pool_holds`,
+   section 1); by step 4 (which prunes a dangling Shadow at the next start), and by the
    render, which skips a Shadow whose original is absent (`assign.rs`).
 6. **Nothing in use is deleted.** A model profile with a Shadow (`model-profile-assigned`, listing the
    holders), a server profile an instance runs through its instance profile (`ServerProfileInUse`,

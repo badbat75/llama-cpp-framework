@@ -264,7 +264,7 @@ There is no Save button: every control applies on change, read-modify-write (set
 | `BenchPromptFile` | path, "" = shipped 43k prompt | no `;`/`#` (app settings.rs:186) | written by the Bench Run (first ticked prompt) |
 | `BenchDb` | path, "" = `data_root()/bench/bench.db` | no `;`/`#` (settings.rs:187) | Bench Database field |
 | `HwMonitorHidden` | CSV | none | HW Monitor checkboxes |
-| `MainWindowSize`, `LogWindowSize`, `HwMonitorWindowSize`, `DownloadsWindowSize` | `WxH`, each side 100..16384 | parse only | not meaningful on the web |
+| `MainWindowSize`, `LogWindowSize`, `HwMonitorWindowSize`, `DownloadsWindowSize` | `WxH`, each side 100..16384 | parse only | not meaningful on the web. Removed 2026-12-16: the code no longer reads or writes these four keys (`crates/app/src/settings.rs`), so an old line in `settings.ini` is not read |
 
 There is no settings editor in the CLI.
 

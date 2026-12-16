@@ -533,15 +533,16 @@ pub fn config_file(name: &str) -> Option<ConfigFile> {
 /// `assignments.ini`: which model profiles each instance is given. The model
 /// data model retired it (`ARCHITECTURE.md`, "Instance profiles"): the entry
 /// sections of an instance profile are the model list. A client reads it and
-/// never writes it, and the manager's start removes it, with
-/// [`MODELS_DISABLED_FILE`], once every instance of the record names an
-/// instance profile.
+/// never writes it. The record migration removes it with
+/// [`MODELS_DISABLED_FILE`], once the record is migrated and the migration
+/// reports no failure.
 pub const ASSIGNMENTS_FILE: &str = "assignments.ini";
 
 /// `models.ini.disabled`: the switched-off model profiles. The model data model
 /// retired it: a profile switched off sits in `models.ini` with no instance
-/// profile naming it. A client reads it and never writes it, and the manager's
-/// start removes it with [`ASSIGNMENTS_FILE`].
+/// profile naming it. A client reads it and never writes it. The record
+/// migration removes it with [`ASSIGNMENTS_FILE`], once the record is migrated
+/// and the migration reports no failure.
 pub const MODELS_DISABLED_FILE: &str = "models.ini.disabled";
 
 /// `instances.ini`: what an instance is, one section per instance with its
@@ -4161,10 +4162,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The id of a new instance profile (N5): drawn as [`Self::generated_id`]
     /// draws one, over the profiles of the pool, so a profile the pool holds is
-    /// taken and drawn again. The caller holds the `writing` lock.
+    /// taken and drawn again. It also skips the sections of `models.ini` (any
+    /// letter case). The caller holds the `writing` lock.
     fn draw_instance_profile_id(&self) -> Result<String, ManagerError> {
         let profiles = self.pool_text()?;
-        self.draw_id(|id| profiles_hold(&profiles, id))
+        let models = read_models_pool()?;
+        self.draw_id(|id| {
+            profiles_hold(&profiles, id) || pai_core::ini::text::section_text(&models, id).is_some()
+        })
     }
 
     /// The create of a model profile whose id the manager draws (N5): the id is
@@ -4508,7 +4513,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let models =
                 read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
-            if !pool_holds(&models, original) {
+            if !pool_names_exactly(&models, original) {
                 return Err(one_value_refusal("no-model-profile-named", original));
             }
             pai_core::checks::model_profile_id(name).map_err(ManagerError::Invalid)?;
@@ -9884,9 +9889,19 @@ fn engine_has_rocm() -> bool {
         .any(|backend| backend.name == "rocm")
 }
 
-/// Whether the pool `text` holds a model profile `id`: a section of that exact
-/// name, the spelling llama.cpp knows the model profile by.
+/// Whether the pool `text` holds a model profile `id`: a section of that name,
+/// ignoring letter case, as the copy and the migration find a section.
 fn pool_holds(text: &str, id: &str) -> bool {
+    pai_core::ini::parse_sections(text)
+        .iter()
+        .any(|section| section.id.eq_ignore_ascii_case(id))
+}
+
+/// Whether the pool `text` holds a model profile named `id` exactly, letter case
+/// included. This is the manager's own input rule for a Shadow's original: the
+/// name an add stores verbatim as `same-as` must be the header as written. It
+/// makes no claim about other readers, which find a section ignoring case.
+fn pool_names_exactly(text: &str, id: &str) -> bool {
     pai_core::ini::parse_sections(text)
         .iter()
         .any(|section| section.id == id)

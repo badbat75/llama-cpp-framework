@@ -26644,3 +26644,98 @@ fn s31_add_name_is_not_an_entry_or_original_id() {
         s31_add_name_is_not_an_entry_or_original_id_body,
     );
 }
+
+/// Step 31 leftover (a): the draw of a new instance profile's id skips the
+/// model profile ids of `models.ini`, not only the pool's sections, so a first
+/// draw that is a model profile's section is drawn again.
+fn step31_instance_profile_draw_skips_a_model_profile_id_body() {
+    s17a_seed(
+        "[lab]\nServerProfile = srv1\n",
+        "[0a1b2c3d]\ndisplay-name = Model\n",
+        false,
+    );
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        fakes::FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_id_random(fakes::Draws(&[[0x0a, 0x1b, 0x2c, 0x3d], [0x11, 0xaa, 0x22, 0xbb]]).call());
+    let id = m
+        .create_instance_profile_named(&Caller(":1.42".into()), "Edge", "srv1", "", None)
+        .expect("a new instance profile with a name");
+    assert_eq!(
+        id, "11aa22bb",
+        "step 31 (a): the first draw is a model profile's id in models.ini, so the next draw is taken"
+    );
+}
+
+#[test]
+fn step31_instance_profile_draw_skips_a_model_profile_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::step31_instance_profile_draw_skips_a_model_profile_id",
+        step31_instance_profile_draw_skips_a_model_profile_id_body,
+    );
+}
+
+/// Step 31 leftover (b): the draw of a Shadow's id skips a model profile id of
+/// `models.ini` whatever its letter case, as the copy and the migration do: a
+/// hand-written `[DEADBEEF]` is taken by a draw of `deadbeef`.
+fn step31_shadow_draw_skips_an_uppercase_model_profile_id_body() {
+    s17a_seed(
+        "[gpu]\nServerProfile = srv1\n",
+        "[b2c3d4e5]\ndisplay-name = GPU model\n\n[DEADBEEF]\ndisplay-name = Upper\n",
+        false,
+    );
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let (id, _running) = s17a_manager(&bff)
+        .with_id_random(fakes::Draws(&[[0xde, 0xad, 0xbe, 0xef], [0x11, 0xaa, 0x22, 0xbb]]).call())
+        .add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "b2c3d4e5", "", "")
+        .expect("a Shadow whose first draw is a model profile's id in another case");
+    assert_eq!(
+        id, "11aa22bb",
+        "step 31 (b): deadbeef is taken by [DEADBEEF] in models.ini, so the next draw is taken"
+    );
+}
+
+#[test]
+fn step31_shadow_draw_skips_an_uppercase_model_profile_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::step31_shadow_draw_skips_an_uppercase_model_profile_id",
+        step31_shadow_draw_skips_an_uppercase_model_profile_id_body,
+    );
+}
+
+/// Step 31 review: the original of a Shadow must match its model profile's
+/// `models.ini` header exactly, as before the draw change made the draw ignore
+/// case. An original named in another case is refused as an unknown model is,
+/// and nothing is written.
+fn step31_shadow_add_refuses_a_differently_cased_original_body() {
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let sys = s17a_seed(
+        "[gpu]\nServerProfile = srv1\n",
+        "[b2c3d4e5]\ndisplay-name = GPU model\n",
+        false,
+    );
+    let pool = s17a_pool_of(&sys);
+    assert_eq!(
+        s17a_manager(&bff)
+            .add_instance_profile_shadow(&alice, "gpu", "B2C3D4E5", "Src-copy", "", ""),
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "no-model-profile-named",
+            values: vec!["B2C3D4E5".into()],
+        })),
+        "an original named in another case is no model profile of models.ini"
+    );
+    assert_eq!(s17a_pool_of(&sys), pool, "a refused add writes nothing");
+}
+
+#[test]
+fn step31_shadow_add_refuses_a_differently_cased_original() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::step31_shadow_add_refuses_a_differently_cased_original",
+        step31_shadow_add_refuses_a_differently_cased_original_body,
+    );
+}
