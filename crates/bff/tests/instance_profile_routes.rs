@@ -316,11 +316,14 @@ struct Fixture {
     rename: Result<(), ClientError>,
     /// What `create_instance_profile_named` answers (V1bc).
     create_named: Result<String, ClientError>,
+    /// What `set_instance_profile_shadow_enabled` answers (35c).
+    shadow_enabled: Result<Affected, ClientError>,
 }
 
 impl Default for Fixture {
     fn default() -> Fixture {
         Fixture {
+            shadow_enabled: Ok(affected()),
             pool: Pool::default(),
             vanished: Vec::new(),
             rows: Vec::new(),
@@ -361,6 +364,18 @@ impl Fixture {
     /// The pool of `pool()`.
     fn with_pool(self) -> Fixture {
         *self.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool();
+        self
+    }
+
+    /// `set_instance_profile_shadow_enabled` answers `fail` (35c).
+    fn shadow_switch_fails(mut self, fail: ClientError) -> Fixture {
+        self.shadow_enabled = Err(fail);
+        self
+    }
+
+    /// The pool text `text` (35c).
+    fn with_text(self, text: String) -> Fixture {
+        *self.pool.lock().unwrap_or_else(|e| e.into_inner()) = text;
         self
     }
 
@@ -566,6 +581,7 @@ impl FakeManager {
                 names_fail: fixture.names_fail.clone(),
                 rename: fixture.rename.clone(),
                 create_named: fixture.create_named.clone(),
+                shadow_enabled: fixture.shadow_enabled.clone(),
             },
             log: log.clone(),
             principal: None,
@@ -856,6 +872,20 @@ impl ManagerClient for FakeManager {
         if answer.is_ok() {
             let section = format!("{profile}/{model}");
             let text = drop_section(self.pool(), &section);
+            self.set_pool(&text);
+        }
+        answer
+    }
+    fn set_instance_profile_shadow_enabled(
+        &self,
+        profile: &str,
+        shadow: &str,
+        enabled: bool,
+    ) -> Result<Affected, ClientError> {
+        self.record(format!("shadow-enabled {profile} {shadow} {enabled}"));
+        let answer = self.answered(&self.fixture.shadow_enabled);
+        if answer.is_ok() {
+            let text = instance_profiles::set_entry_enabled(&self.pool(), profile, shadow, enabled);
             self.set_pool(&text);
         }
         answer
@@ -1450,6 +1480,11 @@ const ROUTES: &[(&str, &str, Option<&str>)] = &[
     ("GET", "/api/profiles/instance/alpha/models/alpha1", None),
     (
         "PUT",
+        "/api/profiles/instance/alpha/models/alpha1/enabled",
+        Some(r#"{"enabled": false}"#),
+    ),
+    (
+        "PUT",
         "/api/profiles/instance/alpha/models/alpha1",
         Some(
             r#"{"values": {"device": "cuda1"}, "revision": "0000000000000000000000000000000000000000000000000000000000000000"}"#,
@@ -1589,8 +1624,8 @@ async fn v1a_the_page_whose_names_read_fails_answers_a_null_name() {
             "name": null,
             "server": "default",
             "models": [
-                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
-                { "id": "alpha2", "keys": 0, "values": {} }
+                { "id": "alpha1", "enabled": true, "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "enabled": true, "keys": 0, "values": {} }
             ],
             "usedBy": ["default"]
         }),
@@ -1760,8 +1795,8 @@ async fn the_page_answers_its_rows_its_users_and_its_revision() {
             "name": "alpha",
             "server": "default",
             "models": [
-                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
-                { "id": "alpha2", "keys": 0, "values": {} }
+                { "id": "alpha1", "enabled": true, "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "enabled": true, "keys": 0, "values": {} }
             ],
             "usedBy": ["default"]
         }),
@@ -1837,8 +1872,8 @@ async fn a_profile_id_in_another_letter_case_is_the_profile_as_the_file_spells_i
             "name": "alpha",
             "server": "default",
             "models": [
-                { "id": "alpha1", "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
-                { "id": "alpha2", "keys": 0, "values": {} }
+                { "id": "alpha1", "enabled": true, "keys": 2, "values": { "device": "cuda0", "n-gpu-layers": "99" } },
+                { "id": "alpha2", "enabled": true, "keys": 0, "values": {} }
             ],
             "usedBy": ["default"]
         }),
@@ -2607,6 +2642,7 @@ async fn the_entry_read_answers_the_entry_and_its_own_revision() {
             "profile": "alpha",
             "server": "default",
             "model": "alpha1",
+            "enabled": true,
             "values": { "device": "cuda0", "n-gpu-layers": "99" }
         }),
         "{}",
@@ -3110,7 +3146,7 @@ async fn the_entry_delete_answers_the_affected_answer() {
     let (page, _) = app.page("alpha").await;
     assert_eq!(
         page.json()["models"],
-        json!([{ "id": "alpha2", "keys": 0, "values": {} }]),
+        json!([{ "id": "alpha2", "enabled": true, "keys": 0, "values": {} }]),
         "the entry is gone from the page: {}",
         page.body
     );
@@ -4556,5 +4592,291 @@ async fn moe95_the_entry_put_refusal_of_a_negative_cache_marks_the_cache_field()
         "not-whole-number-in-range",
         &["moe-cache-mib", "-1", "0", &max],
         "moe-cache-mib",
+    );
+}
+
+// ── 35c: switching a Shadow off and on (PLAN.md step 35) ─────────────────
+
+/// `pool()` with the Shadow `SHADOW` of `alpha1` in `alpha`, named `tuned`,
+/// switched off when `off` is set.
+fn pool_with_shadow(off: bool) -> String {
+    let section = format!("alpha/{SHADOW}");
+    let mut text = instance_profiles::add_entry(&pool(), "alpha", SHADOW);
+    text = ini::text::set_key(&text, &section, "same-as", "alpha1");
+    text = ini::text::set_key(&text, &section, "display-name", "tuned");
+    if off {
+        text = instance_profiles::set_entry_enabled(&text, "alpha", SHADOW, false);
+    }
+    text
+}
+
+impl App {
+    /// The `shadow-enabled` calls the manager received, in order.
+    fn shadow_switches(&self) -> Vec<String> {
+        self.calls()
+            .into_iter()
+            .filter(|call| call.starts_with("shadow-enabled "))
+            .collect()
+    }
+
+    /// A `PUT` of the switch of `model` in `profile`, with `body` as sent.
+    async fn switch(&self, profile: &str, model: &str, cookie: &str, body: &str) -> Reply {
+        self.ask_json(
+            Method::PUT,
+            &format!("/api/profiles/instance/{profile}/models/{model}/enabled"),
+            Some(cookie),
+            body,
+        )
+        .await
+    }
+}
+
+/// 35c failure path: a body that is not JSON is 400 `instance-profile-malformed`
+/// and the manager is asked nothing.
+#[tokio::test]
+async fn s35c_a_body_that_is_not_json_is_400_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let reply = app.switch("alpha", SHADOW, &cookie, "off please").await;
+    reply.assert_key(StatusCode::BAD_REQUEST, "instance-profile-malformed");
+    assert!(
+        app.shadow_switches().is_empty(),
+        "a body nothing can be made of reached the manager: {:?}",
+        app.calls()
+    );
+}
+
+/// 35c failure path: `enabled` that is not a boolean, or missing, is 400
+/// `instance-profile-malformed` and the manager is asked nothing.
+#[tokio::test]
+async fn s35c_a_non_boolean_enabled_is_400_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    for body in [
+        r#"{"enabled": "false"}"#,
+        r#"{"enabled": 0}"#,
+        r#"{"enabled": null}"#,
+        r#"{}"#,
+    ] {
+        let reply = app.switch("alpha", SHADOW, &cookie, body).await;
+        reply.assert_key(StatusCode::BAD_REQUEST, "instance-profile-malformed");
+    }
+    assert!(
+        app.shadow_switches().is_empty(),
+        "a nonsense value reached the manager: {:?}",
+        app.calls()
+    );
+}
+
+/// 35c failure path: a profile the pool has no section for is 404
+/// `no-instance-profile-named`, with no write asked.
+#[tokio::test]
+async fn s35c_an_unknown_profile_is_404_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("nope", SHADOW, &cookie, r#"{"enabled": false}"#)
+        .await;
+    reply.assert_error(
+        StatusCode::NOT_FOUND,
+        "no-instance-profile-named",
+        &["nope"],
+    );
+    assert!(app.shadow_switches().is_empty(), "{:?}", app.calls());
+}
+
+/// 35c failure path: an entry the profile lists nowhere is 404
+/// `no-instance-profile-model`, with no write asked.
+#[tokio::test]
+async fn s35c_an_unknown_model_is_404_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", "nope", &cookie, r#"{"enabled": false}"#)
+        .await;
+    reply.assert_key(StatusCode::NOT_FOUND, "no-instance-profile-model");
+    assert!(app.shadow_switches().is_empty(), "{:?}", app.calls());
+}
+
+/// 35c failure path: two Shadows that share a display name name no one of them:
+/// 409 `instance-profile-model-several`, with no write asked.
+#[tokio::test]
+async fn s35c_two_shadows_sharing_a_name_are_409_several_and_ask_no_write() {
+    let section = format!("alpha/{SHADOW_TWO}");
+    let text = ini::text::set_key(
+        &instance_profiles::add_entry(&pool_with_shadow(false), "alpha", SHADOW_TWO),
+        &section,
+        "same-as",
+        "alpha1",
+    );
+    let text = ini::text::set_key(&text, &section, "display-name", "tuned");
+    let app = app_for(Fixture::default().with_text(text));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", "tuned", &cookie, r#"{"enabled": false}"#)
+        .await;
+    reply.assert_key(StatusCode::CONFLICT, "instance-profile-model-several");
+    assert!(app.shadow_switches().is_empty(), "{:?}", app.calls());
+}
+
+/// 35c failure path: an original addressed by its own id is not a Shadow: 404
+/// `no-instance-profile-model`, with no write asked (the switch resolves like
+/// the entry routes, with `resolve_entry`).
+#[tokio::test]
+async fn s35c_an_original_addressed_by_its_id_is_404_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    for model in ["alpha1", "alpha2"] {
+        let reply = app
+            .switch("alpha", model, &cookie, r#"{"enabled": false}"#)
+            .await;
+        reply.assert_key(StatusCode::NOT_FOUND, "no-instance-profile-model");
+    }
+    assert!(app.shadow_switches().is_empty(), "{:?}", app.calls());
+}
+
+/// 35c failure path: a body sent without a JSON content type is 400
+/// `instance-profile-malformed`, with no write asked.
+#[tokio::test]
+async fn s35c_a_body_without_a_json_content_type_is_400_and_asks_no_write() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let request = Request::builder()
+        .method(Method::PUT)
+        .uri(format!(
+            "/api/profiles/instance/alpha/models/{SHADOW}/enabled"
+        ))
+        .header(header::COOKIE, cookie.as_str())
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(Body::from(r#"{"enabled": false}"#))
+        .expect("request");
+    let reply = app.answer(request, "switch").await;
+    reply.assert_key(StatusCode::BAD_REQUEST, "instance-profile-malformed");
+    assert!(app.shadow_switches().is_empty(), "{:?}", app.calls());
+}
+
+/// 35c failure path: the manager refuses the switch: its key and its status
+/// reach the caller as the entry save's do.
+#[tokio::test]
+async fn s35c_a_refused_switch_keeps_the_managers_key() {
+    let app = app_for(
+        Fixture::default()
+            .with_text(pool_with_shadow(false))
+            .shadow_switch_fails(ClientError::Invalid(Refusal {
+                key: "no-instance-profile-model",
+                values: vec!["alpha".to_string(), SHADOW.to_string()],
+            })),
+    );
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", SHADOW, &cookie, r#"{"enabled": false}"#)
+        .await;
+    reply.assert_key(StatusCode::NOT_FOUND, "no-instance-profile-model");
+}
+
+/// 35c: switching a Shadow off asks the manager for that Shadow with `false`,
+/// once, and answers the affected answer as the entry save does.
+#[tokio::test]
+async fn s35c_switching_a_shadow_off_asks_the_manager_and_answers_affected() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", SHADOW, &cookie, r#"{"enabled": false}"#)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(
+        app.shadow_switches(),
+        vec![format!("shadow-enabled alpha {SHADOW} false")],
+        "the switch is one call, for that Shadow"
+    );
+}
+
+/// 35c: switching a Shadow on asks the manager with `true`.
+#[tokio::test]
+async fn s35c_switching_a_shadow_on_asks_the_manager_with_true() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(true)));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", SHADOW, &cookie, r#"{"enabled": true}"#)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        app.shadow_switches(),
+        vec![format!("shadow-enabled alpha {SHADOW} true")],
+    );
+}
+
+/// 35c: a Shadow named by its display name is switched by its id.
+#[tokio::test]
+async fn s35c_a_shadow_named_by_its_display_name_is_switched_by_its_id() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .switch("alpha", "tuned", &cookie, r#"{"enabled": false}"#)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        app.shadow_switches(),
+        vec![format!("shadow-enabled alpha {SHADOW} false")],
+    );
+}
+
+/// 35c read: every entry row of the profile's page carries `enabled`, true
+/// by default (an original and a Shadow alike).
+#[tokio::test]
+async fn s35c_the_page_rows_carry_enabled_true_by_default() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    for model in ["alpha1", "alpha2", SHADOW] {
+        assert_eq!(
+            model_row(&page.json(), model)["enabled"],
+            json!(true),
+            "the row of {model} reads enabled true: {}",
+            page.body
+        );
+    }
+}
+
+/// 35c read: an off Shadow reads `enabled: false` on its page row and on its
+/// entry page, and keeps its values.
+#[tokio::test]
+async fn s35c_an_off_shadow_reads_enabled_false_on_the_page_and_the_entry() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(true)));
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(
+        model_row(&page.json(), SHADOW)["enabled"],
+        json!(false),
+        "the page row of an off Shadow: {}",
+        page.body
+    );
+    let (entry, _) = app.entry("alpha", SHADOW).await;
+    assert_eq!(entry.status, StatusCode::OK, "{}", entry.body);
+    assert_eq!(entry.json()["enabled"], json!(false), "{}", entry.body);
+    assert_eq!(entry.json()["values"], json!({}), "its keys are kept");
+}
+
+/// 35c read: switching back on reads `enabled: true` again, the Shadow's
+/// values unchanged.
+#[tokio::test]
+async fn s35c_switching_back_on_reads_enabled_true_again() {
+    let app = app_for(Fixture::default().with_text(pool_with_shadow(false)));
+    let cookie = app.sign_in().await;
+    let before = app.entry("alpha", SHADOW).await.0.json();
+    let off = app
+        .switch("alpha", SHADOW, &cookie, r#"{"enabled": false}"#)
+        .await;
+    assert_eq!(off.status, StatusCode::OK, "{}", off.body);
+    let on = app
+        .switch("alpha", SHADOW, &cookie, r#"{"enabled": true}"#)
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+    let (entry, _) = app.entry("alpha", SHADOW).await;
+    assert_eq!(entry.json()["enabled"], json!(true), "{}", entry.body);
+    assert_eq!(
+        without_revision(&entry.json()),
+        without_revision(&before),
+        "off then on leaves the Shadow as it was"
     );
 }

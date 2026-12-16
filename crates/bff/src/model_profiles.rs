@@ -1079,6 +1079,7 @@ fn shadows_of_model(client: &dyn ManagerClient, model: &str) -> Result<Vec<Value
                     "profile": found.id,
                     "id": entry.model,
                     "name": entry.name,
+                    "enabled": entry.enabled,
                 }));
             }
         }

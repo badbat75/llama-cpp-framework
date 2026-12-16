@@ -199,6 +199,22 @@ pub(crate) fn routes(
             )
         }
     };
+    let switch_entry = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path((id, model)): Path<(String, String)>,
+              headers: HeaderMap,
+              body: Result<Bytes, BytesRejection>| {
+            switch_entry(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                model,
+                headers,
+                body,
+            )
+        }
+    };
     Router::new()
         .route(
             "/api/profiles/instance",
@@ -225,6 +241,10 @@ pub(crate) fn routes(
             axum::routing::get(entry)
                 .put(save_entry)
                 .delete(delete_entry),
+        )
+        .route(
+            "/api/profiles/instance/{p}/models/{m}/enabled",
+            axum::routing::put(switch_entry),
         )
 }
 
@@ -358,6 +378,7 @@ async fn page(
                             "id": entry.model,
                             "keys": entry.keys.len(),
                             "values": entry_values(entry),
+                            "enabled": entry.enabled,
                         });
                         shadow_fields(&mut row, entry);
                         row
@@ -413,6 +434,7 @@ async fn entry(
                 "server": found.server_profile.clone().unwrap_or_default(),
                 "model": held.model,
                 "values": entry_values(held),
+                "enabled": held.enabled,
                 "revision": entry_revision(&found.id, held),
             });
             shadow_fields(&mut doc, held);
@@ -912,6 +934,57 @@ async fn delete_entry(
     .await
 }
 
+/// `PUT /api/profiles/instance/{p}/models/{m}/enabled` `{"enabled"}` (35c): the
+/// Shadow switched on or off, answering the affected answer. `m` resolves as the
+/// entry routes do ([`entry_id_of`]: an entry id or a Shadow's name); an original
+/// entry answers 404 `no-instance-profile-model` with
+/// no write asked. The session and the body answer first: a body that is not
+/// JSON, or whose `enabled` is not a boolean, is 400 `instance-profile-malformed`
+/// and reaches no manager. The pool text is read on the connect of the write, the
+/// profile and the entry looked up in it (a missing one is the same 404, with no
+/// write asked).
+async fn switch_entry(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    model: String,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "instance-profile-malformed"),
+    };
+    let enabled =
+        json_body(&headers, &body).and_then(|body| body.get("enabled").and_then(Value::as_bool));
+    let Some(enabled) = enabled else {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    };
+    write(
+        connect,
+        write_timeout,
+        identity.user,
+        move |client| {
+            let text = client.instance_profile(&id)?.revision;
+            let found = own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
+            let entry_id = entry_id_of(&text, &id, &model)?;
+            let shadow = found
+                .entries
+                .iter()
+                .find(|entry| entry.model == entry_id && entry.same_as.is_some())
+                .ok_or_else(|| no_entry(&id, &model))?;
+            client.set_instance_profile_shadow_enabled(&id, &shadow.model, enabled)
+        },
+        |touched, _| json_response(&affected_of(&touched)),
+        |failure, sent| write_failure(&sessions, &session, failure, sent),
+    )
+    .await
+}
+
 /// `PUT /api/profiles/instance/{p}/models/{m}` `{"values", "revision"}`: the
 /// entry whole, as the page sent it, answering `{revision, running,
 /// notConverged}`. The session and the body answer first, so a body nothing can
@@ -975,7 +1048,7 @@ async fn save_entry(
         let mut text = client.instance_profile(&id)?.revision;
         let mut retried = false;
         // The entry the argument names in the text, resolved as the GET does
-        // (STEP 31): a Shadow's id or name, or the model of its one Shadow.
+        // (STEP 31): an entry id or a Shadow's name.
         let mut resolved: String;
         let touched = loop {
             // The profile and its entry are looked up in the text read, before the

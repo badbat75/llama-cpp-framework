@@ -1993,8 +1993,8 @@ async fn s31_3_3_the_read_answers_the_shadows_of_the_model() {
     assert_eq!(
         app.read("alpha").await.document()["shadows"],
         json!([
-            { "profile": "beta", "profileName": "Big box", "id": "5a1b2c3d", "name": "Alpha tuned" },
-            { "profile": "gamma", "profileName": "Gamma box", "id": "5a1b2c3e", "name": "Alpha small" }
+            { "profile": "beta", "profileName": "Big box", "id": "5a1b2c3d", "name": "Alpha tuned", "enabled": true },
+            { "profile": "gamma", "profileName": "Gamma box", "id": "5a1b2c3e", "name": "Alpha small", "enabled": true }
         ]),
         "one item per Shadow, in the pool's order"
     );
@@ -2002,4 +2002,24 @@ async fn s31_3_3_the_read_answers_the_shadows_of_the_model() {
         app.read("delta").await.document().get("shadows").is_none(),
         "a model with no Shadow carries no `shadows` key: the document it always was"
     );
+}
+
+/// 35c read: each `shadows` item carries `enabled`, false for a Shadow switched
+/// off in its profile and true for one that is on.
+#[tokio::test]
+async fn s35c_the_shadows_of_a_model_carry_enabled() {
+    let pool = format!(
+        "{POOL}\n[beta/5a1b2c3d]\nsame-as = alpha\ndisplay-name = Alpha tuned\nenabled = false\n\n\
+         [gamma/5a1b2c3e]\nsame-as = alpha\ndisplay-name = Alpha small\n"
+    );
+    let file = format!("{FILE_ALPHA}[delta]\r\nmodel = /models/d.gguf\r\n");
+    let app = app_holding_pool(&file, "", &pool);
+    let shadows = app.read("alpha").await.document()["shadows"].clone();
+    assert_eq!(
+        shadows.as_array().map(Vec::len),
+        Some(2),
+        "two Shadows: {shadows}"
+    );
+    assert_eq!(shadows[0]["enabled"], json!(false), "{shadows}");
+    assert_eq!(shadows[1]["enabled"], json!(true), "{shadows}");
 }
