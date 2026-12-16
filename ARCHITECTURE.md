@@ -6281,7 +6281,7 @@ first free `_cpNN`; a new name may equal no entry id, original id or display nam
 by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
 `shadows` absent when none.
 
-## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, not built
+## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day, not built
 
 The user's ask (2026-12-16): "start working to bring in the Strata engine: build, services, packages and configuration
 management". Already decided by the user, not reopened here (`PLAN.md` 13c): the manager writes and launches Strata's own run
@@ -6525,7 +6525,7 @@ RCCL record).
 **Install path: `/opt/strata/<backend>/`**, apart from the live `/opt/strata-<backend>/` of `strata-framework-hip`, so the
 framework's packages install beside it with no file in common (no `/usr/bin` link either) and installing them does not touch the
 live service. The alternative, the same `/opt/strata-hip/` with `Replaces: strata-framework-hip`, replaces the files the live
-engine runs from, so its install would itself be the switch. Recommendation: the separate path (user's question 1).
+engine runs from, so its install would itself be the switch. Decided: the separate path (user, 2026-12-16).
 `xtask install strata --backend <b>` installs the newest `strata` and `strata-<b>` of `.\dist\`; an install is an action with
 real effects and needs the user's go-ahead each time (the standing go-ahead covers only the framework's packages).
 
@@ -6547,8 +6547,8 @@ strata-framework builds none).
   `LoadCredential=api-key:/etc/strata/keys/%i` ([systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), "LoadCredential="),
   `run-instance` sets `STRATA_API_KEY` from `$CREDENTIALS_DIRECTORY/api-key` for the server alone, and `GatewayConfig`
   carries it to the gateway's account so the relay authenticates upstream (Strata compares plain keys, so a hash cannot do).
-  It costs a secret file, its read verb under `configure`, and a key crossing the bus to the gateway. Recommendation: no key in
-  the first milestone (user's question 2).
+  It costs a secret file, its read verb under `configure`, and a key crossing the bus to the gateway. Decided: no key (user,
+  2026-12-16).
 - **The gateway** lists a Strata instance's one model under its `model_name` and relays to it as to any backend; Strata's
   OpenAI routes are the same paths. Switching engines in an exclusive group (GW6, GW7) works per instance, so a Strata and a
   llama.cpp instance can share a group (the user's "one engine stops, the other starts" on shared GPUs) with no new rule.
@@ -6563,17 +6563,39 @@ strata-framework builds none).
   Strata's names now, and leaves step 32 to merge the model's neutral half (sampling, chat, speculation) of both pools into one
   with the two real vocabularies in hand; Strata's model files (`pack`, `mtp`, `expert-profile`) are that engine's form and
   would move to its Shadows then. The cost: step 32 migrates two pools instead of one. The alternative, step 32 first, designs
-  a neutral vocabulary against one engine only. Recommendation: Strata first (user's question 3).
+  a neutral vocabulary against one engine only. Decided: Strata first (user, 2026-12-16).
 - **The Strata on :8580 stays as it is** (`strata.service`, `strata-framework-hip`, `/opt/strata-hip/bin/strata.conf`) until
-  the user decides the switch. Nothing in slices S1 to S8 stops, starts or edits it, and the packages share no file with it.
+  the user decides the switch. Nothing in slices S0 to S8 stops, starts or edits it, and the packages share no file with it.
   The switch (S9, the user's go-ahead): import its conf into the manager's files (S8), stop and disable `strata.service`,
   enable and start the instance on :8580; rollback: stop the instance, start `strata.service`. Removing `strata-framework-hip`
   and the hand-written unit comes after, again on the user's word. Both engines on one node's GPUs at once is the user's
   placement choice, as today (VRAM, strata-framework findings), not a rule of this design.
-- **The strata-framework repo.** Its build, package and install scripts are replaced by xtask; its findings
-  (`docs/findings.md`, `docs/PROFILING.md`) and the accounting fixtures are measurements, not build. Recommendation: retire its
-  00 to 04 scripts once an xtask-built package has run the switch, and keep the repo for the findings until the user moves them
-  (user's question 4).
+- **The strata-framework repo is archived whole, and its findings move into this repo** (user, 2026-12-16, against the
+  recommendation to keep the repo for its findings). What it holds (`git ls-files`, read 2026-12-16): the 00 to 04 scripts,
+  `common.*`, `installer/`, bats tests, `package_engine_wrap.py`, `docs/architecture.md` (498 lines), `docs/findings.md` (1568)
+  and `docs/PROFILING.md` (111). The accounting fixtures and checker of its `docs/architecture.md` were designed and never
+  committed: nothing to move. Its measurements never reached a bench.db campaign.
+  - **Where each part goes** (`docs/AGENTS.md`: a guide is a complete review merged by topic through the `write-docs` skill
+    and the `docs` agent, no history, every value traced to a measurement, no local paths, host names or hardware
+    identifiers, the site is public):
+
+    | Part of strata-framework | Goes to | By |
+    | --- | --- | --- |
+    | Engine-wide settings and their measurements (`parallel`, the VRAM reserve and budget, the conversation cache and the park chain, piped reads, `VISION`, sampling with MTP, the 24 h traffic, open levers) and `PROFILING.md` (how to find where time goes) | a new page `docs/strata.md`, page type `engine` (one engine: its settings on the test machine's cards; sections `Engine facts`, `Settings`, `Choices that look better than they measure`, `Profiling`, `Not yet measured (placeholders)`), with its line in `docs/README.md` | `docs`; the new type in `tools/site/` by the tester and coder first |
+    | Model-specific findings (Flash-Next on Strata, Qwen4-35B-A3B UD-Q8_K_XL against Ultra, Inkling SQ-20, Hy4-Flash) | a section "On Strata" in the model's page: `qwen3.8_flash_next.md` exists; a new `model` page for Qwen4-35B-A3B only if its findings hold settings, else a section of `docs/strata.md`; the Inkling and Hy4 test plans are plans, so they go to `PLAN.md` (coordinator), not to a guide | `docs` |
+    | Card and host facts (the CPU-chipset link at x2, the KFD userptr evictions, THP, the PCIe probe) | `amd_ai_pro_r9700.md` (Runtime prerequisites, Device facts), where llama.cpp's own findings on them already sit; host-only settings without card relevance are dropped | `docs` |
+    | Build findings (IPO and ThinLTO on the HIP engine, the crash loop, sccache, offload jobs) | the reasons of the `[strata]` configure defaults in `docs/build-compiling.md`, written with S2 | `docs`, with S2 |
+    | `docs/architecture.md`: the build root, RCCL and q4_lite records | already carried by this record (section 4); the install records (component folder, `strata.conf` modes, user or system unit) are obsolete under the manager and are not moved | (done here) |
+    | `PLAN.md`'s open items (Strata issue #8991 and its replica router, the owner's open serving choices) | `PLAN.md` step 13c | coordinator |
+    | Scripts, tests, `installer/` | not moved: replaced by xtask (S1 to S3), whose tests port the bats tests | (S2, S3) |
+
+  - **Values with no campaign.** A strata-framework value is stated with its date, the method and "not in bench.db", never
+    as a campaign citation; the `docs` agent adds that rule's line to `docs/AGENTS.md`. A value that a later `pai bench` run
+    on a Strata instance measures again replaces it with its campaign. Paths under `/mnt/data` or `/var/lib/strata`, host
+    names (the LAN proxy, the machine's name) and the key are dropped.
+  - **When.** The move depends on no script, so it can run now (S0 below). The archive (the repo set read-only, its
+    README pointing here) waits for the switch (S9): until then the live `strata-framework-hip` is upgraded only by that
+    repo's 03 and 04 scripts, the one path that keeps the running service's `strata-start`.
 
 ### Trust boundaries and what fails closed
 
@@ -6585,8 +6607,26 @@ strata-framework builds none).
 | The gateway to the instance | none upstream (first milestone) | as above | unchanged |
 | The render to the engine | the file is 0640 root:`private-ai` | a reader in `private-ai` reads the profile, no secret in it | `exe` and `cwd` from the package, never from a profile |
 
-### Slices (each test first, each leaves a working install; S1 to S8 run nothing on the GPUs)
+### Decided by the user (2026-12-16)
 
+1. Install path `/opt/strata/<backend>/`, beside the live `/opt/strata-<backend>/` (the recommendation).
+2. No API key on the instance; the gateway holds the keys (the recommendation). The `LoadCredential=` design above stays
+   as the record of the rejected option.
+3. Strata's own model profile pool in `/etc/strata/models.ini` now, merged by step 32 later (the recommendation).
+4. The strata-framework repo is archived whole and its findings move into this repo (not the recommendation, which kept the
+   repo for its findings): section (6), slices S0 and S11.
+
+Still open: systemd-oomd (this design assumes `ManagedOOMPreference=avoid` on both engines' instance units, the
+recommendation, until the user says otherwise) and the switch of :8580 (S9, the user decides when).
+
+### Slices (each test first, each leaves a working install; S0 to S8 run nothing on the GPUs)
+
+0. **S0 the findings move in** (independent of every other slice). First the `engine` page type in `tools/site/` (its
+   required sections, the front matter `engine: strata`; tester then coder, `cargo run -p docs-site -- --check`), then the
+   `docs` agent merges strata-framework's findings by the table of section (6) through the `write-docs` skill, and the
+   coordinator moves the plans and open items into `PLAN.md`. Done when: `--check` passes, every strata-framework finding
+   that holds a value is in a page or named in the report as dropped (with why), no page carries a local path, a host name
+   or a key, and `docs/README.md` lists `strata.md`.
 1. **S1 xtask products.** `xtask build|package|install [llama.cpp|strata|pai]`, `llama` and `framework` as aliases, `strata`
    refused without `--backend` (naming both). Done when: the parse tests pass and `xtask build pai --dry-run` (or the
    phase's existing check) builds what `framework` built.
@@ -6616,19 +6656,15 @@ strata-framework builds none).
 9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
    next llama.cpp install.
 10. **S10 Windows**: designed after S9, type-checked meanwhile.
+11. **S11 archive strata-framework** (after S9, the user's word): its README points to this repo, the repo set read-only
+    (archived on its host); the live `strata-framework-hip` package removed with the hand-written `strata.service` (both
+    actions with real effects, the user's go-ahead). Done when: no unit or package on the node comes from it.
 
-### Questions only the user can answer
+### Questions only the user can answer (still open)
 
-1. Install path: `/opt/strata/<backend>/` beside the live install (recommended) or `/opt/strata-<backend>/` replacing
-   `strata-framework-<backend>` (its install is then the switch).
-2. The instance's API key: none, the gateway holds the keys (recommended), or a manager-drawn key per instance by
-   `LoadCredential=`, also given to the gateway.
-3. Strata's model profiles: its own pool now and step 32 merges later (recommended), or step 32 first.
-4. strata-framework: retire its 00 to 04 scripts after the switch and keep the repo for the findings (recommended), archive it
-   whole and move the findings here, or keep both build paths.
-5. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended), `omit`, or also on the
-   framework's services.
-6. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
+1. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended, assumed until answered),
+   `omit`, or also on the framework's services.
+2. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
