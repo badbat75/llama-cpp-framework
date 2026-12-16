@@ -27,6 +27,7 @@ The licences of libraries a package bundles whose text the dist does not carry. 
 | `libnl.txt` | libnl | `thom311/libnl`, `COPYING` |
 | `numactl.txt` | libnuma | `numactl/numactl`, `LICENSE.LGPL2.1` |
 | `zlib.txt` | zlib | `madler/zlib`, `LICENSE` |
+| `libgomp.txt` | libgomp, GCC's OpenMP runtime | the GCC Runtime Library Exception 3.1 (lines 242 to 313 of `/usr/share/doc/libgomp1/copyright`, the Debian libgomp1 package of GCC 16), then GPL version 3 (`/usr/share/common-licenses/GPL-3`) |
 | `zstd.txt` | zstd | `facebook/zstd`, `LICENSE` |
 | `atkinson-hyperlegible-next.txt` | Atkinson Hyperlegible Next, the web UI's sans font | npm `@fontsource/atkinson-hyperlegible-next` 5.3.0, `package/LICENSE` |
 | `atkinson-hyperlegible-mono.txt` | Atkinson Hyperlegible Mono, the web UI's mono font | npm `@fontsource/atkinson-hyperlegible-mono` 5.3.0, `package/LICENSE` |

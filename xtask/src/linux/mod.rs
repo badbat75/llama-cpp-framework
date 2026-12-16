@@ -8,6 +8,7 @@ pub mod configure;
 pub mod dists;
 pub mod install;
 pub mod package;
+pub mod package_strata;
 pub mod prereq;
 pub mod system_files;
 

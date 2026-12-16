@@ -23,9 +23,10 @@
 //! stop them and start them again.
 
 use crate::common::components::{self, Component};
+use crate::common::strata_package::{backend_name, package_name, CORE};
 use crate::common::ui;
 use crate::common::util::{self, cmd, output, run as run_cmd, which};
-use crate::Product;
+use crate::{Backend, Product};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -350,15 +351,7 @@ pub fn run(
     let deb = format == "deb";
 
     let picked = if given.is_empty() {
-        // Each format names the architecture its own way, as the package
-        // phase does.
-        let arch = match (std::env::consts::ARCH, deb) {
-            ("x86_64", true) => "amd64",
-            ("x86_64", false) => "x86_64",
-            ("aarch64", true) => "arm64",
-            ("aarch64", false) => "aarch64",
-            (a, _) => bail!("unsupported architecture: {a}"),
-        };
+        let arch = arch_of(deb)?;
         let found: Vec<PathBuf> = components::newest_in(&out_dir, &format!("-{arch}.{format}"))
             .into_iter()
             .filter(|(c, _)| product.is_none_or(|p| c.product() == p))
@@ -396,24 +389,7 @@ pub fn run(
         .into_iter()
         .map(|f| Package::read(f, deb))
         .collect::<Result<Vec<_>>>()?;
-    for p in &packages {
-        ui::head(format!(
-            "{}: {} ({} MiB)",
-            p.name,
-            name(&p.file),
-            util::du("-m", &p.file)
-        ));
-        ui::head(format!(
-            "  {} to {} (installed: {})",
-            p.action(),
-            p.new_version,
-            if p.old_version.is_empty() {
-                "none"
-            } else {
-                &p.old_version
-            }
-        ));
-    }
+    show_versions(&packages);
 
     // ── Running programs ────────────────────────────────────────────────
     let refuses = private_library_holders();
@@ -431,19 +407,8 @@ pub fn run(
     }
 
     // ── Install ─────────────────────────────────────────────────────────
-    let root = output(cmd("id").arg("-u")).as_deref() == Some("0");
-    let commands = install_commands(&packages, deb, &|t| which(t).is_some());
-    for mut argv in commands {
-        if !root {
-            argv.insert(0, "sudo".into());
-        }
-        ui::head(format!("Running: {}", argv.join(" ")));
-        if !dry_run {
-            run_cmd(cmd(&argv[0]).args(&argv[1..]))?;
-        }
-    }
+    execute(&packages, deb, dry_run)?;
     if dry_run {
-        ui::dim("(dry run: nothing installed)");
         return Ok(());
     }
 
@@ -479,6 +444,121 @@ pub fn run(
     }
     ui::say("");
     Ok(())
+}
+
+/// The architecture each format names it by, as the package phase does.
+fn arch_of(deb: bool) -> Result<&'static str> {
+    Ok(match (std::env::consts::ARCH, deb) {
+        ("x86_64", true) => "amd64",
+        ("x86_64", false) => "x86_64",
+        ("aarch64", true) => "arm64",
+        ("aarch64", false) => "aarch64",
+        (a, _) => bail!("unsupported architecture: {a}"),
+    })
+}
+
+/// The name, the file and the action of each package to install, as the install prints them.
+fn show_versions(packages: &[Package]) {
+    for p in packages {
+        ui::head(format!(
+            "{}: {} ({} MiB)",
+            p.name,
+            name(&p.file),
+            util::du("-m", &p.file)
+        ));
+        ui::head(format!(
+            "  {} to {} (installed: {})",
+            p.action(),
+            p.new_version,
+            if p.old_version.is_empty() {
+                "none"
+            } else {
+                &p.old_version
+            }
+        ));
+    }
+}
+
+/// Runs the package manager's commands for `packages`, through sudo unless root; `dry_run` prints them only.
+fn execute(packages: &[Package], deb: bool, dry_run: bool) -> Result<()> {
+    let root = output(cmd("id").arg("-u")).as_deref() == Some("0");
+    for mut argv in install_commands(packages, deb, &|t| which(t).is_some()) {
+        if !root {
+            argv.insert(0, "sudo".into());
+        }
+        ui::head(format!("Running: {}", argv.join(" ")));
+        if !dry_run {
+            run_cmd(cmd(&argv[0]).args(&argv[1..]))?;
+        }
+    }
+    if dry_run {
+        ui::dim("(dry run: nothing installed)");
+    }
+    Ok(())
+}
+
+/// `install strata --backend <b>`: the newest `strata` and `strata-<b>` packages of ./dist/, in the format the
+/// distribution takes (or the one named), installed in one transaction: the backend's requires the core at its
+/// version.
+pub fn run_strata(format: Option<&str>, dry_run: bool, backend: Backend) -> Result<()> {
+    let out_dir = util::repo_root().join("dist");
+    let format = match format {
+        Some(f) => f.to_string(),
+        None => detect_format()
+            .context(
+                "cannot tell whether this machine takes a .deb or an .rpm: pass --deb or --rpm",
+            )?
+            .to_string(),
+    };
+    let deb = format == "deb";
+    let arch = arch_of(deb)?;
+    let tail = format!("-{arch}.{format}");
+    let mut picked = Vec::new();
+    for pkg in [CORE.to_string(), package_name(backend)] {
+        let file = newest_file_of(&out_dir, &pkg, &tail).with_context(|| {
+            format!(
+                "no {pkg} .{format} for {arch} in {}. Run cargo run -p xtask -- package strata --backend {} first.",
+                out_dir.display(),
+                backend_name(backend)
+            )
+        })?;
+        picked.push(file);
+    }
+    let packages = picked
+        .into_iter()
+        .map(|f| Package::read(f, deb))
+        .collect::<Result<Vec<_>>>()?;
+    show_versions(&packages);
+    execute(&packages, deb, dry_run)?;
+    if dry_run {
+        return Ok(());
+    }
+    ui::say("");
+    for p in &packages {
+        ui::ok(format!(
+            "{} {} installed ({})",
+            p.name,
+            p.new_version,
+            p.action()
+        ));
+    }
+    ui::say("");
+    Ok(())
+}
+
+/// The newest file in `dir` of `package` (its name, `-v` and a version) ending with `tail`.
+fn newest_file_of(dir: &Path, package: &str, tail: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let file = name(p);
+            file.strip_prefix(&format!("{package}-v"))
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+                && file.ends_with(tail)
+        })
+        .max_by_key(|p| modified(p))
 }
 
 #[cfg(test)]

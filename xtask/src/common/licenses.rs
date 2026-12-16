@@ -70,6 +70,8 @@ const TABLE: &[(&str, Origin)] = &[
     ("amd_comgr", Origin::RocmDoc("amd_comgr")),
     ("rocm-core", Origin::RocmDoc("rocm-core")),
     ("amdhip64", Origin::Vendored("rocm-clr")),
+    // libhiprtc, HIP's runtime compiler: the dist's own text of the HIP package it ships with (MIT).
+    ("hiprtc", Origin::RocmDoc("hip")),
     ("rocm_kpack", Origin::Vendored("rocm-kpack")),
     ("hsa-runtime64", Origin::Vendored("rocm-rocr-runtime")),
     ("amd_smi", Origin::Vendored("rocm-amdsmi")),
@@ -98,6 +100,8 @@ const TABLE: &[(&str, Origin)] = &[
     ("LLVM", Origin::Vendored("llvm")),
     ("clang-cpp", Origin::Vendored("llvm")),
     ("omp", Origin::Vendored("llvm")),
+    // libgomp, GCC's OpenMP runtime: GPL-3.0-or-later with the GCC Runtime Library Exception.
+    ("gomp", Origin::Vendored("libgomp")),
     // ggml-cuda links NVIDIA's static runtime, so it needs the terms too.
     ("ggml-cuda", Origin::CudaEula),
     ("cublas", Origin::CudaEula),
@@ -124,7 +128,7 @@ pub fn origin(file: &str) -> Option<Origin> {
 }
 
 /// llama.cpp's own libraries: its licence, staged for every package, covers them.
-fn is_llama_cpp(file: &str) -> bool {
+pub(crate) fn is_llama_cpp(file: &str) -> bool {
     let stem = stem(file);
     ["ggml", "llama", "mtmd"]
         .iter()
@@ -144,7 +148,7 @@ pub struct Sources {
 
 impl Sources {
     /// The source file of a licence and the name it is installed under.
-    fn locate(&self, origin: Origin) -> Option<(PathBuf, String)> {
+    pub(crate) fn locate(&self, origin: Origin) -> Option<(PathBuf, String)> {
         match origin {
             Origin::RocmDoc(name) => {
                 let dir = self.rocm.as_ref()?.join("share").join("doc").join(name);
@@ -383,7 +387,7 @@ fn readme(entries: &[Entry], product: Product, web_ui: bool) -> String {
 
 /// The SPDX identifier of a staged text.
 #[cfg(any(target_os = "linux", test))]
-fn spdx(file: &str) -> Option<&'static str> {
+pub(crate) fn spdx(file: &str) -> Option<&'static str> {
     Some(match file {
         "rocm-rocblas.txt"
         | "rocm-hipblas.txt"
@@ -398,7 +402,9 @@ fn spdx(file: &str) -> Option<&'static str> {
         | "rocm-rocprofiler-sdk.txt"
         | "rocm-roctracer.txt"
         | "rocm-rocroller.txt"
+        | "rocm-hip.txt"
         | "libdrm.txt" => "MIT",
+        "libgomp.txt" => "GPL-3.0-or-later WITH GCC-exception-3.1",
         "rocm-rocsolver.txt" => "BSD-2-Clause AND BSD-3-Clause",
         "rocm-amd_comgr.txt" | "llvm.txt" => "Apache-2.0 WITH LLVM-exception",
         "rocm-rocr-runtime.txt" => "NCSA",
