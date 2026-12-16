@@ -199,22 +199,6 @@ render within its 5 s pull).
 Done when a configuration renamed on its page is served under the new name after the instance's restart, and
 every refusal names the field.
 
-### 35. Switch a configuration off (user, 2026-12-16)
-
-A toggle per configuration (Shadow) in the web UI; an off configuration is not served by llama-server and not listed by the gateway, and keeps its settings. Design: ARCHITECTURE.md "Switching a Shadow off" (entry key `enabled = false`, new verb `SetInstanceProfileShadowEnabled`, PROTOCOL 16, `PUT /api/profiles/instance/{p}/models/{m}/enabled`); brief 96 (`fe/briefs/96-configuration-enabled.md`). Coordinator's calls on the open choices, taking the recommendations (user away from the questions): takes effect at the next restart; switching off the last configuration is allowed; a profile copy carries the off state; the switch sits in the table row and on the entry page; the instance profiles list counts every configuration, off ones included.
-
-- 35d later (2026-12-16): long names wrap every few characters in the 122 px first cell at 320 px (designer); the entry page's switch re-read leaves the name stale when only the name changed elsewhere (reviewer: nothing is overwritten); at 320 px the table's switch shows no On/Off word (designer, optional).
-
-Done when: the five slices are closed and deployed, and on this node an off configuration is gone from `models@<id>.ini` after a restart and back after switching it on.
-
-### 36. llama.cpp environment switches on the web UI (user, 2026-12-16)
-
-After step 35. Let an administrator set llama.cpp's runtime environment switch `LLAMA_MOE_CACHE_DIRECT_IO` from the web UI (`1` direct I/O, `0` mmap, unset llama.cpp decides; read in `src/llama-moe-cache.cpp` of v1.2.0). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server; on ntfs3 the first direct read failed and llama.cpp fell back to mmap. The reader's 8 threads are a constant (`n_threads = 8`), not settable without a patch. Design: ARCHITECTURE.md "llama.cpp's environment switches: `MoeCacheDirectIo`": a typed tri-state `[Server] MoeCacheDirectIo` of the server profile (per instance is the finest scope: the router's preset children inherit its environment, so not per Shadow), exported by `launch::env_vars`, written through the existing server profile write (no new verb, no protocol change), effective at the instance's restart. `LLAMA_MOE_CACHE_IN_GRAPH` waits (same four touch points when asked).
-
-- 36c later (designer advice, 2026-12-16): fold the hint's on/off lines into one, say "whose experts are read from the model file", and a llama.cpp subgroup in the Resources card if more of llama.cpp's environment switches arrive.
-
-Done when: the four slices are closed and deployed, and on this node an instance whose server profile says `MoeCacheDirectIo = false` logs `direct I/O off (LLAMA_MOE_CACHE_DIRECT_IO)` after its restart (on the GPUs: the user's go-ahead).
-
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
 The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which
@@ -838,6 +822,8 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
+- **Configuration switch, small follow-ups** (2026-12-16, step 35): long names wrap every few characters in the 122 px first cell at 320 px (designer); the entry page's switch re-read leaves the name stale when only the name changed elsewhere (reviewer: nothing is overwritten); at 320 px the table's switch shows no On/Off word (designer, optional); the five new UX states have not run through the full UX check; forced colours not seen on a real Windows machine.
+- **MoE cache direct I/O select, small follow-ups** (designer, 2026-12-16, step 36): fold the hint's on/off lines into one, say "whose experts are read from the model file", and a llama.cpp subgroup in the Resources card if more of llama.cpp's environment switches arrive. `LLAMA_MOE_CACHE_DIRECT_IO`'s effect on a model that uses the MoE cache is not seen on this node (Qwen4 does not use it; on ntfs3 llama.cpp falls back to mmap).
 - **Found 2026-12-16, to fix next** (seen on this node): moving the models folder (`node.models-dir` /mnt/data/llama.cpp to /mnt/data/private-ai, 16:44) left every model profile's `model`, `mmproj` and `model-draft` on the old path: check whether the move is the manager's and whether it should carry the paths. (The multi-shard download that ended failed was a draft-path parse defect, fixed in the commit before this one.)
 - **Patch 0001's load condition** (reviewer, 2026-12-16, f3416ec7): the patch loads d2t on
   `(nf.trunk & TENSOR_NOT_REQUIRED) && d2t_meta`, without upstream's `ml.load_mtp`, inherited from the
