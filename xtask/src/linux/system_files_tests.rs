@@ -31,6 +31,7 @@ fn file(path: &str) -> String {
 /// The manager's sources, which name the bus, the actions and the unit.
 const DBUS_RS: &str = include_str!("../../../crates/manager/src/manager/dbus.rs");
 const SERVICE_RS: &str = include_str!("../../../crates/manager/src/manager/service.rs");
+const ENGINE_RS: &str = include_str!("../../../crates/core/src/engine.rs");
 
 /// The user of release 2.4's plan, spelled split for the names lint.
 const OLD_USER: &str = concat!("llama", "-cpp");
@@ -291,10 +292,19 @@ fn the_units_spell_the_names_the_manager_uses() {
         "the manager's bus name changed: update the unit and the policy"
     );
     assert!(
-        DBUS_RS.contains(r#"format!("llama.cpp@{id}.service")"#),
+        ENGINE_RS.contains(r#"format!("{}@{id}.service", self.name())"#),
         "the instance unit's name changed"
     );
+    assert!(ENGINE_RS.contains(r#"Engine::LlamaCpp => "llama.cpp","#));
+    assert!(ENGINE_RS.contains(r#"Engine::Strata => "strata","#));
     assert!(INSTANCE_UNIT.ends_with("/llama.cpp@.service"));
+    let strata = crate::common::strata_package::core_texts("0.0.0")
+        .into_iter()
+        .any(|(path, _)| path == "usr/lib/systemd/system/strata@.service");
+    assert!(
+        strata,
+        "the strata core package does not ship strata@.service"
+    );
 }
 
 // ── The instance's unit ─────────────────────────────────────────────

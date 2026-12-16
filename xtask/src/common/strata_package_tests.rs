@@ -385,6 +385,37 @@ fn s3_install_reloads_systemd_and_starts_no_service() {
     }
 }
 
+/// The core's `.deb` postinst and the `.rpm` %post (both `postinst(CORE)`) apply
+/// /usr/lib/tmpfiles.d/strata.conf on install, guarded as the engine's is
+/// (`command -v systemd-tmpfiles`, `|| true`), before the daemon-reload, so
+/// /etc/strata exists before the manager starts, not at the next boot.
+#[test]
+fn strata_core_postinst_applies_its_tmpfiles_entry_before_the_reload() {
+    let script = postinst(CORE);
+    let create =
+        r#"systemd-tmpfiles ${DPKG_ROOT:+--root="$DPKG_ROOT"} --create strata.conf || true"#;
+    let guard = r#"if [ -x "$(command -v systemd-tmpfiles)" ]; then"#;
+    assert!(
+        script.contains(guard),
+        "the core postinst does not guard systemd-tmpfiles:\n{script}"
+    );
+    assert!(
+        commands(&script).contains(&create),
+        "the core postinst does not apply strata.conf:\n{script}"
+    );
+    let at = |needle: &str| {
+        script
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} not in:\n{script}"))
+    };
+    let tmp = at(create);
+    let reload = at("systemctl daemon-reload");
+    assert!(
+        tmp < reload,
+        "strata.conf is applied after the daemon-reload:\n{script}"
+    );
+}
+
 #[test]
 fn s3_backend_install_starts_no_service() {
     for name in ["strata-hip", "strata-cuda"] {

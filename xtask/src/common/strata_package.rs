@@ -255,11 +255,15 @@ pub fn core_breaks(release: &str) -> String {
     format!("private-ai-framework-core (<< {release})")
 }
 
-/// The postinst of a package: its maintainer script. The core reloads systemd so the unit is seen; no
-/// package starts a service.
+/// The postinst of a package: its maintainer script. The core applies its tmpfiles.d entry (so /etc/strata
+/// exists now, not at the next boot) and reloads systemd so the unit is seen; no package starts a service.
 pub fn postinst(package: &str) -> String {
     if package == CORE {
-        "#!/bin/sh\nset -e\nif [ -d /run/systemd/system ]; then\n    systemctl daemon-reload\nfi\n"
+        "#!/bin/sh\nset -e\n\
+         if [ -x \"$(command -v systemd-tmpfiles)\" ]; then\n\
+         \x20   systemd-tmpfiles ${DPKG_ROOT:+--root=\"$DPKG_ROOT\"} --create strata.conf || true\n\
+         fi\n\
+         if [ -d /run/systemd/system ]; then\n    systemctl daemon-reload\nfi\n"
             .into()
     } else {
         "#!/bin/sh\nset -e\n# Nothing to start: an instance is started by hand, through the manager.\n".into()
