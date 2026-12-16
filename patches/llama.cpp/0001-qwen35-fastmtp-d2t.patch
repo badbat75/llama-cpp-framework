@@ -1,8 +1,8 @@
 diff --git a/src/models/models.h b/src/models/models.h
-index ebb1f2113..1ea63965e 100644
+index 4c05b7d78..c1d8f9f05 100644
 --- a/src/models/models.h
 +++ b/src/models/models.h
-@@ -2975,6 +2975,7 @@ struct llama_model_qwen3next : public llama_model_base {
+@@ -2988,6 +2988,7 @@ struct llama_model_qwen3next : public llama_model_base {
  
  struct llama_model_qwen35 : public llama_model_base {
      llama_model_qwen35(const struct llama_model_params & params) : llama_model_base(params) {}
@@ -11,7 +11,7 @@ index ebb1f2113..1ea63965e 100644
      void load_arch_tensors(llama_model_loader & ml) override;
      uint32_t graph_nodes_per_tensor() const override { return 32; }
 diff --git a/src/models/qwen35.cpp b/src/models/qwen35.cpp
-index 129f6ddc4..48a8a8471 100644
+index 2746b4310..0e8218354 100644
 --- a/src/models/qwen35.cpp
 +++ b/src/models/qwen35.cpp
 @@ -30,6 +30,35 @@ void llama_model_qwen35::load_arch_hparams(llama_model_loader & ml) {
@@ -50,14 +50,13 @@ index 129f6ddc4..48a8a8471 100644
  void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
      LLAMA_LOAD_LOCALS;
  
-@@ -37,16 +66,33 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
-     const int trunk_flags = nf.trunk;
-     const int mtp_flags   = nf.mtp;
+@@ -39,10 +68,17 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
  
-+    int64_t n_vocab_out = n_vocab;
-+    const ggml_tensor * d2t_meta = ml.get_tensor_meta("d2t");
+     int64_t n_vocab_out = n_vocab;
+     const ggml_tensor * d2t_meta = ml.get_tensor_meta("d2t");
+-    if (ml.load_mtp && nf.trunk != 0 && d2t_meta) {
 +    if ((nf.trunk & TENSOR_NOT_REQUIRED) && d2t_meta) {
-+        n_vocab_out = d2t_meta->ne[0];
+         n_vocab_out = d2t_meta->ne[0];
 +        if (d2t_meta->type != GGML_TYPE_I32 && d2t_meta->type != GGML_TYPE_I64) {
 +            throw std::runtime_error(format("d2t must be I32 or I64, got %s", ggml_type_name(d2t_meta->type)));
 +        }
@@ -65,19 +64,13 @@ index 129f6ddc4..48a8a8471 100644
 +            throw std::runtime_error(format("d2t has %lld entries, expected 1 to %lld",
 +                    (long long) n_vocab_out, (long long) n_vocab));
 +        }
-+        d2t = create_tensor(tn(LLM_TENSOR_D2T), { n_vocab_out }, 0);
+         d2t = create_tensor(tn(LLM_TENSOR_D2T), { n_vocab_out }, 0);
+-        LLAMA_LOG_INFO("%s: QWEN MTP using d2t draft-vocab trim (draft_vocab_size = %lld)\n",
 +        LLAMA_LOG_INFO("%s: QWEN35 MTP using d2t draft-vocab trim (n_vocab_out = %lld)\n",
-+                __func__, (long long) n_vocab_out);
-+    }
-+
-     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
+                 __func__, (long long) n_vocab_out);
+     }
  
-     // output
-     output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), { n_embd }, 0);
- 
-     if (has_lm_head()) {
--        output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED);
-+        output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab_out }, TENSOR_NOT_REQUIRED);
+@@ -55,6 +91,7 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
  
          // if output is NULL, init from the input tok embed
          if (output == NULL) {
@@ -85,25 +78,12 @@ index 129f6ddc4..48a8a8471 100644
              output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, TENSOR_DUPLICATED);
          }
      }
-@@ -667,5 +713,21 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
-     cur = build_lora_mm(head_w, cur);
-     cb(cur, "result_output", -1);
+@@ -693,6 +730,8 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
+         const int64_t n_outputs     = cur->ne[1];
+         const int64_t n_vocab_full  = (int64_t) model.vocab.n_tokens();
  
-+    if (model.d2t) {
-+        const int64_t n_draft_vocab = cur->ne[0];
-+        const int64_t n_outputs     = cur->ne[1];
-+        const int64_t n_vocab_full  = (int64_t) model.vocab.n_tokens();
-+
 +        GGML_ASSERT(model.d2t->ne[0] == n_draft_vocab);
 +
-+        ggml_tensor * logits = ggml_fill(ctx0,
-+                ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab_full, n_outputs), -INFINITY);
-+        cur = ggml_set_rows(ctx0, logits,
-+                ggml_reshape_3d(ctx0, cur,       1,             n_draft_vocab, n_outputs),
-+                ggml_reshape_3d(ctx0, model.d2t, n_draft_vocab, 1,             1));
-+        cur = ggml_reshape_2d(ctx0, cur, n_vocab_full, n_outputs);
-+        cb(cur, "result_output_d2t", -1);
-+    }
-+
-     res->t_logits = cur;
- }
+         ggml_tensor * logits = ggml_fill(ctx0,
+                 ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab_full, n_outputs), -INFINITY);
+         cur = ggml_set_rows(ctx0, logits,

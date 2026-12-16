@@ -9,7 +9,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 
 | Patch | For | Upstream |
 | --- | --- | --- |
-| `0001-qwen35-fastmtp-d2t` | Loads MTP sidecars with a trimmed vocabulary (FastMTP) on `qwen35` | No equivalent |
+| `0001-qwen35-fastmtp-d2t` | Load-time checks on the FastMTP `d2t` sidecar on `qwen35` | Trim itself in v1.2.0 (commit `04b24aa53`, PR #29143); not its checks |
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
@@ -20,9 +20,17 @@ them back is open: see "Decide whether to bring back patches 0002 to 0004" in
 
 ## `0001-qwen35-fastmtp-d2t`
 
-sha256 `128025134b88adafc2262a3b232e95537ef29eaabdeb4134834f08a6316391e9`. Derived from
+sha256 `263aa8cd8e8d687d151c82be4a4fa943686372850d844012da99bc9bfffef874`. Derived from
 [HauhauCS's patch](https://huggingface.co/HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF/resolve/main/HauhauCS-FastMTP-llama.cpp.patch),
-refreshed locally, so it is no longer the publisher's bytes. Refreshed onto `v1.1.1` (2026-12-04):
+refreshed locally, so it is no longer the publisher's bytes. Refreshed onto `v1.2.0` (2026-12-16): upstream
+now carries the d2t trim itself (`src/models/qwen35.cpp` at v1.2.0, commit `04b24aa53`, PR #29143: the
+`d2t` tensor, the `n_vocab_out` sizing and the `graph_mtp` scatter with `ggml_set_rows`, which takes I32
+and I64 indices), so the patch no longer adds the trim. What remains is what upstream lacks: the
+`load_tensors` entry check, the type and length checks, the `output.weight` assert and the `graph_mtp`
+assert. Its `load_arch_tensors` d2t block replaces upstream's block and keeps the patch's log line,
+now `QWEN35 MTP using d2t draft-vocab trim (n_vocab_out = ...)`. Its load condition is the patch's own
+`(nf.trunk & TENSOR_NOT_REQUIRED)`; upstream's is `ml.load_mtp && nf.trunk != 0`.
+Upstream's `qwen35moe.cpp` is untouched by this patch. Earlier, onto `v1.1.1` (2026-12-04):
 the `load_arch_tensors` hunk moved, upstream wrapped the `output` load in `if (has_lm_head())`
 and dropped the `*_s` scale arguments; the patch's `n_vocab_out` and its `d2t` assert now sit
 inside that block. The d2t code is unchanged, the load-time checks and I32 included. Upstream
@@ -34,6 +42,10 @@ target's vocabulary, plus a `d2t` tensor mapping them onto target token ids. Sto
 refuses it at load (`expected 5120, 248320, got 5120, 32768`). The patch sizes the head from `d2t`
 and scatters the draft logits back onto the full vocabulary. Only a file that carries `d2t` takes
 the new path.
+
+**Drop it** when upstream's `qwen35.cpp` checks the d2t entries at load (the range and the type), or when
+the checks are judged not needed. Until then the trim alone is already upstream, and deleting the patch
+drops the checks, which the publisher's version also lacks.
 
 **Keep when refreshing:**
 
@@ -50,11 +62,12 @@ apply to a separate draft file: pin the sidecar to the model's device.
 **Confirming it is live.** At `-lv 4` the loader logs `QWEN35 MTP using d2t draft-vocab trim`.
 Without the patch the load fails, so a server that starts with the sidecar is already evidence.
 
-**Drop it** when upstream supports `d2t` in `qwen35.cpp`.
 
 ## `0005-qwen35-mtp-graph-realloc-pr31415`
 
-sha256 `9345730ea1f76a5eaaf433f441d9cfe902a5bbd91b6c1982a0e2bba1c633fe4b`.
+sha256 `9345730ea1f76a5eaaf433f441d9cfe902a5bbd91b6c1982a0e2bba1c633fe4b`. Applies as is on `v1.2.0`
+(2026-12-16): the `if (ubatch.token)` input choice is still in `qwen35.cpp` (line 561 at v1.2.0),
+and PR #31415 (commit `dc704b74`) is not in the clone.
 [PR #31415](https://github.com/ggml-org/llama.cpp/pull/31415) (commit `dc704b74`), 3-way
 refreshed onto the bundled tag (hence its local `From` hash): upstream moved the `graph_mtp`
 constructor and the `inp->h` line around it, the fix itself is the PR's. Fixes our issue
@@ -77,8 +90,8 @@ and draft acceptance unchanged: it removes the churn and brings no speed at this
 ## `0006-qwen4exp-mtp-graph-realloc`
 
 sha256 `b411f05246ae67544d87ab5d1fbff25debf579c21de0ec80252cb88deb4fb4b5`. Our port of `0005` to
-`src/models/qwen4exp.cpp`, with the same defect and the same fix, refreshed for the bundled tag
-the same way as `0005`.
+`src/models/qwen4exp.cpp`, with the same defect and the same fix. Applies as is on `v1.2.0`
+(2026-12-16): `qwen4exp.cpp` still picks the input with `if (ubatch.token)` (line 622 at v1.2.0).
 
 **Measured** (2x R9700, Swift-Qwen3.8-Flash-Next IQ3_S, 2026-11-01). Draft reallocations over 2
 text requests, an image and 3 more: 0 / 0 / 408 / 336 / 338 / 332 without the patch, 0 with it.
@@ -92,7 +105,9 @@ the `ggml_dup` branch (`token_embd` on a GPU) is untested here.
 
 ## `0007-hf-oauth-token`
 
-sha256 `0b68f9950ba13424bfddbd00393bbc63ebe1ffe941bce6e90c3784d0aba9b728`. Applies after `0006`, on the bundled tag. Our patch, not published.
+sha256 `0b68f9950ba13424bfddbd00393bbc63ebe1ffe941bce6e90c3784d0aba9b728`. Applies after `0006`. Applies as is on
+`v1.2.0` (2026-12-16): `is_valid_hf_token` in `common/hf-cache.cpp` is still the classic-only rule (line 144 at
+v1.2.0). Our patch, not published.
 
 **What it does.** `is_valid_hf_token` in `common/hf-cache.cpp` accepts the classic token only: `hf_`
 and alphanumerics, 37 to 256 bytes. The patch adds an OAuth access token from the device flow:
