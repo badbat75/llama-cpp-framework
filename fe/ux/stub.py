@@ -1202,7 +1202,7 @@ SERVER_DOC = {
         "Threads": None, "ThreadsBatch": 8, "ModelsMax": None, "ModelsMemoryMargin": 512,
         "Webui": True, "WebuiMcpProxy": False, "LogVerbosity": 4, "SaveStateOnShutdown": False, "StateDir": None,
         "RocblasUseHipblaslt": None, "RocmHostMemoryGtt": True, "RocprofAttach": False, "CudaAllreduce": None, "NcclSocketIfname": None, "CudaDisableGraphs": False,
-        "AttnRotDisable": False,
+        "AttnRotDisable": False, "MoeCacheDirectIo": None,
     },
     "defaults": {
         "Port": 9931, "ModelsMax": 4, "ModelsMemoryMargin": 0, "OpencodeBaseUrl": "http://localhost:8580",

@@ -854,16 +854,17 @@ test('26.7: the section is named instance-profile-models-title with its intro un
   expect(before(h2, intro), 'the intro is under the heading').toBe(true)
   expect(
     [...modelsTable(s).querySelectorAll('thead th')].map((th) => text(th)),
-    'the four columns of 90.9 (the Model column joins 26.7 three)',
+    'the five columns of 90.9 and brief 96 (the Model column joins 26.7 three)',
   ).toEqual([
     en('instance-profile-models-column-name'),
     en('instance-profile-models-column-model'),
     en('instance-profile-models-column-placement'),
+    en('instance-profile-models-column-enabled'),
     en('profiles-column-actions'),
   ])
   expect(
     modelsTable(s)
-      .querySelectorAll('thead th')[3]
+      .querySelectorAll('thead th')[4]
       ?.querySelector('.visually-hidden'),
     'the Actions head is the eye-invisible one',
   ).not.toBeNull()

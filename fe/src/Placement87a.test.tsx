@@ -302,9 +302,12 @@ test('87.10: the in-cell copy is read "Placement: ctx 4096, CUDA0, ROCm0, 2 more
 test('87.10: the row keeps its buttons in the Actions cell, after the Placement cell', async () => {
   const row = await rowFor(modelRow(MODEL, FULL))
   const cells = row.querySelectorAll('td')
-  expect(cells, 'the row keeps its four cells (90.9)').toHaveLength(4)
   expect(
-    cells[3].querySelectorAll('button'),
+    cells,
+    'the row keeps its five cells (90.9, Enabled from brief 96.1)',
+  ).toHaveLength(5)
+  expect(
+    cells[4].querySelectorAll('button'),
     'the Actions cell holds the row buttons',
   ).toHaveLength(2)
 })

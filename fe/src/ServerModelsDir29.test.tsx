@@ -33,6 +33,7 @@ const SAVED_KEYS = [
   'LogVerbosity',
   'ModelsMax',
   'ModelsMemoryMargin',
+  'MoeCacheDirectIo',
   'OpencodeApiKey',
   'OpencodeBaseUrl',
   'Port',

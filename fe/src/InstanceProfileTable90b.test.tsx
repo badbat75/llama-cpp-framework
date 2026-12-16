@@ -192,7 +192,7 @@ test('90.9: the section is headed Configurations, the word for what its rows are
   ).toBe(s.querySelector('h2'))
 })
 
-test('90.9: the heads read Configuration, Model, Placement, then the actions column, each a column head', async () => {
+test('90.9: the heads read Configuration, Model, Placement, Enabled (brief 96), then the actions column, each a column head', async () => {
   const { main } = await loaded()
   const s = await section(main)
   const heads = within(s.querySelector('table') as HTMLElement).getAllByRole(
@@ -202,12 +202,13 @@ test('90.9: the heads read Configuration, Model, Placement, then the actions col
     en('instance-profile-models-column-name'),
     en('instance-profile-models-column-model'),
     en('instance-profile-models-column-placement'),
+    en('instance-profile-models-column-enabled'),
     en('profiles-column-actions'),
   ])
   expect(
-    heads.slice(0, 3).map((h) => h.getAttribute('scope')),
-    'the three named heads are column heads',
-  ).toEqual(['col', 'col', 'col'])
+    heads.slice(0, 4).map((h) => h.getAttribute('scope')),
+    'the four named heads are column heads',
+  ).toEqual(['col', 'col', 'col', 'col'])
 })
 
 test('90.9: the first head is Configuration, not Model (the word moves to the second column)', async () => {
@@ -245,7 +246,7 @@ test("90.10: the first cell links the configuration by its name, to its entry pa
   )
 })
 
-test('90.10: a remove confirm row spans all four columns', async () => {
+test('90.10: a remove confirm row spans all five columns', async () => {
   const { main } = await loaded()
   const s = await section(main)
   const minus = document.getElementById(`model-${SHADOW_B}-minus`)
@@ -253,7 +254,7 @@ test('90.10: a remove confirm row spans all four columns', async () => {
   fireEvent.click(minus!)
   await waitFor(() => expect(s.querySelector('tr.confirm-row')).not.toBeNull())
   const cell = s.querySelector('tr.confirm-row td') as HTMLTableCellElement
-  expect(cell.colSpan, 'the confirm cell spans the four columns').toBe(4)
+  expect(cell.colSpan, 'the confirm cell spans the five columns').toBe(5)
 })
 
 // ── 90.11: the Model cell ───────────────────────────────────────────────

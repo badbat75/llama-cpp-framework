@@ -74,6 +74,7 @@ const UNCHANGED = {
   CudaAllreduce: 'nccl',
   CudaDisableGraphs: false,
   AttnRotDisable: false,
+  MoeCacheDirectIo: null,
 }
 
 const REVISION = 'r-1731628800-42'
@@ -1751,6 +1752,8 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
       CudaAllreduce: 'internal',
       CudaDisableGraphs: true,
       AttnRotDisable: false,
+      // 97: the select's default is unset, the key still goes out.
+      MoeCacheDirectIo: null,
     },
   })
 })
@@ -2409,6 +2412,9 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       check(main, 'Memory margin', en('field-default')),
     ],
     ['Memory margin', box(main, 'Memory margin')],
+    // 97: the last row of the Resources card.
+    ['About MoE cache direct I/O', about(en('server-moe-direct-io'))],
+    ['MoE cache direct I/O', select(main, en('server-moe-direct-io'))],
     ['Advanced toggle', toggle('server-advanced')],
     ['About Web UI', about('Web UI')],
     ['Web UI', check(main, 'Web UI', en('server-web-ui-toggle'))],
@@ -3090,4 +3096,275 @@ test('25 GT2.5: the field is a native checkbox named by its label and its own te
     gttField!.parentElement!.className,
     'the same subgroup as hipBLASLt and Profiler attach',
   ).toBe(profiler!.parentElement!.className)
+})
+
+// ── Brief 97 slice 36c: MoE cache direct I/O ───────────────────────────
+// fe/briefs/97-moe-cache-direct-io.md: the server profile key
+// `MoeCacheDirectIo` as a Default / On / Off select (the SelectField of
+// hipBLASLt), the last row of the Resources card, after the memory margin.
+// The wire is null / true / false; an absent key reads as default and a save
+// always sends the key.
+
+/** The MoE cache direct I/O select, by its label. */
+function moe(main: HTMLElement): HTMLSelectElement {
+  return select(main, en('server-moe-direct-io'))
+}
+
+/** Picks the option whose text is `text` (the option value is the form's). */
+function pick(sel: HTMLSelectElement, text: string) {
+  const option = [...sel.options].find((o) => o.textContent === text)
+  expect(option, `an option named ${text}`).toBeDefined()
+  fireEvent.change(sel, { target: { value: option!.value } })
+}
+
+/** The text of the option the select holds. */
+function held(sel: HTMLSelectElement): string | undefined {
+  return sel.options[sel.selectedIndex]?.textContent ?? undefined
+}
+
+/** A field's hint: behind its About toggle, which names it by aria-controls (HintToggle). */
+function hintOf(main: HTMLElement, label: string): HTMLElement {
+  const toggle = within(main).getByRole('button', {
+    name: `${en('field-about')} ${label}`,
+  })
+  const hint = document.getElementById(
+    toggle.getAttribute('aria-controls') ?? '',
+  )
+  expect(hint, `${label}: About names its hint`).not.toBe(null)
+  return hint!
+}
+
+/** A server document whose MoeCacheDirectIo member is absent (an older bff). */
+function docWithoutMoe() {
+  const doc = serverDoc()
+  const values: Record<string, unknown> = { ...doc.values }
+  delete values.MoeCacheDirectIo
+  return { ...doc, values }
+}
+
+test('97 97.1: a Default / On / Off select labelled MoE cache direct I/O is the last row of the Resources card, after the memory margin', async () => {
+  const { main } = await loaded()
+  const card = within(main)
+    .getByRole('heading', { level: 3, name: en('server-resources') })
+    .closest('section.card') as HTMLElement | null
+  expect(card, 'the Resources card').not.toBe(null)
+  const sel = moe(main)
+  expect(card!.contains(sel), 'the select is in the Resources card').toBe(true)
+  expect(
+    [...sel.options].map((o) => o.textContent),
+    'the three options, in order',
+  ).toEqual([en('option-default'), en('option-on'), en('option-off')])
+  const controls = [...card!.querySelectorAll('input, select, textarea')]
+  expect(controls.at(-1), 'the last control of the card').toBe(sel)
+  expect(
+    before(box(main, en('server-memory-margin')), sel),
+    'after the memory margin',
+  ).toBe(true)
+  // The hint sits behind the select's About toggle, as hipBLASLt's does.
+  const hint = hintOf(main, en('server-moe-direct-io'))
+  for (const line of en('server-moe-direct-io-hint').split('\n')) {
+    expect(hint.textContent, 'the hint, line by line').toContain(line)
+  }
+})
+
+test('97 97.2: a null or an absent MoeCacheDirectIo reads as default, true as on, false as off', async () => {
+  const cases: [string, unknown, string][] = [
+    [
+      'the key null',
+      serverDoc({ MoeCacheDirectIo: null }),
+      en('option-default'),
+    ],
+    ['the key absent', docWithoutMoe(), en('option-default')],
+    ['the key true', serverDoc({ MoeCacheDirectIo: true }), en('option-on')],
+    ['the key false', serverDoc({ MoeCacheDirectIo: false }), en('option-off')],
+  ]
+  for (const [what, doc, want] of cases) {
+    const { main } = await loaded({ serverProfile: () => reply(200, doc) })
+    expect(held(moe(main)), what).toBe(want)
+    cleanup()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('97 97.3: default sends MoeCacheDirectIo null, on true, off false, and nothing else in the document changes', async () => {
+  // Each case starts from a value the choice differs from: a save of an
+  // unchanged form is not sent.
+  const cases: [string, boolean | null, boolean | null][] = [
+    [en('option-default'), true, null],
+    [en('option-on'), null, true],
+    [en('option-off'), null, false],
+  ]
+  for (const [text, start, want] of cases) {
+    const { bff, main } = await loaded({
+      serverProfile: () => reply(200, serverDoc({ MoeCacheDirectIo: start })),
+    })
+    pick(moe(main), text)
+    await save(main, bff)
+    expect(bff.to(...PUT)[0]!.body, `${text} sent`).toEqual({
+      revision: REVISION,
+      values: { ...UNCHANGED, MoeCacheDirectIo: want },
+    })
+    cleanup()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('97 97.4: changing the select marks the row changed and enables Save; changing it back un-marks it and sends nothing', async () => {
+  const { bff, main } = await loaded()
+  const sel = moe(main)
+  pick(sel, en('option-on'))
+  expect(described(sel), 'the row is marked changed').toContain(
+    en('field-changed'),
+  )
+  expect(status(main).textContent).toBe(en('save-unsaved'))
+  expect(saveButton(main).getAttribute('aria-disabled')).not.toBe('true')
+  pick(sel, en('option-default'))
+  expect(described(sel), 'back at the read value: not marked').not.toContain(
+    en('field-changed'),
+  )
+  expect(status(main).textContent).toBe('')
+  expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
+  expect(bff.to(...PUT)).toHaveLength(0)
+})
+
+test('97 97.5: the select is enabled whatever the other fields hold', async () => {
+  const { main } = await loaded({
+    serverProfile: () =>
+      reply(
+        200,
+        serverDoc({
+          Webui: false,
+          SaveStateOnShutdown: false,
+          MoeCacheDirectIo: true,
+        }),
+      ),
+  })
+  expect(moe(main).disabled, 'not disabled by the other switches').toBe(false)
+})
+
+test('97 97.7: a saved On is kept in the row, and the save is answered as hipBLASLt is', async () => {
+  // The same save of a hipBLASLt change and of this one: the status line and
+  // the restart offers must be the same.
+  const savedWith = async (label: string) => {
+    const { bff, main } = await loaded({
+      serverProfileSave: () =>
+        reply(200, { revision: 'r-2', running: ['default'], notConverged: [] }),
+    })
+    pick(select(main, label), en('option-on'))
+    await save(main, bff)
+    // With a running instance the bar shows the offers beside the status, so
+    // the status line is the first section status, not the only one.
+    const line = () => sectionStatuses(main)[0]!
+    await waitFor(() => expect(line().textContent).not.toBe(en('save-unsaved')))
+    const offers = within(main).queryAllByRole('button', {
+      name: new RegExp(`^${en('restart-offer-button', '').trim()}`),
+    })
+    const result = {
+      status: line().textContent,
+      offers: offers.length,
+      held: held(select(main, label)),
+    }
+    cleanup()
+    vi.unstubAllGlobals()
+    return result
+  }
+  const hip = await savedWith('hipBLASLt')
+  const moeSaved = await savedWith(en('server-moe-direct-io'))
+  expect(moeSaved.held, 'the row keeps the chosen word').toBe(en('option-on'))
+  expect(moeSaved.status, 'the status as hipBLASLt').toBe(hip.status)
+  expect(moeSaved.offers, 'the restart offers as hipBLASLt').toBe(hip.offers)
+})
+
+test('97 97.8: a 422 not-one-of naming MoeCacheDirectIo shows its text under the select, marks it, takes the focus and alerts in the bar', async () => {
+  const { bff, main } = await loaded({
+    serverProfileSave: () =>
+      reply(422, {
+        key: 'not-one-of',
+        args: ['MoeCacheDirectIo', 'yes', 'true, false'],
+        field: 'MoeCacheDirectIo',
+      }),
+  })
+  pick(moe(main), en('option-on'))
+  await save(main, bff)
+  const text = en('api-not-one-of', 'MoeCacheDirectIo', 'yes', 'true, false')
+  await within(main).findByText(en('save-refused', text))
+  expectError(moe(main), text, 'MoE cache direct I/O')
+  expect(document.activeElement, 'the first error takes the focus').toBe(
+    moe(main),
+  )
+  expectAlert(main, en('save-refused', text))
+  // The draft is kept.
+  expect(held(moe(main)), 'the chosen word stays').toBe(en('option-on'))
+})
+
+test('97 97.8 (b): a 422 naming another field leaves the MoE select unmarked and its draft as it was', async () => {
+  const { bff, main } = await loaded({
+    serverProfileSave: () =>
+      reply(422, {
+        key: 'not-whole-number-in-range',
+        args: ['ThreadsBatch', '17', '1', '32'],
+        field: 'ThreadsBatch',
+      }),
+  })
+  pick(moe(main), en('option-off'))
+  type(box(main, 'Batch threads'), '17')
+  await save(main, bff)
+  const text = en(
+    'api-not-whole-number-in-range',
+    'ThreadsBatch',
+    '17',
+    '1',
+    '32',
+  )
+  await within(main).findByText(en('save-refused', text))
+  expectNoError(moe(main), 'the MoE select')
+  expect(held(moe(main)), 'the draft kept').toBe(en('option-off'))
+})
+
+test('97 97.9: a document without the key (an older bff) reads as default and a save sends MoeCacheDirectIo null', async () => {
+  const { bff, main } = await loaded({
+    serverProfile: () => reply(200, docWithoutMoe()),
+  })
+  expect(held(moe(main)), 'reads as default').toBe(en('option-default'))
+  editPort(main)
+  await save(main, bff)
+  expect(bff.to(...PUT)[0]!.body, 'the key is sent as null').toEqual({
+    revision: REVISION,
+    values: { ...UNCHANGED, ThreadsBatch: 17 },
+  })
+  expectNoAlert(main, 'no refusal')
+})
+
+test('97 97.10: a change is a draft: nothing is written until Save, and the control is a native select', async () => {
+  const { bff, main } = await loaded()
+  const sel = moe(main)
+  expect(sel.tagName, 'a native select').toBe('SELECT')
+  pick(sel, en('option-on'))
+  await act(async () => {})
+  expect(bff.to(...PUT), 'no write before Save').toHaveLength(0)
+  expect(status(main).textContent).toBe(en('save-unsaved'))
+  await save(main, bff)
+  expect(bff.to(...PUT)).toHaveLength(1)
+})
+
+test('97 97.11: the select is named by its label, described by its hint, and announces the chosen word', async () => {
+  const { main } = await loaded()
+  const sel = within(main).getByRole('combobox', {
+    name: en('server-moe-direct-io'),
+  })
+  expect(sel).toBe(moe(main))
+  expect(hintOf(main, en('server-moe-direct-io')).textContent).toContain(
+    en('server-moe-direct-io-hint').split('\n')[0]!,
+  )
+  pick(sel as HTMLSelectElement, en('option-off'))
+  expect(held(sel as HTMLSelectElement), 'the chosen word').toBe(
+    en('option-off'),
+  )
+})
+
+test('97 97.13: the select uses the same classes as the hipBLASLt select: no class or token of its own', async () => {
+  const { main } = await loaded()
+  expect(moe(main).className, 'the select class').toBe(
+    select(main, 'hipBLASLt').className,
+  )
 })

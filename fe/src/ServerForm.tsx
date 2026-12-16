@@ -99,6 +99,7 @@ type Draft = {
   ThreadsBatch: Boxed
   ModelsMax: Boxed
   ModelsMemoryMargin: Boxed
+  MoeCacheDirectIo: string
   Webui: boolean
   WebuiMcpProxy: boolean
   LogVerbosity: string
@@ -132,6 +133,7 @@ const CARD_OF: Record<Key, string> = {
   ThreadsBatch: 'resources',
   ModelsMax: 'resources',
   ModelsMemoryMargin: 'resources',
+  MoeCacheDirectIo: 'resources',
   Webui: 'advanced',
   WebuiMcpProxy: 'advanced',
   LogVerbosity: 'advanced',
@@ -186,6 +188,11 @@ function oneOf(value: unknown, known: string[]): string {
   return typeof value === 'string' && known.includes(value) ? value : 'default'
 }
 
+/** The MoE cache direct I/O select: `true` on, `false` off, else (null or no key) default. */
+function directIo(value: unknown): string {
+  return value === true ? 'on' : value === false ? 'off' : 'default'
+}
+
 /** The controls of the values `v`. The address is the instance's (26.14), so
  * the form holds no Port and no Bind to. */
 function fromValues(v: Keys, d: Keys): Draft {
@@ -197,6 +204,7 @@ function fromValues(v: Keys, d: Keys): Draft {
     ThreadsBatch: auto(v.ThreadsBatch),
     ModelsMax: withDefault(v.ModelsMax, d.ModelsMax),
     ModelsMemoryMargin: withDefault(v.ModelsMemoryMargin, d.ModelsMemoryMargin),
+    MoeCacheDirectIo: directIo(v.MoeCacheDirectIo),
     Webui: v.Webui == null || v.Webui === true,
     WebuiMcpProxy: v.WebuiMcpProxy === true,
     LogVerbosity: logLevel(v.LogVerbosity),
@@ -326,6 +334,8 @@ function toValues(d: Draft): Keys {
     ThreadsBatch: number(d.ThreadsBatch),
     ModelsMax: number(d.ModelsMax),
     ModelsMemoryMargin: number(d.ModelsMemoryMargin),
+    MoeCacheDirectIo:
+      d.MoeCacheDirectIo === 'default' ? null : d.MoeCacheDirectIo === 'on',
     Webui: d.Webui,
     WebuiMcpProxy: d.WebuiMcpProxy,
     LogVerbosity: Number(d.LogVerbosity),
@@ -1241,6 +1251,20 @@ export default function ServerForm({
           text={shownBox(v.ModelsMemoryMargin, d.ModelsMemoryMargin)}
           onTick={tick('ModelsMemoryMargin')}
           onText={text('ModelsMemoryMargin')}
+        />
+        <SelectField
+          id={`${fid}-MoeCacheDirectIo`}
+          changed={isChanged('MoeCacheDirectIo')}
+          error={errors.MoeCacheDirectIo}
+          label={t('server-moe-direct-io')}
+          hint={t('server-moe-direct-io-hint')}
+          options={[
+            { value: 'default', text: t('option-default') },
+            { value: 'on', text: t('option-on') },
+            { value: 'off', text: t('option-off') },
+          ]}
+          value={v.MoeCacheDirectIo}
+          onChange={(s) => edit('MoeCacheDirectIo', s)}
         />
       </Card>
       <Card title={t('server-advanced')} {...folding('advanced')}>

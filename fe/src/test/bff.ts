@@ -283,6 +283,18 @@ export const EN: Record<string, string> = {
   'instance-profile-models-column-model': 'Model',
   'instance-profile-model-inline': 'Model: {0}',
   'instance-profile-models-column-placement': 'Placement',
+  'instance-profile-models-column-enabled': 'Enabled',
+  'instance-profile-model-enabled-switch': 'Serve {0}',
+  'instance-profile-model-enabled-on': 'On',
+  'instance-profile-model-enabled-off': 'Off',
+  'instance-profile-model-enabling': 'Enabling {0}…',
+  'instance-profile-model-disabling': 'Disabling {0}…',
+  'instance-profile-model-enabled-done': '{0} is enabled.',
+  'instance-profile-model-disabled-done': '{0} is disabled.',
+  'api-instance-profile-model-several':
+    'More than one configuration of this instance profile has that name, so the switch cannot tell which one to write. Rename one of them first.',
+  'instance-profile-models-all-disabled':
+    'Every configuration here is disabled: clients see no model from this instance profile.',
   'instance-profile-placement-default': "llama.cpp's defaults",
   'instance-profile-placement-count': '{0} settings',
   'instance-profile-placement-count-one': '1 setting',
@@ -493,6 +505,15 @@ export const EN: Record<string, string> = {
   'option-none': 'none',
   'server-network': 'Network',
   'server-resources': 'Resources',
+  'server-moe-direct-io': 'MoE cache direct I/O',
+  'server-moe-direct-io-hint':
+    'Chooses how llama.cpp reads the MoE experts that stay in the model file when the MoE cache is on. Direct I/O reads them from disk without filling the page cache; the alternative is memory mapping.\n' +
+    'It only matters for MoE models with a MoE cache above 0 (set per model profile) whose experts are not loaded in memory.\n' +
+    "default = don't set the variable: llama.cpp chooses, and uses direct I/O when those experts are larger than about 1.2 times the available memory.\n" +
+    'on = always direct I/O. It helps only on a filesystem that supports direct reads; on one that does not (ntfs3 was measured), llama.cpp falls back to memory mapping and writes that in the log.\n' +
+    'off = never direct I/O.\n' +
+    'Applies to every instance that uses this server profile, at its next restart.\n' +
+    'Variable: LLAMA_MOE_CACHE_DIRECT_IO',
   // Brief 27, slice R5 (section 2): the GPUs of a server profile.
   'server-devices': 'GPUs',
   'server-devices-hint':
@@ -3299,6 +3320,7 @@ export function serverDoc(
       CudaAllreduce: 'nccl',
       CudaDisableGraphs: false,
       AttnRotDisable: null,
+      MoeCacheDirectIo: null,
       ...values,
     },
     defaults: {
@@ -4053,6 +4075,19 @@ export type BffOptions = {
     init?: RequestInit,
   ) => Response | Promise<Response>
   /**
+   * PUT /api/profiles/instance/{p}/models/{m}/enabled (brief 96 section 5; the
+   * route of STEP 35c): the reply to the n-th switch of the entry (from 1),
+   * given the parsed body `{"enabled"}`. Default 200 with the affected answer,
+   * nothing running.
+   */
+  instanceProfileEntryEnabled?: (
+    body: unknown,
+    profile: string,
+    entry: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
    * POST /api/instances (brief 16, 16 17c.4): the reply to the n-th create
    * (from 1), given the parsed body `{"engine","id","serverProfile"}`.
    * Default 201 `{"id": <the body's id>}`, the reply the app lands on.
@@ -4545,6 +4580,24 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(
         options.instanceProfileModelRemove
           ? options.instanceProfileModelRemove(profile, model, n, init)
+          : reply(200, { running: [], notConverged: [] }),
+      )
+    }
+    // The switch of one entry (brief 96, 35c): its own route, matched before
+    // the entry route below, whose model part would take the `/enabled` suffix.
+    const instanceProfileEntryEnabled =
+      /^PUT \/api\/profiles\/instance\/([^/]+)\/models\/([^/]+)\/enabled$/.exec(
+        route,
+      )
+    if (instanceProfileEntryEnabled) {
+      const profile = decodeURIComponent(instanceProfileEntryEnabled[1]!)
+      const entry = decodeURIComponent(instanceProfileEntryEnabled[2]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path === path,
+      ).length
+      return Promise.resolve(
+        options.instanceProfileEntryEnabled
+          ? options.instanceProfileEntryEnabled(body, profile, entry, n, init)
           : reply(200, { running: [], notConverged: [] }),
       )
     }

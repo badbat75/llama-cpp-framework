@@ -898,6 +898,20 @@ main > * {
   .instance-profile-models td {
     padding: var(--space-2);
   }
+
+  /* Brief 96.10: below 480 px the Enabled cell shows its switch alone. The word
+     goes (the role and the knob carry the state, and the switch keeps its
+     name), and the cell's side padding is --space-1, so the configuration's
+     cell keeps 120 px at 320 px. */
+  .instance-profile-models th:nth-child(4),
+  .instance-profile-models td:nth-child(4) {
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
+  }
+
+  .instance-profile-models td:nth-child(4) .check > span {
+    display: none;
+  }
 }
 
 /* Wide: the nav is a fixed column; no Menu button, and no divider between it
@@ -1246,6 +1260,13 @@ tr:last-child td {
 
 .placement-inline,
 .model-inline {
+  color: var(--muted);
+}
+
+/* Brief 96.8: a configuration whose switch is off reads muted, its name link
+   included (the link keeps its underline); the state is also the Off word. */
+.instance-profile-models tr[data-enabled='false'] > td,
+.instance-profile-models tr[data-enabled='false'] a {
   color: var(--muted);
 }
 

@@ -203,7 +203,7 @@ every refusal names the field.
 
 A toggle per configuration (Shadow) in the web UI; an off configuration is not served by llama-server and not listed by the gateway, and keeps its settings. Design: ARCHITECTURE.md "Switching a Shadow off" (entry key `enabled = false`, new verb `SetInstanceProfileShadowEnabled`, PROTOCOL 16, `PUT /api/profiles/instance/{p}/models/{m}/enabled`); brief 96 (`fe/briefs/96-configuration-enabled.md`). Coordinator's calls on the open choices, taking the recommendations (user away from the questions): takes effect at the next restart; switching off the last configuration is allowed; a profile copy carries the off state; the switch sits in the table row and on the entry page; the instance profiles list counts every configuration, off ones included.
 
-- 35d web UI: brief 96 (two sub-slices, A 96.1-96.13 and B 96.14-96.25).
+- 35d web UI: brief 96 sub-slice B (96.14-96.25: the configuration page's switch, Used by, the UX check states and the stub). Sub-slice A (the table) is done. Later: long names wrap every few characters in the 122 px first cell at 320 px (designer, 2026-12-16).
 - 35e docs: api contract, crates/bff/README.md, crates/README.md.
 
 Done when: the five slices are closed and deployed, and on this node an off configuration is gone from `models@<id>.ini` after a restart and back after switching it on.
@@ -212,7 +212,7 @@ Done when: the five slices are closed and deployed, and on this node an off conf
 
 After step 35. Let an administrator set llama.cpp's runtime environment switch `LLAMA_MOE_CACHE_DIRECT_IO` from the web UI (`1` direct I/O, `0` mmap, unset llama.cpp decides; read in `src/llama-moe-cache.cpp` of v1.2.0). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server; on ntfs3 the first direct read failed and llama.cpp fell back to mmap. The reader's 8 threads are a constant (`n_threads = 8`), not settable without a patch. Design: ARCHITECTURE.md "llama.cpp's environment switches: `MoeCacheDirectIo`": a typed tri-state `[Server] MoeCacheDirectIo` of the server profile (per instance is the finest scope: the router's preset children inherit its environment, so not per Shadow), exported by `launch::env_vars`, written through the existing server profile write (no new verb, no protocol change), effective at the instance's restart. `LLAMA_MOE_CACHE_IN_GRAPH` waits (same four touch points when asked).
 
-- 36c web UI (the bff carries the key as a bool `true`/`false`/`null`, like `RocmHostMemoryGtt`, not the design's `Tri` words: coordinator, 2026-12-16): the designer's brief (one Default / On / Off control on the server profile form, with the facts in the design record), then the control.
+- 36c later (designer advice, 2026-12-16): fold the hint's on/off lines into one, say "whose experts are read from the model file", and a llama.cpp subgroup in the Resources card if more of llama.cpp's environment switches arrive.
 - 36d docs: api contract, crates/bff/README.md, crates/README.md.
 
 Done when: the four slices are closed and deployed, and on this node an instance whose server profile says `MoeCacheDirectIo = false` logs `direct I/O off (LLAMA_MOE_CACHE_DIRECT_IO)` after its restart (on the GPUs: the user's go-ahead).

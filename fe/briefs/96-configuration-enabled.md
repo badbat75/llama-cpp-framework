@@ -117,7 +117,8 @@ shows the refusal in the section's existing alert (`role="alert"`, the page's `f
 `{key, args}`: 401 `session-required` with the Sign in button the page already keeps (the Switch shows the last
 read state, as the Gateway's does); 403 (not in `pai`) its
 existing key; 404 `no-instance-profile-model` (the entry went: the page reads again and the row goes); 409
-`stale-revision` (reads again, keeps the user's other edits, says so as the other writes do); any 422 or 5xx its key
+`instance-profile-model-several` (the route takes no revision, so there is no `stale-revision` here; the key's text
+`api-instance-profile-model-several` names the cause: two configurations share the name; the Switch goes back); any 422 or 5xx its key
 or the generic failure. Nothing is written twice and no row changes but the refused one.
 
 **96.10 320 px.** At 320 px and 100 % text: no sideways scroll of the page (1.4.10:
@@ -218,7 +219,7 @@ Whatever the route is, the page needs: (a) a boolean `enabled` (absent = true) o
 page's read (the rows' `values` already carry the other keys, so the key may be read from `values` as the Placement
 column does), on the entry's GET, and on each item of the model profile document's `shadows`; (b) one write that
 enables or disables one entry, answering as the entry writes do (`revision`, `running`, `notConverged`) and refusing
-as they do (401, 403, 404 `no-instance-profile-model`, 409 `stale-revision`); (c) that the key is not one of the entry
+as they do (401, 403, 404 `no-instance-profile-model`, 409 `instance-profile-model-several`; no revision, so no `stale-revision`); (c) that the key is not one of the entry
 form's editable keys, or, if it is (it is a key in `values`), that the entry's Save never sends it back as a stale
 value: the form must not overwrite an enable written a moment ago by the Switch. The tests pin the contract through
 `setEntryEnabled` and a stubbed fetch until the route is fixed; the coordinator tells the tester the route.

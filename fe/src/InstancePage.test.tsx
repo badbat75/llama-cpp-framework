@@ -46,7 +46,14 @@ const CARDS: [string, string[]][] = [
   ['server-network', ['Base URL', 'API key']],
   [
     'server-resources',
-    ['CPU threads', 'Batch threads', 'Max models', 'Memory margin'],
+    [
+      'CPU threads',
+      'Batch threads',
+      'Max models',
+      'Memory margin',
+      // 97: the last row, the MoE cache direct I/O select.
+      'MoE cache direct I/O',
+    ],
   ],
   ['server-advanced', ['Web UI', 'Web UI MCP proxy', 'Log level']],
   ['server-snapshots', ['Save on shutdown', 'Snapshot folder']],
@@ -1210,6 +1217,8 @@ const TAB_PATH_FORM = [
     [about('Batch threads'), en('field-auto'), 'Batch threads'],
     [about('Max models'), en('option-default')],
     [about('Memory margin'), en('option-default'), 'Memory margin'],
+    // 97: the MoE cache direct I/O select, the Resources card's last row.
+    [about('MoE cache direct I/O'), 'MoE cache direct I/O'],
     [en('server-advanced'), about('Web UI'), en('server-web-ui-toggle')],
     [about('Web UI MCP proxy'), en('server-mcp-proxy-toggle')],
     [about('Log level'), 'Log level'],

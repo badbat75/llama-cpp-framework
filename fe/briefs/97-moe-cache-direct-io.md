@@ -24,7 +24,7 @@ the filesystem.
 
 - **97.1** A row labelled `server-moe-direct-io` is the last row of the Resources card: a `SelectField` with exactly
   three options in this order: `option-default` ("default"), `option-on` ("on"), `option-off` ("off"). It has a
-  visible label and the hint below it (`SelectField`'s own layout, as hipBLASLt; 1.3.1, 3.3.2).
+  visible label and an About toggle after it that discloses the hint (`LabelField` in `Field.tsx`, as hipBLASLt; 1.3.1, 3.3.2).
 - **97.2** Read: `null` (or the key absent from the reply) shows "default"; `true` shows "on"; `false` shows "off".
 - **97.3** Save: "default" sends `MoeCacheDirectIo: null` (the key is present, as hipBLASLt sends `null`), "on" sends
   `true`, "off" sends `false`. Nothing else in the document changes because of the control.
@@ -58,14 +58,14 @@ the filesystem.
 
 ## 4. Keyboard, screen reader, 320 px, dark
 
-- **97.10** Keyboard: the select is one Tab stop, in DOM order after the memory margin field and before the card's
+- **97.10** Keyboard: the select is one Tab stop (the About button is another, right after the label), in DOM order after the memory margin field and before the card's
   end; arrow keys and typing the first letter change it as any native select; no key writes anything until Save
   (3.2.2 On Input). The playbook's "a select whose change writes needs a button" does not apply: the change is a
   draft.
-- **97.11** Screen reader: the select's accessible name is the label text; the hint is its description
-  (`aria-describedby`, as every `SelectField`); the chosen option is announced as its word; an error is announced
-  when it appears (4.1.3). All three are `SelectField`'s, so a test needs only to find the select by its label and
-  read its description.
+- **97.11** Screen reader: the select's accessible name is the label text; the hint is NOT its description: it sits
+  behind the About button (`aria-expanded`, `aria-controls` to the hint, name carrying the label), closed at first,
+  opened with Enter or Space; the chosen option is announced as its word; an error is announced when it appears
+  (4.1.3). A test finds the select by its label, the About button by its name, and reads the hint after opening.
 - **97.12** 320 px and 200 % text: no sideways scroll; label, select and hint stack as the neighbouring selects do
   (1.4.10, 1.4.4); the hint wraps with the page's body wrapping, its long variable name last line included.
 - **97.13** Dark and forced colours: the select, its focus ring and the changed mark use the existing tokens only;

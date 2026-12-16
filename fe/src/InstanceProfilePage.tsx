@@ -53,6 +53,7 @@ import {
   modelProfileHref,
   serverProfileHref,
 } from './route.ts'
+import { setEntryEnabled } from './entryEnabled.ts'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
@@ -75,6 +76,8 @@ type Entry = {
   shadowOf?: { id: string; name: string }
   keys: number
   values?: Record<string, string>
+  /** The configuration's switch (brief 96): absent in a reply means enabled. */
+  enabled: boolean
 }
 
 /** What one profile's read gave: the head's facts and the two sections' file,
@@ -225,19 +228,25 @@ async function write(
             body: JSON.stringify(body),
           }),
     })
-    const gone = sessionRefusal(reply)
-    if (gone !== null) return { ok: false, ...gone }
-    // The three writes carry no revision (section 3, the coordinator's ruling
-    // after api-contract.md IP4), so no answer here is a `stale-revision`: the
-    // refusals that say the page is behind are the keyed ones of `keys`.
-    if (!reply.ok) return { ok: false, ...refusalOf(profile, reply, keys) }
-    return {
-      ok: true,
-      running: runningIds(reply.body),
-      unfit: rowsOf(reply.body),
-    }
+    return writtenOf(reply, profile, keys)
   } catch {
     return { ok: false, ...FAILED }
+  }
+}
+
+/** The answer of one of the three writes, read as every write of the page reads
+ *  it: the session's answers, the refusal of `keys`, or the ids it says run. The
+ *  writes carry no revision (section 3, the coordinator's ruling after
+ *  api-contract.md IP4), so no answer here is a `stale-revision`: the refusals
+ *  that say the page is behind are the keyed ones of `keys`. */
+function writtenOf(reply: Reply, profile: string, keys: RefusalKeys): Written {
+  const gone = sessionRefusal(reply)
+  if (gone !== null) return { ok: false, ...gone }
+  if (!reply.ok) return { ok: false, ...refusalOf(profile, reply, keys) }
+  return {
+    ok: true,
+    running: runningIds(reply.body),
+    unfit: rowsOf(reply.body),
   }
 }
 
@@ -402,6 +411,7 @@ async function readProfile(id: string): Promise<Answer> {
                   shadowOf: shadowOfOf(entry.shadowOf),
                   keys: count(entry.keys),
                   values: valuesOf(entry.values),
+                  enabled: entry.enabled !== false,
                 },
               ]
             : [],
@@ -1642,11 +1652,89 @@ function ModelSection({
     setAnotherBusy(false)
   }
 
+  // The switches (brief 96): the state a write set, which the rows show until
+  // the page reads the models again (96.7); a read gives new models and so
+  // clears them. The rows whose write is out are held (96.4), and a second
+  // toggle of such a row waits, read from the ref before the state lands.
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const [flips, setFlips] = useState<Record<string, boolean>>({})
+  const [seenModels, setSeenModels] = useState(models)
+  if (seenModels !== models) {
+    setSeenModels(models)
+    setFlips({})
+  }
+  const [switching, setSwitching] = useState<string[]>([])
+  const switchInFlight = useRef(new Set<string>())
+  const shownOn = (entry: Entry) => flips[entry.id] ?? entry.enabled
+
+  /** One switch's write (96.4): the asked state shows at once, the answer
+   *  leaves it, and a refusal puts back the state the row showed before. */
+  const toggle = async (entry: Entry, on: boolean) => {
+    if (switchInFlight.current.has(entry.id)) return
+    const was = shownOn(entry)
+    const name = rowName(entry)
+    switchInFlight.current.add(entry.id)
+    setSwitching((ids) => [...ids, entry.id])
+    setFlips((f) => ({ ...f, [entry.id]: on }))
+    offer.answer([])
+    setUnfit([])
+    setAlert(null)
+    setStatus(
+      on
+        ? t('instance-profile-model-enabling', name)
+        : t('instance-profile-model-disabling', name),
+    )
+    const result = await setEntryEnabled(profile, entry.id, on).then(
+      (reply) =>
+        writtenOf(reply, profile, {
+          'no-instance-profile-model': {
+            words: () => t('api-no-instance-profile-model', name),
+            field: '',
+            // The 404 says the entry is gone: the page reads the models again.
+            reread: true,
+          },
+          'instance-profile-model-several': {
+            words: () => t('api-instance-profile-model-several'),
+            field: '',
+          },
+        }),
+      () => ({ ok: false as const, ...FAILED }),
+    )
+    if (result.ok) {
+      setStatus(
+        on
+          ? t('instance-profile-model-enabled-done', name)
+          : t('instance-profile-model-disabled-done', name),
+      )
+      offer.answer(result.running)
+      setUnfit(result.unfit)
+    } else {
+      setStatus('')
+      // Put the row back only while the state it shows is still this write's:
+      // a read that brought new models cleared the flips (96.9).
+      setFlips((f) => (f[entry.id] === on ? { ...f, [entry.id]: was } : f))
+      setAlert({ text: result.text, signIn: result.signIn })
+      document.getElementById(`${rowId(entry.id)}-enabled`)?.focus()
+      if (result.reread) {
+        // The row may be gone with the read: the focus goes to the Models
+        // heading then, never to the body.
+        const kept = await onChanged()
+        headingRef.current?.focus()
+        if (!kept)
+          setAlert((now) => now ?? { text: t('request-failed'), signIn: false })
+      }
+    }
+    switchInFlight.current.delete(entry.id)
+    setSwitching((ids) => ids.filter((id) => id !== entry.id))
+  }
+
   const showTable = models.length > 0
 
   return (
     <section>
-      <h2>{t('instance-profile-models-title')}</h2>
+      <h2 ref={headingRef} tabIndex={-1}>
+        {t('instance-profile-models-title')}
+      </h2>
       <p className="intro">{t('instance-profile-models-intro')}</p>
       {/* With no entry the section says so in place of a table (26.7), the add
           following the line. The row of a remove leaving goes with the read, so
@@ -1663,6 +1751,9 @@ function ModelSection({
                 <th scope="col">
                   {t('instance-profile-models-column-placement')}
                 </th>
+                <th scope="col">
+                  {t('instance-profile-models-column-enabled')}
+                </th>
                 {/* The column of the row's actions (22 D4.23): its word is for
                     a reader, so the column is announced; the eye sees no
                     heading over an icon. */}
@@ -1676,7 +1767,7 @@ function ModelSection({
             <tbody>
               {models.map((entry) => (
                 <Fragment key={entry.id}>
-                  <tr>
+                  <tr data-enabled={shownOn(entry) ? 'true' : 'false'}>
                     <td>
                       <a
                         id={`${rowId(entry.id)}-link`}
@@ -1709,6 +1800,29 @@ function ModelSection({
                       </a>
                     </td>
                     <td>{placementCell(entry)}</td>
+                    <td>
+                      <span className="check">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          id={`${rowId(entry.id)}-enabled`}
+                          aria-label={t(
+                            'instance-profile-model-enabled-switch',
+                            rowName(entry),
+                          )}
+                          checked={shownOn(entry)}
+                          aria-disabled={
+                            switching.includes(entry.id) || undefined
+                          }
+                          onChange={(e) => void toggle(entry, e.target.checked)}
+                        />
+                        <span aria-hidden="true">
+                          {shownOn(entry)
+                            ? t('instance-profile-model-enabled-on')
+                            : t('instance-profile-model-enabled-off')}
+                        </span>
+                      </span>
+                    </td>
                     <td>
                       <button
                         type="button"
@@ -1760,7 +1874,7 @@ function ModelSection({
                     // (22 D4.4): the question that names the row, the red verb
                     // then Cancel, the alert where the refusal answers.
                     <ConfirmRow
-                      columns={4}
+                      columns={5}
                       question={t(
                         'instance-profile-models-remove-question',
                         rowName(entry),
@@ -1803,6 +1917,10 @@ function ModelSection({
             </tbody>
           </table>
         </div>
+      )}
+      {/* 96.12: a standing fact after the table, not an alert or a live region. */}
+      {showTable && models.every((entry) => !shownOn(entry)) && (
+        <p>{t('instance-profile-models-all-disabled')}</p>
       )}
       {/* The add, after the table's place (26.8): the button opens the form;
           Cancel and Escape close it, and a press while the form is open leaves

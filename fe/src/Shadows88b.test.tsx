@@ -263,7 +263,7 @@ test('88.12: Add another Shadow says it is expanded only while its form is open'
 
 // ── 88.13: the form in place ────────────────────────────────────────────
 
-test('88.13: the form opens right after its row, in one cell spanning the four columns', async () => {
+test('88.13: the form opens right after its row, in one cell spanning the five columns', async () => {
   const { main } = await loaded()
   const form = await openAnother(main, SHADOW_A, 'Qwen3-27B')
   const tr = form.closest('tr')
@@ -272,8 +272,8 @@ test('88.13: the form opens right after its row, in one cell spanning the four c
     tr!.previousElementSibling?.querySelector(`#model-${SHADOW_A}-link`),
     'the row before it is the Shadow it adds to',
   ).not.toBeNull()
-  // Brief 90.10: the form row spans all four columns, the Model column of 90.11 included.
-  expect(form.closest('td')?.getAttribute('colspan')).toBe('4')
+  // Brief 90.10: the form row spans all five columns (brief 96.1 adds Enabled), the Model column of 90.11 included.
+  expect(form.closest('td')?.getAttribute('colspan')).toBe('5')
 })
 
 test('88.13: the form is labelled by its h3 heading, which names the original model', async () => {
