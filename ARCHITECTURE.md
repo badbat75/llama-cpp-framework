@@ -62,7 +62,7 @@ which owns the instance services' lifecycle on repair and uninstall). The framew
   [crates/README.md](crates/README.md#through-the-manager-linux-windows): the unauthenticated reads,
   the guarded verbs, their `<Method>As` forms for a user the bff vouches for ("Acting for a signed-in
   user"), `Authenticate`, the compare and swap `WriteFileIf` ("Saving the server file from the web")
-  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (15 at this
+  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (16 at this
   writing; the constant's doc comment is the ledger of each bump). The retired verbs
   `SetModelProfile`, `SetServerProfile` and the association verbs left with `assignments.ini` (IP4f,
   3a378163). The client works over any `Read + Write` stream.
@@ -2609,7 +2609,7 @@ too. **Decision (user, 2026-11-24): both variables on every instance, every back
   Playwright runs and a cargo build. How to check a running instance: `/proc/<pid>/environ` holds both;
   `/sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms` stays flat under load.
 
-### llama.cpp's environment switches: `MoeCacheDirectIo` (`PLAN.md` step 36, user 2026-12-16): designed, not built
+### llama.cpp's environment switches: `MoeCacheDirectIo` (`PLAN.md` step 36, user 2026-12-16): built 2026-12-16 (36a and 36b cf299bd3, 36c 145f120d); the check on the GPUs not run
 
 **The requirement** (user, 2026-12-16): an administrator sets llama.cpp's runtime switch
 `LLAMA_MOE_CACHE_DIRECT_IO` from the web UI, the first entry of an allowlist: `1` forces direct I/O,
@@ -2675,8 +2675,12 @@ come later if the list grows, and (a)'s keys would then be its first entries.
   (`bench/exec.rs`) and the bench record's `env` (`bench/record.rs`) carry it with no further change.
 - **When it takes effect**: at the instance's restart. A save re-renders `launch@<id>.ini`, and a
   running instance shows pending restart ("Convergence"); nothing restarts on its own.
-- **The bff**: one entry in `server.rs` `FIELDS`, kind `Tri` (`"on"`, `"off"`, `null`), as
-  `RocblasUseHipblaslt`; both server document routes carry it. No new route.
+- **The bff**: one entry in `server.rs` `FIELDS`, kind `Bool` (`true`, `false`, `null`), as
+  `RocmHostMemoryGtt`; both server document routes carry it. No new route. As built (coordinator
+  decision, 2026-12-16): the design first said kind `Tri` (`"on"`, `"off"`, `null`), as
+  `RocblasUseHipblaslt`; the bool is the shape the other boolean switches of the document already have,
+  and `null` stays the unset state (the read answers `null` for a missing or unreadable line, a save of
+  `null` writes no line, a non-boolean is the route's `server-malformed`).
 - **The web UI** (facts for the designer's brief, wording theirs): one three-way control, Default / On /
   Off, on the server profile form. What the page must say: it applies to MoE models with the MoE cache
   on (`moe-cache-mib` above 0) whose experts are read from the model file; Default lets llama.cpp choose
@@ -2705,9 +2709,10 @@ keeps the host lookup).
    refuses a non-bool. Pins: the round trip of the three states; `env_vars` per state; the instance
    launch (`instance_command`, from a `launch@` file) carries the variable; `MoeCacheDirectIo = yes`
    refused with `not-one-of` (`bool_value`).
-2. **36b bff**: the `FIELDS` entry. Pins: the read answers `"on"`, `"off"`, `null`; a save of `"on"`
-   writes `MoeCacheDirectIo = true` through the manager, `null` writes no line; another word is the
-   route's existing `Tri` refusal.
+2. **36b bff**: the `FIELDS` entry. Pins: the read answers `true`, `false`, `null`; a save of `true`
+   writes `MoeCacheDirectIo = true` through the manager, `null` writes no line; a non-boolean is the
+   route's existing `Bool` refusal (built as a bool, not the `Tri` words first designed: "The bff"
+   above).
 3. **36c web UI**: the designer's brief, then the control. Pins: the brief's states.
 4. **36d docs**: `fe/briefs/api-contract.md`, `crates/bff/README.md` (the server document's keys),
    `crates/README.md` (the server file's keys).
@@ -6119,7 +6124,7 @@ nothing written.
 `pai` gets no rename command in this work (it can wait: the web UI is the request); its placement path neither sends nor
 loses the name.
 
-### Switching a Shadow off (user, 2026-12-16): designed, not built
+### Switching a Shadow off (user, 2026-12-16): built and deployed 2026-12-16 (35a 2794c33e, 35b c88f5d3f, 35c 096e7e86, 35d 145f120d and 584eb4e9), PROTOCOL 16
 
 The user's request (2026-12-16): on the web UI a toggle per configuration (a Shadow) switches it on or off. A
 Shadow switched off is not visible to clients (llama-server does not serve it, the gateway does not list it) and
@@ -6180,6 +6185,13 @@ Rejected: carrying `enabled` in `SetInstanceProfileModel`'s `values` (no new ver
 that save is a whole-entry write with the pool text as revision: a row toggle would have to send every
 placement value back, and a toggle racing an open form would be `stale-revision` or would drop keys. An older
 manager meets an unknown method, loud on both transports (the S17 rule).
+
+**As built** (read 2026-12-16 at 584eb4e9): as designed, with two choices of the build. A Shadow added from an
+off entry (`AddInstanceProfileShadow` with `from`) is ON: the add drops the reserved line, the source keeps it
+(`s35b_add_from_an_off_entry_makes_an_on_copy`); the whole-profile copies carry it. The bff's `{m}` must resolve
+to a Shadow: an original entry (no `same-as`) answers 404 `no-instance-profile-model` with no write asked
+(`switch_entry`, `crates/bff/src/instance_pool.rs`). The client trait's default body answers `Other` for a
+transport that lacks the verb, so `pai-app`'s `Backend` needed no stub.
 
 **The other writers keep it.** The entry save keeps the line as it keeps `same-as` (`is_reserved_entry_key` and
 `set_entry_keys` learn `enabled`), and still refuses it in `values` (`model-profile-stay-key`, unchanged: it is
@@ -7093,7 +7105,7 @@ promote and demote, the gateway across nodes
   SipHash-2-4 under a key drawn at each bff start, ddaa95fc: "Revisions that do not go stale on their
   own"); the instance profile entry's is an unkeyed SHA-256 (IP4c) of text that holds no secret.
 - **A protocol version** (built: Part 1, "Acting for a signed-in user"): `Version` answers the
-  framework version and the protocol (14 today, `manager::pipe::PROTOCOL`) to anybody; the clients
+  framework version and the protocol (16 today, `manager::pipe::PROTOCOL`) to anybody; the clients
   have `version()` (`crates/core/src/client/pipe.rs`, `dbus.rs`) but nothing in production calls it yet.
 
 ### Questions only the user can answer

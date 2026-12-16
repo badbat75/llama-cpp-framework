@@ -21,7 +21,7 @@ per user (`paths::config_dir`, `paths::data_root`); it has no manager and no mac
 | Server profile | How llama-server runs: the `[Server]` keys (`Name`, `Port`, `Hostname`, `Devices`, `ModelsMax`, `StateDir`, `SaveStateOnShutdown`, `Tags`...) | `server@<id>.ini` | see "Ids and names" | `server_cfg.rs`, `profile_ids.rs` |
 | Instance profile | The server profile an instance runs, and the model profiles it serves (its entries) | `instance-profiles.ini` `[<p>]` (`ServerProfile`, `Name`) | see "Ids and names" | `instance_profiles.rs` |
 | Model profile | One model's section: the file, sampling and behaviour keys, `display-name`. A template: no instance serves it directly | `models.ini` `[<id>]` | see "Ids and names" | `checks.rs` (`MODEL_PROFILE_STAY_KEYS`) |
-| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, `enabled = false` when switched off (absent: on; designed 2026-12-16), and the placement and memory keys. Several Shadows of one model may sit in one instance profile | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` |
+| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, `enabled = false` when switched off (absent: on; built 2026-12-16, 2794c33e, c88f5d3f), and the placement and memory keys. Several Shadows of one model may sit in one instance profile | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` |
 | Instance | One llama-server: a systemd unit `llama.cpp@<id>` (Linux) or an SCM service `llama.cpp_<id>` (Windows), with its record | `instances.ini` `[<id>]` (`InstanceProfile`, `Hostname`, `Port`, `DynamicPort`, `Bind`, `Label`, `Tags`, `Engine`) | see "Ids and names" | `paths.rs`, `ids.rs` |
 | Model profile tags | The tags of a model profile, for labels and routing by tag | `model-tags.ini` `[<id>]` (`Tags`) | the model profile id | `model_tags.rs` |
 | Rendered pair | `models@<id>.ini`: the Shadows an instance serves, read by llama-server as `--models-preset`. `launch@<id>.ini`: the server config the instance launches with | the engine config folder | the instance id | `assign.rs`, `launch.rs` (`LAUNCH_PREFIX`) |
@@ -383,6 +383,6 @@ silently by the reader.
 13. **The observer's store never stops the observer**; a bad store is set aside (section 3.2).
 14. **No file names an environment variable.** What the framework adds to an engine's environment is
     the closed list `launch::env_vars` derives from typed `[Server]` keys of the server profile (one key
-    per variable, `MoeCacheDirectIo` designed 2026-12-16), plus `LLAMA_CACHE` and `HF_TOKEN` set by
+    per variable, `MoeCacheDirectIo` built 2026-12-16, cf299bd3), plus `LLAMA_CACHE` and `HF_TOKEN` set by
     `launch::instance_command`; a key's value is judged by `checks::server_file` before the manager
     writes it.
