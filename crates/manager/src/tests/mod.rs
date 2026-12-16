@@ -5440,3 +5440,93 @@ fn shadow_start_failed_migration_then_retry_converts_e2e() {
         shadow_start_e2e::shadow_start_failed_migration_then_retry_converts_e2e,
     );
 }
+
+#[test]
+fn manager_s4_id_draw_refuses_a_strata_instance_id_e2e() {
+    // ── S4.12: the id draw skips an id of the other engine's record ──────
+    isolated(
+        "tests::manager_s4_id_draw_refuses_a_strata_instance_id_e2e",
+        crate::manager::service::manager_s4_id_draw_refuses_a_strata_instance_id_e2e,
+    );
+}
+
+#[test]
+fn s4_8_control_a_port_held_by_the_same_engine_is_refused() {
+    // ── S4: the port rule reads Strata's record from the data root ──────
+    isolated(
+        "tests::s4_8_control_a_port_held_by_the_same_engine_is_refused",
+        crate::manager::service::s4_8_control_a_port_held_by_the_same_engine_is_refused_e2e,
+    );
+}
+
+#[test]
+fn s4_9_a_port_held_by_a_strata_instance_is_refused_for_a_llama_instance() {
+    // ── S4: the port rule reads Strata's record from the data root ──────
+    isolated(
+        "tests::s4_9_a_port_held_by_a_strata_instance_is_refused_for_a_llama_instance",
+        crate::manager::service::s4_9_a_port_held_by_a_strata_instance_is_refused_for_a_llama_instance_e2e,
+    );
+}
+
+#[test]
+fn s4_10_a_port_held_by_a_llama_instance_is_refused_for_a_strata_instance() {
+    // ── S4: the port rule reads Strata's record from the data root ──────
+    isolated(
+        "tests::s4_10_a_port_held_by_a_llama_instance_is_refused_for_a_strata_instance",
+        crate::manager::service::s4_10_a_port_held_by_a_llama_instance_is_refused_for_a_strata_instance_e2e,
+    );
+}
+
+#[test]
+fn s4_13_legacy_section_without_port_holds_its_profile_port() {
+    // ── S4 review: the port rule and the id draw keyed on the section's engine ──
+    isolated(
+        "tests::s4_13_legacy_section_without_port_holds_its_profile_port",
+        crate::manager::service::s4_13_legacy_section_without_port_holds_its_profile_port_e2e,
+    );
+}
+
+#[test]
+fn s4_14_strata_section_without_port_never_reads_a_llama_profile() {
+    // ── S4 review: the port rule and the id draw keyed on the section's engine ──
+    isolated(
+        "tests::s4_14_strata_section_without_port_never_reads_a_llama_profile",
+        crate::manager::service::s4_14_strata_section_without_port_never_reads_a_llama_profile_e2e,
+    );
+}
+
+#[test]
+fn s4_15a_an_unreadable_strata_record_fails_the_id_draw() {
+    // ── S4 review: the port rule and the id draw keyed on the section's engine ──
+    isolated(
+        "tests::s4_15a_an_unreadable_strata_record_fails_the_id_draw",
+        crate::manager::service::s4_15a_an_unreadable_strata_record_fails_the_id_draw_e2e,
+    );
+}
+
+#[test]
+fn s4_15b_an_unreadable_strata_record_fails_the_port_rule() {
+    // ── S4 review: the port rule and the id draw keyed on the section's engine ──
+    isolated(
+        "tests::s4_15b_an_unreadable_strata_record_fails_the_port_rule",
+        crate::manager::service::s4_15b_an_unreadable_strata_record_fails_the_port_rule_e2e,
+    );
+}
+
+#[test]
+fn s4_19_strata_is_known_when_its_version_file_is_present() {
+    // ── S4: known_engine follows the engine's version file ──────────────
+    isolated(
+        "tests::s4_19_strata_is_known_when_its_version_file_is_present",
+        crate::manager::service::s4_19_strata_is_known_when_its_version_file_is_present_e2e,
+    );
+}
+
+#[test]
+fn s4_20_strata_is_refused_while_its_version_file_is_absent() {
+    // ── S4: known_engine follows the engine's version file ──────────────
+    isolated(
+        "tests::s4_20_strata_is_refused_while_its_version_file_is_absent",
+        crate::manager::service::s4_20_strata_is_refused_while_its_version_file_is_absent_e2e,
+    );
+}

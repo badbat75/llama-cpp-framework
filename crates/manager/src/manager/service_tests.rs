@@ -27941,3 +27941,186 @@ fn s35f_switch_on_over_models_max_answers_not_converged() {
         s35f_switch_on_over_models_max_answers_not_converged_body,
     );
 }
+
+// ── S4: the engine of a record, the unknown-engine refusal, the node-wide port rule ──
+// ARCHITECTURE.md "Strata as the second engine", (1): a port belongs to one instance of the
+// node whatever its engine. Records are text, so these never reach `paths::`.
+
+/// S4.5 (guard, green today): a section with no `Engine` key is llama.cpp.
+#[test]
+fn s4_5_guard_a_record_with_no_engine_key_is_llama_cpp() {
+    assert_eq!(
+        engine_of("[aaaaaaaa]\nInstanceProfile = p\n", "aaaaaaaa"),
+        "llama.cpp"
+    );
+}
+
+/// S4.6 (guard, green today): the `Engine` key of a section names its engine.
+#[test]
+fn s4_6_guard_an_engine_key_names_its_engine() {
+    assert_eq!(
+        engine_of("[aaaaaaaa]\nEngine = strata\n", "aaaaaaaa"),
+        "strata"
+    );
+}
+
+/// S4.7 (guard, green today): an engine no package ships is refused by name.
+#[test]
+fn s4_7_guard_an_unknown_engine_is_refused_by_name() {
+    match known_engine("vllm") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "unknown-engine"),
+        other => panic!("vllm must be refused as unknown-engine, got {other:?}"),
+    }
+}
+
+/// S4.8 (control, green today): a port held by an instance of the same engine is refused.
+#[cfg(test)]
+pub(crate) fn s4_8_control_a_port_held_by_the_same_engine_is_refused_e2e() {
+    let _tree = ip3fix_tree();
+    let record = "[aaaaaaaa]\nInstanceProfile = p\nPort = 23620\n";
+    let got = core(true).port_taken_by_engine(record, "bbbbbbbb", 23620);
+    assert!(matches!(got, Err(ManagerError::AddressInUse(_))), "{got:?}");
+}
+
+/// S4.9: a port a Strata instance holds is refused for a llama.cpp instance.
+#[cfg(test)]
+pub(crate) fn s4_9_a_port_held_by_a_strata_instance_is_refused_for_a_llama_instance_e2e() {
+    let _tree = ip3fix_tree();
+    let record = "[aaaaaaaa]\nInstanceProfile = p\nPort = 23620\nEngine = strata\n";
+    let got = core(true).port_taken_by_engine(record, "bbbbbbbb", 23620);
+    assert!(matches!(got, Err(ManagerError::AddressInUse(_))), "{got:?}");
+}
+
+/// S4.10: a port a llama.cpp instance holds is refused for a Strata instance.
+#[cfg(test)]
+pub(crate) fn s4_10_a_port_held_by_a_llama_instance_is_refused_for_a_strata_instance_e2e() {
+    let _tree = ip3fix_tree();
+    let record = "[aaaaaaaa]\nInstanceProfile = p\nPort = 23620\n";
+    let got = core(true).port_taken_by_engine(record, "bbbbbbbb", 23620);
+    assert!(matches!(got, Err(ManagerError::AddressInUse(_))), "{got:?}");
+}
+
+/// S4.12 (`ARCHITECTURE.md`, "Strata as the second engine", (1)): the instance id draw
+/// refuses an id that is an instance of the OTHER engine, a record in Strata's own
+/// folder, as well as one of its own. The source draws a Strata instance's id first,
+/// then a free one; the create must answer the free one.
+#[cfg(test)]
+pub(crate) fn manager_s4_id_draw_refuses_a_strata_instance_id_e2e() {
+    let _tree = ip3fix_tree();
+    let strata_dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    assert_ne!(
+        strata_dir,
+        crate::paths::engine_config_dir(),
+        "S4: Strata's record is not llama.cpp's record"
+    );
+    std::fs::create_dir_all(&strata_dir).expect("strata config dir");
+    std::fs::write(
+        strata_dir.join(INSTANCES_FILE),
+        "[aaaaaaaa]\nEngine = strata\nPort = 23621\n",
+    )
+    .expect(INSTANCES_FILE);
+    // The llama.cpp record the create draws against: empty.
+    let sys = crate::paths::engine_config_dir();
+    std::fs::write(sys.join(INSTANCES_FILE), "").expect(INSTANCES_FILE);
+    let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+
+    // The source answers the Strata id first, then a free one.
+    let draws = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+        vec![[0xaa, 0xaa, 0xaa, 0xaa], [0x11, 0x22, 0x33, 0x44]],
+    )));
+    let m = ip3fix_manager(&Caller(":1.9".into()))
+        .with_id_random(move || draws.lock().unwrap().pop_front());
+    let id = m.generated_id(&record).expect("S4: a draw");
+    assert_ne!(
+        id, "aaaaaaaa",
+        "S4: the id draw took the id of a Strata instance"
+    );
+    assert_eq!(id, "11223344");
+}
+
+// ── S4 review: the port rule's profile fallback keys on the section's engine; the
+//    fail-closed reads. Isolated: they read the record and the profiles under the redirect.
+
+/// The record on disk (the fallback reads it too) and `server@lab.ini` holding `Port = 23620`.
+fn s4_fallback_fixture(record: &str) {
+    let sys = crate::paths::engine_config_dir();
+    std::fs::write(sys.join(INSTANCES_FILE), record).expect(INSTANCES_FILE);
+    std::fs::write(sys.join("server@lab.ini"), "[Server]\nPort = 23620\n").expect("server@lab.ini");
+}
+
+/// S4.13: a legacy section (no `Engine` key, so llama.cpp) with no `Port` binds the port of
+/// its server profile.
+#[cfg(test)]
+pub(crate) fn s4_13_legacy_section_without_port_holds_its_profile_port_e2e() {
+    let _tree = ip3fix_tree();
+    let record = "[aaaaaaaa]\nServerProfile = lab\n";
+    s4_fallback_fixture(record);
+    let got = core(true).port_taken_by_engine(record, "bbbbbbbb", 23620);
+    assert!(matches!(got, Err(ManagerError::AddressInUse(_))), "{got:?}");
+}
+
+/// S4.14: a Strata section with no `Port` never reads llama.cpp's server profile: the
+/// profile holds the port, and the Strata section must not be taken for holding it.
+#[cfg(test)]
+pub(crate) fn s4_14_strata_section_without_port_never_reads_a_llama_profile_e2e() {
+    let _tree = ip3fix_tree();
+    let record = "[aaaaaaaa]\nEngine = strata\nServerProfile = lab\n";
+    s4_fallback_fixture(record);
+    let got = core(true).port_taken_by_engine(record, "bbbbbbbb", 23620);
+    assert_eq!(
+        got,
+        Ok(()),
+        "S4: a Strata section binds no llama.cpp profile's port"
+    );
+}
+
+/// S4.15a: an unreadable Strata record (a directory at its path) fails the id draw closed.
+#[cfg(test)]
+pub(crate) fn s4_15a_an_unreadable_strata_record_fails_the_id_draw_e2e() {
+    let _tree = ip3fix_tree();
+    let strata_dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(strata_dir.join(INSTANCES_FILE)).expect("a directory at the record");
+    let m =
+        ip3fix_manager(&Caller(":1.9".into())).with_id_random(|| Some([0x11, 0x22, 0x33, 0x44]));
+    let got = m.generated_id("");
+    assert!(matches!(got, Err(ManagerError::Io(_))), "S4: {got:?}");
+}
+
+/// S4.15b: an unreadable Strata record fails the port rule closed, never a guess.
+#[cfg(test)]
+pub(crate) fn s4_15b_an_unreadable_strata_record_fails_the_port_rule_e2e() {
+    let _tree = ip3fix_tree();
+    let strata_dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(strata_dir.join(INSTANCES_FILE)).expect("a directory at the record");
+    let got = core(true).port_taken_by_engine("", "bbbbbbbb", 23620);
+    assert!(matches!(got, Err(ManagerError::Io(_))), "S4: {got:?}");
+}
+
+/// S4.19: `known_engine("strata")` is Ok once Strata's version file is installed.
+#[cfg(test)]
+pub(crate) fn s4_19_strata_is_known_when_its_version_file_is_present_e2e() {
+    let _tree = ip3fix_tree();
+    let dir = pai_core::bff_cfg::versions_dir_of(pai_core::engine::Engine::Strata)
+        .expect("S4: Strata has a version folder under the redirect");
+    std::fs::create_dir_all(&dir).expect("the version folder");
+    std::fs::write(dir.join("strata"), "0.2.31\n").expect("the version file");
+    assert_eq!(
+        known_engine("strata"),
+        Ok(()),
+        "S4: Strata is known with its version file"
+    );
+}
+
+/// S4.20: `known_engine("strata")` is unknown-engine while Strata's version file is absent
+/// (the folder is there, the file is not).
+#[cfg(test)]
+pub(crate) fn s4_20_strata_is_refused_while_its_version_file_is_absent_e2e() {
+    let _tree = ip3fix_tree();
+    let dir = pai_core::bff_cfg::versions_dir_of(pai_core::engine::Engine::Strata)
+        .expect("S4: Strata has a version folder under the redirect");
+    std::fs::create_dir_all(&dir).expect("the version folder");
+    match known_engine("strata") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "unknown-engine"),
+        other => panic!("S4: strata with no version file must be unknown-engine, got {other:?}"),
+    }
+}

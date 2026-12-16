@@ -16,6 +16,7 @@ use crate::isolated::isolated;
 mod gui_gone_lint;
 mod node_models_dir;
 mod redirect_lint;
+mod s4_engines;
 mod strings_lint;
 
 #[test]
@@ -325,4 +326,22 @@ fn real_paths_child() {
             "{trees:?}"
         );
     }
+}
+
+#[test]
+fn s4_engine_config_dir_of_under_the_redirect() {
+    // ── S4.11: Strata's config folder beside llama.cpp's, under the redirect ──
+    isolated(
+        "tests::s4_engine_config_dir_of_under_the_redirect",
+        crate::tests::s4_engines::s4_engine_config_dir_of_under_the_redirect_e2e,
+    );
+}
+
+#[test]
+fn s4_versions_dir_of_under_the_redirect() {
+    // ── S4.18: each engine's version files under the redirect ──────────
+    isolated(
+        "tests::s4_versions_dir_of_under_the_redirect",
+        crate::tests::s4_engines::s4_versions_dir_of_under_the_redirect_e2e,
+    );
 }

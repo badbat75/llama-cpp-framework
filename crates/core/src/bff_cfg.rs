@@ -151,6 +151,32 @@ pub fn versions_dir() -> Option<std::path::PathBuf> {
     engine_share_dir(&crate::paths::engine_config_dir())
 }
 
+/// The version files of `engine`'s package: on Linux `/usr/share/private-ai/<package>/versions`,
+/// under the test redirect `<root>/versions/<package>`; on Windows llama.cpp's
+/// install folder (`versions_dir`), none for Strata yet. `None` where the install
+/// ships none.
+pub fn versions_dir_of(engine: crate::engine::Engine) -> Option<std::path::PathBuf> {
+    let package = engine.package();
+    if let Some(root) = crate::paths::data_root_override() {
+        return Some(root.join("versions").join(package));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(
+            std::path::Path::new("/usr/share/private-ai")
+                .join(package)
+                .join("versions"),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        match engine {
+            crate::engine::Engine::LlamaCpp => versions_dir(),
+            crate::engine::Engine::Strata => None,
+        }
+    }
+}
+
 /// The engine's share folder, from its config folder: `versions` beside it on
 /// Linux (the config folder is `/etc/llama.cpp`, and the share folder lives
 /// under `/usr/share`), and `share\versions` under the engine's install

@@ -17,6 +17,7 @@ use super::service::{
     Action, Affected, Authority, Caller, HostNodeFacts, Manager, ManagerError, Principal,
     ProbedGpus, Requester, Resolver, ServiceControl, ServiceError, SystemResolver, UnitState,
 };
+use pai_core::engine::Engine;
 use pai_core::unit_failure::{failure_reason, wire_parts, FailureRead, FailureReason, UnitFailure};
 use std::sync::Arc;
 use zbus::blocking::{Connection, Proxy};
@@ -2879,34 +2880,34 @@ impl ServiceControl for SystemdService {
     /// unit systemd never saw has nothing to reset). The call answers once
     /// systemd has queued the job, never waiting for it to end.
     fn start(&self, id: &str) -> Result<(), ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let _ = self.reset_failed(&unit);
         self.unit_job("StartUnit", &unit)
     }
 
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("StopUnit", &format!("llama.cpp@{id}.service"))
+        self.unit_job("StopUnit", &Engine::LlamaCpp.unit(id))
     }
 
     /// BLs2: the reset [`ServiceControl::start`] makes before `StartUnit`,
     /// before the `RestartUnit`.
     fn restart(&self, id: &str) -> Result<(), ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let _ = self.reset_failed(&unit);
         self.unit_job("RestartUnit", &unit)
     }
 
     fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         Ok(self.unit_state(&unit)?.unwrap_or(UnitState::Inactive))
     }
 
     fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
-        self.unit_enabled(&format!("llama.cpp@{id}.service"))
+        self.unit_enabled(&Engine::LlamaCpp.unit(id))
     }
 
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let units: &[&str] = &[unit.as_str()];
         let manager = self.manager()?;
         if enabled {
@@ -2936,7 +2937,7 @@ impl ServiceControl for SystemdService {
     /// unit file itself stays on disk: the package owns it, and a later instance
     /// of the same id starts from it.
     fn remove(&self, id: &str) -> Result<(), ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let units: &[&str] = &[unit.as_str()];
         let manager = self.manager()?;
         manager
@@ -2955,7 +2956,7 @@ impl ServiceControl for SystemdService {
     /// error line of the run's journal, read through [`UnitJournal`] for the
     /// unit's `InvocationID` only; an empty `InvocationID` reads no journal.
     fn failure(&self, id: &str) -> Result<Option<FailureReason>, ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let path: OwnedObjectPath = self
             .manager()?
             .call("LoadUnit", &(unit.as_str(),))
@@ -3004,7 +3005,7 @@ impl ServiceControl for SystemdService {
     /// unit has never run (the property is empty), so the manager caches
     /// nothing for it and reads the journal once per run that has one.
     fn invocation(&self, id: &str) -> Result<Option<String>, ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+        let unit = Engine::LlamaCpp.unit(id);
         let path: OwnedObjectPath = self
             .manager()?
             .call("LoadUnit", &(unit.as_str(),))

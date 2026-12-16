@@ -15,6 +15,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::engine::Engine;
+
 /// The directory name of every tree the framework keeps (user data, config,
 /// system config).
 const APP_DIR: &str = "private-ai";
@@ -135,6 +137,38 @@ pub fn engine_config_dir() -> PathBuf {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         system_config_dir()
+    }
+}
+
+/// The data root a test redirect set (`PRIVATE_AI_DATA_ROOT`), if any.
+pub(crate) fn data_root_override() -> Option<PathBuf> {
+    env_path(DATA_ROOT_VAR)
+}
+
+/// The config directory of `engine` (`ARCHITECTURE.md`, "Strata as the second
+/// engine", (2)): llama.cpp's folder as [`engine_config_dir`] gives it, Strata's
+/// beside it (`/etc/strata`, `%ProgramData%\strata\config`). Under the test
+/// override it is `<override>/strata-config`, never llama.cpp's folder.
+pub fn engine_config_dir_of(engine: Engine) -> PathBuf {
+    match engine {
+        Engine::LlamaCpp => engine_config_dir(),
+        Engine::Strata => {
+            if let Some(p) = data_root_override() {
+                return p.join("strata-config");
+            }
+            #[cfg(target_os = "linux")]
+            {
+                PathBuf::from("/etc/strata")
+            }
+            #[cfg(windows)]
+            {
+                program_data().join("strata").join("config")
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            {
+                system_config_dir().join("strata")
+            }
+        }
     }
 }
 

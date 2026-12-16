@@ -14,6 +14,7 @@
 
 use crate::server_cfg::ServerConfig;
 use pai_core::checks::FETCH_KEYS;
+use pai_core::engine::Engine;
 // The apply's digest (`pair_digest`): SHA-256 over the instance's rendered pair.
 use sha2::{Digest as _, Sha256};
 use std::net::IpAddr;
@@ -570,7 +571,7 @@ const BACKUP_SUFFIX: &str = ".2.99.0";
 /// The engine this manager serves, the one every instance and every server
 /// profile names: the only value `CreateServerProfile` and `DeleteServerProfile`
 /// accept.
-const ENGINE: &str = "llama.cpp";
+const ENGINE: &str = Engine::LlamaCpp.name();
 
 /// The most draws one create of the id source of production answers: the same
 /// bound the bff puts on its session-id source, so a source that cannot answer
@@ -5029,8 +5030,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             component_port_taken(u16::try_from(cfg.port_or_default()).ok())?;
             self.check_binding(&mine, |id| id == instance)?;
             if let Ok(given) = u16::try_from(cfg.port_or_default()) {
-                let engine = engine_of(record, instance);
-                self.port_taken_by_engine(record, instance, &engine, given)?;
+                self.port_taken_by_engine(record, instance, given)?;
             }
         }
         Ok(())
@@ -5116,8 +5116,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // range check above bounds the port to what a socket carries, so a
             // port that does not convert is no address of this node.
             if let Ok(given) = u16::try_from(port) {
-                let engine = engine_of(&record, instance);
-                self.port_taken_by_engine(&record, instance, &engine, given)?;
+                self.port_taken_by_engine(&record, instance, given)?;
             }
             let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
             let text = if host.is_empty() {
@@ -5243,8 +5242,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The port of an engine belongs to one instance of the node,
             // whatever the host (UL1b): as `set_instance_address` judges it.
             if let Some(given) = given {
-                let engine = engine_of(&record, instance);
-                self.port_taken_by_engine(&record, instance, &engine, given)?;
+                self.port_taken_by_engine(&record, instance, given)?;
             }
             let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
             let text = pai_core::ini::text::set_key(
@@ -5582,7 +5580,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // create proposes is a port no instance of the node binds, so the
             // rule is judged on it after the proposal below.
             if let Some(given) = given {
-                self.port_taken_by_engine(&record, id, engine, given)?;
+                self.port_taken_by_engine(&record, id, given)?;
             }
             if let Some(holder) = record_profile_owner(&record, &server_profile) {
                 return Err(ManagerError::ServerProfileInUse(
@@ -5616,7 +5614,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     proposed_port(&record, range)?
                 }
             };
-            self.port_taken_by_engine(&record, id, engine, port)?;
+            self.port_taken_by_engine(&record, id, port)?;
             // UL1b: the id, drawn after every check that can refuse, so a
             // refused create burns no draw and writes no byte. The draw runs
             // under the `writing` lock this verb holds, against the ids of the
@@ -5746,7 +5744,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// that race cannot take one id. A source that runs out is refused with no
     /// byte written: a node cannot name an instance it cannot draw a name for.
     fn generated_id(&self, record: &str) -> Result<String, ManagerError> {
-        self.draw_id(|id| super::rekey_instance::taken(record, id))
+        let strata =
+            read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
+                .map_err(|e| ManagerError::Io(e.kind()))?;
+        self.draw_id(|id| {
+            super::rekey_instance::taken(record, id) || super::rekey_instance::taken(&strata, id)
+        })
     }
 
     /// The first id the source draws that `taken` does not name, at most
@@ -5775,36 +5778,46 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// accepts: a port a section carries is held, whatever the section's shape,
     /// so a section whose profile reads as nothing still keeps its port out of
     /// the proposal. A section carrying no `Port` key binds the port of the
-    /// server profile it runs, so its engine is read from that profile too, and
-    /// a section of no engine at all binds no engine's port and is passed over.
-    fn port_taken_by_engine(
-        &self,
-        record: &str,
-        id: &str,
-        engine: &str,
-        port: u16,
-    ) -> Result<(), ManagerError> {
-        for section in pai_core::ini::parse_sections(record) {
-            let other = section.id;
-            if other == id || engine_of(record, &other) != engine {
-                continue;
-            }
-            let held = match record_key(record, &other, "Port") {
-                Some(held) => held,
-                None => match instance_cfg(&other) {
-                    Some(cfg) => cfg.port_or_default().to_string(),
+    /// llama.cpp server profile it runs (a Strata section's profile is not read
+    /// here), and a section of no known engine binds no engine's port and is
+    /// passed over.
+    fn port_taken_by_engine(&self, record: &str, id: &str, port: u16) -> Result<(), ManagerError> {
+        // The node's port rule is node-wide (`ARCHITECTURE.md`, "Strata as the
+        // second engine", (1)): the record walked is this one and Strata's own.
+        let strata =
+            read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
+                .map_err(|e| ManagerError::Io(e.kind()))?;
+        for text in [record, strata.as_str()] {
+            for section in pai_core::ini::parse_sections(text) {
+                let other = section.id;
+                if other == id {
+                    continue;
+                }
+                // A section of an engine this node does not know binds no port.
+                let section_engine = engine_of(text, &other);
+                if Engine::from_name(&section_engine).is_none() {
+                    continue;
+                }
+                // The profile fallback reads llama.cpp's folder, so it serves
+                // only the llama.cpp sections.
+                let held = match record_key(text, &other, "Port") {
+                    Some(held) => held,
+                    None if section_engine == ENGINE => match instance_cfg(&other) {
+                        Some(cfg) => cfg.port_or_default().to_string(),
+                        None => continue,
+                    },
                     None => continue,
-                },
-            };
-            // A `Port` a hand edit wrote outside a port (0, 70000) holds
-            // nothing, as a value that is no number at all does.
-            let Some(held) = pai_core::ini::parse_int_in(&held, &pai_core::checks::PORT) else {
-                continue;
-            };
-            if u16::try_from(held) == Ok(port) {
-                return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
-                    record, &other,
-                )));
+                };
+                // A `Port` a hand edit wrote outside a port (0, 70000) holds
+                // nothing, as a value that is no number at all does.
+                let Some(held) = pai_core::ini::parse_int_in(&held, &pai_core::checks::PORT) else {
+                    continue;
+                };
+                if u16::try_from(held) == Ok(port) {
+                    return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
+                        text, &other,
+                    )));
+                }
             }
         }
         Ok(())
@@ -8637,10 +8650,17 @@ fn component_port_taken(port: Option<u16>) -> Result<(), ManagerError> {
     Ok(())
 }
 
-/// `engine` if this manager serves it ([`ENGINE`], the one engine of a node),
-/// else the refusal naming the engine it was asked for.
+/// `engine` if this manager serves it: a known engine whose version file is
+/// installed (`ARCHITECTURE.md`, "Strata as the second engine", (1)), else the
+/// refusal naming the engine it was asked for.
 fn known_engine(engine: &str) -> Result<(), ManagerError> {
-    if engine == ENGINE {
+    let installed = match Engine::from_name(engine) {
+        Some(Engine::LlamaCpp) => true,
+        Some(Engine::Strata) => pai_core::bff_cfg::versions_dir_of(Engine::Strata)
+            .is_some_and(|dir| dir.join(Engine::Strata.package()).exists()),
+        None => false,
+    };
+    if installed {
         Ok(())
     } else {
         Err(one_value_refusal("unknown-engine", engine))
@@ -9202,8 +9222,8 @@ fn record_owns_address(text: &str, id: &str) -> bool {
 /// The engine the instance `id` runs, read from its section of the record text
 /// `text`: the `Engine` key the create of UL1b writes. A section of the record
 /// that predates it names none, and the fallback is the one engine of a node
-/// ([`ENGINE`], as [`known_engine`] knows it): the engine a server profile of
-/// that shape runs.
+/// (llama.cpp, the engine [`known_engine`] knows): the engine a server profile
+/// of that shape runs.
 fn engine_of(text: &str, id: &str) -> String {
     record_key(text, id, "Engine").unwrap_or_else(|| ENGINE.to_string())
 }
