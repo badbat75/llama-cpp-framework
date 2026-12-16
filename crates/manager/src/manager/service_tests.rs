@@ -26812,3 +26812,522 @@ fn step31_shadow_add_refuses_a_differently_cased_original() {
         step31_shadow_add_refuses_a_differently_cased_original_body,
     );
 }
+
+// ── S34a: renaming a Shadow through its entry save (ARCHITECTURE.md "Renaming a
+// Shadow (user, 2026-12-16)"). Every test runs in its own process (`isolated`),
+// as the S17a tests do: the data root is the child's own. ─────────────────────
+
+/// The S34a pool: instance profile `gpu` on `srv1` with two Shadows, `d4e5f6a7`
+/// (original `b2c3d4e5`, name `old-name`) first, then `e5f6a7b8` (original
+/// `c3d4e5f6`, name `other-name`).
+const S34A_POOL: &str = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = old-name\nn-gpu-layers = 20\n\n[gpu/e5f6a7b8]\nsame-as = c3d4e5f6\ndisplay-name = other-name\nn-gpu-layers = 8\n";
+
+/// The model profiles of the S34a pool's two originals.
+const S34A_MODELS: &str =
+    "[b2c3d4e5]\ndisplay-name = GPU model\n\n[c3d4e5f6]\ndisplay-name = Other model\n";
+
+/// Seed of the S34a fixtures: the S34a pool, the models, and instance
+/// `a1b2c3d4` running `gpu`.
+fn s34a_seed() -> std::path::PathBuf {
+    s17a_seed(S34A_POOL, S34A_MODELS, true)
+}
+
+/// One save of Shadow `d4e5f6a7` of profile `gpu` by a member of `pai`, from
+/// the pool text on disk: the answer.
+fn s34a_save(values: &[(&str, &str)]) -> Result<Affected, ManagerError> {
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let values: Vec<(String, String)> = values
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let revision = s17a_pool_of(&crate::paths::engine_config_dir());
+    s17a_manager(&bff).set_instance_profile_model(&alice, "gpu", "d4e5f6a7", &values, &revision)
+}
+
+/// The render of instance `a1b2c3d4` on disk.
+fn s34a_render() -> String {
+    std::fs::read_to_string(crate::paths::instance_models("a1b2c3d4").expect("render path"))
+        .expect("the render of a1b2c3d4")
+}
+
+/// S34a 1: a rename writes the new `display-name` line in place: every other
+/// byte of the pool is the file's own, the entry keeps its position and its
+/// `same-as` line.
+fn s34a_rename_writes_the_new_name_in_place_body() {
+    // The entry save is a whole-entry write: the values sent are the entry's
+    // whole set of keys (ip3b_entry_save_e2e), so the rename sends its other
+    // key too. The name is the only line that changes; `same-as` and the
+    // entry's place among the sections stay.
+    let sys = s34a_seed();
+    let answer = s34a_save(&[("display-name", "new-name"), ("n-gpu-layers", "20")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 1: a rename of a Shadow is accepted: {answer:?}"
+    );
+    let text = s17a_pool_of(&sys);
+    assert_eq!(
+        pai_core::ini::section_keys(&text, "gpu/d4e5f6a7"),
+        vec![
+            ("same-as".to_string(), "b2c3d4e5".to_string()),
+            ("display-name".to_string(), "new-name".to_string()),
+            ("n-gpu-layers".to_string(), "20".to_string()),
+        ],
+        "S34a 1: the entry keeps same-as, takes the new name and holds the other key as sent: {text}"
+    );
+    let headers = |t: &str| -> Vec<String> {
+        t.lines()
+            .filter(|line| line.starts_with('['))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(
+        headers(&text),
+        headers(S34A_POOL),
+        "S34a 1: the entry keeps its place among the sections: {text}"
+    );
+    assert_eq!(
+        pai_core::ini::section_keys(&text, "gpu/e5f6a7b8"),
+        pai_core::ini::section_keys(S34A_POOL, "gpu/e5f6a7b8"),
+        "S34a 1: the other entry is not touched"
+    );
+}
+
+#[test]
+fn s34a_rename_writes_the_new_name_in_place() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_writes_the_new_name_in_place",
+        s34a_rename_writes_the_new_name_in_place_body,
+    );
+}
+
+/// S34a 2: after a rename the instance's render names the Shadow `[new-name]`
+/// and no longer `[old-name]`.
+fn s34a_rename_renders_the_new_name_body() {
+    let _sys = s34a_seed();
+    let manager = s17a_manager(&Caller(":1.9".into()));
+    let failures = manager.render_failures();
+    assert!(
+        failures.is_empty(),
+        "S34a 2: the fixture's render lands, before the rename: {failures:?}"
+    );
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let revision = s17a_pool_of(&crate::paths::engine_config_dir());
+    s17a_manager(&bff)
+        .set_instance_profile_model(
+            &alice,
+            "gpu",
+            "d4e5f6a7",
+            &[("display-name".to_string(), "new-name".to_string())],
+            &revision,
+        )
+        .expect("S34a 2: the rename is accepted");
+    let render = s34a_render();
+    assert!(
+        render.contains("[new-name]"),
+        "S34a 2: the render names the renamed Shadow: {render}"
+    );
+    assert!(
+        !render.contains("[old-name]"),
+        "S34a 2: the render no longer names the old name: {render}"
+    );
+}
+
+#[test]
+fn s34a_rename_renders_the_new_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_renders_the_new_name",
+        s34a_rename_renders_the_new_name_body,
+    );
+}
+
+/// S34a 3: the answer of a rename lists the running instance whose render the
+/// rename moved.
+fn s34a_rename_answers_the_running_instance_body() {
+    let _sys = s34a_seed();
+    let manager = s17a_manager(&Caller(":1.9".into()));
+    let failures = manager.render_failures();
+    assert!(
+        failures.is_empty(),
+        "S34a 3: the fixture's render lands, before the rename: {failures:?}"
+    );
+    write_applied("a1b2c3d4").expect("the applied record");
+    let answer = s34a_save(&[("display-name", "new-name")]).map(|affected| affected.running);
+    assert_eq!(
+        answer,
+        Ok(vec!["a1b2c3d4".to_string()]),
+        "S34a 3: the rename answers the running instance it moved"
+    );
+}
+
+#[test]
+fn s34a_rename_answers_the_running_instance() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_answers_the_running_instance",
+        s34a_rename_answers_the_running_instance_body,
+    );
+}
+
+/// S34a 4: a save without `display-name` keeps the entry's name: the line the
+/// file holds is written back, the other keys change as sent.
+fn s34a_save_without_a_name_keeps_the_name_body() {
+    let _sys = s34a_seed();
+    let answer = s34a_save(&[("n-gpu-layers", "12")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 4: a save of the hardware keys alone is accepted: {answer:?}"
+    );
+    let text = s17a_pool_of(&crate::paths::engine_config_dir());
+    assert_eq!(
+        pai_core::ini::section_keys(&text, "gpu/d4e5f6a7")
+            .into_iter()
+            .find(|(key, _)| key == "display-name")
+            .map(|(_, value)| value),
+        Some("old-name".to_string()),
+        "S34a 4: the entry keeps its name when the save sends none: {text}"
+    );
+}
+
+#[test]
+fn s34a_save_without_a_name_keeps_the_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_without_a_name_keeps_the_name",
+        s34a_save_without_a_name_keeps_the_name_body,
+    );
+}
+
+/// S34a 5: the entry's own name in another letter case is accepted: the entry
+/// is left out of the name check, so it may keep its name in other case.
+fn s34a_rename_to_own_name_in_other_case_is_allowed_body() {
+    let sys = s34a_seed();
+    let answer = s34a_save(&[("display-name", "OLD-NAME")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 5: the entry's own name in another letter case is accepted: {answer:?}"
+    );
+    assert!(
+        s17a_pool_of(&sys).contains("display-name = OLD-NAME\n"),
+        "S34a 5: the entry holds the new case of its name"
+    );
+}
+
+#[test]
+fn s34a_rename_to_own_name_in_other_case_is_allowed() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_to_own_name_in_other_case_is_allowed",
+        s34a_rename_to_own_name_in_other_case_is_allowed_body,
+    );
+}
+
+/// The refusals of S34a: the save answers `expected` and writes no byte.
+fn s34a_refused_body(value: &str, expected: ManagerError, what: &str) {
+    let sys = s34a_seed();
+    let before = s17a_pool_of(&sys);
+    let answer = s34a_save(&[("display-name", value)]);
+    assert_eq!(answer, Err(expected), "{what}");
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "{what}: the refusal writes no byte"
+    );
+}
+
+/// S34a 6: another entry's name in another letter case is refused
+/// `profile-name-taken`, and nothing is written.
+fn s34a_rename_refuses_another_entrys_name_in_other_case_body() {
+    s34a_refused_body(
+        "OTHER-NAME",
+        ip3fix_refusal("profile-name-taken", &["OTHER-NAME"]),
+        "S34a 6: another entry's name, in another letter case, is taken",
+    );
+}
+
+#[test]
+fn s34a_rename_refuses_another_entrys_name_in_other_case() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_refuses_another_entrys_name_in_other_case",
+        s34a_rename_refuses_another_entrys_name_in_other_case_body,
+    );
+}
+
+/// S34a 7: another entry's id is refused `profile-name-taken`, nothing written.
+fn s34a_rename_refuses_another_entrys_id_body() {
+    s34a_refused_body(
+        "e5f6a7b8",
+        ip3fix_refusal("profile-name-taken", &["e5f6a7b8"]),
+        "S34a 7: another entry's id is a taken name",
+    );
+}
+
+#[test]
+fn s34a_rename_refuses_another_entrys_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_refuses_another_entrys_id",
+        s34a_rename_refuses_another_entrys_id_body,
+    );
+}
+
+/// S34a 8: another entry's original (`same-as`) is refused `profile-name-taken`,
+/// nothing written.
+fn s34a_rename_refuses_another_entrys_original_body() {
+    s34a_refused_body(
+        "c3d4e5f6",
+        ip3fix_refusal("profile-name-taken", &["c3d4e5f6"]),
+        "S34a 8: another entry's original is a taken name",
+    );
+}
+
+#[test]
+fn s34a_rename_refuses_another_entrys_original() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_refuses_another_entrys_original",
+        s34a_rename_refuses_another_entrys_original_body,
+    );
+}
+
+/// S34a 9: a name outside the model profile id charset is refused
+/// `invalid-model-profile-id`, nothing written.
+fn s34a_rename_refuses_a_bad_charset_body() {
+    s34a_refused_body(
+        "new name!",
+        ip3fix_refusal("invalid-model-profile-id", &["new name!"]),
+        "S34a 9: a name outside the id charset is refused",
+    );
+}
+
+#[test]
+fn s34a_rename_refuses_a_bad_charset() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_refuses_a_bad_charset",
+        s34a_rename_refuses_a_bad_charset_body,
+    );
+}
+
+/// S34a 10: an empty name is refused `invalid-model-profile-id`, nothing written.
+fn s34a_rename_refuses_an_empty_name_body() {
+    s34a_refused_body(
+        "",
+        ip3fix_refusal("invalid-model-profile-id", &[""]),
+        "S34a 10: an empty name is refused",
+    );
+}
+
+#[test]
+fn s34a_rename_refuses_an_empty_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_refuses_an_empty_name",
+        s34a_rename_refuses_an_empty_name_body,
+    );
+}
+
+/// S34a 11: `same-as` sent in the values stays refused `model-profile-stay-key`
+/// (a Shadow's original never changes through a save), nothing written.
+fn s34a_save_still_refuses_same_as_body() {
+    let sys = s34a_seed();
+    let before = s17a_pool_of(&sys);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let answer = s17a_manager(&bff).set_instance_profile_model(
+        &alice,
+        "gpu",
+        "d4e5f6a7",
+        &[("same-as".to_string(), "c3d4e5f6".to_string())],
+        &before,
+    );
+    assert_eq!(
+        answer,
+        Err(ip3fix_refusal("model-profile-stay-key", &["same-as"])),
+        "S34a 11: same-as in the values is refused as a key that stays"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "S34a 11: the refusal writes no byte"
+    );
+}
+
+#[test]
+fn s34a_save_still_refuses_same_as() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_still_refuses_same_as",
+        s34a_save_still_refuses_same_as_body,
+    );
+}
+
+/// The refusals of S34a's values: the save answers `expected` for `values` and
+/// writes no byte, on the pool `pool`.
+fn s34a_refused_values_body(
+    pool: &str,
+    values: &[(&str, &str)],
+    expected: ManagerError,
+    what: &str,
+) {
+    let sys = s17a_seed(pool, S34A_MODELS, true);
+    let before = s17a_pool_of(&sys);
+    let answer = s34a_save(values);
+    assert_eq!(answer, Err(expected), "{what}");
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "{what}: the refusal writes no byte"
+    );
+}
+
+/// S34a 12: a name key other than `display-name` (`Name`) sent with the
+/// entry's other keys is refused `model-profile-stay-key`, nothing written.
+fn s34a_save_refuses_a_name_key_other_than_display_name_body() {
+    s34a_refused_values_body(
+        S34A_POOL,
+        &[("Name", "new-name"), ("n-gpu-layers", "20")],
+        ip3fix_refusal("model-profile-stay-key", &["Name"]),
+        "S34a 12: a Name key is not a rename",
+    );
+}
+
+#[test]
+fn s34a_save_refuses_a_name_key_other_than_display_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_refuses_a_name_key_other_than_display_name",
+        s34a_save_refuses_a_name_key_other_than_display_name_body,
+    );
+}
+
+/// S34a 13: `ServerProfile` sent with the entry's other keys is refused
+/// `model-profile-stay-key`, nothing written.
+fn s34a_save_refuses_server_profile_key_body() {
+    s34a_refused_values_body(
+        S34A_POOL,
+        &[("ServerProfile", "srv1"), ("n-gpu-layers", "20")],
+        ip3fix_refusal("model-profile-stay-key", &["ServerProfile"]),
+        "S34a 13: a ServerProfile key is not a rename",
+    );
+}
+
+#[test]
+fn s34a_save_refuses_server_profile_key() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_refuses_server_profile_key",
+        s34a_save_refuses_server_profile_key_body,
+    );
+}
+
+/// S34a 14: `InstanceProfile` sent with the entry's other keys is refused
+/// `model-profile-stay-key`, nothing written.
+fn s34a_save_refuses_instance_profile_key_body() {
+    s34a_refused_values_body(
+        S34A_POOL,
+        &[("InstanceProfile", "gpu"), ("n-gpu-layers", "20")],
+        ip3fix_refusal("model-profile-stay-key", &["InstanceProfile"]),
+        "S34a 14: an InstanceProfile key is not a rename",
+    );
+}
+
+#[test]
+fn s34a_save_refuses_instance_profile_key() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_refuses_instance_profile_key",
+        s34a_save_refuses_instance_profile_key_body,
+    );
+}
+
+/// S34a 15: two `display-name` values in one save are refused
+/// `model-profile-stay-key`, nothing written.
+fn s34a_save_refuses_two_display_names_body() {
+    s34a_refused_values_body(
+        S34A_POOL,
+        &[
+            ("display-name", "new-a"),
+            ("display-name", "new-b"),
+            ("n-gpu-layers", "20"),
+        ],
+        ip3fix_refusal("model-profile-stay-key", &["display-name"]),
+        "S34a 15: two display-name values are refused",
+    );
+}
+
+#[test]
+fn s34a_save_refuses_two_display_names() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_save_refuses_two_display_names",
+        s34a_save_refuses_two_display_names_body,
+    );
+}
+
+/// S34a 16: an entry with no `display-name` line (a hand-edited pool) takes
+/// the sent name as a `display-name` line right after `same-as`, and the
+/// render serves it.
+fn s34a_rename_adds_a_missing_display_name_body() {
+    let pool = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\nn-gpu-layers = 20\n\n[gpu/e5f6a7b8]\nsame-as = c3d4e5f6\ndisplay-name = other-name\n";
+    let sys = s17a_seed(pool, S34A_MODELS, true);
+    let manager = s17a_manager(&Caller(":1.9".into()));
+    let failures = manager.render_failures();
+    assert!(
+        failures.is_empty(),
+        "S34a 16: the fixture's render lands, before the rename: {failures:?}"
+    );
+    let answer = s34a_save(&[("display-name", "new-name"), ("n-gpu-layers", "20")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 16: a rename of an entry with no name line is accepted: {answer:?}"
+    );
+    let text = s17a_pool_of(&sys);
+    assert_eq!(
+        pai_core::ini::section_keys(&text, "gpu/d4e5f6a7"),
+        vec![
+            ("same-as".to_string(), "b2c3d4e5".to_string()),
+            ("display-name".to_string(), "new-name".to_string()),
+            ("n-gpu-layers".to_string(), "20".to_string()),
+        ],
+        "S34a 16: the sent name is written after same-as: {text}"
+    );
+    assert!(
+        s34a_render().contains("[new-name]"),
+        "S34a 16: the render serves the new name"
+    );
+}
+
+#[test]
+fn s34a_rename_adds_a_missing_display_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_adds_a_missing_display_name",
+        s34a_rename_adds_a_missing_display_name_body,
+    );
+}
+
+/// S34a 17: renaming a Shadow to its own id (`d4e5f6a7`) is accepted: the
+/// entry is left out of the name check.
+fn s34a_rename_to_own_id_is_allowed_body() {
+    let _sys = s34a_seed();
+    let answer = s34a_save(&[("display-name", "d4e5f6a7"), ("n-gpu-layers", "20")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 17: the entry's own id is an allowed name: {answer:?}"
+    );
+}
+
+#[test]
+fn s34a_rename_to_own_id_is_allowed() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_to_own_id_is_allowed",
+        s34a_rename_to_own_id_is_allowed_body,
+    );
+}
+
+/// S34a 18: renaming a Shadow to its own original (`b2c3d4e5`) is accepted.
+fn s34a_rename_to_own_original_is_allowed_body() {
+    let _sys = s34a_seed();
+    let answer = s34a_save(&[("display-name", "b2c3d4e5"), ("n-gpu-layers", "20")]);
+    assert!(
+        answer.is_ok(),
+        "S34a 18: the entry's own original is an allowed name: {answer:?}"
+    );
+}
+
+#[test]
+fn s34a_rename_to_own_original_is_allowed() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s34a_rename_to_own_original_is_allowed",
+        s34a_rename_to_own_original_is_allowed_body,
+    );
+}

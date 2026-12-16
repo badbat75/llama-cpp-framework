@@ -4517,7 +4517,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 return Err(one_value_refusal("no-model-profile-named", original));
             }
             pai_core::checks::model_profile_id(name).map_err(ManagerError::Invalid)?;
-            let names = profile_shadow_names(&text, profile);
+            let names = profile_shadow_names(&text, profile, None);
             pai_core::profile_ids::check_names_unique(name, names)
                 .map_err(ManagerError::Invalid)?;
             // An entry named with no source profile has nothing to copy from: a
@@ -4683,6 +4683,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// own). Guarded as every write of a served file is: `tune` first, the
     /// `As` form answered only to the bff's account for a current member of
     /// `pai`, one record of the action log per call.
+    /// A `display-name` renames the Shadow (S34a): the first one is judged as a
+    /// new Shadow's name is and takes the entry's name line, or a new line after
+    /// `same-as`; a second one is refused `model-profile-stay-key`.
     /// Answers [`Affected`], as every save that re-renders does: the running
     /// instances the write left drifting, beside the rows of every instance whose
     /// pair the write did not leave ([`Self::affected_of`], IP3c). The save names
@@ -4716,7 +4719,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     model,
                 ));
             }
-            check_entry_values(values).map_err(ManagerError::Invalid)?;
+            // A `display-name` renames the Shadow (S34a): the first one is
+            // checked as a new Shadow's name is, against the other entries of
+            // the profile, and the entry's own name, id and original are left
+            // out of the check. A second one stays in the values and is refused
+            // by `check_entry_values`.
+            let name_at = values.iter().position(|(key, _)| {
+                key.eq_ignore_ascii_case(pai_core::profile_ids::MODEL_NAME_KEY)
+            });
+            let renamed = name_at.map(|at| values[at].clone());
+            if let Some((_, name)) = &renamed {
+                pai_core::checks::model_profile_id(name).map_err(ManagerError::Invalid)?;
+                let names = profile_shadow_names(&text, profile, Some(model));
+                pai_core::profile_ids::check_names_unique(name, names)
+                    .map_err(ManagerError::Invalid)?;
+            }
+            let values: Vec<(String, String)> = values
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| Some(*at) != name_at)
+                .map(|(_, pair)| pair.clone())
+                .collect();
+            check_entry_values(&values).map_err(ManagerError::Invalid)?;
             // DV1b: a NEW `device` outside the instance profile's server
             // profile's `Devices` refuses here, before a byte is written
             // (ARCHITECTURE.md "DV", decision 3).
@@ -4732,17 +4756,49 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 model,
                 &original,
                 &row.server_profile,
-                values,
+                &values,
             )
             .map_err(ManagerError::Invalid)?;
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
             // the page sent, in the order it sent it. A Shadow keeps its
-            // `same-as` and name lines, first, as they are (STEP 31).
-            let reserved = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
-                .into_iter()
-                .filter(|(key, _)| is_reserved_entry_key(key));
-            let keys: Vec<(String, String)> = reserved.chain(values.iter().cloned()).collect();
+            // `same-as` line, first, as it is (STEP 31); its name is the sent
+            // one (S34a), else the file's.
+            let mut reserved: Vec<(String, String)> =
+                pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
+                    .into_iter()
+                    .filter(|(key, _)| is_reserved_entry_key(key))
+                    .map(|(key, value)| match &renamed {
+                        Some((_, name))
+                            if key.eq_ignore_ascii_case(pai_core::profile_ids::MODEL_NAME_KEY) =>
+                        {
+                            (key, name.clone())
+                        }
+                        _ => (key, value),
+                    })
+                    .collect();
+            // An entry with no name line takes the sent one right after `same-as`.
+            if let Some((_, name)) = &renamed {
+                if !reserved
+                    .iter()
+                    .any(|(key, _)| key.eq_ignore_ascii_case(pai_core::profile_ids::MODEL_NAME_KEY))
+                {
+                    let at = reserved
+                        .iter()
+                        .position(|(key, _)| {
+                            key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+                        })
+                        .map_or(0, |at| at + 1);
+                    reserved.insert(
+                        at,
+                        (
+                            pai_core::profile_ids::MODEL_NAME_KEY.to_string(),
+                            name.clone(),
+                        ),
+                    );
+                }
+            }
+            let keys: Vec<(String, String)> = reserved.into_iter().chain(values).collect();
             let next = write_entry_section(&text, profile, model, &keys);
             // The entry's values re-render every instance whose profile names
             // the model: the answer is the running ones the write left drifting,
@@ -9923,12 +9979,14 @@ fn profiles_hold(text: &str, id: &str) -> bool {
 }
 
 /// The names a new Shadow of the instance profile `profile` in `text` must not
-/// take: its entries' ids, their originals and the Shadows' display names.
-fn profile_shadow_names(text: &str, profile: &str) -> Vec<String> {
+/// take: its entries' ids, their originals and the Shadows' display names. The
+/// entry `left_out` (a rename's own entry) is no name it must not take.
+fn profile_shadow_names(text: &str, profile: &str, left_out: Option<&str>) -> Vec<String> {
     pai_core::instance_profiles::parse(text)
         .into_iter()
         .filter(|found| found.id == profile)
         .flat_map(|found| found.entries)
+        .filter(|entry| left_out != Some(entry.model.as_str()))
         .flat_map(|entry| {
             // A new Shadow's name is no entry id the profile holds nor an
             // original it holds (STEP 31 R3), beside the Shadows' names.

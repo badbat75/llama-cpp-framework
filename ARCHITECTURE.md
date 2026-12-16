@@ -5931,8 +5931,9 @@ pool text as revision) refuses `display-name` through `check_entry_values` (`ser
 **Design (A).**
 
 - **Verb and wire.** `SetInstanceProfileModel(profile, model, values, revision)` unchanged in name, arguments and answer
-  (`Affected`), on both transports; `values` may now hold one `display-name` (key matched ignoring case, as `is_name_key`
-  matches it). Absent, the entry keeps its name, so `pai`'s placement (`crates/cli/src/cli.rs:3117`) and bench's sweep
+  (`Affected`), on both transports; `values` may now hold one `display-name` (`profile_ids::MODEL_NAME_KEY`, matched
+  ignoring case; only that key: `is_name_key` also matches `Name`, `ServerProfile` and `InstanceProfile`, which stay
+  refused). Absent, the entry keeps its name, so `pai`'s placement (`crates/cli/src/cli.rs:3117`) and bench's sweep
   (`entry_in`, `crates/app/src/bench/sweep.rs:1347`), which strip the name keys before they send, behave as today. PROTOCOL stays 15: no
   method or shape changes, and the only skew outcome is the old manager's keyed refusal with nothing written.
 - **Checks, in order, under `writing`, before any write** (after today's profile lookup, revision compare and entry lookup):
@@ -5945,9 +5946,13 @@ pool text as revision) refuses `display-name` through `check_entry_values` (`ser
   stay `model-profile-stay-key`. More than one `display-name` in one call: each judged, the last written (llama.cpp's
   last-line-wins reading; only the pipe and the bus can send two). The charset bars control characters, `;` and `#`, so the
   caller's text builds no extra line.
-- **Write.** `same-as` from the file, then `display-name` (the sent one, else the file's), then the values, in place
-  (`write_entry_section`): the entry keeps its position, so the render's order does not move. Same right as creating the
-  name (`Action::Tune`), one action record as today.
+- **Write.** The entry save is a whole-entry write, as it was before the rename (pinned by `ip3b_entry_save_e2e`,
+  `crates/manager/src/tests/instance_profile_entries.rs:350-365`): the values sent are the entry's whole placement, so a
+  save that sends only `display-name` drops the entry's other keys, as any save that omits them does; the web UI sends
+  every value with the name. The entry's lines are rewritten whole (`write_entry_section`): `same-as` from the file, then
+  `display-name` (the sent one, else the file's; a hand-edited Shadow with no name line gains one after `same-as`), then
+  the values in the order sent. The entry keeps its position among the sections, so the render's order does not move.
+  Same right as creating the name (`Action::Tune`), one action record as today.
 - **bff.** `PUT /api/profiles/instance/{p}/models/{m}` `{values, revision}` unchanged in path and shape; `values` may hold
   `"display-name"` (`values_of` already passes every string key). The failure mapping tries `names::name_refusal` first
   (`crates/bff/src/names.rs:156`: 409 `profile-name-taken`, 422 `invalid-model-profile-id`, both with `field: "name"`), then
@@ -5981,11 +5986,11 @@ nothing written.
 **Slices (test first).**
 
 1. **manager.** The branch in `set_instance_profile_model` and the name helper. Check: service tests: a rename writes the
-   new `display-name` line, `same-as` and the hardware keys as sent, the entry in place; the render of an instance on the
+   new `display-name` line, `same-as` and the hardware keys as sent, the entry at its position among the sections; the render of an instance on the
    profile holds `[new]` and no `[old]`, and the answer names a running instance; a save with no `display-name` keeps the
    name; refused with nothing written: the name of another entry (other case), another entry's id, another entry's
-   original, an invalid charset, empty; allowed: the entry's own name in another case; `same-as` in the values still
-   `model-profile-stay-key`. No pipe or bus test: the wire is unchanged.
+   original, an invalid charset, empty; allowed: the entry's own name in another case; `same-as`, `Name`,
+   `ServerProfile` and `InstanceProfile` in the values still `model-profile-stay-key`, the name untouched. No pipe or bus test: the wire is unchanged.
 2. **bff.** The save route's name mapping. Check: route tests with a stub client: `display-name` forwarded to the manager;
    409 `profile-name-taken` and 422 `invalid-model-profile-id` with `field: "name"`; the answer's revision is the read-back
    one.
