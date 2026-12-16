@@ -22,6 +22,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 /// id never changes and a label does (ARCHITECTURE.md).
 const ROW_PREFIX: &str = "llama.cpp-";
 
+/// The name a Strata instance's row answers under: `strata-<id>` (S7a).
+const STRATA_ROW_PREFIX: &str = "strata-";
+
 /// The placeholder revision the bound is measured with: a hash's length, so the
 /// hash put in its place keeps the answer's size.
 const REVISION_PLACEHOLDER: &str =
@@ -32,6 +35,7 @@ const REVISION_PLACEHOLDER: &str =
 pub(super) struct Notes {
     corrupt_record: bool,
     answer_bounded: bool,
+    strata_record_unreadable: bool,
 }
 
 /// The state a unit's service-manager state answers as in the design.
@@ -176,7 +180,74 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 models: gateway_models(&id, &profile, &served),
             });
         }
+        rows.extend(self.strata_backends());
         Ok(rows)
+    }
+
+    /// One row per Strata instance of Strata's record (S7a, `ARCHITECTURE.md`, "Strata as
+    /// the second engine", (5)): named `strata-<id>`, at the record's bind and port, in the
+    /// state its service unit gives. Its one model is the served name `strata_serving` gives;
+    /// a section whose files do not gather keeps its row with no models. A section with no
+    /// usable `Bind` or `Port` has no address and is left out, as an address that does not
+    /// resolve is. Strata rows do not use the 13f applied-address rule yet (Strata's launch
+    /// writes no applied record). A record that cannot be read is logged once and leaves out
+    /// Strata's rows only; llama.cpp's rows are not affected.
+    fn strata_backends(&self) -> Vec<GatewayBackend> {
+        let config = crate::paths::engine_config_dir_of(Engine::Strata);
+        let file = config.join("instances.ini");
+        let record = match read_record(&file) {
+            Ok(text) => {
+                self.note_strata_record(&file, None);
+                text
+            }
+            Err(e) => {
+                self.note_strata_record(&file, Some(&e));
+                return Vec::new();
+            }
+        };
+        let ids: BTreeSet<String> = pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| crate::paths::valid_instance_id(id))
+            .collect();
+        let mut rows = Vec::new();
+        for id in ids {
+            let Some(ip) =
+                record_key(&record, &id, "Bind").and_then(|text| self.bind_backend_ip(&text))
+            else {
+                continue;
+            };
+            let Some(port) = record_key(&record, &id, "Port").and_then(|p| p.parse::<u16>().ok())
+            else {
+                continue;
+            };
+            let Ok(state) = self.service.status(Engine::Strata, &id) else {
+                continue;
+            };
+            rows.push(GatewayBackend {
+                name: format!("{STRATA_ROW_PREFIX}{id}"),
+                address: SocketAddr::new(ip, port).to_string(),
+                state: state_name(state).to_string(),
+                group: None,
+                startable: false,
+                models: strata_models(&config, &record, &id),
+            });
+        }
+        rows
+    }
+
+    /// Logs once when Strata's record stops being readable, and again only after it reads.
+    fn note_strata_record(&self, file: &std::path::Path, error: Option<&std::io::Error>) {
+        let mut notes = self.gateway_notes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(error) = error {
+            if !notes.strata_record_unreadable {
+                self.notes.record(&crate::strings::fill(
+                    "gateway-strata-record-unreadable",
+                    &[&file.display(), error],
+                ));
+            }
+        }
+        notes.strata_record_unreadable = error.is_some();
     }
 
     /// The address of the first `Hostname` entry of `cfg`: a literal IP as it is,
@@ -286,6 +357,19 @@ fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), S
         }
     }
     served
+}
+
+/// The one model of the Strata instance `id` of `record` (the record's text), served as
+/// `strata_serving` names it under the original's profile id. Nothing when its files do not gather.
+fn strata_models(config: &std::path::Path, record: &str, id: &str) -> Vec<GatewayModel> {
+    let profile = record_key(record, id, "InstanceProfile").unwrap_or_default();
+    match crate::manager::strata_serving(config, id, &profile) {
+        Ok(serving) => vec![GatewayModel {
+            name: serving.served_name(),
+            profile: serving.original,
+        }],
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The models an instance serves, from its render `models@<id>.ini`: each section

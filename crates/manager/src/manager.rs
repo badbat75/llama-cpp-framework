@@ -722,44 +722,58 @@ pub fn strata_installed_backends(install: &std::path::Path) -> Vec<String> {
     backends
 }
 
-/// The inputs of a Strata launch, gathered from Strata's folder and the node's files (S6c
-/// shares them with the start, which judges them before the service manager is asked).
-pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
+/// One section of an INI file `file` under the name `name`: its keys, `None` when the file holds none.
+fn ini_section(
+    file: &std::path::Path,
+    name: &str,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    pai_core::ini::read_all(file)
+        .into_iter()
+        .find(|s| s.id == name)
+        .map(|s| s.keys)
+}
+
+/// What Strata's instance profile `profile_name` serves, for the instance `id` (`ARCHITECTURE.md`,
+/// "S6 decisions" 2 to 5): the server profile it names, its one enabled Shadow's keys and the model
+/// profile that Shadow is the Shadow of, with that profile's keys. The one-model rule applies. Read
+/// from Strata's folder `config` alone: no install folder and no backend, so the launch and the
+/// gateway's row name the same model whatever is installed (S7a).
+pub struct StrataServing {
+    pub server: String,
+    pub server_text: String,
+    pub original: String,
+    pub shadow_keys: std::collections::BTreeMap<String, String>,
+    pub profile: std::collections::BTreeMap<String, String>,
+}
+
+impl StrataServing {
+    /// The name the model is served under (the render's `model_name`): the Shadow's display-name,
+    /// else the original model profile's, else the original's id.
+    pub fn served_name(&self) -> String {
+        self.shadow_keys
+            .get("display-name")
+            .or_else(|| self.profile.get("display-name"))
+            .cloned()
+            .unwrap_or_else(|| self.original.clone())
+    }
+}
+
+/// The [`StrataServing`] of the instance `id` whose instance profile is `profile_name`, read from
+/// Strata's folder `config`.
+pub fn strata_serving(
+    config: &std::path::Path,
+    id: &str,
+    profile_name: &str,
+) -> Result<StrataServing, StrataGatherError> {
     use crate::strings;
-    use pai_core::{engine::Engine, ini, strata_cfg};
+    use pai_core::{ini, strata_cfg};
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    if !crate::paths::valid_instance_id(id) {
-        return Err(strings::fill("manager-invalid-id", &[&id]).into());
-    }
-    let install = crate::paths::strata_install_dir().ok_or_else(|| strings::t("not-on-this-os"))?;
-    let config = crate::paths::engine_config_dir_of(Engine::Strata);
-    let record_file = config.join("instances.ini");
     let no_config = |file: &Path| strings::fill("manager-no-config", &[&file.display(), &id]);
-    let section = |file: &Path, name: &str| -> Option<BTreeMap<String, String>> {
-        ini::read_all(file)
-            .into_iter()
-            .find(|s| s.id == name)
-            .map(|s| s.keys)
-    };
-
-    // The record: the instance profile it names, its port and its bind choice.
-    let record = section(&record_file, id).ok_or_else(|| no_config(&record_file))?;
-    let profile_name = record
-        .get("InstanceProfile")
-        .map(|s| s.trim().to_string())
-        .ok_or_else(|| no_config(&record_file))?;
-    let port: u16 = record
-        .get("Port")
-        .and_then(|p| p.trim().parse().ok())
-        .ok_or_else(|| no_config(&record_file))?;
-    let bind_text = record.get("Bind").ok_or_else(|| no_config(&record_file))?;
-
-    // The instance profile: its server profile, and the Shadows of its entries.
     let profiles_file = config.join("instance-profiles.ini");
     let profiles = ini::read_all(&profiles_file);
-    let server_name = profiles
+    let server = profiles
         .iter()
         .find(|s| s.id == profile_name)
         .and_then(|s| s.keys.get("ServerProfile"))
@@ -788,15 +802,51 @@ pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
         .filter(|(key, _)| key.as_str() != "enabled")
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-
-    // The server profile, the installed backends, the model profile and the node's models folder.
-    let server_file = config.join(format!("server@{server_name}.ini"));
+    let pool_file = config.join("models.ini");
+    let profile = ini_section(&pool_file, &original).ok_or_else(|| no_config(&pool_file))?;
+    let server_file = config.join(format!("server@{server}.ini"));
     let server_text = std::fs::read_to_string(&server_file).map_err(|_| no_config(&server_file))?;
+    Ok(StrataServing {
+        server,
+        server_text,
+        original,
+        shadow_keys,
+        profile,
+    })
+}
+
+/// The inputs of a Strata launch, gathered from Strata's folder and the node's files (S6c
+/// shares them with the start, which judges them before the service manager is asked).
+pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
+    use crate::strings;
+    use pai_core::{engine::Engine, strata_cfg};
+    use std::path::Path;
+
+    if !crate::paths::valid_instance_id(id) {
+        return Err(strings::fill("manager-invalid-id", &[&id]).into());
+    }
+    let install = crate::paths::strata_install_dir().ok_or_else(|| strings::t("not-on-this-os"))?;
+    let config = crate::paths::engine_config_dir_of(Engine::Strata);
+    let record_file = config.join("instances.ini");
+    let no_config = |file: &Path| strings::fill("manager-no-config", &[&file.display(), &id]);
+
+    // The record: the instance profile it names, its port and its bind choice.
+    let record = ini_section(&record_file, id).ok_or_else(|| no_config(&record_file))?;
+    let profile_name = record
+        .get("InstanceProfile")
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| no_config(&record_file))?;
+    let port: u16 = record
+        .get("Port")
+        .and_then(|p| p.trim().parse().ok())
+        .ok_or_else(|| no_config(&record_file))?;
+    let bind_text = record.get("Bind").ok_or_else(|| no_config(&record_file))?;
+
+    // The served model, the server profile's backend, and the node's models folder.
+    let serving = strata_serving(&config, id, &profile_name)?;
     let backends = strata_installed_backends(&install);
     let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
-    let server = strata_cfg::server_from_ini(&server_text, &installed)?;
-    let pool_file = config.join("models.ini");
-    let profile = section(&pool_file, &original).ok_or_else(|| no_config(&pool_file))?;
+    let server = strata_cfg::server_from_ini(&serving.server_text, &installed)?;
     let models = std::fs::read_to_string(crate::paths::manager_ini())
         .ok()
         .and_then(|text| pai_core::node_config::models_dir_setting(&text))
@@ -805,9 +855,9 @@ pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
     Ok(StrataGathered {
         install,
         server,
-        profile,
-        original,
-        shadow_keys,
+        profile: serving.profile,
+        original: serving.original,
+        shadow_keys: serving.shadow_keys,
         port,
         bind_text: bind_text.to_string(),
         models,

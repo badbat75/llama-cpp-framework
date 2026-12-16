@@ -91,6 +91,9 @@ mod hf_token;
 // registered below.
 mod gw2_api_keys;
 mod gw2d_gateway_config;
+// S7a of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (5)): the gateway's
+// config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
+mod s7a_gateway_strata;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -5718,5 +5721,156 @@ fn s6c_22_the_gate_refuses_strata_verbs_as_llama() {
     isolated(
         "tests::s6c_22_the_gate_refuses_strata_verbs_as_llama",
         crate::manager::service::s6c_22_the_gate_refuses_strata_verbs_as_llama_e2e,
+    );
+}
+
+// ── S7a (ARCHITECTURE.md "Strata as the second engine", (5)): the gateway lists Strata instances ──
+#[test]
+fn s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_with_no_models() {
+    isolated(
+        "tests::s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_with_no_models",
+        crate::tests::s7a_gateway_strata::s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_with_no_models_phase,
+    );
+}
+
+#[test]
+fn s7a_2_a_strata_instance_with_no_enabled_shadow_keeps_its_row_with_no_models() {
+    isolated(
+        "tests::s7a_2_a_strata_instance_with_no_enabled_shadow_keeps_its_row_with_no_models",
+        crate::tests::s7a_gateway_strata::s7a_2_a_strata_instance_with_no_enabled_shadow_keeps_its_row_with_no_models_phase,
+    );
+}
+
+#[test]
+fn s7a_3_two_enabled_shadows_keep_the_row_with_no_models() {
+    isolated(
+        "tests::s7a_3_two_enabled_shadows_keep_the_row_with_no_models",
+        crate::tests::s7a_gateway_strata::s7a_3_two_enabled_shadows_keep_the_row_with_no_models_phase,
+    );
+}
+
+#[test]
+fn s7a_4_a_strata_instance_is_one_running_row_at_its_record_address() {
+    isolated(
+        "tests::s7a_4_a_strata_instance_is_one_running_row_at_its_record_address",
+        crate::tests::s7a_gateway_strata::s7a_4_a_strata_instance_is_one_running_row_at_its_record_address_phase,
+    );
+}
+
+#[test]
+fn s7a_5_a_stopped_strata_instance_is_a_row_in_state_stopped() {
+    isolated(
+        "tests::s7a_5_a_stopped_strata_instance_is_a_row_in_state_stopped",
+        crate::tests::s7a_gateway_strata::s7a_5_a_stopped_strata_instance_is_a_row_in_state_stopped_phase,
+    );
+}
+
+#[test]
+fn s7a_6_the_shadow_display_name_is_the_served_name() {
+    isolated(
+        "tests::s7a_6_the_shadow_display_name_is_the_served_name",
+        crate::tests::s7a_gateway_strata::s7a_6_the_shadow_display_name_is_the_served_name_phase,
+    );
+}
+
+#[test]
+fn s7a_7_the_model_profile_display_name_is_the_served_name() {
+    isolated(
+        "tests::s7a_7_the_model_profile_display_name_is_the_served_name",
+        crate::tests::s7a_gateway_strata::s7a_7_the_model_profile_display_name_is_the_served_name_phase,
+    );
+}
+
+#[test]
+fn s7a_8_the_original_id_is_the_served_name_when_no_name_is_set() {
+    isolated(
+        "tests::s7a_8_the_original_id_is_the_served_name_when_no_name_is_set",
+        crate::tests::s7a_gateway_strata::s7a_8_the_original_id_is_the_served_name_when_no_name_is_set_phase,
+    );
+}
+
+#[test]
+fn s7a_9_a_strata_and_a_llama_instance_with_one_name_are_both_rows() {
+    isolated(
+        "tests::s7a_9_a_strata_and_a_llama_instance_with_one_name_are_both_rows",
+        crate::tests::s7a_gateway_strata::s7a_9_a_strata_and_a_llama_instance_with_one_name_are_both_rows_phase,
+    );
+}
+
+#[test]
+fn s7a_10_guard_the_llama_row_is_unchanged_with_a_strata_instance() {
+    isolated(
+        "tests::s7a_10_guard_the_llama_row_is_unchanged_with_a_strata_instance",
+        crate::tests::s7a_gateway_strata::s7a_10_guard_the_llama_row_is_unchanged_with_a_strata_instance_phase,
+    );
+}
+
+#[test]
+fn s7a_11_guard_no_strata_record_adds_no_rows() {
+    isolated(
+        "tests::s7a_11_guard_no_strata_record_adds_no_rows",
+        crate::tests::s7a_gateway_strata::s7a_11_guard_no_strata_record_adds_no_rows_phase,
+    );
+}
+#[test]
+fn s7a_12_a_strata_section_with_no_port_has_no_row_and_the_call_is_not_refused() {
+    isolated(
+        "tests::s7a_12_a_strata_section_with_no_port_has_no_row_and_the_call_is_not_refused",
+        crate::tests::s7a_gateway_strata::s7a_12_a_strata_section_with_no_port_has_no_row_and_the_call_is_not_refused_phase,
+    );
+}
+
+#[test]
+fn s7a_13_a_strata_section_with_no_bind_has_no_row_and_the_call_is_not_refused() {
+    isolated(
+        "tests::s7a_13_a_strata_section_with_no_bind_has_no_row_and_the_call_is_not_refused",
+        crate::tests::s7a_gateway_strata::s7a_13_a_strata_section_with_no_bind_has_no_row_and_the_call_is_not_refused_phase,
+    );
+}
+#[test]
+fn s7a_14_a_strata_section_with_a_non_numeric_port_has_no_row() {
+    isolated(
+        "tests::s7a_14_a_strata_section_with_a_non_numeric_port_has_no_row",
+        crate::tests::s7a_gateway_strata::s7a_14_a_strata_section_with_a_non_numeric_port_has_no_row_phase,
+    );
+}
+
+#[test]
+fn s7a_15_a_strata_bind_resolving_to_no_address_has_no_row() {
+    isolated(
+        "tests::s7a_15_a_strata_bind_resolving_to_no_address_has_no_row",
+        crate::tests::s7a_gateway_strata::s7a_15_a_strata_bind_resolving_to_no_address_has_no_row_phase,
+    );
+}
+
+#[test]
+fn s7a_16_bind_all_gives_the_loopback_row() {
+    isolated(
+        "tests::s7a_16_bind_all_gives_the_loopback_row",
+        crate::tests::s7a_gateway_strata::s7a_16_bind_all_gives_the_loopback_row_phase,
+    );
+}
+
+#[test]
+fn s7a_17_a_strata_section_with_an_invalid_id_is_skipped() {
+    isolated(
+        "tests::s7a_17_a_strata_section_with_an_invalid_id_is_skipped",
+        crate::tests::s7a_gateway_strata::s7a_17_a_strata_section_with_an_invalid_id_is_skipped_phase,
+    );
+}
+
+#[test]
+fn s7a_18_an_unreadable_strata_record_keeps_the_llama_rows() {
+    isolated(
+        "tests::s7a_18_an_unreadable_strata_record_keeps_the_llama_rows",
+        crate::tests::s7a_gateway_strata::s7a_18_an_unreadable_strata_record_keeps_the_llama_rows_phase,
+    );
+}
+
+#[test]
+fn s7a_19_the_served_name_does_not_depend_on_the_install_folder() {
+    isolated(
+        "tests::s7a_19_the_served_name_does_not_depend_on_the_install_folder",
+        crate::tests::s7a_gateway_strata::s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase,
     );
 }
