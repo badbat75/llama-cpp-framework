@@ -2161,7 +2161,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         contents: &str,
         keep_api_key: bool,
     ) -> Result<(), ManagerError> {
-        self.write_guarded(who, name, "write_file", |file| {
+        self.write_guarded(who, name, "write_file", |file, engine| {
+            if engine == Engine::Strata {
+                return self.check_and_write_strata(file, name, contents);
+            }
             let kept;
             let contents = match file {
                 ConfigFile::ServerProfile(_) if keep_api_key => {
@@ -2206,12 +2209,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         contents: &str,
         expected: &str,
     ) -> Result<Affected, ManagerError> {
-        self.write_guarded(who, name, "write_file_if", |file| {
+        self.write_guarded(who, name, "write_file_if", |file, engine| {
             // The compare is the first thing under the lock, before any check
             // of `contents`: `expected` is the whole text the caller read, so
             // other bytes mean its read is stale and the write is refused.
             match std::fs::read_to_string(file_path(name)?) {
                 Ok(text) if text == expected => {
+                    if engine == Engine::Strata {
+                        return self.strata_save(file, name, contents, expected);
+                    }
                     self.check_and_write(file, name, contents, MODEL_FILES_JUDGE, PLACEMENT_JUDGE)
                         // The compare-and-swap answers the states it left: its
                         // caller read the file and is waiting on the rows
@@ -2248,17 +2254,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         body: F,
     ) -> Result<T, ManagerError>
     where
-        F: FnOnce(&ConfigFile) -> Result<T, ManagerError>,
+        F: FnOnce(&ConfigFile, Engine) -> Result<T, ManagerError>,
     {
         let who = who.as_requester();
         let run = || -> Result<T, ManagerError> {
-            let kind = config_file(name);
+            let (engine, kind) = match config_file(name) {
+                Some(file) => (Engine::LlamaCpp, Some(file)),
+                None => (Engine::Strata, strata_config_file(name)),
+            };
             let right = match &kind {
                 Some(ConfigFile::Models) => Action::Tune,
                 _ => Action::Configure,
             };
             self.authorize_as(&who, right)?;
             let file = kind.ok_or(ManagerError::BadFileName)?;
+            // S7m3, decision 9: a Strata write needs the install's folder, so no file of
+            // Strata's is created where the engine is not installed.
+            if engine == Engine::Strata && crate::paths::strata_install_dir().is_none() {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "not-on-this-os",
+                    values: Vec::new(),
+                }));
+            }
             // The two files the model data model retires (`ARCHITECTURE.md`,
             // "Instance profiles"): the instance profiles and their entry
             // sections are the model list, and the record is the address, so
@@ -2272,7 +2289,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            body(&file)
+            body(&file, engine)
         };
         let answer = run();
         self.record_action(action, name, Some(&who), &answer);
@@ -2351,6 +2368,147 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         let pass = self.render_pass();
         pruned.and(pass)
+    }
+
+    /// Strata's save of `strata/models.ini` or `strata/server@<id>.ini` (S7m3, ARCHITECTURE.md
+    /// "Strata as the second engine", (8) decision 4): the checks and the write of
+    /// [`Self::check_and_write_strata`], then the answer, the active Strata instances the save
+    /// touched. `before` is the text the compare has just matched: the file's text before the write.
+    fn strata_save(
+        &self,
+        file: &ConfigFile,
+        name: &str,
+        contents: &str,
+        before: &str,
+    ) -> Result<Affected, ManagerError> {
+        // Read before anything is written: a record that cannot be read refuses the save with
+        // nothing written (S7m3.12), so no save lands that cannot name its running instances.
+        read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        self.check_and_write_strata(file, name, contents)?;
+        let after =
+            std::fs::read_to_string(file_path(name)?).map_err(|e| ManagerError::Io(e.kind()))?;
+        Ok(Affected {
+            running: self.strata_running_touched(file, before, &after)?,
+            not_converged: Vec::new(),
+        })
+    }
+
+    /// The checks of a Strata file write, then its atomic write (S7m3, decisions 4 and 9), under
+    /// the `writing` lock its caller holds: `keep_held_names` first, as llama.cpp's save runs it;
+    /// a server profile through `server_from_ini` against the installed backends; a pool through
+    /// `models_file` against the pool on disk, then the prune of Strata's tags. No render: Strata
+    /// has none (S6 decision 2).
+    fn check_and_write_strata(
+        &self,
+        file: &ConfigFile,
+        name: &str,
+        contents: &str,
+    ) -> Result<(), ManagerError> {
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let kept = keep_held_names(file, name, contents)?;
+        let contents = kept.as_str();
+        match file {
+            ConfigFile::ServerProfile(_) => {
+                let install = crate::paths::strata_install_dir().ok_or_else(|| {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "not-on-this-os",
+                        values: Vec::new(),
+                    })
+                })?;
+                let backends = crate::manager::strata_installed_backends(&install);
+                let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
+                pai_core::strata_cfg::server_from_ini(contents, &installed)
+                    .map_err(ManagerError::Invalid)?;
+            }
+            ConfigFile::Models => {
+                let old = read_models_pool_of(Engine::Strata)?;
+                pai_core::strata_cfg::models_file(contents, &old).map_err(ManagerError::Invalid)?;
+            }
+            ConfigFile::ModelsDisabled => return Err(ManagerError::BadFileName),
+        }
+        let dir = crate::paths::engine_config_dir_of(Engine::Strata);
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        write_served_file(&file_path(name)?, file, contents, &*self.group).map_err(io)?;
+        if matches!(file, ConfigFile::Models) {
+            self.prune_strata_tags(contents).map_err(io)?;
+        }
+        Ok(())
+    }
+
+    /// Drops from Strata's `model-tags.ini` the sections of the model profiles Strata's pool `pool`
+    /// no longer holds (S7m3, decision 4). llama.cpp's record is not touched. A record with no
+    /// orphan is not written. The caller holds the `writing` lock. It runs after the pool write, so
+    /// a failure here leaves the new pool with stale tags; the next pool save prunes them.
+    fn prune_strata_tags(&self, pool: &str) -> std::io::Result<()> {
+        let dir = crate::paths::engine_config_dir_of(Engine::Strata);
+        let record = read_record(&dir.join(MODEL_TAGS_FILE))?;
+        let pruned = pai_core::model_tags::prune(&record, pool);
+        if pruned == record {
+            return Ok(());
+        }
+        write_served_file(
+            &dir.join(MODEL_TAGS_FILE),
+            &ConfigFile::Models,
+            &pruned,
+            &*self.group,
+        )
+    }
+
+    /// The active Strata instances a save of Strata's file touched (S7m3, decision 4), in the
+    /// record's order, read from the files the save left: for a server profile, the instances whose
+    /// instance profile runs it, when the text changed; for the pool, the instances whose instance
+    /// profile has an enabled Shadow serving a section the save changed. `notConverged` has no
+    /// Strata twin: Strata has no fit check.
+    fn strata_running_touched(
+        &self,
+        file: &ConfigFile,
+        before: &str,
+        after: &str,
+    ) -> Result<Vec<String>, ManagerError> {
+        let dir = crate::paths::engine_config_dir_of(Engine::Strata);
+        // The save has landed when this runs: an unreadable record or pool lists no running
+        // instance, as `strata_server_rows` reads them, never failing the answer.
+        let record = read_record(&dir.join(INSTANCES_FILE)).unwrap_or_default();
+        let pool = read_pool_of(Engine::Strata).unwrap_or_default();
+        let profiles = pai_core::instance_profiles::parse(&pool);
+        let old = pai_core::ini::parse_sections(before);
+        let changed: Vec<String> = pai_core::ini::parse_sections(after)
+            .into_iter()
+            .filter(|s| {
+                !old.iter()
+                    .any(|o| o.id.eq_ignore_ascii_case(&s.id) && o.keys == s.keys)
+            })
+            .map(|s| s.id)
+            .collect();
+        let touched = |profile: &pai_core::instance_profiles::Profile| match file {
+            ConfigFile::ServerProfile(id) => {
+                before != after && profile.server_profile.as_deref() == Some(id.as_str())
+            }
+            ConfigFile::Models => profile.entries.iter().any(|entry| {
+                let served = entry.same_as.as_deref().unwrap_or(&entry.model);
+                entry.enabled && changed.iter().any(|c| c.eq_ignore_ascii_case(served))
+            }),
+            ConfigFile::ModelsDisabled => false,
+        };
+        let mut running = Vec::new();
+        for section in pai_core::ini::parse_sections(&record) {
+            let Some(profile_id) = instance_profile_of(&record, &section.id) else {
+                continue;
+            };
+            let Some(profile) = profiles.iter().find(|p| p.id == profile_id) else {
+                continue;
+            };
+            if touched(profile)
+                && self
+                    .service
+                    .status(Engine::Strata, &section.id)
+                    .is_ok_and(|state| state == UnitState::Active)
+            {
+                running.push(section.id);
+            }
+        }
+        Ok(running)
     }
 
     /// Whether instance `id` starts when the system starts. No authorization,
@@ -9762,6 +9920,17 @@ fn strata_file(name: &str) -> Option<String> {
     }
 }
 
+/// The served file a Strata write names (S7m3, decision 3): `strata/models.ini` and
+/// `strata/server@<id>.ini`. The record and the tags are read-only, so they answer `None`.
+fn strata_config_file(name: &str) -> Option<ConfigFile> {
+    let file = strata_file(name)?;
+    if file == "models.ini" {
+        return Some(ConfigFile::Models);
+    }
+    let id = file.strip_prefix("server@")?.strip_suffix(".ini")?;
+    Some(ConfigFile::ServerProfile(id.to_string()))
+}
+
 /// The instance profile pool `instance-profiles.ini`, read as [`read_record`]
 /// reads the record: a file the install has none of reads as an empty one, and
 /// every other failure is the verb's own answer before anything is written.
@@ -9792,7 +9961,8 @@ fn server_profile_engine(name: &str) -> Engine {
 /// The server profile rows of Strata's folder whose id `taken` does not name: a llama.cpp profile
 /// of the id wins a clash (ARCHITECTURE.md, "Strata as the second engine", (8) decision 2). Each
 /// row takes its port and its instance from Strata's record, as llama.cpp's row takes them from
-/// its own, and keeps its file's own port when no instance runs it.
+/// its own, and keeps its file's own port when no instance runs it. An unreadable record or pool
+/// lists the row with no instance, as llama.cpp's list does: both reads default to empty.
 fn strata_server_rows(taken: &[String]) -> Vec<pai_core::client::ServerProfileInfo> {
     let dir = crate::paths::engine_config_dir_of(Engine::Strata);
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -11296,6 +11466,9 @@ fn keep_held_names(file: &ConfigFile, name: &str, contents: &str) -> Result<Stri
 /// The path of served file `name` in the engine's config directory: a
 /// `ConfigFile` and [`read_only_file`], nothing else.
 fn file_path(name: &str) -> Result<std::path::PathBuf, ManagerError> {
+    if let Some(file) = strata_file(name) {
+        return Ok(crate::paths::engine_config_dir_of(Engine::Strata).join(file));
+    }
     if config_file(name).is_none() && !read_only_file(name) {
         return Err(ManagerError::BadFileName);
     }

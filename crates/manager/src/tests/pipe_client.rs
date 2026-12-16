@@ -5350,3 +5350,30 @@ fn shadow_id(pool: &str, profile: &str, model: &str) -> String {
         .map(|(_, id)| id)
         .expect("a Shadow of the model in the profile")
 }
+
+/// S7m3.12 (`ARCHITECTURE.md`, "Strata as the second engine", (8) decision 3): a `strata/models.ini`
+/// save over the stream lands in Strata's pool. The data root is redirected, so this runs as an
+/// isolated phase (`src/tests/mod.rs`).
+pub(crate) fn manager_pipe_client_s7m3_strata_write_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("Strata's folder");
+    let pool = "[swift]\ndisplay-name = Swift\ntemperature = 0.7\n";
+    std::fs::write(strata.join("models.ini"), pool).expect("Strata's pool");
+    let warmer = pool.replace("0.7", "0.9");
+    let alice = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let c = core(true, &[]);
+    let (server, client) = connect(&c, &alice);
+    assert_eq!(
+        client.write_file("strata/models.ini", &warmer, false),
+        Ok(()),
+        "S7m3.12: a pool save of a `strata/` name over the stream lands"
+    );
+    assert_eq!(
+        std::fs::read_to_string(strata.join("models.ini")).expect("Strata's pool"),
+        warmer,
+        "S7m3.12: the save is in Strata's pool"
+    );
+    hang_up(server, client);
+}

@@ -98,6 +98,9 @@ mod s7b_journal;
 // S7m2 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the draws and
 // the reads over both engines' folders. One isolated phase per test in `s7m2_strata_reads.rs`.
 mod s7m2_strata_reads;
+// S7m3 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the manager's
+// writes of Strata's folder. One isolated phase per test in `s7m3_strata_writes.rs`.
+mod s7m3_strata_writes;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -6012,5 +6015,159 @@ fn s7m2_14_the_rekey_draw_skips_a_strata_section() {
     isolated(
         "tests::s7m2_14_the_rekey_draw_skips_a_strata_section",
         crate::tests::s7m2_strata_reads::s7m2_14_the_rekey_draw_skips_a_strata_section_phase,
+    );
+}
+
+#[test]
+fn s7m3_1_a_strata_pool_save_lands_in_strata_folder() {
+    isolated(
+        "tests::s7m3_1_a_strata_pool_save_lands_in_strata_folder",
+        crate::tests::s7m3_strata_writes::s7m3_1_a_strata_pool_save_lands_in_strata_folder_phase,
+    );
+}
+
+#[test]
+fn s7m3_2_strata_record_and_tags_stay_read_only() {
+    isolated(
+        "tests::s7m3_2_strata_record_and_tags_stay_read_only",
+        crate::tests::s7m3_strata_writes::s7m3_2_strata_record_and_tags_stay_read_only_phase,
+    );
+}
+
+#[test]
+fn s7m3_3_a_strata_server_save_lands_and_keeps_its_name() {
+    isolated(
+        "tests::s7m3_3_a_strata_server_save_lands_and_keeps_its_name",
+        crate::tests::s7m3_strata_writes::s7m3_3_a_strata_server_save_lands_and_keeps_its_name_phase,
+    );
+}
+
+#[test]
+fn s7m3_4_a_strata_server_save_of_an_absent_backend_is_refused() {
+    isolated(
+        "tests::s7m3_4_a_strata_server_save_of_an_absent_backend_is_refused",
+        crate::tests::s7m3_strata_writes::s7m3_4_a_strata_server_save_of_an_absent_backend_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m3_5_a_pool_save_that_drops_a_section_is_refused() {
+    isolated(
+        "tests::s7m3_5_a_pool_save_that_drops_a_section_is_refused",
+        crate::tests::s7m3_strata_writes::s7m3_5_a_pool_save_that_drops_a_section_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m3_6_a_pool_save_with_a_value_out_of_range_is_refused() {
+    isolated(
+        "tests::s7m3_6_a_pool_save_with_a_value_out_of_range_is_refused",
+        crate::tests::s7m3_strata_writes::s7m3_6_a_pool_save_with_a_value_out_of_range_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m3_7_a_stale_compare_and_swap_of_a_strata_pool_is_changed() {
+    isolated(
+        "tests::s7m3_7_a_stale_compare_and_swap_of_a_strata_pool_is_changed",
+        crate::tests::s7m3_strata_writes::s7m3_7_a_stale_compare_and_swap_of_a_strata_pool_is_changed_phase,
+    );
+}
+
+#[test]
+fn s7m3_8_a_strata_pool_save_answers_the_active_instance_it_touched() {
+    isolated(
+        "tests::s7m3_8_a_strata_pool_save_answers_the_active_instance_it_touched",
+        crate::tests::s7m3_strata_writes::s7m3_8_a_strata_pool_save_answers_the_active_instance_it_touched_phase,
+    );
+}
+
+#[test]
+fn s7m3_9_a_stopped_strata_instance_is_not_listed_as_running() {
+    isolated(
+        "tests::s7m3_9_a_stopped_strata_instance_is_not_listed_as_running",
+        crate::tests::s7m3_strata_writes::s7m3_9_a_stopped_strata_instance_is_not_listed_as_running_phase,
+    );
+}
+
+#[test]
+fn s7m3_10_a_strata_pool_save_prunes_strata_tags_only() {
+    isolated(
+        "tests::s7m3_10_a_strata_pool_save_prunes_strata_tags_only",
+        crate::tests::s7m3_strata_writes::s7m3_10_a_strata_pool_save_prunes_strata_tags_only_phase,
+    );
+}
+
+#[test]
+fn s7m3_11_an_unreadable_strata_record_still_lists_the_profile() {
+    isolated(
+        "tests::s7m3_11_an_unreadable_strata_record_still_lists_the_profile",
+        crate::tests::s7m3_strata_writes::s7m3_11_an_unreadable_strata_record_still_lists_the_profile_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn manager_pipe_client_s7m3_strata_write_e2e() {
+    isolated(
+        "tests::manager_pipe_client_s7m3_strata_write_e2e",
+        pipe_client::manager_pipe_client_s7m3_strata_write_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_dbus_s7m3_strata_write_e2e() {
+    isolated(
+        "tests::manager_dbus_s7m3_strata_write_e2e",
+        dbus_client::manager_dbus_s7m3_strata_write_e2e,
+    );
+}
+
+#[test]
+fn s7m3_12_a_pool_save_is_refused_while_strata_record_is_unreadable() {
+    isolated(
+        "tests::s7m3_12_a_pool_save_is_refused_while_strata_record_is_unreadable",
+        crate::tests::s7m3_strata_writes::s7m3_12_a_pool_save_is_refused_while_strata_record_is_unreadable_phase,
+    );
+}
+
+#[test]
+fn s7m3_13_a_strata_server_save_with_an_api_key_is_refused() {
+    isolated(
+        "tests::s7m3_13_a_strata_server_save_with_an_api_key_is_refused",
+        crate::tests::s7m3_strata_writes::s7m3_13_a_strata_server_save_with_an_api_key_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m3_14_a_strata_pool_save_is_judged_by_tune() {
+    isolated(
+        "tests::s7m3_14_a_strata_pool_save_is_judged_by_tune",
+        crate::tests::s7m3_strata_writes::s7m3_14_a_strata_pool_save_is_judged_by_tune_phase,
+    );
+}
+
+#[test]
+fn s7m3_15_a_strata_server_save_is_judged_by_configure() {
+    isolated(
+        "tests::s7m3_15_a_strata_server_save_is_judged_by_configure",
+        crate::tests::s7m3_strata_writes::s7m3_15_a_strata_server_save_is_judged_by_configure_phase,
+    );
+}
+
+#[test]
+fn s7m3_16_a_strata_server_name_outside_the_literal_form_is_bad_file_name() {
+    isolated(
+        "tests::s7m3_16_a_strata_server_name_outside_the_literal_form_is_bad_file_name",
+        crate::tests::s7m3_strata_writes::s7m3_16_a_strata_server_name_outside_the_literal_form_is_bad_file_name_phase,
+    );
+}
+
+#[test]
+fn s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it() {
+    isolated(
+        "tests::s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it",
+        crate::tests::s7m3_strata_writes::s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it_phase,
     );
 }
