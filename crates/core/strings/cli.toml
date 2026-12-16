@@ -920,3 +920,28 @@ instance-profile-shadow-id = "The Shadow is {0}, named {1}."
 # The `moe-cache-cpu-share` of a model profile or an entry (brief 94) is outside
 # 0 to 1: {0} is the key, {1} the value as typed.
 share-out-of-range = "{0} = `{1}` is outside 0 to 1"
+
+# A key of a Strata server profile (`[Server]`) that the profile may not name: {0} is the key.
+server-unknown-key = "{0} is not a key of a Strata server profile: the keys are Name, Backend, Parallel, ShutdownTimeout, AllowedHosts, AnswerRoom, ReasoningCloseRetry and Tags"
+# A key of a Strata model profile or Shadow that neither may name: {0} is the key.
+model-profile-unknown-key = "{0} is not a key a Strata model profile or Shadow takes"
+# split-engine other than off (Strata's own Python decision, which the manager cannot run): {0} is the value.
+strata-split-engine-off-only = "split-engine = `{0}` is not run by the manager: only off is taken for Strata"
+# gpu is not a comma list of card numbers: {0} is the value as typed.
+strata-gpu-list = "gpu = `{0}` is not a comma list of card numbers, such as 0,1"
+# A Strata server profile with no Backend while two backend packages are installed: {0} and {1} are their names.
+strata-backend-unset = "The server profile names no Backend and two backend packages are installed ({0} and {1}): name one of them"
+# A backend the profile names, or the one it takes, is not installed on this node: {0} is the backend.
+strata-backend-not-installed = "The Strata backend {0} is not installed on this node"
+# A model profile without the file a setting needs: {0} is the key.
+strata-model-key-missing = "The Strata model profile has no {0}, which the settings it has need"
+# A shape with no engine, or more than one, in the installed backend package: {0} is the shape, {1} the backend.
+strata-shape-engine = "The shape {0} does not have exactly one engine in the installed {1} package"
+# A file the engine writes outside the node's models folder and the instance's state folder: {0} is the key, {1} the path.
+strata-write-path = "{0} = `{1}` must be an absolute path with no `..`, under the node's models folder or the instance's state folder"
+# Two Shadows switched on in one Strata instance profile.
+strata-one-model = "A Strata instance serves one model: switch on one entry of its instance profile"
+# A sampling value outside the range the engine takes: {0} is the key, {1} the value as typed.
+strata-sampling-out-of-range = "{0} = `{1}` is outside the range the engine takes: temperature and presence-penalty 0 or more, repetition-penalty above 0, top-p above 0 up to 1, min-p 0 to 1"
+# A Bind that resolves to more than one address on a Strata instance.
+strata-one-address = "A Strata instance listens on one address: a Bind that names one address, or all"

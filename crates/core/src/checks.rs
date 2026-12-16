@@ -121,6 +121,18 @@ pub const KEYS: &[&str] = &[
     "bind-loopback-interface",
     "bind-interface-unknown",
     "bind-no-address",
+    "server-unknown-key",
+    "model-profile-unknown-key",
+    "strata-split-engine-off-only",
+    "strata-gpu-list",
+    "strata-backend-unset",
+    "strata-backend-not-installed",
+    "strata-model-key-missing",
+    "strata-shape-engine",
+    "strata-write-path",
+    "strata-one-model",
+    "strata-one-address",
+    "strata-sampling-out-of-range",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -309,6 +321,24 @@ impl Refusal {
             "bind-loopback-interface" => strings::t("bind-loopback-interface"),
             "bind-interface-unknown" => strings::fill("bind-interface-unknown", &[&v(0)]),
             "bind-no-address" => strings::t("bind-no-address"),
+            "server-unknown-key" => strings::fill("server-unknown-key", &[&v(0)]),
+            "model-profile-unknown-key" => strings::fill("model-profile-unknown-key", &[&v(0)]),
+            "strata-split-engine-off-only" => {
+                strings::fill("strata-split-engine-off-only", &[&v(0)])
+            }
+            "strata-gpu-list" => strings::fill("strata-gpu-list", &[&v(0)]),
+            "strata-backend-unset" => strings::fill("strata-backend-unset", &[&v(0), &v(1)]),
+            "strata-backend-not-installed" => {
+                strings::fill("strata-backend-not-installed", &[&v(0)])
+            }
+            "strata-model-key-missing" => strings::fill("strata-model-key-missing", &[&v(0)]),
+            "strata-shape-engine" => strings::fill("strata-shape-engine", &[&v(0), &v(1)]),
+            "strata-write-path" => strings::fill("strata-write-path", &[&v(0), &v(1)]),
+            "strata-one-model" => strings::t("strata-one-model"),
+            "strata-one-address" => strings::t("strata-one-address"),
+            "strata-sampling-out-of-range" => {
+                strings::fill("strata-sampling-out-of-range", &[&v(0), &v(1)])
+            }
             other => other.to_string(),
         }
     }

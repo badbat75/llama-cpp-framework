@@ -1,0 +1,1432 @@
+//! S5 (`ARCHITECTURE.md`, "Strata as the second engine", (2) and "S5 decisions"): Strata's closed
+//! key lists, its value checks and the render of `run@<id>.json`. Pure: a temp dir stands for
+//! `/opt/strata` and the models folder.
+
+use super::*;
+use crate::bind::Interface;
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+
+const SERVER: &str = "[Server]\nName = Swift\nBackend = hip\nParallel = 2\n";
+
+fn v4(a: u8, b: u8, c: u8, d: u8) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+}
+
+fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// The model profile of the Swift fixture, as `models.ini` holds it.
+fn swift_profile() -> BTreeMap<String, String> {
+    map(&[
+        ("pack", "/models/swift/pack"),
+        ("native", "/models/swift/swift.gguf"),
+        ("arch", "qwen4exp_q4_lite"),
+        ("shape", "default"),
+    ])
+}
+
+/// The Shadow of the Swift fixture, as `instance-profiles.ini` holds it.
+fn swift_shadow() -> BTreeMap<String, String> {
+    map(&[
+        ("display-name", "Swift 27B"),
+        ("same-as", "swift"),
+        ("gpu", "0,1"),
+        ("layer-split", "22"),
+        ("expert-cache", "auto"),
+        ("prefill", "2048"),
+        ("max-context", "262144"),
+        ("kv", "int8"),
+    ])
+}
+
+/// A `/opt/strata` of one backend: the engine, the terminal's version folder with `current` on it,
+/// and one shape engine of the q4_lite shape (hip only).
+fn install_tree(root: &Path, backend: &str) -> PathBuf {
+    let install = root.join("strata");
+    let base = install.join(backend);
+    std::fs::create_dir_all(base.join("engine")).expect("engine folder");
+    std::fs::write(base.join("engine/strata"), "").expect("engine");
+    std::fs::create_dir_all(base.join("terminal/0.1.80")).expect("terminal");
+    link_current(&base.join("terminal"));
+    if backend == "hip" {
+        let shape = base.join("shapes/q4_lite/engine/0.1.80-linux-x86_64-hip-framework");
+        std::fs::create_dir_all(&shape).expect("shape engine folder");
+        std::fs::write(shape.join("strata"), "").expect("shape engine");
+    }
+    install
+}
+
+#[cfg(unix)]
+fn link_current(terminal: &Path) {
+    std::os::unix::fs::symlink("0.1.80", terminal.join("current")).expect("current");
+}
+
+#[cfg(not(unix))]
+fn link_current(terminal: &Path) {
+    std::fs::create_dir_all(terminal.join("current")).expect("current");
+}
+
+/// The render of one instance under `root`: the state folder and the models folder are its own.
+fn render_with(
+    root: &Path,
+    install: &Path,
+    server_text: &str,
+    installed: &[&str],
+    profile: &BTreeMap<String, String>,
+    shadow: &BTreeMap<String, String>,
+    original_id: &str,
+) -> Result<String, crate::checks::Refusal> {
+    let server = server_from_ini(server_text, installed).expect("the fixture server");
+    render_run(&RunInputs {
+        id: "swift",
+        server: &server,
+        host: "127.0.0.1",
+        port: 8581,
+        original_id,
+        profile,
+        shadow,
+        models: &root.join("models"),
+        install,
+        state: &root.join("state"),
+    })
+}
+
+/// The render of the Swift fixture on a hip install.
+fn swift_render(root: &Path, install: &Path) -> String {
+    render_with(
+        root,
+        install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render")
+}
+
+fn json_of(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("the render is not JSON ({e}): {text:?}"))
+}
+
+fn position_order(text: &str, keys: &[&str]) {
+    let mut at = 0;
+    for key in keys {
+        let quoted = format!("\"{key}\"");
+        let found = text[at..]
+            .find(&quoted)
+            .unwrap_or_else(|| panic!("{quoted} is missing or out of order in {text}"));
+        at += found + quoted.len();
+    }
+}
+
+/// The keys no Strata profile may name: each runs a program, names a secret, or is a free list the
+/// closed lists replace.
+const NEVER: [&str; 9] = [
+    "exe",
+    "cwd",
+    "before_load",
+    "mcp_servers",
+    "mcp",
+    "api_key",
+    "log",
+    "env",
+    "args",
+];
+
+/// S5.1: a `[Server]` key outside the list is refused, and the refusal names it.
+#[test]
+fn s5_1_a_server_key_outside_the_list_is_refused_by_name() {
+    for key in NEVER {
+        let refusal = check_server_key(key)
+            .err()
+            .unwrap_or_else(|| panic!("`{key}` is accepted in a Strata [Server] section"));
+        assert_eq!(refusal.key, "server-unknown-key", "the key `{key}`");
+        assert_eq!(
+            refusal.values,
+            vec![key.to_string()],
+            "the key `{key}` is named"
+        );
+    }
+}
+
+/// S5.2: a model profile key outside the list is refused, and the refusal names it.
+#[test]
+fn s5_2_a_model_key_outside_the_list_is_refused_by_name() {
+    for key in NEVER {
+        let refusal = check_model_key(key)
+            .err()
+            .unwrap_or_else(|| panic!("`{key}` is accepted in a Strata model profile"));
+        assert_eq!(refusal.key, "model-profile-unknown-key", "the key `{key}`");
+        assert_eq!(
+            refusal.values,
+            vec![key.to_string()],
+            "the key `{key}` is named"
+        );
+    }
+}
+
+/// S5.3: a Shadow key outside the list is refused, a misspelt one included.
+#[test]
+fn s5_3_a_shadow_key_outside_the_list_is_refused_by_name() {
+    for key in NEVER.iter().copied().chain(["layer_split"]) {
+        let refusal = check_shadow_key(key)
+            .err()
+            .unwrap_or_else(|| panic!("`{key}` is accepted in a Strata Shadow"));
+        assert_eq!(refusal.key, "model-profile-unknown-key", "the key `{key}`");
+        assert_eq!(
+            refusal.values,
+            vec![key.to_string()],
+            "the key `{key}` is named"
+        );
+    }
+}
+
+/// S5.4: the server keys the design names are in the list (a day-one guard: the stub accepts all).
+#[test]
+fn s5_4_the_server_keys_the_design_names_are_accepted() {
+    for key in [
+        "Name",
+        "Backend",
+        "Parallel",
+        "ShutdownTimeout",
+        "AllowedHosts",
+        "AnswerRoom",
+        "ReasoningCloseRetry",
+        "Tags",
+    ] {
+        assert!(check_server_key(key).is_ok(), "`{key}` is in the list");
+    }
+}
+
+/// S5.5: the model profile keys the design names, `display-name` and `expert-profile-save`
+/// included, are in the list (a day-one guard).
+#[test]
+fn s5_5_the_model_keys_the_design_names_are_accepted() {
+    for key in [
+        "display-name",
+        "shape",
+        "arch",
+        "pack",
+        "native",
+        "ple-gguf",
+        "native-dense-gguf",
+        "mtp",
+        "expert-profile",
+        "expert-profile-save",
+        "tokenizer",
+        "mmproj",
+        "spec",
+        "spec-min-p",
+        "temperature",
+        "top-p",
+        "top-k",
+        "min-p",
+        "presence-penalty",
+        "repetition-penalty",
+        "reasoning-effort",
+    ] {
+        assert!(check_model_key(key).is_ok(), "`{key}` is in the list");
+    }
+}
+
+/// S5.6: the Shadow keys the design names, `display-name`, `adapt-every` and `adapt-swaps`
+/// included, are in the list (a day-one guard).
+#[test]
+fn s5_6_the_shadow_keys_the_design_names_are_accepted() {
+    for key in [
+        "display-name",
+        "gpu",
+        "layer-split",
+        "max-context",
+        "kv",
+        "expert-cache",
+        "prefill",
+        "vram-reserve-mib",
+        "conversation-cache-mib",
+        "conversation-cache-slots",
+        "mmap-experts",
+        "vision",
+        "split-engine",
+        "replicas",
+        "adapt-every",
+        "adapt-swaps",
+    ] {
+        assert!(check_shadow_key(key).is_ok(), "`{key}` is in the list");
+    }
+}
+
+/// S5.7: a ShutdownTimeout outside 0 to 300 is refused by the whole-number range.
+#[test]
+fn s5_7_a_shutdown_timeout_outside_zero_to_300_is_refused() {
+    for value in ["301", "-1"] {
+        let text = format!("[Server]\nBackend = hip\nShutdownTimeout = {value}\n");
+        let refusal = server_from_ini(&text, &["hip"])
+            .err()
+            .unwrap_or_else(|| panic!("ShutdownTimeout = {value} is accepted"));
+        assert_eq!(
+            refusal.key, "not-whole-number-in-range",
+            "ShutdownTimeout = {value}"
+        );
+        assert_eq!(refusal.values[0], "ShutdownTimeout", "the key is named");
+    }
+}
+
+/// S5.8: the ShutdownTimeout bounds 0 and 300 are accepted (a day-one guard).
+#[test]
+fn s5_8_a_shutdown_timeout_at_either_bound_is_accepted() {
+    for value in ["0", "300"] {
+        let text = format!("[Server]\nBackend = hip\nShutdownTimeout = {value}\n");
+        assert!(
+            server_from_ini(&text, &["hip"]).is_ok(),
+            "ShutdownTimeout = {value} is accepted"
+        );
+    }
+}
+
+/// S5.9: a ShutdownTimeout that is not a number is refused.
+#[test]
+fn s5_9_a_shutdown_timeout_that_is_not_a_number_is_refused() {
+    let text = "[Server]\nBackend = hip\nShutdownTimeout = soon\n";
+    assert!(
+        server_from_ini(text, &["hip"]).is_err(),
+        "ShutdownTimeout = soon"
+    );
+}
+
+/// S5.10: with two backend packages installed, a server profile with no Backend is refused,
+/// and the refusal names the installed ones.
+#[test]
+fn s5_10_a_missing_backend_with_two_installed_is_refused() {
+    let refusal = server_from_ini("[Server]\nParallel = 2\n", &["hip", "cuda"])
+        .expect_err("no Backend with two packages installed");
+    assert_eq!(refusal.key, "strata-backend-unset");
+    assert_eq!(refusal.values, vec!["hip".to_string(), "cuda".to_string()]);
+}
+
+/// S5.11: a Backend other than hip or cuda is refused with the set named.
+#[test]
+fn s5_11_a_backend_other_than_hip_or_cuda_is_refused() {
+    let refusal =
+        server_from_ini("[Server]\nBackend = rocm\n", &["hip"]).expect_err("Backend = rocm");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[0], "Backend");
+    assert_eq!(refusal.values[1], "rocm");
+}
+
+/// S5.12: a Backend whose package is not installed is refused, and the refusal names it.
+#[test]
+fn s5_12_a_backend_not_installed_is_refused_by_name() {
+    let refusal =
+        server_from_ini("[Server]\nBackend = cuda\n", &["hip"]).expect_err("cuda is not installed");
+    assert_eq!(refusal.key, "strata-backend-not-installed");
+    assert_eq!(refusal.values, vec!["cuda".to_string()]);
+}
+
+/// S5.13: with one backend installed and no Backend key, that one is taken (a day-one guard).
+#[test]
+fn s5_13_a_missing_backend_with_one_installed_is_accepted() {
+    assert!(server_from_ini("[Server]\nParallel = 2\n", &["cuda"]).is_ok());
+}
+
+/// S5.14: AnswerRoom and ReasoningCloseRetry take on or off only.
+#[test]
+fn s5_14_answer_room_and_reasoning_close_retry_take_on_or_off() {
+    for key in ["AnswerRoom", "ReasoningCloseRetry"] {
+        let text = format!("[Server]\nBackend = hip\n{key} = maybe\n");
+        let refusal = server_from_ini(&text, &["hip"])
+            .err()
+            .unwrap_or_else(|| panic!("{key} = maybe is accepted"));
+        assert_eq!(refusal.key, "not-one-of", "{key}");
+        assert_eq!(refusal.values[1], "maybe", "{key}");
+    }
+}
+
+/// S5.15: split-engine other than off is refused: the first milestone's manager cannot run it.
+#[test]
+fn s5_15_split_engine_auto_or_on_is_refused_as_off_only() {
+    for value in ["auto", "on"] {
+        let refusal = check_shadow_value("split-engine", value)
+            .err()
+            .unwrap_or_else(|| panic!("split-engine = {value} is accepted"));
+        assert_eq!(refusal.key, "strata-split-engine-off-only");
+        assert_eq!(refusal.values, vec![value.to_string()]);
+    }
+}
+
+/// S5.16: split-engine off is accepted (a day-one guard).
+#[test]
+fn s5_16_split_engine_off_is_accepted() {
+    assert!(check_shadow_value("split-engine", "off").is_ok());
+}
+
+/// S5.17: vision takes off, cpu or gpu; anything else is refused by the word set.
+#[test]
+fn s5_17_vision_outside_off_cpu_gpu_is_refused() {
+    let refusal = check_shadow_value("vision", "yes").expect_err("vision = yes");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[1], "yes");
+}
+
+/// S5.18: mmap-experts takes true or false only.
+#[test]
+fn s5_18_mmap_experts_outside_true_false_is_refused() {
+    let refusal = check_shadow_value("mmap-experts", "yes").expect_err("mmap-experts = yes");
+    assert_eq!(refusal.key, "not-one-of");
+}
+
+/// S5.19: a shape outside default, q4_lite, hy4 and inkling2 is refused by the word set.
+#[test]
+fn s5_19_a_shape_outside_the_four_is_refused() {
+    let refusal = check_model_value("shape", "q5_lite").expect_err("shape = q5_lite");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[1], "q5_lite");
+}
+
+/// S5.20: a whole-number key outside its range is refused with the range (top-k is 1 to 64).
+#[test]
+fn s5_20_a_whole_number_outside_its_range_is_refused() {
+    let refusal = check_model_value("top-k", "65").expect_err("top-k = 65");
+    assert_eq!(refusal.key, "not-whole-number-in-range");
+    assert_eq!(refusal.values[0], "top-k");
+}
+
+/// S5.21: a number key that is not a number is refused (temperature).
+#[test]
+fn s5_21_a_number_key_that_is_not_one_is_refused() {
+    let refusal = check_model_value("temperature", "hot").expect_err("temperature = hot");
+    assert_eq!(refusal.key, "not-a-number");
+}
+
+/// S5.22: spec-min-p outside 0 to 1 is refused by the share range.
+#[test]
+fn s5_22_a_probability_outside_zero_to_one_is_refused() {
+    let refusal = check_model_value("spec-min-p", "1.5")
+        .err()
+        .unwrap_or_else(|| panic!("spec-min-p = 1.5 is accepted"));
+    assert_eq!(refusal.key, "share-out-of-range", "spec-min-p");
+}
+
+/// S5.23: gpu is a comma list of card indices; anything else is refused with the value.
+#[test]
+fn s5_23_a_gpu_list_that_is_not_indices_is_refused() {
+    let refusal = check_shadow_value("gpu", "0,x").expect_err("gpu = 0,x");
+    assert_eq!(refusal.key, "strata-gpu-list");
+    assert_eq!(refusal.values, vec!["0,x".to_string()]);
+}
+
+/// S5.24: an expert-profile-save path that is relative, climbs with `..`, or leaves both folders is
+/// refused at the save (strata-write-path).
+#[test]
+fn s5_24_a_write_path_outside_the_two_folders_is_refused() {
+    let folders = [Path::new("/var/lib/models"), Path::new("/var/lib/state")];
+    for value in [
+        "saved.ini",
+        "/var/lib/models/../etc/saved.ini",
+        "/etc/saved.ini",
+    ] {
+        let refusal = check_write_path("expert-profile-save", value, &folders)
+            .err()
+            .unwrap_or_else(|| panic!("the write path `{value}` is accepted"));
+        assert_eq!(refusal.key, "strata-write-path", "{value}");
+        assert_eq!(
+            refusal.values,
+            vec!["expert-profile-save".to_string(), value.to_string()]
+        );
+    }
+}
+
+/// S5.25: an absolute write path under a folder of the node is accepted (a day-one guard).
+#[test]
+fn s5_25_a_write_path_under_a_node_folder_is_accepted() {
+    let folders = [Path::new("/var/lib/models"), Path::new("/var/lib/state")];
+    assert!(check_write_path(
+        "expert-profile-save",
+        "/var/lib/models/swift/saved.ini",
+        &folders
+    )
+    .is_ok());
+}
+
+/// S5.26: two Shadows switched on in one instance profile are refused (strata-one-model).
+#[test]
+fn s5_26_two_switched_on_shadows_are_refused() {
+    let refusal = check_one_model(2).expect_err("two Shadows on one Strata instance are refused");
+    assert_eq!(refusal.key, "strata-one-model");
+}
+
+/// S5.27: no Shadow or one Shadow switched on is accepted (a day-one guard).
+#[test]
+fn s5_27_no_shadow_or_one_is_accepted() {
+    assert!(check_one_model(0).is_ok());
+    assert!(check_one_model(1).is_ok());
+}
+
+/// S5.28: a Bind that resolves to two addresses is refused for Strata (strata-one-address).
+#[test]
+fn s5_28_a_bind_resolving_to_two_literals_is_refused() {
+    let machine = vec![Interface {
+        name: "eno1".to_string(),
+        addrs: vec![v4(192, 168, 1, 10), v4(10, 0, 0, 5)],
+    }];
+    let refusal = check_one_address("eno1", &machine)
+        .expect_err("a Bind of two addresses is refused for Strata");
+    assert_eq!(refusal.key, "strata-one-address");
+}
+
+/// S5.29: the wildcard and a Bind of one address are accepted (a day-one guard).
+#[test]
+fn s5_29_the_wildcard_and_one_address_are_accepted() {
+    let one = vec![Interface {
+        name: "eno1".to_string(),
+        addrs: vec![v4(192, 168, 1, 10)],
+    }];
+    assert!(check_one_address("all", &one).is_ok(), "the wildcard");
+    assert!(check_one_address("eno1", &one).is_ok(), "one address");
+}
+
+/// S5.30: the render's exe is the engine of the backend's install (`<install>/hip/engine/strata`).
+#[test]
+fn s5_30_the_render_runs_the_backend_engine() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert_eq!(
+        json["exe"],
+        serde_json::json!(install.join("hip/engine/strata").to_string_lossy()),
+    );
+}
+
+/// S5.31: the render's cwd is the terminal's version folder, not the `current` link.
+#[cfg(unix)]
+#[test]
+fn s5_31_the_render_cwd_is_the_terminal_version_folder() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    let expected = std::fs::canonicalize(install.join("hip/terminal/0.1.80")).expect("0.1.80");
+    assert_eq!(json["cwd"], serde_json::json!(expected.to_string_lossy()));
+}
+
+/// S5.32: on hip, lib_dirs is written and empty.
+#[test]
+fn s5_32_lib_dirs_is_empty_on_hip() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert_eq!(json["lib_dirs"], serde_json::json!([]));
+}
+
+/// S5.33: on cuda, lib_dirs names the backend's engine folder (cuBLAS has no RUNPATH).
+#[test]
+fn s5_33_lib_dirs_names_the_engine_folder_on_cuda() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "cuda");
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = cuda\n",
+        &["cuda"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the cuda render");
+    assert_eq!(
+        json_of(&text)["lib_dirs"],
+        serde_json::json!([install.join("cuda/engine").to_string_lossy()]),
+    );
+}
+
+/// S5.34: the Shadow's and model's flags go into args, in strata-start's flag order.
+#[test]
+fn s5_34_the_flags_go_into_args_in_the_engine_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert_eq!(
+        json["args"],
+        serde_json::json!([
+            "--pack",
+            "/models/swift/pack",
+            "--native",
+            "/models/swift/swift.gguf",
+            "--expert-cache",
+            "auto",
+            "--prefill",
+            "2048",
+            "--max-context",
+            "262144",
+            "--kv",
+            "int8"
+        ]),
+    );
+}
+
+/// S5.35: the extra flags follow the FLAGS, in the live config's order; mmap-experts is a bare flag.
+#[test]
+fn s5_35_the_extra_flags_follow_in_their_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let profile = map(&[
+        ("pack", "/models/swift/pack"),
+        ("native", "/models/swift/swift.gguf"),
+        ("ple-gguf", "/models/swift/ple.gguf"),
+        ("expert-profile", "/models/swift/experts.json"),
+        ("native-dense-gguf", "/models/swift/dense.gguf"),
+        ("spec", "4"),
+        ("spec-min-p", "0.5"),
+    ]);
+    let shadow = map(&[
+        ("gpu", "0,1"),
+        ("vram-reserve-mib", "700"),
+        ("conversation-cache-mib", "12288"),
+        ("conversation-cache-slots", "4"),
+        ("mmap-experts", "true"),
+        ("adapt-every", "8"),
+        ("adapt-swaps", "2"),
+    ]);
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["args"],
+        serde_json::json!([
+            "--pack",
+            "/models/swift/pack",
+            "--native",
+            "/models/swift/swift.gguf",
+            "--ple-gguf",
+            "/models/swift/ple.gguf",
+            "--expert-profile",
+            "/models/swift/experts.json",
+            "--spec",
+            "4",
+            "--spec-min-p",
+            "0.5",
+            "--native-dense-gguf",
+            "/models/swift/dense.gguf",
+            "--vram-reserve-mib",
+            "700",
+            "--conversation-cache-mib",
+            "12288",
+            "--conversation-cache-slots",
+            "4",
+            "--mmap-experts",
+            "--adapt-every",
+            "8",
+            "--adapt-swaps",
+            "2"
+        ]),
+    );
+}
+
+/// S5.36: a vision of cpu or gpu becomes the `vision` object (mmproj, and the native model), and
+/// `--vision` comes last in args.
+#[test]
+fn s5_36_vision_on_becomes_the_vision_object_and_the_last_flag() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("vision".to_string(), "cpu".to_string());
+    let mut profile = swift_profile();
+    profile.insert(
+        "mmproj".to_string(),
+        "/models/swift/mmproj.gguf".to_string(),
+    );
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    let json = json_of(&text);
+    assert_eq!(
+        json["vision"]["mmproj"],
+        serde_json::json!("/models/swift/mmproj.gguf")
+    );
+    assert_eq!(
+        json["vision"]["model"],
+        serde_json::json!("/models/swift/swift.gguf")
+    );
+    assert_eq!(
+        json["args"].as_array().and_then(|a| a.last()),
+        Some(&serde_json::json!("--vision"))
+    );
+}
+
+/// S5.37: vision on with no mmproj is refused at the render (strata-model-key-missing).
+#[test]
+fn s5_37_vision_on_without_an_mmproj_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("vision".to_string(), "gpu".to_string());
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect_err("vision needs an mmproj");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, vec!["mmproj".to_string()]);
+}
+
+/// S5.38: a model with no pack is refused at the render (strata-model-key-missing).
+#[test]
+fn s5_38_a_model_with_no_pack_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.remove("pack");
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("a pack is required");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, vec!["pack".to_string()]);
+}
+
+/// S5.39: a model without a tokenizer key takes `<pack>/tokenizer`.
+#[test]
+fn s5_39_the_tokenizer_defaults_to_the_pack_tokenizer() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert_eq!(
+        json["tokenizer"],
+        serde_json::json!("/models/swift/pack/tokenizer")
+    );
+}
+
+/// S5.40: a shape names its own engine under `shapes/<shape>/engine/<package>/strata`.
+#[test]
+fn s5_40_a_shape_renders_its_own_engine() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("shape".to_string(), "q4_lite".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    let expected =
+        install.join("hip/shapes/q4_lite/engine/0.1.80-linux-x86_64-hip-framework/strata");
+    assert_eq!(
+        json_of(&text)["exe"],
+        serde_json::json!(expected.to_string_lossy())
+    );
+}
+
+/// S5.41: a shape with no engine in the install is refused at the render (strata-shape-engine).
+#[test]
+fn s5_41_a_shape_with_no_engine_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("shape".to_string(), "hy4".to_string());
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("shape hy4 has no engine in this install");
+    assert_eq!(refusal.key, "strata-shape-engine");
+    assert_eq!(refusal.values, vec!["hy4".to_string(), "hip".to_string()]);
+}
+
+/// S5.42: a backend whose folder is missing from the install is refused at the render.
+#[test]
+fn s5_42_a_render_with_no_backend_folder_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let empty = root.path().join("strata");
+    std::fs::create_dir_all(&empty).expect("an empty install");
+    let refusal = render_with(
+        root.path(),
+        &empty,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("no hip folder under the install");
+    assert_eq!(refusal.key, "strata-backend-not-installed");
+    assert_eq!(refusal.values, vec!["hip".to_string()]);
+}
+
+/// S5.43: the sampling keys go into one `sampling` object, in the server's names, in this order,
+/// as numbers.
+#[test]
+fn s5_43_the_sampling_keys_form_one_object_in_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    for (key, value) in [
+        ("repetition-penalty", "1.1"),
+        ("presence-penalty", "0.5"),
+        ("min-p", "0.05"),
+        ("top-k", "20"),
+        ("top-p", "0.9"),
+        ("temperature", "0.7"),
+    ] {
+        profile.insert(key.to_string(), value.to_string());
+    }
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["sampling"],
+        serde_json::json!({
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "top_k": 20,
+            "min_p": 0.05,
+            "presence_penalty": 0.5,
+            "repetition_penalty": 1.1
+        }),
+    );
+    position_order(
+        &text,
+        &[
+            "temperature",
+            "top_p",
+            "top_k",
+            "min_p",
+            "presence_penalty",
+            "repetition_penalty",
+        ],
+    );
+}
+
+/// S5.44: no sampling key set means no `sampling` object at all.
+#[test]
+fn s5_44_no_sampling_key_means_no_sampling_object() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert!(
+        json.get("sampling").is_none(),
+        "no sampling object without keys"
+    );
+}
+
+/// S5.45: reasoning-effort is a top-level string.
+#[test]
+fn s5_45_reasoning_effort_is_a_top_level_string() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("reasoning-effort".to_string(), "high".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["reasoning_effort"],
+        serde_json::json!("high")
+    );
+}
+
+/// S5.46: model_name is the Shadow's display-name when it has one.
+#[test]
+fn s5_46_model_name_is_the_shadow_display_name() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("display-name".to_string(), "Profile name".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(json_of(&text)["model_name"], serde_json::json!("Swift 27B"));
+}
+
+/// S5.47: with no Shadow display-name, model_name is the original's display-name.
+#[test]
+fn s5_47_model_name_falls_back_to_the_original_display_name() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("display-name".to_string(), "Profile name".to_string());
+    let mut shadow = swift_shadow();
+    shadow.remove("display-name");
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["model_name"],
+        serde_json::json!("Profile name")
+    );
+}
+
+/// S5.48: with neither display-name, model_name is the original's id.
+#[test]
+fn s5_48_model_name_falls_back_to_the_original_id() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.remove("display-name");
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["model_name"],
+        serde_json::json!("swift-profile")
+    );
+}
+
+/// S5.49: the Swift render holds exactly the run config's keys the fixture fills (lib_dirs,
+/// split_engine and open_browser always; the rest only when set).
+#[test]
+fn s5_49_the_render_holds_exactly_the_fixture_keys() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    let mut keys: Vec<&str> = json
+        .as_object()
+        .expect("a JSON object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    let mut expected = [
+        "arch",
+        "args",
+        "backend",
+        "cwd",
+        "exe",
+        "gpu",
+        "gpus_asked",
+        "host",
+        "lib_dirs",
+        "layer_split",
+        "log",
+        "model_name",
+        "open_browser",
+        "parallel",
+        "port",
+        "split_engine",
+        "tokenizer",
+    ];
+    expected.sort();
+    assert_eq!(keys, expected);
+}
+
+/// S5.50: the keys are written in the live run config's fixed order, ending port, backend, host,
+/// open_browser.
+#[test]
+fn s5_50_the_render_writes_its_keys_in_the_fixed_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = swift_render(root.path(), &install);
+    position_order(
+        &text,
+        &[
+            "exe",
+            "args",
+            "cwd",
+            "tokenizer",
+            "lib_dirs",
+            "arch",
+            "gpu",
+            "gpus_asked",
+            "layer_split",
+            "parallel",
+            "split_engine",
+            "model_name",
+            "log",
+            "port",
+            "backend",
+            "host",
+            "open_browser",
+        ],
+    );
+}
+
+/// S5.51: the placement values are carried into the run config, split_engine off and
+/// open_browser false always.
+#[test]
+fn s5_51_the_placement_values_are_carried_and_the_fixed_ones_written() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let json = json_of(&swift_render(root.path(), &install));
+    assert_eq!(json["gpu"], serde_json::json!([0, 1]));
+    assert_eq!(json["gpus_asked"], serde_json::json!(true));
+    assert_eq!(json["layer_split"], serde_json::json!("22"));
+    assert_eq!(json["parallel"], serde_json::json!(2));
+    assert_eq!(json["split_engine"], serde_json::json!("off"));
+    assert_eq!(json["open_browser"], serde_json::json!(false));
+    assert_eq!(json["arch"], serde_json::json!("qwen4exp_q4_lite"));
+}
+
+/// S5.52: AnswerRoom = off is written as answer_room false.
+#[test]
+fn s5_52_answer_room_off_is_written_as_false() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = hip\nAnswerRoom = off\n",
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(json_of(&text)["answer_room"], serde_json::json!(false));
+}
+
+/// S5.53: ReasoningCloseRetry = on is written as reasoning_close_retry true.
+#[test]
+fn s5_53_reasoning_close_retry_on_is_written_as_true() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = hip\nReasoningCloseRetry = on\n",
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["reasoning_close_retry"],
+        serde_json::json!(true)
+    );
+}
+
+/// S5.54: the server's default switches (AnswerRoom on, ReasoningCloseRetry off) are not written.
+#[test]
+fn s5_54_the_default_switches_are_not_written() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = hip\nAnswerRoom = on\nReasoningCloseRetry = off\n",
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    let json = json_of(&text);
+    assert!(
+        json.get("answer_room").is_none(),
+        "answer_room left out at its default"
+    );
+    assert!(
+        json.get("reasoning_close_retry").is_none(),
+        "reasoning_close_retry left out at its default"
+    );
+}
+
+/// S5.55: AllowedHosts becomes the allowed_hosts list, split at its commas.
+#[test]
+fn s5_55_allowed_hosts_becomes_the_list() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = hip\nAllowedHosts = a.lan, b.lan\n",
+        &["hip"],
+        &swift_profile(),
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["allowed_hosts"],
+        serde_json::json!(["a.lan", "b.lan"])
+    );
+}
+
+/// S5.56: replicas is written as a number.
+#[test]
+fn s5_56_replicas_is_written_as_a_number() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("replicas".to_string(), "2".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(json_of(&text)["replicas"], serde_json::json!(2));
+}
+
+/// S5.57: an expert-profile-save whose parent is a symlink out of the node's folders is refused at
+/// the render (strata-write-path): the save check alone does not stop a planted link.
+#[cfg(unix)]
+#[test]
+fn s5_57_a_planted_symlink_in_the_write_path_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let models = root.path().join("models");
+    let outside = root.path().join("outside");
+    std::fs::create_dir_all(&models).expect("models");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::os::unix::fs::symlink(&outside, models.join("link")).expect("the planted link");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile-save".to_string(),
+        models.join("link/saved.ini").to_string_lossy().into_owned(),
+    );
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("a link out of the models folder is refused");
+    assert_eq!(refusal.key, "strata-write-path");
+}
+
+/// S5.58: the render holds no api_key, no env and no shutdown key, whatever the profiles say.
+#[test]
+fn s5_58_the_render_holds_no_api_key_env_or_shutdown_timeout() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = swift_render(root.path(), &install);
+    for key in ["api_key", "env", "shutdown"] {
+        assert!(!text.contains(key), "no `{key}` in {text}");
+    }
+}
+
+/// S5.59: a negative temperature is refused with the sampling range key, the key and value named.
+#[test]
+fn s5_59_a_negative_temperature_is_refused() {
+    let refusal = check_model_value("temperature", "-1").expect_err("temperature = -1 is accepted");
+    assert_eq!(refusal.key, "strata-sampling-out-of-range");
+    assert_eq!(
+        refusal.values,
+        vec!["temperature".to_string(), "-1".to_string()]
+    );
+}
+
+/// S5.60: a negative presence-penalty is refused with the sampling range key.
+#[test]
+fn s5_60_a_negative_presence_penalty_is_refused() {
+    let refusal =
+        check_model_value("presence-penalty", "-1").expect_err("presence-penalty = -1 is accepted");
+    assert_eq!(refusal.key, "strata-sampling-out-of-range");
+    assert_eq!(
+        refusal.values,
+        vec!["presence-penalty".to_string(), "-1".to_string()]
+    );
+}
+
+/// S5.61: a repetition-penalty of zero is refused (it must be above zero).
+#[test]
+fn s5_61_a_zero_repetition_penalty_is_refused() {
+    let refusal = check_model_value("repetition-penalty", "0")
+        .expect_err("repetition-penalty = 0 is accepted");
+    assert_eq!(refusal.key, "strata-sampling-out-of-range");
+    assert_eq!(
+        refusal.values,
+        vec!["repetition-penalty".to_string(), "0".to_string()]
+    );
+}
+
+/// S5.62: the boundary values the sampling ranges allow are accepted (a day-one guard).
+#[test]
+fn s5_62_the_sampling_boundaries_are_accepted() {
+    assert!(check_model_value("temperature", "0").is_ok());
+    assert!(check_model_value("presence-penalty", "0").is_ok());
+    assert!(check_model_value("repetition-penalty", "0.5").is_ok());
+}
+
+/// S5.63: the sampling range keys top-p and min-p outside their range are refused with their own
+/// key, and top-p of zero too (its range is 0 < top_p <= 1).
+#[test]
+fn s5_63_top_p_and_min_p_outside_their_range_are_refused_as_sampling() {
+    for (key, value) in [("top-p", "1.5"), ("top-p", "0"), ("min-p", "1.5")] {
+        let refusal = check_model_value(key, value)
+            .err()
+            .unwrap_or_else(|| panic!("{key} = {value} is accepted"));
+        assert_eq!(
+            refusal.key, "strata-sampling-out-of-range",
+            "{key} = {value}"
+        );
+        assert_eq!(refusal.values, vec![key.to_string(), value.to_string()]);
+    }
+}
+
+/// S5.64: a shape the closed word set does not hold is refused at the render, not written.
+#[test]
+fn s5_64_a_render_with_an_unknown_shape_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut profile = swift_profile();
+    profile.insert("shape".to_string(), "../x".to_string());
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("shape ../x is refused at the render");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[1], "../x");
+}
+
+/// S5.65: a vision the closed word set does not hold is refused at the render, not written.
+#[test]
+fn s5_65_a_render_with_an_unknown_vision_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("vision".to_string(), "bogus".to_string());
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect_err("vision bogus is refused at the render");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[1], "bogus");
+}
+
+/// S5.66: an expert-profile-save whose final component is a symlink to a file elsewhere is refused
+/// at the render (strata-write-path).
+#[cfg(unix)]
+#[test]
+fn s5_66_a_planted_file_link_at_the_write_path_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let models = root.path().join("models");
+    let outside = root.path().join("outside.ini");
+    std::fs::create_dir_all(&models).expect("models");
+    std::fs::write(&outside, "").expect("the file elsewhere");
+    std::os::unix::fs::symlink(&outside, models.join("saved.ini")).expect("the planted link");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile-save".to_string(),
+        models.join("saved.ini").to_string_lossy().into_owned(),
+    );
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("a file link at the write path is refused");
+    assert_eq!(refusal.key, "strata-write-path");
+}
+
+/// S5.67: an existing expert-profile-save that is a symlink to a file elsewhere is refused at the
+/// save, before any render.
+#[cfg(unix)]
+#[test]
+fn s5_67_a_planted_file_link_is_refused_at_the_save() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let models = root.path().join("models");
+    let outside = root.path().join("outside.ini");
+    std::fs::create_dir_all(&models).expect("models");
+    std::fs::write(&outside, "").expect("the file elsewhere");
+    let link = models.join("saved.ini");
+    std::os::unix::fs::symlink(&outside, &link).expect("the planted link");
+    let value = link.to_string_lossy().into_owned();
+    let refusal = check_write_path("expert-profile-save", &value, &[models.as_path()])
+        .expect_err("a file link at the save is refused");
+    assert_eq!(refusal.key, "strata-write-path");
+}
+
+/// S5.68: an expert-profile-save whose parent folder does not exist is refused at the render.
+#[test]
+fn s5_68_a_write_path_with_a_missing_parent_is_refused_at_the_render() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let models = root.path().join("models");
+    std::fs::create_dir_all(&models).expect("models");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile-save".to_string(),
+        models.join("nope/saved.ini").to_string_lossy().into_owned(),
+    );
+    let refusal = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect_err("a missing parent is refused");
+    assert_eq!(refusal.key, "strata-write-path");
+}
+
+/// S5.69: Parallel = 0 is refused (a whole number of at least 1).
+#[test]
+fn s5_69_parallel_zero_is_refused() {
+    let refusal = server_from_ini("[Server]\nBackend = hip\nParallel = 0\n", &["hip"])
+        .expect_err("Parallel = 0");
+    assert_eq!(refusal.key, "not-whole-number-in-range");
+    assert_eq!(refusal.values[0], "Parallel");
+}
+
+/// S5.70: replicas = 0 is refused (a whole number of at least 1).
+#[test]
+fn s5_70_replicas_zero_is_refused() {
+    let refusal = check_shadow_value("replicas", "0").expect_err("replicas = 0");
+    assert_eq!(refusal.key, "not-whole-number-in-range");
+}
+
+/// S5.71: a JSON-special character (quote, backslash, a control character) in the display name,
+/// a pack path and an AllowedHosts entry comes back in the render as the same text: the render
+/// parses and every value is exact.
+#[test]
+fn s5_71_json_special_characters_come_back_exact() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let pack = "/models/sw\"ift\\pack";
+    let display = "Swift \"27B\" \\ back\u{1}";
+    let mut profile = swift_profile();
+    profile.insert("pack".to_string(), pack.to_string());
+    let mut shadow = swift_shadow();
+    shadow.insert("display-name".to_string(), display.to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        "[Server]\nBackend = hip\nAllowedHosts = a\"b.lan\n",
+        &["hip"],
+        &profile,
+        &shadow,
+        "swift-profile",
+    )
+    .expect("the render");
+    let json = json_of(&text);
+    assert_eq!(json["model_name"], serde_json::json!(display));
+    assert_eq!(json["args"][1], serde_json::json!(pack));
+    assert_eq!(json["allowed_hosts"], serde_json::json!(["a\"b.lan"]));
+}
+
+/// S5.72: `same-as`, the reserved name key a real Shadow entry carries, is accepted at the Shadow
+/// level (a day-one guard: the stub accepted every key).
+#[test]
+fn s5_72_same_as_is_accepted_as_a_shadow_key() {
+    assert!(
+        check_shadow_key("same-as").is_ok(),
+        "same-as is a Shadow key"
+    );
+}
+
+/// S5.73: a Shadow holding `same-as` renders, and `same-as` is never written into the run config.
+#[test]
+fn s5_73_a_same_as_in_the_shadow_renders_and_is_not_written() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.insert("same-as".to_string(), "swift".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &swift_profile(),
+        &shadow,
+        "swift-profile",
+    )
+    .expect("a Shadow with same-as renders");
+    let json = json_of(&text);
+    assert!(
+        json.get("same-as").is_none(),
+        "no same-as key in the run config"
+    );
+    assert!(!text.contains("same-as"), "no same-as text in {text}");
+}
