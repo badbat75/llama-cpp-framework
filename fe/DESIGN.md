@@ -1070,6 +1070,19 @@ since the edits are kept) names the clashing fields; the first one takes the foc
     ([APG, focusability of disabled controls](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#focusabilityofdisabledcontrols),
     [MDN, `aria-disabled`](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-disabled);
     `GrayText` is MDN's suggestion there, **(preference)** to adopt it)
+  - **Reason tip** (brief 92, user 2026-12-16): the reason a button cannot act is shown as the `.hint-tip`
+    on the button (hover and focus), never as a line under it (model profile Delete: "Hint only", user 2026-12-16, reversing 88.23's visible line). The button is `aria-disabled`, named by a
+    visually hidden element with the reason (`aria-describedby`), so a screen reader hears it once; the tip is
+    `aria-hidden`, a sibling inside a `.hint-box` that owns the handlers, so the pointer crosses no gap
+    ([1.4.13](https://www.w3.org/TR/WCAG22/#content-on-hover-or-focus): hoverable, persistent, dismissible with
+    Escape without moving the focus, unless the tip covers nothing: user ruling 2026-12-16, "non esc per favore": a tip that covers no other content closes when the pointer leaves or the focus leaves, with no Escape; one that covers content closes with Escape or a click outside its box, user 2026-12-16: "ok esc o click fuori dal box va bene?"). Keyboard: Tab onto the button shows it
+    ([2.1.1](https://www.w3.org/TR/WCAG22/#keyboard)). Touch: a tap on the button that cannot act shows the
+    tip and acts never; a tap elsewhere hides it. The tip closes by itself when the button can act. It is
+    built from `Hint.tsx` and `.hint-tip`; no new component or token, no `role="tooltip"`. A line stays
+    visible text when it is not only the button's reason: a page or dialog status, a note on what the button
+    does when it is on, or something the user needs before they reach the button (a missing prerequisite with
+    its link). Buttons off because a write runs, or because there is nothing to save, have no reason line and
+    get no tip.
 - **Action feedback** (an action outside a form: run controls, start at boot): right after the
   control, a status line (`role="status"`, always in the DOM) for progress and outcome, then an alert
   (`role="alert"`, rendered only while it has text) for a failure, then, after a 401, a **Sign in**

@@ -154,6 +154,10 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
   aria-disabled, Open link (90.22-90.29). Only the instance page's "Profile in use" and the instance profile
   page's "Server profile in use" carry a current value; the add and copy pickers keep their sentence at zero
   options (90.26).
+- 92 (user, 2026-12-16): a disabled button's reason shows as a tip on the button (hover, keyboard focus, a
+  tap on touch) instead of a line under it, reusing `Hint.tsx`; brief fe/briefs/92-disabled-button-hints.md.
+  Instance page Remove and model profile Delete change; tips close on leaving the area, the covering ones
+  (trash can, page Delete) also with Escape or a click outside. After 34c and 90f.
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not
