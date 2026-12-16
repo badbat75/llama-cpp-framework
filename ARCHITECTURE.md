@@ -6343,9 +6343,10 @@ it serves :8580 with a key, through a `PROFILE` run config that names a `q4_lite
  pai / pai-bff ──bus or pipe──> pai-manager ─┬─ /etc/llama.cpp/  instances.ini, server@, models.ini, instance-profiles.ini
                                              │      render: models@<id>.ini + launch@<id>.ini  ──> llama.cpp@<id>.service
                                              └─ /etc/strata/     instances.ini, server@, models.ini, instance-profiles.ini
-                                                    render: run@<id>.json                      ──> strata@<id>.service
- strata@<id>.service: pai-manager run-instance strata <id>
-     └─ exec /opt/strata/<backend>/bin/strata serve --profile /etc/strata/run@<id>.json --host <h> --port <p> --offline
+                                                    (no render on disk: judged at create and start) ──> strata@<id>.service
+ strata@<id>.service: pai-manager run-instance strata <id>   (as private-ai: renders /run/strata-<id>/run@<id>.json, then)
+     └─ exec /opt/strata/<backend>/bin/strata serve --profile /run/strata-<id>/run@<id>.json --host <h> --port <p>
+             --offline --shutdown-timeout <s>
             └─ the engine process (exe from the render: engine/strata or shapes/<shape>/engine/<package>/strata)
 ```
 
@@ -6368,7 +6369,7 @@ What an engine provides (each a method of `Engine`, in `pai-core` unless marked;
 | Server profile keys (typed struct, its render and checks) | `ServerConfig`, `[Server]` | `StrataServer`, `[Server]`: below |
 | Model profile keys and Shadow (placement) keys | `MODEL_PROFILE_STAY_KEYS`, `PLACEMENT_KEYS` | two closed lists of Strata's: below |
 | Models an instance profile serves | any number | at most one Shadow switched on (`strata-one-model`) |
-| Render (manager, under `writing`) | `models@<id>.ini`, `launch@<id>.ini` | `run@<id>.json` |
+| Render | `models@<id>.ini`, `launch@<id>.ini` (manager, under `writing`) | `run@<id>.json` in `/run/strata-<id>/`, by `run-instance` at each start (S6 decisions, section 3) |
 | Launch (`run-instance`) | exec llama-server (Linux) | exec `bin/strata serve` (below) |
 | Ready (`wait-ready`) | the router's `/health` | `/health` answering 200 with `loaded: true`, on loopback |
 | Stop | `ExecStop=` `save-slots` (snapshots) | none: `KillMode=mixed`, Strata drains (`--shutdown-timeout`) and stops its engine itself |
@@ -6390,8 +6391,9 @@ Shadow's `same-as` names a section of its own engine's `models.ini`), so the pro
 ### (2) Strata's files, keys and render
 
 The folder `/etc/strata/` holds the same four files as llama.cpp's, in the same formats (one `models.ini` pool, one
-`instance-profiles.ini`, one `instances.ini`, `server@<id>.ini` per server profile), and one render per instance,
-`run@<id>.json`. Writer, readers and modes as llama.cpp's (DATA-MODEL.md 2.1), the render 0640 group `private-ai`. The
+`instance-profiles.ini`, one `instances.ini`, `server@<id>.ini` per server profile). Writer, readers and modes as
+llama.cpp's (DATA-MODEL.md 2.1). The render `run@<id>.json` is not in it: `run-instance` writes it at each start in the
+instance's runtime folder (S6 decisions, section 3), since it names versioned install folders. The
 package ships no default instance: a Strata instance needs a model, which no package can name.
 
 - **Server profile** `[Server]` (typed, `StrataServer`): `Name`, `Backend` (`hip` or `cuda`, one of the installed backend
@@ -6510,14 +6512,14 @@ package ships no default instance: a Strata instance needs a model, which no pac
   compromised engine of either kind reads the other's state, as two llama.cpp instances can today). Not in `pai`: the live
   unit's `SupplementaryGroups=... pai` existed only to read the hand-made `strata.conf`, which this design has no use for.
 - **Launch.** `run-instance strata <id>` (the engine named by the unit, and the record must be in that engine's folder, else
-  `NoConfig`: fails closed) reads the render, moves the previous engine log aside, and on Linux execs
-  `/opt/strata/<backend>/bin/strata serve --profile /etc/strata/run@<id>.json --host <h> --port <p> --offline
-  --shutdown-timeout <s> --quiet`. `strata serve`, not `strata runtime start`: the second backgrounds itself "under the local
+  `NoConfig`: fails closed) renders `run@<id>.json` into its runtime folder, moves the previous engine log aside, and on
+  Linux execs `/opt/strata/<backend>/bin/strata serve --profile /run/strata-<id>/run@<id>.json --host <h> --port <p>
+  --offline --shutdown-timeout <s>` (S6 decisions below). `strata serve`, not `strata runtime start`: the second backgrounds itself "under the local
   owner host" and outlives the terminal (its `--help`), which leaves systemd's main process with nothing to track; the user's
   2026-11-17 decision allows either. `--offline` always (no remote image fetch and no MCP subprocess from a request): an
   instance a request can make fetch a URL is an SSRF lever on the node's network (preference; a key can open it later if asked).
-- **Ready.** `wait-ready <id>` (the engine read from the record) polls `GET /health` on loopback until 200 with `loaded: true`,
-  under the same deadline as llama.cpp's; `/health` needs no key.
+- **Ready.** `wait-ready <id>` (the unit's line unchanged, the engine read from `$MAINPID`'s argv: S6 decisions) polls
+  `GET /health` until 200 with `loaded: true`, under the same deadline as llama.cpp's; `/health` needs no key.
 - **Stop.** `KillMode=mixed` sends SIGTERM to the server alone, which drains for `--shutdown-timeout` and stops its engine;
   `TimeoutStopSec` = the profile's 300 s maximum plus 30, then SIGKILL to the rest. No snapshot save.
 - **Logs.** The server's lines go to the journal of `strata@<id>` (its stdout), read by `journalctl` and by the observer once
@@ -6525,6 +6527,86 @@ package ships no default instance: a Strata instance needs a model, which no pac
   `state/<id>/strata.log` under the instances' data root, and `run-instance` moves the previous run's to `strata.previous.log`
   before the exec, as Windows does for llama.cpp's log; two runs kept, no growth past them. The observer reads that file in a
   later slice (it is in `systemd-journal`, not `private-ai`: a read through the manager, or the file's group, decided then).
+- **S6 decisions** (2026-12-16, the tester's seams). Sources: the Terminal 0.1.80 under `/opt/strata-hip/terminal/current`:
+  `strata_cli/cli.py` (`parser` lines 68-88, `_launch_plan` 915-935, `_serve` 1045-1100, `_serve_foreground` 1030),
+  `serve/server.py` (`/health` 8288, `Service.loaded` 4809, the engine started at 10265 before `serve()` opens the port
+  at 10541, `MockEngine` 529 with no `alive`), `serve/server_parts/http_api.py` (`Server`, 38-50: one socket, AF_INET6 for a
+  literal holding `:`), `strata_control/cfg_paths.py` (`repair`, which rewrites only `components/` paths), `bin/strata`
+  (`exec "$PY" "$APP/strata.py" "$@"`); the shipped `strata@.service` (`xtask/src/common/strata_package.rs`
+  `instance_unit`); `pai_core::strata_cfg::render_run` (S5).
+  1. **Install root.** `paths::strata_install_dir() -> Option<PathBuf>`: `/opt/strata` on Linux, `<data root>/opt-strata`
+     under the `PRIVATE_AI_DATA_ROOT` redirect (as `engine_config_dir_of(Strata)` gives `<data root>/strata-config` and
+     `bff_cfg::versions_dir_of` `<data root>/versions/strata`), `None` elsewhere until S10 (`run-instance strata` then
+     answers `not-on-this-os`). Every reader of `bin/strata`, `terminal/current` and `shapes/` goes through it, the render's
+     `RunInputs.install` included. A test lays out `<data root>/opt-strata/<backend>/{bin/strata, engine/strata,
+     terminal/current/}` with a fake `bin/strata` script, the pattern of the fake llama-server.
+  2. **The render is written at start, not at save** (changes (2): the design had `/etc/strata/run@<id>.json` written by the
+     manager). The render names versioned install folders (`terminal/<version>` through the canonicalized `current`, a
+     shape's `shapes/<shape>/engine/0.1.80-linux-x86_64-hip-framework/`), so a render written at save breaks at the next
+     Strata package upgrade, the failure strata-framework recorded ("broke at each release"); llama.cpp's renders name no
+     install path, its exe is found by `run-instance` at start, and this keeps that split. `run-instance strata <id>`, as
+     `private-ai`, reads the record, the instance profile, the one Shadow switched on with its model profile, the server
+     profile (`/etc/strata` files are 0644 or 0640 group `private-ai`, all readable to it), `manager.ini`'s models folder
+     and the installed backends, runs `render_run`, and writes `paths::strata_run_config(id)`: `/run/strata-<id>/run@<id>.json`
+     (the unit's `RuntimeDirectory=strata-%i`, 0700 `private-ai`, removed by systemd at stop; the file 0600; under the
+     redirect `<data root>/strata-run/<id>/run@<id>.json`, the folder created by `run-instance`). A refusal is the one journal
+     line and the start fails (fails closed). One assembly function (`launch::strata_inputs(id)` or the like) serves both
+     this and the manager's judgments below. Option rejected: the manager writes `/etc/strata/run@<id>.json` and every
+     Strata package postinst restarts the manager to re-render it (a hook in another package, and a window where the
+     render names a deleted folder). Cost of the choice: a hand edit of `/etc/strata` (root) reaches the next start, and
+     the "restart needed" drift of IP3c has no rendered file to compare for Strata (a digest of the inputs, with S7).
+  3. **`serve_args` owns the whole argv after the program**, and the program is `<install>/<backend>/bin/strata`:
+     `serve --profile <run config> --host <h> --port <p> --offline --shutdown-timeout <ShutdownTimeout, else 30>`, in that
+     order. No `--quiet`: it sends the server's human output to `/dev/null` (`_serve_foreground`), and the journal is the
+     instance's log, as strata-start's direct `server.py` run kept it. No `--engine` (the default `strata`; `mock` is never
+     reachable from a profile), no `--parallel` (the run config's `parallel` carries it), no `--plan`, `--ready-file` or
+     `--output`. `--host` and `--port` duplicate the run config's `host` and `port` on purpose: `serve` passes its own
+     flags to the server over the config's (`_launch_plan`), and `wait-ready` reads them from `$MAINPID`'s argv, as for
+     llama.cpp. `--host` is one literal or the record's `Hostname`: `Bind = all` gives `bind::resolve`'s one wildcard,
+     `localhost` alone gives `127.0.0.1` (the single-socket reading, `bind::single_socket_ip`), any other choice must
+     resolve to exactly one literal, else `strata-one-address`. This changes S5's `check_one_address`, which today counts
+     `localhost` as two literals on a dual-stack loopback and so would refuse the default create's `Bind = localhost`.
+  4. **Readiness.** `strata_cfg::health_is_ready(body)`: the body is a JSON object whose `loaded` is the JSON `true`;
+     anything else (`false`, missing, not JSON) is not ready. `manager::strata_health_of(host, port, timeout)`: 200 with
+     a ready body is `Ready`, any other answer `Loading`, no answer `Unreachable`. The body the Terminal sends:
+     `{"status": "ok", "max_context", "model", "family", "images", "api_key", "image_generation", "loaded", "service":
+     "strata"}`, always 200; `loaded` is false only for a lazy start (never rendered) or an engine that died, and the port
+     opens only after a non-lazy engine is up, so in practice "answers at all" and "ready" coincide. `wait-ready <id>`
+     keeps its unit line and its argv-driven loop: `launch_target` also recognises Strata's main process (after the
+     `exec` chain `pai-manager` -> `bin/strata` (sh) -> python, `$MAINPID` keeps its pid; argv[1]'s file name is
+     `strata.py` and argv[2] is `serve`) and returns the engine with the host and port, and the loop asks
+     `strata_health_of` for Strata, `health_of` for llama.cpp; the socket check (`mainpid_owns_port`) holds, since the
+     server listens in its own process (`serve()` starts a thread). No snapshot restore for Strata (no `--slot-save-path`).
+  5. **The command line.** `run-instance <id>` stays llama.cpp's (its unit ships in the `llama.cpp` package and is not
+     changed). `run-instance <engine> <id>`: `strata` gives a new `ManagerCommand::RunStrata(id)`, `llama.cpp` gives
+     `RunInstance(id)`, any other word is refused with the parser's existing error; the arity tells the forms apart.
+  6. **The log.** `render_run` already sets `log` to `<state>/strata.log`, `<state>` = `paths::instance_state_dir()/<id>`;
+     `run-instance` creates that folder when missing (it owns the data root) and renames a non-empty `strata.log` to
+     `strata.previous.log` before the exec. The server's own lines go to the journal of `strata@<id>`.
+  7. **Through the manager.** `ServiceControl`'s methods take `(engine: Engine, id: &str)`; the D-Bus implementation names
+     the unit with `engine.unit(id)`, never a format of its own; Windows' `ScmService` answers a `ServiceError` for Strata
+     until S10; the test fakes record the pair. The manager finds an instance's engine with one helper,
+     `instance_engine(id)`: Strata when Strata's `instances.ini` holds `[<id>]`, else llama.cpp (ids are node-wide since S4,
+     so at most one holds it); stop, status, boot and remove work on a Strata record even when Strata's package is gone,
+     start requires `known_engine`. **Create** (`create_named` with `strata`): the record, the pool and the server profile
+     are read in `engine_config_dir_of(Strata)` (a `paths::instance_ini_of(engine, profile)` beside `instance_ini`); the
+     server profile must pass `strata_cfg::server_from_ini` with the installed backends (`strata-backend-unset`, ...);
+     a Strata server profile has no address, so the profile-address rules (`ServerProfileInUse`, `check_binding` against
+     the profile) do not apply, and the record always carries the address: the port given or proposed from the shared
+     range, node-wide (S4); the bind judged by decision 3; the section always writes `Engine = strata` (typed id too, so
+     `engine_of` never falls back to llama.cpp for it); no render is written and `render_all_locked` stays llama.cpp's.
+     `CreateServerProfile` with `strata` writes `server@<id>.ini` in Strata's folder (today it writes llama.cpp's: a bug
+     once Strata is known), and `CreateInstanceProfile` writes in the folder of the server profile it names. **Start**
+     checks the record holds `[<id>]`, then judges the render with the same assembly (output discarded), so a refusal
+     reaches the caller keyed (`strata-one-model`, `strata-backend-not-installed`, `instance-no-model-profiles` with no
+     Shadow on, ...) before systemd is asked; `run-instance` judges again for the real write. **Stop** asks the unit, no
+     save. **Remove** refuses a running unit as today, removes the unit and the section from Strata's record, and leaves
+     `state/<id>` as llama.cpp's remove does. PROTOCOL bumps here unless S4 already did.
+  8. **The real check on the node.** Not through an instance: `--engine mock` would need a profile key that swaps the engine
+     for a scripted one, a test hook in the shipped surface (rejected). After the user's go-ahead to install the S3
+     packages, the coordinator runs, as itself, `/opt/strata/hip/bin/strata serve --engine mock --profile <a run config in
+     its scratch> --host 127.0.0.1 --port <free>` and reads `/health`: it shows the packaged Terminal answers in the shape
+     `strata_health_of` reads (the mock has no `alive`, so `loaded` is true). The first instance start is S9's, on the GPUs.
 - **systemd-oomd** (13c, user 2026-11-24). Facts ([systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html),
   systemd 259 here): `auto` "will not actively use this cgroup's data ... However, if an ancestor cgroup has one of these
   properties set to kill, a unit with auto can still be a candidate"; `avoid`: oomd "will only select this cgroup if there are
@@ -6659,7 +6741,7 @@ strata-framework builds none).
 | The manager to systemd | root over the system bus | none new | an unknown engine name is never formatted into a unit name (the enum builds it) |
 | The instance's port (LAN client to Strata) | none (no key), Strata's `Host` check | use the model, as on any llama.cpp instance's port, on the address the administrator bound | `--offline`: no URL fetch, no subprocess from a request |
 | The gateway to the instance | none upstream (first milestone) | as above | unchanged |
-| The render to the engine | the file is 0640 root:`private-ai` | a reader in `private-ai` reads the profile, no secret in it | `exe` and `cwd` from the package, never from a profile |
+| The render to the engine | written by `private-ai` itself at start from root-owned `/etc/strata` files, 0600 in its 0700 runtime folder | `private-ai` could change its own render, but it already runs the engine; it cannot change the inputs | `exe` and `cwd` from the package at each start, never from a profile; a refused render starts nothing |
 
 ### Decided by the user (2026-12-16)
 
@@ -6698,10 +6780,24 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 5. **S5 Strata's keys, checks and render (pai-core).** `StrataServer`, the two closed lists against the packaged release's
    flags, the path rules, `strata-one-model`, `strata-one-address`, the render with a golden test in fixed key order. Done
    when: a fixture shaped like the live run config renders to it (paths and key aside) and each refusal has its test.
-6. **S6 the Strata instance (manager).** `CreateInstance` and the profile creates with `strata`, `run-instance strata`,
-   `wait-ready` on `/health`, the log move, the unit calls; PROTOCOL bumped. Done when: an e2e under the isolated data root
-   starts a fake `strata` script (the pattern of the fake llama-server) that answers `/health`, and a real check on the node
-   runs one instance with `--engine mock` (no GPU, no model) after the user's go-ahead to install the S3 packages.
+6. **S6 the Strata instance**, in three slices (S6 decisions, section 3), each green on its own:
+   - **S6a the pure parts.** `paths::strata_install_dir`, `paths::strata_run_config`, `strata_cfg::serve_args`,
+     `health_is_ready`, `strata_health_of`, the `run-instance strata <id>` parse (`RunStrata`), `launch_target` for
+     Strata's argv and the per-engine health in `wait_ready`, `check_one_address` taking `localhost` alone. Done when:
+     unit tests pin the argv (order, no `--quiet`, 30 when unset), ready only for `loaded: true`, a 200 with `loaded:
+     false` is `Loading`, a python `strata.py serve` argv gives its host and port, `run-instance strata <id>` parses.
+   - **S6b the launch.** The assembly of the render's inputs from the files, the write of the runtime `run@<id>.json`, the
+     log move, the `Command`, and the `RunStrata` dispatch. Done when: under the isolated data root a fixture instance
+     renders into `<data root>/strata-run/<id>/`, the previous log is moved, a record outside Strata's folder is
+     `NoConfig`, and the e2e spawns the `Command` (no exec) of a fake `bin/strata` that answers `/health` with
+     `loaded: true`, read `Ready` by `strata_health_of`.
+   - **S6c the manager's verbs.** `ServiceControl` with `(engine, id)`, `instance_engine`, `CreateServerProfile`,
+     `CreateInstanceProfile` and `CreateInstance` in Strata's folder, start judging the render, stop, remove; PROTOCOL.
+     Done when: the fake service records `strata@<id>.service` for each verb on a Strata instance and
+     `llama.cpp@<id>.service` unchanged for llama.cpp's, a create writes `[<id>]` with `Engine = strata` only in Strata's
+     record, a start with two Shadows on is refused `strata-one-model` before the service is asked, today's tests pass.
+   - Writing Strata's model pool and Shadows through the manager with S5's checks is not in S6: it comes before the S9
+     switch, with S8's import or as its own slice. The real check on the node is decision 8, after the S3 install go-ahead.
 7. **S7 the gateway, the observer, `pai`, the bff.** `GatewayConfig` with Strata instances, the observer's unit map,
    `GET /api/engines`, `pai` naming the engine. Then the web UI from a designer's brief (S7w).
 8. **S8 import of a `strata.conf`.** `pai strata import <conf>` (configure): the conf and its `PROFILE` run config become a
