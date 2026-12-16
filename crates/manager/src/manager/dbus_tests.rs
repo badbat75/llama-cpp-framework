@@ -4345,7 +4345,11 @@ fn the_start_at_boot_is_the_unit_file_state_enabled() {
         ("", false),
     ] {
         let (_server, service, log) = systemd(state, None);
-        assert_eq!(service.boot_enabled("lan-2"), Ok(enabled), "{state:?}");
+        assert_eq!(
+            service.boot_enabled(Engine::LlamaCpp, "lan-2"),
+            Ok(enabled),
+            "{state:?}"
+        );
         assert_eq!(
             logged(&log),
             ["GetUnitFileState llama.cpp@lan-2.service"],
@@ -4362,7 +4366,10 @@ fn the_start_at_boot_is_the_unit_file_state_enabled() {
 #[test]
 fn enabling_at_boot_enables_the_instances_unit_persistently_and_reloads() {
     let (_server, service, log) = systemd("disabled", None);
-    assert_eq!(service.set_boot_enabled("default", true), Ok(()));
+    assert_eq!(
+        service.set_boot_enabled(Engine::LlamaCpp, "default", true),
+        Ok(())
+    );
     assert_eq!(
         logged(&log),
         [
@@ -4377,7 +4384,10 @@ fn enabling_at_boot_enables_the_instances_unit_persistently_and_reloads() {
 #[test]
 fn disabling_at_boot_disables_the_instances_unit_and_reloads() {
     let (_server, service, log) = systemd("enabled", None);
-    assert_eq!(service.set_boot_enabled("default", false), Ok(()));
+    assert_eq!(
+        service.set_boot_enabled(Engine::LlamaCpp, "default", false),
+        Ok(())
+    );
     assert_eq!(
         logged(&log),
         [
@@ -4396,7 +4406,7 @@ fn disabling_at_boot_disables_the_instances_unit_and_reloads() {
 #[test]
 fn removing_an_instance_disables_its_unit_reloads_and_resets_it() {
     let (_server, service, log) = systemd("enabled", None);
-    assert_eq!(service.remove("lan-2"), Ok(()));
+    assert_eq!(service.remove(Engine::LlamaCpp, "lan-2"), Ok(()));
     assert_eq!(
         logged(&log),
         [
@@ -4416,7 +4426,7 @@ fn a_reset_that_fails_is_ignored_and_the_remove_is_done() {
     let not_loaded = "Unit llama.cpp@gone.service not loaded.";
     let (_server, service, log) = systemds("disabled", None, Some(not_loaded));
     assert_eq!(
-        service.remove("gone"),
+        service.remove(Engine::LlamaCpp, "gone"),
         Ok(()),
         "the reset's error is systemd's 'not loaded', not a refusal of the removal"
     );
@@ -4436,7 +4446,7 @@ fn a_reset_that_fails_is_ignored_and_the_remove_is_done() {
 fn a_refused_disable_of_a_removed_unit_fails_the_remove() {
     let denied = "Access denied";
     let (_server, service, log) = systemd("enabled", Some(denied));
-    match service.remove("lan-2") {
+    match service.remove(Engine::LlamaCpp, "lan-2") {
         Err(ServiceError(m)) => assert!(m.contains(denied), "{m:?}"),
         other => panic!("{other:?}"),
     }
@@ -4454,7 +4464,7 @@ fn a_refused_enable_or_disable_is_systemds_failure_and_reloads_nothing() {
     let denied = "Access denied";
     for on in [true, false] {
         let (_server, service, log) = systemd("disabled", Some(denied));
-        match service.set_boot_enabled("default", on) {
+        match service.set_boot_enabled(Engine::LlamaCpp, "default", on) {
             Err(ServiceError(m)) => assert!(m.contains(denied), "{on}: {m:?}"),
             other => panic!("{on}: {other:?}"),
         }
@@ -4471,8 +4481,10 @@ fn a_refused_enable_or_disable_is_systemds_failure_and_reloads_nothing() {
 fn no_systemd_is_a_failure() {
     let (server, service, _log) = systemd("enabled", None);
     drop(server);
-    assert!(service.boot_enabled("default").is_err());
-    assert!(service.set_boot_enabled("default", true).is_err());
+    assert!(service.boot_enabled(Engine::LlamaCpp, "default").is_err());
+    assert!(service
+        .set_boot_enabled(Engine::LlamaCpp, "default", true)
+        .is_err());
 }
 
 #[test]
@@ -5031,7 +5043,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 16),
+            (env!("CARGO_PKG_VERSION").to_string(), 17),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -5962,7 +5974,10 @@ fn bls2_without_a_job_the_active_state_is_the_state() {
 #[test]
 fn bls2_a_unit_active_and_ready_reads_running() {
     let (_conn, service, _log) = unit_on("active", None);
-    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Active));
+    assert_eq!(
+        service.status(Engine::LlamaCpp, "e3c2f44b"),
+        Ok(UnitState::Active)
+    );
 }
 
 /// BLs2: a queued start job reads as starting on the bus, read through the
@@ -5970,7 +5985,10 @@ fn bls2_a_unit_active_and_ready_reads_running() {
 #[test]
 fn bls2_a_queued_start_job_reads_starting_on_the_bus() {
     let (_conn, service, _log) = unit_on("inactive", Some("start"));
-    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+    assert_eq!(
+        service.status(Engine::LlamaCpp, "e3c2f44b"),
+        Ok(UnitState::Activating)
+    );
 }
 
 /// BLs2: a start of a unit in the failed state clears the failure first
@@ -5979,7 +5997,7 @@ fn bls2_a_queued_start_job_reads_starting_on_the_bus() {
 #[test]
 fn bls2_a_start_of_a_failed_unit_resets_it_before_the_job() {
     let (_conn, service, log) = unit_on("failed", None);
-    assert_eq!(service.start("e3c2f44b"), Ok(()));
+    assert_eq!(service.start(Engine::LlamaCpp, "e3c2f44b"), Ok(()));
     assert_eq!(
         logged(&log),
         vec![
@@ -5993,7 +6011,7 @@ fn bls2_a_start_of_a_failed_unit_resets_it_before_the_job() {
 #[test]
 fn bls2_a_restart_of_a_failed_unit_resets_it_before_the_job() {
     let (_conn, service, log) = unit_on("failed", None);
-    assert_eq!(service.restart("e3c2f44b"), Ok(()));
+    assert_eq!(service.restart(Engine::LlamaCpp, "e3c2f44b"), Ok(()));
     assert_eq!(
         logged(&log),
         vec![
@@ -6009,7 +6027,7 @@ fn bls2_a_restart_of_a_failed_unit_resets_it_before_the_job() {
 fn bls2_a_refused_reset_does_not_stop_the_start() {
     let (_conn, service, log) =
         systemd_facts("disabled", None, Some("no such unit"), "failed", None);
-    assert_eq!(service.start("e3c2f44b"), Ok(()));
+    assert_eq!(service.start(Engine::LlamaCpp, "e3c2f44b"), Ok(()));
     assert!(
         logged(&log).contains(&format!("StartUnit {UNIT} replace")),
         "{:?}",
@@ -6026,7 +6044,7 @@ fn bls2_a_start_answers_before_the_job_ends() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _keep = conn;
-        let _ = tx.send(service.start("e3c2f44b"));
+        let _ = tx.send(service.start(Engine::LlamaCpp, "e3c2f44b"));
     });
     let answer = rx
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -6058,8 +6076,8 @@ fn bls2b_a_start_answers_while_its_job_is_still_queued() {
     );
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let answer = service.start("e3c2f44b");
-        let queued = service.status("e3c2f44b");
+        let answer = service.start(Engine::LlamaCpp, "e3c2f44b");
+        let queued = service.status(Engine::LlamaCpp, "e3c2f44b");
         let _ = tx.send((answer, queued));
     });
     let got = rx.recv_timeout(std::time::Duration::from_secs(5));
@@ -6090,7 +6108,7 @@ fn bls2b_a_job_path_that_answers_no_job_type_reads_the_active_state() {
             None,
         );
         assert_eq!(
-            service.status("e3c2f44b"),
+            service.status(Engine::LlamaCpp, "e3c2f44b"),
             Ok(want),
             "{active} with a dangling job"
         );
@@ -6102,7 +6120,10 @@ fn bls2b_a_job_path_that_answers_no_job_type_reads_the_active_state() {
 #[test]
 fn bls2b_a_restart_queued_over_a_failed_unit_reads_activating_on_the_bus() {
     let (_conn, service, _log) = unit_on("failed", Some("restart"));
-    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+    assert_eq!(
+        service.status(Engine::LlamaCpp, "e3c2f44b"),
+        Ok(UnitState::Activating)
+    );
 }
 
 /// BLs2b (item 4): a start queued over a failed unit reads Activating on the
@@ -6110,7 +6131,10 @@ fn bls2b_a_restart_queued_over_a_failed_unit_reads_activating_on_the_bus() {
 #[test]
 fn bls2b_a_queued_start_over_a_failed_unit_reads_activating_on_the_bus() {
     let (_conn, service, _log) = unit_on("failed", Some("start"));
-    assert_eq!(service.status("e3c2f44b"), Ok(UnitState::Activating));
+    assert_eq!(
+        service.status(Engine::LlamaCpp, "e3c2f44b"),
+        Ok(UnitState::Activating)
+    );
 }
 
 // ── BLs3: the reason of a failed run, read from the unit ──
@@ -6119,7 +6143,7 @@ fn bls2b_a_queued_start_over_a_failed_unit_reads_activating_on_the_bus() {
 #[test]
 fn bls3_a_running_unit_carries_no_reason() {
     let (_conn, service, _log) = failed_unit("active", "success", 0, 0);
-    assert_eq!(service.failure("e3c2f44b"), Ok(None));
+    assert_eq!(service.failure(Engine::LlamaCpp, "e3c2f44b"), Ok(None));
 }
 
 /// BLs3: a failed unit whose run exited with a status reads the exit-code
@@ -6128,7 +6152,7 @@ fn bls3_a_running_unit_carries_no_reason() {
 fn bls3_a_failed_unit_that_exited_reads_the_exit_code() {
     let (_conn, service, _log) = failed_unit("failed", "exit-code", 1, 1);
     assert_eq!(
-        service.failure("e3c2f44b"),
+        service.failure(Engine::LlamaCpp, "e3c2f44b"),
         Ok(Some(pai_core::unit_failure::FailureReason::Keyed {
             key: "instance-failed-exit-code",
             args: vec!["1".to_string()],
@@ -6142,7 +6166,7 @@ fn bls3_a_failed_unit_that_exited_reads_the_exit_code() {
 fn bls3_a_failed_unit_killed_by_a_signal_reads_the_signal() {
     let (_conn, service, _log) = failed_unit("failed", "signal", 9, 2);
     let Ok(Some(pai_core::unit_failure::FailureReason::Keyed { key, args })) =
-        service.failure("e3c2f44b")
+        service.failure(Engine::LlamaCpp, "e3c2f44b")
     else {
         panic!("a keyed reason for a signal");
     };
@@ -6178,7 +6202,7 @@ fn bls3_6_a_failed_unit_with_an_invocation_reads_the_journal_line() {
         failed_unit_invoked("failed", "exit-code", 1, 1, invocation.clone());
     let service = service.with_journal(journal.clone());
     assert_eq!(
-        service.failure("e3c2f44b"),
+        service.failure(Engine::LlamaCpp, "e3c2f44b"),
         Ok(Some(pai_core::unit_failure::FailureReason::Line(
             "srv  start: couldn't bind".to_string()
         )))
@@ -6197,7 +6221,7 @@ fn bls3_6_a_failed_unit_with_no_invocation_reads_no_journal() {
     let (_conn, service, _log) = failed_unit("failed", "exit-code", 1, 1);
     let service = service.with_journal(journal.clone());
     assert_eq!(
-        service.failure("e3c2f44b"),
+        service.failure(Engine::LlamaCpp, "e3c2f44b"),
         Ok(Some(pai_core::unit_failure::FailureReason::Keyed {
             key: "instance-failed-exit-code",
             args: vec!["1".to_string()],

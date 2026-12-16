@@ -2284,7 +2284,7 @@ fn start_sets_the_preshutdown_timeout_on_the_service_it_opened() {
 fn restart_answers_once_the_stop_is_accepted() {
     let body = scm_fn("restart");
     let stop = body
-        .find("stop(id)")
+        .find("stop(engine, id)")
         .expect("restart keeps asking for the stop first");
     let spawn = body.find("thread::spawn").expect(
         "the wait and the start must move to a spawned thread: \
@@ -2397,7 +2397,7 @@ fn without_receiver(text: &str) -> &str {
 fn the_delayed_start_checks_its_generation_before_it_starts() {
     let body = scm_fn("restart");
     let stop = body
-        .find("stop(id)")
+        .find("stop(engine, id)")
         .expect("restart keeps asking for the stop first");
     let begin = body
         .find(".begin(")

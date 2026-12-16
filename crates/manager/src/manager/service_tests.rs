@@ -39,6 +39,8 @@ pub(crate) mod fakes {
         pub failure_asks: Mutex<Vec<String>>,
         /// BLs4: the ids the run's `InvocationID` was asked for, in order.
         pub invocation_asks: Mutex<Vec<String>>,
+        /// S6c: the unit each call reached, in order (`units()`).
+        pub units: Mutex<Vec<String>>,
     }
 
     impl FakeService {
@@ -55,15 +57,29 @@ pub(crate) mod fakes {
                 invocation: Mutex::new(None),
                 failure_asks: Mutex::new(Vec::new()),
                 invocation_asks: Mutex::new(Vec::new()),
+                units: Mutex::new(Vec::new()),
             }
         }
 
-        fn record(&self, call: Call, id: &str) -> Result<(), ServiceError> {
+        fn record(
+            &self,
+            call: Call,
+            engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<(), ServiceError> {
+            // S6c: every call names the unit it reached, `strata@<id>.service` for Strata.
+            let unit = engine.unit(id);
+            self.units.lock().unwrap().push(unit.clone());
             self.calls.lock().unwrap().push(call);
             if self.failing.iter().any(|f| f == id) {
-                return Err(ServiceError(format!("llama.cpp@{id}.service failed")));
+                return Err(ServiceError(format!("{unit} failed")));
             }
             Ok(())
+        }
+
+        /// S6c: the units the calls reached, in order.
+        pub fn units(&self) -> Vec<String> {
+            self.units.lock().unwrap().clone()
         }
     }
 
@@ -89,29 +105,42 @@ pub(crate) mod fakes {
     }
 
     impl ServiceControl for FakeService {
-        fn start(&self, id: &str) -> Result<(), ServiceError> {
-            self.record(Call::Start(id.into()), id)
+        fn start(&self, engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.record(Call::Start(id.into()), engine, id)
         }
-        fn stop(&self, id: &str) -> Result<(), ServiceError> {
-            self.record(Call::Stop(id.into()), id)
+        fn stop(&self, engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.record(Call::Stop(id.into()), engine, id)
         }
-        fn restart(&self, id: &str) -> Result<(), ServiceError> {
-            self.record(Call::Restart(id.into()), id)
+        fn restart(&self, engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.record(Call::Restart(id.into()), engine, id)
         }
-        fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
-            self.record(Call::Status(id.into()), id)?;
+        fn status(
+            &self,
+            engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<UnitState, ServiceError> {
+            self.record(Call::Status(id.into()), engine, id)?;
             Ok(if self.running.iter().any(|name| name == id) {
                 UnitState::Active
             } else {
                 self.state
             })
         }
-        fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
-            self.record(Call::BootEnabled(id.into()), id)?;
+        fn boot_enabled(
+            &self,
+            engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<bool, ServiceError> {
+            self.record(Call::BootEnabled(id.into()), engine, id)?;
             Ok(self.enabled.lock().unwrap().contains(id))
         }
-        fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
-            self.record(Call::SetBootEnabled(id.into(), enabled), id)?;
+        fn set_boot_enabled(
+            &self,
+            engine: pai_core::engine::Engine,
+            id: &str,
+            enabled: bool,
+        ) -> Result<(), ServiceError> {
+            self.record(Call::SetBootEnabled(id.into(), enabled), engine, id)?;
             let mut set = self.enabled.lock().unwrap();
             if enabled {
                 set.insert(id.to_string());
@@ -122,6 +151,7 @@ pub(crate) mod fakes {
         }
         fn failure(
             &self,
+            _engine: pai_core::engine::Engine,
             id: &str,
         ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
             self.failure_asks.lock().unwrap().push(id.to_string());
@@ -130,12 +160,16 @@ pub(crate) mod fakes {
             }
             Ok(self.reason.clone())
         }
-        fn invocation(&self, id: &str) -> Result<Option<String>, ServiceError> {
+        fn invocation(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<Option<String>, ServiceError> {
             self.invocation_asks.lock().unwrap().push(id.to_string());
             Ok(self.invocation.lock().unwrap().clone())
         }
-        fn remove(&self, id: &str) -> Result<(), ServiceError> {
-            self.record(Call::Remove(id.into()), id)?;
+        fn remove(&self, engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.record(Call::Remove(id.into()), engine, id)?;
             if self.failing_remove.iter().any(|name| name == id) {
                 return Err(ServiceError(format!("remove {id} fails")));
             }
@@ -23342,28 +23376,41 @@ pub(crate) fn m8_start_holds_writing_e2e() {
         }
     }
     impl ServiceControl for Probe<'_> {
-        fn start(&self, id: &str) -> Result<(), ServiceError> {
+        fn start(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
             self.note();
-            self.inner.start(id)
+            self.inner.start(Engine::LlamaCpp, id)
         }
-        fn stop(&self, id: &str) -> Result<(), ServiceError> {
-            self.inner.stop(id)
+        fn stop(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.inner.stop(Engine::LlamaCpp, id)
         }
-        fn restart(&self, id: &str) -> Result<(), ServiceError> {
+        fn restart(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
             self.note();
-            self.inner.restart(id)
+            self.inner.restart(Engine::LlamaCpp, id)
         }
-        fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
-            self.inner.status(id)
+        fn status(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<UnitState, ServiceError> {
+            self.inner.status(Engine::LlamaCpp, id)
         }
-        fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
-            self.inner.boot_enabled(id)
+        fn boot_enabled(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<bool, ServiceError> {
+            self.inner.boot_enabled(Engine::LlamaCpp, id)
         }
-        fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
-            self.inner.set_boot_enabled(id, enabled)
+        fn set_boot_enabled(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+            enabled: bool,
+        ) -> Result<(), ServiceError> {
+            self.inner.set_boot_enabled(Engine::LlamaCpp, id, enabled)
         }
-        fn remove(&self, id: &str) -> Result<(), ServiceError> {
-            self.inner.remove(id)
+        fn remove(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
+            self.inner.remove(Engine::LlamaCpp, id)
         }
     }
     let dir = tempfile::tempdir().expect("tempdir");
@@ -28154,4 +28201,719 @@ pub(crate) fn s6_13_guard_a_strata_create_is_refused_while_strata_is_absent_e2e(
         llama_before,
         "S6: a refused create writes no llama.cpp file"
     );
+}
+
+// ── S6c: the manager's verbs for a Strata instance ──────────────────────
+// ARCHITECTURE.md "Strata as the second engine", (3) and "S6 decisions" 7: each verb reaches
+// `strata@<id>.service` for a Strata instance and `llama.cpp@<id>.service` for llama.cpp's; a
+// Strata instance is found by Strata's record. The fixtures are text under the redirect.
+
+/// S6c: Strata's folder under the redirect, with the version file when `installed`, one installed
+/// backend `hip` laid out as the render reads it, the pool with one model, the server profile `srv`
+/// (`Backend = hip`) and the instance profile `sp` with one Shadow on. The record is the phase's
+/// (`s6c_record`). The guard keeps the tree standing.
+#[cfg(test)]
+fn s6c_tree(installed: bool) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let root = dir.path();
+    std::fs::create_dir_all(crate::paths::engine_config_dir()).expect("llama.cpp folder");
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&config).expect("Strata folder");
+    let versions = pai_core::bff_cfg::versions_dir_of(pai_core::engine::Engine::Strata)
+        .expect("S6c: Strata has a version folder under the redirect");
+    std::fs::create_dir_all(&versions).expect("version folder");
+    if installed {
+        std::fs::write(versions.join("strata"), "0.2.31\n").expect("version file");
+    }
+    std::fs::write(
+        config.join("instance-profiles.ini"),
+        "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Swift 27B\n\
+gpu = 0,1\nlayer-split = 22\nprefill = 2048\nmax-context = 262144\nkv = int8\n",
+    )
+    .expect("pool of instance profiles");
+    std::fs::write(
+        config.join("server@srv.ini"),
+        "[Server]\nName = Swift\nBackend = hip\nParallel = 2\n",
+    )
+    .expect("server profile");
+    std::fs::write(
+        config.join("models.ini"),
+        format!(
+            "[swift]\npack = {0}/models/swift/pack\nnative = {0}/models/swift/swift.gguf\n\
+arch = qwen4exp_q4_lite\nshape = default\n",
+            root.display()
+        ),
+    )
+    .expect("model pool");
+    std::fs::create_dir_all(root.join("models").join("swift").join("pack")).expect("pack");
+    std::fs::write(root.join("models").join("swift").join("swift.gguf"), "").expect("gguf");
+    let hip = root.join("opt-strata").join("hip");
+    std::fs::create_dir_all(hip.join("bin")).expect("bin folder");
+    std::fs::write(hip.join("bin").join("strata"), "").expect("bin/strata");
+    std::fs::create_dir_all(hip.join("engine")).expect("engine folder");
+    std::fs::write(hip.join("engine").join("strata"), "").expect("engine");
+    std::fs::create_dir_all(hip.join("terminal").join("0.1.80")).expect("terminal");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("0.1.80", hip.join("terminal").join("current")).expect("current");
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(hip.join("terminal").join("current")).expect("current");
+    std::fs::create_dir_all(
+        hip.join("shapes")
+            .join("q4_lite")
+            .join("engine")
+            .join("0.1.80-linux-x86_64-hip-framework"),
+    )
+    .expect("shape engine folder");
+    dir
+}
+
+/// S6c: write Strata's record, the instance file of Strata's folder, with `text`.
+#[cfg(test)]
+fn s6c_record(text: &str) {
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::write(config.join(INSTANCES_FILE), text).expect("Strata record");
+}
+
+/// S6c: a second Shadow on under `sp`, so two model profiles are on.
+#[cfg(test)]
+fn s6c_second_shadow() {
+    let path = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+        .join("instance-profiles.ini");
+    let mut text = std::fs::read_to_string(&path).expect("pool");
+    text.push_str("\n[sp/other]\nsame-as = swift\n");
+    std::fs::write(&path, text).expect("pool with a second Shadow");
+}
+
+/// S6c: the manager of the S6c phases, whose service answers `state` for every unit.
+#[cfg(test)]
+fn s6c_manager(
+    bff: &Caller,
+    state: UnitState,
+) -> Manager<fakes::FakeService, fakes::FakeAuthority, FakeResolver> {
+    let mut service = fakes::FakeService::new();
+    service.state = state;
+    Manager::new(
+        service,
+        fakes::FakeAuthority::new(true).bff(bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new())
+}
+
+/// The units of the `id` a Strata instance, in the order the S6c phases expect them.
+#[cfg(test)]
+fn s6c_strata_unit(id: &str) -> String {
+    format!("strata@{id}.service")
+}
+
+/// S6c.1: a start of a Strata instance (its package installed, one Shadow on) asks
+/// `strata@<id>.service`, and no llama.cpp unit.
+#[cfg(test)]
+pub(crate) fn s6c_1_start_of_a_strata_instance_reaches_its_unit_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.start(&who, "aaaaaaaa"),
+        Ok(()),
+        "S6c.1: the start is answered"
+    );
+    assert_eq!(
+        m.service.units(),
+        vec![s6c_strata_unit("aaaaaaaa")],
+        "S6c.1: the start asks the Strata unit only"
+    );
+}
+
+/// S6c.2: stop, status, boot read and boot set of a Strata instance reach its unit, with
+/// Strata's package gone (no version file): they need the record, not the package.
+#[cfg(test)]
+pub(crate) fn s6c_2_stop_status_and_boot_of_a_strata_instance_reach_its_unit_without_the_package_e2e(
+) {
+    let _tree = s6c_tree(false);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    let answers = [
+        m.stop(&who, "aaaaaaaa"),
+        m.status("aaaaaaaa").map(|_| ()),
+        m.boot_enabled("aaaaaaaa").map(|_| ()),
+        m.set_boot_enabled(&who, "aaaaaaaa", true),
+    ];
+    assert!(
+        answers.iter().all(|a| a == &Ok(())),
+        "S6c.2: every verb is answered, got {answers:?}"
+    );
+    let units = m.service.units();
+    assert!(
+        !units.is_empty() && units.iter().all(|u| *u == s6c_strata_unit("aaaaaaaa")),
+        "S6c.2: the four verbs ask the Strata unit only, got {units:?}"
+    );
+}
+
+/// S6c.3: remove of a Strata instance with Strata's package gone asks its unit and takes its
+/// section out of Strata's record, not llama.cpp's.
+#[cfg(test)]
+pub(crate) fn s6c_3_remove_of_a_strata_instance_takes_its_section_out_of_strata_e2e() {
+    let _tree = s6c_tree(false);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.remove_instance(&who, "aaaaaaaa"),
+        Ok(()),
+        "S6c.3: the remove is answered"
+    );
+    let units = m.service.units();
+    assert!(
+        !units.is_empty() && units.iter().all(|u| *u == s6c_strata_unit("aaaaaaaa")),
+        "S6c.3: the remove asks the Strata unit only, got {units:?}"
+    );
+    let record = std::fs::read_to_string(
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE),
+    )
+    .unwrap_or_default();
+    assert!(
+        !record.contains("[aaaaaaaa]"),
+        "S6c.3: the section leaves Strata's record"
+    );
+}
+
+/// S6c.4: a start of a Strata instance is refused by name, `unknown-engine`, while Strata's
+/// version file is absent, and the service is not asked.
+#[cfg(test)]
+pub(crate) fn s6c_4_start_of_a_strata_instance_needs_the_package_e2e() {
+    let _tree = s6c_tree(false);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    match m.start(&who, "aaaaaaaa") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "unknown-engine"),
+        other => panic!("S6c.4: a start with no Strata package is refused by name, got {other:?}"),
+    }
+    assert!(m.service.units().is_empty(), "S6c.4: systemd is not asked");
+}
+
+/// S6c.5: a start of a Strata instance with two Shadows on is refused `strata-one-model` before
+/// the service is asked, keyed as the render's own refusal.
+#[cfg(test)]
+pub(crate) fn s6c_5_start_judges_the_render_before_the_service_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    s6c_second_shadow();
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    match m.start(&who, "aaaaaaaa") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "strata-one-model"),
+        other => panic!("S6c.5: two Shadows on are refused keyed, got {other:?}"),
+    }
+    assert!(m.service.units().is_empty(), "S6c.5: systemd is not asked");
+}
+
+/// S6c.6 (guard, green today): the five verbs of a llama.cpp instance still ask `llama.cpp@<id>`.
+#[cfg(test)]
+pub(crate) fn s6c_6_guard_llama_instance_verbs_keep_their_unit_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir();
+    std::fs::write(
+        config.join(INSTANCES_FILE),
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    let answers = [
+        m.stop(&who, "aaaaaaaa"),
+        m.status("aaaaaaaa").map(|_| ()),
+        m.boot_enabled("aaaaaaaa").map(|_| ()),
+        m.set_boot_enabled(&who, "aaaaaaaa", true),
+        m.remove_instance(&who, "aaaaaaaa"),
+    ];
+    assert!(answers.iter().all(|a| a == &Ok(())), "S6c.6: {answers:?}");
+    let units = m.service.units();
+    assert!(
+        !units.is_empty() && units.iter().all(|u| u == "llama.cpp@aaaaaaaa.service"),
+        "S6c.6: llama.cpp's units are unchanged, got {units:?}"
+    );
+}
+
+/// S6c.7: a typed-id create for `strata` writes its section in Strata's record with
+/// `Engine = strata`, the Port the create answered and a Bind, and writes nothing to llama.cpp's
+/// record.
+#[cfg(test)]
+pub(crate) fn s6c_7_create_writes_the_section_in_strata_record_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let port = match m.create_instance(&who, "strata", "bbbbbbbb", "sp") {
+        Ok(port) => port,
+        other => panic!("S6c.7: the create is answered, got {other:?}"),
+    };
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let section = pai_core::ini::read_all(&strata)
+        .into_iter()
+        .find(|s| s.id == "bbbbbbbb")
+        .expect("S6c.7: Strata's record holds the section");
+    assert_eq!(
+        section.keys.get("Engine").map(String::as_str),
+        Some("strata")
+    );
+    assert_eq!(section.keys.get("Port"), Some(&port.to_string()));
+    assert!(
+        section.keys.contains_key("Bind"),
+        "S6c.7: the record carries a bind"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join(INSTANCES_FILE)
+            .exists(),
+        "S6c.7: llama.cpp's record is not written"
+    );
+}
+
+/// S6c.8: a create whose server profile fails `server_from_ini` (a backend not installed) is
+/// refused keyed, writes no record and no render.
+#[cfg(test)]
+pub(crate) fn s6c_8_create_refuses_a_server_profile_that_fails_its_checks_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::write(
+        config.join("server@srv.ini"),
+        "[Server]\nName = Swift\nBackend = cuda\nParallel = 2\n",
+    )
+    .expect("server profile naming a backend not installed");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.create_instance(&who, "strata", "bbbbbbbb", "sp") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "strata-backend-not-installed"),
+        other => panic!("S6c.8: the profile's refusal is keyed, got {other:?}"),
+    }
+    assert!(
+        !config.join(INSTANCES_FILE).exists(),
+        "S6c.8: no record written"
+    );
+    assert!(
+        !crate::paths::strata_run_config("bbbbbbbb").exists(),
+        "S6c.8: no render written"
+    );
+}
+
+/// S6c.9: a Strata create with no port and no host draws its port from the node's range,
+/// avoiding the port a llama.cpp instance holds, and records `DynamicPort = true` with that
+/// Port in Strata's folder.
+#[cfg(test)]
+pub(crate) fn s6c_9_a_strata_create_draws_a_free_dynamic_port_e2e() {
+    let _tree = s6c_tree(true);
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[cccccccc]\nInstanceProfile = sp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record holding the first port");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let port = match m.create_instance(&who, "strata", "bbbbbbbb", "sp") {
+        Ok(port) => port,
+        other => panic!("S6c.9: the create is answered, got {other:?}"),
+    };
+    assert_ne!(
+        port, 23620,
+        "S6c.9: the port of a llama.cpp instance is not drawn"
+    );
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let section = pai_core::ini::read_all(&strata)
+        .into_iter()
+        .find(|s| s.id == "bbbbbbbb")
+        .expect("S6c.9: Strata's record holds the section");
+    assert_eq!(
+        section.keys.get("DynamicPort").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(section.keys.get("Port"), Some(&port.to_string()));
+}
+
+/// S6c.10: a Strata create naming a bind interface that is down now (the resolver knows no
+/// name) is judged by its shape only: it is accepted and the record carries the bind.
+#[cfg(test)]
+pub(crate) fn s6c_10_a_strata_bind_is_judged_by_shape_at_create_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true).bff(&bff),
+        FakeResolver::new(&[]),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new());
+    let (id, _port) = match m.create_instance_generated(&who, "strata", "sp", "", "wlan-down", "") {
+        Ok(answer) => answer,
+        other => panic!("S6c.10: an interface down now is not refused at create, got {other:?}"),
+    };
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let section = pai_core::ini::read_all(&strata)
+        .into_iter()
+        .find(|s| s.id == id)
+        .expect("S6c.10: Strata's record holds the section");
+    assert_eq!(
+        section.keys.get("Bind").map(String::as_str),
+        Some("wlan-down")
+    );
+}
+
+/// S6c.11: `CreateServerProfile` with `strata` writes `server@<name>.ini` in Strata's folder,
+/// never llama.cpp's.
+#[cfg(test)]
+pub(crate) fn s6c_11_create_server_profile_for_strata_writes_in_strata_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.create_server_profile(&who, "strata", "srv2", None),
+        Ok(()),
+        "S6c.11: the create is answered"
+    );
+    assert!(
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+            .join("server@srv2.ini")
+            .exists(),
+        "S6c.11: the profile is in Strata's folder"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("server@srv2.ini")
+            .exists(),
+        "S6c.11: llama.cpp's folder gets nothing"
+    );
+}
+
+/// S6c.12: `CreateInstanceProfile` writes its entry in the folder of the server profile it names:
+/// `srv` exists in Strata's folder only, so the pool it lands in is Strata's.
+#[cfg(test)]
+pub(crate) fn s6c_12_create_instance_profile_writes_beside_its_server_profile_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.create_instance_profile(&who, "spare", "srv"),
+        Ok(()),
+        "S6c.12: the create is answered"
+    );
+    let pool = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+        .join("instance-profiles.ini");
+    assert!(
+        pai_core::ini::read_all(&pool)
+            .iter()
+            .any(|s| s.id == "spare"),
+        "S6c.12: the new profile is in Strata's pool"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("instance-profiles.ini")
+            .exists(),
+        "S6c.12: llama.cpp's pool gets nothing"
+    );
+}
+
+/// S6c.13: a restart of a Strata instance (its package installed, one Shadow on) is answered
+/// and asks `strata@<id>.service` only: the llama.cpp render check does not apply to it.
+#[cfg(test)]
+pub(crate) fn s6c_13_restart_of_a_strata_instance_reaches_its_unit_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.restart(&who, "aaaaaaaa"),
+        Ok(()),
+        "S6c.13: the restart is answered"
+    );
+    let units = m.service.units();
+    assert!(
+        !units.is_empty() && units.iter().all(|u| *u == s6c_strata_unit("aaaaaaaa")),
+        "S6c.13: the restart asks the Strata unit only, got {units:?}"
+    );
+}
+
+/// S6c.14: a restart of a Strata instance with two Shadows on is refused `strata-one-model`
+/// before the service is asked, so the instance is not stopped either.
+#[cfg(test)]
+pub(crate) fn s6c_14_restart_judges_the_render_before_the_service_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    s6c_second_shadow();
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Active);
+    match m.restart(&who, "aaaaaaaa") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "strata-one-model"),
+        other => panic!("S6c.14: two Shadows on are refused keyed on restart, got {other:?}"),
+    }
+    assert!(m.service.units().is_empty(), "S6c.14: systemd is not asked");
+}
+
+/// S6c.15 (guard, green today): a restart of a llama.cpp instance still asks `llama.cpp@<id>`.
+#[cfg(test)]
+pub(crate) fn s6c_15_guard_llama_restart_keeps_its_unit_e2e() {
+    let _tree = s6c_tree(true);
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record");
+    let models = crate::paths::instance_models("aaaaaaaa").expect("models path");
+    std::fs::write(&models, "[swift]\nmodel = /models/swift.gguf\n")
+        .expect("render with a profile");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Active);
+    assert_eq!(
+        m.restart(&who, "aaaaaaaa"),
+        Ok(()),
+        "S6c.15: the restart is answered"
+    );
+    let units = m.service.units();
+    assert!(
+        !units.is_empty() && units.iter().all(|u| u == "llama.cpp@aaaaaaaa.service"),
+        "S6c.15: llama.cpp's restart unit is unchanged, got {units:?}"
+    );
+}
+
+/// S6c: llama.cpp's own profile for the cross-engine pins: the pool entry `lsp` naming the server
+/// profile `lsrv`, written in llama.cpp's folder.
+#[cfg(test)]
+fn s6c_llama_profile() {
+    let config = crate::paths::engine_config_dir();
+    std::fs::write(
+        config.join("instance-profiles.ini"),
+        "[lsp]\nServerProfile = lsrv\n",
+    )
+    .expect("llama.cpp pool");
+    std::fs::write(
+        config.join("server@lsrv.ini"),
+        "[Server]\nHostname = localhost\n",
+    )
+    .expect("llama.cpp server profile");
+}
+
+/// S6c.16: a Strata create naming a port a llama.cpp instance holds is refused `AddressInUse`.
+#[cfg(test)]
+pub(crate) fn s6c_16_strata_create_on_a_llama_port_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_llama_profile();
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[cccccccc]\nInstanceProfile = lsp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.create_instance_generated(&who, "strata", "sp", "", "", "23620") {
+        Err(ManagerError::AddressInUse(_)) => {}
+        other => panic!("S6c.16: a Strata create on a llama.cpp port is refused, got {other:?}"),
+    }
+}
+
+/// S6c.17: a llama.cpp create naming a port a Strata instance holds is refused `AddressInUse`.
+#[cfg(test)]
+pub(crate) fn s6c_17_llama_create_on_a_strata_port_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_llama_profile();
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23621\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.create_instance_generated(&who, "llama.cpp", "lsp", "", "", "23621") {
+        Err(ManagerError::AddressInUse(_)) => {}
+        other => panic!("S6c.17: a llama.cpp create on a Strata port is refused, got {other:?}"),
+    }
+}
+
+/// S6c.18: a Strata create naming an id llama.cpp's record holds is refused `instance-exists`.
+#[cfg(test)]
+pub(crate) fn s6c_18_strata_create_on_a_llama_id_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[aaaaaaaa]\nInstanceProfile = lsp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.create_instance(&who, "strata", "aaaaaaaa", "sp") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "instance-exists"),
+        other => panic!("S6c.18: an id of llama.cpp's record is refused, got {other:?}"),
+    }
+}
+
+/// S6c.19: a drawn id of a Strata create never equals an id llama.cpp's record holds: the first
+/// draw is taken by llama.cpp, so the second draw names the Strata instance.
+#[cfg(test)]
+pub(crate) fn s6c_19_a_drawn_strata_id_skips_a_llama_id_e2e() {
+    let _tree = s6c_tree(true);
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[aaaaaaaa]\nInstanceProfile = lsp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff)
+        .with_id_random(fakes::Draws(&[[0xaa, 0xaa, 0xaa, 0xaa], [0xbb, 0xbb, 0xbb, 0xbb]]).call());
+    match m.create_instance_generated(&who, "strata", "sp", "", "", "") {
+        Ok((id, _)) => assert_eq!(id, "bbbbbbbb", "S6c.19: the draw skips llama.cpp's id"),
+        other => panic!("S6c.19: the generated create is answered, got {other:?}"),
+    }
+}
+
+/// S6c.20: an unreadable Strata record (a directory in its place) is refused with the I/O error
+/// by status, stop, start and remove, and no llama.cpp unit is asked.
+#[cfg(test)]
+pub(crate) fn s6c_20_unreadable_strata_record_refuses_each_verb_e2e() {
+    let _tree = s6c_tree(true);
+    let record =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    std::fs::create_dir_all(&record).expect("a directory in the record's place");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    let answers = [
+        m.status("aaaaaaaa").map(|_| ()),
+        m.stop(&who, "aaaaaaaa"),
+        m.start(&who, "aaaaaaaa"),
+        m.remove_instance(&who, "aaaaaaaa"),
+    ];
+    assert!(
+        answers
+            .iter()
+            .all(|a| matches!(a, Err(ManagerError::Io(_)))),
+        "S6c.20: each verb refuses with the I/O error, got {answers:?}"
+    );
+    assert!(
+        m.service
+            .units()
+            .iter()
+            .all(|u| !u.starts_with("llama.cpp@")),
+        "S6c.20: no llama.cpp unit is asked, got {:?}",
+        m.service.units()
+    );
+}
+
+/// S6c.21: a Strata remove leaves llama.cpp's models.ini, the launch pair and instances.ini byte
+/// for byte, and keeps Strata's state folder for the id, as llama.cpp's remove keeps its state.
+#[cfg(test)]
+pub(crate) fn s6c_21_strata_remove_leaves_llama_files_and_state_alone_e2e() {
+    let _tree = s6c_tree(false);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let config = crate::paths::engine_config_dir();
+    let llama_files = [
+        config.join("models.ini"),
+        config.join(INSTANCES_FILE),
+        crate::paths::instance_models("aaaaaaaa").expect("models path"),
+        crate::launch::instance_launch_ini("aaaaaaaa").expect("launch path"),
+    ];
+    for (i, file) in llama_files.iter().enumerate() {
+        std::fs::write(file, format!("llama file {i}\n")).expect("llama.cpp file");
+    }
+    let state = crate::paths::instance_state_dir().join("aaaaaaaa");
+    std::fs::create_dir_all(&state).expect("state folder");
+    let before: Vec<Vec<u8>> = llama_files
+        .iter()
+        .map(|f| std::fs::read(f).expect("read llama.cpp file"))
+        .collect();
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.remove_instance(&who, "aaaaaaaa"),
+        Ok(()),
+        "S6c.21: the remove is answered"
+    );
+    let after: Vec<Vec<u8>> = llama_files
+        .iter()
+        .map(|f| std::fs::read(f).expect("read llama.cpp file"))
+        .collect();
+    assert_eq!(after, before, "S6c.21: llama.cpp's files are unchanged");
+    assert!(
+        state.is_dir(),
+        "S6c.21: Strata's state folder for the id is kept"
+    );
+}
+
+/// S6c.22: a caller without `control` is refused a Strata start, stop and remove, and one without
+/// `configure` a Strata create, as for llama.cpp: `NotAuthorized`, and the service is not asked.
+#[cfg(test)]
+pub(crate) fn s6c_22_the_gate_refuses_strata_verbs_as_llama_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let stranger = Caller(":1.5".into());
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(false).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new());
+    assert_eq!(
+        m.start(&stranger, "aaaaaaaa"),
+        Err(ManagerError::NotAuthorized),
+        "S6c.22: start"
+    );
+    assert_eq!(
+        m.stop(&stranger, "aaaaaaaa"),
+        Err(ManagerError::NotAuthorized),
+        "S6c.22: stop"
+    );
+    assert_eq!(
+        m.remove_instance(&stranger, "aaaaaaaa"),
+        Err(ManagerError::NotAuthorized),
+        "S6c.22: remove"
+    );
+    assert_eq!(
+        m.create_instance(&stranger, "strata", "bbbbbbbb", "sp")
+            .err(),
+        Some(ManagerError::NotAuthorized),
+        "S6c.22: create"
+    );
+    assert!(m.service.units().is_empty(), "S6c.22: systemd is not asked");
 }

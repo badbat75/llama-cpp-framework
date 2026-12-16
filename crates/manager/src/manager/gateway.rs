@@ -14,6 +14,7 @@ use pai_core::client::{
     bound_gateway_answer, gateway_config_json, gateway_config_of, GatewayBackend, GatewayConfig,
     GatewayKey, GatewayModel, GATEWAY_ANSWER_MAX_BYTES,
 };
+use pai_core::engine::Engine;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -149,7 +150,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 ip
             };
-            let Ok(state) = self.service.status(&id) else {
+            let Ok(state) = self.service.status(Engine::LlamaCpp, &id) else {
                 continue;
             };
             let profile = record_key(&record, &id, "InstanceProfile").unwrap_or_default();

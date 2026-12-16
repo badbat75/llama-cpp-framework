@@ -249,7 +249,7 @@ impl Units {
 }
 
 impl ServiceControl for Units {
-    fn start(&self, id: &str) -> Result<(), ServiceError> {
+    fn start(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
         self.record(Call::Start(id.into()));
         self.free_at_start
             .lock()
@@ -258,7 +258,7 @@ impl ServiceControl for Units {
         self.active.lock().unwrap().insert(id.into());
         Ok(())
     }
-    fn stop(&self, id: &str) -> Result<(), ServiceError> {
+    fn stop(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
         self.record(Call::Stop(id.into()));
         if self.failing_stop.contains(id) {
             if self.stopping_on_refusal.contains(id) {
@@ -281,10 +281,14 @@ impl ServiceControl for Units {
         }
         Ok(())
     }
-    fn restart(&self, _id: &str) -> Result<(), ServiceError> {
+    fn restart(&self, _engine: pai_core::engine::Engine, _id: &str) -> Result<(), ServiceError> {
         Err(ServiceError("no restart in the re-key".into()))
     }
-    fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
+    fn status(
+        &self,
+        _engine: pai_core::engine::Engine,
+        id: &str,
+    ) -> Result<UnitState, ServiceError> {
         self.record(Call::Status(id.into()));
         self.free_at_status
             .lock()
@@ -307,11 +311,20 @@ impl ServiceControl for Units {
             UnitState::Inactive
         })
     }
-    fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
+    fn boot_enabled(
+        &self,
+        _engine: pai_core::engine::Engine,
+        id: &str,
+    ) -> Result<bool, ServiceError> {
         self.record(Call::BootEnabled(id.into()));
         Ok(self.is_enabled(id))
     }
-    fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
+    fn set_boot_enabled(
+        &self,
+        _engine: pai_core::engine::Engine,
+        id: &str,
+        enabled: bool,
+    ) -> Result<(), ServiceError> {
         self.record(Call::SetBootEnabled(id.into(), enabled));
         if id == NEW && *self.new_refused.lock().unwrap() {
             return Err(ServiceError(format!("set_boot_enabled refused for {id}")));
@@ -324,7 +337,7 @@ impl ServiceControl for Units {
         }
         Ok(())
     }
-    fn remove(&self, id: &str) -> Result<(), ServiceError> {
+    fn remove(&self, _engine: pai_core::engine::Engine, id: &str) -> Result<(), ServiceError> {
         self.record(Call::Remove(id.into()));
         if *self.remove_fails.lock().unwrap() {
             return Err(ServiceError(format!("DeleteService refused for {id}")));

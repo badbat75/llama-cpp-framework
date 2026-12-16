@@ -64,7 +64,7 @@ Designed, not built: Strata as a second engine of the same manager (`strata@<id>
   [crates/README.md](crates/README.md#through-the-manager-linux-windows): the unauthenticated reads,
   the guarded verbs, their `<Method>As` forms for a user the bff vouches for ("Acting for a signed-in
   user"), `Authenticate`, the compare and swap `WriteFileIf` ("Saving the server file from the web")
-  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (16 at this
+  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (17 at this
   writing; the constant's doc comment is the ledger of each bump). The retired verbs
   `SetModelProfile`, `SetServerProfile` and the association verbs left with `assignments.ini` (IP4f,
   3a378163). The client works over any `Read + Write` stream.
@@ -7876,7 +7876,7 @@ promote and demote, the gateway across nodes
   SipHash-2-4 under a key drawn at each bff start, ddaa95fc: "Revisions that do not go stale on their
   own"); the instance profile entry's is an unkeyed SHA-256 (IP4c) of text that holds no secret.
 - **A protocol version** (built: Part 1, "Acting for a signed-in user"): `Version` answers the
-  framework version and the protocol (16 today, `manager::pipe::PROTOCOL`) to anybody; the clients
+  framework version and the protocol (17 today, `manager::pipe::PROTOCOL`) to anybody; the clients
   have `version()` (`crates/core/src/client/pipe.rs`, `dbus.rs`) but nothing in production calls it yet.
 
 ### Questions only the user can answer

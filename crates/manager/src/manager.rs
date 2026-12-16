@@ -664,21 +664,74 @@ pub(crate) fn instance_launch(
         })
 }
 
-/// The Strata launch of `run-instance strata <id>` (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
-/// instance's record, its instance profile, the one Shadow switched on with its model profile and
-/// its server profile are read from Strata's folder and rendered into `run@<id>.json` under the
-/// runtime folder; the previous engine log is moved aside, and the `Command` of
-/// `<install>/<backend>/bin/strata serve` is returned for the caller to exec.
-pub fn strata_instance_launch(
-    id: &str,
-) -> Result<(std::path::PathBuf, std::process::Command), String> {
+/// What the launch of a Strata instance reads (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
+/// record's port and bind choice, the server profile the instance profile names, the one Shadow
+/// switched on with its model profile, and the node's models folder. Nothing is written.
+pub struct StrataGathered {
+    pub install: std::path::PathBuf,
+    pub server: pai_core::strata_cfg::StrataServer,
+    pub profile: std::collections::BTreeMap<String, String>,
+    pub original: String,
+    pub shadow_keys: std::collections::BTreeMap<String, String>,
+    pub port: u16,
+    pub bind_text: String,
+    pub models: std::path::PathBuf,
+}
+
+/// What [`strata_gather`] refuses: a keyed check of the render (the one-model rule, the server
+/// profile's backend), or the text of a file or a folder the launch reports as it is.
+pub enum StrataGatherError {
+    Refused(pai_core::checks::Refusal),
+    Text(String),
+}
+
+impl StrataGatherError {
+    /// The one line a refusal of the launch is.
+    pub fn text(self) -> String {
+        match self {
+            StrataGatherError::Refused(refusal) => refusal.text(),
+            StrataGatherError::Text(text) => text,
+        }
+    }
+}
+
+impl From<pai_core::checks::Refusal> for StrataGatherError {
+    fn from(refusal: pai_core::checks::Refusal) -> Self {
+        StrataGatherError::Refused(refusal)
+    }
+}
+
+impl From<String> for StrataGatherError {
+    fn from(text: String) -> Self {
+        StrataGatherError::Text(text)
+    }
+}
+
+/// The backend packages of Strata's install: the folders under `install` that hold an engine
+/// (`bin/strata`), sorted (S6c's create judges a server profile's backend against them too).
+pub fn strata_installed_backends(install: &std::path::Path) -> Vec<String> {
+    let mut backends: Vec<String> = std::fs::read_dir(install)
+        .map(|dirs| {
+            dirs.filter_map(Result::ok)
+                .filter(|d| d.path().join("bin").join("strata").is_file())
+                .map(|d| d.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    backends.sort();
+    backends
+}
+
+/// The inputs of a Strata launch, gathered from Strata's folder and the node's files (S6c
+/// shares them with the start, which judges them before the service manager is asked).
+pub fn strata_gather(id: &str) -> Result<StrataGathered, StrataGatherError> {
     use crate::strings;
-    use pai_core::{bind, engine::Engine, ini, strata_cfg};
+    use pai_core::{engine::Engine, ini, strata_cfg};
     use std::collections::BTreeMap;
     use std::path::Path;
 
     if !crate::paths::valid_instance_id(id) {
-        return Err(strings::fill("manager-invalid-id", &[&id]));
+        return Err(strings::fill("manager-invalid-id", &[&id]).into());
     }
     let install = crate::paths::strata_install_dir().ok_or_else(|| strings::t("not-on-this-os"))?;
     let config = crate::paths::engine_config_dir_of(Engine::Strata);
@@ -720,7 +773,7 @@ pub fn strata_instance_launch(
                 && s.keys.get("enabled").is_none_or(|v| v.trim() != "false")
         })
         .collect();
-    strata_cfg::check_one_model(on.len()).map_err(|r| r.text())?;
+    strata_cfg::check_one_model(on.len())?;
     let shadow = on
         .first()
         .ok_or_else(|| strings::fill("manager-no-model-profiles", &[&profiles_file.display()]))?;
@@ -739,24 +792,50 @@ pub fn strata_instance_launch(
     // The server profile, the installed backends, the model profile and the node's models folder.
     let server_file = config.join(format!("server@{server_name}.ini"));
     let server_text = std::fs::read_to_string(&server_file).map_err(|_| no_config(&server_file))?;
-    // The backend packages: the folders under the install that hold an engine (`bin/strata`).
-    let mut backends: Vec<String> = std::fs::read_dir(&install)
-        .map(|dirs| {
-            dirs.filter_map(Result::ok)
-                .filter(|d| d.path().join("bin").join("strata").is_file())
-                .map(|d| d.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    backends.sort();
+    let backends = strata_installed_backends(&install);
     let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
-    let server = strata_cfg::server_from_ini(&server_text, &installed).map_err(|r| r.text())?;
+    let server = strata_cfg::server_from_ini(&server_text, &installed)?;
     let pool_file = config.join("models.ini");
     let profile = section(&pool_file, &original).ok_or_else(|| no_config(&pool_file))?;
     let models = std::fs::read_to_string(crate::paths::manager_ini())
         .ok()
         .and_then(|text| pai_core::node_config::models_dir_setting(&text))
         .map_or_else(crate::paths::default_models_dir, |setting| setting.dir);
+
+    Ok(StrataGathered {
+        install,
+        server,
+        profile,
+        original,
+        shadow_keys,
+        port,
+        bind_text: bind_text.to_string(),
+        models,
+    })
+}
+
+/// The Strata launch of `run-instance strata <id>` (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
+/// instance's record, its instance profile, the one Shadow switched on with its model profile and
+/// its server profile are read from Strata's folder and rendered into `run@<id>.json` under the
+/// runtime folder; the previous engine log is moved aside, and the `Command` of
+/// `<install>/<backend>/bin/strata serve` is returned for the caller to exec.
+pub fn strata_instance_launch(
+    id: &str,
+) -> Result<(std::path::PathBuf, std::process::Command), String> {
+    use crate::strings;
+    use pai_core::{bind, strata_cfg};
+
+    let StrataGathered {
+        install,
+        server,
+        profile,
+        original,
+        shadow_keys,
+        port,
+        bind_text,
+        models,
+    } = strata_gather(id).map_err(StrataGatherError::text)?;
+    let bind_text = bind_text.as_str();
 
     // The address: one literal, the wildcard of `all`, or 127.0.0.1 for `localhost` alone. A choice
     // that holds no address yet (an interface still down) is waited for, as the llama.cpp launcher

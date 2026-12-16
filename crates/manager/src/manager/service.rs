@@ -280,19 +280,20 @@ pub struct ServiceError(pub String);
 
 /// The service manager, an instance addressed by its id.
 pub trait ServiceControl {
-    fn start(&self, id: &str) -> Result<(), ServiceError>;
-    fn stop(&self, id: &str) -> Result<(), ServiceError>;
-    fn restart(&self, id: &str) -> Result<(), ServiceError>;
-    fn status(&self, id: &str) -> Result<UnitState, ServiceError>;
+    fn start(&self, engine: Engine, id: &str) -> Result<(), ServiceError>;
+    fn stop(&self, engine: Engine, id: &str) -> Result<(), ServiceError>;
+    fn restart(&self, engine: Engine, id: &str) -> Result<(), ServiceError>;
+    fn status(&self, engine: Engine, id: &str) -> Result<UnitState, ServiceError>;
     /// Whether the instance's unit starts when the system starts.
-    fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError>;
+    fn boot_enabled(&self, engine: Engine, id: &str) -> Result<bool, ServiceError>;
     /// Make the instance's unit start when the system starts, or not.
-    fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError>;
+    fn set_boot_enabled(&self, engine: Engine, id: &str, enabled: bool)
+        -> Result<(), ServiceError>;
     /// Take the instance's unit away: the `wants/` link and the unit itself, so
     /// a later instance of the same id starts clean. An id with no unit is
     /// success (the step is idempotent, the record of the instances is written
     /// after it).
-    fn remove(&self, _id: &str) -> Result<(), ServiceError> {
+    fn remove(&self, _engine: Engine, _id: &str) -> Result<(), ServiceError> {
         Err(ServiceError("this service manager has no Remove".into()))
     }
     /// BLs3: the reason of the instance's failed run, `None` for a unit that
@@ -300,6 +301,7 @@ pub trait ServiceControl {
     /// its journal; a service manager that cannot answer yet refuses.
     fn failure(
         &self,
+        _engine: Engine,
         _id: &str,
     ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
         Err(ServiceError(
@@ -308,7 +310,7 @@ pub trait ServiceControl {
     }
     /// The `InvocationID` of the unit's last run, so the reason of one run is
     /// read once. `None`: not known, nothing is cached.
-    fn invocation(&self, _id: &str) -> Result<Option<String>, ServiceError> {
+    fn invocation(&self, _engine: Engine, _id: &str) -> Result<Option<String>, ServiceError> {
         Ok(None)
     }
 }
@@ -1991,7 +1993,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// file was deleted stays visible.
     pub fn status(&self, id: &str) -> Result<UnitState, ManagerError> {
         valid_id(id)?;
-        self.service.status(id).map_err(ManagerError::Service)
+        self.service
+            .status(instance_engine(id)?, id)
+            .map_err(ManagerError::Service)
     }
 
     pub fn start<W: AsRequester>(&self, who: &W, id: &str) -> Result<(), ManagerError> {
@@ -2009,9 +2013,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // SCM's start (no wait for the service to run), not a stop's wait.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            existing_id(id)?;
-            has_profiles(id)?;
-            self.service.start(id).map_err(ManagerError::Service)
+            let engine = instance_engine(id)?;
+            match engine {
+                Engine::LlamaCpp => {
+                    existing_id(id)?;
+                    has_profiles(id)?;
+                }
+                Engine::Strata => {
+                    known_engine(engine.name())?;
+                    strata_judge_start(id)?;
+                }
+            }
+            self.service
+                .start(engine, id)
+                .map_err(ManagerError::Service)
         };
         let answer = run();
         self.record_action("start", id, Some(&who), &answer);
@@ -2023,7 +2038,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
             valid_id(id)?;
-            self.service.stop(id).map_err(ManagerError::Service)
+            let engine = instance_engine(id)?;
+            self.service.stop(engine, id).map_err(ManagerError::Service)
         };
         let answer = run();
         self.record_action("stop", id, Some(&who), &answer);
@@ -2045,9 +2061,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // SCM's start (no wait for the service to run), not a stop's wait.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            existing_id(id)?;
-            has_profiles(id)?;
-            self.service.restart(id).map_err(ManagerError::Service)
+            let engine = instance_engine(id)?;
+            match engine {
+                Engine::LlamaCpp => {
+                    existing_id(id)?;
+                    has_profiles(id)?;
+                }
+                Engine::Strata => {
+                    known_engine(engine.name())?;
+                    strata_judge_start(id)?;
+                }
+            }
+            self.service
+                .restart(engine, id)
+                .map_err(ManagerError::Service)
         };
         let answer = run();
         self.record_action("restart", id, Some(&who), &answer);
@@ -2322,8 +2349,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// like `status`; a valid id that is not a section of the record
     /// (`instances.ini`) is NoInstance.
     pub fn boot_enabled(&self, id: &str) -> Result<bool, ManagerError> {
-        existing_id(id)?;
-        self.service.boot_enabled(id).map_err(ManagerError::Service)
+        let engine = instance_known(id)?;
+        self.service
+            .boot_enabled(engine, id)
+            .map_err(ManagerError::Service)
     }
 
     /// NS7a: switch the gateway's unit on and off (ARCHITECTURE.md
@@ -3090,9 +3119,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            existing_id(id)?;
+            let engine = instance_known(id)?;
             self.service
-                .set_boot_enabled(id, enabled)
+                .set_boot_enabled(engine, id, enabled)
                 .map_err(ManagerError::Service)
         };
         let answer = run();
@@ -3857,7 +3886,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
-            self.write_new_server_profile(profile, None, NewServer::Fresh(port))
+            let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            self.write_new_server_profile(profile, None, NewServer::Fresh(port), kind)
         };
         let answer = run();
         self.record_action("create_server_profile", profile, Some(&who), &answer);
@@ -3892,7 +3922,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 NewServer::Copy(from)
             };
-            self.write_new_server_profile(&drawn, Some(name), source)
+            let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            self.write_new_server_profile(&drawn, Some(name), source, kind)
         };
         let answer = run().map(|()| drawn.clone());
         let action = if from.is_empty() {
@@ -3920,12 +3951,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         profile: &str,
         name: Option<&str>,
         source: NewServer<'_>,
+        engine: Engine,
     ) -> Result<(), ManagerError> {
         use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
-        // The name rule `config_file` applies to `server@<x>.ini`: no name
-        // builds a path outside the engine's directory.
-        let path = crate::paths::instance_ini(profile)
+        // The engine's folder (S6c: Strata's own for a Strata profile). The name rule
+        // `config_file` applies to `server@<x>.ini`: no name builds a path outside it.
+        let dir = crate::paths::engine_config_dir_of(engine);
+        let path = server_profile_path(&dir, profile)
             .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
         if std::fs::symlink_metadata(&path).is_ok() {
             return Err(ManagerError::ServerProfileExists(server_label_on_disk(
@@ -3934,7 +3967,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         if let Some(name) = name {
             check_name(Kind::Server, name).map_err(ManagerError::Invalid)?;
-            let dir = crate::paths::engine_config_dir();
             let others = if dir.is_dir() {
                 server_profile_keys(&dir)?
             } else {
@@ -3947,7 +3979,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         let text = match source {
             NewServer::Fresh(port) => {
-                std::fs::create_dir_all(crate::paths::engine_config_dir()).map_err(io)?;
+                std::fs::create_dir_all(&dir).map_err(io)?;
                 let cfg = crate::server_cfg::ServerConfig {
                     port: port.map(i32::from),
                     ..Default::default()
@@ -3957,7 +3989,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             NewServer::Copy(from) => {
                 // A source name the rule refuses is a source with no file: the
                 // delete answers it the same way.
-                let source = crate::paths::instance_ini(from)
+                let source = server_profile_path(&dir, from)
                     .ok_or_else(|| ManagerError::NoServerProfile(from.to_string()))?;
                 let bytes = std::fs::read(&source).map_err(|e| match e.kind() {
                     std::io::ErrorKind::NotFound => ManagerError::NoServerProfile(from.to_string()),
@@ -4033,7 +4065,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             } else {
                 NewInstance::Copy { from, carry }
             };
-            self.write_new_instance_profile(&drawn, Some(name), source)
+            self.write_new_instance_profile(&drawn, Some(name), source, Engine::LlamaCpp)
         };
         let answer = run().map(|()| drawn.clone());
         let action = if from.is_empty() && carry.is_none() {
@@ -4060,12 +4092,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         profile: &str,
         name: Option<&str>,
         source: NewInstance<'_>,
+        engine: Engine,
     ) -> Result<(), ManagerError> {
         use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
         if !crate::paths::valid_instance_id(profile) {
             return Err(one_value_refusal("instance-profile-bad-id", profile));
         }
-        let text = self.pool_text()?;
+        let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
         let rows = profile_rows(&text);
         if rows.iter().any(|row| row.id == profile) {
             return Err(ManagerError::InstanceProfileExists(instance_label(
@@ -4095,12 +4128,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         match source {
             NewInstance::Fresh { server_profile } => {
                 let no_profile = || ManagerError::NoServerProfile(server_profile.to_string());
-                let path = crate::paths::instance_ini(server_profile).ok_or_else(no_profile)?;
+                let dir = crate::paths::engine_config_dir_of(engine);
+                let path = server_profile_path(&dir, server_profile).ok_or_else(no_profile)?;
                 if std::fs::symlink_metadata(&path).is_err() {
                     return Err(no_profile());
                 }
                 let next = pai_core::instance_profiles::add_profile(&text, profile, server_profile);
-                self.write_pool(&text, &named(next)).map(|_| ())
+                self.write_pool_in(engine, &text, &named(next)).map(|_| ())
             }
             NewInstance::Copy { from, carry } => {
                 let row = rows
@@ -4276,7 +4310,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
-            self.write_new_server_profile(profile, None, NewServer::Copy(from))
+            let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            self.write_new_server_profile(profile, None, NewServer::Copy(from), kind)
         };
         let answer = run();
         self.record_action("copy_server_profile", profile, Some(&who), &answer);
@@ -4352,7 +4387,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            self.write_new_instance_profile(profile, None, NewInstance::Fresh { server_profile })
+            let engine = server_profile_engine(server_profile);
+            self.write_new_instance_profile(
+                profile,
+                None,
+                NewInstance::Fresh { server_profile },
+                engine,
+            )
         };
         let answer = run();
         self.record_action("create_instance_profile", profile, Some(&who), &answer);
@@ -4447,7 +4488,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            self.write_new_instance_profile(profile, None, NewInstance::Copy { from, carry: None })
+            self.write_new_instance_profile(
+                profile,
+                None,
+                NewInstance::Copy { from, carry: None },
+                Engine::LlamaCpp,
+            )
         };
         let answer = run();
         self.record_action("copy_instance_profile", profile, Some(&who), &answer);
@@ -4476,6 +4522,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     from,
                     carry: Some(carry),
                 },
+                Engine::LlamaCpp,
             )
         };
         let answer = run();
@@ -5310,7 +5357,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|id| self.pair_moved(id))
             .filter(|id| {
                 self.service
-                    .status(id)
+                    .status(Engine::LlamaCpp, id)
                     .is_ok_and(|state| state == UnitState::Active)
             })
             .collect())
@@ -5341,7 +5388,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|id| self.pair_moved(id))
             .filter(|id| {
                 self.service
-                    .status(id)
+                    .status(Engine::LlamaCpp, id)
                     .is_ok_and(|state| state == UnitState::Active)
             })
             .collect())
@@ -5362,6 +5409,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &*self.group,
         )
         .map_err(io)
+    }
+
+    /// The pool write of a create by engine: llama.cpp's is [`Self::write_pool`]; Strata's pool
+    /// is written as it is, and no render runs (Strata's render is its launch's, S6b).
+    fn write_pool_in(&self, engine: Engine, before: &str, text: &str) -> RenderPass {
+        if engine == Engine::LlamaCpp {
+            return self.write_pool(before, text);
+        }
+        if text == before {
+            return Ok(Vec::new());
+        }
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let dir = crate::paths::engine_config_dir_of(engine);
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        write_served_file(
+            &dir.join(INSTANCE_PROFILES_FILE),
+            &ConfigFile::Models,
+            text,
+            &*self.group,
+        )
+        .map_err(io)?;
+        Ok(Vec::new())
     }
 
     /// Writes the instance profile pool `text` over the text `before` the file
@@ -5478,9 +5547,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
+            // S6c: a Strata create writes Strata's record, pool and server profiles, and its
+            // launch is the unit's (S6b), so the llama.cpp render and binding checks stand aside.
+            let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            let strata = kind == Engine::Strata;
+            let other = if strata {
+                Engine::LlamaCpp
+            } else {
+                Engine::Strata
+            };
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let dir = crate::paths::engine_config_dir();
+            let dir = crate::paths::engine_config_dir_of(kind);
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
+            // An id names one instance of the node, whatever its engine: the other engine's
+            // record is read for the id and for the ports it holds.
+            let other_record =
+                read_record(&crate::paths::engine_config_dir_of(other).join(INSTANCES_FILE))
+                    .map_err(io)?;
             // UL1b: a create that names no id (`generate`) DRAWS one, so a
             // node's instances are named
             // by what they run, and the caller names one only to keep a name
@@ -5510,9 +5593,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
             }
             if !drawn
-                && pai_core::ini::parse_sections(&record)
-                    .iter()
-                    .any(|section| section.id == id)
+                && [&record, &other_record].iter().any(|text| {
+                    pai_core::ini::parse_sections(text)
+                        .iter()
+                        .any(|section| section.id == id)
+                })
             {
                 return Err(one_value_refusal("instance-exists", id));
             }
@@ -5520,7 +5605,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // for it names the server profile the instance runs, one step
             // behind. A name the pool has no section for, and a section naming
             // no server profile, leave the create with nothing to run.
-            let pool = read_pool().map_err(io)?;
+            let pool = read_pool_of(kind).map_err(io)?;
             let found = pai_core::instance_profiles::parse(&pool)
                 .into_iter()
                 .find(|profile| profile.id == instance_profile)
@@ -5533,11 +5618,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     ManagerError::NoServerProfile(instance_label(&pool, instance_profile))
                 })?;
             let no_profile = || ManagerError::NoServerProfile(server_profile.clone());
-            let path = crate::paths::instance_ini(&server_profile).ok_or_else(no_profile)?;
+            let path = server_profile_path(&dir, &server_profile).ok_or_else(no_profile)?;
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
             let contents = std::fs::read_to_string(&path).map_err(io)?;
+            if strata {
+                // S6c: the server profile is judged as the launch judges it, its backend among
+                // the installed ones (`strata-backend-not-installed`), before anything is written.
+                let install = crate::paths::strata_install_dir().ok_or_else(|| {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "not-on-this-os",
+                        values: Vec::new(),
+                    })
+                })?;
+                let backends = crate::manager::strata_installed_backends(&install);
+                let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
+                pai_core::strata_cfg::server_from_ini(&contents, &installed)
+                    .map_err(ManagerError::Invalid)?;
+            }
             // UL1b: the address the new verb is given, read as
             // `SetInstanceAddress` reads one: the host over the server profile's
             // bind (the empty text leaves the profile's host), the port as the
@@ -5580,7 +5679,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // create proposes is a port no instance of the node binds, so the
             // rule is judged on it after the proposal below.
             if let Some(given) = given {
-                self.port_taken_by_engine(&record, id, given)?;
+                self.port_taken_on_node(&[record.as_str(), other_record.as_str()], id, given)?;
             }
             if let Some(holder) = record_profile_owner(&record, &server_profile) {
                 return Err(ManagerError::ServerProfileInUse(
@@ -5588,7 +5687,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     holder,
                 ));
             }
-            let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+            // S6c: a Strata bind is judged by its shape only: the interface may be down now, and
+            // the launch waits for it, so no interface is looked up here.
+            let mine = if strata {
+                if !host.is_empty() {
+                    pai_core::bind::parse(host).map_err(ManagerError::Invalid)?;
+                }
+                None
+            } else {
+                Some(binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?)
+            };
             component_port_taken(given)?;
             // The profile's address is judged against the instances that bind
             // it, the ones taking their address from a server profile. An
@@ -5596,7 +5704,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // an address of its own, so it is out of the walk: instances share a
             // server profile by sitting on their own ports, which is why the
             // create proposes one.
-            self.check_binding(&mine, |other| record_owns_address(&record, other))?;
+            if let Some(mine) = &mine {
+                self.check_binding(mine, |other| record_owns_address(&record, other))?;
+            }
             // The port answered before any write: a node holding every port of
             // the range refuses, and the create leaves no file behind. The new
             // verb's port is the one the caller named, judged above; with none
@@ -5611,32 +5721,38 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     };
                     let range = pai_core::node_config::engine_ports(&node)
                         .map_err(ManagerError::Invalid)?;
-                    proposed_port(&record, range)?
+                    proposed_port(
+                        &[(kind, record.as_str()), (other, other_record.as_str())],
+                        range,
+                    )?
                 }
             };
-            self.port_taken_by_engine(&record, id, port)?;
+            self.port_taken_on_node(&[record.as_str(), other_record.as_str()], id, port)?;
             // UL1b: the id, drawn after every check that can refuse, so a
             // refused create burns no draw and writes no byte. The draw runs
             // under the `writing` lock this verb holds, against the ids of the
             // record, so two creates that race cannot take one id.
             let id = if drawn {
-                self.generated_id(&record)?
+                self.generated_id_among(&[record.as_str(), other_record.as_str()])?
             } else {
                 id.to_string()
             };
-            let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
-            let render = pai_core::assign::render(
-                &on_disk("models.ini"),
-                &on_disk("models.ini.disabled"),
-                None,
-            );
-            write_served_file(
-                &crate::paths::instance_models(&id).ok_or(ManagerError::InvalidId)?,
-                &ConfigFile::Models,
-                &render,
-                &*self.group,
-            )
-            .map_err(io)?;
+            if !strata {
+                let on_disk =
+                    |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+                let render = pai_core::assign::render(
+                    &on_disk("models.ini"),
+                    &on_disk("models.ini.disabled"),
+                    None,
+                );
+                write_served_file(
+                    &crate::paths::instance_models(&id).ok_or(ManagerError::InvalidId)?,
+                    &ConfigFile::Models,
+                    &render,
+                    &*self.group,
+                )
+                .map_err(io)?;
+            }
             // The record last, and appended: every byte of the file, the notes
             // of the other sections included, stays as it was. The new instance
             // is given an address of the node's own, never the address of the
@@ -5654,9 +5770,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // writes the record of the create that has always been: none of
             // these keys.
             let mut extras: Vec<(&str, String)> = Vec::new();
-            if drawn {
+            // S6c: a Strata section always carries its engine (a section without it reads as
+            // llama.cpp's), and names its address by `Bind`, the choice the launch reads.
+            if drawn || strata {
                 extras.push(("Engine", engine.to_string()));
-                if !host.is_empty() {
+            }
+            if drawn {
+                if !host.is_empty() && !strata {
                     extras.push(("Hostname", host.to_string()));
                 }
                 if !label.is_empty() {
@@ -5668,7 +5788,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // addresses as a choice, and a dynamic port"): `Bind = localhost`
             // and `DynamicPort = true` beside the drawn `Port`, and no
             // `Hostname`. A create naming a host or a port stays explicit.
-            if host.is_empty() && port_text.is_empty() {
+            if strata {
+                let bind = if host.is_empty() { "localhost" } else { host };
+                extras.push(("Bind", bind.to_string()));
+                if host.is_empty() && port_text.is_empty() {
+                    extras.push(("DynamicPort", "true".to_string()));
+                }
+            } else if host.is_empty() && port_text.is_empty() {
                 extras.push(("Bind", "localhost".to_string()));
                 extras.push(("DynamicPort", "true".to_string()));
             }
@@ -5686,9 +5812,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // carrying the record's address. Every other instance's pair stands
             // and is left byte for byte; a pair the pass cannot write is the
             // create's own failure.
-            let pass = self.render_all_locked();
-            if let Some(err) = self.write_failure(&pass) {
-                return Err(err);
+            // A Strata instance's render is the launch's (S6b): no llama.cpp pass runs for it.
+            if !strata {
+                let pass = self.render_all_locked();
+                if let Some(err) = self.write_failure(&pass) {
+                    return Err(err);
+                }
             }
             Ok((id, port))
         };
@@ -5743,12 +5872,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// so the record read is the record the id is written to, and two creates
     /// that race cannot take one id. A source that runs out is refused with no
     /// byte written: a node cannot name an instance it cannot draw a name for.
+    #[cfg(test)]
     fn generated_id(&self, record: &str) -> Result<String, ManagerError> {
         let strata =
             read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
                 .map_err(|e| ManagerError::Io(e.kind()))?;
+        self.generated_id_among(&[record, strata.as_str()])
+    }
+
+    /// [`Self::generated_id`] over the records the caller names: a create walks both engines'
+    /// records, whichever engine it creates for (S6c).
+    fn generated_id_among(&self, records: &[&str]) -> Result<String, ManagerError> {
         self.draw_id(|id| {
-            super::rekey_instance::taken(record, id) || super::rekey_instance::taken(&strata, id)
+            records
+                .iter()
+                .any(|record| super::rekey_instance::taken(record, id))
         })
     }
 
@@ -5787,7 +5925,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let strata =
             read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
                 .map_err(|e| ManagerError::Io(e.kind()))?;
-        for text in [record, strata.as_str()] {
+        self.port_taken_on_node(&[record, strata.as_str()], id, port)
+    }
+
+    /// The walk of [`Self::port_taken_by_engine`] over the records the caller names (S6c: a
+    /// create walks both engines' records, whichever engine it creates for).
+    fn port_taken_on_node(
+        &self,
+        records: &[&str],
+        id: &str,
+        port: u16,
+    ) -> Result<(), ManagerError> {
+        for &text in records {
             for section in pai_core::ini::parse_sections(text) {
                 let other = section.id;
                 if other == id {
@@ -5851,7 +6000,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             valid_id(id)?;
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let dir = crate::paths::engine_config_dir();
+            let engine = instance_engine(id)?;
+            let dir = crate::paths::engine_config_dir_of(engine);
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             if let Some(refused) = rekeying_refusal(&record, id) {
                 return Err(refused);
@@ -5862,7 +6012,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             {
                 return Err(ManagerError::NoInstance);
             }
-            let state = self.service.status(id).map_err(ManagerError::Service)?;
+            let state = self
+                .service
+                .status(engine, id)
+                .map_err(ManagerError::Service)?;
             if !matches!(state, UnitState::Inactive | UnitState::Failed) {
                 // UL1b: the refusal names the instance by its display name, the
                 // label else `<engine> :<port>`, never by an id the caller of
@@ -5872,14 +6025,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     &pai_core::ids::instance_display(&record, id),
                 ));
             }
-            self.service.remove(id).map_err(ManagerError::Service)?;
+            self.service
+                .remove(engine, id)
+                .map_err(ManagerError::Service)?;
             // The whole pair, and the record of the pair the last launch applied
-            // (IP3c). A file of the three missing is the removal already done.
-            let mut pair = vec![
-                crate::paths::instance_models(id).ok_or(ManagerError::InvalidId)?,
-                crate::launch::instance_launch_ini(id).ok_or(ManagerError::InvalidId)?,
-            ];
-            pair.extend(applied_file(id));
+            // (IP3c). A file of the three missing is the removal already done. A Strata
+            // instance has no llama.cpp pair: its render is the unit's, in the runtime folder.
+            let mut pair = Vec::new();
+            if engine == Engine::LlamaCpp {
+                pair.push(crate::paths::instance_models(id).ok_or(ManagerError::InvalidId)?);
+                pair.push(crate::launch::instance_launch_ini(id).ok_or(ManagerError::InvalidId)?);
+                pair.extend(applied_file(id));
+            }
             for path in pair {
                 match std::fs::remove_file(&path) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -5915,7 +6072,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
-        match self.service.status(id).map_err(ManagerError::Service)? {
+        match self
+            .service
+            .status(Engine::LlamaCpp, id)
+            .map_err(ManagerError::Service)?
+        {
             UnitState::Failed => Ok(self.failure_read(id)),
             _ => Ok(None),
         }
@@ -5937,7 +6098,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
-        match self.service.status(id).map_err(ManagerError::Service)? {
+        match self
+            .service
+            .status(Engine::LlamaCpp, id)
+            .map_err(ManagerError::Service)?
+        {
             UnitState::Failed => Ok(self.failure_read_with_run(id)),
             _ => Ok(None),
         }
@@ -5959,7 +6124,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// same way.
     fn failure_read_with_run(&self, id: &str) -> Option<pai_core::unit_failure::FailureRead> {
         use pai_core::unit_failure::FailureRead;
-        let invocation = self.service.invocation(id).ok().flatten();
+        let invocation = self.service.invocation(Engine::LlamaCpp, id).ok().flatten();
         if let Some(invocation) = &invocation {
             let cache = self.failure_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((seen, reason)) = cache.get(id) {
@@ -5971,7 +6136,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
             }
         }
-        let reason = match self.service.failure(id) {
+        let reason = match self.service.failure(Engine::LlamaCpp, id) {
             Ok(reason) => reason,
             Err(_) => return None,
         };
@@ -6271,12 +6436,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         let mut out = Vec::new();
         for instance in pai_core::ini::parse_sections(&record) {
-            let busy = self.service.status(&instance.id).is_ok_and(|state| {
-                matches!(
-                    state,
-                    UnitState::Active | UnitState::Activating | UnitState::Deactivating
-                )
-            });
+            let busy = self
+                .service
+                .status(Engine::LlamaCpp, &instance.id)
+                .is_ok_and(|state| {
+                    matches!(
+                        state,
+                        UnitState::Active | UnitState::Activating | UnitState::Deactivating
+                    )
+                });
             if !busy {
                 continue;
             }
@@ -7097,7 +7265,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|id| self.pair_moved(id))
             .filter(|id| {
                 self.service
-                    .status(id)
+                    .status(Engine::LlamaCpp, id)
                     .is_ok_and(|state| state == UnitState::Active)
             })
             .collect())
@@ -8531,24 +8699,31 @@ fn append_record(
 /// every port of it is refused `no-free-port`, naming the two ends of the range
 /// it walked; the walk never leaves `range`.
 fn proposed_port(
-    record: &str,
+    records: &[(Engine, &str)],
     mut range: std::ops::RangeInclusive<u16>,
 ) -> Result<u16, ManagerError> {
     let (first, last) = (*range.start(), *range.end());
     let mut held: Vec<u16> = Vec::new();
-    for section in pai_core::ini::parse_sections(record) {
-        if let Some(held_port) = record_key(record, &section.id, "Port") {
-            // A `Port` a hand edit wrote outside a port (0, 70000) holds
-            // nothing, as a value that is no number at all does.
-            if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT) {
-                if let Ok(port) = u16::try_from(port) {
-                    held.push(port);
+    for (engine, record) in records {
+        for section in pai_core::ini::parse_sections(record) {
+            if let Some(held_port) = record_key(record, &section.id, "Port") {
+                // A `Port` a hand edit wrote outside a port (0, 70000) holds
+                // nothing, as a value that is no number at all does.
+                if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT)
+                {
+                    if let Ok(port) = u16::try_from(port) {
+                        held.push(port);
+                    }
                 }
             }
-        }
-        if let Some(cfg) = instance_cfg(&section.id) {
-            if let Ok(port) = u16::try_from(cfg.port_or_default()) {
-                held.push(port);
+            // A llama.cpp section with no `Port` holds its server profile's port (the fallback
+            // reads llama.cpp's folder, so it serves llama.cpp's record alone).
+            if *engine == Engine::LlamaCpp {
+                if let Some(cfg) = instance_cfg(&section.id) {
+                    if let Ok(port) = u16::try_from(cfg.port_or_default()) {
+                        held.push(port);
+                    }
+                }
             }
         }
     }
@@ -8664,6 +8839,49 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
         Ok(())
     } else {
         Err(one_value_refusal("unknown-engine", engine))
+    }
+}
+
+/// The engine the instance `id` runs (S6c, `ARCHITECTURE.md`, "S6 decisions" 7): Strata when
+/// Strata's record holds a section of that id, llama.cpp otherwise, so an id the record does not
+/// hold reads as llama.cpp's, whose verbs refuse it as they always did.
+fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
+    let record = crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE);
+    // A record that cannot be read is an error, never an empty record: an id it may hold must
+    // not be answered as llama.cpp's.
+    let text = read_record(&record).map_err(|e| ManagerError::Io(e.kind()))?;
+    let held = pai_core::ini::parse_sections(&text)
+        .iter()
+        .any(|section| section.id == id);
+    Ok(if held {
+        Engine::Strata
+    } else {
+        Engine::LlamaCpp
+    })
+}
+
+/// The engine of the instance `id` a verb names, after the id rule: llama.cpp's instance is one
+/// of its record ([`existing_id`]); a Strata instance is one of Strata's record, found by
+/// [`instance_engine`] alone.
+fn instance_known(id: &str) -> Result<Engine, ManagerError> {
+    valid_id(id)?;
+    let engine = instance_engine(id)?;
+    if engine == Engine::LlamaCpp {
+        existing_id(id)?;
+    }
+    Ok(engine)
+}
+
+/// S6c: the start of a Strata instance judges its launch inputs before the service manager is
+/// asked, with the keyed checks the launch makes (the one-model rule, the server profile's
+/// backend). A file the launch reads and the start does not is the launch's to report: it passes
+/// here, and the unit reports it.
+fn strata_judge_start(id: &str) -> Result<(), ManagerError> {
+    match crate::manager::strata_gather(id) {
+        Err(crate::manager::StrataGatherError::Refused(refusal)) => {
+            Err(ManagerError::Invalid(refusal))
+        }
+        Ok(_) | Err(crate::manager::StrataGatherError::Text(_)) => Ok(()),
     }
 }
 
@@ -9435,7 +9653,32 @@ pub(super) fn read_models_pool() -> Result<String, ManagerError> {
 /// every other failure is the verb's own answer before anything is written.
 /// Taken under the `writing` lock, as every write of the pool is.
 fn read_pool() -> std::io::Result<String> {
-    read_record(&crate::paths::engine_config_dir().join(INSTANCE_PROFILES_FILE))
+    read_pool_of(Engine::LlamaCpp)
+}
+
+/// The instance profile pool of `engine`'s folder, as [`read_pool`] reads llama.cpp's.
+fn read_pool_of(engine: Engine) -> std::io::Result<String> {
+    read_record(&crate::paths::engine_config_dir_of(engine).join(INSTANCE_PROFILES_FILE))
+}
+
+/// The engine whose folder holds the server profile `name` (S6c: a profile in Strata's folder
+/// only is Strata's; llama.cpp's otherwise, as before).
+fn server_profile_engine(name: &str) -> Engine {
+    let in_strata = server_profile_path(&crate::paths::engine_config_dir_of(Engine::Strata), name)
+        .is_some_and(|path| path.exists());
+    let in_llama = server_profile_path(&crate::paths::engine_config_dir(), name)
+        .is_some_and(|path| path.exists());
+    if in_strata && !in_llama {
+        Engine::Strata
+    } else {
+        Engine::LlamaCpp
+    }
+}
+
+/// The server profile `name`'s file in the config folder `dir`, the id rule of
+/// `paths::instance_ini` applied: no name builds a path outside the folder.
+fn server_profile_path(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    crate::paths::valid_instance_id(name).then(|| dir.join(format!("server@{name}.ini")))
 }
 
 /// The server profiles of a directory: each one its id and the keys of its

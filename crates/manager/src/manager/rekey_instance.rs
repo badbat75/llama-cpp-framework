@@ -5,6 +5,7 @@
 
 use super::rekey::{write_whole, POOL_MODE};
 use super::service::{sync_dir, ServiceControl, ServiceError, UnitState, INSTANCES_FILE};
+use pai_core::engine::Engine;
 use pai_core::ids::is_generated_id;
 use pai_core::ini;
 use pai_core::paths::valid_instance_id;
@@ -166,11 +167,11 @@ pub fn rekey_instance<S: ServiceControl>(
         None => {
             let boot = env
                 .service
-                .boot_enabled(old)
+                .boot_enabled(Engine::LlamaCpp, old)
                 .map_err(RekeyInstanceError::Service)?;
             let run = running(
                 env.service
-                    .status(old)
+                    .status(Engine::LlamaCpp, old)
                     .map_err(RekeyInstanceError::Service)?,
             );
             edit_record(env, |t| set_rekey_state(t, old, boot, run))
@@ -364,10 +365,10 @@ fn finish<S: ServiceControl>(
         ))));
     }
     env.service
-        .set_boot_enabled(new, boot)
+        .set_boot_enabled(Engine::LlamaCpp, new, boot)
         .map_err(RekeyInstanceError::Service)?;
     env.service
-        .remove(old)
+        .remove(Engine::LlamaCpp, old)
         .map_err(RekeyInstanceError::Service)?;
     remove_pair(env, old).map_err(RekeyInstanceError::Io)?;
     checkpoint(env, 8)?;
@@ -378,11 +379,11 @@ fn finish<S: ServiceControl>(
     // died before it; the run state is the one kept at step 3.
     let state = env
         .service
-        .status(new)
+        .status(Engine::LlamaCpp, new)
         .map_err(RekeyInstanceError::Service)?;
     if run && !running(state) {
         env.service
-            .start(new)
+            .start(Engine::LlamaCpp, new)
             .map_err(RekeyInstanceError::Service)?;
     }
     checkpoint(env, 9)?;
@@ -405,11 +406,11 @@ fn removed_after_commit<S: ServiceControl>(
         ))));
     }
     env.service
-        .remove(old)
+        .remove(Engine::LlamaCpp, old)
         .map_err(RekeyInstanceError::Service)?;
     remove_pair(env, old).map_err(RekeyInstanceError::Io)?;
     env.service
-        .remove(new)
+        .remove(Engine::LlamaCpp, new)
         .map_err(RekeyInstanceError::Service)?;
     remove_pair(env, new).map_err(RekeyInstanceError::Io)?;
     (env.log)(&format!(
@@ -428,10 +429,10 @@ fn ensure_stopped<S: ServiceControl>(
     id: &str,
     started: Duration,
 ) -> Result<bool, RekeyInstanceError> {
-    if let Err(refusal) = env.service.stop(id) {
+    if let Err(refusal) = env.service.stop(Engine::LlamaCpp, id) {
         let now = env
             .service
-            .status(id)
+            .status(Engine::LlamaCpp, id)
             .map_err(RekeyInstanceError::Service)?;
         if !(settled(now) || now == UnitState::Deactivating) {
             return Err(RekeyInstanceError::Service(refusal));
@@ -450,7 +451,7 @@ fn wait_settled<S: ServiceControl>(
     loop {
         let state = env
             .service
-            .status(id)
+            .status(Engine::LlamaCpp, id)
             .map_err(RekeyInstanceError::Service)?;
         if settled(state) {
             return Ok(true);

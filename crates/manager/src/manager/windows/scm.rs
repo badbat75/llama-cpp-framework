@@ -9,6 +9,7 @@ use super::{
     unit_state, RestartGate, ServiceSpec, SyncFailure, RESTART_STOP_WAIT,
 };
 use crate::manager::service::{ActionLog, NoActionLog, ServiceControl, ServiceError, UnitState};
+use pai_core::engine::Engine;
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -110,7 +111,7 @@ impl ScmService {
             }
         }
         for id in &plan.delete {
-            let _ = self.stop(id);
+            let _ = self.stop(Engine::LlamaCpp, id);
             let deleted = service_name(id)
                 .ok_or(INVALID)
                 .and_then(|name| open_service(&scm, &name, DELETE))
@@ -127,9 +128,19 @@ impl ScmService {
     }
 }
 
+/// Strata's unit has no Windows service until S10 (`ARCHITECTURE.md`, "Strata as the second
+/// engine"): a Strata instance answers `not-on-this-os`, llama.cpp's is served as before.
+fn llama_only(engine: Engine) -> Result<(), ServiceError> {
+    match engine {
+        Engine::LlamaCpp => Ok(()),
+        Engine::Strata => Err(ServiceError(crate::strings::t("not-on-this-os"))),
+    }
+}
+
 impl ServiceControl for ScmService {
     /// Start the service, created first when it does not exist yet.
-    fn start(&self, id: &str) -> Result<(), ServiceError> {
+    fn start(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
+        llama_only(engine)?;
         let spec = self.spec(id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
             .map_err(|c| scm_error(id, c))?;
@@ -151,7 +162,8 @@ impl ServiceControl for ScmService {
         }
     }
 
-    fn stop(&self, id: &str) -> Result<(), ServiceError> {
+    fn stop(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
+        llama_only(engine)?;
         let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
         // The generation goes up before the stop is asked of the SCM: the
         // thread of a delayed start starts the service as soon as its status
@@ -184,14 +196,15 @@ impl ServiceControl for ScmService {
     /// newer Restart, asked while this thread waits stands: the delayed start
     /// it makes stale starts nothing and records nothing, the caller's own
     /// record already says what was asked.
-    fn restart(&self, id: &str) -> Result<(), ServiceError> {
-        self.stop(id)?;
+    fn restart(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
+        llama_only(engine)?;
+        self.stop(engine, id)?;
         let generation = self.gate.begin(id);
         let (id, scm) = (id.to_string(), self.clone());
         std::thread::spawn(move || {
             let deadline = Instant::now() + RESTART_STOP_WAIT;
             while matches!(
-                scm.status(&id),
+                scm.status(Engine::LlamaCpp, &id),
                 Ok(UnitState::Active) | Ok(UnitState::Activating) | Ok(UnitState::Deactivating)
             ) {
                 if Instant::now() >= deadline {
@@ -202,7 +215,7 @@ impl ServiceControl for ScmService {
                 std::thread::sleep(Duration::from_millis(250));
             }
             if scm.gate.is_current(&id, generation) {
-                if let Err(e) = scm.start(&id) {
+                if let Err(e) = scm.start(Engine::LlamaCpp, &id) {
                     scm.log.record(&restart_failure_line(&id, &e.0));
                 }
             }
@@ -215,7 +228,8 @@ impl ServiceControl for ScmService {
     /// marked is as good as gone, and one that never existed has nothing to
     /// take away. The delayed start of a restart is cancelled first, so a start
     /// waiting on a stop cannot bring the service back after it.
-    fn remove(&self, id: &str) -> Result<(), ServiceError> {
+    fn remove(&self, engine: Engine, id: &str) -> Result<(), ServiceError> {
+        llama_only(engine)?;
         let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
         self.gate.cancel(id);
         let deleted = open_scm(SC_MANAGER_CONNECT)
@@ -227,7 +241,8 @@ impl ServiceControl for ScmService {
         }
     }
 
-    fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
+    fn status(&self, engine: Engine, id: &str) -> Result<UnitState, ServiceError> {
+        llama_only(engine)?;
         let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
         let queried = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, &name, SERVICE_QUERY_STATUS))
@@ -248,7 +263,8 @@ impl ServiceControl for ScmService {
 
     /// The start type is automatic; a service not created yet starts
     /// nothing at boot.
-    fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
+    fn boot_enabled(&self, engine: Engine, id: &str) -> Result<bool, ServiceError> {
+        llama_only(engine)?;
         let name = service_name(id).ok_or_else(|| scm_error(id, INVALID))?;
         let queried = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, &name, SERVICE_QUERY_CONFIG))
@@ -262,7 +278,13 @@ impl ServiceControl for ScmService {
 
     /// Set the start type alone, the service created first when it does
     /// not exist yet.
-    fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
+    fn set_boot_enabled(
+        &self,
+        engine: Engine,
+        id: &str,
+        enabled: bool,
+    ) -> Result<(), ServiceError> {
+        llama_only(engine)?;
         let spec = self.spec(id)?;
         let scm = open_scm(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
             .map_err(|c| scm_error(id, c))?;

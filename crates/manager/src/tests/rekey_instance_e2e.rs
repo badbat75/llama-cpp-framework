@@ -8,6 +8,8 @@ use crate::manager::service::fakes::{
     FakeAuthority, FakeGpus, FakeGroup, FakeResolver, FakeService,
 };
 use crate::manager::service::{write_gguf_kv, Manager, UnitState, INSTANCES_FILE};
+#[cfg(unix)]
+use pai_core::engine::Engine;
 use std::fs;
 use std::path::Path;
 
@@ -449,34 +451,59 @@ pub(crate) fn m8_pair_copy_is_byte_for_byte_e2e() {
         }
     }
     impl ServiceControl for PairAt<'_> {
-        fn start(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+        fn start(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<(), crate::manager::service::ServiceError> {
             self.note(id);
-            self.inner.start(id)
+            self.inner.start(Engine::LlamaCpp, id)
         }
-        fn stop(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
-            self.inner.stop(id)
+        fn stop(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<(), crate::manager::service::ServiceError> {
+            self.inner.stop(Engine::LlamaCpp, id)
         }
-        fn restart(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+        fn restart(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<(), crate::manager::service::ServiceError> {
             self.note(id);
-            self.inner.restart(id)
+            self.inner.restart(Engine::LlamaCpp, id)
         }
-        fn status(&self, id: &str) -> Result<UnitState, crate::manager::service::ServiceError> {
+        fn status(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<UnitState, crate::manager::service::ServiceError> {
             self.note(id);
-            self.inner.status(id)
+            self.inner.status(Engine::LlamaCpp, id)
         }
-        fn boot_enabled(&self, id: &str) -> Result<bool, crate::manager::service::ServiceError> {
-            self.inner.boot_enabled(id)
+        fn boot_enabled(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<bool, crate::manager::service::ServiceError> {
+            self.inner.boot_enabled(Engine::LlamaCpp, id)
         }
         fn set_boot_enabled(
             &self,
+            _engine: pai_core::engine::Engine,
             id: &str,
             enabled: bool,
         ) -> Result<(), crate::manager::service::ServiceError> {
             self.note(id);
-            self.inner.set_boot_enabled(id, enabled)
+            self.inner.set_boot_enabled(Engine::LlamaCpp, id, enabled)
         }
-        fn remove(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
-            self.inner.remove(id)
+        fn remove(
+            &self,
+            _engine: pai_core::engine::Engine,
+            id: &str,
+        ) -> Result<(), crate::manager::service::ServiceError> {
+            self.inner.remove(Engine::LlamaCpp, id)
         }
     }
     let dir = tempfile::tempdir().expect("tempdir");

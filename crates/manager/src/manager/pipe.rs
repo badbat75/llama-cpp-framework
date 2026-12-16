@@ -95,7 +95,12 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 16 carries the PLAN.md step 35b change, `SetInstanceProfileShadowEnabled`
 /// with its `As` form, the switch of a Shadow on or off (ARCHITECTURE.md
 /// "Switching a Shadow off"); an older manager meets it as an unknown method.
-pub const PROTOCOL: u32 = 16;
+/// 17 carries the PLAN.md step S6c change: `Start`, `Stop`, `Restart`, `Status`,
+/// `BootEnabled`, `SetBootEnabled` and `RemoveInstance` reach a Strata instance's
+/// unit when Strata's record holds its id, `CreateInstance` takes `strata` as its
+/// engine, and `CreateServerProfile` and `CreateInstanceProfile` write in
+/// Strata's folder; no reply changes its shape.
+pub const PROTOCOL: u32 = 17;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.

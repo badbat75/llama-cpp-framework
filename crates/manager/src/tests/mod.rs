@@ -5552,3 +5552,171 @@ fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
         strata_launch_e2e::s6b_8_the_launch_command_runs_and_the_server_reads_ready,
     );
 }
+
+// ── S6c: the Strata verbs (service_tests.rs) ──
+#[test]
+fn s6c_1_start_of_a_strata_instance_reaches_its_unit() {
+    isolated(
+        "tests::s6c_1_start_of_a_strata_instance_reaches_its_unit",
+        crate::manager::service::s6c_1_start_of_a_strata_instance_reaches_its_unit_e2e,
+    );
+}
+
+#[test]
+fn s6c_2_stop_status_and_boot_of_a_strata_instance_reach_its_unit_without_the_package() {
+    isolated("tests::s6c_2_stop_status_and_boot_of_a_strata_instance_reach_its_unit_without_the_package", crate::manager::service::s6c_2_stop_status_and_boot_of_a_strata_instance_reach_its_unit_without_the_package_e2e);
+}
+
+#[test]
+fn s6c_3_remove_of_a_strata_instance_takes_its_section_out_of_strata() {
+    isolated("tests::s6c_3_remove_of_a_strata_instance_takes_its_section_out_of_strata", crate::manager::service::s6c_3_remove_of_a_strata_instance_takes_its_section_out_of_strata_e2e);
+}
+
+#[test]
+fn s6c_4_start_of_a_strata_instance_needs_the_package() {
+    isolated(
+        "tests::s6c_4_start_of_a_strata_instance_needs_the_package",
+        crate::manager::service::s6c_4_start_of_a_strata_instance_needs_the_package_e2e,
+    );
+}
+
+#[test]
+fn s6c_5_start_judges_the_render_before_the_service() {
+    isolated(
+        "tests::s6c_5_start_judges_the_render_before_the_service",
+        crate::manager::service::s6c_5_start_judges_the_render_before_the_service_e2e,
+    );
+}
+
+#[test]
+fn s6c_6_guard_llama_instance_verbs_keep_their_unit() {
+    isolated(
+        "tests::s6c_6_guard_llama_instance_verbs_keep_their_unit",
+        crate::manager::service::s6c_6_guard_llama_instance_verbs_keep_their_unit_e2e,
+    );
+}
+
+#[test]
+fn s6c_7_create_writes_the_section_in_strata_record() {
+    isolated(
+        "tests::s6c_7_create_writes_the_section_in_strata_record",
+        crate::manager::service::s6c_7_create_writes_the_section_in_strata_record_e2e,
+    );
+}
+
+#[test]
+fn s6c_8_create_refuses_a_server_profile_that_fails_its_checks() {
+    isolated(
+        "tests::s6c_8_create_refuses_a_server_profile_that_fails_its_checks",
+        crate::manager::service::s6c_8_create_refuses_a_server_profile_that_fails_its_checks_e2e,
+    );
+}
+
+#[test]
+fn s6c_9_a_strata_create_draws_a_free_dynamic_port() {
+    isolated(
+        "tests::s6c_9_a_strata_create_draws_a_free_dynamic_port",
+        crate::manager::service::s6c_9_a_strata_create_draws_a_free_dynamic_port_e2e,
+    );
+}
+
+#[test]
+fn s6c_10_a_strata_bind_is_judged_by_shape_at_create() {
+    isolated(
+        "tests::s6c_10_a_strata_bind_is_judged_by_shape_at_create",
+        crate::manager::service::s6c_10_a_strata_bind_is_judged_by_shape_at_create_e2e,
+    );
+}
+
+#[test]
+fn s6c_11_create_server_profile_for_strata_writes_in_strata() {
+    isolated(
+        "tests::s6c_11_create_server_profile_for_strata_writes_in_strata",
+        crate::manager::service::s6c_11_create_server_profile_for_strata_writes_in_strata_e2e,
+    );
+}
+
+#[test]
+fn s6c_12_create_instance_profile_writes_beside_its_server_profile() {
+    isolated("tests::s6c_12_create_instance_profile_writes_beside_its_server_profile", crate::manager::service::s6c_12_create_instance_profile_writes_beside_its_server_profile_e2e);
+}
+
+#[test]
+fn s6c_13_restart_of_a_strata_instance_reaches_its_unit() {
+    isolated(
+        "tests::s6c_13_restart_of_a_strata_instance_reaches_its_unit",
+        crate::manager::service::s6c_13_restart_of_a_strata_instance_reaches_its_unit_e2e,
+    );
+}
+
+#[test]
+fn s6c_14_restart_judges_the_render_before_the_service() {
+    isolated(
+        "tests::s6c_14_restart_judges_the_render_before_the_service",
+        crate::manager::service::s6c_14_restart_judges_the_render_before_the_service_e2e,
+    );
+}
+
+#[test]
+fn s6c_15_guard_llama_restart_keeps_its_unit() {
+    isolated(
+        "tests::s6c_15_guard_llama_restart_keeps_its_unit",
+        crate::manager::service::s6c_15_guard_llama_restart_keeps_its_unit_e2e,
+    );
+}
+
+#[test]
+fn s6c_16_strata_create_on_a_llama_port_is_refused() {
+    isolated(
+        "tests::s6c_16_strata_create_on_a_llama_port_is_refused",
+        crate::manager::service::s6c_16_strata_create_on_a_llama_port_is_refused_e2e,
+    );
+}
+
+#[test]
+fn s6c_17_llama_create_on_a_strata_port_is_refused() {
+    isolated(
+        "tests::s6c_17_llama_create_on_a_strata_port_is_refused",
+        crate::manager::service::s6c_17_llama_create_on_a_strata_port_is_refused_e2e,
+    );
+}
+
+#[test]
+fn s6c_18_strata_create_on_a_llama_id_is_refused() {
+    isolated(
+        "tests::s6c_18_strata_create_on_a_llama_id_is_refused",
+        crate::manager::service::s6c_18_strata_create_on_a_llama_id_is_refused_e2e,
+    );
+}
+
+#[test]
+fn s6c_19_a_drawn_strata_id_skips_a_llama_id() {
+    isolated(
+        "tests::s6c_19_a_drawn_strata_id_skips_a_llama_id",
+        crate::manager::service::s6c_19_a_drawn_strata_id_skips_a_llama_id_e2e,
+    );
+}
+
+#[test]
+fn s6c_20_unreadable_strata_record_refuses_each_verb() {
+    isolated(
+        "tests::s6c_20_unreadable_strata_record_refuses_each_verb",
+        crate::manager::service::s6c_20_unreadable_strata_record_refuses_each_verb_e2e,
+    );
+}
+
+#[test]
+fn s6c_21_strata_remove_leaves_llama_files_and_state_alone() {
+    isolated(
+        "tests::s6c_21_strata_remove_leaves_llama_files_and_state_alone",
+        crate::manager::service::s6c_21_strata_remove_leaves_llama_files_and_state_alone_e2e,
+    );
+}
+
+#[test]
+fn s6c_22_the_gate_refuses_strata_verbs_as_llama() {
+    isolated(
+        "tests::s6c_22_the_gate_refuses_strata_verbs_as_llama",
+        crate::manager::service::s6c_22_the_gate_refuses_strata_verbs_as_llama_e2e,
+    );
+}
