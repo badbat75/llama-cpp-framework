@@ -123,8 +123,8 @@ fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     write(
         PROFILES,
         &format!(
-            "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/d4e5f6a7]\n{entry_keys}\n\n\
-             [b2c3d4e5]\nServerProfile = 6e3f4a51\n\n[b2c3d4e5/d4e5f6a7]\n{entry_keys}"
+            "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/d4e5f6a7]\nsame-as = d4e5f6a7\n{entry_keys}\n\n\
+             [b2c3d4e5]\nServerProfile = 6e3f4a51\n\n[b2c3d4e5/d4e5f6a7]\nsame-as = d4e5f6a7\n{entry_keys}"
         ),
     );
     path
@@ -254,6 +254,23 @@ fn refusal_of(m: &Core, id: &str) -> Option<pai_core::checks::Refusal> {
 
 /// `request` answered by `core` as `caller`, over a Unix socket pair: the
 /// stream face of the named pipe, one connection per call.
+/// The id of the Shadow of the model `original` in the instance profile `profile`
+/// of the pool in `sys`: the add drew it (STEP 31).
+fn shadow_id(sys: &std::path::Path, profile: &str, original: &str) -> String {
+    let text = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("the pool");
+    pai_core::instance_profiles::shadows_of(&text, original)
+        .into_iter()
+        .find(|(p, _)| p == profile)
+        .map(|(_, id)| id)
+        .expect("a Shadow of the model in the profile")
+}
+
+/// The raw request that adds the model `model` to `a1b2c3d4` as a Shadow named
+/// by the model (STEP 31): the add the entry add of the earlier wire was.
+fn shadow_add_request(model: &str) -> Value {
+    json!({"method": "AddInstanceProfileShadow", "profile": "a1b2c3d4", "original": model, "name": model, "from_profile": "", "from_entry": ""})
+}
+
 fn call(core: &Arc<Core>, caller: &Caller, request: Value) -> Value {
     let (served, mut client) = UnixStream::pair().expect("socket pair");
     client
@@ -959,18 +976,19 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
     // and a hand-written second profile never arrives. ───────────────────────
     m.create_instance_profile(&alice, "c3d4e5f6", "5d2e3f40")
         .expect("IP3c 7f: the second instance profile, running `desk`");
-    m.add_instance_profile_model(&alice, "c3d4e5f6", "d4e5f6a7")
+    let (shadow, _) = m
+        .add_instance_profile_shadow(&alice, "c3d4e5f6", "d4e5f6a7", "d4e5f6a7", "", "")
         .expect("IP3c 7f: `d4e5f6a7` added to the second instance profile");
     m.set_instance_profile_model(
         &alice,
         "c3d4e5f6",
-        "d4e5f6a7",
+        &shadow,
         &vals(&[("ctx-size", "65536")]),
         &profiles(),
     )
     .expect("IP3c 7f: the second profile's entry at 65 536 tokens");
     assert!(
-        pai_core::ini::text::section_text(&profiles(), "c3d4e5f6/d4e5f6a7")
+        pai_core::ini::text::section_text(&profiles(), &format!("c3d4e5f6/{shadow}"))
             .unwrap_or_default()
             .contains("ctx-size = 65536"),
         "IP3c 7f: the verbs seeded [c3d4e5f6/d4e5f6a7] with its own size: {}",
@@ -1047,10 +1065,11 @@ pub(crate) fn ip3c_drift_e2e() {
     );
 
     // ── 3b. A save that re-renders it: the answer and the drift ─────────
-    let answer = verb("AddInstanceProfileModel", "e5f6a7b8");
+    let answer = call(&m, &alice, shadow_add_request("e5f6a7b8"));
+    let ok = answer.get("ok").expect("IP3c 3b: the add answers");
     assert_eq!(
-        answer.get("ok"),
-        Some(&json!({"running": ["desk"], "notConverged": []})),
+        (&ok["running"], &ok["notConverged"]),
+        (&json!(["desk"]), &json!([])),
         "IP3c 3b: a re-rendering save answers the running instances that now drift, \
          and the ones that kept their last good pair: {answer}"
     );
@@ -1067,7 +1086,10 @@ pub(crate) fn ip3c_drift_e2e() {
     );
 
     // ── 3c. The change reverted before a restart shows no drift ─────────
-    let answer = verb("RemoveInstanceProfileModel", "e5f6a7b8");
+    let answer = verb(
+        "RemoveInstanceProfileModel",
+        &shadow_id(&sys, "a1b2c3d4", "e5f6a7b8"),
+    );
     assert_eq!(
         answer.get("ok"),
         Some(&json!({"running": [], "notConverged": []})),
@@ -1566,7 +1588,7 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
     // of no unit. The list that follows asks the state of no unit at all, so the
     // asks counted below are the save's, and the row for `desk` comes from the
     // files.
-    m.add_instance_profile_model(&alice, "a1b2c3d4", "e5f6a7b8")
+    m.add_instance_profile_shadow(&alice, "a1b2c3d4", "e5f6a7b8", "e5f6a7b8", "", "")
         .expect("IP3c review 4: the entry add lands");
     // The save's own pass measures every render against the cards, so the probe's
     // count is taken HERE: the pin below is about the list, not about the save.
@@ -1796,7 +1818,7 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
         &sys,
         "the pool add",
         &["desk"],
-        json!({"method": "AddInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
+        shadow_add_request("e5f6a7b8"),
     );
 
     // ── 5b. The pool remove puts the pair back on the `applied` record: the ─
@@ -1804,7 +1826,7 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
     let answer = call(
         &m,
         &alice,
-        json!({"method": "RemoveInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
+        json!({"method": "RemoveInstanceProfileModel", "profile": "a1b2c3d4", "model": shadow_id(&sys, "a1b2c3d4", "e5f6a7b8")}),
     );
     let ok = answer
         .get("ok")
@@ -1880,16 +1902,12 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     // cards, over its `ModelsMax = 1`. `lab` runs `b2c3d4e5`, which lists `e5f6a7b8`
     // as well, on a server profile with no cap of its own and with an entry that
     // loads one profile, so the same count is judged on its own and it fits.
-    let added = call(
-        &m,
-        &alice,
-        json!({"method": "AddInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
-    );
+    let added = call(&m, &alice, shadow_add_request("e5f6a7b8"));
     assert!(
         added.get("ok").is_some(),
         "IP3c review 7: the add of a model that loads nothing lands: {added}"
     );
-    m.add_instance_profile_model(&alice, "b2c3d4e5", "e5f6a7b8")
+    m.add_instance_profile_shadow(&alice, "b2c3d4e5", "e5f6a7b8", "e5f6a7b8", "", "")
         .expect("IP3c review 7: the same model added to the profile `lab` runs");
     // The pair the add left is `desk`'s last good pair: the save that follows is
     // judged against it (IP3c), so it is the bytes the pin below reads back.
@@ -1897,7 +1915,7 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     let answer = call(
         &m,
         &alice,
-        json!({"method": "SetInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8",
+        json!({"method": "SetInstanceProfileModel", "profile": "a1b2c3d4", "model": shadow_id(&sys, "a1b2c3d4", "e5f6a7b8"),
                "values": [{"key": "load-on-startup", "value": "true"}],
                "revision": m
                    .instance_profile(&alice, "a1b2c3d4")

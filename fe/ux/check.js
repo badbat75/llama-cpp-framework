@@ -168,16 +168,6 @@ const DELETE_QUESTION = S['model-profile-delete-question']?.split('{0}')[0]
 const IN_USE = (id) =>
   (S['api-instance-profile-in-use'] ?? '{0}').replace('{0}', id)
 
-// The refusal of an add of a model the profile lists (brief 84, S25): the whole
-// sentence with the name, the stub's listed model (the pool names it by its
-// id, stub.py). The page fills {0} from the names store and the model it sent,
-// so the stub's args-less 409 renders the name too. Absent from the strings
-// file it reads the text "undefined" and the state fails, as it asks.
-const MODEL_LISTED = S['api-instance-profile-model-listed']?.replace(
-  '{0}',
-  'Qwen3-27B',
-)
-
 // Brief 26, slice IP6b (26.8): the add of the Model profiles section, named by
 // the key the slice adds. Absent from the strings file it names a button of the
 // text "undefined", so the state fails until the slice lands, as it asks.
@@ -1308,17 +1298,25 @@ const STATES = [
     // Brief 81 (S17e, section 5): the add form's copy radio checked, so the
     // CopyField's select shows. The chain is the section's `+`, then the copy
     // radio (the second of the two), then the CopyField's select (the second
-    // select, shown once the copy radio is checked). `office` is the profile
-    // with no entry, so the form has room to show its words at 320 px.
+    // select, shown once the copy radio is checked). `coder` is the profile
+    // with rows, so the copy radios have something to copy from and show.
     name: 'instance-profile-add-copy',
     set: 'session=admin',
-    hash: '#/profiles/instance/office',
+    hash: '#/profiles/instance/coder',
     expect: [
-      { selector: '#page-heading', text: 'office' },
+      { selector: '#page-heading', text: 'coder' },
       { selector: IP_ADD, message: 'the section has its add (81)' },
     ],
     opens: [
       { click: IP_ADD, then: 'main form select' },
+      {
+        script: () => {
+          const sel = document.querySelector('main form select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'Qwen3-27B')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
       {
         click: 'main form input[type="radio"] >> nth=1',
         then: 'main form select >> nth=1',
@@ -1326,148 +1324,211 @@ const STATES = [
     ],
   },
   {
-    // Brief 84 (S25, the user's screenshot of the live dead end, 2026-12-15):
-    // the add form's listed options carry the "(listed)" suffix and the 409's
-    // words name the model. The stub's `default` instance profile lists
-    // Qwen3-27B (stub.py INSTANCE_PROFILES) and the pool names it by its id,
-    // so the chain first waits the suffixed option (`:has-text` on the select
-    // sees the option's text; an `option:` selector never matches, hidden, so
-    // it is not used), then a `script` step sets the select to it (the carry
-    // state's way, the prototype's value setter and a bubbling change), then
-    // Add is pressed, which the stub answers 409 `instance-profile-model-listed`
-    // (stub.py's add: one already listed is its 409), and the wait reads the
-    // refusal's whole sentence with the name: the stub answers the 409 with no
-    // args and the page fills {0} from the names store and the model it sent,
-    // so the words name Qwen3-27B either way. `office` lists nothing and would
-    // prove none of this (the 2026-12-14 lesson).
-    name: 'instance-profile-add-listed',
+    // Brief 88 (88.2, 88.30): the add form of coder once a model is chosen. The
+    // name field is prefilled with the next free name (Qwen3-27B_cp02, since
+    // Qwen3-27B and Qwen3-27B_cp01 are taken), and no option is marked "(listed)".
+    name: 'shadow-add-form',
     set: 'session=admin',
-    hash: '#/profiles/instance/default',
+    hash: '#/profiles/instance/coder',
     expect: [
-      { selector: '#page-heading', text: 'default' },
-      { selector: IP_ADD, message: 'the section has its add (83)' },
+      { selector: '#page-heading', text: 'coder' },
+      { selector: IP_ADD, message: 'the section has its add (88.2)' },
     ],
+    probe: 'instance-profile-models-narrow',
     opens: [
       { click: IP_ADD, then: 'main form select' },
       {
-        wait: `main form select[id$="-add-control"]:has-text("Qwen3-27B ${S['instance-profile-models-add-listed']}")`,
-      },
-      {
         script: () => {
-          const sel = document.querySelector(
-            'main form select[id$="-add-control"]',
-          )
-          const set = Object.getOwnPropertyDescriptor(
-            HTMLSelectElement.prototype,
-            'value',
-          ).set
+          const sel = document.querySelector('main form select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
           set.call(sel, 'Qwen3-27B')
           sel.dispatchEvent(new Event('change', { bubbles: true }))
         },
       },
-      { click: 'main form button.primary', then: 'main form' },
-      {
-        wait: `main p[role="alert"]:has-text("${MODEL_LISTED}")`,
-      },
+      { wait: 'main form input.mono[value="Qwen3-27B_cp02"]' },
+      { gone: 'main form select option:has-text("(listed)")' },
     ],
   },
   {
-    // Brief 85 (85.6, 85.7, 85.13): the Duplicate of a listed model opens its form
-    // in place, after the row; the stub's `coder` lists three entries, and the
-    // name the form offers is Qwen3-27B-2.
-    name: 'instance-profile-duplicate-form',
-    set: 'session=admin&dup=0',
+    // Brief 88 (88.4, 88.30): the same form with a taken name. The overtyped name
+    // is refused under the field, which is marked invalid.
+    name: 'shadow-add-taken',
+    set: 'session=admin',
     hash: '#/profiles/instance/coder',
     expect: [
       { selector: '#page-heading', text: 'coder' },
-      {
-        selector: '#model-Qwen3-27B-duplicate',
-        message: 'the row has its Duplicate (85.6)',
-      },
+      { selector: IP_ADD, message: 'the section has its add (88.4)' },
     ],
+    probe: 'instance-profile-models-narrow',
     opens: [
+      { click: IP_ADD, then: 'main form select' },
       {
-        click: '#model-Qwen3-27B-duplicate',
-        then: `main form:has-text("${S['instance-profile-duplicate-note'].replaceAll('{0}', 'Qwen3-27B')}")`,
+        script: () => {
+          const sel = document.querySelector('main form select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'Qwen3-27B')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
       },
-    ],
-  },
-  {
-    // Brief 85 (85.10, 85.13): the copy is made, but the stub's add refuses it
-    // (`dup` is off, so the create draws an id the pool does not list: 422
-    // `no-model-profile-named`), and the section says so with a link to the copy.
-    name: 'instance-profile-duplicate-unlisted',
-    set: 'session=admin&dup=0',
-    hash: '#/profiles/instance/coder',
-    // Brief 86c A: the alert cell wraps inside the table (read after the opens).
-    probe: 'duplicate-alert-cell',
-    expect: [
-      { selector: '#page-heading', text: 'coder' },
-      {
-        selector: '#model-Qwen3-27B-duplicate',
-        message: 'the row has its Duplicate (85.6)',
-      },
-    ],
-    opens: [
-      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
+      { wait: 'main form input.mono[value="Qwen3-27B_cp02"]' },
+      { fill: 'main form input.mono', value: 'qwen3-27b_CP01', then: 'main form input.mono' },
       {
         click: 'main form button.primary',
-        then: `main table.instance-profile-models tr td[colspan="3"] [role="alert"]:has-text("${S['instance-profile-duplicate-unlisted'].split('{0}')[0].trim()}")`,
+        then: `main form [role="alert"]:has-text("${S['instance-profile-shadow-name-taken'].split('{0}')[0].trim()}")`,
       },
-      // Brief 87 (87.14): the alert's link row, after the alert, in the same cell.
-      {
-        wait: `main table.instance-profile-models td.unlisted-cell p.unlisted-actions a:has-text("${S['instance-profile-duplicate-open-list']}")`,
-      },
+      { wait: 'main form input.mono[aria-invalid="true"]' },
     ],
   },
   {
-    // Brief 87 (87.13, 87.19): `dup=gone` makes the add refuse the unlisted copy
-    // with no-model-profile-named, and the alert says the copy is not in the
-    // model profiles list now, with the link to the list.
-    name: 'instance-profile-duplicate-unlisted-gone',
-    set: 'session=admin&dup=gone',
+    // Brief 88 (88.5, 88.30): the add goes through; the status names the new
+    // Shadow, and its row reads "Shadow of Qwen3-27B".
+    name: 'shadow-add-done',
+    set: 'session=admin',
     hash: '#/profiles/instance/coder',
     expect: [
       { selector: '#page-heading', text: 'coder' },
-      {
-        selector: '#model-Qwen3-27B-duplicate',
-        message: 'the row has its Duplicate (85.6)',
-      },
+      { selector: IP_ADD, message: 'the section has its add (88.5)' },
     ],
+    probe: 'instance-profile-models-narrow',
     opens: [
-      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
+      { click: IP_ADD, then: 'main form select' },
+      {
+        script: () => {
+          const sel = document.querySelector('main form select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'Qwen3-27B')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      { wait: 'main form input.mono[value="Qwen3-27B_cp02"]' },
       {
         click: 'main form button.primary',
-        then: `main table.instance-profile-models tr td[colspan="3"] [role="alert"]:has-text("${S['instance-profile-duplicate-gone']}")`,
+        then: `main [role="status"]:has-text("${S['instance-profile-model-added'].split('{0}')[1].trim()}")`,
       },
+      { wait: 'main tbody tr:has-text("Qwen3-27B_cp02")' },
+      { wait: `main tbody tr:has-text("${S['instance-profile-shadow-of'].split('{0}')[0].trim()}")` },
+    ],
+  },
+  {
+    // Brief 88 (88.13, 88.30): the row's Add another Shadow opens its form after
+    // the row, with the next free name of the original (Qwen3-27B_cp02).
+    name: 'shadow-another-form',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another Shadow (88.12)' },
+    ],
+    probe: 'instance-profile-models-narrow',
+    opens: [
       {
-        wait: `main table.instance-profile-models td.unlisted-cell p.unlisted-actions a:has-text("${S['instance-profile-duplicate-open-list']}")`,
+        click: '#model-Qwen3-27B-another',
+        then: `main tr.confirm-row:has-text("${S['instance-profile-shadow-another-note'].split('{1}')[1].split('.')[0].trim()}")`,
+      },
+      { wait: 'main tr.confirm-row input.mono[value="Qwen3-27B_cp02"]' },
+    ],
+  },
+  {
+    // Brief 88 (88.14, 88.30): Add Shadow in that form writes one Shadow and
+    // says it was added from the row.
+    name: 'shadow-another-done',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another Shadow (88.12)' },
+    ],
+    probe: 'instance-profile-models-narrow',
+    opens: [
+      { click: '#model-Qwen3-27B-another', then: 'main tr.confirm-row' },
+      {
+        click: 'main tr.confirm-row button.primary',
+        then: `main [role="status"]:has-text("${S['instance-profile-model-added-copied'].split('{0}')[1].split('{1}')[0].trim()}")`,
       },
     ],
   },
   {
-    // Brief 85 (85.11, 85.13): with `dup=ok` the copy is listed, the page goes to
-    // its entry, and the arrival line says it is a copy of the source.
-    name: 'instance-profile-duplicate-done',
-    set: 'session=admin&dup=ok',
+    // Brief 88 (88.8, 88.30): the minus of Qwen3-27B_cp01 asks in place, and its
+    // Confirm removes the Shadow and says so.
+    name: 'shadow-remove',
+    set: 'session=admin',
     hash: '#/profiles/instance/coder',
-    // Brief 86c B: the notice's sentence sits inside the notice (read after the opens).
-    probe: 'duplicate-notice-span',
     expect: [
       { selector: '#page-heading', text: 'coder' },
+      { selector: '#model-9c0d1e2f-minus', message: 'the row of Qwen3-27B_cp01 has its minus (88.8)' },
+    ],
+    probe: 'instance-profile-models-narrow',
+    opens: [
+      { click: '#model-9c0d1e2f-minus', then: `main tr button:text-is("${S['instance-profile-models-remove']}")` },
       {
-        selector: '#model-Qwen3-27B-duplicate',
-        message: 'the row has its Duplicate (85.6)',
+        click: `main tr button:text-is("${S['instance-profile-models-remove']}")`,
+        then: `main [role="status"]:has-text("${S['instance-profile-model-removed'].split('{0}')[1].trim()}")`,
+      },
+    ],
+  },
+  {
+    // Brief 88 (88.19, 88.20, 88.30): the entry of a Shadow, by its stub id. Its
+    // name is the h1, the locked line says it is fixed, and the split paragraph
+    // links the model profile.
+    name: 'shadow-entry',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder/models/9c0d1e2f',
+    expect: [
+      { selector: '#page-heading', text: 'Qwen3-27B_cp01' },
+      { selector: '#instance-profile-entry-split a', message: 'the split links the model profile (88.20)' },
+    ],
+    opens: [
+      { wait: `main p.muted:has-text("${S['instance-profile-entry-name-locked'].split('{0}')[0].trim()}")` },
+      { wait: '#instance-profile-entry-split a' },
+    ],
+  },
+  {
+    // Brief 88 (88.21, 88.30): an id no Shadow of the profile has says so.
+    name: 'shadow-entry-missing',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder/models/deadbeef',
+    expect: [
+      { selector: 'main p:has-text("deadbeef")', message: 'the missing sentence names the id (88.21)' },
+    ],
+    opens: [
+      { wait: `main p:has-text("${S['instance-profile-entry-missing'].split('{0}')[1].split('{1}')[0].trim()}")` },
+    ],
+  },
+  {
+    // Brief 88 (88.22, 88.23, 88.30): Qwen3-27B has a Shadow in default and one in
+    // coder (stub shadows=two): the note lists both, and Delete waits, its reason
+    // shown on the page.
+    name: 'model-profile-shadows',
+    set: 'session=admin&shadows=two',
+    hash: '#/profiles/model/Qwen3-27B',
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: 'main p.intro + ul > li >> nth=1',
+        message: 'the note lists the Shadows, one item each (88.22)',
       },
     ],
     opens: [
-      { click: '#model-Qwen3-27B-duplicate', then: 'main form' },
-      { click: 'main form button.primary', then: 'main' },
+      { wait: 'button#model-profile-delete[aria-disabled="true"]' },
+      { wait: `main p:has-text("${S['model-profile-delete-blocked']}")` },
+    ],
+  },
+  {
+    // Brief 88 (88.22, 88.23, 88.30): the default model has no Shadow (stub
+    // shadows=none): the note says no instance profile serves it, and Delete acts.
+    name: 'model-profile-shadows-none',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
       {
-        wait: `main [role="status"] p.notice:has-text("${S['instance-profile-duplicated'].split('{0}')[1].split('{1}')[0].trim()}") a[href="#/profiles/instance/coder/models/Qwen3-27B"]`,
+        selector: 'main p.intro a[href="#/profiles/instance"]',
+        message: 'the none sentence links the instance profiles list (88.22)',
       },
-      // 86.16: the notice's status slot comes before the Summary.
-      { wait: 'main [role="status"]:has(p.notice) ~ #instance-profile-entry-summary' },
+    ],
+    opens: [
+      { wait: `main p.intro:has-text("${S['model-profile-placement-none'].split('{0}')[0].trim()}")` },
+      { wait: 'button#model-profile-delete:not([aria-disabled="true"])' },
     ],
   },
   {
@@ -1489,7 +1550,7 @@ const STATES = [
     ],
     opens: [
       {
-        click: 'main tbody .ot-add:not(.ot-duplicate):not([aria-disabled="true"])',
+        click: 'main tbody .ot-delete:not([aria-disabled="true"])',
         then: 'main [role="group"] button.danger',
       },
     ],
@@ -2315,7 +2376,7 @@ const STATES = [
     // instance profile's entry page: IP6c (R14) moved those two below, beside
     // the entry page's own state.
     name: 'model-profile',
-    set: 'session=admin&used=2',
+    set: 'session=admin&used=2&shadows=two',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
@@ -2332,47 +2393,15 @@ const STATES = [
     ],
   },
   {
-    // Brief 85 (85.4, 85.13): the note of a model two instance profiles list
-    // links each of their entries, in order (stub `used=2`).
-    name: 'model-profile-placement-links',
-    set: 'session=admin&used=2',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [
-      { selector: '#page-heading', text: MODEL_PROFILE_ID },
-      {
-        selector: `main p.intro a[href="#/profiles/instance/default/models/${MODEL_PROFILE_ID}"]`,
-        message: 'the note links the entry of the model in default',
-      },
-      {
-        selector: `main p.intro a[href="#/profiles/instance/coder/models/${MODEL_PROFILE_ID}"]`,
-        message: 'the note links the entry of the model in coder',
-      },
-    ],
-  },
-  {
-    // Brief 85 (85.4, 85.13): a model no instance profile lists says so and
-    // links the instance profiles list, where its settings are set (stub default).
-    name: 'model-profile-placement-none',
-    set: 'session=admin',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [
-      { selector: '#page-heading', text: MODEL_PROFILE_ID },
-      {
-        selector: 'main p.intro a[href="#/profiles/instance"]',
-        message: 'the sentence links the instance profiles list (85.4)',
-      },
-    ],
-  },
-  {
     // Brief 22, slice IP5 (IP5.6), as 22 L2.B2 keeps it: the page of a model
     // profile an instance profile lists, whose Save bar Delete cannot act. The
     // stub answers the read with usedBy naming the instance profile (stub.py,
-    // `used=1`), so the Delete is `aria-disabled` and keeps the focus, and its
-    // reason, the IP5.3 `model-profiles-delete-in-use` the check reads at 320 px
-    // and at 200 % text, shows as the floating tip. The reason's key is IP5.8's
-    // new one, so the state fails until the slice lands, as it asks.
+    // `used=1`, and `shadows=two`), so the Delete is `aria-disabled` and keeps the
+    // focus, and its reason, `model-profile-delete-blocked` (88.22: a model
+    // profile with Shadows cannot be deleted), the text the check reads at 320 px
+    // and at 200 % text, shows as the floating tip.
     name: 'model-profile-delete-tip',
-    set: 'session=admin&used=1',
+    set: 'session=admin&used=1&shadows=two',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
@@ -7097,37 +7126,6 @@ async function instanceNotice(page, width) {
   }, width)
 }
 
-/** Brief 86c A: the unlisted alert is the one cell of its row, the spanning
- *  cell, and it wraps: its content is not wider than the cell. */
-async function duplicateAlertCell(page, width) {
-  return page.evaluate((w) => {
-    const cell = document.querySelector('main table.instance-profile-models td.unlisted-cell')
-    if (cell === null) return ['duplicate-unlisted: no alert cell in the Models table (86c A)']
-    if (cell.scrollWidth > cell.clientWidth)
-      return [
-        `duplicate-unlisted: the alert cell is ${cell.scrollWidth} px in ${cell.clientWidth} px, cut at ${w} px (86c A)`,
-      ]
-    return []
-  }, width)
-}
-
-/** Brief 86c B: the arrival notice's sentence is one span inside the notice,
- *  and that span is no wider than the notice. */
-async function duplicateNoticeSpan(page, width) {
-  return page.evaluate((w) => {
-    const notice = document.querySelector('main [role="status"] p.notice')
-    const span = notice === null ? null : notice.querySelector(':scope > span')
-    if (span === null) return ['duplicate-done: no sentence span in the arrival notice (86c B)']
-    const box = notice.getBoundingClientRect().width
-    const text = span.getBoundingClientRect().width
-    if (text > box + 0.5)
-      return [
-        `duplicate-done: the notice's sentence is ${text.toFixed(1)} px, the notice ${box.toFixed(1)} px, at ${w} px (86c B)`,
-      ]
-    return []
-  }, width)
-}
-
 /** Brief 80 (80.4a): the "Changed elsewhere to ..." value reflows: no sideways
  *  scroll at any width, and at 320 px it wraps rather than runs on one line, so
  *  the <wbr> break hints (pinned in ElsewhereBreak80.test.tsx) and the
@@ -7387,8 +7385,6 @@ const PROBES = {
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
   'placement-stacked': placementStacked,
-  'duplicate-alert-cell': duplicateAlertCell,
-  'duplicate-notice-span': duplicateNoticeSpan,
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
   'clash-geometry': clashGeometry,
@@ -7444,7 +7440,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&dup=0&copygone=0&inst=active&key=withheld&pool=short&placement=default&removable=0&unfit=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&copygone=0&inst=active&key=withheld&pool=short&placement=default&removable=0&unfit=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

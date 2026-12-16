@@ -32,7 +32,6 @@ import {
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
-import { Sentence as NodeSentence, takeCopyArrival } from './ModelDuplicate.tsx'
 import { cardHeadingId } from './ModelProfileCards.tsx'
 import EntryCards, {
   cardIds,
@@ -118,7 +117,6 @@ import {
 } from './SaveBar.tsx'
 import {
   instanceProfileHref,
-  instanceProfileModelHref,
   modelProfileHref,
   serverProfileHref,
 } from './route.ts'
@@ -162,7 +160,14 @@ type EntryDoc = {
   server: string
   revision: string
   values: Record<string, string>
+  /** The name clients select this Shadow by (88.19); '' on a reply without one. */
+  name: string
+  /** The model profile this Shadow is of (88.19); null on a reply without one. */
+  shadowOf: { id: string; name: string } | null
 }
+
+/** One row of the instance profile's record: a Shadow, with its name (88.6). */
+type ModelRow = { id: string; name: string }
 
 /** What the read gave: the entry with what is read beside it, the 404, a
  * failure, the session's answers. */
@@ -185,7 +190,21 @@ function entryOf(body: unknown): EntryDoc | null {
   const values: Record<string, string> = {}
   for (const [key, value] of Object.entries(body.values))
     if (value !== null) values[key] = String(value)
-  return { server: body.server, revision: body.revision, values }
+  const shadowOf =
+    isRecord(body.shadowOf) && typeof body.shadowOf.id === 'string'
+      ? {
+          id: body.shadowOf.id,
+          name:
+            typeof body.shadowOf.name === 'string' ? body.shadowOf.name : '',
+        }
+      : null
+  return {
+    server: body.server,
+    revision: body.revision,
+    values,
+    name: typeof body.name === 'string' ? body.name : '',
+    shadowOf,
+  }
 }
 
 async function readEntry(
@@ -249,15 +268,17 @@ function copyRefusalText(read: CopyRead, name: string): string {
   }
 }
 
-/** The model ids the instance profile lists, in the file's order: `null` when
- * the read answers none (86.28, the control is then not drawn). */
-async function readModels(profile: string): Promise<string[] | null> {
+/** The rows the instance profile lists, in the file's order: `null` when the
+ * read answers none (86.28, the control is then not drawn). */
+async function readModels(profile: string): Promise<ModelRow[] | null> {
   try {
     const reply = await call(profilePath(profile))
     const body = reply.body
     if (!reply.ok || !isRecord(body) || !Array.isArray(body.models)) return null
     return body.models.flatMap((row) =>
-      isRecord(row) && typeof row.id === 'string' ? [row.id] : [],
+      isRecord(row) && typeof row.id === 'string'
+        ? [{ id: row.id, name: typeof row.name === 'string' ? row.name : '' }]
+        : [],
     )
   } catch {
     return null
@@ -273,8 +294,8 @@ type Beside = {
   modelInfo: ModelInfoRead
   fromModel: Record<string, string>
   devices: ServerGpus
-  /** The model ids the instance profile lists (86e); `null` when unread. */
-  models: string[] | null
+  /** The rows the instance profile lists (86e); `null` when unread. */
+  models: ModelRow[] | null
 }
 
 /** The keys of the model profile that the entry's rules follow: its model
@@ -382,10 +403,13 @@ function limitedProbe(
 async function readAll(profile: string, model: string): Promise<Answer> {
   const entry = await readEntry(profile, model)
   if (typeof entry === 'string') return entry
+  // A Shadow's file, sampling and speculation are its model profile's: the
+  // reads that follow ask the original (88.19).
+  const original = entry.doc.shadowOf?.id ?? model
   const [probe, modelInfo, fromModel, devices, models] = await Promise.all([
     readGpuProbe(),
-    readModelInfo(model),
-    readFromModel(model),
+    readModelInfo(original),
+    readFromModel(original),
     readServerDevices(entry.doc.server),
     readModels(profile),
   ])
@@ -430,17 +454,25 @@ export default function InstanceProfileModelEntry({
   // kind's heading stands for it, never an id (28 V2b.1, V2b.2).
   const names = useNames()
   const profileName = names.nameOf('instance', id)
+  // A Shadow's entry carries its own name and its original's (88.19); an entry
+  // without them (an older bff) is named from the store, as before.
+  const doc = typeof answer === 'object' ? answer.doc : null
+  const modelId = doc?.shadowOf?.id ?? model
   const modelUnread =
-    names.names !== null && names.nameOf('model', model) === null
+    names.names !== null &&
+    !doc?.name &&
+    !doc?.shadowOf?.name &&
+    names.nameOf('model', modelId) === null
   const modelName =
     names.names === null
       ? t('model-profile-heading')
-      : (names.nameOf('model', model) ?? t('name-unread'))
-  const modelShown =
-    names.names === null ||
-    modelUnread ||
-    answer === 'missing' ||
-    answer === 'failed'
+      : (names.nameOf('model', modelId) ?? t('name-unread'))
+  const modelShown = doc?.name
+    ? doc.name
+    : names.names === null ||
+        modelUnread ||
+        answer === 'missing' ||
+        answer === 'failed'
       ? t('model-profile-heading')
       : modelName
   // The profile's name as the summary and the missing text say it: nothing while
@@ -552,7 +584,7 @@ export default function InstanceProfileModelEntry({
         <p>
           {t(
             'instance-profile-entry-missing',
-            modelName,
+            model,
             profileText === '' ? t('instance-profile-heading') : profileText,
           )}
         </p>
@@ -593,24 +625,29 @@ function Summary({
   profileName,
   server,
   serverName,
+  originalName,
 }: {
   profile: string
   /** The profile's name as the sentence says it: '' while no name is read. */
   profileName: string
   server: string
   serverName: string
+  /** The original model profile's name, as plain text (88.19). */
+  originalName: string
 }) {
   // `t` leaves a placeholder it has no value for, so the sentence splits on them.
-  const parts = t('instance-profile-entry-summary').split(/(\{0\}|\{1\})/)
+  const parts = t('instance-profile-entry-summary').split(/(\{0\}|\{1\}|\{2\})/)
   return (
     <p id="instance-profile-entry-summary">
       {parts.map((part, n) => (
         <Fragment key={n}>
           {part === '{0}' ? (
+            originalName
+          ) : part === '{1}' ? (
             profileName === '' ? null : (
               <a href={instanceProfileHref(profile)}>{profileName}</a>
             )
-          ) : part === '{1}' ? (
+          ) : part === '{2}' ? (
             serverName === '' ? null : (
               <a href={serverProfileHref(server)}>{serverName}</a>
             )
@@ -1003,16 +1040,6 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
-  // The arrival line of a copy (85.11): taken once, by the first commit of the
-  // status line (a ref guards the second call StrictMode makes, which a state
-  // initializer would take the hand-over away from). The line is mounted empty
-  // and its text lands once it is in the page, so it is announced.
-  const taken = useRef(false)
-  const [arrived, setArrived] = useState<{
-    copy: string
-    source: string
-    sourceModel: string
-  } | null>(null)
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
@@ -1045,7 +1072,7 @@ function Content({
   const [jumpOpen, setJumpOpen] = useState(false)
   // 86e: the instance profile's entries (read on arrival, 86.28) and the copy
   // panel: open, the entry picked, its status line, a read running, the done line.
-  const [models, setModels] = useState<string[] | null>(beside.models)
+  const [models, setModels] = useState<ModelRow[] | null>(beside.models)
   const [copyPanel, setCopyPanel] = useState({
     open: false,
     pick: '',
@@ -1056,18 +1083,27 @@ function Content({
   })
   // A Replace press while the chosen entry is read sends nothing (86.31).
   const copying = useRef(false)
-  const others = (models ?? []).filter((id) => id !== model)
-  const picked = others.includes(copyPanel.pick)
+  const others = (models ?? []).filter((row) => row.id !== model)
+  const picked = others.some((row) => row.id === copyPanel.pick)
     ? copyPanel.pick
-    : (others[0] ?? '')
+    : (others[0]?.id ?? '')
   const fields = useFieldErrors<string>()
   const { probe, modelInfo, fromModel, devices } = beside
   const names = useNames()
   // Nothing is named while the first names read is awaited (28 V2a.3).
+  // The original's name: the entry's own `shadowOf` (88.19), else the store.
+  const originalId = doc.shadowOf?.id ?? model
+  // A Shadow whose read gives no name of the original names it by its id, never
+  // empty (88.19); any other entry keeps name-unread.
+  // While the store is unread a Shadow still names its original by its id.
   const modelName =
-    names.names === null
-      ? ''
-      : (names.nameOf('model', model) ?? t('name-unread'))
+    doc.shadowOf?.name ||
+    (names.names === null
+      ? doc.shadowOf
+        ? originalId
+        : ''
+      : (names.nameOf('model', originalId) ??
+        (doc.shadowOf ? originalId : t('name-unread'))))
   const serverName =
     names.names === null
       ? ''
@@ -1889,9 +1925,11 @@ function Content({
     focusClash(key)
   }
 
-  /** The entry's name as the copy says it (`name-unread` for one with none). */
-  function copyNameOf(id: string): string {
-    return names.nameOf('model', id) ?? t('name-unread')
+  /** A row's name as the copy says it: the row's own, else the model's name in
+   * the store (`name-unread` for one with none). A row of the record with no
+   * name (an older bff) is the original, named as the store names it. */
+  function copyNameOf(row: ModelRow): string {
+    return row.name || (names.nameOf('model', row.id) ?? t('name-unread'))
   }
 
   /** Opens the panel in place (86.30); the done line of a copy goes. */
@@ -1918,7 +1956,8 @@ function Content({
   async function copyReplace() {
     const source = picked
     if (copying.current || source === '') return
-    const name = copyNameOf(source)
+    const row = others.find((one) => one.id === source)
+    const name = row === undefined ? t('name-unread') : copyNameOf(row)
     // The press holds the focus on Replace, whatever the browser did with the click.
     document.getElementById(copyIds(fid).replace)?.focus()
     copying.current = true
@@ -1951,7 +1990,9 @@ function Content({
     // The entry is gone: the profile is read again and its option drops (86.32).
     if (read.kind === 'missing') {
       const list = await readModels(profile)
-      setModels((prev) => (list ?? prev)?.filter((id) => id !== source) ?? null)
+      setModels(
+        (prev) => (list ?? prev)?.filter((row) => row.id !== source) ?? null,
+      )
     }
   }
 
@@ -1963,43 +2004,9 @@ function Content({
 
   return (
     <>
-      {/* 86.16: the arrival notice of a copy comes first. The slot is always
-          mounted and empty until the copy's page has rendered (85.11), so the
-          text is announced; the source's name links to its entry (86.17). */}
-      <div
-        role="status"
-        ref={(slot) => {
-          if (slot === null || taken.current) return
-          taken.current = true
-          const copied = takeCopyArrival(
-            instanceProfileModelHref(profile, model),
-          )
-          if (copied !== null) setArrived(copied)
-        }}
-      >
-        {arrived !== null && (
-          <p className="notice">
-            <Icon name="info" />
-            <span>
-              <NodeSentence
-                text={t('instance-profile-duplicated')}
-                nodes={[
-                  arrived.copy,
-                  <a
-                    key="source"
-                    href={instanceProfileModelHref(
-                      profile,
-                      arrived.sourceModel,
-                    )}
-                  >
-                    {arrived.source}
-                  </a>,
-                ]}
-              />
-            </span>
-          </p>
-        )}
-      </div>
+      {/* The status slot before the Summary stays empty: the arrival notice of a
+          copy is retired (brief 88, 88.18). */}
+      <div role="status" />
       {/* 26.9: the summary line names the instance profile and the server
           profile, then the link to the model profile's own page. */}
       <Summary
@@ -2007,7 +2014,14 @@ function Content({
         profileName={profileName}
         server={doc.server}
         serverName={serverName}
+        originalName={modelName}
       />
+      {doc.name !== '' && (
+        // 88.19: the name is fixed; the line says so, and no control renames it.
+        <p className="muted">
+          {t('instance-profile-entry-name-locked', doc.name)}
+        </p>
+      )}
       {/* 85.3: the paragraph says what this page sets and what the model
           profile holds, and duplicates the entry from the instance profile.
           Nothing while the first names read is awaited (28 V2a.3). */}
@@ -2017,7 +2031,7 @@ function Content({
             text={t('instance-profile-entry-split')}
             link={
               modelName === '' ? null : (
-                <a href={modelProfileHref(model)}>{modelName}</a>
+                <a href={modelProfileHref(originalId)}>{modelName}</a>
               )
             }
           />{' '}
@@ -2042,7 +2056,10 @@ function Content({
         {others.length > 0 && (
           <CopyControl
             base={fid}
-            options={others.map((id) => ({ id, name: copyNameOf(id) }))}
+            options={others.map((row) => ({
+              id: row.id,
+              name: copyNameOf(row),
+            }))}
             picked={picked}
             dirty={dirty}
             open={copyPanel.open}

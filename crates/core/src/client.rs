@@ -4,6 +4,7 @@
 
 use crate::checks::Refusal;
 use crate::host::OsInfo;
+use crate::instance_profiles;
 use crate::strings;
 use crate::vulkan::{NodeGpu, Status};
 
@@ -1076,37 +1077,26 @@ pub trait ManagerClient {
             "this transport of the manager has no CopyInstanceProfileCarrying".into(),
         ))
     }
-    /// Gives the instance profile `profile` the model profile `model`, an
-    /// empty entry. Guarded as a write of a served file is. Answers
-    /// [`Affected`]: the add re-renders every instance running the profile.
-    fn add_instance_profile_model(
-        &self,
-        profile: &str,
-        model: &str,
-    ) -> Result<Affected, ClientError> {
-        let _ = (profile, model);
-        Err(ClientError::Other(
-            "this transport of the manager has no AddInstanceProfileModel".into(),
-        ))
-    }
-    /// Gives the instance profile `profile` the model profile `model`
-    /// holding exactly the settings of the entry `[<from_profile>/<from_model>]`
-    /// (PLAN.md step 17). Guarded as a write of a served file is. Answers
-    /// [`Affected`]: the copy re-renders every instance running the profile.
+    /// Gives the instance profile `profile` a Shadow of the model profile
+    /// `original`, named `name` (STEP 31): the id the manager drew, and the
+    /// apply's answer ([`Affected`]). `from_profile` and `from_entry` name the
+    /// entry whose hardware keys the Shadow copies; both empty for none. Guarded
+    /// as a write of a served file is.
     ///
     /// The default body is for a transport that speaks to a manager of an
     /// older protocol: the call is one it cannot make, said as
     /// [`ClientError::Other`]. A transport that speaks the method overrides it.
-    fn add_instance_profile_model_from(
+    fn add_instance_profile_shadow(
         &self,
         profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<Affected, ClientError> {
-        let _ = (profile, model, from_profile, from_model);
+        from_entry: &str,
+    ) -> Result<(String, Affected), ClientError> {
+        let _ = (profile, original, name, from_profile, from_entry);
         Err(ClientError::Other(
-            "this transport of the manager has no AddInstanceProfileModelFrom".into(),
+            "this transport of the manager has no AddInstanceProfileShadow".into(),
         ))
     }
     /// Takes the model profile `model` away from the instance profile
@@ -1731,6 +1721,32 @@ pub trait ManagerClient {
             "this transport of the manager has no SetGatewayEnabled".into(),
         ))
     }
+}
+
+/// Gives the instance profile `profile` a Shadow of `original` named `base`, the
+/// default name of the command line and the bff (STEP 31): when the manager
+/// refuses the name as taken (`profile-name-taken`), the next of
+/// `<base>_cp01`, `<base>_cp02`... is asked, and the first free one is the
+/// Shadow. Any other refusal, or a name that is free, answers as the add does.
+/// Answers the name the Shadow took, its id and the affected answer.
+pub fn add_shadow_first_free(
+    client: &dyn ManagerClient,
+    profile: &str,
+    original: &str,
+    base: &str,
+    from_profile: &str,
+    from_entry: &str,
+) -> Result<(String, String, Affected), ClientError> {
+    let mut outcome = Err(ClientError::Unavailable);
+    for name in instance_profiles::shadow_name_candidates(base) {
+        outcome = client
+            .add_instance_profile_shadow(profile, original, &name, from_profile, from_entry)
+            .map(|(id, affected)| (name, id, affected));
+        if !matches!(&outcome, Err(ClientError::Invalid(r)) if r.key == "profile-name-taken") {
+            break;
+        }
+    }
+    outcome
 }
 
 /// NS2: one setting of `NodeSettings`: the file's line, what the reader

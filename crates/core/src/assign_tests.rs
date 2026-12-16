@@ -1281,16 +1281,22 @@ fn ip1_profiles(eol: &str) -> String {
             "[default]",
             "ServerProfile = default",
             "",
-            "[default/alpha]",
+            "[default/3f9a2c1e]",
+            "same-as = alpha",
+            "display-name = alpha",
             "device = cuda0",
             "ctx-size = 8192",
             "",
-            "[default/beta]",
+            "[default/0badf00d]",
+            "same-as = beta",
+            "display-name = beta",
             "",
             "[other]",
             "ServerProfile = other",
             "",
-            "[other/gamma]",
+            "[other/5c0ffee0]",
+            "same-as = gamma",
+            "display-name = gamma",
             "device = cpu",
             "",
             "[empty]",
@@ -1350,7 +1356,7 @@ fn ip1_the_render_is_the_model_section_followed_by_the_entry_keys() {
                 ("device", "cuda0"),
                 ("ctx-size", "8192")
             ]),
-            "the [default/alpha] entry's keys are not added to the model profile's ({eol:?})"
+            "the keys of the Shadow of alpha are not added to the model profile's ({eol:?})"
         );
         // The entry's lines sit after the model profile's own lines.
         let alpha = section(&pool, "alpha");
@@ -1379,8 +1385,8 @@ fn ip1_the_render_is_the_model_section_followed_by_the_entry_keys() {
             "a model profile with no entry of this profile is rendered ({eol:?}): {body:?}"
         );
         assert!(
-            !body.contains("[default/alpha]"),
-            "the entry section itself is written into the render ({eol:?}): {body:?}"
+            !body.contains("[default/"),
+            "the Shadow's own section (its profile's header) is written into the render ({eol:?}): {body:?}"
         );
     }
 }
@@ -1447,15 +1453,17 @@ fn ip1_clash_pool(eol: &str) -> String {
     )
 }
 
-/// The profile of the same: `[default/alpha]` names the SAME key, with the
-/// value the instance's entry sets for it.
+/// The profile of the same: the Shadow of `alpha` (`[default/3f9a2c1e]`)
+/// names the SAME key, with the value the instance's Shadow sets for it.
 fn ip1_clash_profiles(eol: &str) -> String {
     file_of(
         &[
             "[default]",
             "ServerProfile = default",
             "",
-            "[default/alpha]",
+            "[default/3f9a2c1e]",
+            "same-as = alpha",
+            "display-name = alpha",
             "ctx-size = 4096",
         ],
         eol,
@@ -1545,7 +1553,7 @@ fn ip1_a_model_of_the_pool_with_no_entry_of_the_profile_is_not_served() {
         assert_eq!(
             headers(&body),
             ["*", "alpha", "beta"],
-            "a model profile of the pool with no [default/gamma] entry is served \
+            "a model profile of the pool with no Shadow in the default profile is served \
                  ({eol:?}): {render:?}"
         );
         let gamma = section(&pool, "gamma")
@@ -1563,4 +1571,228 @@ fn ip1_a_model_of_the_pool_with_no_entry_of_the_profile_is_not_served() {
             "the profile that has the entry does not serve it ({eol:?}): {other:?}"
         );
     }
+}
+
+/// `sh1` criterion (render, a): a Shadow renders one section under its
+/// `display-name`, with the original's keys and body and the Shadow's hardware
+/// keys over them; neither `same-as` nor `display-name` is written.
+#[test]
+fn sh1a_a_shadow_renders_the_original_section_under_its_name_with_its_hardware() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/3f9a2c1e]",
+        "same-as = alpha",
+        "display-name = Qwen4",
+        "device = cuda0",
+        "n-gpu-layers = 99",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let sections = ip1_sections(&render);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>(),
+        ["*", "Qwen4"],
+        "the Shadow does not render one section under its name: {render:?}"
+    );
+    assert_eq!(
+        sections[1].1,
+        ip1_map(&[
+            ("model", "/models/alpha.gguf"),
+            ("temp", "0.2"),
+            ("device", "cuda0"),
+            ("n-gpu-layers", "99"),
+        ]),
+        "the Shadow's section is not the original's keys with its hardware over them: {render:?}"
+    );
+    assert!(
+        !render.contains("same-as") && !render.contains("display-name"),
+        "a name key of the Shadow reached the engine: {render:?}"
+    );
+}
+
+/// `sh1` criterion (render, b): two Shadows of one original in one instance
+/// profile render two sections, each with its own name and hardware, in the
+/// entries' file order.
+#[test]
+fn sh1b_two_shadows_of_one_original_render_two_sections_in_file_order() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/3f9a2c1e]",
+        "same-as = alpha",
+        "display-name = Qwen4",
+        "device = cuda0",
+        "",
+        "[default/0badf00d]",
+        "same-as = alpha",
+        "display-name = Qwen4_v2",
+        "device = cpu",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let sections = ip1_sections(&render);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>(),
+        ["*", "Qwen4", "Qwen4_v2"],
+        "the two Shadows of alpha do not render two sections in file order: {render:?}"
+    );
+    assert_eq!(
+        sections[1].1.get("device").map(String::as_str),
+        Some("cuda0"),
+        "the first Shadow lost its hardware: {render:?}"
+    );
+    assert_eq!(
+        sections[2].1.get("device").map(String::as_str),
+        Some("cpu"),
+        "the second Shadow lost its hardware: {render:?}"
+    );
+    assert!(
+        sections[2].1.contains_key("model"),
+        "the second Shadow lost the original's keys: {render:?}"
+    );
+}
+
+/// `sh1` criterion (render, c, failure path): an entry with no `same-as` renders
+/// nothing, even when its id is a pool section (nothing is served directly).
+#[test]
+fn sh1c_an_entry_with_no_same_as_renders_nothing() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/alpha]",
+        "device = cuda0",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let ids: Vec<String> = ip1_sections(&render)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(
+        ids,
+        ["*"],
+        "an entry with no same-as rendered a model profile directly: {render:?}"
+    );
+}
+
+/// `sh1` criterion (render, c, failure path): a Shadow whose `same-as` names no
+/// pool section renders nothing.
+#[test]
+fn sh1c2_a_shadow_whose_original_is_missing_from_the_pool_renders_nothing() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/0badf00d]",
+        "same-as = ghost",
+        "display-name = Ghost",
+        "device = cuda0",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let ids: Vec<String> = ip1_sections(&render)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(
+        ids,
+        ["*"],
+        "a Shadow of a model the pool lacks rendered a section: {render:?}"
+    );
+}
+
+/// `sh1` criterion (render, d): a profile with one Shadow per model, migrated
+/// from today's shape (the `ip1` profile, `alpha` and `beta`), renders the same
+/// bytes as today's render of that shape. The golden is today's render.
+#[test]
+fn sh1d_a_profile_of_one_shadow_per_model_renders_the_bytes_of_today() {
+    let pool = ip1_pool("\n");
+    let migrated = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/3f9a2c1e]",
+        "same-as = alpha",
+        "display-name = alpha",
+        "device = cuda0",
+        "ctx-size = 8192",
+        "",
+        "[default/0badf00d]",
+        "same-as = beta",
+        "display-name = beta",
+        "",
+    ]
+    .join("\n");
+    let golden = concat!(
+        "; Generated by pai-manager from the model profile pool: do not edit.\n",
+        "[*]\n",
+        "temp = 0.7\n",
+        "\n",
+        "[alpha]\n",
+        "; alpha's note\n",
+        "model = /models/alpha.gguf\n",
+        "temp = 0.2\n",
+        "\n",
+        "device = cuda0\n",
+        "ctx-size = 8192\n",
+        "[beta]\n",
+        "model = /models/beta.gguf\n",
+        "\n",
+    );
+    assert_eq!(
+        render_profile(&pool, &migrated, "default"),
+        golden,
+        "the migrated shape does not render the bytes of today's render"
+    );
+}
+
+/// `sh1` criterion (render, e): the Shadows of two originals render in the
+/// pool's order, not in the instance profile file's: alpha's Shadow first,
+/// although the file lists beta's Shadow first; within one original the
+/// file's order holds.
+#[test]
+fn sh1e_the_render_follows_the_pool_order_across_originals() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/0badf00d]",
+        "same-as = beta",
+        "display-name = BetaShadow",
+        "",
+        "[default/3f9a2c1e]",
+        "same-as = alpha",
+        "display-name = AlphaShadow",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let ids: Vec<String> = ip1_sections(&render)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(
+        ids,
+        ["*", "AlphaShadow", "BetaShadow"],
+        "the Shadows render in the file's order, not the pool's: {render:?}"
+    );
 }

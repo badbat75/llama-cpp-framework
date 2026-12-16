@@ -537,22 +537,97 @@ impl Backend {
         }
     }
 
-    /// Give the instance profile `profile` the model profile `model`, with an
-    /// empty entry, answering what the add re-rendered (IP4a).
+    /// The default name of a Shadow of `model` (STEP 31): the model profile's
+    /// served name made of the model id charset. A model the names do not hold
+    /// is named by its id.
+    fn default_shadow_name(&self, model: &str) -> String {
+        let names = self.profile_names().unwrap_or_default();
+        pai_core::instance_profiles::default_shadow_name_of(&names, model)
+    }
+
+    /// Give the instance profile `profile` a Shadow of the model profile `model`,
+    /// with an empty entry, named by the model profile's served name: answers the
+    /// Shadow's id the manager drew, beside what the add re-rendered (IP4a). Every
+    /// follow-up write of that entry names this id, never `model`.
     pub fn add_instance_profile_model(
         &self,
         profile: &str,
         model: &str,
-    ) -> Result<Affected, ClientError> {
+    ) -> Result<(String, Affected), ClientError> {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
-            Backend::Manager(m) => m.client()?.add_instance_profile_model(profile, model),
+            Backend::Manager(m) => m.client()?.add_instance_profile_shadow(
+                profile,
+                model,
+                &self.default_shadow_name(model),
+                "",
+                "",
+            ),
+        }
+    }
+
+    /// Give the instance profile `profile` a Shadow of `model` named `name`
+    /// (STEP 31), holding the hardware keys of the entry `[<from_profile>/<from_model>]`
+    /// when `from_profile` is not empty. Answers the Shadow's id and the affected
+    /// answer.
+    pub fn add_instance_profile_shadow(
+        &self,
+        profile: &str,
+        model: &str,
+        name: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<(String, Affected), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.add_instance_profile_shadow(
+                profile,
+                model,
+                name,
+                from_profile,
+                from_model,
+            ),
+        }
+    }
+
+    /// As [`Self::add_instance_profile_shadow`], named by the served name of
+    /// `model` when `name` is not given, the first free of its `_cpNN` names when
+    /// the default is taken (STEP 31). Answers the name the Shadow took, its id
+    /// and the affected answer.
+    pub fn add_instance_profile_shadow_default(
+        &self,
+        profile: &str,
+        model: &str,
+        name: Option<&str>,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<(String, String, Affected), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => match name {
+                Some(name) => m
+                    .client()?
+                    .add_instance_profile_shadow(profile, model, name, from_profile, from_model)
+                    .map(|(id, affected)| (name.to_string(), id, affected)),
+                None => {
+                    let client = m.client()?;
+                    pai_core::client::add_shadow_first_free(
+                        &**client,
+                        profile,
+                        model,
+                        &self.default_shadow_name(model),
+                        from_profile,
+                        from_model,
+                    )
+                }
+            },
         }
     }
 
     /// Give the instance profile `profile` the model profile `model` holding
     /// exactly the settings of the entry `[<from_profile>/<from_model>]`,
-    /// answering what the copy re-rendered (PLAN.md step 17).
+    /// answering what the copy re-rendered (PLAN.md step 17). The Shadow is named
+    /// by the model profile's served name.
     pub fn add_instance_profile_model_from(
         &self,
         profile: &str,
@@ -562,12 +637,16 @@ impl Backend {
     ) -> Result<Affected, ClientError> {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
-            Backend::Manager(m) => m.client()?.add_instance_profile_model_from(
-                profile,
-                model,
-                from_profile,
-                from_model,
-            ),
+            Backend::Manager(m) => m
+                .client()?
+                .add_instance_profile_shadow(
+                    profile,
+                    model,
+                    &self.default_shadow_name(model),
+                    from_profile,
+                    from_model,
+                )
+                .map(|(_, affected)| affected),
         }
     }
 
@@ -1331,6 +1410,23 @@ pub mod fake {
             .collect()
     }
 
+    /// The Shadow the instance profile `profile` holds of the model `model`,
+    /// found by its `same-as` in the pool text the profile answers: the id the
+    /// manager drew for the entry (STEP 31), never the model's id. `None` when
+    /// the profile holds no Shadow of it.
+    pub fn shadow_of(
+        profiles: &Arc<Mutex<Vec<InstanceProfileInfo>>>,
+        profile: &str,
+        model: &str,
+    ) -> Option<String> {
+        let profiles = profiles.lock().unwrap();
+        let p = profiles.iter().find(|p| p.id == profile)?;
+        pai_core::instance_profiles::shadows_of(&p.revision, model)
+            .into_iter()
+            .find(|(owner, _)| owner == profile)
+            .map(|(_, shadow)| shadow)
+    }
+
     /// What a write that keeps the manager's API key is logged with, after
     /// its name: `"write_file <name> keep_api_key"`.
     pub const KEEP_API_KEY: &str = "keep_api_key";
@@ -1407,6 +1503,8 @@ pub mod fake {
         /// model and the entry's keys; shared out so a test reads them after
         /// the fake moved into a backend.
         pub entries_set: Arc<Mutex<Vec<KeyWrite>>>,
+        /// The Shadow adds asked, as (profile, model, the name sent) (STEP 31).
+        pub shadow_names: Arc<Mutex<Vec<(String, String, String)>>>,
         /// The rows `profile_names` answers (V4a); shared out.
         pub names: Arc<Mutex<Vec<ProfileName>>>,
         /// What create_model_profile fails with (the call is recorded, nothing
@@ -1457,6 +1555,7 @@ pub mod fake {
                 profiles: Arc::new(Mutex::new(vec![])),
                 created: Arc::new(Mutex::new(vec![])),
                 entries_set: Arc::new(Mutex::new(vec![])),
+                shadow_names: Arc::new(Mutex::new(vec![])),
                 fail_create_model: None,
                 fail_add_model: None,
                 fail_set_entry: None,
@@ -1499,6 +1598,39 @@ pub mod fake {
                 entries: models.iter().map(|m| m.to_string()).collect(),
                 revision: String::new(),
             });
+            self
+        }
+
+        /// The fake with the instance profile `id` holding the Shadow `drawn` of
+        /// the model `model`, the entry keyed by its drawn id with `same-as`
+        /// naming the model, and holding `keys`, its pool text as the revision.
+        pub fn with_shadow(
+            self,
+            id: &str,
+            server_profile: &str,
+            drawn: &str,
+            model: &str,
+            keys: &[(&str, &str)],
+        ) -> FakeClient {
+            let keys: Vec<(String, String)> = keys
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            let mut profiles = self.profiles.lock().unwrap();
+            match profiles.iter_mut().find(|p| p.id == id) {
+                Some(p) => put_shadow(p, drawn, model, &keys),
+                None => {
+                    profiles.push(InstanceProfileInfo {
+                        id: id.to_string(),
+                        server_profile: server_profile.to_string(),
+                        entries: vec![],
+                        revision: String::new(),
+                    });
+                    let p = profiles.last_mut().expect("the profile just pushed");
+                    put_shadow(p, drawn, model, &keys);
+                }
+            }
+            drop(profiles);
             self
         }
 
@@ -1824,73 +1956,26 @@ pub mod fake {
             );
             Ok("drawn-profile".to_string())
         }
-        fn add_instance_profile_model(
+        /// The trait's Shadow add (STEP 31): the name it is given is recorded
+        /// (`shadow_named`), and the add or the copy draws the Shadow's id.
+        fn add_instance_profile_shadow(
             &self,
             profile: &str,
-            model: &str,
-        ) -> Result<Affected, ClientError> {
-            self.record("add_instance_profile_model", &format!("{profile} {model}"));
-            if let Some(e) = &self.fail_add_model {
-                return Err(e.clone());
-            }
-            // The manager's refusals, in its order (service.rs,
-            // `add_instance_profile_model`): no instance-profile pool section of
-            // that name is `NoInstanceProfile`; a model `models.ini` has no
-            // section for is the keyed `no-model-profile-named`, naming the
-            // model; a model the profile lists already is the keyed
-            // `instance-profile-model-listed`, naming the profile and the model,
-            // with nothing written. The import's entry move depends on both: it
-            // writes the pool BEFORE the entries, and skips the add of a model
-            // its rerun has already listed.
-            {
-                let profiles = self.profiles.lock().unwrap();
-                if !profiles.iter().any(|p| p.id == profile) {
-                    return Err(ClientError::NoInstanceProfile(profile.to_string()));
-                }
-            }
-            let holds = self
-                .files
-                .lock()
-                .unwrap()
-                .get("models.ini")
-                .map(|text| {
-                    pai_core::ini::parse_sections(text)
-                        .iter()
-                        .any(|section| section.id == model)
-                })
-                .unwrap_or(false);
-            if !holds {
-                return Err(ClientError::Invalid(pai_core::checks::Refusal {
-                    key: "no-model-profile-named",
-                    values: vec![model.to_string()],
-                }));
-            }
-            let mut profiles = self.profiles.lock().unwrap();
-            let Some(p) = profiles.iter_mut().find(|p| p.id == profile) else {
-                return Err(ClientError::NoInstanceProfile(profile.to_string()));
-            };
-            if p.entries.iter().any(|entry| entry == model) {
-                return Err(ClientError::Invalid(pai_core::checks::Refusal {
-                    key: "instance-profile-model-listed",
-                    values: vec![profile.to_string(), model.to_string()],
-                }));
-            }
-            p.entries.push(model.to_string());
-            drop(profiles);
-            Ok(Affected::default())
-        }
-        fn add_instance_profile_model_from(
-            &self,
-            profile: &str,
-            model: &str,
+            original: &str,
+            name: &str,
             from_profile: &str,
-            from_model: &str,
-        ) -> Result<Affected, ClientError> {
-            self.record(
-                "add_instance_profile_model_from",
-                &format!("{profile} {model} {from_profile} {from_model}"),
-            );
-            Ok(Affected::default())
+            from_entry: &str,
+        ) -> Result<(String, Affected), ClientError> {
+            self.shadow_names.lock().unwrap().push((
+                profile.to_string(),
+                original.to_string(),
+                name.to_string(),
+            ));
+            if from_profile.is_empty() {
+                self.add_model_listed(profile, original, name)
+            } else {
+                self.add_model_copy(profile, original, name, from_profile, from_entry)
+            }
         }
         fn set_instance_profile_model(
             &self,
@@ -1931,6 +2016,70 @@ pub mod fake {
         }
     }
 
+    /// Whether another Shadow of the profile `p` holds the name `name`, letter
+    /// case ignored (the manager's name rule, STEP 31).
+    fn name_taken(p: &InstanceProfileInfo, name: &str) -> bool {
+        pai_core::instance_profiles::parse(&p.revision)
+            .into_iter()
+            .flat_map(|q| q.entries)
+            .any(|e| e.name.is_some_and(|held| held.eq_ignore_ascii_case(name)))
+    }
+
+    /// The manager's `profile-name-taken` refusal for `name`.
+    fn profile_name_taken(name: &str) -> ClientError {
+        ClientError::Invalid(pai_core::checks::Refusal {
+            key: "profile-name-taken",
+            values: vec![name.to_string()],
+        })
+    }
+
+    /// Puts the Shadow `drawn` of `model` into the profile `p` as the manager
+    /// writes it: the entry keyed by its drawn id, `same-as` the model, the
+    /// keys after it, in the pool text the profile answers as its revision (a
+    /// profile with no text yet gets its header first).
+    fn put_shadow(
+        p: &mut InstanceProfileInfo,
+        drawn: &str,
+        model: &str,
+        keys: &[(String, String)],
+    ) {
+        // The pool text the profile was given with, when it holds the profile's
+        // section; a fixture's revision that does not is replaced by the section.
+        let holds = pai_core::instance_profiles::parse(&p.revision)
+            .iter()
+            .any(|q| q.id == p.id);
+        let base = if holds {
+            p.revision.clone()
+        } else {
+            format!("[{}]\nServerProfile = {}\n\n", p.id, p.server_profile)
+        };
+        let text = pai_core::instance_profiles::add_entry(&base, &p.id, drawn);
+        let text = pai_core::ini::text::set_key(
+            &text,
+            &format!("{}/{drawn}", p.id),
+            pai_core::instance_profiles::SAME_AS,
+            model,
+        );
+        // `set_entry_keys` drops the reserved name lines it is given, so the
+        // Shadow's `display-name` is written beside the hardware keys.
+        let hardware: Vec<(String, String)> = keys
+            .iter()
+            .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
+            .cloned()
+            .collect();
+        let mut revision =
+            pai_core::instance_profiles::set_entry_keys(&text, &p.id, drawn, &hardware);
+        for (key, value) in keys
+            .iter()
+            .filter(|(key, _)| pai_core::profile_ids::is_name_key(key))
+        {
+            revision =
+                pai_core::ini::text::set_key(&revision, &format!("{}/{drawn}", p.id), key, value);
+        }
+        p.revision = revision;
+        p.entries.push(drawn.to_string());
+    }
+
     /// The manager a test binary's `backend()` has by default: no instance to
     /// run (every action and probe is `Unavailable`, as with no manager, so no
     /// test spawns or kills a llama-server), and the configuration files kept
@@ -1947,6 +2096,89 @@ pub mod fake {
                 "models.ini.disabled" => Ok(crate::paths::models_disabled_ini()),
                 _ => Err(ClientError::BadFileName),
             }
+        }
+    }
+
+    impl FakeClient {
+        /// The plain add: the name another Shadow of the profile holds is the
+        /// manager's `profile-name-taken`, nothing written; a repeat of the model
+        /// is allowed (STEP 31: a model may be added any number of times).
+        fn add_model_listed(
+            &self,
+            profile: &str,
+            model: &str,
+            name: &str,
+        ) -> Result<(String, Affected), ClientError> {
+            self.record("add_instance_profile_model", &format!("{profile} {model}"));
+            if let Some(e) = &self.fail_add_model {
+                return Err(e.clone());
+            }
+            let holds = self
+                .files
+                .lock()
+                .unwrap()
+                .get("models.ini")
+                .map(|text| {
+                    pai_core::ini::parse_sections(text)
+                        .iter()
+                        .any(|section| section.id == model)
+                })
+                .unwrap_or(false);
+            if !holds {
+                return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                    key: "no-model-profile-named",
+                    values: vec![model.to_string()],
+                }));
+            }
+            let mut profiles = self.profiles.lock().unwrap();
+            let Some(p) = profiles.iter_mut().find(|p| p.id == profile) else {
+                return Err(ClientError::NoInstanceProfile(profile.to_string()));
+            };
+            if name_taken(p, name) {
+                return Err(profile_name_taken(name));
+            }
+            // The manager draws the Shadow's id and keys the entry by it, with
+            // `same-as` the model and `display-name` the name (STEP 31).
+            let drawn = format!("{:08x}", 0x5a5a_0000u32 + p.entries.len() as u32);
+            put_shadow(
+                p,
+                &drawn,
+                model,
+                &[("display-name".to_string(), name.to_string())],
+            );
+            drop(profiles);
+            Ok((drawn, Affected::default()))
+        }
+        /// The copy: a fresh Shadow of the model, named `name`, as the manager
+        /// draws it (the copied hardware is not modelled here).
+        fn add_model_copy(
+            &self,
+            profile: &str,
+            model: &str,
+            name: &str,
+            from_profile: &str,
+            from_model: &str,
+        ) -> Result<(String, Affected), ClientError> {
+            self.record(
+                "add_instance_profile_model_from",
+                &format!("{profile} {model} {from_profile} {from_model}"),
+            );
+            let mut profiles = self.profiles.lock().unwrap();
+            let Some(p) = profiles.iter_mut().find(|p| p.id == profile) else {
+                return Err(ClientError::NoInstanceProfile(profile.to_string()));
+            };
+            if name_taken(p, name) {
+                return Err(profile_name_taken(name));
+            }
+            let drawn = format!("{:08x}", 0x5b5b_0000u32 + p.entries.len() as u32);
+            put_shadow(
+                p,
+                &drawn,
+                model,
+                &[("display-name".to_string(), name.to_string())],
+            );
+            drop(profiles);
+            Ok((drawn, Affected::default()))
         }
     }
 

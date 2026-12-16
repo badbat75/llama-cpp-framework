@@ -179,7 +179,9 @@ fn ur1_render_writes_the_model_header_from_display_name() {
         "[lab]",
         "ServerProfile = 3f9a2c1e",
         "",
-        "[lab/b07d41aa]",
+        "[lab/5c0ffee0]",
+        "same-as = b07d41aa",
+        "display-name = Strata",
         "device = cuda0",
         "",
     ]

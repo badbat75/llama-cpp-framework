@@ -48,30 +48,30 @@ import {
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import {
-  instanceProfileModelHref,
-  modelProfileHref,
-  serverProfileHref,
-} from './route.ts'
+import { instanceProfileModelHref, serverProfileHref } from './route.ts'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
-import {
-  announceCopy,
-  copyNameFor,
-  DuplicateRow,
-  Sentence,
-} from './ModelDuplicate.tsx'
+import { AnotherRow } from './ShadowAnother.tsx'
 import { SignInDialog } from './SignIn.tsx'
 import { LoadingText } from './Skeleton.tsx'
 import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
+import { suggestShadowName } from './shadowNames.ts'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** One model entry of the profile: its id, how many placement keys it has
  *  (26.7's Placement column), and their values when the reply gives them (86.1). */
-type Entry = { id: string; keys: number; values?: Record<string, string> }
+type Entry = {
+  id: string
+  /** The name a client selects the Shadow by; absent on a reply that gives none. */
+  name?: string
+  /** The original the entry is a Shadow of (88.6). */
+  shadowOf?: { id: string; name: string }
+  keys: number
+  values?: Record<string, string>
+}
 
 /** What one profile's read gave: the head's facts and the two sections' file,
  *  a message, or the session. */
@@ -146,7 +146,14 @@ function sessionRefusal(reply: Reply): Refusal | null {
  *  stale row or the stale option goes (section 3). */
 type RefusalKeys = Record<
   string,
-  { words: (args: string[]) => string; field: string; reread?: boolean }
+  {
+    words: (args: string[]) => string
+    field: string
+    reread?: boolean
+    /** The key names its field on its own: the field is marked even when the
+     *  reply carries no `field` (the Shadow add's keys, 88.4). */
+    byKey?: boolean
+  }
 >
 
 /** The answer of a write that was refused: the words of the keys of 26.6 and
@@ -165,9 +172,11 @@ function refusalOf(profile: string, reply: Reply, keys: RefusalKeys): Refusal {
       ? t('api-no-instance-profile-named', profile)
       : named !== undefined
         ? named.words(refusalArgs(refusal))
-        : reply.status === 422 && key !== ''
-          ? t('api-other', key)
-          : t('request-failed')
+        : reply.status === 503
+          ? t('api-client-unavailable')
+          : key !== ''
+            ? t('api-other', key)
+            : t('request-failed')
   return {
     text,
     signIn: false,
@@ -177,7 +186,8 @@ function refusalOf(profile: string, reply: Reply, keys: RefusalKeys): Refusal {
       : named !== undefined &&
           named.field !== '' &&
           isRecord(reply.body) &&
-          reply.body.field === named.field
+          (reply.body.field === named.field ||
+            (reply.body.field === undefined && named.byKey === true))
         ? named.field
         : null,
   }
@@ -227,18 +237,25 @@ async function write(
   }
 }
 
-/** A POST of the Duplicate's two writes (85.8 to 85.10): the session's answers and
- *  the add's refusal mapping (`refusalOf`), and `unknown` for the answers that
- *  leave the outcome open (a 503 or 504, or a create answered with no id). */
+/** A POST of one write of the contract: the session's answers and the write's
+ *  refusal mapping (`refusalOf`), and `unknown` for the answers that leave the
+ *  outcome open (a 503 or 504, or a create answered with no id). */
 type Posted =
-  { ok: true; body: unknown } | ({ ok: false; unknown: boolean } & Refusal)
+  | { ok: true; body: unknown; running: string[]; unfit: NotConvergedRow[] }
+  | ({ ok: false; unknown: boolean } & Refusal)
 
 async function post(
   path: string,
   body: Record<string, string>,
   profile: string,
   keys: RefusalKeys,
-  needId: boolean,
+  options: {
+    /** A create answered with no id is an unknown outcome. */
+    needId: boolean
+    /** The caller shows a 503 as the client unavailable answer, not as an
+     *  unknown outcome (the Shadow add, 88.4). */
+    refused503?: boolean
+  },
 ): Promise<Posted> {
   let reply: Reply
   try {
@@ -252,14 +269,19 @@ async function post(
   }
   const gone = sessionRefusal(reply)
   if (gone !== null) return { ok: false, unknown: false, ...gone }
-  if (reply.status === 503 || reply.status === 504)
+  if (reply.status === 504 || (reply.status === 503 && !options.refused503))
     return { ok: false, unknown: true, ...FAILED }
   if (!reply.ok)
     return { ok: false, unknown: false, ...refusalOf(profile, reply, keys) }
   const made = isRecord(reply.body) ? reply.body.id : undefined
-  if (needId && (typeof made !== 'string' || made === ''))
+  if (options.needId && (typeof made !== 'string' || made === ''))
     return { ok: false, unknown: true, ...FAILED }
-  return { ok: true, body: reply.body }
+  return {
+    ok: true,
+    body: reply.body,
+    running: runningIds(reply.body),
+    unfit: rowsOf(reply.body),
+  }
 }
 
 /** The path of one profile, and of its three model routes (IP4). */
@@ -268,6 +290,16 @@ const profilePath = (profile: string) =>
 const modelsPath = (profile: string) => `${profilePath(profile)}/models`
 const modelPath = (profile: string, model: string) =>
   `${modelsPath(profile)}/${encodeURIComponent(model)}`
+
+/** The original an entry is a Shadow of (88.6); none when the reply gives none.
+ *  A null name (the bff's names store is unread) is kept as '' (88.6). */
+function shadowOfOf(value: unknown): { id: string; name: string } | undefined {
+  if (!isRecord(value) || typeof value.id !== 'string') return undefined
+  return {
+    id: value.id,
+    name: typeof value.name === 'string' ? value.name : '',
+  }
+}
 
 /** The count of an entry's placement keys: a reply that names none has none. */
 function count(value: unknown): number {
@@ -362,6 +394,8 @@ async function readProfile(id: string): Promise<Answer> {
             ? [
                 {
                   id: entry.id,
+                  name: typeof entry.name === 'string' ? entry.name : undefined,
+                  shadowOf: shadowOfOf(entry.shadowOf),
                   keys: count(entry.keys),
                   values: valuesOf(entry.values),
                 },
@@ -397,39 +431,6 @@ async function readModelPool(): Promise<Pool> {
     }
   } catch {
     return { failed: t('instance-profile-models-load-failed'), signIn: false }
-  }
-}
-
-/** One row of the copy sources the add's picker lists (brief 81 1.2): the id
- *  the add posts, the row's own name when the pool gives one (28 V2a.5), and
- *  the entry ids in the file's order. */
-type SourceRow = { id: string; name?: string; models: string[] }
-
-/** The instance profile pool the add's copy picker reads, one read at each
- *  opening of the form. A failed, malformed or session answer gives null: the
- *  form keeps the plain add and shows nothing (brief 81 1.2). */
-async function readSourceRows(): Promise<SourceRow[] | null> {
-  try {
-    const reply = await call('/api/profiles/instance')
-    if (!reply.ok || !isRecord(reply.body) || !Array.isArray(reply.body.rows))
-      return null
-    return reply.body.rows.flatMap((row) =>
-      isRecord(row) && typeof row.id === 'string' && row.id !== ''
-        ? [
-            {
-              id: row.id,
-              name: typeof row.name === 'string' ? row.name : undefined,
-              models: Array.isArray(row.models)
-                ? row.models.filter(
-                    (id): id is string => typeof id === 'string',
-                  )
-                : [],
-            },
-          ]
-        : [],
-    )
-  } catch {
-    return null
   }
 }
 
@@ -469,6 +470,8 @@ export default function InstanceProfilePage({
   const names = useNames()
   // The model profiles the add lists: null while the read is awaited.
   const [pool, setPool] = useState<Pool | null>(null)
+  // Bumped when a section asks for the pool again (the add's refusals).
+  const [poolReads, setPoolReads] = useState(0)
   // The sign-ins the page kept: each section clears the alert the ended session
   // left, and reads what it lists again.
   const [renewals, setRenewed] = useState(0)
@@ -496,7 +499,7 @@ export default function InstanceProfilePage({
     return () => {
       live = false
     }
-  }, [renewals])
+  }, [renewals, poolReads])
 
   /** The file read again after a write, so the sections show what the manager
    *  holds (section 3). The render is flushed: a section moves the focus to a
@@ -661,8 +664,8 @@ export default function InstanceProfilePage({
           />
           <ModelSection
             profile={id}
-            namesAbove={namesUnread}
             models={answer.models}
+            onPoolReread={() => setPoolReads((n) => n + 1)}
             pool={pool}
             nameOf={nameOf}
             renewals={renewals}
@@ -1006,19 +1009,17 @@ function ModelSection({
   profile,
   models,
   pool,
-  namesAbove,
   nameOf,
   renewals,
   onRenewed,
   onKept,
   onChanged,
+  onPoolReread,
 }: {
   profile: string
   models: Entry[]
   /** The model profiles of the node, null while the read is awaited. */
   pool: Pool | null
-  /** The page's names-failed line and its Read again are up: the add says none. */
-  namesAbove: boolean
   nameOf: NameOf
   renewals: number
   onRenewed: (session: Session) => boolean
@@ -1026,6 +1027,8 @@ function ModelSection({
   onKept: () => void
   /** The profile read again: false when the read brought no record back. */
   onChanged: () => Promise<boolean>
+  /** The model profiles and the names read again (the add's refusal says so). */
+  onPoolReread: () => void
 }) {
   const fieldId = useId()
   const names = useNames()
@@ -1035,15 +1038,20 @@ function ModelSection({
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
-  // The add's Start from (81): the choice, the pool rows the copy picker lists
-  // (null while its read is awaited, failed or malformed), the chosen pair and
-  // the words under the copy select; and the read's number, so an answer that
-  // comes back for a closed or superseded opening is dropped.
+  // The add's name (88.2): the typed text, and whether the user has typed in
+  // the field; until then the field shows the suggestion (88.1), and the words
+  // under it (88.4).
+  const [name, setName] = useState('')
+  const [typed, setTyped] = useState(false)
+  // The name the last add sent (88.2): the field keeps it through the send and
+  // after a refusal, until the model choice changes or the add succeeds.
+  const [sentName, setSentName] = useState<string | null>(null)
+  const [nameError, setNameError] = useState('')
+  // The add's Start from (81, 88.10): the choice, the Shadow of this profile
+  // the copy takes (its id), and the words under the copy select.
   const [source, setSource] = useState<Source>('first')
-  const [sourceRows, setSourceRows] = useState<SourceRow[] | null>(null)
   const [from, setFrom] = useState('')
   const [fromError, setFromError] = useState('')
-  const sourceReads = useRef(0)
   // The add in flight, read by the press. A ref, set before the write is sent:
   // the state lands on the next render, so two presses in one go would each see
   // `sending` false and send the same model twice (the review's fourth
@@ -1053,6 +1061,9 @@ function ModelSection({
   // confirm answers with (22 D4.7).
   const [removing, setRemoving] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // A second press of the confirm before the render of the first one sees the
+  // state it set, so the guard is a ref (88 review, decision 8).
+  const removeInFlight = useRef(false)
   const [confirmAlert, setConfirmAlert] = useState<{
     text: string
     signIn: boolean
@@ -1069,110 +1080,101 @@ function ModelSection({
   // The rows the last write left unapplied (30 N2.7).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
-  // The Duplicate (85.6 to 85.10): the row whose form is open, the words under
-  // the name and in the form, the status line the copy writes, the copy in
-  // flight (a ref, read by a press before the state lands), and the section's
-  // alert for a copy the add did not list.
-  const [copyOf, setCopyOf] = useState<string | null>(null)
-  const [copyError, setCopyError] = useState('')
-  const [copyAlert, setCopyAlert] = useState<{
-    content: ReactNode
+  // Add another Shadow (88.12 to 88.16): the row whose form is open, the words
+  // under its name, the status line the write says, the write in flight (a ref,
+  // read by a press before the state lands), and the form's alert.
+  const [anotherOf, setAnotherOf] = useState<string | null>(null)
+  const [anotherError, setAnotherError] = useState('')
+  const [anotherAlert, setAnotherAlert] = useState<{
+    text: string
     signIn: boolean
   } | null>(null)
-  const [copyStatus, setCopyStatus] = useState('')
-  const [copying, setCopying] = useState(false)
-  const copyInFlight = useRef(false)
-  // False once the section has gone: a copy in flight then still sends its add
-  // (no rollback), but nothing after it moves the page or announces the copy.
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-  const [unlisted, setUnlisted] = useState<{
-    copy: string
-    made: string
-    reason: string
-    signIn: boolean
-    row: string
-  } | null>(null)
+  const [anotherStatus, setAnotherStatus] = useState('')
+  const [anotherBusy, setAnotherBusy] = useState(false)
+  const anotherInFlight = useRef(false)
+  // One write at a time (88.4, 88.8, 88.13): while any of the three runs, every
+  // opener, Add button and Confirm is inert.
+  const writing = deleting || sending || anotherBusy
 
   const listed = models.map((entry) => entry.id)
-  // The add lists the node's model profiles (83: the listed ones included,
-  // 84: their options carry the "(listed)" suffix), in the pool's order; a
-  // profile with no name is not offered (28 V2b.3).
+  // The add lists every named model profile (88.2: a model this profile serves
+  // is offered again, as a Shadow), in the pool's order; a profile with no name
+  // is not offered (28 V2b.3).
   const left =
     pool !== null && 'ids' in pool
       ? pool.ids.filter((id) => names.nameOf('model', id) !== null)
       : []
-  // The add says names-failed when the unlisted ones are unnamed (28 V2b.3).
+  // The add says names-failed when a pool entry is unnamed (28 V2b.3, 88a D1).
   const unnamedLeft =
     pool !== null &&
     'ids' in pool &&
     names.names !== null &&
-    pool.ids.some(
-      (id) => !listed.includes(id) && names.nameOf('model', id) === null,
-    )
-  const pickerUnread = unnamedLeft && !namesAbove
+    pool.ids.some((id) => names.nameOf('model', id) === null)
   const nameOfModel = (id: string) => refName(names, 'model', id)
-
-  // The copy sources (81, brief 81 1.2): every (row, model) in the pool's order
-  // then the file's; a pair missing either name is not offered (28 V2b.3), and
-  // the option's text is the pair's two names, the separator this UI's pairs
-  // use. The form keeps both ids and both names with the choice (81.3).
-  const pairs = (sourceRows ?? []).flatMap((row) => {
-    const profile = row.name ?? names.nameOf('instance', row.id)
-    if (profile === null) return []
-    return row.models.flatMap((model) => {
-      const modelName = names.nameOf('model', model)
-      return modelName === null
-        ? []
-        : [{ profileId: row.id, profile, modelId: model, modelName }]
-    })
-  })
-  const pairOptions = pairs.map((pair, at) => ({
-    id: String(at),
-    name: `${pair.profile} · ${pair.modelName}`,
+  /** A row's name: the Shadow's own, else the original's (a reply with no name). */
+  const rowName = (entry: Entry) => entry.name ?? nameOfModel(entry.id)
+  /** The name of the row `id` names, in the words that name a row. */
+  const labelOf = (id: string) => {
+    const entry = models.find((one) => one.id === id)
+    return entry ? rowName(entry) : nameOfModel(id)
+  }
+  // The name the field shows: what the user typed, else the suggestion for the
+  // chosen model among this profile's own rows (88.1).
+  const suggested =
+    chosen === ''
+      ? ''
+      : suggestShadowName(
+          names.nameOf('model', chosen) ?? chosen,
+          models.map(rowName),
+        )
+  const shownName = typed ? name : (sentName ?? suggested)
+  // The copy choice lists this profile's rows by their names (88.10).
+  const copyOptions = models.map((entry) => ({
+    id: entry.id,
+    name: rowName(entry),
   }))
 
-  /** The add's choice back to rest: the defaults radio, no pair, no words. */
+  /** The add's choice back to rest: no model, the defaults radio, the name
+   *  suggested again, no words. */
   function resetAdd() {
     setChosen('')
     setError('')
     setSource('first')
     setFrom('')
     setFromError('')
-    setSourceRows(null)
+    setName('')
+    setTyped(false)
+    setSentName(null)
+    setNameError('')
   }
 
-  /** The `+`: the form opens with its choice at rest, and one read of the copy
-   *  sources goes at the opening (brief 81 1.2); its answer lands only while
-   *  this opening stands. */
+  /** The `+`: the form opens with its choice at rest, and an open Add another
+   *  Shadow form goes (88.13: one form at a time). */
   function openAdd() {
-    const read = ++sourceReads.current
-    setAdding(true)
-    resetAdd()
-    readSourceRows().then((rows) => {
-      if (sourceReads.current === read) setSourceRows(rows)
+    flushSync(() => {
+      closeAnotherForm()
+      setAdding(true)
+      resetAdd()
     })
   }
 
   /** The add's Cancel, and Escape: the form goes with its choice and its
-   *  check's words (81.8). */
+   *  check's words (81.8), and the focus returns to the `+` (88.28). */
   function closeAdd() {
     if (sending) return
-    sourceReads.current += 1
-    resetAdd()
-    setAdding(false)
+    flushSync(() => {
+      resetAdd()
+      setAdding(false)
+    })
+    document.getElementById(ADD_ID)?.focus()
   }
 
-  /** The add: the model chosen goes to the record, with the pair's ids when the
-   *  copy radio is checked (81.5), the form closes, and the focus lands on the
-   *  row the read gives back (26.8). */
+  /** The add (88.4, 88.5): the model chosen and the name the field shows go to
+   *  the record, with this profile's Shadow the copy takes when the copy radio is
+   *  checked. The form stays open on the model added, its name the next free one
+   *  (88.2), and the focus stays on Add. */
   const add = async () => {
-    if (inFlight.current) return
+    if (inFlight.current || deleting || anotherBusy) return
     if (chosen === '') {
       // A page check: the select is marked, described by the words, and takes
       // the focus once they are rendered; nothing is sent.
@@ -1180,13 +1182,21 @@ function ModelSection({
       document.getElementById(`${fieldId}-add-control`)?.focus()
       return
     }
-    // The pair only when the copy radio is checked: a kept pair behind the
+    const sent = shownName.trim()
+    if (sent === '') {
+      // 88.4: nothing is sent; the field is marked and takes the focus.
+      flushSync(() => setNameError(t('field-error-required')))
+      document.getElementById(`${fieldId}-add-name`)?.focus()
+      return
+    }
+    // The copy only when the copy radio is checked: a kept choice behind the
     // defaults radio posts nothing (brief 81 1.4).
-    const pair =
-      source === 'copy' && from !== '' ? (pairs[Number(from)] ?? null) : null
-    if (source === 'copy' && pair === null) {
-      // The same check under the copy select (81.5); with the model unchosen
-      // too, the model check above won (DOM order).
+    const copyFrom =
+      source === 'copy' && from !== ''
+        ? (copyOptions.find((option) => option.id === from) ?? null)
+        : null
+    if (source === 'copy' && copyFrom === null) {
+      // The same check under the copy select (81.5).
       flushSync(() => setFromError(t('field-error-choose')))
       document.getElementById(`${fieldId}-add-copy`)?.focus()
       return
@@ -1195,35 +1205,38 @@ function ModelSection({
     inFlight.current = true
     setSending(true)
     setAlert(null)
-    setStatus('')
+    setStatus(t('instance-profile-shadow-adding'))
+    setNameError('')
+    // The name the field shows is kept as sent: a refusal leaves it there, and
+    // only the next model choice gives the field the suggestion again.
+    setSentName(shownName)
     offer.answer([])
     setUnfit([])
-    const result = await write(
+    const result = await post(
       modelsPath(profile),
-      'POST',
-      pair === null
-        ? { model }
-        : { model, fromProfile: pair.profileId, fromModel: pair.modelId },
+      copyFrom === null
+        ? { model, name: sent }
+        : { model, name: sent, fromProfile: profile, fromModel: copyFrom.id },
       profile,
       {
-        'no-model-profile-named': {
-          words: (args) => t('api-no-model-profile-named', ...args),
-          field: 'model',
-        },
-        'instance-profile-model-listed': {
-          // 84 (brief 84.1): {0} is the model the form sent, by the names
-          // store's name, the raw id when it lacks it; never the reply's args,
-          // which are [<profile id>, <model id>], so args[0] is the page's own
-          // profile (the precedent is no-instance-profile-model below).
-          words: () =>
-            t(
-              'api-instance-profile-model-listed',
-              names.nameOf('model', model) ?? model,
-            ),
-          field: '',
-          // The review: the 409 says the entry is on the manager after all,
-          // so the read shows the file.
+        'profile-name-taken': {
+          words: () => t('instance-profile-shadow-name-taken', sent),
+          field: 'name',
           reread: true,
+          byKey: true,
+        },
+        'invalid-model-profile-id': {
+          words: () => t('api-invalid-model-profile-id', sent),
+          field: 'name',
+          byKey: true,
+        },
+        // The model profile was deleted elsewhere: the names and the pool are
+        // read again, and the select says so.
+        'no-model-profile-named': {
+          words: () => t('api-no-model-profile-named'),
+          field: 'model',
+          reread: true,
+          byKey: true,
         },
         // Brief 44 (DW6b): a write that asks for a download the instance cannot
         // write: the model profile, the instance by name, the folder, the
@@ -1234,64 +1247,66 @@ function ModelSection({
           field: '',
         },
         // 81 (brief 81 1.4): the copy source refusals name the `from` field.
-        // `no-instance-profile-model`'s {0} is the selected pair's model NAME
-        // from the kept pair, never the reply's args (the manager answers the
-        // pair's ids there).
         'no-instance-profile-named': {
           words: () => t('api-no-instance-profile-named'),
           field: 'from',
         },
         'no-instance-profile-model': {
-          words: () =>
-            t('api-no-instance-profile-model', pair?.modelName ?? ''),
+          words: () => t('api-no-instance-profile-model', copyFrom?.name ?? ''),
           field: 'from',
+          byKey: true,
         },
       },
+      { needId: true, refused503: true },
     )
     if (result.ok) {
-      resetAdd()
-      setAdding(false)
       setStatus(
-        pair === null
-          ? t('instance-profile-model-added', nameOfModel(model))
-          : t(
-              'instance-profile-model-added-copied',
-              nameOfModel(model),
-              `${pair.profile} · ${pair.modelName}`,
-            ),
+        copyFrom === null
+          ? t('instance-profile-model-added', sent)
+          : t('instance-profile-model-added-copied', sent, copyFrom.name),
       )
+      setTyped(false)
+      setName('')
+      setSentName(null)
       offer.answer(result.running)
       setUnfit(result.unfit)
-      const kept = await onChanged()
-      if (kept) {
-        // The read is in and rendered: the focus goes to the link of the row it
-        // added (26.8).
-        document.getElementById(`${rowId(model)}-link`)?.focus()
-      } else {
-        // The write worked and the read did not: the page keeps the rows it
-        // shows and this section says its read failed (section 3, the review).
+      if (!(await onChanged()))
         setAlert({ text: t('request-failed'), signIn: false })
-      }
     } else {
-      if (result.field === 'model') {
+      // Every refusal and an unknown outcome ends the send: the status says
+      // Adding no longer (88.4).
+      setStatus('')
+      if (result.unknown) {
+        // 504, or a create answered with no id: the Shadow may or may not exist.
+        setAlert({
+          text: t('instance-profile-shadow-add-unknown'),
+          signIn: false,
+        })
+      } else if (result.field === 'name') {
+        // The name is refused: the field is marked, and takes the focus.
+        flushSync(() => setNameError(result.text))
+        document.getElementById(`${fieldId}-add-name`)?.focus()
+      } else if (result.field === 'model') {
         // The refusal names the select: it is marked, described, and takes the
         // focus; the form stays with its choice.
         flushSync(() => setError(result.text))
         document.getElementById(`${fieldId}-add-control`)?.focus()
       } else if (result.field === 'from') {
         // 81 (brief 81 1.4): the refusal names the copy source: its words go
-        // under the copy select, which is marked and takes the focus; the radio
-        // stays on copy and the pair is kept.
+        // under the copy select, which is marked and takes the focus.
         flushSync(() => setFromError(result.text))
         document.getElementById(`${fieldId}-add-copy`)?.focus()
       } else {
         setAlert({ text: result.text, signIn: result.signIn })
       }
-      // Section 3: the 409 that says the entry is on the manager leaves the
-      // record read again. The refusal's words stay: they name the model the
-      // form sent, resolved by the page (brief 84, the mapping above).
-      if (result.reread && !(await onChanged()))
-        setAlert((now) => now ?? { text: t('request-failed'), signIn: false })
+      // The refusals that say the page is behind, and an unknown outcome, read
+      // the record (and the names and the pool) again.
+      if (result.reread || result.unknown) {
+        onPoolReread()
+        void names.read()
+        if (!(await onChanged()))
+          setAlert((now) => now ?? { text: t('request-failed'), signIn: false })
+      }
     }
     inFlight.current = false
     setSending(false)
@@ -1300,7 +1315,8 @@ function ModelSection({
   /** The remove of `model`: the row leaves with the read, and the focus goes to
    *  the next row's link, the add when it was the last (26.8). */
   const remove = async (model: string) => {
-    if (deleting) return
+    if (writing || removeInFlight.current) return
+    removeInFlight.current = true
     const next = listed[listed.indexOf(model) + 1] ?? null
     setDeleting(true)
     setAlert(null)
@@ -1325,7 +1341,7 @@ function ModelSection({
     )
     if (result.ok) {
       setRemoving(null)
-      setStatus(t('instance-profile-model-removed', nameOfModel(model)))
+      setStatus(t('instance-profile-model-removed', labelOf(model)))
       offer.answer(result.running)
       setUnfit(result.unfit)
       const kept = await onChanged()
@@ -1354,6 +1370,7 @@ function ModelSection({
       // when the session ended (22 D4.7).
       setConfirmAlert({ text: result.text, signIn: result.signIn })
     }
+    removeInFlight.current = false
     setDeleting(false)
   }
 
@@ -1361,11 +1378,25 @@ function ModelSection({
    *  table is this remove's too, so an older refusal's words go (22 D4
    *  review D4). */
   function openRemove(model: string) {
-    if (deleting) return
-    setRemoving(model)
+    if (writing) return
+    flushSync(() => {
+      closeAnotherForm()
+      resetAdd()
+      setAdding(false)
+      setRemoving(model)
+    })
     setConfirmAlert(null)
     setStatus('')
     setAlert(null)
+  }
+
+  /** Takes the open Add another Shadow form away with its words (88.13: one
+   *  form at a time); the focus does not move. */
+  function closeAnotherForm() {
+    setAnotherOf(null)
+    setAnotherError('')
+    setAnotherAlert(null)
+    setAnotherStatus('')
   }
 
   /** Cancel, Escape, or the minus pressed again: the confirm goes and the focus
@@ -1379,120 +1410,105 @@ function ModelSection({
     document.getElementById(`${rowId(model)}-minus`)?.focus()
   }
 
-  /** The Duplicate of a row: its form opens after the row, the row's remove
-   *  confirm goes, and the name is offered (85.7). */
-  function openCopy(model: string) {
-    if (copying || copyOf === model) return
+  /** The model profile a row is a Shadow of (88.6); an entry with no `shadowOf`
+   *  is keyed by its model id. */
+  const originalOf = (entry: Entry) =>
+    entry.shadowOf === undefined
+      ? { id: entry.id, name: nameOfModel(entry.id) }
+      : {
+          id: entry.shadowOf.id,
+          name:
+            entry.shadowOf.name ||
+            (names.nameOf('model', entry.shadowOf.id) ?? entry.shadowOf.id),
+        }
+
+  /** Add another Shadow of a row (88.13): its form opens after the row, the row's
+   *  remove confirm goes, and one form is open at a time. */
+  function openAnother(model: string) {
+    if (writing || anotherOf === model) return
     flushSync(() => {
       setRemoving(null)
       setConfirmAlert(null)
-      setUnlisted(null)
-      setCopyError('')
-      setCopyAlert(null)
-      setCopyStatus('')
-      setCopyOf(model)
+      setAdding(false)
+      resetAdd()
+      setAnotherError('')
+      setAnotherAlert(null)
+      setAnotherStatus('')
+      setAnotherOf(model)
     })
   }
 
-  /** Cancel, or Escape: the form goes and the focus returns to the row's
-   *  Duplicate (85.7). Nothing goes while a copy runs. */
-  function closeCopy() {
-    if (copyInFlight.current || copyOf === null) return
-    const row = copyOf
+  /** Cancel, or Escape: the form goes and the focus returns to the row's Add
+   *  another Shadow button (88.13). Nothing goes while the write runs. */
+  function closeAnother() {
+    if (anotherInFlight.current || anotherOf === null) return
+    const row = anotherOf
     flushSync(() => {
-      setCopyOf(null)
-      setCopyError('')
-      setCopyAlert(null)
-      setCopyStatus('')
+      setAnotherOf(null)
+      setAnotherError('')
+      setAnotherAlert(null)
+      setAnotherStatus('')
     })
-    document.getElementById(`${rowId(row)}-duplicate`)?.focus()
+    document.getElementById(`${rowId(row)}-another`)?.focus()
   }
 
-  /** The Duplicate's send (85.8 to 85.10): the copy by name from the source, then
-   *  the add of the copy with the source's pair. A refused create leaves the form
-   *  open with the name kept; a refused add leaves the copy made and unlisted,
-   *  with a link to it, and nothing is rolled back. */
-  const copy = async (source: string, typed: string) => {
-    if (copyInFlight.current) return
+  /** The write of Add another Shadow (88.14, 88.15): one POST of the Shadow, its
+   *  model the row's original and its copy source the row itself. The form closes
+   *  on success and the focus goes to the new row; a refusal keeps the form open
+   *  with its name. */
+  const addAnother = async (entry: Entry, typed: string) => {
+    if (anotherInFlight.current || deleting || sending) return
     const name = typed.trim()
     if (name === '') {
-      flushSync(() => setCopyError(t('field-error-required')))
-      document.getElementById(`${rowId(source)}-copy-name`)?.focus()
+      // 88.15: nothing is sent; the field is marked and takes the focus.
+      flushSync(() => setAnotherError(t('field-error-required')))
+      document.getElementById(`${rowId(entry.id)}-another-name`)?.focus()
       return
     }
-    const sourceName = nameOfModel(source)
-    copyInFlight.current = true
+    const original = originalOf(entry)
+    const sourceName = rowName(entry)
+    anotherInFlight.current = true
     flushSync(() => {
-      setCopying(true)
-      setCopyError('')
-      setCopyAlert(null)
-      setCopyStatus(t('instance-profile-duplicating'))
-      setUnlisted(null)
+      setAnotherBusy(true)
+      setAnotherError('')
+      setAnotherAlert(null)
+      setAnotherStatus(t('instance-profile-shadow-adding'))
     })
-    const done = () => {
-      copyInFlight.current = false
-      setCopying(false)
-      setCopyStatus('')
-    }
-    const first = await post(
-      '/api/profiles/model',
-      { name, from: source },
+    setStatus('')
+    setAlert(null)
+    offer.answer([])
+    setUnfit([])
+    const result = await post(
+      modelsPath(profile),
+      { model: original.id, name, fromProfile: profile, fromModel: entry.id },
       profile,
       {
-        'model-profile-name-taken': {
-          words: (args) => t('api-model-profile-name-taken', ...args),
+        'profile-name-taken': {
+          words: () => t('instance-profile-shadow-name-taken', name),
           field: 'name',
+          reread: true,
+          byKey: true,
         },
         'invalid-model-profile-id': {
-          words: (args) => t('api-invalid-model-profile-id', ...args),
+          words: () => t('api-invalid-model-profile-id', name),
           field: 'name',
+          byKey: true,
         },
-        // The source was deleted elsewhere: the words go under the form, and the
-        // page reads again.
+        // The model profile was deleted elsewhere: the form says so, and the
+        // names and the pool are read again (88.14).
         'no-model-profile-named': {
           words: () => t('api-no-model-profile-named'),
-          field: 'from',
+          field: '',
           reread: true,
+          byKey: true,
         },
-      },
-      true,
-    )
-    if (!first.ok) {
-      if (first.unknown) {
-        // The copy may or may not exist: the words say so and point to the list.
-        setCopyAlert({
-          content: (
-            <Sentence
-              text={t('instance-profile-duplicate-unknown')}
-              nodes={[
-                <a key="list" href="#/profiles/model">
-                  {t('nav-model-profiles')}
-                </a>,
-              ]}
-            />
-          ),
-          signIn: false,
-        })
-      } else if (first.field === 'name') {
-        // The name is refused: the field is marked, and takes the focus.
-        flushSync(() => setCopyError(first.text))
-        document.getElementById(`${rowId(source)}-copy-name`)?.focus()
-      } else {
-        setCopyAlert({ content: first.text, signIn: first.signIn })
-      }
-      if (first.reread) await onChanged()
-      done()
-      return
-    }
-    const made =
-      isRecord(first.body) && typeof first.body.id === 'string'
-        ? first.body.id
-        : ''
-    const second = await post(
-      modelsPath(profile),
-      { model: made, fromProfile: profile, fromModel: source },
-      profile,
-      {
+        // Brief 44 (DW6b): the instance cannot write the download's folder; the
+        // form's alert says why.
+        'models-dir-not-writable': {
+          words: (args) =>
+            reasonWords({ key: 'models-dir-not-writable', args }, nameOf),
+          field: '',
+        },
         'no-instance-profile-named': {
           words: () => t('api-no-instance-profile-named'),
           field: '',
@@ -1500,95 +1516,64 @@ function ModelSection({
         'no-instance-profile-model': {
           words: () => t('api-no-instance-profile-model', sourceName),
           field: '',
-        },
-        'no-model-profile-named': {
-          words: () => t('instance-profile-duplicate-gone'),
-          field: '',
-        },
-        'instance-profile-model-listed': {
-          words: () => t('api-instance-profile-model-listed', name),
-          field: '',
-          reread: true,
+          byKey: true,
         },
       },
-      false,
+      { needId: true, refused503: true },
     )
-    if (!second.ok) {
-      // The copy exists and is not listed here: the form closes, the section says
-      // so with a link to the copy, and the focus goes to that link.
-      const reason = second.unknown
-        ? t('instance-profile-duplicate-add-unknown')
-        : second.text
+    if (result.ok) {
+      const made =
+        isRecord(result.body) && typeof result.body.id === 'string'
+          ? result.body.id
+          : ''
       flushSync(() => {
-        setCopyOf(null)
-        setCopyError('')
-        setCopyAlert(null)
-        setUnlisted({
-          copy: name,
-          made,
-          reason,
-          signIn: second.signIn,
-          row: source,
-        })
+        setAnotherOf(null)
+        setAnotherError('')
+        setAnotherAlert(null)
+        setAnotherStatus('')
       })
-      document.getElementById(`${fieldId}-copy-link`)?.focus()
-      void names.read()
-      await onChanged()
-      done()
-      return
+      setStatus(t('instance-profile-model-added-copied', name, sourceName))
+      offer.answer(result.running)
+      setUnfit(result.unfit)
+      if (!(await onChanged()))
+        setAlert({ text: t('request-failed'), signIn: false })
+      // The new row is on the screen when the read gave it; when the read
+      // failed, the focus stays where the add was asked, on the source row's
+      // Add another Shadow button (88 review, decision 9).
+      const link = document.getElementById(`${rowId(made)}-link`)
+      if (link) link.focus()
+      else document.getElementById(`${rowId(entry.id)}-another`)?.focus()
+    } else {
+      setAnotherStatus('')
+      if (result.unknown) {
+        // 504, or a create answered with no id: the Shadow may or may not exist.
+        setAnotherAlert({
+          text: t('instance-profile-shadow-add-unknown'),
+          signIn: false,
+        })
+      } else if (result.field === 'name') {
+        // The name is refused: the field is marked, and takes the focus.
+        flushSync(() => setAnotherError(result.text))
+        document.getElementById(`${rowId(entry.id)}-another-name`)?.focus()
+      } else {
+        setAnotherAlert({ text: result.text, signIn: result.signIn })
+      }
+      // The refusals that say the page is behind, and an unknown outcome, read
+      // the record (and the names and the pool) again.
+      if (result.reread || result.unknown) {
+        onPoolReread()
+        void names.read()
+        if (!(await onChanged()))
+          setAnotherAlert(
+            (now) => now ?? { text: t('request-failed'), signIn: false },
+          )
+      }
     }
-    // The names are read before the page moves; a failed read still goes on.
-    await names.read().catch(() => false)
-    if (!mounted.current) {
-      done()
-      return
-    }
-    const hash = instanceProfileModelHref(profile, made)
-    announceCopy(hash, name, sourceName, source)
-    window.location.hash = hash
-    done()
+    anotherInFlight.current = false
+    setAnotherBusy(false)
   }
 
   const showTable = models.length > 0
-  // The copy the add did not list (85.10, 86.13, 86.15): one notice, in the
-  // source's row while that row is listed, else after the table. Never both.
-  const unlistedNotice = (copied: NonNullable<typeof unlisted>) => (
-    <>
-      <p role="alert" className="notice">
-        <Icon name="triangle-alert" />
-        <span>
-          <Sentence
-            text={t('instance-profile-duplicate-unlisted')}
-            nodes={[
-              <a
-                key="copy"
-                id={`${fieldId}-copy-link`}
-                href={modelProfileHref(copied.made)}
-              >
-                {copied.copy}
-              </a>,
-              copied.reason,
-            ]}
-          />
-        </span>
-      </p>
-      <p className="unlisted-actions">
-        <a id={`${fieldId}-copy-list`} href="#/profiles/model">
-          {t('instance-profile-duplicate-open-list')}
-        </a>
-      </p>
-      {copied.signIn === true && (
-        <button
-          type="button"
-          id={`${fieldId}-copy-sign-in`}
-          className="secondary"
-          onClick={() => signIn.ask(`${fieldId}-copy-sign-in`)}
-        >
-          {t('session-sign-in')}
-        </button>
-      )}
-    </>
-  )
 
   return (
     <section>
@@ -1627,8 +1612,18 @@ function ModelSection({
                         id={`${rowId(entry.id)}-link`}
                         href={instanceProfileModelHref(profile, entry.id)}
                       >
-                        {nameOfModel(entry.id)}
+                        {rowName(entry)}
                       </a>
+                      {entry.shadowOf !== undefined && (
+                        // 88.6: the original's name under the Shadow's, read after
+                        // the link in the same cell (88.7).
+                        <div className="muted shadow-of">
+                          {t(
+                            'instance-profile-shadow-of',
+                            originalOf(entry).name,
+                          )}
+                        </div>
+                      )}
                       {/* Brief 87.4: the same Placement text under the name, shown
                           below 480 px (index.css); its lead is the column's word. */}
                       <span className="placement-inline">
@@ -1642,23 +1637,27 @@ function ModelSection({
                     <td>
                       <button
                         type="button"
-                        id={`${rowId(entry.id)}-duplicate`}
-                        className="ot-add ot-duplicate"
-                        aria-expanded={copyOf === entry.id}
-                        aria-disabled={copying || undefined}
+                        id={`${rowId(entry.id)}-another`}
+                        className="ot-add ot-another"
+                        aria-expanded={anotherOf === entry.id}
+                        aria-disabled={writing || undefined}
+                        title={t(
+                          'instance-profile-shadow-another-row',
+                          originalOf(entry).name,
+                        )}
                         onClick={() => {
-                          if (copyOf === entry.id)
+                          if (anotherOf === entry.id)
                             document
-                              .getElementById(`${rowId(entry.id)}-copy-name`)
+                              .getElementById(`${rowId(entry.id)}-another-name`)
                               ?.focus()
-                          else openCopy(entry.id)
+                          else openAnother(entry.id)
                         }}
                       >
                         <Icon name="copy" />
                         <span className="visually-hidden">
                           {t(
-                            'instance-profile-duplicate-title',
-                            nameOfModel(entry.id),
+                            'instance-profile-shadow-another-row',
+                            originalOf(entry).name,
                           )}
                         </span>
                       </button>
@@ -1666,13 +1665,13 @@ function ModelSection({
                         domId={`${rowId(entry.id)}-minus`}
                         name={t(
                           'instance-profile-models-remove-row',
-                          nameOfModel(entry.id),
+                          rowName(entry),
                         )}
                         // A model profile an instance runs is removable here
                         // (26.8): only this profile's entry goes.
                         reason={null}
                         disabled={false}
-                        busy={deleting || copying}
+                        busy={deleting || anotherBusy || sending}
                         open={removing === entry.id}
                         onPress={() => openRemove(entry.id)}
                         // R6: the row removes the entry, the model profile
@@ -1689,7 +1688,7 @@ function ModelSection({
                       columns={3}
                       question={t(
                         'instance-profile-models-remove-question',
-                        nameOfModel(entry.id),
+                        rowName(entry),
                       )}
                       verb={t('instance-profile-models-remove')}
                       // R10: the row removes an entry, the model profile
@@ -1698,52 +1697,37 @@ function ModelSection({
                         deleting ? t('instance-profile-model-removing') : ''
                       }
                       alert={confirmAlert}
-                      running={deleting}
+                      running={writing}
                       onConfirm={() => void remove(entry.id)}
                       onCancel={() => closeRemove(entry.id)}
                       onSignIn={() => signIn.ask('session-sign-in')}
                     />
                   )}
-                  {copyOf === entry.id && (
-                    // The form in place, after its row (85.7): the name it
-                    // offers is the one no model profile name holds.
-                    <DuplicateRow
+                  {anotherOf === entry.id && (
+                    // The form in place, after its row (88.13): its name is
+                    // prefilled with the next free name of the original.
+                    <AnotherRow
                       rowDomId={rowId(entry.id)}
-                      sourceName={nameOfModel(entry.id)}
-                      prefill={copyNameFor(
-                        nameOfModel(entry.id),
-                        names.names === null
-                          ? []
-                          : Object.values(names.names.model),
+                      original={originalOf(entry).name}
+                      source={rowName(entry)}
+                      prefill={suggestShadowName(
+                        originalOf(entry).name,
+                        models.map(rowName),
                       )}
-                      busy={copying}
-                      status={copyStatus}
-                      error={copyError}
-                      alert={copyAlert}
-                      onCopy={(typed) => void copy(entry.id, typed)}
-                      onCancel={closeCopy}
-                      onSignIn={() =>
-                        signIn.ask(`${rowId(entry.id)}-duplicate`)
-                      }
+                      busy={writing}
+                      status={anotherStatus}
+                      error={anotherError}
+                      alert={anotherAlert}
+                      onAdd={(typed) => void addAnother(entry, typed)}
+                      onCancel={closeAnother}
+                      onSignIn={() => signIn.ask(`${rowId(entry.id)}-another`)}
                     />
-                  )}
-                  {unlisted !== null && unlisted.row === entry.id && (
-                    // The copy the add did not list (85.10, 86.13): a row after
-                    // its source's, its link the focus's place.
-                    <tr>
-                      <td colSpan={3} className="unlisted-cell">
-                        {unlistedNotice(unlisted)}
-                      </td>
-                    </tr>
                   )}
                 </Fragment>
               ))}
             </tbody>
           </table>
         </div>
-      )}
-      {unlisted !== null && !listed.includes(unlisted.row) && (
-        <>{unlistedNotice(unlisted)}</>
       )}
       {/* The add, after the table's place (26.8): the button opens the form;
           Cancel and Escape close it, and a press while the form is open leaves
@@ -1753,9 +1737,9 @@ function ModelSection({
         id={ADD_ID}
         className="ot-add"
         aria-expanded={adding}
-        aria-disabled={copying || undefined}
+        aria-disabled={writing || undefined}
         onClick={() => {
-          if (!adding && !copying) openAdd()
+          if (!adding && !writing) openAdd()
         }}
       >
         <Icon name="plus" />
@@ -1781,9 +1765,9 @@ function ModelSection({
           {/* Always mounted, so its effect moves the focus once the names are read
               (28 V2b.1). */}
           <p role="status">
-            {statusWithNames('', left.length === 0 && pickerUnread)}
+            {statusWithNames('', left.length === 0 && unnamedLeft)}
           </p>
-          <NamesFailed unread={left.length === 0 && pickerUnread} />
+          <NamesFailed unread={left.length === 0 && unnamedLeft} />
           {pool === null ? (
             <LoadingText text={t('instance-models-loading')} />
           ) : 'failed' in pool ? (
@@ -1832,6 +1816,7 @@ function ModelSection({
                   onChange={(e) => {
                     setChosen(e.target.value)
                     setError('')
+                    setSentName(null)
                   }}
                 >
                   <option value="">
@@ -1839,9 +1824,7 @@ function ModelSection({
                   </option>
                   {left.map((id) => (
                     <option key={id} value={id}>
-                      {listed.includes(id)
-                        ? `${nameOfModel(id)} ${t('instance-profile-models-add-listed')}`
-                        : nameOfModel(id)}
+                      {nameOfModel(id)}
                     </option>
                   ))}
                 </select>
@@ -1861,7 +1844,53 @@ function ModelSection({
               pairs, mounted behind `hidden` while the defaults is checked
               so the pair survives a switch; with none, the form is what it
               is today. Only the select branch has a choice to make. */}
-          {left.length > 0 && pairs.length > 0 && (
+          {left.length > 0 && chosen !== '' && (
+            <div className="field">
+              <div className="field-label">
+                <label htmlFor={`${fieldId}-add-name`}>
+                  {t('instance-profile-shadow-name')}
+                </label>
+              </div>
+              <div className="field-control">
+                <input
+                  id={`${fieldId}-add-name`}
+                  type="text"
+                  className="mono"
+                  spellCheck={false}
+                  autoComplete="off"
+                  value={shownName}
+                  aria-invalid={nameError === '' ? undefined : true}
+                  aria-describedby={
+                    nameError === ''
+                      ? `${fieldId}-add-name-hint`
+                      : `${fieldId}-add-name-hint ${fieldId}-add-name-error`
+                  }
+                  onChange={(e) => {
+                    setName(e.target.value)
+                    setTyped(true)
+                    setNameError('')
+                  }}
+                />
+                <Hint
+                  id={`${fieldId}-add-name-hint`}
+                  text={t('instance-profile-shadow-name-hint')}
+                  open
+                />
+                {nameError !== '' && (
+                  <FieldError
+                    id={`${fieldId}-add-name-error`}
+                    text={nameError}
+                    alert
+                  />
+                )}
+              </div>
+            </div>
+          )}
+          {/* The Start from choice and the copy picker (81, 88.10): the copy
+              takes one of this profile's rows, so the choice is offered with
+              any row to copy; CopyField stays mounted behind `hidden` while the
+              defaults is checked, so the choice survives a switch. */}
+          {left.length > 0 && models.length > 0 && (
             <StartFromRadios
               id={`${fieldId}-add-source`}
               source={source}
@@ -1871,13 +1900,13 @@ function ModelSection({
               showCopy
             />
           )}
-          {left.length > 0 && pairs.length > 0 && (
+          {left.length > 0 && models.length > 0 && (
             <CopyField
               id={`${fieldId}-add-copy`}
               label={t('instance-profile-models-copy-from')}
               hint={t('instance-profile-models-copy-hint')}
               choose={t('instance-profile-models-copy-choose')}
-              options={pairOptions}
+              options={copyOptions}
               value={from}
               error={fromError === '' ? undefined : fromError}
               hidden={source !== 'copy'}
@@ -1898,7 +1927,7 @@ function ModelSection({
                 type="button"
                 id={`${fieldId}-add-button`}
                 className="primary"
-                aria-disabled={sending ? 'true' : undefined}
+                aria-disabled={writing ? 'true' : undefined}
                 onClick={() => void add()}
               >
                 {t('instance-profile-models-add-button')}

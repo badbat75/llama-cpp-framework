@@ -333,10 +333,10 @@ test('28 V2b.3: the add a model picker offers each model profile by its name, va
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-models-add-label'),
   })) as HTMLSelectElement
-  // 83.2, 84.3: every named model of the pool, the listed one (MODEL_ID)
-  // included, its text carrying the (listed) suffix.
+  // 83.2, 88.2: every named model of the pool, the listed one (MODEL_ID)
+  // included, its text unmarked.
   expect(optionsOf(select)).toEqual([
-    [`${MODEL_NAME} (listed)`, MODEL_ID],
+    [MODEL_NAME, MODEL_ID],
     [OTHER_MODEL_NAME, OTHER_MODEL_ID],
   ])
 })
@@ -419,10 +419,10 @@ test('28 V2b.2: an entry whose profile is not listed shows its missing text with
     instanceProfileModelEntry: () =>
       reply(404, { key: 'no-model-profile-named', args: [] }),
   })
+  // 88.21: the sentence names the entry by the id of the address, never a name.
   await within(main).findByText(
-    en('instance-profile-entry-missing', MODEL_NAME, PROFILE_NAME),
+    en('instance-profile-entry-missing', MODEL_ID, PROFILE_NAME),
   )
-  expectNoId(main, MODEL_ID)
   expectNoId(main, PROFILE_ID)
 })
 
@@ -436,7 +436,7 @@ test('28 V2b.3: the entry summary names the instance profile and the server prof
   const { main } = entryPage()
   await within(main).findByRole('heading', { level: 1, name: MODEL_NAME })
   expect(main.textContent ?? '').toContain(
-    en('instance-profile-entry-summary', PROFILE_NAME, SERVER_NAME),
+    en('instance-profile-entry-summary', MODEL_NAME, PROFILE_NAME, SERVER_NAME),
   )
   expectNoId(main, PROFILE_ID)
   expectNoId(main, SERVER_ID)
@@ -645,7 +645,14 @@ test('28 V2b.2 (review B5): an entry whose profile name is unread has the back l
   // name-unread text, the back link keeps the kind heading alone.
   expect(
     main.querySelector('#instance-profile-entry-summary')?.textContent,
-  ).toBe(en('instance-profile-entry-summary', en('name-unread'), SERVER_NAME))
+  ).toBe(
+    en(
+      'instance-profile-entry-summary',
+      MODEL_NAME,
+      en('name-unread'),
+      SERVER_NAME,
+    ),
+  )
 })
 
 test('28 V2b.3 (review item 4, 86.28): the entry page names its instance profile from the names store, and reads the profile once on arrival', async () => {
@@ -658,7 +665,12 @@ test('28 V2b.3 (review item 4, 86.28): the entry page names its instance profile
   await within(main).findByRole('heading', { level: 1, name: MODEL_NAME })
   await waitFor(() =>
     expect(main.textContent ?? '').toContain(
-      en('instance-profile-entry-summary', PROFILE_NAME, SERVER_NAME),
+      en(
+        'instance-profile-entry-summary',
+        MODEL_NAME,
+        PROFILE_NAME,
+        SERVER_NAME,
+      ),
     ),
   )
   await quiet(bff)

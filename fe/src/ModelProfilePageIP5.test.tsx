@@ -8,7 +8,7 @@
 // `checks::MODEL_PROFILE_STAY_KEYS`: no control of a `PLACEMENT_KEYS` key is
 // rendered, the four placement cards are gone, and the page reads no
 // `model-info` and no `/api/node/devices` any more (IP5.5). The Save bar's
-// Delete follows `usedBy` (IP5.6) and the bar shows the bff's
+// Delete follows the Shadows (IP5.6, brief 88.23) and the bar shows the bff's
 // 422 model-profile-placement-key (IP5.7).
 //
 // The words are pinned in `src/test/bff.ts`'s EN map, which App.test.tsx
@@ -58,7 +58,11 @@ const PROFILE_NAMES = {
   model: {},
 }
 
-async function page(options: BffOptions = {}, usedBy: string[] = []) {
+async function page(
+  options: BffOptions = {},
+  usedBy: string[] = [],
+  shadows?: unknown[],
+) {
   const bff = fakeBff({
     instances: INSTANCES,
     // IP5.0: the document the page reads carries no `enabled` and no key of
@@ -73,7 +77,7 @@ async function page(options: BffOptions = {}, usedBy: string[] = []) {
             mmproj: '/m/vision.gguf',
             'spec-type': 'ngram-mod',
           },
-          { revision: 'r1', usedBy },
+          { revision: 'r1', usedBy, shadows },
         ),
         enabled: undefined,
       }),
@@ -343,11 +347,25 @@ test('IP5.5: the page reads no model file facts and no GPU list: they belong to 
 
 // ── IP5.5: the note under the head ──────────────────────────────────────
 
-test('IP5.5: the note under the head says where the placement lives, and links to the first instance profile that lists the model', async () => {
-  const { main } = await page({ profileNames: PROFILE_NAMES }, [
-    'default',
-    'unassigned',
-  ])
+test('IP5.5 (replaced by 88.22): the note under the head says where the placement lives, and lists each Shadow with a link to its instance profile', async () => {
+  const { main } = await page(
+    { profileNames: PROFILE_NAMES },
+    ['default', 'unassigned'],
+    [
+      {
+        profile: 'default',
+        profileName: 'Main profile',
+        id: '5e6f7a8b',
+        name: 'Qwen3-27B',
+      },
+      {
+        profile: 'unassigned',
+        profileName: 'Spare profile',
+        id: '9c0d1e2f',
+        name: 'Qwen3-27B_cp01',
+      },
+    ],
+  )
   const note = [...main.querySelectorAll('p.intro')].find((p) =>
     (p.textContent ?? '').includes(en('model-profile-placement-elsewhere')),
   )
@@ -356,17 +374,11 @@ test('IP5.5: the note under the head says where the placement lives, and links t
     'IP5.5: one p.intro after the Used by row, the words of model-profile-placement-elsewhere',
   ).not.toBeUndefined()
   expect(
-    links(note as HTMLElement),
-    '85.4: every instance profile that lists the model follows in order, each linked to its entry of the model, named by its name',
+    links(main.querySelector('ul') as HTMLElement),
+    '88.22: each Shadow is one item, linked to its instance profile, named by its name',
   ).toEqual([
-    {
-      text: 'Main profile',
-      href: `#/profiles/instance/default/models/${MODEL_PROFILE_ID}`,
-    },
-    {
-      text: 'Spare profile',
-      href: `#/profiles/instance/unassigned/models/${MODEL_PROFILE_ID}`,
-    },
+    { text: 'Main profile', href: '#/profiles/instance/default' },
+    { text: 'Spare profile', href: '#/profiles/instance/unassigned' },
   ])
 })
 
@@ -395,23 +407,33 @@ test('IP5.6: the page’s Delete can act on a model no instance profile lists', 
   ).not.toBe('true')
 })
 
-test('IP5.6: the page’s Delete cannot act while an instance profile lists the model, and says who', async () => {
-  const { main } = await page({}, ['default'])
+test('IP5.6 (88.23): the page’s Delete cannot act while a Shadow of the model exists, and says why', async () => {
+  const { main } = await page(
+    {},
+    ['default'],
+    [
+      {
+        profile: 'default',
+        profileName: 'Main profile',
+        id: '5e6f7a8b',
+        name: 'Qwen3-27B',
+      },
+    ],
+  )
   const del = within(main).getByRole('button', {
     name: en('model-profile-delete'),
   })
   expect(
     del.getAttribute('aria-disabled'),
-    'IP5.6: a listed model profile is not deletable: the instance profile that lists it is its user',
+    '88.23: a model with a Shadow is not deletable from its page',
   ).toBe('true')
+  const reason = document.getElementById(
+    del.getAttribute('aria-describedby') ?? '',
+  )
   expect(
-    del.getAttribute('aria-describedby'),
-    'IP5.6: the Delete describes itself with its reason (22 L2.B2 b)',
-  ).toBe('model-profile-delete-reason')
-  expect(
-    document.getElementById('model-profile-delete-reason')?.textContent,
-    'IP5.6: the reason names the user, not a switch',
-  ).toBe(en('model-profiles-delete-in-use'))
+    reason?.textContent,
+    '88.23: the Delete is described by the visible reason',
+  ).toBe(en('model-profile-delete-blocked'))
 })
 
 test('IP5.6: a save answering running instance ids names them and offers one Restart each', async () => {

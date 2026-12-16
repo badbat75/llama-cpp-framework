@@ -373,8 +373,10 @@ test('26.9: the head is the back link to the instance profile, the h1 of the mod
   within(main).getByRole('heading', { level: 1, name: MODEL })
   const summary = main.querySelector('#instance-profile-entry-summary')
   expect(summary, 'the summary line').not.toBeNull()
-  expect(text(summary), 'the sentence, with both ids').toBe(
-    words('instance-profile-entry-summary', PROFILE, SERVER),
+  // 88.19: the sentence names the original model first (plain text), then the
+  // instance profile and the server profile (both links).
+  expect(text(summary), 'the sentence, with the names').toBe(
+    words('instance-profile-entry-summary', MODEL, PROFILE, SERVER),
   )
   expect(
     text(within(summary as HTMLElement).getByRole('link', { name: PROFILE })),

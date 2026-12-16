@@ -1335,35 +1335,54 @@ fn entry_of(model_profile: &str) -> Result<Entry, String> {
     let profile = instance
         .instance_profile
         .ok_or_else(|| strings::t("client-no-instance-profile"))?;
-    let (pool, keys) = entry_in(&profile, model_profile)?;
+    let (_, pool, keys) = entry_in(&profile, model_profile)?;
     Ok((profile, pool, keys))
 }
 
-/// The pool text and the keys of the entry `[<profile>/<model>]`. A model the
-/// profile does not list is the keyed `no-instance-profile-model`.
-fn entry_in(profile: &str, model: &str) -> Result<(String, Vec<(String, String)>), String> {
+/// The entry of the instance profile `profile` that `model` names (STEP 31): its
+/// id, the pool text it was read from and the entry's hardware keys, the name
+/// keys and `same-as` left out. A model the profile does not list is the keyed
+/// `no-instance-profile-model`; several Shadows of it are the keyed
+/// `instance-profile-model-several`.
+fn entry_in(profile: &str, model: &str) -> Result<Entry, String> {
     let detail = server_control::backend()
         .instance_profile_detail(profile)
         .map_err(|e| e.text())?;
-    if !detail.entries.iter().any(|m| m == model) {
-        return Err(strings::fill(
-            "no-instance-profile-model",
-            &[&profile, &name_of(model)],
-        ));
-    }
-    let keys = ini::section_keys(&detail.revision, &format!("{profile}/{model}"));
-    Ok((detail.revision, keys))
+    let id = match pai_core::instance_profiles::resolve_entry(&detail.revision, profile, model) {
+        pai_core::instance_profiles::EntryMatch::One(id) => id,
+        pai_core::instance_profiles::EntryMatch::None => {
+            return Err(strings::fill(
+                "no-instance-profile-model",
+                &[&profile, &name_of(model)],
+            ))
+        }
+        pai_core::instance_profiles::EntryMatch::Several(ids) => {
+            return Err(pai_core::checks::Refusal {
+                key: "instance-profile-model-several",
+                values: ids,
+            }
+            .text())
+        }
+    };
+    let keys = ini::section_keys(&detail.revision, &format!("{profile}/{id}"))
+        .into_iter()
+        .filter(|(key, _)| {
+            !pai_core::profile_ids::is_name_key(key)
+                && !key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+        })
+        .collect();
+    Ok((id, detail.revision, keys))
 }
 
 /// Save the entry whole with `key` set, or removed for `unset`.
 fn write_entry(profile: &str, model: &str, key: &str, value: &str) -> Result<(), String> {
-    let (pool, mut keys) = entry_in(profile, model)?;
+    let (entry, pool, mut keys) = entry_in(profile, model)?;
     keys.retain(|(k, _)| k != key);
     if value != UNSET {
         keys.push((key.to_string(), value.to_string()));
     }
     server_control::backend()
-        .set_instance_profile_model(profile, model, &keys, &pool)
+        .set_instance_profile_model(profile, &entry, &keys, &pool)
         .map(|_| ())
         .map_err(|e| e.text())
 }

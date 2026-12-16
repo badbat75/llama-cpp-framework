@@ -493,6 +493,18 @@ impl ManagerClient for FakeManager {
         }
         Ok(owners)
     }
+    /// The pool's instance profiles, the list the Shadows of a model are read
+    /// from (STEP 31 3.3): each with the pool's text as revision.
+    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+        Ok(self.pool_profiles())
+    }
+    /// One instance profile of the pool, by id (STEP 31 3.3).
+    fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        self.pool_profiles()
+            .into_iter()
+            .find(|found| found.id == profile)
+            .ok_or_else(|| ClientError::Other(format!("no instance profile {profile}")))
+    }
     fn read_file(&self, name: &str) -> Result<Option<ManagerFile>, ClientError> {
         self.record(format!("read {name}"));
         if self.refused() {
@@ -1823,5 +1835,39 @@ async fn v2d_a_key_only_starting_with_a_name_key_stays_in_values() {
         doc["values"],
         json!({ "name-alt": "x", "display-name-alt": "y", "model": "/models/a.gguf" }),
         "{doc}"
+    );
+}
+
+// ── STEP 31 slice 3: the Shadows of a model profile ──────────────────────
+
+/// STEP 31 3.3: `shadows` answers one item per Shadow of the model, in the
+/// pool's order: its instance profile, that profile's served name, the
+/// Shadow's id and its name. A model with no Shadow carries no `shadows` key.
+#[tokio::test]
+async fn s31_3_3_the_read_answers_the_shadows_of_the_model() {
+    let pool = format!(
+        "{POOL}\n[beta/5a1b2c3d]\nsame-as = alpha\ndisplay-name = Alpha tuned\ntensor-split = 1,0\n\n\
+         [gamma/5a1b2c3e]\nsame-as = alpha\ndisplay-name = Alpha small\nn-gpu-layers = 5\n"
+    );
+    let file = format!("{FILE_ALPHA}[delta]\r\nmodel = /models/d.gguf\r\n");
+    let app = app_holding_pool(&file, "", &pool);
+    set_names(
+        &app,
+        &[
+            ("instance", "beta", "Big box"),
+            ("instance", "gamma", "Gamma box"),
+        ],
+    );
+    assert_eq!(
+        app.read("alpha").await.document()["shadows"],
+        json!([
+            { "profile": "beta", "profileName": "Big box", "id": "5a1b2c3d", "name": "Alpha tuned" },
+            { "profile": "gamma", "profileName": "Gamma box", "id": "5a1b2c3e", "name": "Alpha small" }
+        ]),
+        "one item per Shadow, in the pool's order"
+    );
+    assert!(
+        app.read("delta").await.document().get("shadows").is_none(),
+        "a model with no Shadow carries no `shadows` key: the document it always was"
     );
 }

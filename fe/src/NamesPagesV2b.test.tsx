@@ -32,7 +32,7 @@ import {
   type BffOptions,
   type ProfileNamesBody,
 } from './test/bff.ts'
-import { instanceProfileModelHref, serverProfileHref } from './route.ts'
+import { instanceProfileHref, serverProfileHref } from './route.ts'
 
 const SERVER_ID = 'a1b2c3d4'
 const OTHER_SERVER_ID = '5e6f7a8b'
@@ -381,30 +381,43 @@ test('28 V2b.3: Used by of a model profile links the instance profile by its nam
   expectNoId(main, INSTANCE_ID)
 })
 
-test('28 V2b.3: Placement in names the instance profile, and its link goes to the entry of the model', async () => {
+test('28 V2b.3 (88.22): Placement in names the instance profile of each Shadow, and its link goes to that instance profile', async () => {
   const { main } = open(MODEL_HASH, {
-    modelProfile: () => reply(200, modelDoc({ usedBy: [INSTANCE_ID] })),
+    modelProfile: () =>
+      reply(
+        200,
+        modelDoc({
+          usedBy: [INSTANCE_ID],
+          shadows: [
+            {
+              profile: INSTANCE_ID,
+              profileName: INSTANCE_PROFILE_NAME,
+              id: '5e6f7a8b',
+              name: MODEL_NAME,
+            },
+          ],
+        }),
+      ),
   })
-  // 85.4: the note links each instance profile that lists the model, named by
-  // its name; this one's link goes to its entry of the model.
-  // The query is scoped to the note itself: the page's other links to the
-  // profile (its Used by row) are not the note's.
-  const note = await waitFor(() => {
+  // 88.22: the note says where each Shadow is set; the list after it holds one
+  // item per Shadow, its instance profile linked by name. The query is scoped to
+  // the note and its list, not the page's other links to the profile (Used by).
+  const list = await waitFor(() => {
     const p = [...main.querySelectorAll<HTMLElement>('p.intro')].find((el) =>
       (el.textContent ?? '').startsWith(
         en('model-profile-placement-elsewhere'),
       ),
     )
     expect(p, 'the placement note of the model page').toBeDefined()
-    return p!
+    return p!.nextElementSibling as HTMLElement
   })
-  const links = within(note).getAllByRole('link', {
+  const links = within(list).getAllByRole('link', {
     name: INSTANCE_PROFILE_NAME,
   })
   expect(
     links.map((a) => a.getAttribute('href')),
-    'the link of the note goes to the entry of the model',
-  ).toEqual([instanceProfileModelHref(INSTANCE_ID, MODEL_ID)])
+    'the link of the item goes to the instance profile',
+  ).toEqual([instanceProfileHref(INSTANCE_ID)])
   expectNoId(main, INSTANCE_ID)
 })
 

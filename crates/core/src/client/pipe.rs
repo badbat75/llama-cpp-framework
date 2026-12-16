@@ -802,38 +802,31 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             ],
         ))
     }
-    fn add_instance_profile_model(
+    fn add_instance_profile_shadow(
         &self,
         profile: &str,
-        model: &str,
-    ) -> Result<Affected, ClientError> {
-        // The apply's answer (IP3c): the running instances the write moved to a
-        // restart, and the instances that kept their last good pair.
-        let reply = self.call(self.guarded(
-            "AddInstanceProfileModel",
-            &[("profile", json!(profile)), ("model", json!(model))],
-        ))?;
-        affected_of(&reply)
-    }
-    fn add_instance_profile_model_from(
-        &self,
-        profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<Affected, ClientError> {
-        // The apply's answer (IP3c): the running instances the write moved to a
-        // restart, and the instances that kept their last good pair.
+        from_entry: &str,
+    ) -> Result<(String, Affected), ClientError> {
+        // The new Shadow's id, and the apply's answer (IP3c).
         let reply = self.call(self.guarded(
-            "AddInstanceProfileModelFrom",
+            "AddInstanceProfileShadow",
             &[
                 ("profile", json!(profile)),
-                ("model", json!(model)),
+                ("original", json!(original)),
+                ("name", json!(name)),
                 ("from_profile", json!(from_profile)),
-                ("from_model", json!(from_model)),
+                ("from_entry", json!(from_entry)),
             ],
         ))?;
-        affected_of(&reply)
+        let id = reply
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ClientError::Other(reply.to_string()))?
+            .to_string();
+        Ok((id, affected_of(&reply)?))
     }
     fn remove_instance_profile_model(
         &self,

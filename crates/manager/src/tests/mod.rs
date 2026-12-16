@@ -2443,6 +2443,14 @@ fn gw2d_the_config_answers_each_instance_with_its_row() {
 }
 
 #[test]
+fn gw2d_same_served_name_of_two_profiles_answers_each_own_original() {
+    isolated(
+        "tests::gw2d_same_served_name_of_two_profiles_answers_each_own_original",
+        crate::tests::gw2d_gateway_config::gw2d_same_served_name_of_two_profiles_answers_each_own_original_phase,
+    );
+}
+
+#[test]
 fn gw2d_two_instances_of_one_profile_answer_one_model_token() {
     isolated(
         "tests::gw2d_two_instances_of_one_profile_answer_one_model_token",
@@ -5362,5 +5370,23 @@ fn gq2c_the_dbus_client_reads_the_row() {
     isolated(
         "tests::gq2c_the_dbus_client_reads_the_row",
         dbus_client::gq2c_the_dbus_client_reads_the_row,
+    );
+}
+
+#[test]
+fn sh2g_a_shadow_is_answered_by_its_served_name() {
+    isolated(
+        "tests::sh2g_a_shadow_is_answered_by_its_served_name",
+        crate::tests::gw2d_gateway_config::sh2g_a_shadow_is_answered_by_its_served_name_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sh2b_bus_shadow_add_e2e() {
+    // ── STEP 31 slice 2 (b): the Shadow add over D-Bus ──────────────────
+    isolated(
+        "tests::sh2b_bus_shadow_add_e2e",
+        crate::manager::dbus::sh2b_bus_shadow_add_e2e,
     );
 }

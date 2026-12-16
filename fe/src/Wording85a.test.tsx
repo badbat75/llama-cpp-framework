@@ -197,13 +197,17 @@ async function entryPageWithNames(profileNames: BffOptions['profileNames']) {
   return { bff, main }
 }
 
-/** The model profile page of the model, with the usedBy it is given. */
-async function modelPage(usedBy: string[] = [], options = {}) {
+/** The model profile page of the model, with the usedBy and Shadows it is given. */
+async function modelPage(
+  usedBy: string[] = [],
+  options = {},
+  shadows: unknown[] = [],
+) {
   const bff = fakeBff({
     profileNames: PROFILE_NAMES,
     modelProfile: () =>
       reply(200, {
-        ...modelProfileDoc({}, { revision: 'r1', usedBy }),
+        ...modelProfileDoc({}, { revision: 'r1', usedBy, shadows }),
         enabled: undefined,
       }),
     ...options,
@@ -242,7 +246,7 @@ test('85.1: the instance profile page names its section Models, its intro says w
     .closest('section')!
     .querySelector('p.intro') as HTMLElement | null
   expect(text(intro), 'the intro of the section, in the brief’s words').toBe(
-    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; duplicate one to serve it again with other settings.',
+    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; use Add another Shadow to serve it again with other settings.',
   )
   const table = section.closest('section')!.querySelector('table')
   expect(table, 'the section holds its table').not.toBeNull()
@@ -283,7 +287,7 @@ test("85.2: the copy choice of the add form reads Another entry's settings, and 
   })
   expect(
     within(form).getByText(
-      "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings stay shared, not copied.",
+      "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings are shared, not copied.",
     ),
     'the hint under the copy choice, in the brief words',
   ).toBeDefined()
@@ -303,11 +307,11 @@ test('85.2: the old copy wording is gone from the add form', async () => {
 
 // ── 85.3: the entry page's head ─────────────────────────────────────────
 
-test('85.3: the entry page summary reads A model in the instance profile, on the server profile, with both as links', async () => {
+test('85.3 (88.19): the entry page summary reads A Shadow of the model in the instance profile, on the server profile, with both as links', async () => {
   const { main } = await entryPage()
   const summary = main.querySelector('#instance-profile-entry-summary')
   expect(text(summary), 'the summary in the brief’s words').toBe(
-    `A model in the instance profile ${PROFILE}, on the server profile ${SERVER}.`,
+    `A Shadow of ${MODEL} in the instance profile ${PROFILE}, on the server profile ${SERVER}.`,
   )
   expect(links(summary!)).toEqual([
     { text: PROFILE, href: instanceProfileHref(PROFILE) },
@@ -315,12 +319,12 @@ test('85.3: the entry page summary reads A model in the instance profile, on the
   ])
 })
 
-test('85.3: the entry page has one paragraph, instance-profile-entry-split, of the split sentence and the duplicate hint, with each link named and in its sentence', async () => {
+test('85.3 (88.20): the entry page has one paragraph, instance-profile-entry-split, of the split sentence and the hint to add another Shadow, with each link named and in its sentence', async () => {
   const { main } = await entryPage()
   const split = main.querySelector('#instance-profile-entry-split')
   expect(split, 'the split paragraph is on the page').not.toBeNull()
   expect(text(split), 'the two sentences, in the brief’s words').toBe(
-    `This page sets its context, GPUs, layers, batch and cache in this instance profile only. Its file, sampling, chat template and speculation are in the model profile ${MODEL}, shared by every instance profile that lists it. To serve it a second time here with other settings, duplicate it in the list of ${PROFILE}.`,
+    `This page sets this Shadow's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile ${MODEL}, shared by every Shadow of it. To serve this model again here with other hardware settings, use Add another Shadow in the list of ${PROFILE}.`,
   )
   expect(
     links(split!),
@@ -345,7 +349,7 @@ test('85.3: with the names not read (the read failed), the split paragraph and t
   expect(
     text(split),
     'the hint reads its sentence with the link, not "list of ."',
-  ).toContain(`duplicate it in the list of ${unread}.`)
+  ).toContain(`use Add another Shadow in the list of ${unread}.`)
 })
 
 test('85.3: while the names read is pending, the split paragraph and the duplicate hint are not rendered; once it answers, they show the names as links', async () => {
@@ -395,53 +399,67 @@ test('85.3: the retired key instance-profile-entry-model-link is gone, and no li
 
 // ── 85.4: the model profile page's note ─────────────────────────────────
 
-test('85.4: with usedBy, the note says where the placement is set and links every instance profile that lists the model, in order, named by its name', async () => {
-  const { main } = await modelPage(['default', 'unassigned'])
+test('88.22 (replaces 85.4): with Shadows, the note says where each is set, and one item per Shadow links its instance profile, named by its name, in order', async () => {
+  const { main } = await modelPage(['default', 'unassigned'], {}, [
+    {
+      profile: 'default',
+      profileName: 'Main profile',
+      id: '5e6f7a8b',
+      name: MODEL,
+    },
+    {
+      profile: 'unassigned',
+      profileName: 'Spare profile',
+      id: '9c0d1e2f',
+      name: `${MODEL}_cp01`,
+    },
+  ])
   const note = placementNote(
     main,
-    'Context, GPUs, layers, batch and cache are set for this model in each instance profile that lists it:',
+    'Context, GPUs, layers, batch and cache are set for each Shadow of this model',
   )
-  expect(text(note), 'the note in the brief’s words, the links in order').toBe(
-    'Context, GPUs, layers, batch and cache are set for this model in each instance profile that lists it: Main profile, Spare profile.',
+  expect(text(note), 'the note in the brief’s words').toBe(
+    'Context, GPUs, layers, batch and cache are set for each Shadow of this model, in the instance profile that holds it:',
   )
+  const list = note.nextElementSibling as HTMLElement
   expect(
-    links(note),
+    [...list.querySelectorAll('li')].map((li) => text(li)),
+    'one item per Shadow, in order',
+  ).toEqual([`Main profile as ${MODEL}`, `Spare profile as ${MODEL}_cp01`])
+  expect(
+    links(list),
     'every instance profile is linked, not only the first',
   ).toEqual([
-    {
-      text: 'Main profile',
-      href: instanceProfileModelHref('default', MODEL),
-    },
-    {
-      text: 'Spare profile',
-      href: instanceProfileModelHref('unassigned', MODEL),
-    },
+    { text: 'Main profile', href: instanceProfileHref('default') },
+    { text: 'Spare profile', href: instanceProfileHref('unassigned') },
   ])
 })
 
-test('85.4: with no instance profile listing the model, the note says it runs nowhere and links Instance profiles', async () => {
+test('88.22 (replaces 85.4): with no Shadow the note says no instance profile serves the model and links Instance profiles', async () => {
   const { main } = await modelPage([])
-  const note = placementNote(main, 'No instance profile lists this model yet')
+  const note = placementNote(main, 'No instance profile serves this model yet')
   expect(text(note), 'the sentence in the brief’s words').toBe(
-    'No instance profile lists this model yet, so it runs nowhere: add it to one in Instance profiles, where its context, GPUs, layers, batch and cache are set.',
+    'No instance profile serves this model yet: add it to one in Instance profiles, which asks the name clients select. Until then it is only a template.',
   )
   expect(links(note), 'the link goes to the instance profiles list').toEqual([
     { text: 'Instance profiles', href: '#/profiles/instance' },
   ])
 })
 
-test('85.4: an instance profile whose name is not read is linked as Name not read', async () => {
-  const { main } = await modelPage(['default'], {
-    profileNames: { server: {}, instance: {}, model: {} },
-  })
-  const note = placementNote(
-    main,
-    'Context, GPUs, layers, batch and cache are set for this model in each instance profile that lists it:',
+test('88.22 (replaces 85.4): an instance profile whose name is not read is linked as Name not read', async () => {
+  const { main } = await modelPage(
+    ['default'],
+    { profileNames: { server: {}, instance: {}, model: {} } },
+    [{ profile: 'default', profileName: '', id: '5e6f7a8b', name: MODEL }],
   )
-  expect(links(note)).toEqual([
+  const list = placementNote(
+    main,
+    'Context, GPUs, layers, batch and cache are set for each Shadow of this model',
+  ).nextElementSibling as HTMLElement
+  expect(links(list)).toEqual([
     {
       text: (strings as Record<string, string>)['name-unread'],
-      href: instanceProfileModelHref('default', MODEL),
+      href: instanceProfileHref('default'),
     },
   ])
 })

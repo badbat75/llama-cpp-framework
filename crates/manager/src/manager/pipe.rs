@@ -87,7 +87,12 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// and `CreateInstanceProfileNamedCarrying`, each with its `As` form, the copy
 /// of an instance profile carrying only the entries a list names
 /// (ARCHITECTURE.md "The instance profile copy carries the chosen model profiles").
-pub const PROTOCOL: u32 = 14;
+/// 15 carries the PLAN.md step 31 change (Shadows, ARCHITECTURE.md "Shadows: a
+/// model profile is a template"): `AddInstanceProfileShadow` with its `As` form
+/// replaces `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`, which
+/// an older client's call now meets as an unknown method. The answer is the
+/// apply's answer with the new Shadow's `id`.
+pub const PROTOCOL: u32 = 15;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -167,13 +172,11 @@ enum Request {
     /// `from`, `profile`, `carry`: copies an instance profile, carrying only
     /// the listed entries.
     CopyInstanceProfileCarrying(String, String, Vec<String>, Option<Principal>),
-    /// `profile`, `model`: gives an instance profile a model profile.
-    AddInstanceProfileModel(String, String, Option<Principal>),
-    /// `profile`, `model`, `from_profile`, `from_model`: gives the instance
-    /// profile `profile` the model profile `model` holding exactly the
-    /// settings of the entry `[<from_profile>/<from_model>]` (PLAN.md step
-    /// 17).
-    AddInstanceProfileModelFrom(String, String, String, String, Option<Principal>),
+    /// `profile`, `original`, `name`, `from_profile`, `from_entry`: gives the
+    /// instance profile a Shadow of the model profile `original`, named `name`,
+    /// with the hardware keys of the entry `[<from_profile>/<from_entry>]` when
+    /// `from_profile` is not empty (STEP 31).
+    AddInstanceProfileShadow(String, String, String, String, String, Option<Principal>),
     /// `profile`, `model`: takes a model profile away from an instance profile.
     RemoveInstanceProfileModel(String, String, Option<Principal>),
     /// `profile`, `model`, `values`, `revision`: the keys of one entry of an
@@ -529,26 +532,20 @@ impl Request {
                 carry()?,
                 principal().map(Some)?,
             ),
-            "AddInstanceProfileModel" => {
-                Request::AddInstanceProfileModel(arg("profile")?, arg("model")?, None)
-            }
-            "AddInstanceProfileModelAs" => Request::AddInstanceProfileModel(
+            "AddInstanceProfileShadow" => Request::AddInstanceProfileShadow(
                 arg("profile")?,
-                arg("model")?,
-                principal().map(Some)?,
-            ),
-            "AddInstanceProfileModelFrom" => Request::AddInstanceProfileModelFrom(
-                arg("profile")?,
-                arg("model")?,
+                arg("original")?,
+                arg("name")?,
                 arg("from_profile")?,
-                arg("from_model")?,
+                arg("from_entry")?,
                 None,
             ),
-            "AddInstanceProfileModelFromAs" => Request::AddInstanceProfileModelFrom(
+            "AddInstanceProfileShadowAs" => Request::AddInstanceProfileShadow(
                 arg("profile")?,
-                arg("model")?,
+                arg("original")?,
+                arg("name")?,
                 arg("from_profile")?,
-                arg("from_model")?,
+                arg("from_entry")?,
                 principal().map(Some)?,
             ),
             "RemoveInstanceProfileModel" => {
@@ -1310,29 +1307,31 @@ where
         // An entry of the pool is the render of every instance running the
         // profile, so these two writes answer the apply as every save does
         // (IP3c, `ARCHITECTURE.md` "Convergence").
-        Request::AddInstanceProfileModel(profile, model, principal) => requester(caller, principal)
-            .and_then(|who| manager.add_instance_profile_model(&who, &profile, &model))
-            .and_then(|_| pool_answer(manager)),
-        // S17b: the copy is an add of the pool, so it answers the same apply
-        // as the add does (IP3c): the running instances the write moved, the
-        // rows it refused beside them.
-        Request::AddInstanceProfileModelFrom(
+        // STEP 31: the Shadow's id, with the apply's answer (IP3c).
+        Request::AddInstanceProfileShadow(
             profile,
-            model,
+            original,
+            name,
             from_profile,
-            from_model,
+            from_entry,
             principal,
         ) => requester(caller, principal)
             .and_then(|who| {
-                manager.add_instance_profile_model_from(
+                manager.add_instance_profile_shadow(
                     &who,
                     &profile,
-                    &model,
+                    &original,
+                    &name,
                     &from_profile,
-                    &from_model,
+                    &from_entry,
                 )
             })
-            .and_then(|_| pool_answer(manager)),
+            .and_then(|(id, _)| {
+                pool_answer(manager).map(|mut answer| {
+                    answer["id"] = json!(id);
+                    answer
+                })
+            }),
         Request::RemoveInstanceProfileModel(profile, model, principal) => {
             requester(caller, principal)
                 .and_then(|who| manager.remove_instance_profile_model(&who, &profile, &model))

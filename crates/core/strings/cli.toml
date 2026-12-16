@@ -904,3 +904,15 @@ node-set-gateway-restarted = "The gateway was restarted to run the new settings.
 # "LV: the log screen, read by a small observer service", "The bff: routes,
 # follow, download"): the log holds more than the file shows.
 log-download-cut = "The log was cut: it holds more lines than this file shows. A download carries at most {0} lines or {1} MiB."
+
+# An argument that names an entry where several Shadows of one model answer to
+# it (STEP 31): {0} lists their ids, comma separated; name one of them by its
+# id.
+instance-profile-model-several = "Several entries of the instance profile answer to that name: {0}. Name one of them by its id."
+# A copy that names a source entry with no source instance profile (STEP 31):
+# {0} is the entry.
+instance-profile-source-missing = "The copy names the entry {0} but no instance profile to copy it from: name the source profile too."
+
+# What `pai instance-profile add` prints first: the id the manager drew for the
+# Shadow and the name it took (STEP 31). {0} is the id, {1} the name.
+instance-profile-shadow-id = "The Shadow is {0}, named {1}."

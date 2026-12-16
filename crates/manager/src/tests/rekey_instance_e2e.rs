@@ -164,7 +164,7 @@ fn seed(root: &Path, record: &str) -> std::path::PathBuf {
     );
     write(
         "instance-profiles.ini",
-        "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\nctx-size = 1024\n",
+        "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 1024\n",
     );
     write(INSTANCES_FILE, record);
     config

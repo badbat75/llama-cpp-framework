@@ -212,15 +212,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ));
         }
         let pool = self.pool_text()?;
-        let holders = service::entry_profile_owners(&pool, profile);
+        let holders = service::shadow_holders(&pool, profile);
         if !holders.is_empty() {
-            let names: Vec<String> = holders
-                .iter()
-                .map(|id| service::instance_label(&pool, id))
-                .collect();
             return Err(ManagerError::Invalid(Refusal {
                 key: "model-profile-assigned",
-                values: vec![service::model_label(&text, profile), names.join(", ")],
+                values: vec![service::model_label(&text, profile), holders.join(", ")],
             }));
         }
         let sections = pai_core::ini::read_all(&dir.join("models.ini"));

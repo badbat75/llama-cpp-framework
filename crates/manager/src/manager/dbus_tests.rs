@@ -926,7 +926,7 @@ pub(crate) fn manager_dbus_e2e() {
         .expect("write the migrated record");
         std::fs::write(
             sys.join("instance-profiles.ini"),
-            "[default]\nServerProfile = default\n\n[default/Qwen3.8-27B]\nctx-size = 1024\n",
+            "[default]\nServerProfile = default\n\n[default/Qwen3.8-27B]\nsame-as = Qwen3.8-27B\nctx-size = 1024\n",
         )
         .expect("write the instance profiles");
         let c = core(true, &[]);
@@ -2623,7 +2623,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
-    let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\n\n[unassigned]\nServerProfile = default\n";
+    let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\n\n[unassigned]\nServerProfile = default\n";
     let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 23620\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
     std::fs::write(sys.join("instances.ini"), record_seed).expect("record");
@@ -2755,8 +2755,12 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             call(&client, "CreateInstanceProfile", &("edge", "lab"))
                 .expect_err("CreateInstanceProfile"),
             call(&client, "DeleteInstanceProfile", &("edge",)).expect_err("DeleteInstanceProfile"),
-            call(&client, "AddInstanceProfileModel", &("default", "beta"))
-                .expect_err("AddInstanceProfileModel"),
+            call(
+                &client,
+                "AddInstanceProfileShadow",
+                &("default", "beta", "beta", "", ""),
+            )
+            .expect_err("AddInstanceProfileShadow"),
             call(&client, "RemoveInstanceProfileModel", &("default", "beta"))
                 .expect_err("RemoveInstanceProfileModel"),
             call(&client, "SetInstanceProfile", &("lab", "default", "REV"))
@@ -2865,11 +2869,19 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         assert_eq!(record(), record_seed, "the create writes no record");
 
         // The entry add and remove.
-        let e = call(&client, "AddInstanceProfileModel", &("nope", "alpha"))
-            .expect_err("an entry of no profile");
+        let e = call(
+            &client,
+            "AddInstanceProfileShadow",
+            &("nope", "alpha", "alpha", "", ""),
+        )
+        .expect_err("an entry of no profile");
         assert_eq!(e.0, err_name("NoInstanceProfile"), "{e:?}");
-        let e = call(&client, "AddInstanceProfileModel", &("default", "nope"))
-            .expect_err("an entry of no model profile");
+        let e = call(
+            &client,
+            "AddInstanceProfileShadow",
+            &("default", "nope", "nope", "", ""),
+        )
+        .expect_err("an entry of no model profile");
         assert_eq!(e.0, err_name("Invalid"), "{e:?}");
         assert_eq!(
             Refusal::decode(&e.1),
@@ -2878,27 +2890,29 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             e.1
         );
         let before = pool();
-        let r = call(&client, "AddInstanceProfileModel", &("default", "beta"))
-            .expect("AddInstanceProfileModel of beta");
-        // The reply of a save that re-renders is the design's answer object
-        // (IP3c, `ARCHITECTURE.md` "Convergence"): `a{sv}` with `running` and
-        // `notConverged`. IP4f retired the two verbs that answered it here, so
-        // the shape is pinned on a verb that stays.
+        let r = call(
+            &client,
+            "AddInstanceProfileShadow",
+            &("default", "beta", "beta", "", ""),
+        )
+        .expect("AddInstanceProfileShadow of beta");
+        // STEP 31: the Shadow add answers the new id and the affected answer
+        // (`(sa{sv})`: the apply's `running` and `notConverged`), not the answer
+        // object of the retired add.
         assert_eq!(
             r.body().signature().to_string(),
-            "a{sv}",
-            "a re-rendering save answers the answer object, not the unit"
+            "(sa{sv})",
+            "the Shadow add answers its id and the affected answer"
         );
-        let answer: std::collections::BTreeMap<String, zbus::zvariant::OwnedValue> =
-            r.body().deserialize().expect("the answer object decodes");
+        let (beta, _running): (
+            String,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        ) = r.body().deserialize().expect("the Shadow's id decodes");
         assert!(
-            answer.contains_key("running") && answer.contains_key("notConverged"),
-            "the answer carries the ids it moved and the rows it refused: {answer:?}"
-        );
-        assert_eq!(
-            pool(),
-            pai_core::instance_profiles::add_entry(&before, "default", "beta"),
-            "the empty entry section is appended"
+            pool().starts_with(&before)
+                && pai_core::instance_profiles::shadows_of(&pool(), "beta")
+                    .contains(&("default".to_string(), beta.clone())),
+            "the Shadow is appended under the id the add drew, every byte before it the file's own"
         );
         let render = std::fs::read_to_string(sys.join("models@default.ini")).expect("render");
         assert!(
@@ -2916,7 +2930,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             "the entry section is cut out, every other byte kept"
         );
         assert!(
-            pool().contains("[default/beta]"),
+            pool().contains(&format!("[default/{beta}]")),
             "the removal leaves the profile's other entries: {}",
             pool()
         );
@@ -3159,14 +3173,20 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             "(sass)",
             "the `As` read answers the same shape"
         );
-        call(
+        let (gamma, _): (
+            String,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        ) = call(
             &client,
-            "AddInstanceProfileModelAs",
-            &("alice", "edge-as", "gamma"),
+            "AddInstanceProfileShadowAs",
+            &("alice", "edge-as", "gamma", "gamma", "", ""),
         )
-        .expect("AddInstanceProfileModelAs");
+        .expect("AddInstanceProfileShadowAs")
+        .body()
+        .deserialize()
+        .expect("the Shadow's id decodes");
         assert!(
-            pool().contains("[edge-as/gamma]"),
+            pool().contains(&format!("[edge-as/{gamma}]")),
             "the member's entry add wrote: {}",
             pool()
         );
@@ -3225,7 +3245,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         }
         assert!(
-            pool().contains("[edge-as/gamma]"),
+            pool().contains(&format!("[edge-as/{gamma}]")),
             "nothing was written for a principal outside pai: {}",
             pool()
         );
@@ -3247,10 +3267,10 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
                 .expect_err("DeleteInstanceProfileAs not from the bff"),
             call(
                 &client,
-                "AddInstanceProfileModelAs",
-                &("alice", "default", "beta"),
+                "AddInstanceProfileShadowAs",
+                &("alice", "default", "beta", "beta", "", ""),
             )
-            .expect_err("AddInstanceProfileModelAs not from the bff"),
+            .expect_err("AddInstanceProfileShadowAs not from the bff"),
             call(
                 &client,
                 "RemoveInstanceProfileModelAs",
@@ -3335,7 +3355,7 @@ pub(crate) fn manager_dbus_model_profiles_e2e() {
     const RECORD: &str = "[default]\nInstanceProfile = gpu\nPort = 8080\n\n[lan-2]\nInstanceProfile = gpu\nPort = 8081\n";
     // The instance profiles: the entries ARE the model list. `gpu` lists two of
     // the pool's models, each in the other letter case; `plain` lists none.
-    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\n\n[gpu/TWO-PLACES]\n\n[plain]\nServerProfile = plain\n";
+    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\nsame-as = On-One\n\n[gpu/TWO-PLACES]\nsame-as = TWO-PLACES\n\n[plain]\nServerProfile = plain\n";
     std::fs::write(sys.join("instances.ini"), RECORD).expect("record");
     std::fs::write(sys.join("instance-profiles.ini"), PROFILES).expect("instance profiles");
     for name in ["gpu", "plain"] {
@@ -5004,7 +5024,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 14),
+            (env!("CARGO_PKG_VERSION").to_string(), 15),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -6225,7 +6245,7 @@ pub(crate) fn manager_dbus_s17b_model_from_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
-    let pool_seed = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nn-gpu-layers = 20\ndevice = ROCm1\n";
+    let pool_seed = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nsame-as = f6e5d4c3\nn-gpu-layers = 20\ndevice = ROCm1\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
     std::fs::write(
         sys.join("server@srv1.ini"),
@@ -6327,27 +6347,28 @@ pub(crate) fn manager_dbus_s17b_model_from_e2e() {
     {
         let c = core();
         let (_server, client) = connect(&c, Some(":1.42"));
+        // STEP 31: the copy is a Shadow add from the source entry; it answers
+        // the new Shadow's id and the affected answer (`(sa{sv})`).
         let r = call(
             &client,
-            "AddInstanceProfileModelFrom",
-            &("gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+            "AddInstanceProfileShadow",
+            &("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3"),
         )
-        .expect("AddInstanceProfileModelFrom");
-        // The reply of a save that re-renders is the answer object (IP3c):
-        // `a{sv}` with `running` and `notConverged`, as the add's is.
+        .expect("AddInstanceProfileShadow");
         assert_eq!(
             r.body().signature().to_string(),
-            "a{sv}",
-            "the copy answers the answer object, not the unit"
+            "(sa{sv})",
+            "the copy answers its id and the affected answer"
         );
-        let answer: std::collections::BTreeMap<String, zbus::zvariant::OwnedValue> =
-            r.body().deserialize().expect("the answer object decodes");
-        assert!(
-            answer.contains_key("running") && answer.contains_key("notConverged"),
-            "the answer carries the ids it moved and the rows it refused: {answer:?}"
-        );
+        let (shadow, _): (
+            String,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        ) = r.body().deserialize().expect("the Shadow's id decodes");
         assert_eq!(
-            pai_core::ini::section_keys(&pool(), "gpu/b2c3d4e5"),
+            pai_core::ini::section_keys(&pool(), &format!("gpu/{shadow}"))
+                .into_iter()
+                .filter(|(k, _)| k != "same-as" && k != "display-name")
+                .collect::<Vec<_>>(),
             vec![
                 ("n-gpu-layers".to_string(), "20".to_string()),
                 ("device".to_string(), "ROCm1".to_string()),
@@ -6364,8 +6385,8 @@ pub(crate) fn manager_dbus_s17b_model_from_e2e() {
         let before = pool();
         let e = call(
             &client,
-            "AddInstanceProfileModelFrom",
-            &("gpu", "a1b2c3d4", "src", "ghost"),
+            "AddInstanceProfileShadow",
+            &("gpu", "a1b2c3d4", "a1b2c3d4", "src", "ghost"),
         )
         .expect_err("a source model the source profile does not list");
         assert_eq!(e.0, err_name("Invalid"), "{e:?}");
@@ -6382,14 +6403,20 @@ pub(crate) fn manager_dbus_s17b_model_from_e2e() {
     {
         let c = core_bff();
         let (_server, client) = connect(&c, Some(":1.9"));
-        call(
+        let (shadow, _): (
+            String,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        ) = call(
             &client,
-            "AddInstanceProfileModelFromAs",
-            &("alice", "gpu", "a1b2c3d4", "src", "f6e5d4c3"),
+            "AddInstanceProfileShadowAs",
+            &("alice", "gpu", "a1b2c3d4", "a1b2c3d4", "src", "f6e5d4c3"),
         )
-        .expect("AddInstanceProfileModelFromAs for a member of pai");
+        .expect("AddInstanceProfileShadowAs for a member of pai")
+        .body()
+        .deserialize()
+        .expect("the Shadow's id decodes");
         assert_eq!(
-            key_of(&pool(), "gpu/a1b2c3d4", "n-gpu-layers").as_deref(),
+            key_of(&pool(), &format!("gpu/{shadow}"), "n-gpu-layers").as_deref(),
             Some("20"),
             "the member's copy wrote: {}",
             pool()
@@ -6403,20 +6430,109 @@ pub(crate) fn manager_dbus_s17b_model_from_e2e() {
         let before = pool();
         let e = call(
             &client,
-            "AddInstanceProfileModelFromAs",
-            &("alice", "gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+            "AddInstanceProfileShadowAs",
+            &("alice", "gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3"),
         )
-        .expect_err("AddInstanceProfileModelFromAs not from the bff");
+        .expect_err("AddInstanceProfileShadowAs not from the bff");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         let c = core_bff();
         let (_server, client) = connect(&c, Some(":1.9"));
         let e = call(
             &client,
-            "AddInstanceProfileModelFromAs",
-            &("bob", "gpu", "b2c3d4e5", "src", "f6e5d4c3"),
+            "AddInstanceProfileShadowAs",
+            &("bob", "gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3"),
         )
-        .expect_err("AddInstanceProfileModelFromAs for a principal outside pai");
+        .expect_err("AddInstanceProfileShadowAs for a principal outside pai");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         assert_eq!(pool(), before, "the refused copies wrote nothing");
     }
+}
+
+/// STEP 31 slice 2 (b), the bus: `AddInstanceProfileShadow` is exported and
+/// answers `(shadow id, affected)`: the Shadow's generated id, then the same
+/// `a{sv}` of `running` and `notConverged` the old `AddInstanceProfileModel`
+/// answered on the bus (so a bus client loses nothing the pipe answers), and the
+/// retired `AddInstanceProfileModel` is no method on the bus.
+#[cfg(test)]
+pub(crate) fn sh2b_bus_shadow_add_e2e() {
+    use super::super::service::fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    use zbus::blocking::connection::Builder;
+    use zbus::blocking::Connection;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[gpu]\nServerProfile = srv1\n\n",
+    )
+    .expect("pool");
+    std::fs::write(
+        sys.join("server@srv1.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@srv1.ini");
+    std::fs::write(
+        sys.join("models.ini"),
+        "[b2c3d4e5]\ndisplay-name = GPU model\n",
+    )
+    .expect("models.ini");
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new()),
+    );
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let iface = ManagerInterface::new(core.clone());
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(OBJECT_PATH, iface)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let client: Connection = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(Duration::from_secs(10))
+        .build()
+        .expect("client connection");
+    client.inner().set_unique_name(":1.9").expect("unique name");
+    let _server = server.join().expect("server thread");
+
+    let reply = call(
+        &client,
+        "AddInstanceProfileShadow",
+        &("gpu", "b2c3d4e5", "Qwen", "", ""),
+    )
+    .expect("STEP 31 (b): the bus exports the Shadow add");
+    let (id, affected): (
+        String,
+        std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+    ) = body(&reply);
+    assert!(
+        pai_core::ids::is_generated_id(&id),
+        "STEP 31 (b): the bus answers the Shadow's generated id: {id}"
+    );
+    let mut keys: Vec<&str> = affected.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["notConverged", "running"],
+        "STEP 31 (b): the bus answers the apply's `running` and `notConverged` beside the id: {affected:?}"
+    );
+    let retired = call(&client, "AddInstanceProfileModel", &("gpu", "b2c3d4e5"))
+        .expect_err("AddInstanceProfileModel is retired");
+    assert_eq!(
+        retired.0, "org.freedesktop.DBus.Error.UnknownMethod",
+        "STEP 31 (b): the retired add is no method on the bus: {retired:?}"
+    );
 }

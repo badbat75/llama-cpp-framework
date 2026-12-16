@@ -1,9 +1,10 @@
 // Brief 81 (slice S17e, fe/briefs/81-model-entry-start-from.md): the add model
 // form's "Start from" choice and its source picker. One test per criterion,
-// 81.1 to 81.12; the test name cites the criterion. The fixture is the office
-// profile page with a copy-source pool of four rows (two named profiles whose
-// pairs are offered, one unnamed profile and one unnamed model whose pairs are
-// dropped) and an explicit names store, so every option text is a name.
+// 81.1 to 81.12; the test name cites the criterion. Brief 88.10 (slice 88a)
+// changed the picker: it lists this profile's own rows by their names, so the
+// copy tests read the office page's rows (COPY_ROWS), and 88.10's no-read pin
+// replaces the 81.2 read tests. The fixture has an explicit names store, so
+// every option text is a name.
 //
 // What jsdom cannot see is left to the designer's `fe/ux` run: the responsive
 // geometry of 81.11 and the arrow-key radio movement of 81.10 (native browser
@@ -43,10 +44,15 @@ import {
 const PROFILE = 'office'
 const READ = `/api/profiles/instance/${PROFILE}`
 const MODELS_POST = `${READ}/models`
-/** The copy-source read: the pool, issued at each opening of the form (81.2). */
+/** The instance profile pool's read: the opening sends none (88.10). */
 const POOL_READ = '/api/profiles/instance'
-/** The pair separator: U+00B7 with a space on each side (81.3). */
-const SEP = ' \u00B7 '
+/** The office's rows as the copy takes them (88.10): three Shadows, each named
+ *  as it is served. The copy's source is the row's Shadow id. */
+const COPY_ROWS = [
+  { id: 's1', name: 'M1', shadowOf: { id: 'm1', name: 'M1' }, keys: 0 },
+  { id: 's2', name: 'M1_cp01', shadowOf: { id: 'm1', name: 'M1' }, keys: 0 },
+  { id: 's3', name: 'M3', shadowOf: { id: 'm3', name: 'M3' }, keys: 0 },
+]
 
 const SERVERS: ServerProfile[] = [{ id: 'default', tags: [], port: 8080 }]
 
@@ -104,14 +110,8 @@ function doc(over: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
-/** The reads answer these rows in order, the last one for ever after. */
-function readsInOrder(rows: Record<string, unknown>[]) {
-  let n = 0
-  return () => reply(200, rows[Math.min(n++, rows.length - 1)] ?? doc())
-}
-
-/** The pair name a select option shows: `<profile> · <model>`. */
-const pairText = (profile: string, model: string) => `${profile}${SEP}${model}`
+/** The office page's read with COPY_ROWS (88.10). */
+const copyRead = () => reply(200, doc({ models: COPY_ROWS }))
 
 beforeEach(() => startAt(instanceProfileHref(PROFILE)))
 
@@ -275,7 +275,7 @@ function poolReads(bff: ReturnType<typeof fakeBff>): number {
 
 // ── 81.1: the fieldset ──────────────────────────────────────────────────
 
-test('81.1: after the + the form holds the Model profile field, the Start from fieldset, the CopyField and one .save-actions row with a primary Add and a Cancel, the two native radios named by their labels with the defaults checked, and the copy radio only with a named pair', async () => {
+test('81.1: after the + the form holds the Model profile field, the Start from fieldset, the CopyField and one .save-actions row with a primary Add and a Cancel, the two native radios named by their labels with the defaults checked, and the copy radio only with a row to copy (88.10)', async () => {
   const { main } = await loaded()
   const s = await modelsSection(main)
   const form = await openAdd(s)
@@ -324,158 +324,41 @@ test('81.1: after the + the form holds the Model profile field, the Start from f
     radios.map((r) => r.checked),
     'the defaults radio is checked on open',
   ).toEqual([true, false])
-  // The copy radio is in the DOM only with a named pair: an empty pool leaves
-  // no fieldset at all, so the form is exactly what it is today.
+  // The copy radio is in the DOM only with a row to copy (88.10): a profile
+  // with no row has no fieldset, so its form is what it is today.
   cleanup()
-  const empty = await loaded({ instanceProfiles: [] })
+  const empty = await loaded({
+    instanceProfile: () => reply(200, doc({ models: [] })),
+  })
   const emptyForm = await openAdd(await modelsSection(empty.main))
   await quiet(empty.bff)
   expect(
     within(emptyForm).queryByRole('group', {
       name: en('model-profile-start-from'),
     }),
-    'no named pair: no fieldset, the form as today',
+    'no row to copy: no fieldset, the form as today',
   ).toBeNull()
   expect(
     within(emptyForm).queryAllByRole('radio'),
-    'no named pair: no radio',
+    'no row to copy: no radio',
   ).toHaveLength(0)
 })
 
-// ── 81.2: the read ──────────────────────────────────────────────────────
+// ── 88.10: the rows, no read of the pool ────────────────────────────────
 
-test('81.2: opening the form sends one GET /api/profiles/instance, closing sends none more, and reopening sends one again', async () => {
+test("88.10: opening the form sends no read of the instance profile pool: the copy choice lists this profile's own rows, so there is nothing to read", async () => {
   const { bff, main } = await loaded()
   const s = await modelsSection(main)
-  expect(poolReads(bff), 'the page itself reads no pool').toBe(0)
-  const form = await openAdd(s)
-  await within(form).findByRole('group', {
-    name: en('model-profile-start-from'),
-  })
-  await quiet(bff)
-  expect(poolReads(bff), 'one read at the opening').toBe(1)
-  press(cancelVerb(form))
-  await flushTasks()
-  await quiet(bff)
-  expect(poolReads(bff), 'closing sends none more').toBe(1)
+  const before = poolReads(bff)
   await openAdd(s)
   await quiet(bff)
-  expect(poolReads(bff), 'reopening reads again').toBe(2)
-})
-
-test('81.2: while the read is pending the form is exactly as today, and the radio appears once it answers, without a failure line anywhere', async () => {
-  const gate = deferred()
-  const { bff, main } = await loaded({
-    instanceProfiles: () => gate.promise,
-  })
-  const s = await modelsSection(main)
-  const form = await openAdd(s)
-  await waitFor(() => expect(poolReads(bff)).toBe(1))
-  expect(
-    within(form).queryByRole('group', { name: en('model-profile-start-from') }),
-    'pending: no fieldset',
-  ).toBeNull()
-  expect(
-    within(form).queryAllByRole('radio'),
-    'pending: no radio',
-  ).toHaveLength(0)
-  expect(copySelectIn(form), 'pending: no CopyField').toBeNull()
-  expect(
-    within(form).queryAllByRole('alert'),
-    'pending: no failure line',
-  ).toHaveLength(0)
-  gate.resolve(reply(200, { rows: POOL }))
-  await within(form).findByRole('group', {
-    name: en('model-profile-start-from'),
-  })
-  expect(
-    within(form).queryAllByRole('alert'),
-    'the answered read leaves no failure line',
-  ).toHaveLength(0)
-})
-
-test('81.2: a failed read, a malformed body, a 401 and a 403 each leave the form as today with no failure text, and the plain add is unaffected', async () => {
-  const cases: [string, BffOptions][] = [
-    ['a failed read', { instanceProfiles: () => reply(503, {}) }],
-    ['a malformed body', { instanceProfiles: () => reply(200, { rows: 42 }) }],
-    [
-      'a 401',
-      {
-        instanceProfiles: () =>
-          reply(401, { key: 'session-required', args: [] }),
-      },
-    ],
-    [
-      'a 403',
-      {
-        instanceProfiles: () =>
-          reply(403, { key: 'session-not-administrator', args: [] }),
-      },
-    ],
-  ]
-  for (const [label, options] of cases) {
-    const { bff, main } = await loaded(options)
-    const s = await modelsSection(main)
-    const form = await openAdd(s)
-    await quiet(bff)
-    expect(
-      within(form).queryByRole('group', {
-        name: en('model-profile-start-from'),
-      }),
-      `${label}: no fieldset`,
-    ).toBeNull()
-    expect(copySelectIn(form), `${label}: no CopyField`).toBeNull()
-    expect(
-      within(form).queryAllByRole('alert'),
-      `${label}: no failure line`,
-    ).toHaveLength(0)
-    // The plain add is unaffected: the form is exactly as today and works, so a
-    // plain add still posts {model} (a source-read 401 signs nobody out).
-    choose(modelSelect(form), 'm1')
-    press(addVerb(form))
-    await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
-    expect(
-      sentAdd(bff)[0],
-      `${label}: the plain add still posts {model}`,
-    ).toEqual({ model: 'm1' })
-    cleanup()
-  }
-})
-
-test('81.2: after a 201 with the form closed no pool read is sent until the next opening', async () => {
-  const { bff, main } = await loaded({
-    instanceProfile: readsInOrder([
-      doc({ models: [{ id: 'm3', keys: 0 }] }),
-      doc({
-        models: [
-          { id: 'm3', keys: 0 },
-          { id: 'm1', keys: 0 },
-        ],
-      }),
-    ]),
-    instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [] }),
-  })
-  const s = await modelsSection(main)
-  const form = await openAdd(s)
-  await within(form).findByRole('group', {
-    name: en('model-profile-start-from'),
-  })
-  choose(modelSelect(form), 'm1')
-  press(addVerb(form))
-  await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
-  await flushTasks(8)
-  await quiet(bff)
-  expect(poolReads(bff), 'the opening read stands, the 201 adds none').toBe(1)
-  await openAdd(s)
-  await quiet(bff)
-  expect(poolReads(bff), 'the next opening reads again').toBe(2)
+  expect(poolReads(bff), 'no pool read at the opening').toBe(before)
 })
 
 // ── 81.3: the list and the select ───────────────────────────────────────
 
-test('81.3: the copy select offers the named pairs in the pool and file order as names, the choose option first with an empty value, drops a pair missing either name, and is the CopyField with its label and About hint', async () => {
-  const { main } = await loaded()
+test("81.3: the copy select lists this profile's rows by their names, the choose option first with an empty value, and is the CopyField with the label Shadow to copy and the About hint (88.10)", async () => {
+  const { main } = await loaded({ instanceProfile: copyRead })
   const s = await modelsSection(main)
   const form = await openAdd(s)
   await within(form).findByRole('group', {
@@ -485,25 +368,14 @@ test('81.3: the copy select offers the named pairs in the pool and file order as
   const pick = copySelect(form)
   expect(
     [...pick.options].map((o) => (o.textContent ?? '').trim()),
-    'the choose option, then the named pairs in order',
-  ).toEqual([
-    en('instance-profile-models-copy-choose'),
-    pairText('A', 'M1'),
-    pairText('A', 'M2'),
-    pairText('B', 'M3'),
-  ])
+    'the choose option, then the rows by their names',
+  ).toEqual([en('instance-profile-models-copy-choose'), 'M1', 'M1_cp01', 'M3'])
   expect(pick.options[0]!.value, 'the choose option has no value').toBe('')
-  const texts = [...pick.options].map((o) => o.textContent ?? '')
-  expect(
-    texts.some((t) => t.includes('p3') || t.includes('m9') || t.includes('D')),
-    'a pair missing a name is not offered, and no id is shown',
-  ).toBe(false)
-  // The label and the About hint.
   const label = [...form.querySelectorAll('label')].find(
     (l) =>
       (l.textContent ?? '').trim() === en('instance-profile-models-copy-from'),
   )
-  expect(label, 'the label is Model entry to copy').toBeTruthy()
+  expect(label, 'the label is Shadow to copy').toBeTruthy()
   expect(label!.getAttribute('for'), 'the label names the select').toBe(pick.id)
   const described = (pick.getAttribute('aria-describedby') ?? '')
     .split(/\s+/)
@@ -517,8 +389,8 @@ test('81.3: the copy select offers the named pairs in the pool and file order as
 
 // ── 81.4: switching ─────────────────────────────────────────────────────
 
-test('81.4: checking copy and picking a pair then checking the defaults keeps the pair, moves no focus and sends nothing, and the CopyField stays mounted behind hidden', async () => {
-  const { bff, main } = await loaded()
+test('81.4: checking copy and picking a row then checking the defaults keeps the row, moves no focus and sends nothing, and the CopyField stays mounted behind hidden', async () => {
+  const { bff, main } = await loaded({ instanceProfile: copyRead })
   const s = await modelsSection(main)
   const form = await openAdd(s)
   await within(form).findByRole('group', {
@@ -528,7 +400,7 @@ test('81.4: checking copy and picking a pair then checking the defaults keeps th
   const defaults = radio(form, 'instance-profile-models-source-defaults')
   press(copy)
   const pick = copySelect(form)
-  pickOption(pick, pairText('A', 'M1'))
+  pickOption(pick, 'M1')
   const kept = pick.value
   press(defaults)
   expect(document.activeElement, 'the switch to defaults moves no focus').toBe(
@@ -537,20 +409,24 @@ test('81.4: checking copy and picking a pair then checking the defaults keeps th
   const hidden = copySelectIn(form)
   expect(hidden, 'the CopyField stays mounted behind hidden').not.toBeNull()
   expect(isHidden(hidden), 'and it is hidden').toBe(true)
-  expect(hidden!.value, 'the pair is kept').toBe(kept)
+  expect(hidden!.value, 'the row is kept').toBe(kept)
   await quiet(bff)
   expect(sentAdd(bff), 'switching sends nothing').toEqual([])
   press(copy)
   expect(document.activeElement, 'the switch to copy moves no focus').toBe(copy)
-  expect(copySelect(form).value, 'checking copy again shows the pair').toBe(
-    kept,
-  )
+  expect(copySelect(form).value, 'checking copy again shows the row').toBe(kept)
 })
 
-test('81.4, 81.5 (S17e review D1): after checking copy, picking a pair and switching back to the defaults, Add posts {model} alone and the status is instance-profile-model-added, never the copied line', async () => {
+test('81.4, 81.5 (S17e review D1): after checking copy, picking a row and switching back to the defaults, Add posts the model and its name alone and the status is instance-profile-model-added, never the copied line', async () => {
   const { bff, main } = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [] }),
+      reply(201, {
+        id: 'n1',
+        name: 'M1_cp02',
+        running: [],
+        notConverged: [],
+      }),
   })
   const s = await modelsSection(main)
   const form = await openAdd(s)
@@ -558,24 +434,26 @@ test('81.4, 81.5 (S17e review D1): after checking copy, picking a pair and switc
     name: en('model-profile-start-from'),
   })
   press(radio(form, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(form), pairText('A', 'M1'))
+  pickOption(copySelect(form), 'M1')
   press(radio(form, 'instance-profile-models-source-defaults'))
   choose(modelSelect(form), 'm1')
   press(addVerb(form))
   await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
   expect(
     sentAdd(bff)[0],
-    'the kept pair posts nothing: the body is the model alone',
-  ).toEqual({ model: 'm1' })
+    'the kept row posts nothing: the body is the model and its name',
+  ).toEqual({ model: 'm1', name: 'M1_cp02' })
   await flushTasks(8)
-  const status = within(s).getByText(en('instance-profile-model-added', 'M1'))
+  const status = within(s).getByText(
+    en('instance-profile-model-added', 'M1_cp02'),
+  )
   expect(
     status.closest('[role="status"]'),
     'the status is the added line',
   ).not.toBeNull()
   expect(
     within(s).queryByText(
-      en('instance-profile-model-added-copied', 'M1', pairText('A', 'M1')),
+      en('instance-profile-model-added-copied', 'M1_cp02', 'M1'),
     ),
     'the copied line is never shown',
   ).toBeNull()
@@ -650,19 +528,12 @@ test('81.5: Add with no model chosen says field-error-choose under the model sel
   ).not.toBe('true')
 })
 
-test('81.5: a plain add posts {model} and a copy posts {model, fromProfile, fromModel} with the selected pair ids and nothing else', async () => {
+test("81.5: a plain add posts the model and its name, and a copy posts them with fromProfile and fromModel, the row's Shadow id (88.4, 88.10)", async () => {
+  const added = () =>
+    reply(201, { id: 'n1', name: 'M1_cp02', running: [], notConverged: [] })
   const plain = await loaded({
-    instanceProfile: readsInOrder([
-      doc({ models: [{ id: 'm3', keys: 0 }] }),
-      doc({
-        models: [
-          { id: 'm3', keys: 0 },
-          { id: 'm1', keys: 0 },
-        ],
-      }),
-    ]),
-    instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [] }),
+    instanceProfile: copyRead,
+    instanceProfileModelAdd: added,
   })
   const plainForm = await openAdd(await modelsSection(plain.main))
   await within(plainForm).findByRole('group', {
@@ -671,22 +542,14 @@ test('81.5: a plain add posts {model} and a copy posts {model, fromProfile, from
   choose(modelSelect(plainForm), 'm1')
   press(addVerb(plainForm))
   await waitFor(() => expect(sentAdd(plain.bff)).toHaveLength(1))
-  expect(sentAdd(plain.bff)[0], 'the plain body is the model alone').toEqual({
-    model: 'm1',
-  })
+  expect(
+    sentAdd(plain.bff)[0],
+    'the plain body is the model and its name',
+  ).toEqual({ model: 'm1', name: 'M1_cp02' })
   cleanup()
   const copy = await loaded({
-    instanceProfile: readsInOrder([
-      doc({ models: [{ id: 'm3', keys: 0 }] }),
-      doc({
-        models: [
-          { id: 'm3', keys: 0 },
-          { id: 'm1', keys: 0 },
-        ],
-      }),
-    ]),
-    instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [] }),
+    instanceProfile: copyRead,
+    instanceProfileModelAdd: added,
   })
   const copyForm = await openAdd(await modelsSection(copy.main))
   await within(copyForm).findByRole('group', {
@@ -694,19 +557,21 @@ test('81.5: a plain add posts {model} and a copy posts {model, fromProfile, from
   })
   choose(modelSelect(copyForm), 'm1')
   press(radio(copyForm, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(copyForm), pairText('A', 'M2'))
+  pickOption(copySelect(copyForm), 'M3')
   press(addVerb(copyForm))
   await waitFor(() => expect(sentAdd(copy.bff)).toHaveLength(1))
-  expect(sentAdd(copy.bff)[0], 'the copy body carries the pair ids').toEqual({
+  expect(sentAdd(copy.bff)[0], 'the copy body carries the row ids').toEqual({
     model: 'm1',
-    fromProfile: 'p1',
-    fromModel: 'm2',
+    name: 'M1_cp02',
+    fromProfile: PROFILE,
+    fromModel: 's3',
   })
 })
 
 test('81.5: while the add is in flight the copy select is aria-disabled and keeps its value on a refusal', async () => {
   const gate = deferred()
   const { main } = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () => gate.promise,
   })
   const s = await modelsSection(main)
@@ -717,7 +582,7 @@ test('81.5: while the add is in flight the copy select is aria-disabled and keep
   choose(modelSelect(form), 'm1')
   press(radio(form, 'instance-profile-models-source-copy'))
   const pick = copySelect(form)
-  pickOption(pick, pairText('A', 'M1'))
+  pickOption(pick, 'M1')
   const kept = pick.value
   press(addVerb(form))
   await waitFor(() =>
@@ -768,8 +633,9 @@ test('81.5, states table (S17e review D2): while the add is in flight the Add an
 
 // ── 81.6: the source refusals ───────────────────────────────────────────
 
-test('81.6: a 422 no-instance-profile-named with field from shows its words under the copy select, marks it and focuses it once rendered, and leaves the radio on copy and the pair kept', async () => {
+test('81.6: a 422 no-instance-profile-named with field from shows its words under the copy select, marks it and focuses it once rendered, and leaves the radio on copy and the row kept', async () => {
   const { main } = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
       reply(422, {
         key: 'no-instance-profile-named',
@@ -785,7 +651,7 @@ test('81.6: a 422 no-instance-profile-named with field from shows its words unde
   choose(modelSelect(form), 'm1')
   press(radio(form, 'instance-profile-models-source-copy'))
   const pick = copySelect(form)
-  pickOption(pick, pairText('A', 'M1'))
+  pickOption(pick, 'M1')
   const kept = pick.value
   const text = en('api-no-instance-profile-named')
   const at = watchFocus(pick, form, text)
@@ -802,19 +668,20 @@ test('81.6: a 422 no-instance-profile-named with field from shows its words unde
     radio(form, 'instance-profile-models-source-copy').checked,
     'the radio stays on copy',
   ).toBe(true)
-  expect(copySelectIn(form)!.value, 'the pair is kept').toBe(kept)
+  expect(copySelectIn(form)!.value, 'the row is kept').toBe(kept)
   expect(
     within(form).queryAllByRole('alert'),
     'the field error is not the form alert',
   ).toHaveLength(0)
 })
 
-test('81.6: a 422 no-instance-profile-model with field from shows api-no-instance-profile-model with the selected pair model name, not any arg the reply carries', async () => {
+test("81.6: a 422 no-instance-profile-model with field from shows api-no-instance-profile-model with the selected row's name, not any arg the reply carries", async () => {
   const { main } = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
       reply(422, {
         key: 'no-instance-profile-model',
-        args: ['p1', 'm2'],
+        args: ['office', 'm1'],
         field: 'from',
       }),
   })
@@ -825,22 +692,23 @@ test('81.6: a 422 no-instance-profile-model with field from shows api-no-instanc
   })
   choose(modelSelect(form), 'm1')
   press(radio(form, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(form), pairText('A', 'M2'))
+  pickOption(copySelect(form), 'M3')
   press(addVerb(form))
-  const text = en('api-no-instance-profile-model', 'M2')
+  const text = en('api-no-instance-profile-model', 'M3')
   const error = await within(form).findByText(text)
   expect(
     before(copySelect(form), error),
     'the words are under the copy select',
   ).toBe(true)
   expect(
-    within(form).queryByText(en('api-no-instance-profile-model', 'm2')),
+    within(form).queryByText(en('api-no-instance-profile-model', 'm1')),
     'the model id (an arg) is never shown',
   ).toBeNull()
 })
 
 test('81.6: another key with field from shows api-other, and a no-instance-profile-named with no field still shows the target profile words in the section alert', async () => {
   const other = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
       reply(422, { key: 'some-other-key', args: [], field: 'from' }),
   })
@@ -850,7 +718,7 @@ test('81.6: another key with field from shows api-other, and a no-instance-profi
   })
   choose(modelSelect(otherForm), 'm1')
   press(radio(otherForm, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(otherForm), pairText('A', 'M1'))
+  pickOption(copySelect(otherForm), 'M1')
   press(addVerb(otherForm))
   expect(
     await within(otherForm).findByText(en('api-other', 'some-other-key')),
@@ -858,6 +726,7 @@ test('81.6: another key with field from shows api-other, and a no-instance-profi
   ).toBeTruthy()
   cleanup()
   const target = await loaded({
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
       reply(422, { key: 'no-instance-profile-named', args: [] }),
   })
@@ -867,7 +736,7 @@ test('81.6: another key with field from shows api-other, and a no-instance-profi
   })
   choose(modelSelect(targetForm), 'm1')
   press(radio(targetForm, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(targetForm), pairText('A', 'M1'))
+  pickOption(copySelect(targetForm), 'M1')
   press(addVerb(targetForm))
   const text = en('api-no-instance-profile-named')
   const error = await within(target.main).findByText(text)
@@ -883,19 +752,16 @@ test('81.6: another key with field from shows api-other, and a no-instance-profi
 
 // ── 81.7: success ───────────────────────────────────────────────────────
 
-test('81.7: a 201 copy closes the form, the status is instance-profile-model-added-copied with the model and pair names, and the focus lands on the new row link', async () => {
+test('81.7: a 201 copy keeps the form open on the model added, the status is instance-profile-model-added-copied with the model and row names, and the focus stays on Add (88.2, 88.5)', async () => {
   const { bff, main } = await loaded({
-    instanceProfile: readsInOrder([
-      doc({ models: [{ id: 'm3', keys: 0 }] }),
-      doc({
-        models: [
-          { id: 'm3', keys: 0 },
-          { id: 'm1', keys: 0 },
-        ],
-      }),
-    ]),
+    instanceProfile: copyRead,
     instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [] }),
+      reply(201, {
+        id: 'n1',
+        name: 'M1_cp02',
+        running: [],
+        notConverged: [],
+      }),
   })
   const s = await modelsSection(main)
   const form = await openAdd(s)
@@ -904,39 +770,31 @@ test('81.7: a 201 copy closes the form, the status is instance-profile-model-add
   })
   choose(modelSelect(form), 'm1')
   press(radio(form, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(form), pairText('A', 'M2'))
+  pickOption(copySelect(form), 'M3')
   press(addVerb(form))
   await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
   await flushTasks(8)
-  expect(s.querySelector('form'), 'the 201 closes the form').toBeNull()
-  const sentence = en(
-    'instance-profile-model-added-copied',
-    'M1',
-    pairText('A', 'M2'),
-  )
+  expect(s.querySelector('form'), 'the 201 keeps the form open').not.toBeNull()
+  const sentence = en('instance-profile-model-added-copied', 'M1_cp02', 'M3')
   const status = within(s).getByText(sentence)
   expect(
     status.closest('[role="status"]'),
     'the copy status is a status line',
   ).not.toBeNull()
-  const rows = [...s.querySelectorAll<HTMLElement>('tbody tr')].filter(
-    (r) => !r.classList.contains('confirm-row'),
-  )
-  const link = within(rows[rows.length - 1]!).getByRole('link', { name: 'M1' })
-  expect(document.activeElement, 'the focus is on the new row link').toBe(link)
+  expect(document.activeElement, 'the focus stays on Add').toBe(addVerb(form))
 })
 
 // ── 81.8: close ─────────────────────────────────────────────────────────
 
-test('81.8: Cancel and Escape close the form and reset the radio to the defaults, the pair to none and both errors to none, with no focus move', async () => {
-  const { main } = await loaded()
+test('81.8: Cancel and Escape close the form and reset the radio to the defaults, the row to none and both errors to none, and the focus returns to the + (88.28, 88a review D3)', async () => {
+  const { main } = await loaded({ instanceProfile: copyRead })
   const s = await modelsSection(main)
   const form = await openAdd(s)
   await within(form).findByRole('group', {
     name: en('model-profile-start-from'),
   })
   press(radio(form, 'instance-profile-models-source-copy'))
-  pickOption(copySelect(form), pairText('A', 'M1'))
+  pickOption(copySelect(form), 'M1')
   press(addVerb(form)) // the empty model check, to set an error
   await flushTasks()
   expect(
@@ -948,7 +806,7 @@ test('81.8: Cancel and Escape close the form and reset the radio to the defaults
   press(cancel)
   await flushTasks()
   expect(s.querySelector('form'), 'Cancel closes the form').toBeNull()
-  // Reopen: the radio is back on the defaults, the pair is none, no error.
+  // Reopen: the radio is back on the defaults, the row is none, no error.
   const form2 = await openAdd(s)
   await within(form2).findByRole('group', {
     name: en('model-profile-start-from'),
@@ -957,12 +815,12 @@ test('81.8: Cancel and Escape close the form and reset the radio to the defaults
     radio(form2, 'instance-profile-models-source-defaults').checked,
     'the radio resets to the defaults',
   ).toBe(true)
-  expect(copySelectIn(form2)!.value, 'the pair resets to none').toBe('')
+  expect(copySelectIn(form2)!.value, 'the row resets to none').toBe('')
   expect(
     modelSelect(form2).getAttribute('aria-invalid'),
     'the errors reset',
   ).not.toBe('true')
-  // Escape closes too, and moves the focus to no control.
+  // Escape closes too, and the focus goes back to the + (88.28).
   const form3 = await openAdd(s)
   await within(form3).findByRole('group', {
     name: en('model-profile-start-from'),
@@ -971,8 +829,8 @@ test('81.8: Cancel and Escape close the form and reset the radio to the defaults
   fireEvent.keyDown(form3, { key: 'Escape' })
   await flushTasks()
   expect(s.querySelector('form'), 'Escape closes the form').toBeNull()
-  expect(document.activeElement, 'Escape moves the focus to no control').toBe(
-    document.body,
+  expect(document.activeElement, 'Escape returns the focus to the +').toBe(
+    within(s).getByRole('button', { name: en('instance-profile-models-add') }),
   )
 })
 
@@ -983,10 +841,10 @@ test('81.9: en_US.json holds the six keys of section 3 with the brief English an
   const brief: Record<string, string> = {
     'instance-profile-models-source-defaults': "llama.cpp's defaults",
     'instance-profile-models-source-copy': "Another entry's settings",
-    'instance-profile-models-copy-from': 'Model entry to copy',
-    // 85.2: the copy choice's hint names what is copied (brief 85).
+    'instance-profile-models-copy-from': 'Shadow to copy',
+    // 88.10: the copy choice's hint names what is copied and what stays shared.
     'instance-profile-models-copy-hint':
-      "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings stay shared, not copied.",
+      "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings are shared, not copied.",
     'instance-profile-models-copy-choose': 'Choose a model entry',
     'instance-profile-model-added-copied': '{0} added from {1}.',
   }

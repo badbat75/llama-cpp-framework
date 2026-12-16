@@ -191,9 +191,10 @@ export const EN: Record<string, string> = {
   // strings/en_US.json. The keys the brief names with no words of its own
   // (`instance-profile-server-switching`, `instance-profile-model-removed`) and
   // the refusal reasons of 26.6 and 26.8: the IP6b review's R11 writes the
-  // sentences of `no-server-profile-named`, `no-instance-profile-named`,
-  // `instance-profile-model-listed` and `no-instance-profile-model` in brief 26
-  // section 3, so their English is the brief's and `1a strings` pins it.
+  // sentences of `no-server-profile-named`, `no-instance-profile-named` and
+  // `no-instance-profile-model` in brief 26 section 3, so their English is the
+  // brief's and `1a strings` pins it. (`instance-profile-model-listed` is
+  // retired by brief 88's 88.11: it is no key of this harness any more.)
   // `no-model-profile-named` stays out: the brief keeps the key and the text the
   // strings file had before IP6b, so the file is its source.
   'instance-profile-server-title': 'Server profile',
@@ -208,8 +209,6 @@ export const EN: Record<string, string> = {
   // device, not an instance, so its own key says the chosen server profile.
   'api-instance-profile-device-outside':
     "Model profile {0} sets {1} = {2}, a GPU outside the Devices of the chosen server profile. Change that setting on the model's entry, or choose another server profile.",
-  'api-instance-profile-model-listed':
-    'This instance profile already lists {0}.',
   'api-no-instance-profile-model':
     'This instance profile no longer lists {0}: it was removed elsewhere.',
   // Brief 26 slice IP6f (26.13, 26.14, and the brief's item 12): the instance
@@ -275,7 +274,7 @@ export const EN: Record<string, string> = {
   // where each setting lives.
   'instance-profile-models-title': 'Models',
   'instance-profile-models-intro':
-    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; duplicate one to serve it again with other settings.',
+    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; use Add another Shadow to serve it again with other settings.',
   'instance-profile-models-column-name': 'Model',
   'instance-profile-models-column-placement': 'Placement',
   'instance-profile-placement-default': "llama.cpp's defaults",
@@ -290,38 +289,32 @@ export const EN: Record<string, string> = {
   'instance-profile-models-add': 'Add a model profile',
   'instance-profile-models-add-title': 'Add a model profile',
   'instance-profile-models-add-label': 'Model profile',
-  'instance-profile-models-add-listed': '(listed)',
+  'instance-profile-models-add-choose': 'Choose a model profile',
   'instance-profile-models-add-button': 'Add',
   'instance-profile-models-add-none':
-    'Every model profile is already listed. Create one on the Model profiles page.',
+    'There is no model profile to add. Create one on the Model profiles page.',
+  // 88a (88.2 to 88.4): the name a Shadow is served under, asked by the add.
+  'instance-profile-shadow-name': 'Name clients select',
+  'instance-profile-shadow-name-hint':
+    "Clients ask for the model by this name. It cannot be changed later. Letters, digits, '.', '-' and '_'.",
+  'instance-profile-shadow-name-taken':
+    'This instance profile already serves a model as {0} (names are compared without letter case). Pick another name.',
+  'instance-profile-shadow-adding': 'Adding…',
+  'instance-profile-shadow-add-unknown':
+    'The manager did not answer in time, so the Shadow may or may not have been added. Read the list below.',
+  'instance-profile-shadow-of': 'Shadow of {0}',
+  // 88b (88.12 to 88.14): the copy button and the form of Add another Shadow.
+  'instance-profile-shadow-another-row': 'Add another Shadow of {0}',
+  'instance-profile-shadow-another-title': 'Add another Shadow of {0}',
+  'instance-profile-shadow-another-note':
+    '{1} keeps its own settings. The new Shadow starts with its context, GPUs, layers, batch and cache and serves the same model profile, so a change to {0} reaches both.',
+  'instance-profile-shadow-another-button': 'Add Shadow',
   'instance-profile-model-added':
     "{0} added. It runs with llama.cpp's defaults until you set its placement.",
   'instance-profile-models-remove-row': 'Remove {0} from this instance profile',
   'instance-profile-models-remove-question':
-    'Remove {0} from this instance profile? Its placement settings here are removed; the model profile stays.',
+    'Remove {0} from this instance profile? Its settings here are removed and clients can no longer select it by that name. The model profile stays.',
   'instance-profile-models-remove': 'Remove',
-  // Brief 85b (Duplicate of a listed model, criteria 85.6 to 85.11): the
-  // strings the duplicate's form, its sequence and its arrival say. The same
-  // keys are in `src/strings/en_US.json`; the two stay in step.
-  'instance-profile-duplicate-title': 'Duplicate {0}',
-  'instance-profile-duplicate-name': 'Name of the copy',
-  'instance-profile-duplicate-name-hint':
-    "Clients ask for the copy by this name. Letters, digits, '.', '-' and '_'.",
-  'instance-profile-duplicate-note':
-    "The copy is a new model profile with {0}'s settings, listed here with this entry's context, GPUs, layers, batch and cache. From then on the two are separate: a change to {0} does not reach the copy.",
-  'instance-profile-duplicate-button': 'Duplicate',
-  'instance-profile-duplicating': 'Duplicating…',
-  'instance-profile-duplicate-unknown':
-    'The manager did not answer in time, so the copy may or may not have been made, and nothing was added here. {0} shows it if it was.',
-  'instance-profile-duplicate-unlisted':
-    'The copy {0} was made, but adding it here failed. {1} If it is not in the list below, add it here with + or delete it on its page.',
-  'instance-profile-duplicate-add-unknown':
-    'The manager did not answer in time.',
-  'instance-profile-duplicate-gone':
-    'It is not in the model profiles list now.',
-  'instance-profile-duplicate-open-list': 'Open the model profiles list',
-  'instance-profile-duplicated':
-    '{0} is a copy of {1} with the same settings. Change them here; {1} stays as it is. Instances running this instance profile serve {0} from their next restart.',
   // R10 (26.8): a remove is not a delete, so the confirm's status while the
   // DELETE runs is this, not `confirm-deleting` ("Deleting…").
   'instance-profile-model-removing': 'Removing…',
@@ -330,22 +323,25 @@ export const EN: Record<string, string> = {
   // (fe/briefs/81-model-entry-start-from.md, section 3).
   'instance-profile-models-source-defaults': "llama.cpp's defaults",
   'instance-profile-models-source-copy': "Another entry's settings",
-  'instance-profile-models-copy-from': 'Model entry to copy',
+  'instance-profile-models-copy-from': 'Shadow to copy',
   // 85a (85.2): what the copy choice copies, and what stays shared.
   'instance-profile-models-copy-hint':
-    "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings stay shared, not copied.",
+    "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings are shared, not copied.",
   'instance-profile-models-copy-choose': 'Choose a model entry',
   'instance-profile-model-added-copied': '{0} added from {1}.',
   // 26.9 and 26.10: the model entry page. Every English is the brief's section 4
   // word; `1a strings` in App.test.tsx pins these against strings/en_US.json.
   'instance-profile-entry-back': 'Instance profile {0}',
   'instance-profile-entry-summary':
-    'A model in the instance profile {0}, on the server profile {1}.',
+    'A Shadow of {0} in the instance profile {1}, on the server profile {2}.',
+  // Brief 88 (88.29, 88c): the name is fixed, said under the summary.
+  'instance-profile-entry-name-locked':
+    'Clients select it by the name {0}. The name is fixed when a Shadow is added.',
   // 85a (85.3): the paragraph that replaces the model profile link.
   'instance-profile-entry-split':
-    'This page sets its context, GPUs, layers, batch and cache in this instance profile only. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every instance profile that lists it.',
+    "This page sets this Shadow's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every Shadow of it.",
   'instance-profile-entry-duplicate-hint':
-    'To serve it a second time here with other settings, duplicate it in the list of {0}.',
+    'To serve this model again here with other hardware settings, use Add another Shadow in the list of {0}.',
   'instance-profile-entry-missing': '{0} is not in the instance profile {1}.',
   'instance-profile-entry-devices-of': 'The devices of the server profile {0}.',
   // Brief 67 (DV2, B3): the GPUs fieldset's default line and outside notes.
@@ -1050,9 +1046,13 @@ export const EN: Record<string, string> = {
   // a link to the first instance profile's entry page. The words are the brief's.
   // 85a (85.4, 85.5): the note of the model profile page and its cache card.
   'model-profile-placement-elsewhere':
-    'Context, GPUs, layers, batch and cache are set for this model in each instance profile that lists it:',
+    'Context, GPUs, layers, batch and cache are set for each Shadow of this model, in the instance profile that holds it:',
   'model-profile-placement-none':
-    'No instance profile lists this model yet, so it runs nowhere: add it to one in {0}, where its context, GPUs, layers, batch and cache are set.',
+    'No instance profile serves this model yet: add it to one in {0}, which asks the name clients select. Until then it is only a template.',
+  // Brief 88 (88.22, 88.23, 88c): one item per Shadow, the reason Delete waits.
+  'model-profile-shadows-item': '{0} as {1}',
+  'model-profile-delete-blocked':
+    'Cannot be deleted while it has Shadows: remove each from its instance profile first, listed above.',
   'model-profile-cache-reuse-card': 'Cache reuse',
   // IP5.5: the KV cache card keeps `cache-reuse` alone, and its intro says what
   // moved away.
@@ -1067,7 +1067,7 @@ export const EN: Record<string, string> = {
   'api-model-profile-placement-key':
     'This setting now belongs to the instance profile: {0} cannot be saved in a model profile.',
   'api-model-profile-assigned':
-    "{0} is given to the instances {1}, so it cannot be deleted. Remove it from each of them first, on the instance's page; a row set to Off counts too.",
+    '{0} has Shadows in {1}, so it cannot be deleted. Remove each Shadow from its instance profile first.',
   // CM7c (brief 48 section 2): the delete's linked files, on both confirms.
   'delete-files-legend': 'Also delete its files',
   'delete-files-reading': 'Reading the files it links…',

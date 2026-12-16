@@ -375,6 +375,11 @@ fn ip1_the_migration_merges_the_pool_and_leaves_the_moved_keys_out_of_it() {
 fn ip1_the_migration_gives_every_instance_the_render_it_had() {
     let old = fixture();
     let new = migrate_model(&old);
+    // The start order: the model migration, then the Shadow step, then the render.
+    let mut ids = (1u32..).map(u32::to_be_bytes);
+    let shadowed =
+        instance_profiles::migrate_to_shadows(&new.instance_profiles, &new.models, &mut ids)
+            .expect("the Shadow step answers no text: its id source ran out");
     for id in INSTANCES {
         let before = assign::render(
             &old.models,
@@ -383,7 +388,7 @@ fn ip1_the_migration_gives_every_instance_the_render_it_had() {
         );
         let profile = profile_of_record(&new.instances, id)
             .unwrap_or_else(|| panic!("[{id}] names no instance profile: {:?}", new.instances));
-        let after = assign::render_profile(&new.models, &new.instance_profiles, &profile);
+        let after = assign::render_profile(&new.models, &shadowed, &profile);
         let (want, got) = (sections(&before), sections(&after));
         assert_eq!(
             want.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>(),

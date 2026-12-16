@@ -148,11 +148,15 @@ async function section(main: HTMLElement, key: string): Promise<HTMLElement> {
   return h.closest('section') as HTMLElement
 }
 
-/** The status line of a section: the one `role="status"` that is not an offer's. */
+/** The status line of a section: the one `role="status"` that is not an offer's
+ *  nor the add form's own (the form stays open after an add, 88.2). */
 function sectionStatus(s: HTMLElement): HTMLElement {
   const all = within(s)
     .queryAllByRole('status')
-    .filter((el) => el.closest('.restart-offer') === null)
+    .filter(
+      (el) =>
+        el.closest('.restart-offer') === null && el.closest('form') === null,
+    )
   expect(all, 'one status line in the section').toHaveLength(1)
   return all[0]!
 }
@@ -233,7 +237,12 @@ test('30 N2.7: adding a model profile shows its rows under the status line, whic
   const { bff, main } = await profileLoaded({
     instanceProfile: () => reply(200, profileDoc([MODEL])),
     instanceProfileModelAdd: () =>
-      reply(201, { running: [], notConverged: [row('default')] }),
+      reply(201, {
+        id: '7d8e9f01',
+        name: 'gemma-3-12b-it',
+        running: [],
+        notConverged: [row('default')],
+      }),
   })
   const s = await section(main, 'instance-profile-models-title')
   await within(s).findByText(en('instance-profile-models-intro'))

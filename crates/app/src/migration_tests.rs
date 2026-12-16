@@ -119,6 +119,7 @@ fn ip7f_import_writes_server_then_appends_the_disabled_profiles_to_models_ini() 
     let log = fake::log();
     let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     let files = c.files.clone();
+    let profiles = c.profiles.clone();
     let b = fake::backend(c);
     let got = import_user_config(&b, dir.path());
     assert_eq!(
@@ -168,16 +169,22 @@ fn ip7f_import_writes_server_then_appends_the_disabled_profiles_to_models_ini() 
     // FIRST and the entries follow it: the server write, the pool write, the
     // profile, then its entries. A refused entry is retried because the offer
     // stands while its entry is missing (pinned in the rerun tests below).
+    // Each entry is set under the Shadow id its add drew (STEP 31), read back
+    // from the pool by `same-as` after the run.
+    let s27 = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-27B")
+        .expect("IP7f: the 27B Shadow is drawn");
+    let sfl = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     assert_eq!(
         fake::actions(&log),
-        [
-            "write_file server@default.ini",
-            "write_file models.ini",
-            "create_instance_profile_named name=unassigned server=default from=",
-            "add_instance_profile_model drawn-profile Qwen3.8-27B",
-            "set_instance_profile_model drawn-profile Qwen3.8-27B",
-            "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next",
-            "set_instance_profile_model drawn-profile Qwen3.8-Flash-Next",
+        vec![
+            "write_file server@default.ini".to_string(),
+            "write_file models.ini".to_string(),
+            "create_instance_profile_named name=unassigned server=default from=".to_string(),
+            "add_instance_profile_model drawn-profile Qwen3.8-27B".to_string(),
+            format!("set_instance_profile_model drawn-profile {s27}"),
+            "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next".to_string(),
+            format!("set_instance_profile_model drawn-profile {sfl}"),
         ],
         "no start, stop or restart: the server write, the pool, the profile, the entry move, nothing else"
     );
@@ -195,6 +202,7 @@ fn ip7f_import_moves_the_disabled_placement_keys_into_the_unassigned_entry() {
     let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     let files = c.files.clone();
     let entries = c.entries_set.clone();
+    let profiles = c.profiles.clone();
     import_user_config(&fake::backend(c), dir.path());
     let models = files
         .lock()
@@ -212,11 +220,13 @@ fn ip7f_import_moves_the_disabled_placement_keys_into_the_unassigned_entry() {
             "IP7f: the moved key {key} stayed in models.ini: {models:?}"
         );
     }
+    let shadow = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     let moved: Vec<(String, String)> = entries
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == &shadow)
         .map(|(_, _, keys)| keys.clone())
         .expect("IP7f: the moved keys land in the unassigned entry");
     assert_eq!(
@@ -382,6 +392,7 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
         .with_names(default_server())
         .with_file(MODELS_SYS, MANAGER_POOL);
     let entries = c.entries_set.clone();
+    let profiles = c.profiles.clone();
     import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
     for verb in ["add_instance_profile_model", "set_instance_profile_model"] {
@@ -393,22 +404,17 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
              copy gets no entry: {acts:?}"
         );
     }
-    let unassigned: Vec<String> = entries
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(profile, _, _)| profile == "drawn-profile")
-        .map(|(_, model, _)| model.clone())
-        .collect();
     assert!(
-        !unassigned.iter().any(|m| m == "DeepSeek-V3"),
-        "IP7f review 2 D2: an unassigned entry names the pool's winner: {unassigned:?}"
+        fake::shadow_of(&profiles, "drawn-profile", "DeepSeek-V3").is_none(),
+        "IP7f review 2 D2: the unassigned profile holds a Shadow of the pool's winner"
     );
+    let shadow = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     let moved: Vec<(String, String)> = entries
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == &shadow)
         .map(|(_, _, keys)| keys.clone())
         .expect("the name the pool has not keeps its entry and its moved keys");
     assert_eq!(moved, vec![("n-gpu-layers".to_string(), "20".to_string())]);
@@ -451,9 +457,14 @@ fn ip7f_a_section_with_no_moved_keys_gets_no_unassigned_entry() {
         .find(|p| p.id == "drawn-profile")
         .map(|p| p.entries.clone())
         .unwrap_or_default();
+    let s27 = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-27B")
+        .expect("IP7f: the 27B Shadow is drawn");
+    let sfl = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     assert_eq!(
         listed,
-        vec!["Qwen3.8-27B".to_string(), "Qwen3.8-Flash-Next".to_string()]
+        vec![s27, sfl],
+        "the two moved sections' Shadows, in the pool's order, and no Shadow of Plain"
     );
 }
 
@@ -466,11 +477,12 @@ fn ip7f_a_section_with_no_moved_keys_gets_no_unassigned_entry() {
 fn ip7f_the_unassigned_profile_is_created_before_the_entries() {
     let dir = all_three();
     let log = fake::log();
-    import_user_config(
-        &fake::backend(FakeClient::new(&log, InstanceState::Inactive).with_names(default_server())),
-        dir.path(),
-    );
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
+    let profiles = c.profiles.clone();
+    import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
+    let shadow = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     let created = acts
         .iter()
         .position(|e| e == "create_instance_profile_named name=unassigned server=default from=");
@@ -479,7 +491,7 @@ fn ip7f_the_unassigned_profile_is_created_before_the_entries() {
         .position(|e| e == "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next");
     let saved = acts
         .iter()
-        .position(|e| e == "set_instance_profile_model drawn-profile Qwen3.8-Flash-Next");
+        .position(|e| *e == format!("set_instance_profile_model drawn-profile {shadow}"));
     assert!(
         created.is_some(),
         "the pool has no unassigned profile: the import must create it: {acts:?}"
@@ -578,11 +590,13 @@ fn ip7f_after_a_failed_entry_the_second_import_lands_the_entries() {
             "the finished pool keeps {key}: {models:?}"
         );
     }
+    let shadow = fake::shadow_of(&profiles, "drawn-profile", "Qwen3.8-Flash-Next")
+        .expect("IP7f: the Flash-Next Shadow is drawn");
     let moved: Vec<(String, String)> = entries
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == &shadow)
         .map(|(_, _, keys)| keys.clone())
         .expect(
             "IP7f review 3: the second run lands the refused entry with its \
@@ -618,7 +632,7 @@ fn ip7f_the_rerun_sets_an_empty_listed_entry_and_adds_the_missing_one() {
     let log = fake::log();
     let mut c = FakeClient::new(&log, InstanceState::Inactive);
     c.files = files;
-    c.profiles = profiles;
+    c.profiles = profiles.clone();
     c.entries_set = entries.clone();
     c.names = names.clone();
     import_user_config(&fake::backend(c), dir.path());
@@ -630,9 +644,11 @@ fn ip7f_the_rerun_sets_an_empty_listed_entry_and_adds_the_missing_one() {
         "Qwen3.8-27B is listed: no second add: {acts:?}"
     );
     for id in ["Qwen3.8-27B", "Qwen3.8-Flash-Next"] {
+        let shadow = fake::shadow_of(&profiles, "drawn-profile", id)
+            .expect("IP7f: the Shadow of the model is drawn");
         assert!(
             acts.iter()
-                .any(|e| e == &format!("set_instance_profile_model drawn-profile {id}")),
+                .any(|e| e == &format!("set_instance_profile_model drawn-profile {shadow}")),
             "{id}: empty or new, its keys are set: {acts:?}"
         );
     }
@@ -650,28 +666,39 @@ fn ip7f_an_unfinished_run_keeps_the_keys_of_a_non_empty_listed_entry() {
     let dir = all_three();
     let (merged, _) = pai_core::migrate_model::merged_pool(MODELS, DISABLED);
     let log = fake::log();
-    let b = fake::backend(
-        FakeClient::new(&log, InstanceState::Inactive)
-            .with_file(SERVER_SYS, "[Server]\nPort = 8099\n")
-            .with_file(MODELS_SYS, &merged)
-            .with_profile_entry_keys(
-                "unassigned",
-                "default",
-                "Qwen3.8-Flash-Next",
-                &[("n-gpu-layers", "99")],
-            ),
-    );
-    import_user_config(&b, dir.path());
+    // The user's edited Shadow of Flash-Next as the manager holds it (STEP 31):
+    // an entry keyed by its drawn id, `same-as` the model, holding the keys. A
+    // plain entry is migrated to a Shadow at the manager's start, before any import.
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_file(SERVER_SYS, "[Server]\nPort = 8099\n")
+        .with_file(MODELS_SYS, &merged)
+        .with_shadow(
+            "unassigned",
+            "default",
+            "1f2e3d4c",
+            "Qwen3.8-Flash-Next",
+            &[("n-gpu-layers", "99")],
+        );
+    let profiles = c.profiles.clone();
+    import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
     assert!(
         !acts
             .iter()
-            .any(|e| e.ends_with(" unassigned Qwen3.8-Flash-Next")),
-        "the edited entry is neither added nor set: {acts:?}"
+            .any(|e| e == "set_instance_profile_model unassigned 1f2e3d4c"),
+        "the edited Shadow is neither set: {acts:?}"
     );
     assert!(
+        !acts
+            .iter()
+            .any(|e| e.ends_with(" unassigned Qwen3.8-Flash-Next")),
+        "the edited Shadow is not added again: {acts:?}"
+    );
+    let shadow =
+        fake::shadow_of(&profiles, "unassigned", "Qwen3.8-27B").expect("the 27B Shadow is drawn");
+    assert!(
         acts.iter()
-            .any(|e| e == "set_instance_profile_model unassigned Qwen3.8-27B"),
+            .any(|e| *e == format!("set_instance_profile_model unassigned {shadow}")),
         "the entry the run adds gets its keys: {acts:?}"
     );
 }
@@ -897,6 +924,7 @@ fn m7_the_unassigned_profile_is_found_by_its_display_name() {
             named("server", "9f8e7d6c", "default"),
         ])
         .with_profile_entries("0a1b2c3d", "9f8e7d6c", &[]);
+    let profiles = c.profiles.clone();
     import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
     assert!(
@@ -905,8 +933,12 @@ fn m7_the_unassigned_profile_is_found_by_its_display_name() {
             .any(|a| a.starts_with("create_instance_profile")),
         "M7: the profile exists under its drawn id, nothing is created: {acts:?}"
     );
-    for verb in ["add_instance_profile_model", "set_instance_profile_model"] {
-        let want = format!("{verb} 0a1b2c3d Qwen3.8-Flash-Next");
+    let shadow = fake::shadow_of(&profiles, "0a1b2c3d", "Qwen3.8-Flash-Next")
+        .expect("M7: the Shadow of Flash-Next is drawn");
+    for want in [
+        "add_instance_profile_model 0a1b2c3d Qwen3.8-Flash-Next".to_string(),
+        format!("set_instance_profile_model 0a1b2c3d {shadow}"),
+    ] {
         assert!(
             acts.contains(&want),
             "M7: the entry goes under the id: {acts:?}"
@@ -1036,4 +1068,93 @@ fn m7_no_server_profile_at_all_creates_nothing_and_reports_the_refusal() {
 /// The manager's rows of a fresh node that has its `default` server profile.
 fn default_server() -> Vec<pai_core::client::ProfileName> {
     vec![named("server", "default", "default")]
+}
+
+/// IP7f, real-shaped: the manager draws the Shadow's id and keys the entry by
+/// it, `same-as` naming the model. The placement keys go to that drawn entry,
+/// never to an entry keyed by the model's own id (which the manager refuses).
+#[test]
+fn ip7f_import_sets_the_keys_on_the_shadow_the_manager_drew() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
+    let entries = c.entries_set.clone();
+    let profiles = c.profiles.clone();
+    import_user_config(&fake::backend(c), dir.path());
+    let model = "Qwen3.8-Flash-Next";
+    let (profile, revision) = profiles
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|p| !p.entries.is_empty())
+        .map(|p| (p.id.clone(), p.revision.clone()))
+        .expect("IP7f: the import drew a profile holding the entry");
+    let shadow = pai_core::instance_profiles::shadows_of(&revision, model)
+        .into_iter()
+        .map(|(_, id)| id)
+        .next()
+        .expect("IP7f: the import added a Shadow of the model");
+    let moved = entries
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(p, m, _)| *p == profile && *m == shadow)
+        .map(|(_, _, keys)| keys.clone());
+    assert_eq!(
+        moved,
+        Some(vec![
+            ("n-gpu-layers".to_string(), "20".to_string()),
+            ("ctx-size".to_string(), "8192".to_string()),
+        ]),
+        "IP7f: the moved keys land on the Shadow the manager drew ({shadow}): {:?}",
+        entries.lock().unwrap()
+    );
+}
+
+/// IP7f, a rerun: the profile already holds the Shadow of the model (found by
+/// its `same-as`, under the id the manager drew), so the import adds no second
+/// Shadow and sets the keys on the one it holds.
+#[test]
+fn ip7f_a_rerun_adds_no_second_shadow_of_a_model_the_profile_holds() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(default_server())
+        .with_shadow(
+            "unassigned",
+            "default",
+            "5a5a0000",
+            "Qwen3.8-27B",
+            &[("n-gpu-layers", "1")],
+        )
+        .with_shadow(
+            "unassigned",
+            "default",
+            "5a5a0001",
+            "Qwen3.8-Flash-Next",
+            &[],
+        );
+    let entries = c.entries_set.clone();
+    import_user_config(&fake::backend(c), dir.path());
+    let adds = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.contains("add_instance_profile_model"))
+        .count();
+    assert_eq!(
+        adds,
+        0,
+        "IP7f: a rerun adds no Shadow of a model the profile already holds: {:?}",
+        log.lock().unwrap()
+    );
+    assert!(
+        entries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(p, m, keys)| p == "unassigned" && m == "5a5a0001" && !keys.is_empty()),
+        "IP7f: the rerun sets the keys on the Shadow it found: {:?}",
+        entries.lock().unwrap()
+    );
 }

@@ -867,7 +867,7 @@ fn pool_text(profiles: &[(&str, &str, &[&str])]) -> String {
     for (id, server, models) in profiles {
         text.push_str(&format!("[{id}]\nServerProfile = {server}\n"));
         for model in *models {
-            text.push_str(&format!("\n[{id}/{model}]\n"));
+            text.push_str(&format!("\n[{id}/{model}]\nsame-as = {model}\n"));
         }
         text.push('\n');
     }
@@ -3509,13 +3509,18 @@ pub(crate) fn manager_model_file_check_e2e() {
         // these entries: so the add of a profile whose file is not there LANDS,
         // with its render naming it, and the same text saved over the pool is
         // refused. One case of each.
-        let answer = m.add_instance_profile_model(&desktop, "default", "gone");
+        let answer = m
+            .add_instance_profile_shadow(&desktop, "default", "gone", "gone", "", "")
+            .map(|(_, running)| running);
         assert!(
             answer.is_ok(),
             "the entry add of a model profile with no file is not refused at the verb: {answer:?}"
         );
         assert!(
-            text_of(INSTANCE_PROFILES_FILE).contains("[default/gone]"),
+            text_of(INSTANCE_PROFILES_FILE).contains(&format!(
+                "[default/{}]",
+                shadow_of(&text_of(INSTANCE_PROFILES_FILE), "default", "gone")
+            )),
             "its entry landed"
         );
         assert!(
@@ -3525,7 +3530,9 @@ pub(crate) fn manager_model_file_check_e2e() {
 
         // A model profile of the switched-off file names no entry: the pool the
         // add reads is the switched-on one.
-        let answer = m.add_instance_profile_model(&desktop, "default", "offok");
+        let answer = m
+            .add_instance_profile_shadow(&desktop, "default", "offok", "offok", "", "")
+            .map(|(_, running)| running);
         assert!(
             matches!(
                 answer,
@@ -3536,7 +3543,9 @@ pub(crate) fn manager_model_file_check_e2e() {
         );
 
         // A model profile whose file is there lands, and its render names it.
-        let answer = m.add_instance_profile_model(&desktop, "default", "ok");
+        let answer = m
+            .add_instance_profile_shadow(&desktop, "default", "ok", "ok", "", "")
+            .map(|(_, running)| running);
         assert!(
             answer.is_ok(),
             "`ok` has its file, so the entry of it lands: {answer:?}"
@@ -4060,12 +4069,17 @@ pub(crate) fn manager_model_file_check_e2e() {
         // S9B-PIN-6 BEGIN
         {
             seed();
-            let answer = m.add_instance_profile_model(&desktop, "default", "d");
+            let answer = m
+                .add_instance_profile_shadow(&desktop, "default", "d", "d", "", "")
+                .map(|(_, running)| running);
             if !answer.is_ok() {
                 fails.push(format!(
                     "(e) the entry `default/d`, its file there, while `b` is broken lands: {answer:?}"
                 ));
-            } else if !text_of(INSTANCE_PROFILES_FILE).contains("[default/d]") {
+            } else if !text_of(INSTANCE_PROFILES_FILE).contains(&format!(
+                "[default/{}]",
+                shadow_of(&text_of(INSTANCE_PROFILES_FILE), "default", "d")
+            )) {
                 fails.push("(e) and the entry `default/d` landed".to_string());
             }
         }
@@ -5024,7 +5038,9 @@ pub(crate) fn manager_memory_check_e2e() {
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         // 10B-PIN-2 BEGIN
         let before = snapshot(&WATCH);
-        let answer = m.add_instance_profile_model(&desktop, "default", "qwen");
+        let answer = m
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running);
         assert!(
             answer.is_ok()
                 && reported(
@@ -5067,7 +5083,9 @@ pub(crate) fn manager_memory_check_e2e() {
         let gpus = FakeGpus::new(&[("CUDA0", small)]);
         let asked = gpus.asked.clone();
         let m_grow = manager_on(gpus);
-        let _ = m_grow.add_instance_profile_model(&desktop, "default", "qwen");
+        let _ = m_grow
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running);
         let asks = asked.lock().unwrap().clone();
         assert_eq!(
             asks,
@@ -5569,7 +5587,9 @@ pub(crate) fn manager_pair_memory_check_e2e() {
             "the fixture's pair leaves the model profile out: the entry add is the news"
         );
         let before = snapshot(&WATCH);
-        let answer = m.add_instance_profile_model(&desktop, "default", "qwen");
+        let answer = m
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running);
         assert!(
             answer.is_ok() && reported(&m, "qwen", "default", need, usable_of(&["CUDA0"])),
             "an entry add of a model profile that fits the node's two cards is reported for an \
@@ -6194,7 +6214,8 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .add_instance_profile_model(&desktop, "default", "qwen")
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running)
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "device-draft", "ROCm1"),
@@ -6380,7 +6401,8 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .add_instance_profile_model(&desktop, "default", "qwen")
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running)
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "device-draft", "ROCm1"),
@@ -6446,7 +6468,8 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .add_instance_profile_model(&desktop, "default", "qwen")
+            .add_instance_profile_shadow(&desktop, "default", "qwen", "qwen", "", "")
+            .map(|(_, running)| running)
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "override-tensor", "ROCm1"),
@@ -14476,7 +14499,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
     );
     let pool_off = real_model_files(dir.path(), "[Off-Profile]\nmodel = /models/off.gguf\n");
     let seed_assignments = "[default]\nX = on\nkeep = inherit\n";
-    const PROFILES: &str = "[gpu]\nServerProfile = default\n\n[gpu/On-Profile]\nctx-size = 4096\n";
+    const PROFILES: &str = "[gpu]\nServerProfile = default\n\n[gpu/On-Profile]\nsame-as = On-Profile\nctx-size = 4096\n";
     std::fs::write(sys.join(INSTANCE_PROFILES_FILE), PROFILES).expect(INSTANCE_PROFILES_FILE);
     std::fs::write(
         sys.join(INSTANCES_FILE),
@@ -15228,7 +15251,7 @@ pub(crate) fn manager_model_profile_create_e2e() {
         std::fs::write(sys.join("models.ini"), "[Hand]\nmodel = /m/hand.gguf\n").expect("the pool");
         std::fs::write(
             sys.join(INSTANCE_PROFILES_FILE),
-            "[gpu]\nServerProfile = default\n\n[gpu/y]\n",
+            "[gpu]\nServerProfile = default\n\n[gpu/y]\nsame-as = y\n",
         )
         .expect(INSTANCE_PROFILES_FILE);
         // The model file the entry's render would judge, real under this tree.
@@ -15487,7 +15510,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
     const PROFILE_OF: [(&str, &str); 3] =
         [("default", "gpu"), ("lan-2", "gpu"), ("lan-3", "plain")];
     const RECORD: &str = "[default]\nInstanceProfile = gpu\nPort = 8581\n\n[lan-2]\nInstanceProfile = gpu\nPort = 8582\n\n[lan-3]\nInstanceProfile = plain\nPort = 8583\n";
-    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\nctx-size = 4096\n\n[gpu/TWO-PLACES]\n\n[plain]\nServerProfile = plain\n";
+    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\nsame-as = On-One\nctx-size = 4096\n\n[gpu/TWO-PLACES]\nsame-as = TWO-PLACES\n\n[plain]\nServerProfile = plain\n";
     const RETIRED_OFF: &str = "[Retired]\nmodel = /models/retired.gguf\n";
     const RETIRED_KEYS: &str = "[default]\nrepeated = inherit\nstar-served = on\n";
     let pool = real_model_files(
@@ -15838,7 +15861,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         // Then the entry is taken away, as the profile's page does: no render is
         // rewritten by hand, the render that carries the model is the one the
         // entries wrote while the entry stood.
-        let stripped = PROFILES.replace("\n\n[gpu/On-One]\nctx-size = 4096", "");
+        let stripped = PROFILES.replace("\n\n[gpu/On-One]\nsame-as = On-One\nctx-size = 4096", "");
         std::fs::write(sys.join(INSTANCE_PROFILES_FILE), &stripped).expect("the entry gone");
         let gpu_before = bytes_of("models@default.ini");
         let plain_before = bytes_of("models@lan-3.ini");
@@ -16830,6 +16853,23 @@ const IP2_DRAWS: &[[u8; 4]] = &[
     [0x30, 0x00, 0x00, 0x01],
     [0x30, 0x00, 0x00, 0x02],
     [0x30, 0x00, 0x00, 0x03],
+    // STEP 31: each Shadow add draws its id here, after the draws above.
+    [0x40, 0x00, 0x00, 0x01],
+    [0x40, 0x00, 0x00, 0x02],
+    [0x40, 0x00, 0x00, 0x03],
+    [0x40, 0x00, 0x00, 0x04],
+    [0x40, 0x00, 0x00, 0x05],
+    [0x40, 0x00, 0x00, 0x06],
+    [0x40, 0x00, 0x00, 0x07],
+    [0x40, 0x00, 0x00, 0x08],
+    [0x40, 0x00, 0x00, 0x09],
+    [0x40, 0x00, 0x00, 0x0a],
+    [0x40, 0x00, 0x00, 0x0b],
+    [0x40, 0x00, 0x00, 0x0c],
+    [0x40, 0x00, 0x00, 0x0d],
+    [0x40, 0x00, 0x00, 0x0e],
+    [0x40, 0x00, 0x00, 0x0f],
+    [0x40, 0x00, 0x00, 0x10],
 ];
 
 /// The scripted id draws of the IP2 phases: the same ones for every manager a
@@ -16967,12 +17007,21 @@ pub(crate) fn manager_ip2_migration_e2e() {
     let profile = |id: &str| profiles.iter().find(|p| p.id == id).cloned();
     let entry_models = |id: &str| -> Vec<String> {
         profile(id)
-            .map(|p| p.entries.iter().map(|e| e.model.clone()).collect())
+            .map(|p| {
+                p.entries
+                    .iter()
+                    .map(|e| e.same_as.clone().unwrap_or_else(|| e.model.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let entry_keys = |id: &str, model: &str| -> Vec<(String, String)> {
         profile(id)
-            .and_then(|p| p.entries.into_iter().find(|e| e.model == model))
+            .and_then(|p| {
+                p.entries
+                    .into_iter()
+                    .find(|e| e.same_as.as_deref().unwrap_or(&e.model) == model)
+            })
             .map(|e| e.keys)
             .unwrap_or_default()
     };
@@ -18071,7 +18120,11 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         m.instance_profiles(&alice)
             .expect("IP3a: the pool list answers")
             .into_iter()
-            .map(|p| (p.id, p.server_profile, p.entries))
+            .map(|p| {
+                // Each entry is a Shadow (STEP 31): the pin reads the model it serves.
+                let models = originals_of(&pool(), &p.id, &p.entries);
+                (p.id, p.server_profile, models)
+            })
             .collect()
     };
     let mut got = rows();
@@ -18105,7 +18158,10 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         .expect("IP3a: the read");
     assert_eq!(one.id, IP2_PROFILE_DEFAULT, "IP3a: the row carries its id");
     assert_eq!(
-        (one.server_profile.as_str(), one.entries.as_slice()),
+        (
+            one.server_profile.as_str(),
+            originals_of(&pool(), IP2_PROFILE_DEFAULT, &one.entries).as_slice(),
+        ),
         (
             IP2_SERVER_DEFAULT,
             &[IP2_MODEL_ALPHA.to_string(), IP2_MODEL_BETA.to_string()][..]
@@ -18177,25 +18233,45 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
 
     // ── The entry add ────────────────────────────────────────────────────
     assert_eq!(
-        m.add_instance_profile_model(&alice, "nope", IP2_MODEL_ALPHA),
+        m.add_instance_profile_shadow(&alice, "nope", IP2_MODEL_ALPHA, IP2_MODEL_ALPHA, "", "")
+            .map(|(_, running)| running),
         Err(no_profile("nope")),
         "IP3a: an entry of no profile is refused, naming the profile"
     );
     assert_eq!(
-        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, "nope"),
+        m.add_instance_profile_shadow(&alice, IP2_PROFILE_DEFAULT, "nope", "nope", "", "")
+            .map(|(_, running)| running),
         Err(refused("no-model-profile-named", &["nope"])),
         "IP3a: an entry of no model profile is refused, naming the model"
     );
     let pool_before = pool();
     assert_eq!(
-        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_GAMMA),
+        m.add_instance_profile_shadow(
+            &alice,
+            IP2_PROFILE_DEFAULT,
+            IP2_MODEL_GAMMA,
+            "gamma",
+            "",
+            ""
+        )
+        .map(|(_, running)| running),
         Ok(Vec::new()),
         "IP3a: the entry add lands (IP3b 4 pins the running list it answers)"
     );
+    // STEP 31 superseded pin: the add appends a Shadow under a drawn id, with
+    // its `same-as` and the name given; every byte before it is the file's own.
+    let shadow = shadow_of(&pool(), IP2_PROFILE_DEFAULT, IP2_MODEL_GAMMA);
+    assert!(
+        pool().starts_with(&pool_before),
+        "IP3a: the Shadow is appended, every byte before it the file's own"
+    );
     assert_eq!(
-        pool(),
-        pai_core::instance_profiles::add_entry(&pool_before, IP2_PROFILE_DEFAULT, IP2_MODEL_GAMMA),
-        "IP3a: the empty entry section is appended, every byte before it the file's own"
+        pai_core::ini::section_keys(&pool(), &format!("{IP2_PROFILE_DEFAULT}/{shadow}")),
+        vec![
+            ("same-as".to_string(), IP2_MODEL_GAMMA.to_string()),
+            ("display-name".to_string(), "gamma".to_string()),
+        ],
+        "IP3a: the appended Shadow names its model and the name given"
     );
     assert!(
         sections(&render("default")).contains(&"gamma".to_string()),
@@ -18206,20 +18282,29 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         m.render_failures().is_empty(),
         "IP3a: the render of the entry add lands"
     );
-    let pool_before = pool();
-    assert_eq!(
-        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA),
-        Err(refused(
-            "instance-profile-model-listed",
-            &[IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA]
-        )),
-        "IP3b 4: the add of a model the profile already lists is refused on its own \
-         conflict"
+    // STEP 31 amended pin: `instance-profile-model-listed` is retired; a model
+    // the profile lists again lands as a second Shadow, under a name no entry
+    // id or original id holds (R3: `profile-name-taken` refuses the original's
+    // id as a name).
+    assert!(
+        m.add_instance_profile_shadow(
+            &alice,
+            IP2_PROFILE_DEFAULT,
+            IP2_MODEL_ALPHA,
+            &format!("{IP2_MODEL_ALPHA}_cp02"),
+            "",
+            ""
+        )
+        .is_ok(),
+        "IP3b 4: a model the profile lists again lands as a second Shadow"
     );
     assert_eq!(
-        pool(),
-        pool_before,
-        "IP3b 4: the refused add writes no byte (the entry's keys are its state)"
+        pai_core::instance_profiles::shadows_of(&pool(), IP2_MODEL_ALPHA)
+            .iter()
+            .filter(|(p, _)| p == IP2_PROFILE_DEFAULT)
+            .count(),
+        2,
+        "IP3b 4: the profile holds both Shadows of the model"
     );
 
     // ── The entry remove ─────────────────────────────────────────────────
@@ -18230,11 +18315,18 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     let pool_before = pool();
     assert!(
-        sections(&pool_before).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_BETA}")),
+        sections(&pool_before).contains(&format!(
+            "{IP2_PROFILE_DEFAULT}/{}",
+            shadow_of(&pool_before, IP2_PROFILE_DEFAULT, IP2_MODEL_BETA)
+        )),
         "the entry `[default/beta]` is there to remove"
     );
     assert_eq!(
-        m.remove_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_BETA),
+        m.remove_instance_profile_model(
+            &alice,
+            IP2_PROFILE_DEFAULT,
+            &shadow_of(&pool_before, IP2_PROFILE_DEFAULT, IP2_MODEL_BETA)
+        ),
         Ok(Vec::new()),
         "IP3a: the entry removal lands (IP3b 4 pins the running list it answers)"
     );
@@ -18242,13 +18334,19 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         pool(),
         pai_core::ini::text::delete_section(
             &pool_before,
-            &format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_BETA}")
+            &format!(
+                "{IP2_PROFILE_DEFAULT}/{}",
+                shadow_of(&pool_before, IP2_PROFILE_DEFAULT, IP2_MODEL_BETA)
+            )
         )
         .expect("the section the pool held"),
         "IP3a: the entry section is cut out, every other byte the file's own"
     );
     assert!(
-        sections(&pool()).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_ALPHA}")),
+        sections(&pool()).contains(&format!(
+            "{IP2_PROFILE_DEFAULT}/{}",
+            shadow_of(&pool(), IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
+        )),
         "IP3a: the removal leaves the profile's other entries: {:?}",
         sections(&pool())
     );
@@ -18444,7 +18542,10 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     let after = pai_core::ini::text::delete_section(
         &pool_before,
-        &format!("{IP2_PROFILE_UNASSIGNED}/{IP2_MODEL_GAMMA}"),
+        &format!(
+            "{IP2_PROFILE_UNASSIGNED}/{}",
+            shadow_of(&pool_before, IP2_PROFILE_UNASSIGNED, IP2_MODEL_GAMMA)
+        ),
     )
     .expect("the entry the pool held");
     assert_eq!(
@@ -18454,7 +18555,10 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
          file's own"
     );
     assert!(
-        sections(&pool()).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_ALPHA}")),
+        sections(&pool()).contains(&format!(
+            "{IP2_PROFILE_DEFAULT}/{}",
+            shadow_of(&pool(), IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
+        )),
         "IP3a: the delete leaves every other profile and entry: {:?}",
         sections(&pool())
     );
@@ -18859,8 +18963,9 @@ pub(crate) fn manager_ip3a_fix_principal_gate_e2e() {
                 .map(|()| Vec::new()),
         ),
         (
-            "add_instance_profile_model",
-            m.add_instance_profile_model(&bob, "spare", "alpha"),
+            "add_instance_profile_shadow",
+            m.add_instance_profile_shadow(&bob, "spare", "alpha", "alpha", "", "")
+                .map(|(_, running)| running),
         ),
         (
             "remove_instance_profile_model",
@@ -18900,12 +19005,22 @@ pub(crate) fn manager_ip3a_fix_principal_gate_e2e() {
     // The teeth: the same six verbs, carried by a member, all land.
     let member: Vec<(&str, Result<Vec<String>, ManagerError>)> = vec![
         (
-            "add_instance_profile_model",
-            m.add_instance_profile_model(&alice, "spare", "alpha"),
+            "add_instance_profile_shadow",
+            m.add_instance_profile_shadow(&alice, "spare", "alpha", "alpha", "", "")
+                .map(|(_, running)| running),
         ),
         (
             "remove_instance_profile_model",
-            m.remove_instance_profile_model(&alice, "spare", "alpha"),
+            // The Shadow the add above drew (STEP 31), read after it.
+            m.remove_instance_profile_model(
+                &alice,
+                "spare",
+                &shadow_of(
+                    &std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect("pool"),
+                    "spare",
+                    "alpha",
+                ),
+            ),
         ),
         (
             "create_instance_profile",
@@ -19059,7 +19174,7 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
     // and two server profiles, `lab` the one with the API key.
     const RECORD: &str =
         "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 8581\n";
-    const POOL: &str = "[default]\nServerProfile = default\n\n[lab]\nServerProfile = lab\nPort = 8681\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n\n[unassigned]\nServerProfile = default\n";
+    const POOL: &str = "[default]\nServerProfile = default\n\n[lab]\nServerProfile = lab\nPort = 8681\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n\n[unassigned]\nServerProfile = default\n";
     const LAB: &str = "[Server]\nPort = 8681\nHostname = 0.0.0.0\nTags = edge,v2\nOpencodeApiKey = sk-local-3f9a\n# a comment, kept byte for byte\n";
     std::fs::write(sys.join(INSTANCES_FILE), RECORD).expect(INSTANCES_FILE);
     std::fs::write(sys.join(INSTANCE_PROFILES_FILE), POOL).expect("pool");
@@ -19239,11 +19354,14 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             "a name the pool has no section for"
         );
         let pool = text_of(INSTANCE_PROFILES_FILE);
+        // STEP 31 (e): the copied entries are Shadows under the ids the copy drew.
+        let team_alpha = format!("team/{}", shadow_of(&pool, "team", "alpha"));
+        let team_gamma = format!("team/{}", shadow_of(&pool, "team", "gamma"));
         assert!(
             pool.starts_with(pool_before.as_str()),
             "every byte of the pool before the copy keeps its place: {pool}"
         );
-        for id in ["team", "team/alpha", "team/gamma"] {
+        for id in ["team", team_alpha.as_str(), team_gamma.as_str()] {
             assert_eq!(
                 header_of(&pool, id),
                 format!("[{id}]"),
@@ -19256,12 +19374,12 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             "the profile's own section, the source's keys in the source's order"
         );
         assert_eq!(
-            body_of(&pool, "team/alpha"),
+            body_of(&pool, &team_alpha),
             body_of(&pool_before, "lab/alpha"),
             "the first entry, its keys the source's"
         );
         assert_eq!(
-            body_of(&pool, "team/gamma"),
+            body_of(&pool, &team_gamma),
             body_of(&pool_before, "lab/gamma"),
             "the second entry, its keys the source's"
         );
@@ -19274,8 +19392,8 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
                 "lab/gamma",
                 "unassigned",
                 "team",
-                "team/alpha",
-                "team/gamma"
+                team_alpha.as_str(),
+                team_gamma.as_str()
             ],
             "the copied sections append at the file's end, the profile first, \
              then its entries in the source's order"
@@ -21057,7 +21175,7 @@ pub(crate) fn manager_model_profile_name_e2e() {
 
     let desktop = Caller(":1.42".into());
     const MODELS: &str = "[Qwen]\nmodel = /models/Qwen.gguf\n\n[Other]\ndisplay-name = Fast\nmodel = /models/Other.gguf\n\n[Plain]\nmodel = /models/Plain.gguf\n";
-    const POOL: &str = "[default]\nServerProfile = default\n\n[default/Qwen]\n\n[default/Other]\n\n[lan]\nServerProfile = default\n\n[lan/Other]\n";
+    const POOL: &str = "[default]\nServerProfile = default\n\n[default/Qwen]\nsame-as = Qwen\n\n[default/Other]\nsame-as = Other\n\n[lan]\nServerProfile = default\n\n[lan/Other]\nsame-as = Other\n";
     const RENDER: &str =
         "[Qwen]\nmodel = /models/Qwen.gguf\n\n[Fast]\nmodel = /models/Other.gguf\n";
     let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
@@ -21371,7 +21489,7 @@ pub(crate) fn manager_model_profile_name_e2e() {
         write_record_running(&sys, &["default", "gpu"]);
         std::fs::write(
             sys.join("instance-profiles.ini"),
-            "[default]\nServerProfile = default\n\n[default/Qwen]\n\n[default/Other]\n\n[gpu]\nServerProfile = default\n\n[gpu/Qwen]\n",
+            "[default]\nServerProfile = default\n\n[default/Qwen]\nsame-as = Qwen\n\n[default/Other]\nsame-as = Other\n\n[gpu]\nServerProfile = default\n\n[gpu/Qwen]\nsame-as = Qwen\n",
         )
         .expect("pool");
         std::fs::write(
@@ -21579,7 +21697,7 @@ pub(crate) fn manager_instance_profile_name_e2e() {
     // Reviewer 1: an entry section of the pool (`[p/m]`) is no instance profile:
     // refused, and the file keeps every byte.
     {
-        let pool = "[p]\nServerProfile = default\n\n[p/m]\n";
+        let pool = "[p]\nServerProfile = default\n\n[p/m]\nsame-as = m\n";
         std::fs::write(sys.join("instance-profiles.ini"), pool).expect("pool");
         std::fs::write(
             sys.join("server@default.ini"),
@@ -21647,7 +21765,7 @@ pub(crate) fn n4_profile_names_e2e() {
     .expect("models");
     std::fs::write(
         sys.join("instance-profiles.ini"),
-        "[lan]\nServerProfile = default\n\n[lan/Qwen]\n\n\
+        "[lan]\nServerProfile = default\n\n[lan/Qwen]\nsame-as = Qwen\n\n\
          [big]\nServerProfile = gpu-1\nName = Big box\n",
     )
     .expect("pool");
@@ -22202,9 +22320,9 @@ pub(crate) fn manager_s20b1_carry_copy_takes_a_subset() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n\
-                [11111111/b2c3d4e5]\nctx-size = 4096\n\
-                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nsame-as = c3d4e5f6\nctx-size = 1024\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let desktop = Caller(":1.42".into());
     let m = Manager::new(
@@ -22214,7 +22332,7 @@ pub(crate) fn manager_s20b1_carry_copy_takes_a_subset() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let copy = m
         .create_instance_profile_named(
             &desktop,
@@ -22229,8 +22347,9 @@ pub(crate) fn manager_s20b1_carry_copy_takes_a_subset() {
             .expect("S20b-1: the read")
             .entries
     };
+    let pool_now = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     assert_eq!(
-        entries(&copy),
+        originals_of(&pool_now, &copy, &entries(&copy)),
         vec!["a1b2c3d4".to_string(), "c3d4e5f6".to_string()],
         "S20b-1: the copy lists the carried entries only"
     );
@@ -22245,6 +22364,48 @@ pub(crate) fn manager_s20b1_carry_copy_takes_a_subset() {
     );
 }
 
+/// The draws a copy takes: the new profile's id, then one fresh id per copied
+/// Shadow (STEP 31 (e)).
+const COPY_DRAWS: &[[u8; 4]] = &[
+    [0x0a, 0x1b, 0x2c, 0x3d],
+    [0x1b, 0x2c, 0x3d, 0x4e],
+    [0x2c, 0x3d, 0x4e, 0x5f],
+    [0x3d, 0x4e, 0x5f, 0x60],
+];
+
+/// The setting keys of the Shadow of `model` in `profile`: its section's keys
+/// but the reserved `same-as` and `display-name` (STEP 31).
+fn setting_keys(pool: &str, profile: &str, model: &str) -> Vec<(String, String)> {
+    let id = shadow_of(pool, profile, model);
+    pai_core::ini::section_keys(pool, &format!("{profile}/{id}"))
+        .into_iter()
+        .filter(|(k, _)| k != "same-as" && k != "display-name")
+        .collect()
+}
+
+/// The model each Shadow of `profile` in the pool text serves, in the order given.
+fn originals_of(pool: &str, profile: &str, shadows: &[String]) -> Vec<String> {
+    shadows
+        .iter()
+        .map(|id| {
+            pai_core::ini::section_keys(pool, &format!("{profile}/{id}"))
+                .into_iter()
+                .find(|(k, _)| k == "same-as")
+                .map(|(_, v)| v)
+                .expect("S20b-1: a Shadow names its model")
+        })
+        .collect()
+}
+
+/// The id of the Shadow of `original` in `profile` of the pool text.
+fn shadow_of(pool: &str, profile: &str, original: &str) -> String {
+    pai_core::instance_profiles::shadows_of(pool, original)
+        .into_iter()
+        .find(|(p, _)| p == profile)
+        .map(|(_, id)| id)
+        .expect("S20b-1: a Shadow of the model in the profile")
+}
+
 /// S20b-1: the carrying copy's order: the carried entries render in the
 /// SOURCE's file order whatever order the carry list names them in.
 pub(crate) fn manager_s20b1_carry_copy_keeps_the_source_order() {
@@ -22255,9 +22416,9 @@ pub(crate) fn manager_s20b1_carry_copy_keeps_the_source_order() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n\
-                [11111111/b2c3d4e5]\nctx-size = 4096\n\
-                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nsame-as = c3d4e5f6\nctx-size = 1024\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let desktop = Caller(":1.42".into());
     let m = Manager::new(
@@ -22267,7 +22428,7 @@ pub(crate) fn manager_s20b1_carry_copy_keeps_the_source_order() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     // The list names the carried entries against the source's order.
     let copy = m
         .create_instance_profile_named(
@@ -22283,7 +22444,11 @@ pub(crate) fn manager_s20b1_carry_copy_keeps_the_source_order() {
         .expect("S20b-1: the read")
         .entries;
     assert_eq!(
-        entries,
+        originals_of(
+            &std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool"),
+            &copy,
+            &entries
+        ),
         vec!["a1b2c3d4".to_string(), "c3d4e5f6".to_string()],
         "S20b-1: the carried entries render in the source's order, not the list's"
     );
@@ -22299,7 +22464,7 @@ pub(crate) fn manager_s20b1_carry_copy_drops_the_source_name() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let desktop = Caller(":1.42".into());
     let m = Manager::new(
@@ -22309,7 +22474,7 @@ pub(crate) fn manager_s20b1_carry_copy_drops_the_source_name() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let copy = m
         .create_instance_profile_named(&desktop, "Carried", "", "11111111", Some(&["a1b2c3d4"]))
         .expect("S20b-1: the carrying copy");
@@ -22337,8 +22502,8 @@ pub(crate) fn manager_s20b1_carry_copy_leaves_the_source_bytes() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n\
-                [11111111/b2c3d4e5]\nctx-size = 4096\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 4096\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let before = pool();
@@ -22350,7 +22515,7 @@ pub(crate) fn manager_s20b1_carry_copy_leaves_the_source_bytes() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     m.create_instance_profile_named(
         &desktop,
         "Carried",
@@ -22375,7 +22540,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_empty_carry() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let before = pool();
@@ -22387,7 +22552,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_empty_carry() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let answer = m.create_instance_profile_named(&desktop, "Carried", "", "11111111", Some(&[]));
     match answer {
         Err(ManagerError::Invalid(r)) if r.key == "instance-profile-empty-carry" => {}
@@ -22421,7 +22586,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_a_missing_source_before_the_empty
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     // The source 99999999 has no section and the carry list is empty: check 2
     // answers first, the empty-carry key never shows.
     let answer = m.create_instance_profile_named(&desktop, "Carried", "", "99999999", Some(&[]));
@@ -22447,7 +22612,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_the_source_lacks() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let before = pool();
@@ -22459,7 +22624,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_the_source_lacks() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let answer = m.create_instance_profile_named(
         &desktop,
         "Carried",
@@ -22495,8 +22660,8 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock(
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n\
-                [11111111/b2c3d4e5]\nctx-size = 4096\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 4096\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let desktop = Caller(":1.42".into());
@@ -22507,7 +22672,7 @@ pub(crate) fn manager_s20b1_carry_copy_refuses_an_entry_deleted_before_the_lock(
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     // The picker read: the source lists both entries.
     let seen = m
         .instance_profile(&desktop, "11111111")
@@ -22555,9 +22720,9 @@ pub(crate) fn manager_s20b1_absent_carry_copies_today() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n\
-                [11111111/b2c3d4e5]\nctx-size = 4096\n\
-                [11111111/c3d4e5f6]\nctx-size = 1024\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n\
+                [11111111/b2c3d4e5]\nsame-as = b2c3d4e5\nctx-size = 4096\n\
+                [11111111/c3d4e5f6]\nsame-as = c3d4e5f6\nctx-size = 1024\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     let before = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let desktop = Caller(":1.42".into());
@@ -22568,7 +22733,7 @@ pub(crate) fn manager_s20b1_absent_carry_copies_today() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let copy = m
         .create_instance_profile_named(&desktop, "Carried", "", "11111111", None)
         .expect("S20b-1: the copy with no carry list");
@@ -22578,7 +22743,7 @@ pub(crate) fn manager_s20b1_absent_carry_copies_today() {
         .expect("S20b-1: the read")
         .entries;
     assert_eq!(
-        entries,
+        originals_of(&pool, &copy, &entries),
         vec![
             "a1b2c3d4".to_string(),
             "b2c3d4e5".to_string(),
@@ -22588,7 +22753,10 @@ pub(crate) fn manager_s20b1_absent_carry_copies_today() {
     );
     for entry in ["a1b2c3d4", "b2c3d4e5", "c3d4e5f6"] {
         assert_eq!(
-            pai_core::ini::section_keys(&pool, &format!("{copy}/{entry}")),
+            pai_core::ini::section_keys(
+                &pool,
+                &format!("{copy}/{}", shadow_of(&pool, &copy, entry))
+            ),
             pai_core::ini::section_keys(&before, &format!("11111111/{entry}")),
             "S20b-1: the entry is copied byte for byte"
         );
@@ -22616,7 +22784,7 @@ pub(crate) fn manager_s20b2_carry_takes_the_copy_branch_with_an_empty_from() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let seed = "[11111111]\nServerProfile = lab\nName = Source\n\
-                [11111111/a1b2c3d4]\nctx-size = 2048\n";
+                [11111111/a1b2c3d4]\nsame-as = a1b2c3d4\nctx-size = 2048\n";
     std::fs::write(sys.join("instance-profiles.ini"), seed).expect("pool");
     // A server profile the fresh branch would accept: today's red is the Ok,
     // a fresh profile that dropped the list, never a NoServerProfile.
@@ -22635,7 +22803,7 @@ pub(crate) fn manager_s20b2_carry_takes_the_copy_branch_with_an_empty_from() {
     )
     .with_group(FakeGroup::new())
     .with_log(FakeActionLog::new())
-    .with_id_random(Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call());
+    .with_id_random(Draws(COPY_DRAWS).call());
     let answer =
         m.create_instance_profile_named(&desktop, "Carried", "srv", "", Some(&["a1b2c3d4"]));
     match answer {
@@ -22894,7 +23062,7 @@ pub(crate) fn n6_refusals_name_profiles_e2e() {
     std::fs::write(
         sys.join(INSTANCE_PROFILES_FILE),
         "[lab]\nName = Coding\nServerProfile = srv\n\n[spare]\nName = Spare\n\n\
-         [ghost]\nServerProfile = gone\n\n[lab/gpu]\n\n[spare/gpu]\n",
+         [ghost]\nServerProfile = gone\n\n[lab/gpu]\nsame-as = gpu\n\n[spare/gpu]\nsame-as = gpu\n",
     )
     .expect(INSTANCE_PROFILES_FILE);
     std::fs::write(sys.join("models.ini"), "[gpu]\ndisplay-name = GPU model\n")
@@ -23046,7 +23214,7 @@ pub(crate) fn n6_render_refusals_name_profiles_e2e() {
         std::fs::write(sys.join("server@srv.ini"), server).expect("server@srv.ini");
         std::fs::write(
             sys.join(INSTANCE_PROFILES_FILE),
-            "[lab]\nName = Coding\nServerProfile = srv\n\n[lab/gpu]\n",
+            "[lab]\nName = Coding\nServerProfile = srv\n\n[lab/gpu]\nsame-as = gpu\n",
         )
         .expect(INSTANCE_PROFILES_FILE);
         std::fs::write(
@@ -23983,8 +24151,10 @@ fn bl3b_a_section_with_no_address_of_its_own_is_the_profiles_owner() {
 // may use, and the GPUs of a model that names none (ARCHITECTURE.md "DV: a
 // server profile's `Devices` overrides each model's `device` unseen") ──────
 
-/// The entries of the instance profile `gpu`: one per model of the pools below.
-const DV1_ENTRIES: &str = "[gpu/b2c3d4e5]\n[gpu/c3d4e5f6]\n";
+/// The entries of the instance profile `gpu`: one Shadow per model of the pools
+/// below (STEP 31 slice 1: an entry renders only as the Shadow of its
+/// `same-as` original, with its served name in `display-name`).
+const DV1_ENTRIES: &str = "[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = b2c3d4e5\n\n[gpu/e5f6a7b8]\nsame-as = c3d4e5f6\ndisplay-name = c3d4e5f6\n";
 
 /// The `device` lines of each rendered model section, in the file's order, one
 /// `Vec` per section (`[*]` left out). Matches the key `device` exactly.
@@ -24110,7 +24280,7 @@ fn dv1b_seed(server: &str, entry: &str) -> std::path::PathBuf {
     std::fs::write(sys.join("server@srv1.ini"), server).expect("server@srv1.ini");
     std::fs::write(
         sys.join(INSTANCE_PROFILES_FILE),
-        format!("[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\n{entry}"),
+        format!("[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\nsame-as = b2c3d4e5\n{entry}"),
     )
     .expect(INSTANCE_PROFILES_FILE);
     std::fs::write(
@@ -24361,7 +24531,7 @@ fn dv1b_entry_save_names_the_instance_profile_by_its_name_body() {
     let sys = dv1b_seed(DV1B_SERVER, "");
     std::fs::write(
         sys.join(INSTANCE_PROFILES_FILE),
-        "[gpu]\nName = GPU rig\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\n",
+        "[gpu]\nName = GPU rig\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\nsame-as = b2c3d4e5\n",
     )
     .expect(INSTANCE_PROFILES_FILE);
     let before = dv1b_pool(&sys);
@@ -24483,7 +24653,7 @@ const S17A_SOURCE_KEYS: &str = "n-gpu-layers = 20\ndevice = ROCm1\nn-cpu-moe = 8
 /// `[src/f6e5d4c3]` holding `keys` (the section's own lines).
 fn s17a_pool(keys: &str) -> String {
     format!(
-        "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\n{keys}"
+        "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nsame-as = f6e5d4c3\n{keys}"
     )
 }
 
@@ -24555,13 +24725,9 @@ fn s17a_copy(
 ) -> Result<Vec<String>, ManagerError> {
     let bff = Caller(":1.9".into());
     let alice = ip3fix_member(&bff, "alice");
-    s17a_manager(&bff).add_instance_profile_model_from(
-        &alice,
-        profile,
-        model,
-        from_profile,
-        from_model,
-    )
+    s17a_manager(&bff)
+        .add_instance_profile_shadow(&alice, profile, model, model, from_profile, from_model)
+        .map(|(_, running)| running)
 }
 
 /// S17a 1a: the target profile the pool has no section for is refused as the
@@ -24621,23 +24787,41 @@ fn s17a_copy_refuses_a_target_model_models_ini_has_no_section_for() {
 /// add's is, `instance-profile-model-listed` naming the profile and the
 /// model, and no byte is written.
 fn s17a_copy_refuses_a_model_the_target_profile_lists_already_body() {
-    let pool = format!("{}\n[gpu/b2c3d4e5]\n", s17a_pool(S17A_SOURCE_KEYS));
+    let pool = format!(
+        "{}\n[gpu/b2c3d4e5]\nsame-as = b2c3d4e5\n",
+        s17a_pool(S17A_SOURCE_KEYS)
+    );
     let sys = s17a_seed(&pool, S17A_MODELS, false);
     let before = s17a_pool_of(&sys);
-    let answer = s17a_copy("gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    // STEP 31 amended pin: `instance-profile-model-listed` is retired; the copy
+    // lands as a second Shadow of the model, under a name no entry id or
+    // original id holds (R3, `profile-name-taken` refuses an equal one).
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let answer = s17a_manager(&bff)
+        .add_instance_profile_shadow(
+            &alice,
+            "gpu",
+            "b2c3d4e5",
+            "b2c3d4e5_cp02",
+            "src",
+            "f6e5d4c3",
+        )
+        .map(|(_, running)| running);
     assert_eq!(
         answer,
-        Err(ip3fix_refusal(
-            "instance-profile-model-listed",
-            &["gpu", "b2c3d4e5"]
-        )),
-        "S17a 1c: a copy of a model the target profile lists already is refused on its own conflict"
+        Ok(Vec::new()),
+        "S17a 1c: a copy of a model the target profile lists already lands as a second Shadow"
     );
     assert_eq!(
-        s17a_pool_of(&sys),
-        before,
-        "S17a 1c: the refusal writes no byte"
+        pai_core::instance_profiles::shadows_of(&s17a_pool_of(&sys), "b2c3d4e5")
+            .iter()
+            .filter(|(p, _)| p == "gpu")
+            .count(),
+        2,
+        "S17a 1c: the profile holds both Shadows of the model"
     );
+    let _ = before;
 }
 
 #[test]
@@ -24814,7 +24998,7 @@ fn s17a_copy_lands_the_whole_entry_in_the_source_order_body() {
         "S17a 2: the copy lands, answering the instances of the profile it moved (none)"
     );
     assert_eq!(
-        pai_core::ini::section_keys(&s17a_pool_of(&sys), "gpu/b2c3d4e5"),
+        setting_keys(&s17a_pool_of(&sys), "gpu", "b2c3d4e5"),
         vec![
             ("n-gpu-layers".to_string(), "20".to_string()),
             ("device".to_string(), "ROCm1".to_string()),
@@ -24849,17 +25033,19 @@ fn s17a_copy_lands_source_keys_without_their_inline_comments_body() {
         Ok(Vec::new()),
         "S17a 2b: the copy lands, answering the instances of the profile it moved (none)"
     );
-    let landed =
-        pai_core::ini::text::section_text(&s17a_pool_of(&sys), "gpu/b2c3d4e5").map(|text| {
-            text.lines()
-                .map(str::trim_end)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        });
+    let pool = s17a_pool_of(&sys);
+    let shadow = shadow_of(&pool, "gpu", "b2c3d4e5");
+    let landed = pai_core::ini::text::section_text(&pool, &format!("gpu/{shadow}")).map(|text| {
+        text.lines()
+            .map(str::trim_end)
+            .filter(|line| !line.starts_with("same-as") && !line.starts_with("display-name"))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    });
     assert_eq!(
         landed,
         Some(vec![
-            "[gpu/b2c3d4e5]".to_string(),
+            format!("[gpu/{shadow}]"),
             "n-gpu-layers = 20".to_string(),
             "device = ROCm1".to_string(),
             "n-cpu-moe = 8".to_string(),
@@ -24887,10 +25073,15 @@ fn s17a_copy_of_an_empty_source_lands_an_empty_entry_body() {
         Ok(Vec::new()),
         "S17a 3: the copy of an empty source lands"
     );
+    let after = s17a_pool_of(&sys);
+    assert!(
+        after.starts_with(&before),
+        "S17a 3: the copy appends, the source's bytes are unchanged"
+    );
     assert_eq!(
-        s17a_pool_of(&sys),
-        pai_core::instance_profiles::add_entry(&before, "gpu", "b2c3d4e5"),
-        "S17a 3: an empty source entry copies to an empty entry, the plain add's text"
+        setting_keys(&after, "gpu", "b2c3d4e5"),
+        Vec::<(String, String)>::new(),
+        "S17a 3: an empty source entry copies to a Shadow with no setting keys"
     );
 }
 
@@ -24918,7 +25109,9 @@ fn s17a_copy_answers_the_affected_answer_body() {
         "S17a: the fixture's render lands, before the copy: {failures:?}"
     );
     write_applied("a1b2c3d4").expect("the applied record");
-    let answer = m.add_instance_profile_model_from(&alice, "gpu", "b2c3d4e5", "src", "f6e5d4c3");
+    let answer = m
+        .add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
+        .map(|(_, running)| running);
     assert_eq!(
         answer,
         Ok(vec!["a1b2c3d4".to_string()]),
@@ -25062,17 +25255,19 @@ fn au1_model_profile_create_copy_and_delete_ask_tune() {
 fn au1_instance_profile_entries_ask_tune() {
     assert_eq!(
         au1_ask(&[], |m, who| m
-            .add_instance_profile_model(who, "p", "qwen")
+            .add_instance_profile_shadow(who, "p", "qwen", "qwen", "", "")
+            .map(|(_, running)| running)
             .map(|_| ())),
         (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
-        "add_instance_profile_model"
+        "add_instance_profile_shadow"
     );
     assert_eq!(
         au1_ask(&[], |m, who| m
-            .add_instance_profile_model_from(who, "p", "qwen", "p", "qwen")
+            .add_instance_profile_shadow(who, "p", "qwen", "qwen", "p", "qwen")
+            .map(|(_, running)| running)
             .map(|_| ())),
         (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
-        "add_instance_profile_model_from"
+        "add_instance_profile_shadow"
     );
     assert_eq!(
         au1_ask(&[], |m, who| m
@@ -25325,21 +25520,23 @@ pub(crate) fn au1_tune_grant_e2e() {
         Ok("p".to_string()),
         "tune grants one instance profile's read"
     );
+    let added = m.add_instance_profile_shadow(&alice, "p", "qwen", "qwen", "", "");
     assert_eq!(
-        m.add_instance_profile_model(&alice, "p", "qwen")
-            .map(|_| ()),
+        added.as_ref().map(|_| ()),
         Ok(()),
         "tune grants an entry add"
     );
+    // The Shadow's id is the one the add drew (STEP 31), not the model's.
+    let shadow = added.map(|(id, _)| id).expect("the Shadow's id");
     let pool_now = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     assert_eq!(
-        m.set_instance_profile_model(&alice, "p", "qwen", &[], &pool_now)
+        m.set_instance_profile_model(&alice, "p", &shadow, &[], &pool_now)
             .map(|_| ()),
         Ok(()),
         "tune grants an entry save, at the pool's revision"
     );
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "p", "qwen")
+        m.remove_instance_profile_model(&alice, "p", &shadow)
             .map(|_| ()),
         Ok(()),
         "tune grants an entry remove"
@@ -25556,5 +25753,886 @@ fn au3b_a_sync_report_record_has_the_bare_account() {
         lines[0].contains(" caller=- principal=- account=- outcome="),
         "the manager acting for itself carries a bare account: {}",
         lines[0]
+    );
+}
+
+// ── STEP 31 slice 2: Shadows (ARCHITECTURE.md "Shadows: a model profile is a
+// template, each instance profile entry is a Shadow of it") ─────────────────
+
+/// The Shadow fixtures: the original `b2c3d4e5` named `GPU model` in
+/// `models.ini` (`S17A_MODELS`), and one Shadow `d4e5f6a7` of it in instance
+/// profile `gpu`, named `Qwen`, holding one hardware key.
+const SH2_SHADOW: &str =
+    "[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nn-gpu-layers = 20\n";
+
+/// The pool with the instance profile `gpu` (server profile `srv1`) holding
+/// `entries` after its header.
+fn sh2_pool(entries: &str) -> String {
+    format!("[gpu]\nServerProfile = srv1\n\n{entries}")
+}
+
+/// Reads a key of the section `section` of the pool text `text`.
+fn sh2_key(text: &str, section: &str, key: &str) -> Option<String> {
+    pai_core::ini::section_keys(text, section)
+        .into_iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v)
+}
+
+/// The Shadow ids of `original` in the pool text `text`, in the file's order,
+/// as (instance profile, id).
+fn sh2_shadows(text: &str, original: &str) -> Vec<(String, String)> {
+    pai_core::instance_profiles::shadows_of(text, original)
+}
+
+/// A manager whose node draws the ids `draws` in order, then nothing.
+fn sh2_manager_drawing(
+    draws: Vec<[u8; 4]>,
+) -> Manager<fakes::FakeService, fakes::FakeAuthority, fakes::FakeResolver> {
+    let draws = std::sync::Mutex::new(draws.into_iter());
+    s17a_manager(&Caller(":1.9".into())).with_id_random(move || draws.lock().unwrap().next())
+}
+
+// (a) The start step ───────────────────────────────────────────────────────
+
+/// (a) The start turns a plain entry (today's shape) into the Shadow of its
+/// original, keeping the served name the model had (its `display-name`).
+fn sh2a_start_turns_a_plain_entry_into_a_shadow_body() {
+    // A plain entry (no `same-as`, today's shape) under a generated instance
+    // profile id: the re-key (M8) renames any other.
+    let sys = s17a_seed(
+        "[5a6b7c8d]\nServerProfile = srv1\n\n[5a6b7c8d/b2c3d4e5]\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        false,
+    );
+    s17a_manager(&Caller(":1.9".into())).start_up();
+    let text = s17a_pool_of(&sys);
+    let shadows = sh2_shadows(&text, "b2c3d4e5");
+    assert_eq!(
+        shadows.len(),
+        1,
+        "STEP 31 (a): the start makes one Shadow of the plain entry: {text}"
+    );
+    let (profile, id) = &shadows[0];
+    assert_eq!(
+        profile, "5a6b7c8d",
+        "the Shadow stays in its instance profile"
+    );
+    assert!(
+        !text.contains("[5a6b7c8d/b2c3d4e5]"),
+        "STEP 31 (a): the plain section is gone, not kept beside the Shadow: {text}"
+    );
+    let section = format!("{profile}/{id}");
+    assert_eq!(
+        sh2_key(&text, &section, "display-name").as_deref(),
+        Some("GPU model"),
+        "STEP 31 (a): the Shadow is served under the name the model had: {text}"
+    );
+    assert_eq!(
+        sh2_key(&text, &section, "n-gpu-layers").as_deref(),
+        Some("20"),
+        "STEP 31 (a): the entry's hardware key moves with the Shadow: {text}"
+    );
+}
+
+#[test]
+fn sh2a_start_turns_a_plain_entry_into_a_shadow() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2a_start_turns_a_plain_entry_into_a_shadow",
+        sh2a_start_turns_a_plain_entry_into_a_shadow_body,
+    );
+}
+
+/// Guard (green by design): a second start writes no byte of the pool, so the
+/// migration is idempotent.
+fn sh2a_a_second_start_writes_nothing_body() {
+    let sys = s17a_seed(
+        "[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\nsame-as = b2c3d4e5\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        false,
+    );
+    let m = s17a_manager(&Caller(":1.9".into()));
+    m.start_up();
+    let after_first = s17a_pool_of(&sys);
+    m.start_up();
+    assert_eq!(
+        s17a_pool_of(&sys),
+        after_first,
+        "STEP 31 (a): a second start leaves the pool as the first left it"
+    );
+}
+
+#[test]
+fn sh2a_a_second_start_writes_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2a_a_second_start_writes_nothing",
+        sh2a_a_second_start_writes_nothing_body,
+    );
+}
+
+/// (a) The render the start writes for a migrated instance carries the model
+/// under its served name with its hardware key, and no `same-as` line: the
+/// render today's install writes.
+fn sh2a_start_renders_the_migrated_model_under_its_name_body() {
+    let _sys = s17a_seed(
+        "[gpu]\nServerProfile = srv1\n\n[gpu/b2c3d4e5]\nsame-as = b2c3d4e5\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        true,
+    );
+    s17a_manager(&Caller(":1.9".into())).start_up();
+    let render = std::fs::read_to_string(
+        crate::paths::instance_models("a1b2c3d4").expect("the instance's render path"),
+    )
+    .expect("the render the start wrote");
+    assert!(
+        render.contains("[GPU model]\n") && render.contains("n-gpu-layers = 20\n"),
+        "STEP 31 (a): the migrated entry renders as today's install does: {render}"
+    );
+    assert!(
+        !render.contains("same-as"),
+        "STEP 31 (a): `same-as` never reaches the engine: {render}"
+    );
+}
+
+#[test]
+fn sh2a_start_renders_the_migrated_model_under_its_name() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2a_start_renders_the_migrated_model_under_its_name",
+        sh2a_start_renders_the_migrated_model_under_its_name_body,
+    );
+}
+
+// (b) The add verb ─────────────────────────────────────────────────────────
+
+/// (b) The add writes a Shadow of the original under an id the node has not
+/// drawn, with the two reserved lines, and answers its id.
+fn sh2b_add_writes_a_shadow_under_a_node_id_body() {
+    let sys = s17a_seed(&sh2_pool(""), S17A_MODELS, false);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let answer =
+        s17a_manager(&bff).add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "Qwen", "", "");
+    let (id, _running) =
+        answer.expect("STEP 31 (b): the add answers the Shadow's id and the running instances");
+    assert!(
+        pai_core::ids::is_generated_id(&id) && id != "b2c3d4e5",
+        "STEP 31 (b): the Shadow takes a generated id of its own: {id}"
+    );
+    let text = s17a_pool_of(&sys);
+    let section = format!("gpu/{id}");
+    assert_eq!(
+        sh2_key(&text, &section, "same-as").as_deref(),
+        Some("b2c3d4e5"),
+        "STEP 31 (b): the Shadow names its original: {text}"
+    );
+    assert_eq!(
+        sh2_key(&text, &section, "display-name").as_deref(),
+        Some("Qwen"),
+        "STEP 31 (b): the Shadow is served under the name the user typed: {text}"
+    );
+}
+
+#[test]
+fn sh2b_add_writes_a_shadow_under_a_node_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2b_add_writes_a_shadow_under_a_node_id",
+        sh2b_add_writes_a_shadow_under_a_node_id_body,
+    );
+}
+
+/// (b) A name a Shadow of the same instance profile already serves is refused
+/// `profile-name-taken`, whatever the letter case; nothing is written.
+fn sh2b_add_refuses_a_name_taken_ignoring_case_body() {
+    let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let answer =
+        s17a_manager(&bff).add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "QWEN", "", "");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "profile-name-taken"),
+        "STEP 31 (b): a name a Shadow of this profile serves, in any case, is `profile-name-taken`: {answer:?}"
+    );
+    assert_eq!(s17a_pool_of(&sys), before, "a refused add writes no byte");
+}
+
+#[test]
+fn sh2b_add_refuses_a_name_taken_ignoring_case() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2b_add_refuses_a_name_taken_ignoring_case",
+        sh2b_add_refuses_a_name_taken_ignoring_case_body,
+    );
+}
+
+/// (b) A name outside the model id charset, and an empty one, are refused
+/// `invalid-model-profile-id`; nothing is written.
+fn sh2b_add_refuses_a_name_outside_the_charset_body() {
+    let sys = s17a_seed(&sh2_pool(""), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    for name in ["Qwen v2", ""] {
+        let answer =
+            s17a_manager(&bff).add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", name, "", "");
+        assert!(
+            matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "invalid-model-profile-id"),
+            "STEP 31 (b): the name {name:?} is outside the charset: {answer:?}"
+        );
+    }
+    assert_eq!(s17a_pool_of(&sys), before, "refused adds write no byte");
+}
+
+#[test]
+fn sh2b_add_refuses_a_name_outside_the_charset() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2b_add_refuses_a_name_outside_the_charset",
+        sh2b_add_refuses_a_name_outside_the_charset_body,
+    );
+}
+
+/// (b) An unknown original is `no-model-profile-named`, an unknown instance
+/// profile `NoInstanceProfile`; nothing is written.
+fn sh2b_add_refuses_an_unknown_original_or_profile_body() {
+    let sys = s17a_seed(&sh2_pool(""), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let unknown_original =
+        s17a_manager(&bff).add_instance_profile_shadow(&alice, "gpu", "nope", "Qwen", "", "");
+    assert!(
+        matches!(&unknown_original, Err(ManagerError::Invalid(r)) if r.key == "no-model-profile-named"),
+        "STEP 31 (b): an original the pool does not hold: {unknown_original:?}"
+    );
+    let unknown_profile =
+        s17a_manager(&bff).add_instance_profile_shadow(&alice, "nope", "b2c3d4e5", "Qwen", "", "");
+    assert_eq!(
+        unknown_profile,
+        Err(ManagerError::NoInstanceProfile("nope".to_string())),
+        "STEP 31 (b): an instance profile the pool does not hold"
+    );
+    assert_eq!(s17a_pool_of(&sys), before, "refused adds write no byte");
+}
+
+#[test]
+fn sh2b_add_refuses_an_unknown_original_or_profile() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2b_add_refuses_an_unknown_original_or_profile",
+        sh2b_add_refuses_an_unknown_original_or_profile_body,
+    );
+}
+
+/// (b) `from` names an entry of an instance profile: the new Shadow copies its
+/// hardware keys, and the source is untouched.
+fn sh2b_add_from_an_entry_copies_its_hardware_body() {
+    let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let (id, _running) = s17a_manager(&bff)
+        .add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "Qwen_v2", "gpu", "d4e5f6a7")
+        .expect("STEP 31 (b): the add from an entry of the same profile");
+    let text = s17a_pool_of(&sys);
+    assert_eq!(
+        sh2_key(&text, &format!("gpu/{id}"), "n-gpu-layers").as_deref(),
+        Some("20"),
+        "STEP 31 (b): the Shadow carries the source entry's hardware keys: {text}"
+    );
+    assert_eq!(
+        sh2_key(&text, "gpu/d4e5f6a7", "display-name").as_deref(),
+        Some("Qwen"),
+        "the source Shadow keeps its own name"
+    );
+}
+
+#[test]
+fn sh2b_add_from_an_entry_copies_its_hardware() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2b_add_from_an_entry_copies_its_hardware",
+        sh2b_add_from_an_entry_copies_its_hardware_body,
+    );
+}
+
+// (c) The entry save ───────────────────────────────────────────────────────
+
+/// (c) A save of a Shadow's hardware keeps its `same-as` and `display-name`
+/// (the manager's save drops them today), and a save that names either is
+/// refused `model-profile-stay-key`.
+fn sh2c_a_save_keeps_the_reserved_lines_and_refuses_them_body() {
+    let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    let revision = s17a_pool_of(&sys);
+    m.set_instance_profile_model(
+        &alice,
+        "gpu",
+        "d4e5f6a7",
+        &[("n-gpu-layers".to_string(), "30".to_string())],
+        &revision,
+    )
+    .expect("STEP 31 (c): the hardware save");
+    let text = s17a_pool_of(&sys);
+    assert_eq!(
+        sh2_key(&text, "gpu/d4e5f6a7", "same-as").as_deref(),
+        Some("b2c3d4e5")
+    );
+    assert_eq!(
+        sh2_key(&text, "gpu/d4e5f6a7", "display-name").as_deref(),
+        Some("Qwen")
+    );
+    assert_eq!(
+        sh2_key(&text, "gpu/d4e5f6a7", "n-gpu-layers").as_deref(),
+        Some("30")
+    );
+    let refused = m.set_instance_profile_model(
+        &alice,
+        "gpu",
+        "d4e5f6a7",
+        &[("same-as".to_string(), "c3d4e5f6".to_string())],
+        &s17a_pool_of(&sys),
+    );
+    assert!(
+        matches!(&refused, Err(ManagerError::Invalid(r)) if r.key == "model-profile-stay-key"),
+        "STEP 31 (c): a save cannot re-point a Shadow: {refused:?}"
+    );
+}
+
+#[test]
+fn sh2c_a_save_keeps_the_reserved_lines_and_refuses_them() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2c_a_save_keeps_the_reserved_lines_and_refuses_them",
+        sh2c_a_save_keeps_the_reserved_lines_and_refuses_them_body,
+    );
+}
+
+// (d) The delete of the original ───────────────────────────────────────────
+
+/// (d) The original is refused `model-profile-assigned` while a Shadow of it
+/// exists in any instance profile, naming the instance profiles and the
+/// Shadows' names; the pool is not written.
+fn sh2d_delete_of_an_original_is_refused_while_a_shadow_exists_body() {
+    let pool = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\n\n[plain]\nServerProfile = srv1\n\n[plain/e5f6a7b8]\nsame-as = b2c3d4e5\ndisplay-name = Qwen B\n";
+    let sys = s17a_seed(pool, S17A_MODELS, false);
+    let before = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    let desktop = Caller(":1.42".into());
+    let refused = s17a_manager(&Caller(":1.9".into())).delete_model_profile(&desktop, "b2c3d4e5");
+    match &refused {
+        Err(ManagerError::Invalid(r)) if r.key == "model-profile-assigned" => {
+            let names = r.values.last().cloned().unwrap_or_default();
+            for want in ["gpu", "plain", "Qwen", "Qwen B"] {
+                assert!(
+                    names.contains(want),
+                    "STEP 31 (d): the refusal names {want}: {names}"
+                );
+            }
+        }
+        other => panic!("STEP 31 (d): a Shadow still exists, the delete is refused: {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(sys.join("models.ini")).expect("models.ini"),
+        before,
+        "a refused delete writes no byte"
+    );
+}
+
+#[test]
+fn sh2d_delete_of_an_original_is_refused_while_a_shadow_exists() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2d_delete_of_an_original_is_refused_while_a_shadow_exists",
+        sh2d_delete_of_an_original_is_refused_while_a_shadow_exists_body,
+    );
+}
+
+/// (d) The refusal with files is the same, and removes no file.
+fn sh2d_delete_with_files_is_refused_while_a_shadow_exists_body() {
+    let pool = format!("{}\n", sh2_pool(SH2_SHADOW));
+    let sys = s17a_seed(&pool, S17A_MODELS, false);
+    let before = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    let desktop = Caller(":1.42".into());
+    let refused = s17a_manager(&Caller(":1.9".into())).delete_model_profile_with_files(
+        &desktop,
+        "b2c3d4e5",
+        &[],
+        false,
+    );
+    assert!(
+        matches!(&refused, Err(ManagerError::Invalid(r)) if r.key == "model-profile-assigned"),
+        "STEP 31 (d): the delete with files is refused while a Shadow exists: {refused:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sys.join("models.ini")).expect("models.ini"),
+        before,
+        "a refused delete with files writes no byte"
+    );
+}
+
+#[test]
+fn sh2d_delete_with_files_is_refused_while_a_shadow_exists() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2d_delete_with_files_is_refused_while_a_shadow_exists",
+        sh2d_delete_with_files_is_refused_while_a_shadow_exists_body,
+    );
+}
+
+/// Guard (green by design): once the last Shadow entry is removed (removing an
+/// entry deletes its Shadow), the original can be deleted.
+fn sh2d_the_original_is_deleted_after_its_last_shadow_is_removed_body() {
+    let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let desktop = Caller(":1.42".into());
+    let m = s17a_manager(&Caller(":1.9".into()));
+    m.remove_instance_profile_model(&desktop, "gpu", "d4e5f6a7")
+        .expect("STEP 31 (d): removing the entry deletes its Shadow");
+    assert_eq!(
+        m.delete_model_profile(&desktop, "b2c3d4e5").map(|_| ()),
+        Ok(()),
+        "STEP 31 (d): no Shadow is left, so the original goes"
+    );
+    assert!(
+        !std::fs::read_to_string(sys.join("models.ini"))
+            .expect("models.ini")
+            .contains("[b2c3d4e5]"),
+        "the pool section is gone"
+    );
+}
+
+#[test]
+fn sh2d_the_original_is_deleted_after_its_last_shadow_is_removed() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2d_the_original_is_deleted_after_its_last_shadow_is_removed",
+        sh2d_the_original_is_deleted_after_its_last_shadow_is_removed_body,
+    );
+}
+
+// (e) Node-wide ids ────────────────────────────────────────────────────────
+
+/// (e) A copy of an instance profile gives its Shadow a fresh id no other
+/// profile holds, with the same reserved and hardware lines; the source keeps
+/// its Shadow.
+fn sh2e_a_copy_gives_each_shadow_a_fresh_id_body() {
+    let sys = s17a_seed(
+        "[lab]\nServerProfile = srv1\n\n[lab/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        false,
+    );
+    let desktop = Caller(":1.42".into());
+    s17a_manager(&Caller(":1.9".into()))
+        .copy_instance_profile(&desktop, "lab", "team")
+        .expect("the copy");
+    let text = s17a_pool_of(&sys);
+    let copies: Vec<String> = sh2_shadows(&text, "b2c3d4e5")
+        .into_iter()
+        .filter(|(profile, _)| profile == "team")
+        .map(|(_, id)| id)
+        .collect();
+    assert_eq!(
+        copies.len(),
+        1,
+        "STEP 31 (e): the copy holds one Shadow: {text}"
+    );
+    assert_ne!(
+        copies[0], "d4e5f6a7",
+        "STEP 31 (e): the copy's Shadow takes an id of its own: {text}"
+    );
+    assert_eq!(
+        sh2_key(&text, &format!("team/{}", copies[0]), "display-name").as_deref(),
+        Some("Qwen"),
+        "the copy keeps the Shadow's name"
+    );
+    assert_eq!(
+        sh2_key(&text, &format!("team/{}", copies[0]), "n-gpu-layers").as_deref(),
+        Some("20"),
+        "the copy keeps the Shadow's hardware"
+    );
+    assert_eq!(
+        sh2_key(&text, "lab/d4e5f6a7", "n-gpu-layers").as_deref(),
+        Some("20"),
+        "STEP 31 (e): the source is unchanged"
+    );
+}
+
+#[test]
+fn sh2e_a_copy_gives_each_shadow_a_fresh_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2e_a_copy_gives_each_shadow_a_fresh_id",
+        sh2e_a_copy_gives_each_shadow_a_fresh_id_body,
+    );
+}
+
+/// (e) The carrying copy draws a fresh id for each carried Shadow, and the
+/// carry list names the source's Shadow ids.
+fn sh2e_a_carrying_copy_draws_a_fresh_id_body() {
+    let sys = s17a_seed(
+        "[lab]\nServerProfile = srv1\n\n[lab/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\n",
+        S17A_MODELS,
+        false,
+    );
+    let desktop = Caller(":1.42".into());
+    s17a_manager(&Caller(":1.9".into()))
+        .copy_instance_profile_carrying(&desktop, "lab", "team", &["d4e5f6a7"])
+        .expect("the carrying copy");
+    let text = s17a_pool_of(&sys);
+    let copies: Vec<String> = sh2_shadows(&text, "b2c3d4e5")
+        .into_iter()
+        .filter(|(profile, _)| profile == "team")
+        .map(|(_, id)| id)
+        .collect();
+    assert_eq!(copies.len(), 1, "STEP 31 (e): one carried Shadow: {text}");
+    assert_ne!(copies[0], "d4e5f6a7", "STEP 31 (e): a fresh id: {text}");
+}
+
+#[test]
+fn sh2e_a_carrying_copy_draws_a_fresh_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2e_a_carrying_copy_draws_a_fresh_id",
+        sh2e_a_carrying_copy_draws_a_fresh_id_body,
+    );
+}
+
+/// (e) A model profile's draw skips the id of a Shadow: the first draw is the
+/// Shadow `d4e5f6a7`, so the profile takes the next.
+fn sh2e_a_model_profile_draw_skips_a_shadow_id_body() {
+    let _sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let desktop = Caller(":1.42".into());
+    let values = [("model".to_string(), "/models/a.gguf".to_string())];
+    let id = sh2_manager_drawing(vec![[0xd4, 0xe5, 0xf6, 0xa7], [0x11, 0x22, 0x33, 0x44]])
+        .create_model_profile_named(&desktop, "Fresh", "", &values)
+        .expect("STEP 31 (e): the create takes a free id");
+    assert_eq!(
+        id, "11223344",
+        "STEP 31 (e): the draw skips the Shadow's id d4e5f6a7"
+    );
+}
+
+#[test]
+fn sh2e_a_model_profile_draw_skips_a_shadow_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2e_a_model_profile_draw_skips_a_shadow_id",
+        sh2e_a_model_profile_draw_skips_a_shadow_id_body,
+    );
+}
+
+/// (e) An instance profile's draw skips the id of a Shadow.
+fn sh2e_an_instance_profile_draw_skips_a_shadow_id_body() {
+    let _sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let desktop = Caller(":1.42".into());
+    let answer = sh2_manager_drawing(vec![[0xd4, 0xe5, 0xf6, 0xa7], [0x55, 0x66, 0x77, 0x88]])
+        .create_instance_profile_named(&desktop, "Edge", "srv1", "", None);
+    assert_eq!(
+        answer,
+        Ok("55667788".to_string()),
+        "STEP 31 (e): the instance profile draw skips the Shadow's id d4e5f6a7"
+    );
+}
+
+/// (f) The re-key that renames a pool section rewrites the `same-as` of its
+/// Shadows, so they still name their original.
+fn sh2f_the_rekey_rewrites_same_as_of_a_renamed_pool_section_body() {
+    let sys = s17a_seed(
+        "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = Qwen\ndisplay-name = Qwen\nn-gpu-layers = 20\n",
+        "[Qwen]\ndisplay-name = Qwen\n",
+        false,
+    );
+    s17a_manager(&Caller(":1.9".into())).start_up();
+    let models = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+    let renamed = pai_core::ini::parse_sections(&models)
+        .into_iter()
+        .map(|section| section.id)
+        .find(|id| id != "*");
+    let new_id = match renamed {
+        Some(id) if id != "Qwen" => id,
+        other => {
+            panic!("precondition: the re-key renamed the pool section Qwen: {other:?} in {models}")
+        }
+    };
+    let text = s17a_pool_of(&sys);
+    // The instance profile `gpu` is renamed too, so look the Shadow up under
+    // the original's new id: it is found only when its `same-as` was rewritten.
+    let shadows = sh2_shadows(&text, &new_id);
+    assert_eq!(
+        shadows.len(),
+        1,
+        "STEP 31 (f): the Shadow follows its original to the id the re-key gave it: {text}"
+    );
+    let (profile, id) = &shadows[0];
+    assert_eq!(id, "d4e5f6a7", "the Shadow keeps its own id: {text}");
+    assert_eq!(
+        sh2_key(&text, &format!("{profile}/{id}"), "same-as").as_deref(),
+        Some(new_id.as_str()),
+        "STEP 31 (f): the Shadow follows its original to the id the re-key gave it: {text}"
+    );
+}
+
+#[test]
+fn sh2f_the_rekey_rewrites_same_as_of_a_renamed_pool_section() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2f_the_rekey_rewrites_same_as_of_a_renamed_pool_section",
+        sh2f_the_rekey_rewrites_same_as_of_a_renamed_pool_section_body,
+    );
+}
+
+#[test]
+fn sh2e_an_instance_profile_draw_skips_a_shadow_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2e_an_instance_profile_draw_skips_a_shadow_id",
+        sh2e_an_instance_profile_draw_skips_a_shadow_id_body,
+    );
+}
+
+/// STEP 31 (a), a failed migration: a start whose Shadow migration finds no id
+/// to draw renders no instance, so the running instance keeps the render it has,
+/// as a failed re-key leaves it (`start_up`). The ids are generated throughout,
+/// so the re-key has nothing to do and the draw is the only failure.
+fn sh2g_a_failed_shadow_migration_renders_nothing_body() {
+    let sys = s17a_seed(
+        "[5a6b7c8d]\nServerProfile = 8f4e2f10\n\n[5a6b7c8d/b2c3d4e5]\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        false,
+    );
+    std::fs::write(
+        sys.join("server@8f4e2f10.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@8f4e2f10.ini");
+    std::fs::write(
+        sys.join(INSTANCES_FILE),
+        "[a1b2c3d4]\nInstanceProfile = 5a6b7c8d\nPort = 8699\n",
+    )
+    .expect(INSTANCES_FILE);
+    std::fs::write(sys.join("models@a1b2c3d4.ini"), "[stale]\n").expect("the render");
+    let pool_before = s17a_pool_of(&sys);
+    s17a_manager(&Caller(":1.9".into()))
+        .with_id_random(|| None)
+        .start_up();
+    assert_eq!(
+        std::fs::read_to_string(sys.join("models@a1b2c3d4.ini")).expect("the render"),
+        "[stale]\n",
+        "STEP 31 (a): a start whose Shadow migration failed renders no instance, so the \
+         running instance keeps its render"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        pool_before,
+        "STEP 31 (a): the failed migration wrote no byte of the pool"
+    );
+}
+
+#[test]
+fn sh2g_a_failed_shadow_migration_renders_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2g_a_failed_shadow_migration_renders_nothing",
+        sh2g_a_failed_shadow_migration_renders_nothing_body,
+    );
+}
+
+/// (h) A Shadow's save refused for a device outside its server profile's
+/// `Devices` names the model profile the Shadow is of, by its display name
+/// (`same-as`), not the Shadow's own id.
+fn sh2h_a_shadow_save_outside_the_devices_names_the_original_body() {
+    let sys = s17a_seed(
+        "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nn-gpu-layers = 20\n",
+        S17A_MODELS,
+        false,
+    );
+    let text = s17a_pool_of(&sys);
+    let answer = s17a_manager(&Caller(":1.9".into())).set_instance_profile_model(
+        &Caller(":1.42".into()),
+        "gpu",
+        "d4e5f6a7",
+        &[("device".to_string(), "CUDA9".to_string())],
+        &text,
+    );
+    match answer {
+        Err(ManagerError::Invalid(refusal)) => {
+            assert_eq!(refusal.key, "model-profile-device-outside", "{refusal:?}");
+            assert_eq!(
+                refusal.values.first().map(String::as_str),
+                Some("GPU model"),
+                "STEP 31 (h): the refusal names the model profile the Shadow is of: {refusal:?}"
+            );
+        }
+        other => panic!("STEP 31 (h): a device outside Devices is refused: {other:?}"),
+    }
+}
+
+#[test]
+fn sh2h_a_shadow_save_outside_the_devices_names_the_original() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2h_a_shadow_save_outside_the_devices_names_the_original",
+        sh2h_a_shadow_save_outside_the_devices_names_the_original_body,
+    );
+}
+
+/// (i) An add that names a source entry with no source profile is refused,
+/// not taken as the plain add: nothing is written.
+fn sh2i_a_source_entry_without_a_source_profile_is_refused_body() {
+    let sys = s17a_seed(&sh2_pool(SH2_SHADOW), S17A_MODELS, false);
+    let before = s17a_pool_of(&sys);
+    let answer = s17a_manager(&Caller(":1.9".into())).add_instance_profile_shadow(
+        &Caller(":1.42".into()),
+        "gpu",
+        "b2c3d4e5",
+        "Second",
+        "",
+        "d4e5f6a7",
+    );
+    assert!(
+        answer.is_err(),
+        "STEP 31 (i): an entry named with no source profile is a bad request, not the plain add: {answer:?}"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "STEP 31 (i): the refused add wrote no byte of the pool"
+    );
+}
+
+#[test]
+fn sh2i_a_source_entry_without_a_source_profile_is_refused() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::sh2i_a_source_entry_without_a_source_profile_is_refused",
+        sh2i_a_source_entry_without_a_source_profile_is_refused_body,
+    );
+}
+
+// ── STEP 31 3.x: the entry argument resolves a Shadow, by id, by name or by its model ──
+
+/// The models of the S31 pins: `b2c3d4e5` (alpha) and `c3d4e5f6` (beta).
+const S31_MODELS: &str =
+    "[b2c3d4e5]\ndisplay-name = Alpha model\n\n[c3d4e5f6]\ndisplay-name = Beta model\n";
+
+/// The S31 pool: `gpu` holds two Shadows of alpha (`d4e5f6a7` named
+/// `Alpha-tuned`, `e5f6a7b8` named `Alpha-small`) and one of beta
+/// (`f6a7b8c9`, named `Beta-one`).
+fn s31_pool() -> String {
+    "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n\
+     [gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Alpha-tuned\nn-gpu-layers = 20\n\n\
+     [gpu/e5f6a7b8]\nsame-as = b2c3d4e5\ndisplay-name = Alpha-small\nn-gpu-layers = 5\n\n\
+     [gpu/f6a7b8c9]\nsame-as = c3d4e5f6\ndisplay-name = Beta-one\n"
+        .to_string()
+}
+
+/// `remove_instance_profile_model` takes the entry its argument names: a
+/// Shadow's id, a Shadow's name in any letter case, or the model of the one
+/// Shadow it holds; the model of two Shadows is refused, naming both, and
+/// nothing is written.
+fn s31_remove_entry_resolution_body() {
+    let sys = s17a_seed(&s31_pool(), S31_MODELS, false);
+    let m = s17a_manager(&Caller(":1.9".into()));
+    let alice = Caller(":1.42".into());
+    let pool = s31_pool();
+    for (arg, section) in [
+        ("d4e5f6a7", "gpu/d4e5f6a7"),
+        ("alpha-tuned", "gpu/d4e5f6a7"),
+        ("c3d4e5f6", "gpu/f6a7b8c9"),
+    ] {
+        s17a_seed(&pool, S31_MODELS, false);
+        let answer = m.remove_instance_profile_model(&alice, "gpu", arg);
+        assert!(answer.is_ok(), "remove {arg}: {answer:?}");
+        assert_eq!(
+            s17a_pool_of(&sys),
+            pai_core::ini::text::delete_section(&pool, section).expect("the section the pool held"),
+            "remove {arg}: exactly the entry {section} is cut out"
+        );
+    }
+    s17a_seed(&pool, S31_MODELS, false);
+    assert_eq!(
+        m.remove_instance_profile_model(&alice, "gpu", "b2c3d4e5"),
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "instance-profile-model-several",
+            values: vec!["d4e5f6a7".into(), "e5f6a7b8".into()],
+        })),
+        "the model of two Shadows names both"
+    );
+    assert_eq!(s17a_pool_of(&sys), pool, "a several refusal writes nothing");
+}
+
+#[test]
+fn s31_remove_entry_resolution_is_id_name_or_one_shadow_model() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s31_remove_entry_resolution_is_id_name_or_one_shadow_model",
+        s31_remove_entry_resolution_body,
+    );
+}
+
+/// `add_instance_profile_shadow` copies the settings of the entry its
+/// `from_entry` names, the same three ways: a Shadow's id, a Shadow's name in
+/// any letter case, or the model of one Shadow; the model of two Shadows is
+/// refused, naming both, and nothing is written.
+fn s31_add_from_entry_resolution_body() {
+    let sys = s17a_seed(&s31_pool(), S31_MODELS, false);
+    let m = s17a_manager(&Caller(":1.9".into()));
+    let alice = Caller(":1.42".into());
+    let pool = s31_pool();
+    for (arg, source) in [
+        ("d4e5f6a7", "gpu/d4e5f6a7"),
+        ("alpha-tuned", "gpu/d4e5f6a7"),
+        ("c3d4e5f6", "gpu/f6a7b8c9"),
+    ] {
+        s17a_seed(&pool, S31_MODELS, false);
+        let answer =
+            m.add_instance_profile_shadow(&alice, "src", "b2c3d4e5", "Src-copy", "gpu", arg);
+        let (id, _) = answer
+            .clone()
+            .unwrap_or_else(|e| panic!("copy from {arg}: {e:?}"));
+        let text = s17a_pool_of(&sys);
+        let copied: Vec<(String, String)> =
+            pai_core::ini::section_keys(&text, &format!("src/{id}"))
+                .into_iter()
+                .filter(|(k, _)| k != "same-as" && k != "display-name")
+                .collect();
+        let held: Vec<(String, String)> = pai_core::ini::section_keys(&pool, source)
+            .into_iter()
+            .filter(|(k, _)| k != "same-as" && k != "display-name")
+            .collect();
+        assert_eq!(
+            copied, held,
+            "copy from {arg}: the settings of {source} are copied"
+        );
+    }
+    s17a_seed(&pool, S31_MODELS, false);
+    assert_eq!(
+        m.add_instance_profile_shadow(&alice, "src", "b2c3d4e5", "Src-copy", "gpu", "b2c3d4e5"),
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "instance-profile-model-several",
+            values: vec!["d4e5f6a7".into(), "e5f6a7b8".into()],
+        })),
+        "the source model of two Shadows names both"
+    );
+    assert_eq!(s17a_pool_of(&sys), pool, "a several refusal writes nothing");
+}
+
+#[test]
+fn s31_add_from_entry_resolution_is_id_name_or_one_shadow_model() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s31_add_from_entry_resolution_is_id_name_or_one_shadow_model",
+        s31_add_from_entry_resolution_body,
+    );
+}
+
+/// STEP 31 R3: an add whose name equals, ignoring case, the id of an entry the
+/// instance profile holds, or the id of an original it holds, is refused as
+/// `profile-name-taken` on that name, and nothing is written.
+fn s31_add_name_is_not_an_entry_or_original_id_body() {
+    let sys = s17a_seed(&s31_pool(), S31_MODELS, false);
+    let m = s17a_manager(&Caller(":1.9".into()));
+    let alice = Caller(":1.42".into());
+    let pool = s31_pool();
+    for name in ["d4e5f6a7", "E5F6A7B8", "b2c3d4e5"] {
+        assert_eq!(
+            m.add_instance_profile_shadow(&alice, "gpu", "c3d4e5f6", name, "", ""),
+            Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "profile-name-taken",
+                values: vec![name.to_string()],
+            })),
+            "the name {name} is an id the profile holds"
+        );
+        assert_eq!(s17a_pool_of(&sys), pool, "a refused add writes nothing");
+    }
+}
+
+#[test]
+fn s31_add_name_is_not_an_entry_or_original_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s31_add_name_is_not_an_entry_or_original_id",
+        s31_add_name_is_not_an_entry_or_original_id_body,
     );
 }

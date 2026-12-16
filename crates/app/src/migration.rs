@@ -271,38 +271,48 @@ fn move_placement_keys(
                 .find(|p| p.id == unassigned)
                 .map(|p| p.id.clone())
         });
-    let (id, listed) = match found {
-        Some(id) => {
-            let entries = profiles
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| p.entries.clone())
-                .unwrap_or_default();
-            (id, entries)
-        }
+    let id = match found {
+        Some(id) => id,
         None => {
             let server = default_server(&names)
                 .ok_or_else(|| crate::strings::t("import-no-server-profile"))?;
-            let id = b
-                .create_instance_profile_named(unassigned, &server, "")
-                .map_err(refused)?;
-            (id, Vec::new())
+            b.create_instance_profile_named(unassigned, &server, "")
+                .map_err(refused)?
         }
     };
     for (model, keys) in wanted {
-        // The manager refuses a model the profile lists as
-        // `instance-profile-model-listed`: a rerun skips the add, and skips the
-        // keys too when the listed entry already holds some (the user's own
+        // The model's Shadow in this profile is found by its `same-as`, not by
+        // its entry id (the manager draws the id). A rerun skips the add, and
+        // skips the keys too when the Shadow already holds some (the user's own
         // edits); an empty one gets them.
-        let is_listed = listed.contains(&model);
-        if !is_listed {
-            b.add_instance_profile_model(&id, &model).map_err(refused)?;
-        }
         let pool = b.instance_profile_pool(&id).map_err(refused)?;
-        if is_listed && !pai_core::ini::section_keys(&pool, &format!("{id}/{model}")).is_empty() {
-            continue;
-        }
-        b.set_instance_profile_model(&id, &model, &keys, &pool)
+        let existing = pai_core::instance_profiles::shadows_of(&pool, &model)
+            .into_iter()
+            .find(|(profile, _)| profile == &id)
+            .map(|(_, shadow)| shadow);
+        let shadow = match existing {
+            Some(shadow) => {
+                // The Shadow's own lines (`same-as`, its name) are not keys the
+                // user set: a Shadow holding none gets the moved ones.
+                let holds_keys = pai_core::ini::section_keys(&pool, &format!("{id}/{shadow}"))
+                    .iter()
+                    .any(|(key, _)| {
+                        !(key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+                            || pai_core::profile_ids::is_name_key(key))
+                    });
+                if holds_keys {
+                    continue;
+                }
+                shadow
+            }
+            None => {
+                b.add_instance_profile_model(&id, &model)
+                    .map_err(refused)?
+                    .0
+            }
+        };
+        let pool = b.instance_profile_pool(&id).map_err(refused)?;
+        b.set_instance_profile_model(&id, &shadow, &keys, &pool)
             .map_err(refused)?;
     }
     Ok(())

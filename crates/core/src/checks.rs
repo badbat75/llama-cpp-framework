@@ -71,6 +71,8 @@ pub const KEYS: &[&str] = &[
     "instance-profile-model-listed",
     "instance-profile-empty-carry",
     "no-instance-profile-model",
+    "instance-profile-model-several",
+    "instance-profile-source-missing",
     "no-free-port",
     "engine-ports-invalid",
     "node-listen-invalid",
@@ -231,6 +233,12 @@ impl Refusal {
             "instance-profile-empty-carry" => strings::t("instance-profile-empty-carry"),
             "no-instance-profile-model" => {
                 strings::fill("no-instance-profile-model", &[&v(0), &v(1)])
+            }
+            "instance-profile-model-several" => {
+                strings::fill("instance-profile-model-several", &[&self.values.join(", ")])
+            }
+            "instance-profile-source-missing" => {
+                strings::fill("instance-profile-source-missing", &[&v(0)])
             }
             "no-free-port" => strings::fill("no-free-port", &[&v(0), &v(1)]),
             "engine-ports-invalid" => strings::fill("engine-ports-invalid", &[&v(0)]),

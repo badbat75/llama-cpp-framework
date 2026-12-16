@@ -271,6 +271,7 @@ fn ip7c2_the_entry_holds_the_fits_keys() {
     let (log, c) = manager_with_big();
     let c = c.with_profile("desk", "big", "rev-1");
     let entries_set = c.entries_set.clone();
+    let profiles = c.profiles.clone();
     let b = fake::backend(c);
     let dir = tempfile::tempdir().expect("tempdir");
     let p = ip7c_profile(dir.path());
@@ -283,10 +284,13 @@ fn ip7c2_the_entry_holds_the_fits_keys() {
         acts.contains(&"add_instance_profile_model desk drawn-model".to_string()),
         "the add is asked: {acts:?}"
     );
+    // The keys are saved under the Shadow the add drew for `drawn-model`.
+    let shadow = fake::shadow_of(&profiles, "desk", "drawn-model")
+        .expect("the Shadow of drawn-model is drawn");
     let sets = entries_set.lock().unwrap();
     let values = sets
         .iter()
-        .find(|(profile, model, _)| profile == "desk" && model == "drawn-model")
+        .find(|(profile, model, _)| profile == "desk" && model == &shadow)
         .map(|(_, _, values)| values.clone())
         .expect("the entry save is asked");
     for (key, value) in IP7C_FIT {
@@ -479,4 +483,68 @@ fn s20b2_the_backend_passes_the_named_carrying_create_to_the_client() {
         acts.contains(&"create_instance_profile_named_carrying Carried big desk gamma".to_string()),
         "the client was asked with the name, the server profile, the source and the carry list: {acts:?}"
     );
+}
+
+// ── STEP 31 slice 3: the Shadow's name on the add ───────────────────────
+
+/// The served name of `drawn-model` for the add's name: the display name
+/// `Qwen3.8-27B` (the id is `drawn-model`).
+fn served_name_of_drawn_model() -> Vec<pai_core::client::ProfileName> {
+    vec![pai_core::client::ProfileName {
+        kind: "model".into(),
+        id: "drawn-model".into(),
+        name: "Qwen3.8-27B".into(),
+    }]
+}
+
+/// STEP 31 3 (coordinator, item 3): the add names the Shadow with the model
+/// profile's served name, its display name, never its id.
+#[test]
+fn s31_3_app_1_the_add_names_the_shadow_with_the_served_name() {
+    let (_log, c) = manager_with_big();
+    let c = c
+        .with_profile("desk", "big", "rev-1")
+        .with_file("models.ini", "[drawn-model]\nmodel = /models/d.gguf\n")
+        .with_names(served_name_of_drawn_model());
+    let asked = c.shadow_names.clone();
+    let b = fake::backend(c);
+    assert!(
+        b.add_instance_profile_model("desk", "drawn-model").is_ok(),
+        "the add goes through"
+    );
+    assert_eq!(
+        asked.lock().unwrap().clone(),
+        [(
+            "desk".to_string(),
+            "drawn-model".to_string(),
+            "Qwen3.8-27B".to_string()
+        )],
+        "the Shadow is named by the served name, never the id"
+    );
+}
+
+/// STEP 31 (coordinator, item 6): a name another Shadow of the profile holds,
+/// letter case ignored, is the manager's `profile-name-taken`; a repeat of the
+/// model is no refusal by itself.
+#[test]
+fn s31_3_app_2_a_taken_shadow_name_is_the_managers_name_refusal() {
+    let (_log, c) = manager_with_big();
+    let c = c
+        .with_profile("desk", "big", "rev-1")
+        .with_file("models.ini", "[drawn-model]\nmodel = /models/d.gguf\n")
+        .with_shadow(
+            "desk",
+            "big",
+            "5a1b2c3d",
+            "drawn-model",
+            &[("display-name", "Qwen3.8-27B")],
+        )
+        .with_names(served_name_of_drawn_model());
+    let b = fake::backend(c);
+    match b.add_instance_profile_model("desk", "drawn-model") {
+        Err(pai_core::client::ClientError::Invalid(refusal)) => {
+            assert_eq!(refusal.key, "profile-name-taken", "the manager's key");
+        }
+        other => panic!("a repeat under a taken name is refused: {other:?}"),
+    }
 }

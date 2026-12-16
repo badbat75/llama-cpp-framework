@@ -255,8 +255,9 @@ pub fn apply_map_models(models: &str, map: &RekeyMap) -> String {
 
 /// `instance-profiles.ini` with the map applied: the `[<p>]` headers, the
 /// `[<p>/<m>]` entry prefixes and halves, and the [`SERVER_PROFILE_KEY`]
-/// values become ids, and each profile section takes its old name as
-/// [`INSTANCE_PROFILE_NAME_KEY`]. Idempotent, as every other apply.
+/// values become ids, each profile section takes its old name as
+/// [`INSTANCE_PROFILE_NAME_KEY`], and each Shadow's `same-as` follows its
+/// original's rename. Idempotent, as every other apply.
 pub fn apply_map_instance_profiles(profiles: &str, map: &RekeyMap) -> String {
     let mut out = profiles.to_string();
     for id in section_ids(profiles) {
@@ -273,6 +274,9 @@ pub fn apply_map_instance_profiles(profiles: &str, map: &RekeyMap) -> String {
     for (old, new) in &map.instance {
         out = name_if_none(&out, new, INSTANCE_PROFILE_NAME_KEY, old);
     }
+    // A Shadow names its original by `same-as`: the original's section may have
+    // been renamed to its id, so the name it points at follows (STEP 31).
+    let out = map_values(&out, crate::instance_profiles::SAME_AS, &map.model);
     map_values(&out, SERVER_PROFILE_KEY, &map.server)
 }
 

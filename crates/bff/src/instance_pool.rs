@@ -249,14 +249,40 @@ async fn list(
         &session,
         identity.user,
         |client| {
-            Ok(rows_json(
-                &client.instance_profiles()?,
-                &client.instances()?,
-            ))
+            let mut profiles = Vec::new();
+            for mut profile in client.instance_profiles()? {
+                match client.instance_profile(&profile.id) {
+                    Ok(info) => {
+                        profile.entries = originals_of(&info.revision, &profile.id);
+                        profiles.push(profile);
+                    }
+                    // Gone between the list and its read: the rest of the list stands.
+                    Err(ClientError::NoInstanceProfile(_)) => {}
+                    Err(failure) => return Err(failure),
+                }
+            }
+            Ok(rows_json(&profiles, &client.instances()?))
         },
         |doc, names| names::put_rows(&mut doc["rows"], "instance", names),
     )
     .await
+}
+
+/// The models a profile's list names (STEP 31): each entry's original, its
+/// `same-as` when it is a Shadow, the entry's own id otherwise, each once in the
+/// file's order. `GET /api/profiles/instance` keeps `models` as originals.
+fn originals_of(text: &str, profile: &str) -> Vec<String> {
+    let mut originals: Vec<String> = Vec::new();
+    for entry in own_profile(text, profile)
+        .into_iter()
+        .flat_map(|found| found.entries)
+    {
+        let original = entry.same_as.clone().unwrap_or_else(|| entry.model.clone());
+        if !originals.contains(&original) {
+            originals.push(original);
+        }
+    }
+    originals
 }
 
 /// The pool's rows as the web UI's list.
@@ -323,27 +349,34 @@ async fn page(
                     .entries
                     .iter()
                     .map(|entry| {
-                        json!({
+                        let mut row = json!({
                             "id": entry.model,
                             "keys": entry.keys.len(),
                             "values": entry_values(entry),
-                        })
+                        });
+                        shadow_fields(&mut row, entry);
+                        row
                     })
                     .collect::<Vec<_>>(),
                 "usedBy": used_by(&rows, &found.id),
                 "revision": revision(&info.revision, &id),
             }))
         },
-        |doc, names| names::put_own_name(doc, "instance", names),
+        |doc, names| {
+            names::put_own_name(doc, "instance", names);
+            put_shadow_names(doc, names);
+        },
     )
     .await
 }
 
 /// `GET /api/profiles/instance/{p}/models/{m}`: the entry's page, `{profile,
 /// server, model, values, revision}`, the entry's keys as the file holds them
-/// and the entry's own revision ([`entry_revision`]), both read out of one text. An
-/// entry the profile lists nowhere is 404 `no-instance-profile-model`, the
-/// manager's key of the same fact.
+/// and the entry's own revision ([`entry_revision`]), both read out of one text.
+/// `m` names the entry (STEP 31): a Shadow's id or name, or the model of its one
+/// Shadow ([`entry_id_of`]); a Shadow adds `name` and `shadowOf`. An entry the
+/// profile lists nowhere is 404 `no-instance-profile-model`, the manager's key of
+/// the same fact.
 async fn entry(
     connect: Connect,
     timeout: Duration,
@@ -355,7 +388,7 @@ async fn entry(
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    read(
+    read_named(
         connect,
         timeout,
         &sessions,
@@ -364,46 +397,75 @@ async fn entry(
         move |client| {
             let info = client.instance_profile(&id)?;
             let found = own_profile(&info.revision, &id).ok_or_else(|| not_there(&id))?;
+            let entry_id = entry_id_of(&info.revision, &id, &model)?;
             let held = found
                 .entries
                 .iter()
-                .find(|entry| entry.model.eq_ignore_ascii_case(&model))
+                .find(|entry| entry.model == entry_id)
                 .ok_or_else(|| no_entry(&id, &model))?;
-            Ok(json!({
+            let mut doc = json!({
                 "profile": found.id,
                 "server": found.server_profile.clone().unwrap_or_default(),
                 "model": held.model,
                 "values": entry_values(held),
                 "revision": entry_revision(&found.id, held),
-            }))
+            });
+            shadow_fields(&mut doc, held);
+            Ok(doc)
         },
+        put_shadow_names,
     )
     .await
 }
 
-/// One read of the pool, as the signed-in user: `ask` is the manager's calls,
-/// made on one connect under `timeout`. The session is read by the handler, so
-/// with no session the manager is not even connected to.
-async fn read(
-    connect: Connect,
-    timeout: Duration,
-    sessions: &Arc<Sessions>,
-    session: &str,
-    user: String,
-    ask: impl FnOnce(&dyn ManagerClient) -> Result<Value, ClientError> + Send + 'static,
-) -> Response {
-    let task = tokio::task::spawn_blocking(move || -> Result<Value, ClientError> {
-        ask(connect(Some(user.as_str()))?.as_ref())
-    });
-    match tokio::time::timeout(timeout, task).await {
-        Ok(Ok(Ok(doc))) => json_response(&doc),
-        Ok(Ok(Err(failure))) => read_failure(sessions, session, failure),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+/// The entry of the profile `profile` in the pool text `text` that `given`
+/// names (STEP 31, [`instance_profiles::resolve_entry`]): its id, or the
+/// refusal the resolution makes, `no-instance-profile-model` for none and
+/// `instance-profile-model-several` naming the Shadows for several.
+fn entry_id_of(text: &str, profile: &str, given: &str) -> Result<String, ClientError> {
+    match instance_profiles::resolve_entry(text, profile, given) {
+        instance_profiles::EntryMatch::One(id) => Ok(id),
+        instance_profiles::EntryMatch::None => Err(no_entry(profile, given)),
+        instance_profiles::EntryMatch::Several(ids) => Err(ClientError::Invalid(Refusal {
+            key: "instance-profile-model-several",
+            values: ids,
+        })),
     }
 }
 
-/// [`read`], for the list and the page: the names are read on the same connect
+/// A Shadow's `name` (its display name) and `shadowOf` (its original's id; the
+/// name is set by [`put_shadow_names`]). A plain entry gets neither.
+fn shadow_fields(object: &mut Value, entry: &Entry) {
+    if let Some(original) = &entry.same_as {
+        object["name"] = json!(entry.name);
+        object["shadowOf"] = json!({ "id": original, "name": Value::Null });
+    }
+}
+
+/// Sets the served name of the original of each Shadow the answer holds, the
+/// answer itself and each of its `models` rows, from the names read on the same
+/// connect (STEP 31 3.3).
+fn put_shadow_names(doc: &mut Value, names: &names::Names) {
+    put_original_name(doc, names);
+    for row in doc
+        .get_mut("models")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        put_original_name(row, names);
+    }
+}
+
+/// [`put_shadow_names`] on one object with a `shadowOf`.
+fn put_original_name(object: &mut Value, names: &names::Names) {
+    if let Some(shadow) = object.get_mut("shadowOf").filter(|s| s.is_object()) {
+        let original = shadow["id"].as_str().unwrap_or_default().to_owned();
+        names::put_name(shadow, "model", &original, names);
+    }
+}
+
+/// The list and the page read: the names are read on the same connect
 /// ([`names::with_names`]), and `shape` sets them on the answer.
 async fn read_named(
     connect: Connect,
@@ -716,6 +778,16 @@ async fn add_model(
     let Some(model) = one_string(&body, "model") else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     };
+    // The Shadow's name (STEP 31): absent takes the default; present, it is
+    // text, which the manager judges (a blank name is its 422).
+    let given = if names(&body, "name") {
+        match one_string(&body, "name") {
+            Some(name) => Some(name),
+            None => return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]),
+        }
+    } else {
+        None
+    };
     // The source is both fields or neither, each a string: one side named, or
     // a source that is not text, reaches no manager.
     let source = if names(&body, "fromProfile") != names(&body, "fromModel") {
@@ -731,36 +803,82 @@ async fn add_model(
     } else {
         None
     };
-    match source {
-        None => {
-            write(
-                connect,
-                write_timeout,
-                identity.user,
-                move |client| client.add_instance_profile_model(&id, &model),
-                |touched, _| {
-                    (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response()
-                },
-                |failure, sent| write_failure(&sessions, &session, failure, sent),
+    let copy = source.is_some();
+    let (from_profile, from_model) = source.unwrap_or_default();
+    let target = id.clone();
+    write(
+        connect,
+        write_timeout,
+        identity.user,
+        move |client| match given {
+            Some(name) => client
+                .add_instance_profile_shadow(&id, &model, &name, &from_profile, &from_model)
+                .map(|(shadow, affected)| (name, shadow, affected)),
+            None => {
+                let base = served_default(client, &model)?;
+                pai_core::client::add_shadow_first_free(
+                    client,
+                    &id,
+                    &model,
+                    &base,
+                    &from_profile,
+                    &from_model,
+                )
+            }
+        },
+        |(name, shadow, touched), _| {
+            let mut doc = affected_of(&touched);
+            doc["id"] = json!(shadow);
+            doc["name"] = json!(name);
+            (StatusCode::CREATED, axum::Json(doc)).into_response()
+        },
+        |failure, sent| add_failure(&sessions, &session, &target, copy, failure, sent),
+    )
+    .await
+}
+
+/// The default name of a Shadow of `model` (STEP 31): the model profile's
+/// served name, each character outside the model id charset replaced by `-`;
+/// the model's id when the names hold no such profile.
+fn served_default(client: &dyn ManagerClient, model: &str) -> Result<String, ClientError> {
+    Ok(instance_profiles::default_shadow_name_of(
+        &client.profile_names()?,
+        model,
+    ))
+}
+
+/// The answer to a refused Shadow add (STEP 31): a name the manager refuses
+/// marks the `name` field (an invalid one 422, one another Shadow holds 409), a
+/// copy's refusals are [`copy_entry_failure`]'s, and any other is the write's.
+fn add_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    target: &str,
+    copy: bool,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::Invalid(refusal) if refusal.key == "invalid-model-profile-id" => {
+            let args: Vec<&str> = refusal.values.iter().map(String::as_str).collect();
+            reply(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid-model-profile-id",
+                &args,
+                Some("name"),
             )
-            .await
         }
-        Some((from_profile, from_model)) => {
-            let target = id.clone();
-            write(
-                connect,
-                write_timeout,
-                identity.user,
-                move |client| {
-                    client.add_instance_profile_model_from(&id, &model, &from_profile, &from_model)
-                },
-                |touched, _| {
-                    (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response()
-                },
-                |failure, sent| copy_entry_failure(&sessions, &session, &target, failure, sent),
+        ClientError::Invalid(refusal) if refusal.key == "profile-name-taken" => {
+            let args: Vec<&str> = refusal.values.iter().map(String::as_str).collect();
+            reply(
+                StatusCode::CONFLICT,
+                "profile-name-taken",
+                &args,
+                Some("name"),
             )
-            .await
         }
+        other if copy => copy_entry_failure(sessions, session, target, other, write_asked),
+        other => write_failure(sessions, session, other, write_asked),
     }
 }
 
@@ -851,19 +969,16 @@ async fn save_entry(
         let client = connect(Some(user.as_str()))?;
         let mut text = client.instance_profile(&id)?.revision;
         let mut retried = false;
+        // The entry the argument names in the text, resolved as the GET does
+        // (STEP 31): a Shadow's id or name, or the model of its one Shadow.
+        let mut resolved: String;
         let touched = loop {
             // The profile and its entry are looked up in the text read, before the
             // revision is compared: the revision guards a write to an entry there
             // IS one, so a missing one stays missing whatever revision is sent.
-            let found = own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
-            if !found
-                .entries
-                .iter()
-                .any(|entry| entry.model.eq_ignore_ascii_case(&model))
-            {
-                return Err(no_entry(&id, &model));
-            }
-            if entry_revision_in(&text, &id, &model) != sent {
+            own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
+            resolved = entry_id_of(&text, &id, &model)?;
+            if entry_revision_in(&text, &id, &resolved) != sent {
                 return Err(ClientError::Changed);
             }
             // Lost to a handler that already ran out of time, no call is sent: the
@@ -871,7 +986,7 @@ async fn save_entry(
             if !mine.may_write() {
                 return Ok(save_answer("", &Affected::default()));
             }
-            match client.set_instance_profile_model(&id, &model, &values, &text) {
+            match client.set_instance_profile_model(&id, &resolved, &values, &text) {
                 // Nothing was written: the pool is read again once and the entry's
                 // revision checked on the fresh text by the loop's top.
                 Err(ClientError::Changed) if !retried => {
@@ -889,7 +1004,7 @@ async fn save_entry(
         // The revision is hashed from the text the write left, read back: the
         // manager rewrites the entry where it sits, which is not the text the
         // bff's own writer leaves.
-        let after = entry_revision_in(&client.instance_profile(&id)?.revision, &id, &model);
+        let after = entry_revision_in(&client.instance_profile(&id)?.revision, &id, &resolved);
         *shared.lock().unwrap_or_else(|e| e.into_inner()) = after.clone();
         Ok(save_answer(&after, &touched))
     });
@@ -1051,12 +1166,22 @@ fn own_bytes(profile: &Profile) -> String {
     text
 }
 
-/// The bytes of one entry: its model, then its keys, one line each, in the
-/// file's own order.
+/// The bytes of one entry: its model, its Shadow's `same-as` and name when it
+/// has them, then its keys, one line each, in the file's own order.
 fn entry_bytes(entry: &Entry) -> String {
     let mut text = String::new();
     text.push_str(&entry.model);
     text.push('\n');
+    if let Some(same) = &entry.same_as {
+        text.push_str("same-as=");
+        text.push_str(same);
+        text.push('\n');
+    }
+    if let Some(name) = &entry.name {
+        text.push_str("display-name=");
+        text.push_str(name);
+        text.push('\n');
+    }
     for (key, value) in &entry.keys {
         text.push_str(key);
         text.push('=');
@@ -1185,6 +1310,10 @@ fn read_failure(sessions: &Arc<Sessions>, session: &str, failure: ClientError) -
         ),
         Invalid(refusal) if refusal.key == "no-instance-profile-model" => {
             refused_of(StatusCode::NOT_FOUND, &refusal)
+        }
+        // An entry the argument names several ways (STEP 31): 409, its Shadows named.
+        Invalid(refusal) if refusal.key == "instance-profile-model-several" => {
+            refused_of(StatusCode::CONFLICT, &refusal)
         }
         other => crate::manager_errors::manager_failure(other, false),
     }
@@ -1382,7 +1511,8 @@ const KEY_IS_FIELD: &[&str] = &[
 fn status_of(key: &str) -> StatusCode {
     match key {
         "no-instance-profile-model" => StatusCode::NOT_FOUND,
-        "instance-profile-model-listed" => StatusCode::CONFLICT,
+        "instance-profile-model-several" => StatusCode::CONFLICT,
+        "instance-profile-source-missing" => StatusCode::BAD_REQUEST,
         _ => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
@@ -1414,3 +1544,7 @@ fn reply(status: StatusCode, key: &str, args: &[&str], field: Option<&str>) -> R
 fn json_response(doc: &Value) -> Response {
     (StatusCode::OK, axum::Json(doc.clone())).into_response()
 }
+
+#[cfg(test)]
+#[path = "instance_pool_tests.rs"]
+mod tests;

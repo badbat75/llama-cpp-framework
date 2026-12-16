@@ -2091,6 +2091,25 @@ const IP7D_MODEL: &str = "ip7dmodel";
 const IP7D_SOURCE: &str = "ip7dsrc";
 /// The model profile of the source entry the add copies (S17d).
 const IP7D_SOURCE_MODEL: &str = "ip7dsrcmodel";
+/// The Shadow id the fake manager draws for an add (STEP 31 slice 3).
+const IP7D_SHADOW: &str = "5a1b2c3d";
+
+/// [`IP7D_POOL`] with `ip7dp` holding, beside its plain entry, a Shadow of
+/// `ip7dmodel` named `name`.
+fn ip7d_shadow_pool(name: &str) -> String {
+    format!(
+        "{IP7D_POOL}\n[{IP7D_PROFILE}/{IP7D_SHADOW}]\nsame-as = {IP7D_MODEL}\ndisplay-name = {name}\n"
+    )
+}
+
+/// The pool with `ip7dp` holding only a Shadow of `ip7dmodel`, named
+/// `Qwen3.8-27B`: no plain entry of the model.
+fn ip7d_only_shadow_pool() -> String {
+    format!(
+        "[default]\nServerProfile = default\n\n[{IP7D_PROFILE}]\nServerProfile = {IP7D_SERVER}\n\n\
+         [{IP7D_PROFILE}/{IP7D_SHADOW}]\nsame-as = {IP7D_MODEL}\ndisplay-name = Qwen3.8-27B\n"
+    )
+}
 
 /// One `set_instance_profile_model` call, as the fake recorded it: the
 /// command's whole entry and the text it sent as the revision.
@@ -2262,6 +2281,37 @@ impl Ip7dManager {
     }
 }
 
+impl Ip7dManager {
+    /// The plain add, recorded with the name it was sent (STEP 31 slice 3).
+    fn add_model(
+        &self,
+        profile: &str,
+        model: &str,
+        name: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "add_instance_profile_shadow {profile} {model} {name}"
+        ));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    /// S17d: the copy is recorded with the four ids it sent, and answers the
+    /// affected answer like the plain add.
+    fn add_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "add_instance_profile_model_from {profile} {model} {from_profile} {from_model}"
+        ));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+}
+
 impl pai_core::client::ManagerClient for Ip7dManager {
     fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
         Ok(vec!["default".into()])
@@ -2405,29 +2455,54 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         self.refused()?;
         Ok(self.affected.clone())
     }
-    fn add_instance_profile_model(
+    fn add_instance_profile_shadow(
         &self,
         profile: &str,
-        model: &str,
-    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
-        self.call(&format!("add_instance_profile_model {profile} {model}"));
-        self.refused()?;
-        Ok(self.affected.clone())
-    }
-    /// S17d: the copy is recorded with the four ids it sent, and answers the
-    /// affected answer like the plain add.
-    fn add_instance_profile_model_from(
-        &self,
-        profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
-        self.call(&format!(
-            "add_instance_profile_model_from {profile} {model} {from_profile} {from_model}"
+        from_entry: &str,
+    ) -> Result<(String, pai_core::client::Affected), pai_core::client::ClientError> {
+        // The manager's judgements before its write: the name's charset (an
+        // empty name too), then the name another Shadow of the profile holds.
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return Err(pai_core::client::ClientError::Invalid(
+                pai_core::checks::Refusal {
+                    key: "invalid-model-profile-id",
+                    values: vec![name.to_string()],
+                },
+            ));
+        }
+        let taken = pai_core::instance_profiles::parse(&self.pool.lock().unwrap())
+            .into_iter()
+            .filter(|p| p.id.eq_ignore_ascii_case(profile))
+            .flat_map(|p| p.entries)
+            .any(|e| e.name.is_some_and(|held| held.eq_ignore_ascii_case(name)));
+        if taken {
+            return Err(pai_core::client::ClientError::Invalid(
+                pai_core::checks::Refusal {
+                    key: "profile-name-taken",
+                    values: vec![name.to_string()],
+                },
+            ));
+        }
+        let affected = if from_profile.is_empty() {
+            self.add_model(profile, original, name)?
+        } else {
+            self.add_model_from(profile, original, from_profile, from_entry)?
+        };
+        // The manager's write: the Shadow `[profile/SHADOW]`, `same-as` the
+        // original and `display-name` the name.
+        let mut text = self.pool.lock().unwrap().clone();
+        text.push_str(&format!(
+            "\n[{profile}/{IP7D_SHADOW}]\nsame-as = {original}\ndisplay-name = {name}\n"
         ));
-        self.refused()?;
-        Ok(self.affected.clone())
+        *self.pool.lock().unwrap() = text;
+        Ok((IP7D_SHADOW.to_string(), affected))
     }
     fn remove_instance_profile_model(
         &self,
@@ -3113,23 +3188,33 @@ fn ip7d_add_gives_the_profile_the_model() {
     assert_eq!(
         calls.lock().unwrap().clone(),
         [format!(
-            "add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+            "add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} {IP7D_MODEL}"
         )]
     );
 }
 
 #[test]
-fn ip7d_add_of_a_model_the_profile_lists_says_so() {
+fn ip7d_add_with_a_name_another_shadow_holds_is_the_managers_refusal() {
     use pai_core::checks::Refusal;
     use pai_core::client::ClientError;
-    let listed = ClientError::Invalid(Refusal {
-        key: "instance-profile-model-listed",
-        values: vec![IP7D_PROFILE.into(), IP7D_MODEL.into()],
+    let taken = ClientError::Invalid(Refusal {
+        key: "profile-name-taken",
+        values: vec!["Qwen3.8-27B".into()],
     });
-    let c = Ip7dManager::new().refusing(listed.clone());
-    let e =
-        ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect_err("refused");
-    assert!(format!("{e:#}").contains(&listed.text()), "{e:#}");
+    let c = Ip7dManager::new().with_pool(&ip7d_shadow_pool("Qwen3.8-27B"));
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--name",
+            "Qwen3.8-27B",
+        ],
+    )
+    .expect_err("refused");
+    assert!(format!("{e:#}").contains(&taken.text()), "{e:#}");
 }
 
 #[test]
@@ -3278,7 +3363,7 @@ fn s17d_add_without_the_flags_is_the_plain_add() {
     assert_eq!(
         calls.lock().unwrap().clone(),
         [format!(
-            "add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+            "add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} {IP7D_MODEL}"
         )]
     );
 }
@@ -4170,8 +4255,15 @@ fn v4a_server_by_names_sends_both_ids() {
 fn v4a_add_and_remove_by_names_send_both_ids() {
     let cases = [
         (
-            vec!["instance-profile", "add", "Desk", "Qwen 7B"],
-            format!("add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"),
+            vec![
+                "instance-profile",
+                "add",
+                "Desk",
+                "Qwen 7B",
+                "--name",
+                "Qwen7B",
+            ],
+            format!("add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} Qwen7B"),
         ),
         (
             vec!["instance-profile", "remove", "Desk", "Qwen 7B"],
@@ -4283,21 +4375,107 @@ fn v4a_create_from_a_name_prints_both_names() {
 
 #[test]
 fn v4a_an_unresolved_name_sends_no_write() {
+    // STEP 31 amended pin: an unresolved name is looked up in the pool first
+    // (a Shadow's name lives only there), so the pool's reads are allowed; what
+    // must not be sent is a WRITE. Every call that is not a read of the
+    // instance profile (`instance_profile`, `instance_profiles`) is a write.
     for args in V4A_WRITES {
         let c = v4a_named();
         let calls = c.calls.clone();
-        let e = ip7d_run(c, args).expect_err("a name that is not there");
+        let e = ip7d_run(c, args)
+            .err()
+            .unwrap_or_else(|| panic!("{args:?} was accepted: {:?}", calls.lock().unwrap()));
         let msg = format!("{e:#}");
         assert!(
             !msg.contains("profile-no-match"),
             "cli.toml has no profile-no-match: {msg}"
         );
+        // Review 3 item 4: an entry the pool does not hold is the keyed
+        // `no-instance-profile-model`, naming the profile and the argument.
+        if args[1] == "placement" {
+            let want = pai_core::checks::Refusal {
+                key: "no-instance-profile-model",
+                values: vec![IP7D_PROFILE.into(), "nosuch".into()],
+            };
+            assert!(msg.contains(&want.text()), "{args:?}: {msg}");
+        }
+        let writes: Vec<String> = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| !c.starts_with("instance_profile"))
+            .cloned()
+            .collect();
+        assert!(writes.is_empty(), "{args:?} sent {writes:?}");
+    }
+}
+
+/// STEP 31 review A: a placement on a Shadow sends the entry's own keys only:
+/// `same-as` and the name are the Shadow's identity, which the manager refuses
+/// to change (`model-profile-stay-key`), so the command must not send them.
+#[test]
+fn v4a_placement_on_a_shadow_sends_no_identity_key() {
+    let c = Ip7dManager::new().with_pool(&ip7d_shadow_pool("Qwen3.8-27B"));
+    let saved = c.entries.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            IP7D_SHADOW,
+            "n-gpu-layers=7",
+        ],
+    )
+    .expect("the placement of a Shadow is accepted");
+    let saved = saved.lock().unwrap();
+    assert_eq!(saved.len(), 1, "one entry is saved");
+    let keys: Vec<&str> = saved[0].values.iter().map(|(k, _)| k.as_str()).collect();
+    assert!(
+        keys.contains(&"n-gpu-layers"),
+        "the change is sent: {keys:?}"
+    );
+    for stay in ["same-as", "display-name"] {
         assert!(
-            calls.lock().unwrap().is_empty(),
-            "{args:?} sent {:?}",
-            calls.lock().unwrap()
+            !keys.contains(&stay),
+            "the placement of a Shadow sent `{stay}`, which the manager refuses to change: {keys:?}"
         );
     }
+}
+
+/// STEP 31 review B: `add --from-profile <q> --from-model <Shadow of q>` names a
+/// source by a Shadow's id, which is no model profile's name or id. The command
+/// must send the copy to the manager (which resolves the source entry), not
+/// refuse it locally.
+#[test]
+fn v4a_copy_from_a_shadow_reaches_the_manager() {
+    let c = Ip7dManager::new().with_pool(&ip7d_shadow_pool("Qwen3.8-27B"));
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--name",
+            "Copy2",
+            "--from-profile",
+            IP7D_PROFILE,
+            "--from-model",
+            IP7D_SHADOW,
+        ],
+    )
+    .expect("a copy from a Shadow by its id is accepted");
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == &format!("add_instance_profile_model_from {IP7D_PROFILE} {IP7D_MODEL} {IP7D_PROFILE} {IP7D_SHADOW}")),
+        "the copy is sent with the Shadow's id as given: {:?}",
+        calls.lock().unwrap()
+    );
 }
 
 #[test]
@@ -8493,6 +8671,375 @@ fn gq7c_a_keepalive_default_over_an_absent_line_prints_no_restart_line() {
         assert!(
             !out.contains(GQ4_RESTARTED),
             "GQ7c: no restart line for an absent line: {out}"
+        );
+    }
+}
+
+// ── STEP 31 slice 3: Shadows in the command line ─────────────────────────
+
+/// STEP 31 cli 1: `pai instance-profile add` takes an optional `--name`.
+#[test]
+fn s31_3_cli_1_the_add_takes_an_optional_name() {
+    use clap::Parser;
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--name",
+            "gamma_box",
+        ])
+        .is_ok(),
+        "the name parses"
+    );
+}
+
+/// STEP 31 cli 2: the name given is the name the manager is asked to give the
+/// Shadow.
+#[test]
+fn s31_3_cli_2_the_add_sends_the_name_it_is_given() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--name",
+            "gamma_box",
+        ],
+    )
+    .expect("add");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} gamma_box"
+        )]
+    );
+}
+
+/// STEP 31 cli 3: without `--name` the Shadow takes the model profile's served
+/// name (its display name), never its id.
+#[test]
+fn s31_3_cli_3_the_default_name_is_the_served_name_of_the_model() {
+    let c = Ip7dManager::new().with_names(&[
+        ("instance", IP7D_PROFILE, IP7D_PROFILE),
+        ("server", IP7D_SERVER, IP7D_SERVER),
+        ("model", IP7D_MODEL, "Qwen3.8-27B"),
+    ]);
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect("add");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} Qwen3.8-27B"
+        )]
+    );
+}
+
+/// STEP 31 cli 4: when the served name is taken in the profile, the default is
+/// the first free one, `_cp01`.
+#[test]
+fn s31_3_cli_4_the_default_name_skips_a_taken_one() {
+    let c = Ip7dManager::new()
+        .with_names(&[
+            ("instance", IP7D_PROFILE, IP7D_PROFILE),
+            ("server", IP7D_SERVER, IP7D_SERVER),
+            ("model", IP7D_MODEL, "Qwen3.8-27B"),
+        ])
+        .with_pool(&ip7d_shadow_pool("Qwen3.8-27B"));
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect("add");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_shadow {IP7D_PROFILE} {IP7D_MODEL} Qwen3.8-27B_cp01"
+        )]
+    );
+}
+
+/// STEP 31 cli 5: the add prints the id the manager drew for the Shadow.
+#[test]
+fn s31_3_cli_5_the_add_prints_the_drawn_id() {
+    let out = ip7d_out(
+        "cli::tests::s31_3_cli_5_the_add_prints_the_drawn_id",
+        Ip7dManager::new,
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--name",
+            "gamma_box",
+        ],
+    );
+    if let Some(out) = out {
+        assert!(out.contains(IP7D_SHADOW), "the drawn id is printed: {out}");
+    }
+}
+
+/// STEP 31 cli 6: `--from-model` is sent as the model it names, not as the
+/// Shadow behind it: the manager resolves the source entry (a model with one
+/// Shadow copies that Shadow's settings).
+#[test]
+fn s31_3_cli_6_a_copy_from_a_model_with_one_shadow_copies_the_shadow() {
+    let pool = format!(
+        "{IP7D_POOL}\n[{IP7D_SOURCE}/{IP7D_SHADOW}]\nsame-as = {IP7D_SOURCE_MODEL}\ndisplay-name = srcname\n"
+    );
+    let c = Ip7dManager::new()
+        .with_names(&[
+            ("instance", IP7D_PROFILE, IP7D_PROFILE),
+            ("server", IP7D_SERVER, IP7D_SERVER),
+            ("model", IP7D_MODEL, IP7D_MODEL),
+            ("instance", IP7D_SOURCE, IP7D_SOURCE),
+            ("model", IP7D_SOURCE_MODEL, IP7D_SOURCE_MODEL),
+        ])
+        .with_pool(&pool);
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "add",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "--from-profile",
+            IP7D_SOURCE,
+            "--from-model",
+            IP7D_SOURCE_MODEL,
+        ],
+    )
+    .expect("copy");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_model_from {IP7D_PROFILE} {IP7D_MODEL} {IP7D_SOURCE} {IP7D_SOURCE_MODEL}"
+        )],
+        "the source model is sent as given; the manager picks its one Shadow"
+    );
+}
+
+/// STEP 31 cli 7: `remove` on a model that a profile serves only as a Shadow
+/// sends the model as given; the manager takes its one Shadow away.
+#[test]
+fn s31_3_cli_7_remove_takes_the_shadow_of_the_model() {
+    let c = Ip7dManager::new().with_pool(&ip7d_only_shadow_pool());
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "remove", IP7D_PROFILE, IP7D_MODEL]).expect("remove");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "remove_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+        )],
+        "the model is sent as given"
+    );
+}
+
+/// STEP 31 cli 8: `placement` on a model that a profile serves only as a Shadow
+/// writes that Shadow's entry.
+#[test]
+fn s31_3_cli_8_placement_writes_the_shadow_entry() {
+    let c = Ip7dManager::new().with_pool(&ip7d_only_shadow_pool());
+    let saved = c.entries.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "n-gpu-layers=7",
+        ],
+    )
+    .expect("placement");
+    let rows = saved.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one entry sent");
+    assert_eq!(
+        rows[0].model, IP7D_SHADOW,
+        "the Shadow's entry is the one written"
+    );
+}
+
+/// STEP 31 R1: `remove` takes a Shadow's served name as given, the manager
+/// resolving it: the command line does not refuse a name the names do not hold.
+#[test]
+fn s31_3_r1_remove_takes_a_shadow_by_its_name() {
+    let c = Ip7dManager::new().with_pool(&ip7d_only_shadow_pool());
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &["instance-profile", "remove", IP7D_PROFILE, "Qwen3.8-27B"],
+    )
+    .expect("remove by the Shadow's name");
+    // The pool read that resolves the name is allowed (review 3: an ambiguous
+    // name is refused locally, which needs the pool); only the one remove verb
+    // is a write.
+    let writes: Vec<String> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| !c.starts_with("instance_profile"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        writes,
+        [format!(
+            "remove_instance_profile_model {IP7D_PROFILE} Qwen3.8-27B"
+        )],
+        "the name is sent as given"
+    );
+}
+
+/// STEP 31 R1: `placement` takes a Shadow's served name: the entry the pool holds
+/// under that name is the one written.
+#[test]
+fn s31_3_r1_placement_takes_a_shadow_by_its_name() {
+    let c = Ip7dManager::new().with_pool(&ip7d_only_shadow_pool());
+    let saved = c.entries.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            "Qwen3.8-27B",
+            "n-gpu-layers=7",
+        ],
+    )
+    .expect("placement by the Shadow's name");
+    let rows = saved.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one entry sent");
+    assert_eq!(
+        rows[0].model, IP7D_SHADOW,
+        "the Shadow the name names is the entry written"
+    );
+}
+
+// ── STEP 31 review 3: a name that resolves to several Shadows writes nothing ──
+
+/// The pool of review 3: `aaaaaaaa` is named `beta` and serves `alpha`;
+/// `bbbbbbbb` serves `beta` (its model id), so `beta` names two entries.
+fn ip7d_review3_pool() -> String {
+    format!(
+        "{IP7D_POOL}\n[{IP7D_PROFILE}/aaaaaaaa]\nsame-as = alpha\ndisplay-name = beta\n\n\
+         [{IP7D_PROFILE}/bbbbbbbb]\nsame-as = beta\ndisplay-name = gamma\n"
+    )
+}
+
+/// Review 3 item 3: a placement by a display name that is also another
+/// Shadow's model id sends no write and refuses `instance-profile-model-several`
+/// with both ids.
+#[test]
+fn s31_review3_placement_by_a_several_name_writes_nothing() {
+    use pai_core::checks::Refusal;
+    let c = Ip7dManager::new().with_pool(&ip7d_review3_pool());
+    let calls = c.calls.clone();
+    let saved = c.entries.clone();
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            "beta",
+            "n-gpu-layers=7",
+        ],
+    )
+    .expect_err("a name that is several entries is refused");
+    let want = Refusal {
+        key: "instance-profile-model-several",
+        values: vec!["aaaaaaaa".into(), "bbbbbbbb".into()],
+    };
+    assert!(format!("{e:#}").contains(&want.text()), "{e:#}");
+    assert!(saved.lock().unwrap().is_empty(), "an entry was saved");
+    let writes: Vec<String> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| !c.starts_with("instance_profile"))
+        .cloned()
+        .collect();
+    assert!(writes.is_empty(), "a write was sent: {writes:?}");
+}
+
+/// Review 3 item 3: `remove` by the same several name is refused by the CLI
+/// itself: no remove verb is sent.
+#[test]
+fn s31_review3_remove_by_a_several_name_writes_nothing() {
+    use pai_core::checks::Refusal;
+    let c = Ip7dManager::new().with_pool(&ip7d_review3_pool());
+    let calls = c.calls.clone();
+    let e = ip7d_run(c, &["instance-profile", "remove", IP7D_PROFILE, "beta"])
+        .expect_err("a name that is several entries is refused");
+    let want = Refusal {
+        key: "instance-profile-model-several",
+        values: vec!["aaaaaaaa".into(), "bbbbbbbb".into()],
+    };
+    assert!(format!("{e:#}").contains(&want.text()), "{e:#}");
+    let writes: Vec<String> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| !c.starts_with("instance_profile"))
+        .cloned()
+        .collect();
+    assert!(writes.is_empty(), "a remove was sent: {writes:?}");
+}
+
+/// Review 3 item 3 (guard, green today): a placement by a Shadow's display name
+/// that only one Shadow carries writes that Shadow's entry.
+#[test]
+fn s31_review3_placement_by_a_shadow_display_name_writes_that_entry() {
+    let c = Ip7dManager::new().with_pool(&ip7d_shadow_pool("beta"));
+    let saved = c.entries.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            "beta",
+            "n-gpu-layers=7",
+        ],
+    )
+    .expect("the placement by the display name is accepted");
+    let rows = saved.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one save");
+    assert_eq!(rows[0].model, IP7D_SHADOW, "the Shadow's own entry");
+}
+
+/// Review 3 item 5: an empty identity value (`same-as=`, `display-name=`) is
+/// refused locally with `model-profile-stay-key`, and nothing is saved.
+#[test]
+fn s31_review3_an_empty_identity_value_is_refused_locally() {
+    use pai_core::checks::Refusal;
+    for key in ["same-as", "display-name"] {
+        let c = Ip7dManager::new();
+        let saved = c.entries.clone();
+        let calls = c.calls.clone();
+        let change = format!("{key}=");
+        let e =
+            ip7d_placement(c, &[change.as_str()]).expect_err("an identity key cannot be emptied");
+        let want = Refusal {
+            key: "model-profile-stay-key",
+            values: vec![key.into()],
+        };
+        assert!(format!("{e:#}").contains(&want.text()), "{key}: {e:#}");
+        assert!(
+            saved.lock().unwrap().is_empty(),
+            "{key}: an entry was saved"
+        );
+        assert!(
+            !calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c == "set_instance_profile_model"),
+            "{key}: the save was sent"
         );
     }
 }

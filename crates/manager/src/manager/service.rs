@@ -3287,7 +3287,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// taken and drawn again. The caller holds the `writing` lock.
     fn draw_model_profile_id(&self) -> Result<String, ManagerError> {
         let pool = read_models_pool()?;
-        self.draw_id(|id| pai_core::ini::text::section_text(&pool, id).is_some())
+        let profiles = self.pool_text()?;
+        self.draw_id(|id| {
+            pai_core::ini::text::section_text(&pool, id).is_some() || profiles_hold(&profiles, id)
+        })
     }
 
     /// The write a finished download's job makes (CM3, decision 4): a model
@@ -3364,15 +3367,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if pai_core::ini::text::section_text(&text, profile).is_none() {
                 return Err(one_value_refusal("no-model-profile-named", profile));
             }
-            let holders = entry_profile_owners(&profiles, profile);
+            let holders = shadow_holders(&profiles, profile);
             if !holders.is_empty() {
-                let names: Vec<String> = holders
-                    .iter()
-                    .map(|id| instance_label(&profiles, id))
-                    .collect();
                 return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                     key: "model-profile-assigned",
-                    values: vec![model_label(&text, profile), names.join(", ")],
+                    values: vec![model_label(&text, profile), holders.join(", ")],
                 }));
             }
             let mut after = text;
@@ -4126,6 +4125,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 // text read under this lock, and every read of the pool takes the
                 // same lock, so no write moves that text. The profile's own section
                 // comes first, then the carried entries in the source's order.
+                let models = read_models_pool()?;
                 let mut next = text.clone();
                 let own = pai_core::ini::text::section_text(&text, from)
                     .ok_or(ManagerError::NoInstanceProfile(from.to_string()))?;
@@ -4142,7 +4142,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     }
                     let body = pai_core::ini::text::section_text(&text, &format!("{from}/{entry}"))
                         .ok_or(ManagerError::Io(std::io::ErrorKind::UnexpectedEof))?;
-                    let name = format!("{profile}/{entry}");
+                    // Each copied Shadow takes an id of its own, node-wide: no
+                    // id the pool or any profile holds, nor one drawn above.
+                    let copied = self.draw_id(|id| {
+                        profiles_hold(&next, id)
+                            || pai_core::ini::text::section_text(&models, id).is_some()
+                    })?;
+                    let name = format!("{profile}/{copied}");
                     next = append_pool_section(&next, &renamed_section(&body, &name));
                 }
                 // No render: the new profile runs no instance, and the instance
@@ -4156,8 +4162,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// draws one, over the profiles of the pool, so a profile the pool holds is
     /// taken and drawn again. The caller holds the `writing` lock.
     fn draw_instance_profile_id(&self) -> Result<String, ManagerError> {
-        let rows = profile_rows(&self.pool_text()?);
-        self.draw_id(|id| rows.iter().any(|row| row.id.eq_ignore_ascii_case(id)))
+        let profiles = self.pool_text()?;
+        self.draw_id(|id| profiles_hold(&profiles, id))
     }
 
     /// The create of a model profile whose id the manager draws (N5): the id is
@@ -4470,91 +4476,30 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
-    /// Gives the instance profile `profile` the model profile `model`: an
-    /// empty `[<profile>/<model>]` entry appended in the pool's own shape
-    /// ([`pai_core::instance_profiles::add_entry`]), answered with the running
-    /// instances of the profile whose pair the write moved off the pair their
-    /// launch recorded (IP3c). A profile the pool has no section for is
-    /// [`ManagerError::NoInstanceProfile`], a model profile the pool has no
-    /// section for is the keyed `no-model-profile-named`, naming the model, and
-    /// a model the profile lists already is the keyed
-    /// `instance-profile-model-listed`, naming the profile and the model: the
-    /// entry's keys are its state, and the page adds what is not there. Every
-    /// instance running the profile renders again, so the model lands in its
-    /// render.
-    pub fn add_instance_profile_model<W: AsRequester>(
+    /// Adds a Shadow of the model profile `original` to the instance profile
+    /// `profile` (STEP 31, ARCHITECTURE.md "Shadows: a model profile is a
+    /// template, each instance profile entry is a Shadow of it"): the entry
+    /// `[<profile>/<id>]` with `same-as = <original>` and `display-name = <name>`,
+    /// `<id>` drawn node-wide, and, when `from_profile` is not empty, the
+    /// hardware keys of its entry `[<from_profile>/<from_entry>]`. The name is
+    /// judged as a model profile id is (the charset, an empty name included) and
+    /// is unique among the names of this profile's Shadows, ignoring case. The
+    /// checks answer before a byte is written; the answer is the new id and the
+    /// running instances of the profile whose pair the write moved (IP3c).
+    pub fn add_instance_profile_shadow<W: AsRequester>(
         &self,
         who: &W,
         profile: &str,
-        model: &str,
-    ) -> Result<Vec<String>, ManagerError> {
-        let who = who.as_requester();
-        let run = || -> Result<Vec<String>, ManagerError> {
-            self.authorize_as(&who, Action::Tune)?;
-            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
-            if !profile_rows(&text).iter().any(|row| row.id == profile) {
-                return Err(ManagerError::NoInstanceProfile(profile.to_string()));
-            }
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let pool =
-                read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
-            if !pool_holds(&pool, model) {
-                return Err(one_value_refusal("no-model-profile-named", model));
-            }
-            // The profile lists the model already: the add is refused on its
-            // own conflict, and no byte is written.
-            if entry_models(&text, profile)
-                .iter()
-                .any(|entry| entry == model)
-            {
-                return Err(two_value_refusal(
-                    "instance-profile-model-listed",
-                    profile,
-                    model,
-                ));
-            }
-            let next = pai_core::instance_profiles::add_entry(&text, profile, model);
-            // The instances the write touches: the ones running this profile
-            // whose pair the write moved off the pair their launch recorded, in
-            // the record's own order, beside the instances whose pair the fit
-            // check refused (IP3c). The list is read from what the write left, so
-            // no unit is asked for a pair that moved.
-            self.write_pool(&text, &next)
-                .and_then(|_| self.drift_running_using_profile(profile))
-        };
-        let answer = run();
-        self.record_action("add_instance_profile_model", profile, Some(&who), &answer);
-        answer
-    }
-
-    /// Gives the instance profile `profile` the model profile `model` holding
-    /// exactly the settings of the entry `[<from_profile>/<from_model>]`, the
-    /// source's keys cut and in the source's order (PLAN.md step 17,
-    /// ARCHITECTURE.md "Copy another model entry's settings when adding a
-    /// model"). The checks answer in the design's order, each before a byte is
-    /// written: the add's three (the target profile, the model profile, the
-    /// model listed already), the source's two (its profile, its model), then
-    /// the keys judged as a save judges them (`check_entry_values`, then
-    /// `check_entry_device_bound` on the TARGET's server profile, the entry new
-    /// so its device is NEW). The target entry is appended with
-    /// [`pai_core::instance_profiles::set_entry_keys`], and the answer is the
-    /// running instances of the profile whose pair the write moved, as the
-    /// add's is.
-    pub fn add_instance_profile_model_from<W: AsRequester>(
-        &self,
-        who: &W,
-        profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<Vec<String>, ManagerError> {
+        from_entry: &str,
+    ) -> Result<(String, Vec<String>), ManagerError> {
         let who = who.as_requester();
-        let run = || -> Result<Vec<String>, ManagerError> {
+        let run = || -> Result<(String, Vec<String>), ManagerError> {
             self.authorize_as(&who, Action::Tune)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let text = self.pool_text()?;
-            // 1: the target profile, as the add's.
             let row = profile_rows(&text)
                 .into_iter()
                 .find(|row| row.id == profile)
@@ -4562,53 +4507,81 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let models =
                 read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
-            // 2: the target model profile, as the add's.
-            if !pool_holds(&models, model) {
-                return Err(one_value_refusal("no-model-profile-named", model));
+            if !pool_holds(&models, original) {
+                return Err(one_value_refusal("no-model-profile-named", original));
             }
-            // 3: the model already listed, as the add's.
-            if entry_models(&text, profile)
-                .iter()
-                .any(|entry| entry == model)
-            {
-                return Err(two_value_refusal(
-                    "instance-profile-model-listed",
-                    profile,
-                    model,
-                ));
-            }
-            // 4: the source profile.
-            let source = profile_rows(&text)
-                .into_iter()
-                .find(|row| row.id == from_profile)
-                .ok_or_else(|| ManagerError::NoInstanceProfile(from_profile.to_string()))?;
-            // 5: the source model.
-            if !source.entries.iter().any(|entry| entry == from_model) {
-                return Err(two_value_refusal(
-                    "no-instance-profile-model",
-                    from_profile,
-                    from_model,
-                ));
-            }
-            // The source's keys, cut and in the source's order.
-            let keys = pai_core::ini::section_keys(&text, &format!("{from_profile}/{from_model}"));
-            // 6: the keys judged as the save judges them, before a byte is
-            // written; 7: the source's `device` bounded by the TARGET's server
-            // profile (the entry is new, so its device is NEW).
-            check_entry_values(&keys).map_err(ManagerError::Invalid)?;
-            check_entry_device_bound(&text, profile, model, &row.server_profile, &keys)
+            pai_core::checks::model_profile_id(name).map_err(ManagerError::Invalid)?;
+            let names = profile_shadow_names(&text, profile);
+            pai_core::profile_ids::check_names_unique(name, names)
                 .map_err(ManagerError::Invalid)?;
-            let next = pai_core::instance_profiles::set_entry_keys(&text, profile, model, &keys);
+            // An entry named with no source profile has nothing to copy from: a
+            // refusal, not the plain add.
+            if from_profile.is_empty() && !from_entry.is_empty() {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "instance-profile-source-missing",
+                    values: vec![from_entry.to_string()],
+                }));
+            }
+            // The hardware keys of the source entry, judged as a save judges
+            // them before anything is written.
+            let mut keys: Vec<(String, String)> = Vec::new();
+            if !from_profile.is_empty() {
+                let source = profile_rows(&text)
+                    .into_iter()
+                    .find(|row| row.id == from_profile)
+                    .ok_or_else(|| ManagerError::NoInstanceProfile(from_profile.to_string()))?;
+                // The source entry is named as the remove names one: its id, a
+                // Shadow's name, or the model of one Shadow (STEP 31).
+                let from_entry =
+                    match pai_core::instance_profiles::resolve_entry(&text, &source.id, from_entry)
+                    {
+                        pai_core::instance_profiles::EntryMatch::One(entry) => entry,
+                        pai_core::instance_profiles::EntryMatch::None => {
+                            return Err(two_value_refusal(
+                                "no-instance-profile-model",
+                                from_profile,
+                                from_entry,
+                            ))
+                        }
+                        pai_core::instance_profiles::EntryMatch::Several(ids) => {
+                            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                                key: "instance-profile-model-several",
+                                values: ids,
+                            }))
+                        }
+                    };
+                keys = pai_core::ini::section_keys(&text, &format!("{from_profile}/{from_entry}"))
+                    .into_iter()
+                    .filter(|(key, _)| !is_reserved_entry_key(key))
+                    .collect();
+                check_entry_values(&keys).map_err(ManagerError::Invalid)?;
+            }
+            let id = self.draw_id(|id| profiles_hold(&text, id) || pool_holds(&models, id))?;
+            check_entry_device_bound(&text, profile, &id, original, &row.server_profile, &keys)
+                .map_err(ManagerError::Invalid)?;
+            let section = format!("{profile}/{id}");
+            let mut next = pai_core::instance_profiles::add_entry(&text, profile, &id);
+            next = pai_core::ini::text::set_key(
+                &next,
+                &section,
+                pai_core::instance_profiles::SAME_AS,
+                original,
+            );
+            next = pai_core::ini::text::set_key(
+                &next,
+                &section,
+                pai_core::profile_ids::MODEL_NAME_KEY,
+                name,
+            );
+            for (key, value) in &keys {
+                next = pai_core::ini::text::set_key(&next, &section, key, value);
+            }
             self.write_pool(&text, &next)
                 .and_then(|_| self.drift_running_using_profile(profile))
+                .map(|running| (id, running))
         };
         let answer = run();
-        self.record_action(
-            "add_instance_profile_model_from",
-            profile,
-            Some(&who),
-            &answer,
-        );
+        self.record_action("add_instance_profile_shadow", profile, Some(&who), &answer);
         answer
     }
 
@@ -4635,7 +4608,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if !profile_rows(&text).iter().any(|row| row.id == profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
             }
-            let section = format!("{profile}/{model}");
+            // The argument names the entry: its id, a Shadow's name, or the model
+            // of one Shadow (STEP 31); several Shadows of the model are refused.
+            let entry = match pai_core::instance_profiles::resolve_entry(&text, profile, model) {
+                pai_core::instance_profiles::EntryMatch::One(entry) => entry,
+                pai_core::instance_profiles::EntryMatch::None => {
+                    return Err(two_value_refusal(
+                        "no-instance-profile-model",
+                        profile,
+                        model,
+                    ))
+                }
+                pai_core::instance_profiles::EntryMatch::Several(ids) => {
+                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "instance-profile-model-several",
+                        values: ids,
+                    }))
+                }
+            };
+            let section = format!("{profile}/{entry}");
             let next = match pai_core::ini::text::delete_section(&text, &section) {
                 Some(next) => next,
                 // No entry of that model: the profile does not list it, so the
@@ -4723,12 +4714,30 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // DV1b: a NEW `device` outside the instance profile's server
             // profile's `Devices` refuses here, before a byte is written
             // (ARCHITECTURE.md "DV", decision 3).
-            check_entry_device_bound(&text, profile, model, &row.server_profile, values)
-                .map_err(ManagerError::Invalid)?;
+            // The refusal names the model profile the entry is of: a Shadow's
+            // original (`same-as`), the entry's own id for an entry with none.
+            let original = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
+                .into_iter()
+                .find(|(key, _)| key == pai_core::instance_profiles::SAME_AS)
+                .map_or_else(|| model.to_string(), |(_, value)| value);
+            check_entry_device_bound(
+                &text,
+                profile,
+                model,
+                &original,
+                &row.server_profile,
+                values,
+            )
+            .map_err(ManagerError::Invalid)?;
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
-            // the page sent, in the order it sent it.
-            let next = write_entry_section(&text, profile, model, values);
+            // the page sent, in the order it sent it. A Shadow keeps its
+            // `same-as` and name lines, first, as they are (STEP 31).
+            let reserved = pai_core::ini::section_keys(&text, &format!("{profile}/{model}"))
+                .into_iter()
+                .filter(|(key, _)| is_reserved_entry_key(key));
+            let keys: Vec<(String, String)> = reserved.chain(values.iter().cloned()).collect();
+            let next = write_entry_section(&text, profile, model, &keys);
             // The entry's values re-render every instance whose profile names
             // the model: the answer is the running ones the write left drifting,
             // beside the rows the write's pass left (IP3c).
@@ -6284,15 +6293,52 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             true
         };
+        // STEP 31: today's entries become Shadows, before the render pass reads them.
+        let shadows = self.migrate_shadows();
         // CM5: the one-time adoption of the Hugging Face cache folders, before
         // the render pass so the pool it rewrites is what the renders read. A
         // refused or unresolved repository is logged and the start goes on.
         #[cfg(not(windows))]
         self.adopt_cache();
-        if renders {
+        // A failed Shadow migration renders nothing, as a failed re-key does: the
+        // render would read a pool that still holds the entries it did not convert.
+        if renders && shadows {
             self.render_locked()
         } else {
             Vec::new()
+        }
+    }
+
+    /// STEP 31 (`ARCHITECTURE.md`, "Migration of today's entries"): every entry
+    /// `[<p>/<m>]` of the instance profile pool that names no original becomes the
+    /// Shadow of `<m>` under a node-wide id, written in one write of the pool
+    /// when the text changes; a second start finds nothing to convert and writes
+    /// nothing. A failure is recorded and the start goes on; the answer is
+    /// whether the migration succeeded.
+    fn migrate_shadows(&self) -> bool {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let migrated = self.pool_text().and_then(|text| {
+            let models = read_models_pool()?;
+            let mut draws = std::iter::from_fn(|| (self.id_random)());
+            let next = pai_core::instance_profiles::migrate_to_shadows(&text, &models, &mut draws)
+                .ok_or(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "no-id-space",
+                    values: vec![ID_DRAW_MAX.to_string()],
+                }))?;
+            if next == text {
+                return Ok(());
+            }
+            self.write_pool_quiet(&next)
+        });
+        match migrated {
+            Ok(()) => true,
+            Err(error) => {
+                self.action_log.record(&format!(
+                    "action=\"migrate\" target={:?} caller=- principal=- account=- outcome={:?}",
+                    "instance-profiles.ini", error
+                ));
+                false
+            }
         }
     }
 
@@ -8590,24 +8636,21 @@ fn eol_of(source: &str) -> &'static str {
     }
 }
 
-/// The ids, in the order of the instance profile pool `text`, of the profiles
-/// whose entry sections list the model profile `model`, in any letter case. A
-/// profile is named once, whatever the number of its entries: an entry is the
-/// model's place in the profile, and the profile is what its page changes to
-/// take the model out.
-pub(super) fn entry_profile_owners(text: &str, model: &str) -> Vec<String> {
-    let mut owners: Vec<String> = Vec::new();
-    for profile in pai_core::instance_profiles::parse(text) {
-        if !owners.contains(&profile.id)
-            && profile
-                .entries
-                .iter()
-                .any(|entry| entry.model.eq_ignore_ascii_case(model))
-        {
-            owners.push(profile.id);
-        }
-    }
-    owners
+/// The holders a `model-profile-assigned` refusal names for the model profile
+/// `model`: each Shadow of it in the instance profile pool `pool`, as its
+/// instance profile's label and the Shadow's name, in the pool's order.
+pub(super) fn shadow_holders(pool: &str, model: &str) -> Vec<String> {
+    shadows_of_model(pool, model)
+        .iter()
+        .map(|(id, _, name)| {
+            let label = instance_label(pool, id);
+            if name.is_empty() {
+                label
+            } else {
+                format!("{label} ({name})")
+            }
+        })
+        .collect()
 }
 
 /// The name a server profile shows, from the text of its file: the name key of
@@ -8888,8 +8931,9 @@ fn check_entry_values(values: &[(String, String)]) -> Result<(), pai_core::check
 /// instance profile's own server profile `server_profile` with the render's
 /// rule ([`pai_core::checks::devices_outside`] on the line
 /// `device = <value>`): a name outside refuses `model-profile-device-outside`,
-/// naming the model, the instance profile (its name, else its id), the key and
-/// the value, and the caller writes nothing. An unchanged value is never
+/// naming the model `named` (the model profile the entry serves), the instance
+/// profile (its name, else its id), the key and the value, and the caller
+/// writes nothing. The entry is `model`, the section it is judged in. An unchanged value is never
 /// refused (a pin saved outside before DV1 lands until the saver changes it),
 /// an entry that sends no `device` judges nothing, and a server profile that
 /// names none, or whose file cannot be read, bounds nothing.
@@ -8897,6 +8941,7 @@ fn check_entry_device_bound(
     pool: &str,
     profile: &str,
     model: &str,
+    named: &str,
     server_profile: &str,
     values: &[(String, String)],
 ) -> Result<(), pai_core::checks::Refusal> {
@@ -8927,7 +8972,7 @@ fn check_entry_device_bound(
         return Err(pai_core::checks::Refusal {
             key: "model-profile-device-outside",
             values: vec![
-                model_label(&engine_file_text("models.ini"), model),
+                model_label(&engine_file_text("models.ini"), named),
                 instance_label(pool, profile),
                 key,
                 device,
@@ -9834,6 +9879,66 @@ fn pool_holds(text: &str, id: &str) -> bool {
     pai_core::ini::parse_sections(text)
         .iter()
         .any(|section| section.id == id)
+}
+
+/// Whether the instance profile pool `text` holds `id` as a profile or as the
+/// id of an entry (a Shadow's id), ignoring letter case: the ids a draw of a
+/// node-wide id skips.
+fn profiles_hold(text: &str, id: &str) -> bool {
+    pai_core::instance_profiles::parse(text)
+        .iter()
+        .any(|profile| {
+            profile.id.eq_ignore_ascii_case(id)
+                || profile
+                    .entries
+                    .iter()
+                    .any(|entry| entry.model.eq_ignore_ascii_case(id))
+        })
+}
+
+/// The names a new Shadow of the instance profile `profile` in `text` must not
+/// take: its entries' ids, their originals and the Shadows' display names.
+fn profile_shadow_names(text: &str, profile: &str) -> Vec<String> {
+    pai_core::instance_profiles::parse(text)
+        .into_iter()
+        .filter(|found| found.id == profile)
+        .flat_map(|found| found.entries)
+        .flat_map(|entry| {
+            // A new Shadow's name is no entry id the profile holds nor an
+            // original it holds (STEP 31 R3), beside the Shadows' names.
+            [Some(entry.model), entry.same_as, entry.name]
+                .into_iter()
+                .flatten()
+        })
+        .collect()
+}
+
+/// The keys a Shadow's entry holds that a save never takes from the caller:
+/// its `same-as` and its name.
+fn is_reserved_entry_key(key: &str) -> bool {
+    key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+        || pai_core::profile_ids::is_name_key(key)
+}
+
+/// The Shadows of the model profile `model` in the pool text `text`, as (instance
+/// profile id, Shadow id, display name), in the pool's order.
+pub(super) fn shadows_of_model(text: &str, model: &str) -> Vec<(String, String, String)> {
+    pai_core::instance_profiles::parse(text)
+        .into_iter()
+        .flat_map(|profile| {
+            let id = profile.id.clone();
+            profile
+                .entries
+                .into_iter()
+                .filter(|entry| {
+                    entry
+                        .same_as
+                        .as_deref()
+                        .is_some_and(|same| same.eq_ignore_ascii_case(model))
+                })
+                .map(move |entry| (id.clone(), entry.model, entry.name.unwrap_or_default()))
+        })
+        .collect()
 }
 
 /// The render of instance `id` over the record `record`: the entry sections of

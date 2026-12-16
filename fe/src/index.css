@@ -1062,21 +1062,6 @@ tr:last-child td {
   text-align: end;
 }
 
-/* Brief 86c: the unlisted alert row's one cell spans the table, so it is the
-   last cell too; it must wrap and start at the left, not be clipped at 1%
-   (screenshot build/ux-review/86c/unlisted-1280.png). Classed, so the confirm
-   and duplicate rows keep td:last-child's look. */
-.instance-profile-models td.unlisted-cell {
-  width: auto;
-  white-space: normal;
-  text-align: start;
-}
-
-/* Brief 87.14: the link row sits under the unlisted alert's paragraph. */
-.unlisted-actions {
-  margin-top: var(--space-2);
-}
-
 /* Every cell of the three lists centres its content (22 D4.25), the model
    entries of one instance profile and the API keys table included (brief 26,
    26.7, brief 61 GK.14 as the GK2a review amends it): the cells are
@@ -3327,12 +3312,24 @@ fieldset.delete-files label.check > span + span {
   margin-top: 0;
 }
 
-/* The Duplicate of a row (brief 85, 85.12): the box beside the − in the actions
-   cell, `--space-2` apart, with no list margin above it, so the pair stays on one
-   line at 320 px as the cell is nowrap. */
-.instance-profile-models .ot-add.ot-duplicate {
+/* Add another Shadow of a row (brief 88, 88.12): the box beside the − in the
+   actions cell, `--space-2` apart, with no list margin above it, so the pair stays
+   on one line at 320 px as the cell is nowrap. */
+.instance-profile-models .ot-add.ot-another {
   margin-top: 0;
   margin-inline-end: var(--space-2);
+}
+
+/* The muted "Shadow of" line under a Shadow's name (brief 88, 88.17): a long
+   name breaks at its word boundaries, never inside a name, at 320 px. */
+.shadow-of {
+  overflow-wrap: break-word;
+}
+
+/* The heading of the Add another Shadow form (brief 88, 88.17): the same wrap
+   as the line above, so a long model name wraps at a space. */
+.shadow-another-title {
+  overflow-wrap: break-word;
 }
 
 /* The hover of an icon button that can act (22 D4.21): the fill of a card, the

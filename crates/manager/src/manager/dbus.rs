@@ -226,6 +226,12 @@ fn port_text(port: u16) -> String {
 /// are named, as the page reads them by name; the stream's answer is the same
 /// object. A dict of values is the one shape that carries both a list of texts
 /// and a list of dicts, the bus having no null and no optional field.
+/// The answer of a Shadow add: the drawn id beside the apply's rows, the same
+/// `a{sv}` every save answers (`affected_answer`).
+fn shadow_add_answer(answer: (String, Affected)) -> (String, AffectedAnswer) {
+    (answer.0, affected_answer(answer.1))
+}
+
 fn affected_answer(affected: Affected) -> AffectedAnswer {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedValue, Value};
@@ -1905,91 +1911,61 @@ where
             .await?)
     }
 
-    /// `AddInstanceProfileModel`: gives an instance profile a model profile,
-    /// `(ss)`: the profile and the model.
-    async fn add_instance_profile_model(
+    /// `AddInstanceProfileShadow`: gives an instance profile a Shadow of a model
+    /// profile, `(sssss)`: the profile, the original, the name, and the source
+    /// profile and entry (both empty for none). Answers the new Shadow's id and
+    /// the apply's rows, `(s, a{sv})`, as every save answers them.
+    async fn add_instance_profile_shadow(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
         profile: String,
-        model: String,
-    ) -> Result<AffectedAnswer, Error> {
+        original: String,
+        name: String,
+        from_profile: String,
+        from_entry: String,
+    ) -> Result<(String, AffectedAnswer), Error> {
         let who = requester_of(&header)?;
-        Ok(affected_answer(
+        Ok(shadow_add_answer(
             self.core(move |m| {
-                m.add_instance_profile_model(&who, &profile, &model)
-                    .and_then(|_| m.affected())
+                m.add_instance_profile_shadow(
+                    &who,
+                    &profile,
+                    &original,
+                    &name,
+                    &from_profile,
+                    &from_entry,
+                )
+                .and_then(|(id, _)| m.affected().map(|affected| (id, affected)))
             })
             .await?,
         ))
     }
 
-    /// `AddInstanceProfileModel` for `principal`, the principal first (`sss`).
-    async fn add_instance_profile_model_as(
+    /// `AddInstanceProfileShadow` for `principal`, the principal first
+    /// (`ssssss`).
+    #[allow(clippy::too_many_arguments)]
+    async fn add_instance_profile_shadow_as(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
         principal: String,
         profile: String,
-        model: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_as(&header, principal)?;
-        Ok(affected_answer(
-            self.core(move |m| {
-                m.add_instance_profile_model(&who, &profile, &model)
-                    .and_then(|_| m.affected())
-            })
-            .await?,
-        ))
-    }
-
-    /// `AddInstanceProfileModelFrom`: gives an instance profile a model
-    /// profile holding exactly the settings of one entry, `(ssss)`: the
-    /// profile, the model, the source profile and the source model.
-    async fn add_instance_profile_model_from(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        profile: String,
-        model: String,
+        original: String,
+        name: String,
         from_profile: String,
-        from_model: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_of(&header)?;
-        Ok(affected_answer(
+        from_entry: String,
+    ) -> Result<(String, AffectedAnswer), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(shadow_add_answer(
             self.core(move |m| {
-                m.add_instance_profile_model_from(
+                m.add_instance_profile_shadow(
                     &who,
                     &profile,
-                    &model,
+                    &original,
+                    &name,
                     &from_profile,
-                    &from_model,
+                    &from_entry,
                 )
-                .and_then(|_| m.affected())
-            })
-            .await?,
-        ))
-    }
-
-    /// `AddInstanceProfileModelFrom` for `principal`, the principal first
-    /// (`sssss`).
-    async fn add_instance_profile_model_from_as(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        principal: String,
-        profile: String,
-        model: String,
-        from_profile: String,
-        from_model: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_as(&header, principal)?;
-        Ok(affected_answer(
-            self.core(move |m| {
-                m.add_instance_profile_model_from(
-                    &who,
-                    &profile,
-                    &model,
-                    &from_profile,
-                    &from_model,
-                )
-                .and_then(|_| m.affected())
+                .and_then(|(id, _)| m.affected().map(|affected| (id, affected)))
             })
             .await?,
         ))

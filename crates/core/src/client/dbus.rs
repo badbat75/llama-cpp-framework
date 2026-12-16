@@ -473,8 +473,12 @@ fn not_converged_row(value: &zbus::zvariant::Value<'_>) -> NotConvergedRow {
 /// empty when it moved nothing), so a reply that carries neither list is no
 /// answer: the rows are never read out of an answer that has none.
 fn affected_of(reply: Message) -> Result<Affected, ClientError> {
+    affected_fields(body(reply)?)
+}
+
+/// The `a{sv}` of [`affected_of`], read out of its fields.
+fn affected_fields(mut fields: AffectedFields) -> Result<Affected, ClientError> {
     use zbus::zvariant::{OwnedValue, Value};
-    let mut fields: AffectedFields = body(reply)?;
     let mut list = |name: &str| -> Result<Vec<OwnedValue>, ClientError> {
         match fields.remove(name) {
             Some(value) => match plain(&value) {
@@ -692,35 +696,26 @@ impl ManagerClient for DbusClient {
         }
         .map(|_| ())
     }
-    fn add_instance_profile_model(
+    fn add_instance_profile_shadow(
         &self,
         profile: &str,
-        model: &str,
-    ) -> Result<Affected, ClientError> {
-        let reply = match self.acting() {
-            Some(principal) => self.call("AddInstanceProfileModelAs", &(principal, profile, model)),
-            None => self.call("AddInstanceProfileModel", &(profile, model)),
-        }?;
-        affected_of(reply)
-    }
-    fn add_instance_profile_model_from(
-        &self,
-        profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<Affected, ClientError> {
+        from_entry: &str,
+    ) -> Result<(String, Affected), ClientError> {
         let reply = match self.acting() {
             Some(principal) => self.call(
-                "AddInstanceProfileModelFromAs",
-                &(principal, profile, model, from_profile, from_model),
+                "AddInstanceProfileShadowAs",
+                &(principal, profile, original, name, from_profile, from_entry),
             ),
             None => self.call(
-                "AddInstanceProfileModelFrom",
-                &(profile, model, from_profile, from_model),
+                "AddInstanceProfileShadow",
+                &(profile, original, name, from_profile, from_entry),
             ),
         }?;
-        affected_of(reply)
+        let (id, fields): (String, AffectedFields) = body(reply)?;
+        Ok((id, affected_fields(fields)?))
     }
     fn remove_instance_profile_model(
         &self,

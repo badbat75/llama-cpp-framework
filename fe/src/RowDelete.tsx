@@ -38,7 +38,14 @@ import { t } from './strings.ts'
  *    row's, as after a delete. */
 export type DeleteAnswer =
   | { kind: 'done'; body: unknown }
-  | { kind: 'group'; text: string; signIn: boolean; shared?: boolean }
+  | {
+      kind: 'group'
+      text: string
+      signIn: boolean
+      shared?: boolean
+      /** The read again shows what the refusal names (88.23). */
+      reread?: boolean
+    }
   | {
       kind: 'region'
       text: string
@@ -119,7 +126,7 @@ export async function deleteRow(
     }
   const kept = KEPT[key]
   if (kept !== undefined)
-    return { kind: 'group', text: kept(args), signIn: false }
+    return { kind: 'group', text: kept(args), signIn: false, reread: true }
   // CM7c (brief 48, 48.31): a file another profile links meanwhile: the group
   // keeps the words, and the confirm's file list is read again, that file's
   // box disabled.
@@ -493,6 +500,8 @@ export function useRowDelete(host: RowDeleteHost) {
       // A file shared meanwhile: the confirm's file list is read again, its
       // box disabled, the focus stays on the verb (48.31).
       if (answer.shared === true) h.files?.shared()
+      // A Shadow added since the read (88.23): the list is read again.
+      if (answer.reread === true) void h.reread()
       return
     }
     // The 504: the words show in the group first, so the reader of the row sees

@@ -649,6 +649,19 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     // for the Usage section; its title and live line are retired.
     'node-gpu-memory-title',
     'node-gpu-memory-live',
+    // 88b (88.18): the Duplicate's form, its two writes and its arrival are retired.
+    'instance-profile-duplicate-title',
+    'instance-profile-duplicate-name',
+    'instance-profile-duplicate-name-hint',
+    'instance-profile-duplicate-note',
+    'instance-profile-duplicate-button',
+    'instance-profile-duplicating',
+    'instance-profile-duplicate-unknown',
+    'instance-profile-duplicate-unlisted',
+    'instance-profile-duplicate-add-unknown',
+    'instance-profile-duplicate-gone',
+    'instance-profile-duplicate-open-list',
+    'instance-profile-duplicated',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

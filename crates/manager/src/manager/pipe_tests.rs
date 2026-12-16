@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 14}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 15}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1892,7 +1892,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 14}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 15}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1968,7 +1968,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 14,
+            protocol: 15,
         })),
         "the version this manager answers"
     );
@@ -3581,9 +3581,10 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
 
 /// S20b-2: the protocol is fourteen, the carrying copy verb
 /// `CopyInstanceProfileCarrying` having joined the methods the manager speaks.
+/// STEP 31 superseded pin: the protocol is fifteen (`sh2h_protocol_is_15`).
 #[test]
 fn s20b2_the_protocol_is_fourteen() {
-    assert_eq!(super::PROTOCOL, 14);
+    assert_eq!(super::PROTOCOL, 15);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
@@ -3603,4 +3604,47 @@ fn m7_the_node_info_reply_has_no_memory_fields() {
         assert!(row.get("memory").is_none(), "{row}");
         assert!(row.get("memory_reason").is_none(), "{row}");
     }
+}
+
+// ── STEP 31 slice 2: the Shadow add, and the two retired add verbs ─────
+
+/// (b) `AddInstanceProfileShadow` is read by its names and reaches the core
+/// as a request under `tune`; its `As` form is the same verb for the caller.
+#[test]
+fn sh2b_the_shadow_add_request_reaches_the_core_under_tune() {
+    let body = json!({"method": "AddInstanceProfileShadow", "profile": "gpu", "original": "b2c3d4e5", "name": "Qwen", "from_profile": "", "from_entry": ""});
+    let c = core(true);
+    let (_result, _replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+    assert_eq!(
+        asked(&c),
+        vec![(alice(), Action::Tune)],
+        "STEP 31 (b): the add is a tune request: {body}"
+    );
+}
+
+/// (b) The retired add verbs (`AddInstanceProfileModel`, `AddInstanceProfileModelFrom`)
+/// are unknown methods: BadRequest, and the core is not reached.
+#[test]
+fn sh2b_the_retired_add_verbs_are_unknown_methods() {
+    for body in [
+        json!({"method": "AddInstanceProfileModel", "profile": "gpu", "model": "b2c3d4e5"}),
+        json!({"method": "AddInstanceProfileModelFrom", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src", "from_model": "f6e5d4c3"}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        assert!(result.is_err(), "{body}");
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(asked(&c), vec![], "{body}");
+    }
+}
+
+/// (h) PROTOCOL is 15 with the Shadow verbs.
+#[test]
+fn sh2h_protocol_is_15() {
+    assert_eq!(
+        super::PROTOCOL,
+        15,
+        "STEP 31 (h): the protocol the Shadows bump"
+    );
 }

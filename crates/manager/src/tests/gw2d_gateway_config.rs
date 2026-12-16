@@ -109,7 +109,7 @@ fn seed_pool(pool: &str) {
     write("models.ini", pool);
     write(
         "instance-profiles.ini",
-        &format!("[{PROFILE}]\nServerProfile = {SERVER}\n[{PROFILE}/{MODEL}]\n"),
+        &format!("[{PROFILE}]\nServerProfile = {SERVER}\n[{PROFILE}/{MODEL}]\nsame-as = {MODEL}\n"),
     );
 }
 
@@ -1397,5 +1397,92 @@ pub(crate) fn gw2d_the_applied_file_carries_the_launched_address_phase() {
     assert!(
         !m.pending_restart(pend_id),
         "13f: pending_restart reads the digest line alone, unchanged by the address lines"
+    );
+}
+
+/// STEP 31 (g): the gateway names a model by the served name of the Shadow the
+/// instance profile holds, not the pool's name of the original: the render
+/// section `qwen-v2` is the model `qwen-v2`, its profile the original's id.
+pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    write(
+        "instance-profiles.ini",
+        &format!("[{PROFILE}]\nServerProfile = {SERVER}\n[{PROFILE}/d4e5f6a7]\nsame-as = {MODEL}\ndisplay-name = qwen-v2\n"),
+    );
+    seed_renders();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let running = backend(&cfg, RUNNING).expect("the running row");
+    assert_eq!(
+        running.models,
+        vec![GatewayModel {
+            name: "qwen-v2".into(),
+            profile: MODEL.into(),
+        }],
+        "STEP 31 (g): the Shadow's served name answers the model, its profile the original's id"
+    );
+}
+
+/// Two instance profiles, each with a Shadow served as `Qwen4`, of two different
+/// originals: each instance's row names the original its own profile's Shadow
+/// is of, not the one another profile's Shadow of the same served name holds.
+pub(crate) fn gw2d_same_served_name_of_two_profiles_answers_each_own_original_phase() {
+    const SECOND: &str = "3c4d5e6f";
+    const ORIGINAL_B: &str = "20000002";
+    let _root = fresh_root();
+    write(
+        "models.ini",
+        &format!("[{MODEL}]\nmodel = /models/a.gguf\n[{ORIGINAL_B}]\nmodel = /models/b.gguf\n"),
+    );
+    write(
+        "instance-profiles.ini",
+        &format!(
+            "[{PROFILE}]\nServerProfile = {SERVER}\n[{PROFILE}/30000001]\nsame-as = {MODEL}\n\
+             display-name = Qwen4\n\
+             [{SECOND}]\nServerProfile = {SERVER}\n[{SECOND}/30000002]\nsame-as = {ORIGINAL_B}\n\
+             display-name = Qwen4\n"
+        ),
+    );
+    write(
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\n",
+    );
+    seed_record(&format!(
+        "[{RUNNING}]\nInstanceProfile = {PROFILE}\nPort = 8580\n\
+         [{STOPPED}]\nInstanceProfile = {SECOND}\nPort = 8581\n"
+    ));
+    let pool = read_engine("models.ini");
+    let profiles = read_engine("instance-profiles.ini");
+    write(
+        &format!("models@{RUNNING}.ini"),
+        &pai_core::assign::render_profile(&pool, &profiles, PROFILE),
+    );
+    write(
+        &format!("models@{STOPPED}.ini"),
+        &pai_core::assign::render_profile(&pool, &profiles, SECOND),
+    );
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    assert_eq!(
+        backend(&cfg, RUNNING).map(|row| row.models.clone()),
+        Some(vec![GatewayModel {
+            name: "Qwen4".into(),
+            profile: MODEL.into(),
+        }]),
+        "GW2b2: the instance of the first profile serves `Qwen4` as the first profile's Shadow"
+    );
+    assert_eq!(
+        backend(&cfg, STOPPED).map(|row| row.models.clone()),
+        Some(vec![GatewayModel {
+            name: "Qwen4".into(),
+            profile: ORIGINAL_B.into(),
+        }]),
+        "GW2b2: the instance of the second profile serves `Qwen4` as the second profile's Shadow, \
+         of its own original, not the first profile's"
     );
 }

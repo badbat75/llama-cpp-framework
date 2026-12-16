@@ -123,8 +123,8 @@ const EVERY_METHOD: [(&str, Call); 22] = [
         c.set_instance_profile_server("default", "Qwen 3 (v2) é")
             .err()
     }),
-    ("add_instance_profile_model", |c| {
-        c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+    ("add_instance_profile_shadow", |c| {
+        c.add_instance_profile_shadow("default", "Qwen 3 (v2) é", "Qwen 3 (v2) é", "", "")
             .err()
     }),
     ("set_instance_tags", |c| {
@@ -1471,10 +1471,10 @@ fn every_method_sends_its_request() {
         ),
         (
             |c| {
-                c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+                c.add_instance_profile_shadow("default", "Qwen 3 (v2) é", "Qwen 3 (v2) é", "", "")
                     .err()
             },
-            json!({"method": "AddInstanceProfileModel", "profile": "default", "model": "Qwen 3 (v2) é"}),
+            json!({"method": "AddInstanceProfileShadow", "profile": "default", "original": "Qwen 3 (v2) é", "name": "Qwen 3 (v2) é", "from_profile": "", "from_entry": ""}),
         ),
         (|c| c.instances().err(), json!({"method": "Instances"})),
         (
@@ -1843,12 +1843,12 @@ fn an_acting_client_sends_the_as_forms() {
             json!({"method": "SetInstanceProfileServerAs", "principal": "alice", "profile": "default", "server_profile": "Qwen 3 (v2) é"}),
         ),
         (
-            "add_instance_profile_model",
+            "add_instance_profile_shadow",
             |c| {
-                c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+                c.add_instance_profile_shadow("default", "Qwen 3 (v2) é", "Qwen 3 (v2) é", "", "")
                     .err()
             },
-            json!({"method": "AddInstanceProfileModelAs", "principal": "alice", "profile": "default", "model": "Qwen 3 (v2) é"}),
+            json!({"method": "AddInstanceProfileShadowAs", "principal": "alice", "profile": "default", "original": "Qwen 3 (v2) é", "name": "Qwen 3 (v2) é", "from_profile": "", "from_entry": ""}),
         ),
         (
             "set_instance_tags",
@@ -1940,7 +1940,7 @@ fn s17b_the_pipe_client_sends_the_copy_request() {
     let (client, sent) = client_on(input(&[error_reply("InvalidId", "InvalidId")]));
     assert_eq!(
         client
-            .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+            .add_instance_profile_shadow("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
             .err(),
         Some(ClientError::InvalidId),
         "the reply is read as the error it is"
@@ -1948,7 +1948,7 @@ fn s17b_the_pipe_client_sends_the_copy_request() {
     assert_eq!(
         sent_frames(&sent),
         vec![
-            json!({"method": "AddInstanceProfileModelFrom", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src", "from_model": "f6e5d4c3"})
+            json!({"method": "AddInstanceProfileShadow", "profile": "gpu", "original": "b2c3d4e5", "name": "b2c3d4e5", "from_profile": "src", "from_entry": "f6e5d4c3"})
         ]
     );
 }
@@ -1958,12 +1958,12 @@ fn s17b_the_pipe_client_sends_the_copy_request() {
 #[test]
 fn s17b_the_pipe_client_sends_the_copy_as_form() {
     let frame = frame_sent_for("alice", error_reply("InvalidId", "InvalidId"), |c| {
-        c.add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+        c.add_instance_profile_shadow("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
             .err()
     });
     assert_eq!(
         frame,
-        json!({"method": "AddInstanceProfileModelFromAs", "principal": "alice", "profile": "gpu", "model": "b2c3d4e5", "from_profile": "src", "from_model": "f6e5d4c3"})
+        json!({"method": "AddInstanceProfileShadowAs", "principal": "alice", "profile": "gpu", "original": "b2c3d4e5", "name": "b2c3d4e5", "from_profile": "src", "from_entry": "f6e5d4c3"})
     );
 }
 

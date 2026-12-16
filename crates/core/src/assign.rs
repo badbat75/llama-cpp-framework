@@ -10,6 +10,7 @@
 // text out.
 
 use crate::ini;
+use crate::instance_profiles;
 use crate::profile_ids;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -228,51 +229,70 @@ pub fn rows(
 ///
 /// - `pool`: the text of `models.ini`, the one pool file
 /// - `profiles`: the text of `instance-profiles.ini`
-/// - `profile`: the instance profile the instance names, whose `[<p>/<m>]`
-///   entry sections are the model profiles it is given, with their placement
-///   and memory keys
+/// - `profile`: the instance profile the instance names, whose Shadows are the
+///   model profiles it is given, each with its hardware keys
 ///
 /// The pool's global `[*]` section comes first, always, copied byte for byte.
-/// Then every entry of `profile`, in the pool's own order: the model profile's
-/// section from `pool` (bytes kept), followed by the entry's key lines. A model
-/// profile the pool does not hold renders nothing, and a model profile with no
-/// entry of this profile renders nothing, so a profile with no entry is given
-/// `[*]` alone.
+/// Then one section per Shadow of `profile`, in the file's order: the section of
+/// its original from `pool` (bytes kept), under the Shadow's own name, followed
+/// by the Shadow's hardware key lines. An entry with no `same-as`, or whose
+/// original the pool does not hold, renders nothing, so a profile with no Shadow
+/// is given `[*]` alone.
 ///
-/// The entry wins: a key the model profile's section and the entry both name is
-/// written ONCE, with the entry's value (a pool section that still carries a
+/// The Shadow wins: a key the original's section and the Shadow both name is
+/// written ONCE, with the Shadow's value (a pool section that still carries a
 /// moved key, from before the migration or from a hand edit, is the second
 /// source, and a rendered section of two lines of one key is what the engine
 /// reads as one).
 ///
 /// The engine never sees a profile id (`ARCHITECTURE.md`, "Invariant: an engine
-/// never sees a profile id"): a section whose pool line
-/// [`profile_ids::MODEL_NAME_KEY`] names it is written under that name, and
-/// every key of [`profile_ids::NAME_KEYS`] is left out of the render, the
-/// section's own and the entry's.
+/// never sees a profile id"): a Shadow's section is written under its
+/// `display-name`, and every key of [`profile_ids::NAME_KEYS`] is left out of
+/// the render, the section's own and the Shadow's.
 pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
     let eol = ini::detect_eol(pool);
     let mut out = format!("{HEADER}{eol}");
     if let Some(text) = ini::text::section_text(pool, "*") {
         push_section(&mut out, &text, eol);
     }
-    for id in pool_ids(pool) {
-        let entry = format!("{profile}/{id}");
-        // The entry is the list: a model profile with no entry of this
-        // instance profile is not given to it, and so renders nothing.
-        if ini::text::section_text(profiles, &entry).is_none() {
-            continue;
-        }
-        let Some(text) = ini::text::section_text(pool, &id) else {
+    let entries = instance_profiles::parse(profiles)
+        .into_iter()
+        .find(|p| p.id.eq_ignore_ascii_case(profile))
+        .map(|p| p.entries)
+        .unwrap_or_default();
+    // The Shadows render in the pool's order of their originals, and within one
+    // original in the file's order.
+    let shadows = pool_ids(pool).into_iter().flat_map(|original| {
+        entries
+            .iter()
+            .filter(|shadow| {
+                shadow
+                    .same_as
+                    .as_deref()
+                    .is_some_and(|same| same.eq_ignore_ascii_case(&original))
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    for shadow in shadows {
+        let Some(original) = shadow.same_as.clone() else {
             continue;
         };
-        let keys: Vec<(String, String)> = ini::section_keys(profiles, &entry)
+        let Some(text) = ini::text::section_text(pool, &original) else {
+            continue;
+        };
+        let keys: Vec<(String, String)> = shadow
+            .keys
             .into_iter()
             .filter(|(key, _)| !profile_ids::is_name_key(key))
             .collect();
         let entry_keys: Vec<String> = keys.iter().map(|(key, _)| key.clone()).collect();
         let (head, body) = split_header(&text);
-        let mut section = match served_name(pool, &id) {
+        let name = shadow
+            .name
+            .filter(|name| !name.is_empty())
+            .or_else(|| served_name(pool, &original));
+        let mut section = match name {
             // The header rewritten as the name the engine serves this model
             // under, keeping the header line's own ending.
             Some(name) => format!("[{name}]{}", line_ending(head)),

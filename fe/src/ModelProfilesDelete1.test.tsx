@@ -24,6 +24,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -530,7 +531,7 @@ test('22 D4.6: a 204 removes the profile’s row and the confirm row, the region
 
 // ── 22 D4.7: refusals ───────────────────────────────────────────────────
 
-test('22 D4.7: a 409 model-profile-assigned puts api-model-profile-assigned in the group’s alert with the focus staying on confirm-delete, the row staying and the list not read again', async () => {
+test('22 D4.7: a 409 model-profile-assigned puts api-model-profile-assigned in the group’s alert with the focus staying on confirm-delete, the row staying and the list read again (88.23)', async () => {
   const { bff, main } = await open({
     modelProfileDelete: () =>
       reply(409, {
@@ -547,10 +548,13 @@ test('22 D4.7: a 409 model-profile-assigned puts api-model-profile-assigned in t
   expect(group.contains(alert), 'the alert is the group’s').toBe(true)
   expect(document.activeElement, 'the focus stays on confirm-delete').toBe(verb)
   expect(confirmRow(main), 'the confirm row stays').not.toBeNull()
-  expect(
-    bff.to('GET', '/api/profiles/model').length,
-    'nothing is read again',
-  ).toBe(1)
+  // 88.23: a 409 reads the list again, so a Shadow added since shows.
+  await waitFor(() =>
+    expect(
+      bff.to('GET', '/api/profiles/model').length,
+      'the list is read again (88.23)',
+    ).toBe(2),
+  )
 })
 
 test('22 D4.7: a 404 no-model-profile-named reads the list again, puts api-no-model-profile-named in the region’s alert above the table, and moves the focus as after a 204', async () => {

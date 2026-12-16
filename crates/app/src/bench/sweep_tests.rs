@@ -1477,3 +1477,43 @@ parallel = 1\n";
         "only the put-back line may differ"
     );
 }
+
+// ── STEP 31 slice 3: a sweep writes the Shadow's entry ───────────────────
+
+/// STEP 31 3 (coordinator, item 2): a sweep's placement write lands on the
+/// Shadow of the model profile the profile holds for it, never on a plain
+/// entry named after the model.
+#[test]
+fn s31_3_app_4_a_sweep_placement_write_lands_on_the_shadow() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n")
+        .with_shadow(
+            "prof",
+            "default",
+            "5a1b2c3d",
+            "Qwen",
+            &[("n-gpu-layers", "20"), ("display-name", "Qwen tuned")],
+        );
+    c.instances[0].instance_profile = Some("prof".into());
+    let entries = c.entries_set.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Qwen", "n-gpu-layers", "30").expect("the entry takes the key")
+    });
+    let (model, keys) = entries
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(p, _, _)| p == "prof")
+        .map(|(_, m, k)| (m.clone(), k.clone()))
+        .expect("the entry was saved");
+    assert_eq!(model, "5a1b2c3d", "the Shadow's entry is written");
+    assert!(
+        keys.contains(&("n-gpu-layers".into(), "30".into())),
+        "{keys:?}"
+    );
+}

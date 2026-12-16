@@ -120,7 +120,7 @@ fn seed_instances(sys: &Path, naming: &str) {
     std::fs::write(sys.join("models.ini"), POOL).expect("pool");
     std::fs::write(
         sys.join("instance-profiles.ini"),
-        format!("[{INSTANCE_PROFILE}]\nServerProfile = {SERVER}\n[{INSTANCE_PROFILE}/{PROFILE}]\n"),
+        format!("[{INSTANCE_PROFILE}]\nServerProfile = {SERVER}\n[{INSTANCE_PROFILE}/{PROFILE}]\nsame-as = {PROFILE}\n"),
     )
     .expect("instance profiles");
     std::fs::write(

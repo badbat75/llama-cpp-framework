@@ -90,7 +90,7 @@ exist yet. Change this file first when a shape changes.
 | `GET /api/engines` | anyone | model profiles slice, proposed | `[{"id", "name"}]` |
 | `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]` |
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
-| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}` |
+| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2; `shadows` STEP 31 (additive, absent when none) | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows: [{profile, profileName, id, name}]` |
 | `PUT /api/profiles/model/{id}` | administrator (`tune`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
 | `POST /api/profiles/model` | administrator (`tune`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
 | `GET /api/profiles/names` | signed in | V1e, served (5c6eb0c4) | `{"server", "instance", "model"}`, each `{id: name}` |
@@ -111,7 +111,7 @@ exist yet. Change this file first when a shape changes.
 | `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `name` V1a, V1c (05348241, 98081817); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46); `carry` picks the copied entries, S20b (f63aacae) | `{"rows": [rows]}` / 201 `{"id"}` |
 | `GET` / `DELETE /api/profiles/instance/{p}` | administrator / administrator (`configure`) | IP4c, served (e69b8f98) | `{id, server, models, usedBy, revision}` / 204 |
 | `PUT /api/profiles/instance/{p}/server` | administrator (`configure`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
-| `POST /api/profiles/instance/{p}/models` | administrator (`tune`) | IP4c, served (e69b8f98) | 201 `{"running", "notConverged"}` |
+| `POST /api/profiles/instance/{p}/models` | administrator (`tune`) | IP4c, served (e69b8f98); STEP 31 adds `id` and `name` | 201 `{"id", "name", "running", "notConverged"}` |
 | `GET` / `PUT /api/profiles/instance/{p}/models/{m}` | administrator / administrator (`tune`) | IP4c, served (e69b8f98) | `{profile, server, model, values, revision}` / `{"revision", "running", "notConverged"}` |
 | `DELETE /api/profiles/instance/{p}/models/{m}` | administrator (`tune`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
 | `PUT /api/instances/{id}/profile` | administrator (`configure`) | IP4d, served (870fa961) | `{"running", "notConverged"}` |
@@ -1037,13 +1037,13 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 
 | Method and path | Body | Answer | Refusals beside the rules above |
 | --- | --- | --- | --- |
-| `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], usedBy: [<instance id>…]}]}`, pool order | none of its own: the list's 503 and 502 |
+| `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], usedBy: [<instance id>…]}]}`, pool order; `models` names each ORIGINAL model once (a Shadow counts as its `same-as`, STEP 31) | none of its own: the list's 503 and 502 |
 | `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c); a `from` takes the optional `carry`, a non-empty array of model profile ids kept in the body's order (S20b, f63aacae) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`), 400 `instance-profile-malformed` for a carry that is not a non-empty array of strings or a carry with no `from`, 422 `no-instance-profile-model` (`field` `carry`) |
-| `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>, values: {<key>: <value>…}}], usedBy, revision}`, each row's `values` the entry route's `values` (name keys left out, 86.1) | 404 `no-instance-profile-named` |
+| `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>, values: {<key>: <value>…}}], usedBy, revision}`, each row's `values` the entry route's `values` (name keys left out, 86.1); a Shadow's row adds `name` and `shadowOf: {id, name}` (STEP 31) | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
-| `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision, and the optional source pair `fromProfile`/`fromModel`, both or neither (S17c, dd6f498f) | 201, the affected answer | 400 `instance-profile-malformed` for a one-sided or non-string source, a source the pool has not 422 `no-instance-profile-named` / `no-instance-profile-model` (`field` `from`), the missing target the plain add's 404, 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-listed` |
-| `GET /api/profiles/instance/{p}/models/{m}` | none | `{profile, server, model, values: {<key>: <value>…}, revision}`, the entry's keys in file order, name keys left out | 404 as the entry's save |
+| `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision, an optional `name` (the Shadow's name, STEP 31; absent = the served name, then the first free `_cpNN`), and the optional source pair `fromProfile`/`fromModel`, both or neither (S17c, dd6f498f) | 201 `{"id", "name", "running", "notConverged"}` (`id` the Shadow's id, `name` the name it took) | 400 `instance-profile-malformed` for a one-sided or non-string source or a non-string `name`, 422 `invalid-model-profile-id` (`field` `name`) for a blank name, 409 `profile-name-taken` (`field` `name`) for a name another Shadow of the profile holds, a source the pool has not 422 `no-instance-profile-named` / `no-instance-profile-model` (`field` `from`), the missing target the plain add's 404, 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-several` (args: the Shadow ids) for a source model several Shadows answer to |
+| `GET /api/profiles/instance/{p}/models/{m}` | none | `{profile, server, model, values: {<key>: <value>…}, revision}`, the entry's keys in file order, name keys left out; `m` is the Shadow's id or name, or the model of its one Shadow; a Shadow adds `name` and `shadowOf: {id, name}` | 404 as the entry's save, 409 `instance-profile-model-several` (args: the Shadow ids) |
 | `PUT /api/profiles/instance/{p}/models/{m}` | `{"values", "revision"}`, a `values` value a string to write or `null` the cleared key (the model profile save's rule) | 200 `{revision, running, notConverged}` | 404 `no-instance-profile-model`, 422 `model-profile-stay-key` `[key]`, the value rules 422 (`not-whole-number-in-range`, `tensor-split-format`, `override-no-device`, the enums), 422 `model-profile-device-outside` `[model profile, instance profile, key, device]`, its `field` the entry key (`device`), 409 `stale-revision`, 422 `model-profiles-malformed` when the body carries no revision or a value that is neither a string nor `null` (IP4c, the same rule as the model profile save's) |
 | `DELETE /api/profiles/instance/{p}/models/{m}` | none | the affected answer | 404 `no-instance-profile-model` |
 
@@ -1068,7 +1068,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   and the model profile's take `from` the same way.
 - The add's body carries the source pair since S17c (dd6f498f), step 17's copy: `fromProfile` and
   `fromModel` both present is a copy, the new entry holding exactly the source entry
-  `[<fromProfile>/<fromModel>]`'s settings (the manager's `AddInstanceProfileModelFrom`); both absent
+  `[<fromProfile>/<fromModel>]`'s hardware keys (the manager's `AddInstanceProfileShadow` with the source pair, STEP 31); both absent
   is the plain add; one present or a non-string is 400 `instance-profile-malformed`, the manager not
   asked. The source refusals mark the `from` field, the add form's source control: a source profile
   the pool has no section for is 422 `no-instance-profile-named`, a source entry it does not list 422
@@ -1097,7 +1097,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 - `GET /api/profiles/model` rows and `GET /api/profiles/model/{id}` gain `usedBy`: the instance
   profiles that list the model, in pool order, computed by the bff from the instance profile pool.
 - `DELETE /api/profiles/model/{id}`: 409 `model-profile-assigned` `[profile, "<a>, <b>"]` names the
-  **instance profiles** that list it, where today it names the instances the record gives it to; the
+  **instance profiles** holding a Shadow of it, each as its label and the Shadow's name (STEP 31); the
   key stays the manager's (the `model-profile-in-use` name floated for this route is withdrawn).
   **409 `model-profile-enabled` is dropped**, mapping, string and check with it: a switched-on
   profile is deleted.

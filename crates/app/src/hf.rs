@@ -458,9 +458,10 @@ pub fn save_downloaded_profile(
     // The entry first empty, then whole: `SetInstanceProfileModel` saves the
     // entry it is given, so the placement of a fit that found nothing leaves
     // the entry with no key, and the model stays listed.
-    if let Err(e) = files.add_instance_profile_model(entry, &drawn) {
-        return Ok(Some(e));
-    }
+    let shadow = match files.add_instance_profile_model(entry, &drawn) {
+        Ok((shadow, _)) => shadow,
+        Err(e) => return Ok(Some(e)),
+    };
     if placement.is_empty() {
         return Ok(None);
     }
@@ -469,7 +470,7 @@ pub fn save_downloaded_profile(
         Err(e) => return Ok(Some(e)),
     };
     Ok(files
-        .set_instance_profile_model(entry, &drawn, &placement, &pool)
+        .set_instance_profile_model(entry, &shadow, &placement, &pool)
         .err())
 }
 

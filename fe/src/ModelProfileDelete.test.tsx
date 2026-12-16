@@ -497,7 +497,7 @@ test('22 D.3: a profile whose id needs encoding is deleted at a percent-encoded 
 
 // ── 22 D.5: assigned ────────────────────────────────────────────────────
 
-test('22 D.5: a 409 model-profile-assigned shows api-model-profile-assigned with the profile and the instances in the group’s alert; the group stays open with its buttons and the focus stays on confirm-delete, and nothing is read again', async () => {
+test('22 D.5: a 409 model-profile-assigned shows api-model-profile-assigned with the profile and the instances in the group’s alert; the group stays open with its buttons and the focus stays on confirm-delete, and the record is read again (88.23)', async () => {
   const { bff, main } = await loaded({
     modelProfileDelete: () =>
       reply(409, { key: 'model-profile-assigned', args: [ID, TAKEN] }),
@@ -532,7 +532,10 @@ test('22 D.5: a 409 model-profile-assigned shows api-model-profile-assigned with
     'Delete is active again',
   ).not.toBe('true')
   expect(document.activeElement, 'the focus stays on the verb').toBe(del)
-  expect(reads(bff), 'nothing is read again').toBe(1)
+  // 88.23: a 409 reads the record again, so a Shadow added since shows.
+  await waitFor(() =>
+    expect(reads(bff), 'the record is read again (88.23)').toBe(2),
+  )
   expect(bff.to('DELETE', ROUTE), 'one delete sent').toHaveLength(1)
 })
 

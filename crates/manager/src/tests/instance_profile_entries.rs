@@ -125,7 +125,7 @@ fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     );
     write(
         PROFILES,
-        &format!("[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\n{entry_keys}"),
+        &format!("[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\nsame-as = b2c3d4e5\n{entry_keys}"),
     );
     path
 }
@@ -164,7 +164,11 @@ fn refused_naming<T>(answer: &Result<T, ManagerError>, needle: &str) -> bool {
 
 /// The keys of the section `[section]` of the text `text`, in the file's order.
 fn keys_of(text: &str, section: &str) -> Vec<(String, String)> {
+    // STEP 31: the reserved `same-as` of a Shadow is not a key the page sent.
     pai_core::ini::section_keys(text, section)
+        .into_iter()
+        .filter(|(k, _)| k != "same-as")
+        .collect()
 }
 
 /// The `ServerProfile` key of the section `[profile]` of `text`.
@@ -624,33 +628,55 @@ pub(crate) fn ip3b_add_remove_e2e() {
     let records_before = (bytes(INSTANCES_FILE), bytes(POOL));
     let both = vec!["lab".to_string(), "desk".to_string()];
 
-    // ── 4a. The add of a model the profile already lists ─────────────────
-    let answer = m.add_instance_profile_model(&alice, "a1b2c3d4", "b2c3d4e5");
+    // ── 4-guard. A source entry with no source profile is refused ──────
+    // STEP 31 slice 3 (coordinator's pin change): an entry named with no source
+    // profile is the keyed `instance-profile-source-missing` (it was
+    // `no-instance-profile-model` with an empty profile), and nothing is written.
+    let before_guard = pool();
+    let guard = m.add_instance_profile_shadow(&alice, "a1b2c3d4", "b2c3d4e5", "guard_x", "", "x");
     assert!(
-        refused_key(
-            &answer,
-            "instance-profile-model-listed",
-            &["a1b2c3d4", "b2c3d4e5"]
-        ),
-        "IP3b 4a: the add of a model the profile lists is refused on its own \
-         conflict, naming the profile and the model: {answer:?}"
+        format!("{guard:?}").contains("instance-profile-source-missing"),
+        "IP3b guard: a source entry with no source profile is refused: {guard:?}"
+    );
+    assert_eq!(pool(), before_guard, "IP3b guard: nothing is written");
+
+    // ── 4a. The add of a model the profile already lists ─────────────────
+    // STEP 31 superseded pin: `instance-profile-model-listed` is retired; a model
+    // may be added again as a second Shadow under its own name, and the entry
+    // it listed stays where it is.
+    let answer = m
+        .add_instance_profile_shadow(&alice, "a1b2c3d4", "b2c3d4e5", "b2c3d4e5_cp01", "", "")
+        .map(|(_, running)| running);
+    assert!(
+        answer.is_ok(),
+        "IP3b 4a: a second Shadow of a listed model lands: {answer:?}"
     );
     assert!(
         pai_core::ini::text::section_text(&pool(), "a1b2c3d4/b2c3d4e5").is_some(),
-        "IP3b 4a: the refused add cut no entry"
+        "IP3b 4a: the add cut no entry"
     );
 
     // ── 4b. The add that lands, and the running list ─────────────────────
     assert_eq!(
-        m.add_instance_profile_model(&alice, "a1b2c3d4", "c3d4e5f6"),
+        m.add_instance_profile_shadow(&alice, "a1b2c3d4", "c3d4e5f6", "c3d4e5f6", "", "")
+            .map(|(_, running)| running),
         Ok(both.clone()),
         "IP3b 4b: the add answers the running instances that use the profile, in \
          the record's own order"
     );
+    let shadow = pai_core::instance_profiles::shadows_of(&pool(), "c3d4e5f6");
+    let id = shadow
+        .iter()
+        .find(|(profile, _)| profile == "a1b2c3d4")
+        .map(|(_, id)| id.clone())
+        .expect("IP3b 4b: the Shadow of the model lands in the profile");
     assert_eq!(
-        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6"),
-        Some("[a1b2c3d4/c3d4e5f6]\n".to_string()),
-        "IP3b 4b: the entry is the empty section the pool's shape gives it"
+        pai_core::ini::section_keys(&pool(), &format!("a1b2c3d4/{id}")),
+        vec![
+            ("same-as".to_string(), "c3d4e5f6".to_string()),
+            ("display-name".to_string(), "c3d4e5f6".to_string()),
+        ],
+        "IP3b 4b: the entry is the Shadow of the model, named as the add named it"
     );
     for id in ["desk", "lab"] {
         let text = read(&format!("models@{id}.ini"));
@@ -677,18 +703,18 @@ pub(crate) fn ip3b_add_remove_e2e() {
          its own conflict, naming the profile and the model: {answer:?}"
     );
     assert!(
-        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6").is_some(),
+        pai_core::ini::text::section_text(&pool(), &format!("a1b2c3d4/{id}")).is_some(),
         "IP3b 4c: the refused remove cut no entry"
     );
 
     // ── 4d. The remove that lands, and the running list ──────────────────
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "a1b2c3d4", "c3d4e5f6"),
+        m.remove_instance_profile_model(&alice, "a1b2c3d4", &id),
         Ok(both),
         "IP3b 4d: the remove answers the running instances that use the profile"
     );
     assert_eq!(
-        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6"),
+        pai_core::ini::text::section_text(&pool(), &format!("a1b2c3d4/{id}")),
         None,
         "IP3b 4d: the entry section is cut out"
     );

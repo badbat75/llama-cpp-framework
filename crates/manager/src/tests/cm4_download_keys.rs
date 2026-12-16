@@ -118,7 +118,7 @@ pub(crate) fn cm4_1_download_keys_are_refused_on_every_write() {
 
     // ── An entry save: an instance profile `p` listing the model `m`; each key in the
     // entry's values is refused, and a placement key alone passes.
-    let pool = "[p]\nServerProfile = p\n\n[p/m]\n";
+    let pool = "[p]\nServerProfile = p\n\n[p/m]\nsame-as = m\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool).expect("instance-profiles.ini");
     for key in refused_keys() {
         assert_eq!(

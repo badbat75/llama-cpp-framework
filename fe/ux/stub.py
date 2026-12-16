@@ -13,6 +13,7 @@
 # are set with GET /__set?name=value, and read back as JSON.
 import hashlib
 import json
+import re
 import sys
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -215,14 +216,10 @@ STATE = {
     # `model-profile-placement-links`): `used=2` lists it in `default` and `coder`,
     # so the page's note links both entries.
     "used": "0",
-    # Brief 85 (85.13, the state `instance-profile-duplicate-done` of check.js):
-    # `dup=ok` makes the model create with `from` list the copy it draws, in
-    # MODEL_PROFILES and in the names store, so the add lists it and its entry
-    # answers. Every /__set carrying `dup` forgets the copies made so far. Left at
-    # `0`, the create draws an id the pool does not list, so the add answers 422
-    # `no-model-profile-named` (the state `instance-profile-duplicate-unlisted`).
-    # `gone` answers the same, for the state `instance-profile-duplicate-unlisted-gone`.
-    "dup": "0",
+    # Brief 88 (88.30, the state `model-profile-shadows` of check.js): `shadows=two`
+    # lists the two Shadows of Qwen3-27B on its model profile document; `none`
+    # (the default) lists none.
+    "shadows": "none",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
     # takes, so the check reads the Used by cell where an id has to break.
@@ -718,18 +715,42 @@ def model_tags(pid):
     return list(LONG_OWN) if STATE["tags"] == "long" else ["coding", "fast"]
 
 
-# The copies a Duplicate made under `dup=ok`, forgotten by the next /__set that
-# carries `dup` (brief 85, 85.13).
-DUP_MADE = []
+# Brief 88 (88.30, the Shadow states of check.js): the Shadows the instance
+# profiles serve. A Shadow is one entry of an instance profile, under its own
+# 8-hex id, that serves one model profile under a name clients select. The
+# pristine list is what every /__set restores (a state starts from it); the add
+# and the remove of the states change SHADOWS only. `coder` holds the second
+# Shadow of Qwen3-27B, Qwen3-27B_cp01, so the add form prefills Qwen3-27B_cp02.
+SHADOW_PRISTINE = [
+    {"id": "5e6f7a8b", "profile": "default", "model": "Qwen3-27B", "name": "Qwen3-27B"},
+    {"id": "9c0d1e2f", "profile": "coder", "model": "Qwen3-27B", "name": "Qwen3-27B_cp01"},
+]
+SHADOWS = [dict(s) for s in SHADOW_PRISTINE]
 
 
-def forget_dup():
-    for copy_id in DUP_MADE:
-        MODEL_PROFILES[:] = [m for m in MODEL_PROFILES if m["id"] != copy_id]
-        for row in INSTANCE_PROFILES:
-            if copy_id in row["models"]:
-                row["models"].remove(copy_id)
-    DUP_MADE.clear()
+def shadow_of(pid, sid):
+    return next((s for s in SHADOWS if s["profile"] == pid and s["id"] == sid), None)
+
+
+def shadow_row(s):
+    values = entry_values_of(s["profile"], s["model"])
+    return {
+        "id": s["id"],
+        "name": s["name"],
+        "shadowOf": {"id": s["model"], "name": s["model"]},
+        "keys": len(values),
+        "values": values,
+    }
+
+
+def model_shadows(model):
+    if STATE["shadows"] != "two":
+        return []
+    return [
+        {"profile": s["profile"], "profileName": s["profile"], "id": s["id"], "name": s["name"]}
+        for s in SHADOWS
+        if s["model"] == model
+    ]
 
 
 # GET /api/profiles/model: rows with every engine shape the list shows. Brief 22
@@ -1645,6 +1666,7 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         p = url.path
         if p == "/__set":
+            SHADOWS[:] = [dict(x) for x in SHADOW_PRISTINE]
             for k, v in parse_qs(url.query).items():
                 STATE[k] = v[0]
                 if k == "settingsput":
@@ -1664,8 +1686,6 @@ class Handler(SimpleHTTPRequestHandler):
                     GW_KEYS_ADDED.clear()
                 if k == "stale":
                     STALE_READS.clear()
-                if k == "dup":
-                    forget_dup()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1928,7 +1948,8 @@ class Handler(SimpleHTTPRequestHandler):
                             "values": entry_values_of(pid, m),
                         }
                         for m in profile_models(row)
-                    ],
+                    ]
+                    + [shadow_row(x) for x in SHADOWS if x["profile"] == pid],
                     "usedBy": row["usedBy"],
                     "revision": "rev-" + row["id"],
                 },
@@ -1949,10 +1970,13 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
             row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
-            if row is None or model not in profile_models(row):
+            shadow = shadow_of(pid, model)
+            if row is None or (shadow is None and model not in profile_models(row)):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
+            if shadow is not None:
+                model = shadow["model"]
             if (
                 STATE["copygone"] == "1"
                 and len(row["models"]) > 1
@@ -1989,6 +2013,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "model": model,
                     "values": values,
                     "revision": "rev-entry-2" if moved else "rev-entry",
+                    **({} if shadow is None else {"name": shadow["name"], "shadowOf": {"id": model, "name": model}}),
                 },
             )
         # Brief 16 slice 17a: a server profile's own page. The document is
@@ -2188,6 +2213,7 @@ class Handler(SimpleHTTPRequestHandler):
                     doc["values"] = dict(doc["values"], **{"spec-type": "ngram-mod,ngram-foo,draft-mtp"})
                 doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid
                 doc["tags"] = model_tags(pid)
+                doc["shadows"] = model_shadows(pid)
                 if STATE["split"] == "layer":
                     # The file's mode: `split-mode` absent, and a ratio of 40 and
                     # 25 the facts read projects to block counts (19 G.4).
@@ -2675,13 +2701,6 @@ class Handler(SimpleHTTPRequestHandler):
                 new_id = hashlib.sha256(doc["name"].encode("utf-8")).hexdigest()[:8]
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.json(400, {"key": "model-profiles-malformed", "args": []})
-            # Brief 85 (85.13): under `dup=ok` the copy of a `from` is listed in
-            # the pool and the names; the add then finds it.
-            if STATE["dup"] == "ok" and "from" in doc and new_id not in DUP_MADE:
-                MODEL_PROFILES.append(
-                    {"id": new_id, "name": doc["name"], "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": ""}
-                )
-                DUP_MADE.append(new_id)
             return self.json(201, {"id": new_id})
         # Brief 26 slice IP6b (26.8, fe/briefs/api-contract.md IP4, the state
         # `instance-profile-add` of check.js): the section's add. The body is
@@ -2698,20 +2717,52 @@ class Handler(SimpleHTTPRequestHandler):
                     404, {"key": "no-instance-profile-named", "args": [pid]}
                 )
             try:
-                model = json.loads(body)["model"]
-            except (ValueError, KeyError):
+                sent = json.loads(body)
+                model = sent["model"]
+            except (ValueError, KeyError, TypeError):
                 return self.json(400, {"key": "invalid-request", "args": []})
+            # Brief 88 (88.4, 88.14): the add names the Shadow; a body without a
+            # name is the bff's 400. The name is the manager's rule: letters,
+            # digits, '.', '-' and '_', and no name taken in the profile, ignoring
+            # letter case (409 profile-name-taken).
+            # A non-text name or model is the bff's malformed 400, never a coerced text.
+            if not isinstance(model, str) or ("name" in sent and not isinstance(sent["name"], str)):
+                return self.json(400, {"key": "instance-profile-malformed", "args": []})
+            taken = profile_models(row) + [x["name"] for x in SHADOWS if x["profile"] == pid]
+            # A name not sent is the bff's default: the model's name, then _cp01, _cp02...
+            if "name" in sent:
+                name = sent["name"].strip()
+            else:
+                name = model
+                n = 0
+                while name.lower() in {x.lower() for x in taken}:
+                    n += 1
+                    name = f"{model}_cp{n:02d}"
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+                return self.json(
+                    422, {"key": "invalid-model-profile-id", "args": [name], "field": "name"}
+                )
             if not any(m["id"] == model for m in MODEL_PROFILES):
                 return self.json(
                     422,
                     {"key": "no-model-profile-named", "args": [model], "field": "model"},
                 )
-            if model in row["models"]:
+            if name.lower() in {x.lower() for x in taken}:
                 return self.json(
-                    409, {"key": "instance-profile-model-listed", "args": []}
+                    409, {"key": "profile-name-taken", "args": [name], "field": "name"}
                 )
-            row["models"].append(model)
-            return self.json(201, {"running": [], "notConverged": []})
+            # The copy source is the Shadow the page sends as `fromModel` (88.14).
+            source = sent.get("fromModel")
+            if source is not None and source not in profile_models(row) and shadow_of(pid, source) is None:
+                return self.json(
+                    422,
+                    {"key": "no-instance-profile-model", "args": [source], "field": "from"},
+                )
+            new_id = hashlib.sha256(f"{pid}:{name}".encode("utf-8")).hexdigest()[:8]
+            SHADOWS.append({"id": new_id, "profile": pid, "model": model, "name": name})
+            if model not in row["models"]:
+                row["models"].append(model)
+            return self.json(201, {"id": new_id, "name": name, "running": [], "notConverged": []})
         # Brief 33 (E2): the connect starts a device flow (202, the flow); the
         # check never presses it.
         if p == "/api/hf/account":
@@ -2774,6 +2825,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}
                 )
+            if shadow_of(pid, model) is not None:
+                SHADOWS[:] = [x for x in SHADOWS if not (x["profile"] == pid and x["id"] == model)]
+                return self.json(200, {"running": [], "notConverged": []})
             if model not in row["models"]:
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": []}

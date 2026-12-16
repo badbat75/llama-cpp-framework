@@ -109,11 +109,22 @@ fn pool_text(profiles: &[(&str, &str)], entries: &[(&str, &str, &[(&str, &str)])
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        text = if owned.is_empty() {
+        // `set_entry_keys` drops the reserved `same-as` and name lines it is
+        // given (a save never rewrites them), so a Shadow's lines are written
+        // beside the hardware keys the save writes.
+        let (reserved, hardware): (Vec<_>, Vec<_>) = owned.into_iter().partition(|(k, _)| {
+            k.eq_ignore_ascii_case(instance_profiles::SAME_AS)
+                || pai_core::profile_ids::is_name_key(k)
+        });
+        text = if hardware.is_empty() {
             instance_profiles::add_entry(&text, profile, model)
         } else {
-            instance_profiles::set_entry_keys(&text, profile, model, &owned)
+            instance_profiles::set_entry_keys(&text, profile, model, &hardware)
         };
+        let section = format!("{profile}/{model}");
+        for (key, value) in &reserved {
+            text = pai_core::ini::text::set_key(&text, &section, key, value);
+        }
     }
     text
 }
@@ -231,6 +242,15 @@ fn affected() -> Affected {
     }
 }
 
+/// The add's 201 answer: the Shadow's `id` the manager drew and its `name`,
+/// beside the affected answer.
+fn added_json(name: &str) -> Value {
+    let mut answer = affected_json();
+    answer["id"] = json!(SHADOW);
+    answer["name"] = json!(name);
+    answer
+}
+
 /// `affected()` as the wire answers it.
 fn affected_json() -> Value {
     json!({
@@ -239,11 +259,18 @@ fn affected_json() -> Value {
     })
 }
 
+/// STEP 31 slice 3: the Shadow id the fake manager draws for an add.
+const SHADOW: &str = "5a1b2c3d";
+/// The second Shadow id of one model in one profile.
+const SHADOW_TWO: &str = "5a1b2c3e";
+
 /// What the fake manager answers.
 #[derive(Clone)]
 struct Fixture {
     /// The pool's text.
     pool: Pool,
+    /// Profiles the list still names but whose own read answers no profile (R5).
+    vanished: Vec<String>,
     /// The record's rows, as `instances` answers them.
     rows: Vec<InstanceInfo>,
     /// What `instances` answers, ahead of `rows`.
@@ -295,6 +322,7 @@ impl Default for Fixture {
     fn default() -> Fixture {
         Fixture {
             pool: Pool::default(),
+            vanished: Vec::new(),
             rows: Vec::new(),
             rows_fail: None,
             list: Ok(Vec::new()),
@@ -390,6 +418,12 @@ impl Fixture {
     /// `instance_profile` answers `fail`.
     fn profile_fails(mut self, fail: ClientError) -> Fixture {
         self.profile = Err(fail);
+        self
+    }
+
+    /// `id` is listed, yet its own read answers no profile (R5).
+    fn vanishes(mut self, id: &str) -> Fixture {
+        self.vanished.push(id.to_string());
         self
     }
 
@@ -506,6 +540,7 @@ impl FakeManager {
         FakeManager {
             fixture: Fixture {
                 pool: fixture.pool.clone(),
+                vanished: fixture.vanished.clone(),
                 rows: fixture.rows.clone(),
                 rows_fail: fixture.rows_fail.clone(),
                 list: fixture.list.clone(),
@@ -560,6 +595,46 @@ impl FakeManager {
     fn answered<T: Clone>(&self, answer: &Result<T, ClientError>) -> Result<T, ClientError> {
         std::thread::sleep(self.fixture.write_delay);
         answer.clone()
+    }
+}
+
+impl FakeManager {
+    /// The Shadow the manager writes for an add: `[profile/SHADOW]` with
+    /// `same-as` the original and `display-name` the name, appended at the end.
+    fn write_shadow(&self, profile: &str, model: &str, name: &str) {
+        let mut text = self.pool();
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&format!(
+            "[{profile}/{SHADOW}]\nsame-as = {model}\ndisplay-name = {name}\n"
+        ));
+        self.set_pool(&text);
+    }
+    fn add_model(&self, profile: &str, model: &str, name: &str) -> Result<Affected, ClientError> {
+        self.record(format!("add-model {profile} {model} {name}"));
+        let answer = self.answered(&self.fixture.add);
+        if answer.is_ok() {
+            self.write_shadow(profile, model, name);
+        }
+        answer
+    }
+    fn add_model_from(
+        &self,
+        profile: &str,
+        model: &str,
+        name: &str,
+        from_profile: &str,
+        from_model: &str,
+    ) -> Result<Affected, ClientError> {
+        self.record(format!(
+            "add-model-from {profile} {model} {from_profile} {from_model} {name}"
+        ));
+        let answer = self.answered(&self.fixture.add_from);
+        if answer.is_ok() {
+            self.write_shadow(profile, model, name);
+        }
+        answer
     }
 }
 
@@ -647,13 +722,16 @@ impl ManagerClient for FakeManager {
         if let Err(fail) = &self.fixture.list {
             return Err(fail.clone());
         }
-        Ok(instance_profiles::parse(&self.pool())
+        // The manager answers each profile's entries as ids (a Shadow's is its
+        // own id) and the pool text as its revision, as `instance_profile` does.
+        let text = self.pool();
+        Ok(instance_profiles::parse(&text)
             .into_iter()
             .map(|p| InstanceProfileInfo {
                 id: p.id,
                 server_profile: p.server_profile.unwrap_or_default(),
                 entries: p.entries.into_iter().map(|e| e.model).collect(),
-                revision: String::new(),
+                revision: text.clone(),
             })
             .collect())
     }
@@ -667,6 +745,9 @@ impl ManagerClient for FakeManager {
             if let Some(fail) = &self.fixture.read_fails_after_write {
                 return Err(fail.clone());
             }
+        }
+        if self.fixture.vanished.iter().any(|v| v == profile) {
+            return Err(ClientError::NoInstanceProfile(profile.to_string()));
         }
         let text = self.pool();
         match instance_profiles::parse(&text)
@@ -727,30 +808,43 @@ impl ManagerClient for FakeManager {
         }
         answer
     }
-    fn add_instance_profile_model(
+    fn add_instance_profile_shadow(
         &self,
         profile: &str,
-        model: &str,
-    ) -> Result<Affected, ClientError> {
-        self.record(format!("add-model {profile} {model}"));
-        let answer = self.answered(&self.fixture.add);
-        if answer.is_ok() {
-            let text = instance_profiles::add_entry(&self.pool(), profile, model);
-            self.set_pool(&text);
-        }
-        answer
-    }
-    fn add_instance_profile_model_from(
-        &self,
-        profile: &str,
-        model: &str,
+        original: &str,
+        name: &str,
         from_profile: &str,
-        from_model: &str,
-    ) -> Result<Affected, ClientError> {
-        self.record(format!(
-            "add-model-from {profile} {model} {from_profile} {from_model}"
-        ));
-        self.answered(&self.fixture.add_from)
+        from_entry: &str,
+    ) -> Result<(String, Affected), ClientError> {
+        // The manager's own judgements, before any write: the name's charset
+        // (an empty name too), then the name another Shadow of this profile holds.
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        {
+            return Err(ClientError::Invalid(Refusal {
+                key: "invalid-model-profile-id",
+                values: vec![name.to_string()],
+            }));
+        }
+        let taken = instance_profiles::parse(&self.pool())
+            .into_iter()
+            .filter(|p| p.id.eq_ignore_ascii_case(profile))
+            .flat_map(|p| p.entries)
+            .any(|e| e.name.is_some_and(|held| held.eq_ignore_ascii_case(name)));
+        if taken {
+            return Err(ClientError::Invalid(Refusal {
+                key: "profile-name-taken",
+                values: vec![name.to_string()],
+            }));
+        }
+        let answer = if from_profile.is_empty() {
+            self.add_model(profile, original, name)
+        } else {
+            self.add_model_from(profile, original, name, from_profile, from_entry)
+        };
+        answer.map(|affected| (SHADOW.to_string(), affected))
     }
     fn remove_instance_profile_model(
         &self,
@@ -1351,7 +1445,7 @@ const ROUTES: &[(&str, &str, Option<&str>)] = &[
     (
         "POST",
         "/api/profiles/instance/alpha/models",
-        Some(r#"{"model": "alpha1"}"#),
+        Some(r#"{"model": "alpha1", "name": "gamma_box"}"#),
     ),
     ("GET", "/api/profiles/instance/alpha/models/alpha1", None),
     (
@@ -1827,10 +1921,11 @@ async fn s86a_1_the_page_row_values_hide_the_name_keys() {
     );
 }
 
-/// 86.2: `keys` keeps counting every key the entry holds, the name key too,
-/// so it is not the count of `values`.
+/// 86.2 (STEP 31 slice 3): `keys` counts the placement keys only. `same-as` and
+/// `display-name` are not keys the user sets, so an entry holding only them
+/// counts 0 and the page says llama.cpp's defaults.
 #[tokio::test]
-async fn s86a_2_the_row_keys_still_count_the_name_key() {
+async fn s86a_2_the_row_keys_do_not_count_the_shadow_name_keys() {
     let fixture = Fixture::default();
     *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
         &[("alpha", "default")],
@@ -1845,7 +1940,7 @@ async fn s86a_2_the_row_keys_still_count_the_name_key() {
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert_eq!(
         model_row(&page.json(), "alpha1")["keys"],
-        json!(2),
+        json!(1),
         "{}",
         page.body
     );
@@ -2223,16 +2318,18 @@ async fn the_server_switch_changes_the_pages_revision() {
 #[tokio::test]
 async fn the_add_answers_201_with_the_affected_answer() {
     let app = app_for(Fixture::default().with_pool());
-    let (reply, _) = app.add_model("alpha", r#"{"model": "gamma"}"#).await;
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "gamma_box"}"#)
+        .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(reply.json(), added_json("gamma_box"), "{}", reply.body);
     assert_eq!(
         app.actor_of("add-model alpha gamma"),
         Some("alice".to_string()),
         "the add is asked as the signed-in user"
     );
     assert!(
-        app.pool().contains("[alpha/gamma]"),
+        app.pool().contains(&format!("[alpha/{SHADOW}]")),
         "the entry is there for the next read: {}",
         app.pool()
     );
@@ -2250,14 +2347,17 @@ async fn an_add_of_a_model_the_pool_has_not_is_422_on_the_model_field() {
                 values: vec!["gamma".to_string()],
             })),
     );
-    let (reply, _) = app.add_model("alpha", r#"{"model": "gamma"}"#).await;
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "gamma_box"}"#)
+        .await;
     reply.assert_refused("no-model-profile-named", &["gamma"], "model");
 }
 
-/// The profile lists that model already: 409 `instance-profile-model-listed`,
-/// the manager's key, and the entry is left as it is.
+/// STEP 31: the retired `instance-profile-model-listed` is no route's answer.
+/// An add never refuses a model the profile already lists (a second Shadow is
+/// allowed), so a manager that still says that key is not answered 409.
 #[tokio::test]
-async fn an_add_of_a_model_the_profile_lists_is_409() {
+async fn s31_the_retired_model_listed_key_is_not_a_409() {
     let app = app_for(
         Fixture::default()
             .with_pool()
@@ -2266,22 +2366,10 @@ async fn an_add_of_a_model_the_profile_lists_is_409() {
                 values: vec!["alpha".to_string(), "alpha1".to_string()],
             })),
     );
-    let (reply, _) = app.add_model("alpha", r#"{"model": "alpha1"}"#).await;
-    reply.assert_key(StatusCode::CONFLICT, "instance-profile-model-listed");
-    let (page, _) = app.page("alpha").await;
-    assert_eq!(
-        page.json()["models"],
-        json!([
-            {
-                "id": "alpha1",
-                "keys": 2,
-                "values": { "device": "cuda0", "n-gpu-layers": "99" }
-            },
-            { "id": "alpha2", "keys": 0, "values": {} }
-        ]),
-        "the refused add leaves the page alone: {}",
-        page.body
-    );
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "alpha1", "name": "alpha1"}"#)
+        .await;
+    assert_ne!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
 }
 
 /// The profile is not in the pool: 404 `no-instance-profile-named`.
@@ -2292,7 +2380,9 @@ async fn the_add_to_a_profile_that_is_not_there_is_404() {
             .with_pool()
             .add_fails(ClientError::NoInstanceProfile("gamma".into())),
     );
-    let (reply, _) = app.add_model("gamma", r#"{"model": "alpha1"}"#).await;
+    let (reply, _) = app
+        .add_model("gamma", r#"{"model": "alpha1", "name": "gamma_box"}"#)
+        .await;
     reply.assert_error(
         StatusCode::NOT_FOUND,
         "no-instance-profile-named",
@@ -2312,11 +2402,11 @@ async fn a_copy_add_answers_201_with_the_affected_answer() {
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(reply.json(), added_json("gamma_box"), "{}", reply.body);
     assert_eq!(
         app.actor_of("add-model-from alpha gamma alpha alpha1"),
         Some("alice".to_string()),
@@ -2330,7 +2420,9 @@ async fn a_copy_add_answers_201_with_the_affected_answer() {
 #[tokio::test]
 async fn the_plain_add_asks_no_copy() {
     let app = app_for(Fixture::default().with_pool());
-    let (reply, _) = app.add_model("alpha", r#"{"model": "gamma"}"#).await;
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "gamma_box"}"#)
+        .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     app.assert_no_call("add-model-from", "the plain add asks no copy");
 }
@@ -2341,11 +2433,17 @@ async fn the_plain_add_asks_no_copy() {
 async fn a_copy_body_naming_one_source_field_is_400_and_reaches_no_manager() {
     let app = app_for(Fixture::default().with_pool());
     let (reply, _) = app
-        .add_model("alpha", r#"{"model": "gamma", "fromProfile": "alpha"}"#)
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": "alpha"}"#,
+        )
         .await;
     reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     let (reply, _) = app
-        .add_model("alpha", r#"{"model": "gamma", "fromModel": "alpha1"}"#)
+        .add_model(
+            "alpha",
+            r#"{"model": "gamma", "name": "gamma_box", "fromModel": "alpha1"}"#,
+        )
         .await;
     reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     app.assert_asked_nothing("a one-sided source body");
@@ -2359,7 +2457,7 @@ async fn a_copy_source_field_that_is_not_text_is_400_and_reaches_no_manager() {
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": 7, "fromModel": "alpha1"}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": 7, "fromModel": "alpha1"}"#,
         )
         .await;
     reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
@@ -2379,7 +2477,7 @@ async fn a_copy_of_a_source_profile_the_pool_has_not_is_422_on_the_from_field() 
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": "gone", "fromModel": "alpha1"}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": "gone", "fromModel": "alpha1"}"#,
         )
         .await;
     reply.assert_refused("no-instance-profile-named", &["gone"], "from");
@@ -2401,7 +2499,7 @@ async fn a_copy_of_a_source_entry_the_pool_has_not_is_422_on_the_from_field() {
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "ghost"}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": "alpha", "fromModel": "ghost"}"#,
         )
         .await;
     reply.assert_refused("no-instance-profile-model", &["alpha", "ghost"], "from");
@@ -2428,7 +2526,7 @@ async fn a_copy_refused_by_a_check_key_keeps_its_own_status_and_field() {
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
         )
         .await;
     reply.assert_error_field(
@@ -2454,7 +2552,7 @@ async fn a_copy_to_a_profile_the_pool_has_not_is_404_like_the_plain_add() {
     let (reply, _) = app
         .add_model(
             "gamma",
-            r#"{"model": "alpha1", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
+            r#"{"model": "alpha1", "name": "gamma_box", "fromProfile": "alpha", "fromModel": "alpha1"}"#,
         )
         .await;
     reply.assert_error(
@@ -2473,11 +2571,11 @@ async fn null_source_fields_read_as_absent_and_ask_the_plain_add() {
     let (reply, _) = app
         .add_model(
             "alpha",
-            r#"{"model": "gamma", "fromProfile": null, "fromModel": null}"#,
+            r#"{"model": "gamma", "name": "gamma_box", "fromProfile": null, "fromModel": null}"#,
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    assert_eq!(reply.json(), affected_json(), "{}", reply.body);
+    assert_eq!(reply.json(), added_json("gamma_box"), "{}", reply.body);
     assert_eq!(
         app.actor_of("add-model alpha gamma"),
         Some("alice".to_string()),
@@ -3697,5 +3795,358 @@ async fn defect19d_b2e_5_a_changed_after_the_limit_ran_out_sends_no_second_set()
         1,
         "the 504 was already answered: no retry is sent after it: {:?}",
         app.calls()
+    );
+}
+
+// ── STEP 31 slice 3: Shadows on the routes ──────────────────────────────
+
+/// The pool with `alpha` holding `alpha1` and one Shadow of `alpha` named
+/// `Alpha tuned` (id [`SHADOW`]), and `beta` holding `beta1`.
+fn with_shadow_pool() -> String {
+    with_shadow_pool_named("Alpha tuned")
+}
+
+/// [`with_shadow_pool`] with the Shadow of `alpha` named `name`.
+fn with_shadow_pool_named(name: &str) -> String {
+    pool_text(
+        &[("alpha", "default"), ("beta", "big")],
+        &[
+            ("alpha", "alpha1", &[("device", "cuda0")]),
+            (
+                "alpha",
+                SHADOW,
+                &[
+                    ("same-as", "alpha"),
+                    ("display-name", name),
+                    ("n-gpu-layers", "5"),
+                ],
+            ),
+            ("beta", "beta1", &[("device", "cuda1")]),
+        ],
+    )
+}
+
+/// STEP 31 3.1 (coordinator, decided): a body with no `name` key adds the
+/// Shadow under the model profile's served name (its display name), each
+/// character outside the Shadow name charset replaced by `-`, never its id: the
+/// served `Gamma served` is `Gamma-served`, in the answer, the manager's ask and
+/// the record.
+#[tokio::test]
+async fn s31_3_1_a_body_with_no_name_takes_the_served_name() {
+    let fixture = Fixture::default().names(&[("model", "gamma", "Gamma served")]);
+    let app = app_for(fixture.with_pool());
+    let (reply, _) = app.add_model("alpha", r#"{"model": "gamma"}"#).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json()["name"], "Gamma-served", "{}", reply.body);
+    assert_eq!(
+        app.actor_of("add-model alpha gamma Gamma-served"),
+        Some("alice".to_string()),
+        "the default name is what the manager is asked to give"
+    );
+    assert!(
+        app.pool().contains("display-name = Gamma-served"),
+        "the record holds the default name: {}",
+        app.pool()
+    );
+}
+
+/// STEP 31 3.1 (coordinator, decided): a blank `name` (spaces only) is the
+/// manager's 422 `invalid-model-profile-id` on the `name` field, and no Shadow
+/// is written.
+#[tokio::test]
+async fn s31_3_1_a_blank_name_is_422_on_the_name_field() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "   "}"#)
+        .await;
+    reply.assert_refused("invalid-model-profile-id", &["   "], "name");
+    assert!(
+        !app.pool().contains(&format!("[alpha/{SHADOW}]")),
+        "{}",
+        app.pool()
+    );
+}
+
+/// STEP 31 3.1: an empty `name` is the same 422, the manager judging it.
+#[tokio::test]
+async fn s31_3_1_an_empty_name_is_422_on_the_name_field() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": ""}"#)
+        .await;
+    reply.assert_refused("invalid-model-profile-id", &[""], "name");
+}
+
+/// STEP 31 3.1: a name another Shadow of the profile holds, letter case
+/// ignored, is 409 `profile-name-taken` on the `name` field, and nothing is
+/// written. The name is a valid one (the charset is judged first), differing
+/// from the held one only in case.
+#[tokio::test]
+async fn s31_3_1_a_taken_shadow_name_is_409_on_the_name_field() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool_named("alpha-tuned");
+    let app = app_for(fixture);
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "ALPHA-TUNED"}"#)
+        .await;
+    reply.assert_error_field(
+        StatusCode::CONFLICT,
+        "profile-name-taken",
+        &["ALPHA-TUNED"],
+        "name",
+    );
+    assert_eq!(
+        app.pool(),
+        with_shadow_pool_named("alpha-tuned"),
+        "a refused add writes nothing"
+    );
+}
+
+/// STEP 31 3.1: a name with a space is outside the Shadow name charset, so it
+/// is 422 `invalid-model-profile-id` on the `name` field even when another
+/// Shadow holds the same spelling: the charset is judged before the taken check,
+/// and nothing is written.
+#[tokio::test]
+async fn s31_3_1_a_name_with_a_space_is_422_before_the_taken_check() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (reply, _) = app
+        .add_model("alpha", r#"{"model": "gamma", "name": "Alpha tuned"}"#)
+        .await;
+    reply.assert_refused("invalid-model-profile-id", &["Alpha tuned"], "name");
+    assert_eq!(
+        app.pool(),
+        with_shadow_pool(),
+        "a refused add writes nothing"
+    );
+}
+
+/// STEP 31 3.3: a Shadow's row carries its `name`, and `shadowOf` names the
+/// original by id and by its served name.
+#[tokio::test]
+async fn s31_3_3_a_shadow_row_carries_its_name_and_shadow_of() {
+    let fixture = Fixture::default().names(&[("model", "alpha", "Alpha model")]);
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (page, _) = app.page("alpha").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let row = model_row(&page.json(), SHADOW);
+    assert_eq!(row["name"], "Alpha tuned", "{}", page.body);
+    assert_eq!(
+        row["shadowOf"],
+        json!({ "id": "alpha", "name": "Alpha model" }),
+        "{}",
+        page.body
+    );
+}
+
+/// STEP 31 3.3: the entry route answers a Shadow by its own id, with its
+/// `name` and `shadowOf`.
+#[tokio::test]
+async fn s31_3_3_the_entry_route_answers_a_shadow_by_its_id() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (reply, _) = app.entry("alpha", SHADOW).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["name"], "Alpha tuned", "{}", reply.body);
+    assert_eq!(reply.json()["shadowOf"]["id"], "alpha", "{}", reply.body);
+}
+
+/// STEP 31 (coordinator, decided): a model given where an entry is expected
+/// resolves to its one Shadow in that profile.
+#[tokio::test]
+async fn s31_a_model_id_given_for_an_entry_resolves_to_its_one_shadow() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (reply, _) = app.entry("alpha", "alpha").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["name"], "Alpha tuned", "{}", reply.body);
+}
+
+/// STEP 31 (coordinator, decided): a Shadow's served name, letter case ignored,
+/// resolves the same way.
+#[tokio::test]
+async fn s31_a_shadow_name_given_for_an_entry_resolves_to_it() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (reply, _) = app.entry("alpha", "ALPHA%20TUNED").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["name"], "Alpha tuned", "{}", reply.body);
+}
+
+/// STEP 31 (coordinator, decided): a model with several Shadows in one profile
+/// is not resolved: 409, a key the coder adds (`instance-profile-model-several`,
+/// not an existing key), naming the Shadow ids.
+#[tokio::test]
+async fn s31_a_model_with_two_shadows_in_one_profile_is_409_naming_them() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default")],
+        &[
+            (
+                "alpha",
+                SHADOW,
+                &[("same-as", "alpha"), ("display-name", "Alpha one")],
+            ),
+            (
+                "alpha",
+                SHADOW_TWO,
+                &[("same-as", "alpha"), ("display-name", "Alpha two")],
+            ),
+        ],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app.entry("alpha", "alpha").await;
+    reply.assert_error(
+        StatusCode::CONFLICT,
+        "instance-profile-model-several",
+        &[SHADOW, SHADOW_TWO],
+    );
+}
+
+/// STEP 31 3.3: `GET /api/profiles/instance` keeps `models` as original ids,
+/// each once, when a profile holds two Shadows of one model.
+#[tokio::test]
+async fn s31_3_3_the_list_names_each_original_once() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default"), ("gamma", "big")],
+        &[
+            (
+                "gamma",
+                SHADOW,
+                &[("same-as", "alpha"), ("display-name", "Alpha one")],
+            ),
+            (
+                "gamma",
+                SHADOW_TWO,
+                &[("same-as", "alpha"), ("display-name", "Alpha two")],
+            ),
+        ],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    let row = doc["rows"]
+        .as_array()
+        .expect("rows is an array")
+        .iter()
+        .find(|row| row["id"] == "gamma")
+        .expect("the gamma row");
+    assert_eq!(row["models"], json!(["alpha"]), "{}", reply.body);
+}
+
+/// STEP 31 R2: `PUT .../models/{m}` resolves `m` as the GET does: a Shadow's
+/// name, letter case ignored, is that Shadow's entry. The revision is the
+/// resolved entry's, and the manager is asked to write the Shadow's id.
+#[tokio::test]
+async fn s31_r2_a_save_by_a_shadow_name_writes_that_shadow() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (by_id, _) = app.entry("alpha", SHADOW).await;
+    assert_eq!(by_id.status, StatusCode::OK, "{}", by_id.body);
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "ALPHA%20TUNED",
+            &json!({ "values": { "n-gpu-layers": "7" }, "revision": by_id.json()["revision"] }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(
+        app.calls()
+            .iter()
+            .any(|c| c == &format!("set-entry alpha {SHADOW}")),
+        "the Shadow's id is written: {:?}",
+        app.calls()
+    );
+}
+
+/// STEP 31 R2: `PUT .../models/{m}` with the model of the one Shadow the profile
+/// holds writes that Shadow.
+#[tokio::test]
+async fn s31_r2_a_save_by_the_model_of_one_shadow_writes_that_shadow() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (by_id, _) = app.entry("alpha", SHADOW).await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha",
+            &json!({ "values": { "n-gpu-layers": "7" }, "revision": by_id.json()["revision"] }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert!(
+        app.calls()
+            .iter()
+            .any(|c| c == &format!("set-entry alpha {SHADOW}")),
+        "the Shadow of the model is written: {:?}",
+        app.calls()
+    );
+}
+
+/// STEP 31 R2: `PUT .../models/{m}` with the model of two Shadows in one profile
+/// is 409 `instance-profile-model-several` naming both, before the revision is
+/// compared, and asks no write.
+#[tokio::test]
+async fn s31_r2_a_save_by_a_model_with_two_shadows_is_409_naming_them() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default")],
+        &[
+            (
+                "alpha",
+                SHADOW,
+                &[("same-as", "alpha"), ("display-name", "Alpha one")],
+            ),
+            (
+                "alpha",
+                SHADOW_TWO,
+                &[("same-as", "alpha"), ("display-name", "Alpha two")],
+            ),
+        ],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha",
+            &json!({ "values": { "n-gpu-layers": "7" }, "revision": "0".repeat(64) }),
+        )
+        .await;
+    reply.assert_error(
+        StatusCode::CONFLICT,
+        "instance-profile-model-several",
+        &[SHADOW, SHADOW_TWO],
+    );
+    app.assert_no_call("set-entry", "a several refusal writes nothing");
+}
+
+/// STEP 31 R5: a profile that goes between the list read and its own read is
+/// skipped: `GET /api/profiles/instance` answers the rest, 200, and no 5xx.
+#[tokio::test]
+async fn s31_r5_a_profile_gone_between_the_list_and_its_read_is_skipped() {
+    let app = app_for(Fixture::default().with_pool().vanishes("beta"));
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let rows = reply.json()["rows"].clone();
+    assert!(
+        rows.as_array()
+            .is_some_and(|r| r.iter().any(|row| row["id"] == "alpha")),
+        "{}",
+        reply.body
+    );
+    assert!(
+        !rows.to_string().contains("\"beta\""),
+        "the gone profile is not in the rows: {}",
+        reply.body
     );
 }

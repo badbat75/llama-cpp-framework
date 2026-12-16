@@ -203,7 +203,7 @@ pub(crate) fn cm3b_5_an_assigned_profile_is_refused_first_and_nothing_is_removed
     seed(&h, true);
     std::fs::write(
         h.sys.join("instance-profiles.ini"),
-        format!("[a0b1c2d3]\nServerProfile = 5d2e3f40\n\n[a0b1c2d3/{ALPHA}]\n"),
+        format!("[a0b1c2d3]\nServerProfile = 5d2e3f40\n\n[a0b1c2d3/{ALPHA}]\nsame-as = {ALPHA}\n"),
     )
     .expect("the instance profile that lists the model");
     let pool_before = pool(&h);

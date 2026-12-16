@@ -168,7 +168,9 @@ removes them and says so). No key is left unused (`strings.test.ts`, `App.test.t
 (shadowOf), `aria-expanded` true while its form is open, id `<row id>-another`. The key
 `instance-profile-duplicate-title` and every `instance-profile-duplicate-*` key are retired (88.18).
 It is a Shadow of the same original, so the name says which model, not which row (the row it sits in
-is the hardware source, 88.14). (4.1.2 Name, Role, Value:
+is the hardware source, 88.14). The button also carries a `title` tip with the same words
+(`instance-profile-shadow-another-row`: pointer users see the name the icon lacks; amended
+2026-12-16, as built). (4.1.2 Name, Role, Value:
 https://www.w3.org/WAI/WCAG22/Understanding/name-role-value; 2.5.8 Target Size (Minimum):
 https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum)
 
@@ -200,7 +202,9 @@ open with its name kept, the record read again so a Shadow that was made shows (
 **88.17 320 px.** Markup and tab order do not change. The form row takes the row's width, its field
 full width, its buttons wrap under it (brief 85.12's rule). The first-column `overflow-wrap: anywhere`
 below 480 px (85.12) stays: a Shadow's name is a client-chosen word and may be long. The "Shadow of {0}"
-line wraps anywhere. (1.4.10 Reflow: https://www.w3.org/WAI/WCAG22/Understanding/reflow)
+line (`.shadow-of`) and the form's title (`.shadow-another-title`) wrap with `overflow-wrap:
+break-word` (amended 2026-12-16, as built: both sit in blocks, not in a flex or grid item, so
+`anywhere` is not needed; only a word longer than the line is cut). (1.4.10 Reflow: https://www.w3.org/WAI/WCAG22/Understanding/reflow)
 
 **88.18 Retired in 88b.** Everything that existed for the two-write Duplicate: the form and its
 create-model-profile call, `instance-profile-duplicate-*` keys (title, name, name-hint, note, button,
@@ -218,7 +222,8 @@ Duplicate copies stay independent model profiles: nothing converts them.
 `{1}` and `{2}` linked as today: split each text on its placeholder, as `Summary` does). The name is
 **read only**: no input, no pencil, no rename button. New `instance-profile-entry-name-locked`: "Clients
 select it by the name {0}. The name is fixed when a Shadow is added." as a muted line after the summary.
-(`{0}` the Shadow's name, in monospace.) The model-info read is asked with `shadowOf.id`, not the
+(`{0}` the Shadow's name; plain muted text, monospace waived, amended 2026-12-16, as built: the
+name is in a sentence and the page's `h1` shows it.) The model-info read is asked with `shadowOf.id`, not the
 Shadow id.
 
 **88.20 What this page sets.** `instance-profile-entry-split` becomes: "This page sets this Shadow's
@@ -257,6 +262,8 @@ touch users read it. The reason is tied to the button by `aria-describedby`. Not
 page still gets 409 `model-profile-assigned` (a Shadow added since the page was read), the existing
 refusal line shows `api-model-profile-assigned` with its new text (88.24) and the page reads the
 record again so the list shows the new Shadow. (4.1.2; 3.3.1.)
+
+**88.23b (accepted addition, coordinator 2026-12-16).** The model profile LIST page also reads the list again after a 409 `model-profile-assigned` on a row's delete, as the page does in 88.23, so a Shadow added since shows.
 
 **88.24 The keyed refusal's words.** `api-model-profile-assigned` becomes "{0} has Shadows in {1}, so it
 cannot be deleted. Remove each Shadow from its instance profile first." `{0}` the model profile's name,
@@ -309,7 +316,7 @@ Qwen4-35B", then the Placement text, then "Add another Shadow of Qwen4-35B, butt
 
 Changed values (key stays): `instance-profile-models-remove-row` "Remove {0} from this instance
 profile" (now the Shadow's name); `instance-profile-models-remove-question` (88.8);
-`instance-profile-models-add-none` (88.9); `instance-profile-models-copy-from` "Shadow to copy" and
+`instance-profile-models-intro` (ends "use Add another Shadow to serve it again with other settings.", accepted by the coordinator, built in 88a); `instance-profile-models-add-none` (88.9); `instance-profile-models-copy-from` "Shadow to copy" and
 `instance-profile-models-copy-hint` (88.10); `instance-profile-entry-summary`, `-split`,
 `-duplicate-hint` (88.19, 88.20); `model-profile-placement-elsewhere`, `-none` (88.22);
 `api-model-profile-assigned` (88.24). Retired: `instance-profile-models-add-listed`,
@@ -335,15 +342,15 @@ words with `S[key]?.replace(...)`, never a bare `.replace`):
   button:has-text("Add another Shadow")`), wait the note's lead text, expect the prefill `Qwen3-27B_cp02`.
 - `shadow-another-done`: press Add Shadow, wait `instance-profile-model-added-copied` text.
 - `shadow-remove`: remove `Qwen3-27B_cp01` through its Confirm; wait the removed status.
-- `shadow-entry`: `#/profiles/instance/coder/<shadow id>` (the stub's fixed id): h1 is the name, no
+- `shadow-entry`: `#/profiles/instance/coder/models/<shadow id>` (the stub's fixed id; brief corrected 2026-12-16: the route has `/models/`, the first text lacked it): h1 is the name, no
   text input labelled with the name, the locked line, `#instance-profile-entry-split a` to the model
   profile.
-- `shadow-entry-missing`: an unknown id answers `instance-profile-entry-missing`.
+- `shadow-entry-missing` (route `.../coder/models/deadbeef`): an unknown id answers `instance-profile-entry-missing`.
 - `model-profile-shadows`: on `Qwen3-27B`'s page, `ul` with two items in `p.intro`'s section, Delete
   `aria-disabled="true"` and the visible `model-profile-delete-blocked`.
 - `model-profile-shadows-none`: the default model with `shadows: []`, Delete enabled and the `-none`
   text.
-The retired states (`instance-profile-add-listed`, the five `instance-profile-duplicate-*`, the
+Also adapted (added in review, 2026-12-16): `instance-profile-add-copy` must choose a model first (the radios show only once one is chosen), and `instance-profile-remove` must click the minus (`.ot-add:not(.ot-duplicate)` now matches the Add another button). The retired states (`instance-profile-add-listed`, the five `instance-profile-duplicate-*`, the
 `model-profile-placement-*` ones, rewritten into the two above) are removed. Each new state passes axe at
 1280 and 320 px, light and dark, in the three engines, with no sideways scroll, and carries a
 scrollWidth vs clientWidth probe on the Models table at 320 px (the playbook's pitfall: a clipped line

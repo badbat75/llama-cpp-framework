@@ -139,11 +139,7 @@ import {
   useSaveBarPadding,
   useWarnOnLeave,
 } from './SaveBar.tsx'
-import {
-  instanceProfileHref,
-  instanceProfileModelHref,
-  modelProfileIdUnreadable,
-} from './route.ts'
+import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { CardBox, Loading, LoadingText } from './Skeleton.tsx'
@@ -162,6 +158,9 @@ type ModelProfileDoc = {
   usedBy?: string[]
   /** The profile's name (28 V2b.1): null when it could not be read. */
   name?: string | null
+  /** The Shadows of this model (brief 88.22): one per instance profile entry
+   *  that serves it, in the read's order. Absent on an older bff's read. */
+  shadows?: ShadowOf[]
   /** The profile's tags (31 MT2): a list of strings, or absent. */
   tags?: unknown
   values: Record<string, string>
@@ -171,6 +170,14 @@ type ModelProfileDoc = {
    *  tag and the commit, absent for a profile made from a local file. Read
    *  loosely: `originOf` treats a malformed shape as absent (48.35). */
   origin?: unknown
+}
+
+/** One Shadow of the model, as the read lists it (brief 88.22). */
+type ShadowOf = {
+  profile: string
+  profileName: string
+  id: string
+  name: string
 }
 
 /** What the read gave: the model profile, the key of its message, signed out. */
@@ -190,6 +197,7 @@ function isModelProfileDoc(value: unknown): value is ModelProfileDoc {
     typeof value.engine === 'string' &&
     typeof value.engineAvailable === 'boolean' &&
     (value.usedBy === undefined || Array.isArray(value.usedBy)) &&
+    (value.shadows === undefined || Array.isArray(value.shadows)) &&
     typeof value.projectUrl === 'string' &&
     typeof value.revision === 'string' &&
     isRecord(value.values) &&
@@ -1194,8 +1202,15 @@ function Content({
   // the placement note's link, and the reason the Delete cannot act (IP5.6). A
   // read that names none is a profile nobody lists, the list's rule (IP5.3).
   const usedBy = doc.usedBy ?? []
+  // Brief 88.22, 88.23: the Shadows of the model. A model with a Shadow cannot
+  // be deleted, and the placement note lists each Shadow.
+  const shadows = doc.shadows ?? []
   // 85.4: the sentence a model no instance profile lists shows, its {0} the link.
   const [noneBefore, noneAfter] = t('model-profile-placement-none').split('{0}')
+  // The item's words are "{0} as {1}": the link to the profile, then the name.
+  const [itemBefore, itemMiddle, itemAfter] = t(
+    'model-profile-shadows-item',
+  ).split(/\{0\}|\{1\}/)
   // Brief 48, CM7d: where the profile was downloaded from, the head's last row.
   const origin = originOf(doc.origin)
   const [loaded, setLoaded] = useState<Loaded>({
@@ -1624,7 +1639,10 @@ function Content({
   // reason as the description (22 D4.2), never hidden. IP5.6: what switches it
   // off is an instance profile listing the model, the same rule and the same
   // reason the list's row minus carries (IP5.3, `modelProfileDelete.ts`).
-  const canDelete = !modelProfileInUse(doc.usedBy) && doc.name !== null
+  // 88.23: a Shadow holds the model in use; an instance profile that lists the
+  // model without one (an older bff's read) holds it too, as the list's − does.
+  const inUse = shadows.length > 0 || modelProfileInUse(doc.usedBy)
+  const canDelete = !inUse && doc.name !== null
 
   /** The bar's Delete pressed (22 D4.10): it opens the confirm, and is the
    *  place Cancel and Escape bring the focus back to. A pressed Delete that
@@ -2360,6 +2378,8 @@ function Content({
     if (answer.kind === 'group') {
       // The group keeps the words and the verb stays active (22 D.5).
       setDeleteAlert({ text: answer.text, signIn: answer.signIn })
+      // A Shadow added since the read (88.23): the read again shows it.
+      if (answer.reread === true) onReread()
       // A file shared meanwhile: the files are read again, its box disabled,
       // the focus stays on Delete (48.31).
       if (answer.shared === true) files.reread()
@@ -2500,25 +2520,30 @@ function Content({
       {/* IP5.5, 85.4: one note under the head says where the placement lives
           now. Each instance profile that lists the model is linked to its
           entry of it; a model none lists says so and names where to add it. */}
-      {usedBy.length === 0 ? (
+      {shadows.length === 0 ? (
         <p className="intro">
           {noneBefore}
           <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
           {noneAfter}
         </p>
       ) : (
-        <p className="intro">
-          {t('model-profile-placement-elsewhere')}{' '}
-          {usedBy.map((one, n) => (
-            <Fragment key={one}>
-              {n > 0 && ', '}
-              <a href={instanceProfileModelHref(one, doc.id)}>
-                {names.nameOf('instance', one) ?? t('name-unread')}
-              </a>
-            </Fragment>
-          ))}
-          .
-        </p>
+        <>
+          <p className="intro">{t('model-profile-placement-elsewhere')}</p>
+          <ul>
+            {shadows.map((one) => (
+              <li key={one.id}>
+                {itemBefore}
+                <a href={instanceProfileHref(one.profile)}>
+                  {one.profileName ||
+                    (names.nameOf('instance', one.profile) ?? t('name-unread'))}
+                </a>
+                {itemMiddle}
+                <span className="mono">{one.name}</span>
+                {itemAfter}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <section>
         {/* 22 D4.32: the heading is for the outline, so the page keeps one
@@ -2802,10 +2827,16 @@ function Content({
           deleteHint={
             doc.name === null
               ? t('names-failed')
-              : (modelProfileInUseReason(doc.usedBy) ?? undefined)
+              : shadows.length > 0
+                ? t('model-profile-delete-blocked')
+                : (modelProfileInUseReason(doc.usedBy) ?? undefined)
           }
           deleteReasonId={
-            doc.name === null ? 'model-profile-names-status' : undefined
+            doc.name === null
+              ? 'model-profile-names-status'
+              : shadows.length > 0
+                ? 'model-profile-delete-blocked'
+                : undefined
           }
           restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
         >
@@ -2814,6 +2845,13 @@ function Content({
               reach. An edit answers it, as it answers the status line; 56
               RO.5 keeps it across an edit while it is mid-flight, and 56 RO.3
               lets it leave one paragraph once every instance has restarted. */}
+          {shadows.length > 0 && doc.name !== null && (
+            // 88.23: the reason the Delete waits, shown as a line (not only as
+            // a tip), named by the Delete through the bar's deleteReasonId.
+            <p id="model-profile-delete-blocked" className="muted">
+              {t('model-profile-delete-blocked')}
+            </p>
+          )}
           {phase.startsWith('saved') && (
             <NotConvergedBar rows={unfit} nameOf={nameOf} />
           )}

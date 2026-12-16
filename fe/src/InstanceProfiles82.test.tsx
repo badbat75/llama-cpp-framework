@@ -11,7 +11,7 @@
 // retired key, and the flag is asked for by its id suffix, never by name.
 //
 // What jsdom cannot see is left to the designer's `fe/ux` run: the reflow of
-// 83.8 (320 px, 200 % text) and the `instance-profile-add-listed` state.
+// 83.8 (320 px, 200 % text).
 import {
   cleanup,
   fireEvent,
@@ -42,8 +42,6 @@ import {
 
 /** The profile every test opens, and its routes (IP4's paths). */
 const PROFILE = '8af019de'
-/** The copy-source read: the pool, issued at each opening of the form (81.2). */
-const POOL_READ = '/api/profiles/instance'
 
 /** The worked example: the profile lists 1ffa699d, Qwen4-35B-A3B-Q8_0. */
 const LISTED = '1ffa699d'
@@ -323,7 +321,7 @@ test('83.1: the pool loading shows the LoadingText only and the failed pool the 
   expect(form2.querySelector('ul'), 'failed: no ul').toBeNull()
 })
 
-test('83.1: opening the form sends the copy-sources read of 81.2 and nothing more, moves no focus beyond the + press, carries no Sign in of its own, and holds no flag', async () => {
+test("83.1: opening the form sends nothing (88.10: the copy lists this profile's rows), moves no focus beyond the + press, carries no Sign in of its own, and holds no flag", async () => {
   const { bff, main } = await loaded()
   const s = await modelsSection(main)
   const plus = within(s).getByRole('button', {
@@ -337,8 +335,8 @@ test('83.1: opening the form sends the copy-sources read of 81.2 and nothing mor
   await quiet(bff)
   expect(
     bff.calls.slice(n).map((c) => `${c.method} ${c.path}`),
-    'the opening sends the copy-sources read alone',
-  ).toEqual([`GET ${POOL_READ}`])
+    'the opening sends no read',
+  ).toEqual([])
   expect(
     document.activeElement,
     'opening moves no focus beyond the + press',
@@ -372,11 +370,11 @@ test("83.2: the select lists every named model profile of the pool in the pool's
   ).toEqual(['', UNLISTED, LISTED, LISTED2])
   expect(
     [...select.options].map((o) => (o.textContent ?? '').trim()),
-    'the choose words, then the names, the listed one suffixed (84.3)',
+    'the choose words, then the names, none marked (88.2)',
   ).toEqual([
     words('instance-profile-models-add-choose'),
     UNLISTED_NAME,
-    `${LISTED_NAME} (listed)`,
+    LISTED_NAME,
     LISTED2_NAME,
   ])
 })
@@ -439,6 +437,28 @@ test("83.8: the add form's tab order is the select, the radios, Add, Cancel: the
     )
   expect(stops, 'the select, the two radios, Add, Cancel').toEqual([
     'select',
+    'radio',
+    'radio',
+    'button',
+    'button',
+  ])
+  // With a model chosen the name field is a stop, between the select and the
+  // radios (88.2, 88.28).
+  fireEvent.change(modelSelect(form), { target: { value: LISTED } })
+  const withName = [...form.querySelectorAll('a, button, input, select')]
+    .filter((el) => el.closest('[hidden]') === null)
+    .map((el) =>
+      el instanceof HTMLSelectElement
+        ? 'select'
+        : el instanceof HTMLInputElement
+          ? el.type
+          : el.tagName === 'A'
+            ? 'a'
+            : 'button',
+    )
+  expect(withName, 'the select, the name, the radios, Add, Cancel').toEqual([
+    'select',
+    'text',
     'radio',
     'radio',
     'button',

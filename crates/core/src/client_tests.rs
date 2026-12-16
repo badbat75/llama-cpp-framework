@@ -1425,3 +1425,123 @@ fn gq7b_a_present_but_malformed_member_fails_the_row() {
         assert_eq!(node_settings_of(&doc), None, "GQ7b: {what}");
     }
 }
+
+// ── STEP 31 R4: the default name's first free candidate ─────────────────
+
+/// A transport that holds the Shadow names `taken` (letter case ignored) and
+/// refuses any other name with `other` when it is set; it records every name
+/// asked, in order.
+struct ShadowNames {
+    taken: Vec<String>,
+    other: Option<&'static str>,
+    asked: std::cell::RefCell<Vec<String>>,
+}
+
+impl ShadowNames {
+    fn new(taken: &[&str], other: Option<&'static str>) -> Self {
+        Self {
+            taken: taken.iter().map(|t| t.to_string()).collect(),
+            other,
+            asked: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl ManagerClient for ShadowNames {
+    fn list_instances(&self) -> Result<Vec<String>, ClientError> {
+        Ok(Vec::new())
+    }
+    fn status(&self, _id: &str) -> Result<InstanceState, ClientError> {
+        Ok(InstanceState::Inactive)
+    }
+    fn start(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn stop(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn restart(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn read_file(&self, _name: &str) -> Result<Option<ManagerFile>, ClientError> {
+        Ok(None)
+    }
+    fn write_file(&self, _name: &str, _contents: &str, _keep: bool) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, ClientError> {
+        Ok(false)
+    }
+    fn set_boot_enabled(&self, _id: &str, _enabled: bool) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
+        Ok((true, true))
+    }
+    fn add_instance_profile_shadow(
+        &self,
+        _profile: &str,
+        _original: &str,
+        name: &str,
+        _from_profile: &str,
+        _from_entry: &str,
+    ) -> Result<(String, Affected), ClientError> {
+        self.asked.borrow_mut().push(name.to_string());
+        if self.taken.iter().any(|t| t.eq_ignore_ascii_case(name)) {
+            return Err(ClientError::Invalid(refusal("profile-name-taken", &[name])));
+        }
+        if let Some(key) = self.other {
+            return Err(ClientError::Invalid(refusal(key, &[name])));
+        }
+        Ok(("5a1b2c3d".into(), Affected::default()))
+    }
+}
+
+/// R4: a taken base name moves to `<base>_cp01`, and that free name is the Shadow.
+#[test]
+fn s31_r4_a_taken_base_takes_the_first_free_candidate() {
+    let fake = ShadowNames::new(&["Qwen"], None);
+    let (name, id, _) = add_shadow_first_free(&fake, "gpu", "b2c3d4e5", "Qwen", "", "")
+        .expect("the second candidate is free");
+    assert_eq!(name, "Qwen_cp01");
+    assert_eq!(id, "5a1b2c3d");
+    assert_eq!(*fake.asked.borrow(), ["Qwen", "Qwen_cp01"]);
+}
+
+/// R4: a refusal other than `profile-name-taken` stops at once, with that refusal.
+#[test]
+fn s31_r4_a_refusal_other_than_taken_stops_the_candidates() {
+    let fake = ShadowNames::new(&[], Some("invalid-model-profile-id"));
+    let err = add_shadow_first_free(&fake, "gpu", "b2c3d4e5", "Qwen", "", "")
+        .expect_err("the refusal is the answer");
+    assert!(
+        matches!(&err, ClientError::Invalid(r) if r.key == "invalid-model-profile-id"),
+        "{err:?}"
+    );
+    assert_eq!(
+        *fake.asked.borrow(),
+        ["Qwen"],
+        "no further candidate is asked"
+    );
+}
+
+/// R4: when every candidate is taken (`Qwen` and `Qwen_cp01` to `Qwen_cp99`),
+/// the answer is `profile-name-taken` after exactly 100 asks.
+#[test]
+fn s31_r4_every_candidate_taken_answers_profile_name_taken() {
+    let mut held: Vec<String> = vec!["Qwen".into()];
+    held.extend((1..=99).map(|n| format!("Qwen_cp{n:02}")));
+    let refs: Vec<&str> = held.iter().map(String::as_str).collect();
+    let fake = ShadowNames::new(&refs, None);
+    let err = add_shadow_first_free(&fake, "gpu", "b2c3d4e5", "Qwen", "", "")
+        .expect_err("no candidate is free");
+    assert!(
+        matches!(&err, ClientError::Invalid(r) if r.key == "profile-name-taken"),
+        "{err:?}"
+    );
+    assert_eq!(
+        fake.asked.borrow().len(),
+        100,
+        "the base and _cp01 to _cp99"
+    );
+}

@@ -221,7 +221,6 @@ const KEYS = [
   'instance-profile-model-removing',
   'instance-profile-model-removed',
   'api-no-model-profile-named',
-  'api-instance-profile-model-listed',
   'api-no-instance-profile-model',
   // 26.12, the offer every write answering `running` leaves.
   'restart-offer-button',
@@ -932,10 +931,10 @@ test('26.8: the add opens a form in place named instance-profile-models-add-titl
   ).toEqual(['Qwen3-27B', 'gemma-3-12b-it'])
   expect(
     [...select.options].map((o) => (o.textContent ?? '').trim()),
-    'the listed model reads its name with the (listed) suffix, the rest their name (84.3)',
+    'every model reads its name, none marked (88.2)',
   ).toEqual([
     words('instance-profile-models-add-choose'),
-    'Qwen3-27B (listed)',
+    'Qwen3-27B',
     'gemma-3-12b-it',
   ])
   expect(select.value, 'nothing chosen at rest').toBe('')
@@ -972,7 +971,7 @@ test('26.8: the add opens a form in place named instance-profile-models-add-titl
   expect(s.querySelector('form'), 'Cancel closes the form').toBeNull()
 })
 
-test('26.8: Add sends POST .../models with the model alone; the form closes, the row is appended, the focus is on its link, the status reads instance-profile-model-added, and a running list leaves its offer', async () => {
+test('26.8: Add sends POST .../models with the model and its name; the form stays open on the model added, the row is appended, the focus stays on Add, the status reads instance-profile-model-added, and a running list leaves its offer', async () => {
   const { bff, main } = await loaded({
     instanceProfile: readsInOrder([
       doc({ models: [{ id: 'Qwen3-27B', keys: 0 }] }),
@@ -984,7 +983,12 @@ test('26.8: Add sends POST .../models with the model alone; the form closes, the
       }),
     ]),
     instanceProfileModelAdd: () =>
-      reply(201, { running: ['default'], notConverged: [] }),
+      reply(201, {
+        id: '7d8e9f01',
+        name: 'gemma-3-12b-it',
+        running: ['default'],
+        notConverged: [],
+      }),
   })
   const s = await modelsSection(main)
   const form = await addForm(s)
@@ -993,17 +997,21 @@ test('26.8: Add sends POST .../models with the model alone; the form closes, the
   await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
   expect(
     sentAdd(bff)[0],
-    'the body is the model alone: no revision on the add',
-  ).toEqual({ model: 'gemma-3-12b-it' })
+    'the body is the model and the name the field shows (88.4)',
+  ).toEqual({ model: 'gemma-3-12b-it', name: 'gemma-3-12b-it' })
   await flushTasks(8)
-  expect(s.querySelector('form'), 'a success closes the form').toBeNull()
+  expect(
+    s.querySelector('form'),
+    'a success keeps the form open (88.2)',
+  ).not.toBeNull()
   const rows = modelRows(s)
   expect(
     rows.map((r) => text(r.querySelector('a'))),
     'the new row is appended, the file order kept',
   ).toEqual(['Qwen3-27B', 'gemma-3-12b-it'])
-  const link = within(rows[1]!).getByRole('link', { name: 'gemma-3-12b-it' })
-  expect(document.activeElement, 'the focus is on the new row link').toBe(link)
+  expect(document.activeElement, 'the focus stays on Add (88.2)').toBe(
+    addVerb(s.querySelector('form') as HTMLElement),
+  )
   const sentence = en('instance-profile-model-added', 'gemma-3-12b-it')
   expect(text(statusOf(s, sentence)), sentence).toBe(sentence)
   expect(
@@ -1073,15 +1081,11 @@ test('26.8: the add refusal of the page check goes in the section alert by its f
   expect(select.value, 'with its choice').toBe('gemma-3-12b-it')
 })
 
-test("26.8, the review (83.2, 84.1): an add refused 409 instance-profile-model-listed names the model the form sent by its name, not the reply's args nor the profile's id, on the section's refusal line, marks no field, keeps the form open with its choice and the listed model offered, and reads the record again", async () => {
-  // The reviewer's second finding, as brief 83 rules it and brief 84.1 amends
-  // the words: the 409 says the entry is on the manager after all. The wire's
-  // args are [<profile id>, <model id>], so the page fills {0} from the model
-  // the form sent (names.nameOf('model', model) ?? model), never from args. The
-  // fixture names the model apart from its id, so a sentence carrying the id or
-  // the profile's own id is the bug. The rest of the mapping stays (83.2): no
-  // field marked, the form open with its choice, the listed model still offered,
-  // the record read again.
+test('26.8, the review (88.11): an add refused 409 instance-profile-model-listed is no longer a listed refusal: it reads as any other, api-other with its key on the section line, no field marked, the form open with its choice, the model still offered', async () => {
+  // 88.11: the 409 of the retired `instance-profile-model-listed` is no keyed
+  // answer any more. The add shows it as any other refusal (api-other with the
+  // key), marks no field, keeps the form open with its choice, and offers the
+  // model still. A refusal that is not keyed to a reread reads nothing new.
   const { bff, main } = await loaded({
     modelProfiles: [
       {
@@ -1104,7 +1108,6 @@ test("26.8, the review (83.2, 84.1): an add refused 409 instance-profile-model-l
     ],
     instanceProfile: readsInOrder([
       doc({ models: [{ id: 'Qwen3-27B', keys: 0 }] }),
-      doc(),
     ]),
     instanceProfileModelAdd: () =>
       reply(409, {
@@ -1120,14 +1123,10 @@ test("26.8, the review (83.2, 84.1): an add refused 409 instance-profile-model-l
   press(addVerb(form))
   await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
   await flushTasks(8)
-  const sentence = en('api-instance-profile-model-listed', 'Gemma 3 12B')
   const refusal = within(s).getByRole('alert')
-  expect(
-    text(refusal),
-    'the refusal names the model the form sent, by its name',
-  ).toBe(sentence)
-  expect(text(refusal), 'not the profile id').not.toContain(PROFILE)
-  expect(text(refusal), 'not the model id').not.toContain('gemma-3-12b-it')
+  expect(text(refusal), 'the refusal is api-other with its key').toBe(
+    en('api-other', 'instance-profile-model-listed'),
+  )
   expect(
     select.getAttribute('aria-invalid'),
     'no field is marked on the 409',
@@ -1136,90 +1135,10 @@ test("26.8, the review (83.2, 84.1): an add refused 409 instance-profile-model-l
   expect(select.value, 'with its choice').toBe('gemma-3-12b-it')
   expect(
     [...select.options].map((o) => o.value),
-    'the listed model is still offered',
+    'the model is still offered',
   ).toEqual(['', 'Qwen3-27B', 'gemma-3-12b-it'])
-  expect(
-    modelRows(s).map((r) => text(r.querySelector('a'))),
-    'the row the file lists shows the model by its name',
-  ).toEqual(['Qwen3-27B', 'Gemma 3 12B'])
   await quiet(bff)
-  expect(readCount(bff), 'the refusal read the record again').toBeGreaterThan(
-    reads,
-  )
-})
-
-test('26.8, the review (84.2): when the names store lacks the model the form sent, the 409 names it by its raw id, not the unread line and not the profile id', async () => {
-  // 84.2: the fallback is the model's raw id. The seam: a model the opening
-  // names (so the select offers it) is chosen, then the page's Read again drops
-  // its name from the store, so nameOf('model', model) answers null and {0} is
-  // the raw id the form sent, never name-unread, never the profile's id.
-  let reads = 0
-  const { bff, main } = await loaded({
-    modelProfiles: [
-      {
-        id: 'gemma-3-12b-it',
-        engine: 'llama.cpp',
-        engineAvailable: true,
-        enabled: true,
-        usedBy: [PROFILE],
-        model: '/m/gemma-3-12b-it.gguf',
-      },
-      {
-        id: 'Qwen3-27B',
-        engine: 'llama.cpp',
-        engineAvailable: true,
-        enabled: true,
-        usedBy: [PROFILE],
-        model: '/m/Qwen3-27B.gguf',
-      },
-    ],
-    profileNames: () => {
-      reads += 1
-      return reply(
-        200,
-        reads === 1
-          ? {
-              server: { default: 'Default' },
-              instance: {},
-              model: { 'gemma-3-12b-it': 'Gemma 3 12B' },
-            }
-          : {
-              server: { default: 'Default' },
-              instance: {},
-              model: { 'Qwen3-27B': 'Qwen3 27B' },
-            },
-      )
-    },
-    instanceProfileModelAdd: () =>
-      reply(409, {
-        key: 'instance-profile-model-listed',
-        args: [PROFILE, 'gemma-3-12b-it'],
-      }),
-  })
-  const s = await modelsSection(main)
-  const form = await addForm(s)
-  const select = addSelect(form)
-  // The opening names gemma and not Qwen, so the select offers gemma alone.
-  expect(values(select), 'the named model of the opening is offered').toEqual([
-    'gemma-3-12b-it',
-  ])
-  choose(select, 'gemma-3-12b-it')
-  // Read again: the second names read names Qwen and drops gemma, so the select
-  // no longer offers the chosen model, yet the choice stands and Add does.
-  press(within(main).getByRole('button', { name: en('read-again') }))
-  await waitFor(() => expect(values(select)).toEqual(['Qwen3-27B']))
-  expect(sentAdd(bff), 'nothing sent before Add').toEqual([])
-  press(addVerb(form))
-  await waitFor(() => expect(sentAdd(bff)).toHaveLength(1))
-  expect(sentAdd(bff)[0], 'the orphaned id is what the form sent').toEqual({
-    model: 'gemma-3-12b-it',
-  })
-  await flushTasks(8)
-  const sentence = en('api-instance-profile-model-listed', 'gemma-3-12b-it')
-  const refusal = within(s).getByRole('alert')
-  expect(text(refusal), 'the fallback is the raw model id').toBe(sentence)
-  expect(text(refusal), 'not the unread line').not.toContain(en('name-unread'))
-  expect(text(refusal), 'not the profile id').not.toContain(PROFILE)
+  expect(readCount(bff), 'a plain refusal reads nothing new').toBe(reads)
 })
 
 test('26.8, the review: a second press of Add while the add runs sends nothing', async () => {

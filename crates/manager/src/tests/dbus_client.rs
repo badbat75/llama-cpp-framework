@@ -134,8 +134,9 @@ fn a_peer_without_the_manager_object_is_unavailable() {
         ("set_instance_profile_server", |c| {
             c.set_instance_profile_server("default", "default").err()
         }),
-        ("add_instance_profile_model", |c| {
-            c.add_instance_profile_model("default", "Qwen3.8-27B").err()
+        ("add_instance_profile_shadow", |c| {
+            c.add_instance_profile_shadow("default", "Qwen3.8-27B", "Qwen3.8-27B", "", "")
+                .err()
         }),
     ];
     for (method, f) in each {
@@ -1285,7 +1286,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 14,
+            protocol: 15,
         })),
         "the version this manager answers"
     );
@@ -2417,7 +2418,7 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
     const RECORD: &str = "[default]\nInstanceProfile = gpu\nPort = 8080\n\n[lan-2]\nInstanceProfile = gpu\nPort = 8081\n";
     // The entries ARE the model list: `gpu` lists three of the pool's models,
     // each in its own letter case, and `plain` lists none.
-    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\n\n[gpu/twin]\n\n[gpu/two-places]\n\n[plain]\nServerProfile = plain\n";
+    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/On-One]\nsame-as = On-One\n\n[gpu/twin]\nsame-as = twin\n\n[gpu/two-places]\nsame-as = two-places\n\n[plain]\nServerProfile = plain\n";
     std::fs::write(sys.join("instances.ini"), RECORD).expect("record");
     std::fs::write(sys.join("instance-profiles.ini"), PROFILES).expect("instance profiles");
     for name in ["gpu", "plain"] {
@@ -2743,7 +2744,7 @@ pub(crate) fn manager_dbus_client_model_profiles_as_e2e() {
 
     const BFF: &str = ":1.9";
     const RECORD: &str = "[default]\nInstanceProfile = gpu\nPort = 8080\n";
-    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/two-places]\n";
+    const PROFILES: &str = "[gpu]\nServerProfile = gpu\n\n[gpu/two-places]\nsame-as = two-places\n";
 
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
@@ -2903,7 +2904,7 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\n\n[unassigned]\nServerProfile = default\n";
+    let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\n\n[unassigned]\nServerProfile = default\n";
     let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 8581\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
     std::fs::write(sys.join("instances.ini"), record_seed).expect("record");
@@ -3037,22 +3038,33 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
 
     // ── The entry add and remove ──────────────────────────────────────────
     assert_eq!(
-        client.add_instance_profile_model("default", "nope"),
+        client
+            .add_instance_profile_shadow("default", "nope", "nope", "", "")
+            .map(|(_, affected)| affected),
         Err(refused("no-model-profile-named", &["nope"])),
         "an entry of no model profile, decoded as the keyed refusal"
     );
     let before = pool();
     assert_eq!(
         client
-            .add_instance_profile_model("default", "beta")
+            .add_instance_profile_shadow("default", "beta", "beta", "", "")
             .map(|_| ()),
         Ok(()),
         "the entry add lands"
     );
+    // STEP 31 superseded pin: the add appends a Shadow under a drawn id.
+    assert!(
+        pool().starts_with(&before),
+        "the Shadow is appended, every byte before it the file's own"
+    );
+    let beta = shadow_id(&pool(), "default", "beta");
     assert_eq!(
-        pool(),
-        pai_core::instance_profiles::add_entry(&before, "default", "beta"),
-        "the empty entry section is appended"
+        pai_core::ini::section_keys(&pool(), &format!("default/{beta}")),
+        vec![
+            ("same-as".to_string(), "beta".to_string()),
+            ("display-name".to_string(), "beta".to_string()),
+        ],
+        "the appended Shadow names its model and its name"
     );
     let render = std::fs::read_to_string(sys.join("models@default.ini")).expect("render");
     assert!(
@@ -3249,9 +3261,9 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
             anonymous.delete_instance_profile("edge"),
         ),
         (
-            "add_instance_profile_model",
+            "add_instance_profile_shadow",
             anonymous
-                .add_instance_profile_model("default", "gamma")
+                .add_instance_profile_shadow("default", "gamma", "gamma", "", "")
                 .map(|_| ()),
         ),
         (
@@ -3363,14 +3375,18 @@ pub(crate) fn manager_dbus_client_instance_profiles_as_e2e() {
         pool()
     );
     assert_eq!(
-        on("add_instance_profile_model", &member, |c| c
-            .add_instance_profile_model("alice-ip", "gamma"))
+        on("add_instance_profile_shadow", &member, |c| c
+            .add_instance_profile_shadow("alice-ip", "gamma", "gamma", "", "")
+            .map(|(_, affected)| affected))
         .map(|_| ()),
         Ok(()),
         "the member's entry add"
     );
     assert!(
-        pool().contains("[alice-ip/gamma]"),
+        pool().contains(&format!(
+            "[alice-ip/{}]",
+            shadow_id(&pool(), "alice-ip", "gamma")
+        )),
         "the entry the member added: {}",
         pool()
     );
@@ -3413,15 +3429,18 @@ pub(crate) fn manager_dbus_client_instance_profiles_as_e2e() {
         (Some("127.0.0.1"), Some("8595")),
         "the record carries the address the member asked for"
     );
+    let gamma = shadow_id(&pool(), "alice-ip", "gamma");
     assert_eq!(
-        on("remove_instance_profile_model", &member, |c| c
-            .remove_instance_profile_model("alice-ip", "gamma"))
+        on("remove_instance_profile_model", &member, move |c| c
+            .remove_instance_profile_model("alice-ip", &gamma))
         .map(|_| ()),
         Ok(()),
         "the member's entry removal"
     );
     assert!(
-        !pool().contains("[alice-ip/gamma]"),
+        pai_core::instance_profiles::shadows_of(&pool(), "gamma")
+            .iter()
+            .all(|(p, _)| p != "alice-ip"),
         "the entry is gone: {}",
         pool()
     );
@@ -3503,7 +3522,10 @@ pub(crate) fn manager_dbus_client_instance_profiles_as_e2e() {
     // IP3c: every accepted write of this phase answers the apply, whose drift compare asks
     // the state of `default`, the one instance whose pair these writes move (the switch of
     // the record included). The count is the accepted writes', one probe each; the shape
-    // that stays pinned is that nothing reaches a unit verb.
+    // that stays pinned is that nothing reaches a unit verb. The bus's Shadow add answers
+    // the apply's rows too (`affected`, as the bus's old model add did, the probe of the
+    // add's own answer), so it is the fifth: the bus add without that answer is the missing
+    // one (sh2b, IP4a). The Shadow remove answers its rows on the bus as well.
     assert_eq!(
         calls(&c),
         vec![Call::Status("default".into()); 5],
@@ -3725,8 +3747,8 @@ pub(crate) fn manager_dbus_client_convergence_e2e() {
     );
     write(
         "instance-profiles.ini",
-        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
-         [1a5c0003/a1fa0001]\ndevice-draft = CUDA1\n",
+        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\nsame-as = a1fa0001\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
+         [1a5c0003/a1fa0001]\nsame-as = a1fa0001\ndevice-draft = CUDA1\n",
     );
     write(
         "server@5e4f0001.ini",
@@ -3924,8 +3946,8 @@ pub(crate) fn seed_ip4a(root: &std::path::Path, sys: &std::path::Path) -> String
     );
     write(
         "instance-profiles.ini",
-        "[1a5c0001]\nServerProfile = 5e4f0001\n\n[1a5c0001/a1fa0001]\nctx-size = 131072\n\n\
-         [1a5c0002]\nServerProfile = 5e4f0002\n\n[1a5c0002/a1fa0001]\nctx-size = 131072\n",
+        "[1a5c0001]\nServerProfile = 5e4f0001\n\n[1a5c0001/a1fa0001]\nsame-as = a1fa0001\nctx-size = 131072\n\n\
+         [1a5c0002]\nServerProfile = 5e4f0002\n\n[1a5c0002/a1fa0001]\nsame-as = a1fa0001\nctx-size = 131072\n",
     );
     path
 }
@@ -4109,23 +4131,39 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     );
 
     // ── The entry add and remove: the same rows, the render set of one profile ─
-    let added = on("the entry add", &client, move |c| {
-        c.add_instance_profile_model("1a5c0001", "a1fa0002")
+    // The Shadow is named by the id the add draws, not the model's id: the reply
+    // carries that id, and the entry is `[1a5c0001/<id>]` with `same-as` = the model.
+    let (shadow, added) = on("the entry add", &client, move |c| {
+        c.add_instance_profile_shadow("1a5c0001", "a1fa0002", "a1fa0002", "", "")
     })
-    .expect("IP4a: the entry add lands and answers its rows");
+    .expect("IP4a: the entry add lands and answers its id and rows");
     pin("the entry add", &added, &c, &["desk"]);
+    assert_ne!(
+        shadow, "a1fa0002",
+        "IP4a: the Shadow's id is drawn, never the model's id"
+    );
     assert!(
-        profiles().contains("[1a5c0001/a1fa0002]"),
+        profiles().contains(&format!("[1a5c0001/{shadow}]")),
         "IP4a: the add wrote the entry of the profile `desk` runs: {}",
         profiles()
     );
+    assert_eq!(
+        pai_core::ini::section_keys(&profiles(), &format!("1a5c0001/{shadow}"))
+            .into_iter()
+            .find(|(k, _)| k == "same-as")
+            .map(|(_, v)| v),
+        Some("a1fa0002".to_string()),
+        "IP4a: the Shadow is of the model it was added for: {}",
+        profiles()
+    );
+    let remove_id = shadow.clone();
     let removed = on("the entry remove", &client, move |c| {
-        c.remove_instance_profile_model("1a5c0001", "a1fa0002")
+        c.remove_instance_profile_model("1a5c0001", &remove_id)
     })
     .expect("IP4a: the entry removal lands and answers its rows");
     pin("the entry remove", &removed, &c, &["desk"]);
     assert!(
-        !profiles().contains("[1a5c0001/a1fa0002]"),
+        !profiles().contains(&format!("[1a5c0001/{shadow}]")),
         "IP4a: the removal cut the entry: {}",
         profiles()
     );
@@ -4486,8 +4524,8 @@ pub(crate) fn seed_ip4b(root: &std::path::Path, sys: &std::path::Path) {
     );
     write(
         "instance-profiles.ini",
-        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
-         [1a5c0003/a1fa0001]\ndevice-draft = CUDA1\n\n[1a5c0005]\nServerProfile = 5e4f0003\n",
+        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\nsame-as = a1fa0001\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
+         [1a5c0003/a1fa0001]\nsame-as = a1fa0001\ndevice-draft = CUDA1\n\n[1a5c0005]\nServerProfile = 5e4f0003\n",
     );
     write(
         "server@5e4f0001.ini",
@@ -4803,7 +4841,7 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n\n[unassigned]\nServerProfile = lab\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n\n[unassigned]\nServerProfile = lab\n";
     const RECORD: &str =
         "[default]\nInstanceProfile = unassigned\nHostname = 127.0.0.1\nPort = 8581\n";
     const LAB: &str = "[Server]\nHostname = 0.0.0.0\nPort = 8681\nOpencodeApiKey = sk-local-3f9a\n";
@@ -4896,7 +4934,10 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
             p.starts_with(POOL),
             "the pool's own bytes keep their place: {p}"
         );
-        for id in ["team", "team/alpha", "team/gamma"] {
+        // STEP 31 (e): the copied entries are Shadows under the ids the copy drew.
+        let team_alpha = format!("team/{}", shadow_id(&p, "team", "alpha"));
+        let team_gamma = format!("team/{}", shadow_id(&p, "team", "gamma"));
+        for id in ["team", team_alpha.as_str(), team_gamma.as_str()] {
             assert_eq!(
                 header_of(&p, id),
                 format!("[{id}]"),
@@ -4909,12 +4950,12 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
             "the section crosses as the source's, keys included"
         );
         assert_eq!(
-            body_of(&p, "team/alpha"),
+            body_of(&p, &team_alpha),
             body_of(POOL, "lab/alpha"),
             "the first entry crosses with its keys"
         );
         assert_eq!(
-            body_of(&p, "team/gamma"),
+            body_of(&p, &team_gamma),
             body_of(POOL, "lab/gamma"),
             "the second entry crosses with its keys"
         );
@@ -4926,8 +4967,8 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
                 "lab/gamma",
                 "unassigned",
                 "team",
-                "team/alpha",
-                "team/gamma"
+                team_alpha.as_str(),
+                team_gamma.as_str()
             ],
             "the copied sections append at the file's end, the profile first, \
              then its entries in the source's order"
@@ -5006,13 +5047,15 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
             body_of(POOL, "lab"),
             "the member's copy carries the section: {p}"
         );
+        // STEP 31 (e): the entry is a Shadow under the id the copy drew.
+        let as_alpha = format!("as-ip/{}", shadow_id(&p, "as-ip", "alpha"));
         assert_eq!(
-            header_of(&p, "as-ip/alpha"),
-            "[as-ip/alpha]",
+            header_of(&p, &as_alpha),
+            format!("[{as_alpha}]"),
             "and the entry's header"
         );
         assert_eq!(
-            body_of(&p, "as-ip/alpha"),
+            body_of(&p, &as_alpha),
             body_of(POOL, "lab/alpha"),
             "and the entry"
         );
@@ -6125,7 +6168,7 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nn-gpu-layers = 20\ndevice = ROCm1\n";
+    const POOL: &str = "[gpu]\nServerProfile = srv1\n\n[src]\nServerProfile = srcsrv\n\n[src/f6e5d4c3]\nsame-as = f6e5d4c3\nn-gpu-layers = 20\ndevice = ROCm1\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     std::fs::write(
         sys.join("server@srv1.ini"),
@@ -6158,8 +6201,9 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
         let c = core(true, &[]);
         let (_server, client) = connect(&c, Some(":1.42"));
         let client = Arc::new(client);
-        let answer = on("add_instance_profile_model_from", &client, |c| {
-            c.add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+        let answer = on("add_instance_profile_shadow", &client, |c| {
+            c.add_instance_profile_shadow("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
+                .map(|(_, affected)| affected)
         });
         assert_eq!(
             answer,
@@ -6168,7 +6212,13 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
              instance running the profile"
         );
         assert_eq!(
-            pai_core::ini::section_keys(&pool(), "gpu/b2c3d4e5"),
+            pai_core::ini::section_keys(
+                &pool(),
+                &format!("gpu/{}", shadow_id(&pool(), "gpu", "b2c3d4e5"))
+            )
+            .into_iter()
+            .filter(|(k, _)| k != "same-as" && k != "display-name")
+            .collect::<Vec<_>>(),
             vec![
                 ("n-gpu-layers".to_string(), "20".to_string()),
                 ("device".to_string(), "ROCm1".to_string()),
@@ -6178,7 +6228,8 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
         );
         let before = pool();
         let e = on("add_instance_profile_model_from refused", &client, |c| {
-            c.add_instance_profile_model_from("gpu", "a1b2c3d4", "src", "ghost")
+            c.add_instance_profile_shadow("gpu", "a1b2c3d4", "a1b2c3d4", "src", "ghost")
+                .map(|(_, affected)| affected)
         });
         assert_eq!(
             e,
@@ -6199,7 +6250,8 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
             &client,
             |c| {
                 c.acting_for("alice")
-                    .add_instance_profile_model_from("gpu", "a1b2c3d4", "src", "f6e5d4c3")
+                    .add_instance_profile_shadow("gpu", "a1b2c3d4", "a1b2c3d4", "src", "f6e5d4c3")
+                    .map(|(_, affected)| affected)
             },
         );
         assert_eq!(
@@ -6212,7 +6264,8 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
             &client,
             |c| {
                 c.acting_for("bob")
-                    .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+                    .add_instance_profile_shadow("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
+                    .map(|(_, affected)| affected)
             },
         );
         assert_eq!(e, Err(ClientError::NotAuthorized), "a name outside pai");
@@ -6228,7 +6281,8 @@ pub(crate) fn s17b_the_dbus_client_round_trips_the_model_copy() {
             &client,
             |c| {
                 c.acting_for("alice")
-                    .add_instance_profile_model_from("gpu", "b2c3d4e5", "src", "f6e5d4c3")
+                    .add_instance_profile_shadow("gpu", "b2c3d4e5", "b2c3d4e5", "src", "f6e5d4c3")
+                    .map(|(_, affected)| affected)
             },
         );
         assert_eq!(e, Err(ClientError::NotAuthorized), "not the bff's account");
@@ -6243,7 +6297,7 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_carrying_copy() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let section =
@@ -6277,9 +6331,11 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_carrying_copy() {
         p.starts_with(POOL),
         "the source's bytes keep their place: {p}"
     );
+    // STEP 31 (e): the carried entry is a Shadow under the id the copy drew.
+    let team_gamma = format!("team/{}", shadow_id(&p, "team", "gamma"));
     assert_eq!(
         ids_of(&p),
-        vec!["lab", "lab/alpha", "lab/gamma", "team", "team/gamma"],
+        vec!["lab", "lab/alpha", "lab/gamma", "team", team_gamma.as_str()],
         "the carried entry alone appends, after the profile's own section: {p}"
     );
     assert_eq!(
@@ -6288,7 +6344,7 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_carrying_copy() {
         "the section crosses as the source's, keys included"
     );
     assert_eq!(
-        body_of(&p, "team/gamma"),
+        body_of(&p, &team_gamma),
         body_of(POOL, "lab/gamma"),
         "the carried entry crosses with its keys"
     );
@@ -6303,7 +6359,7 @@ pub(crate) fn s20b2_the_empty_carry_refusal_round_trips() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let refused = |key: &'static str, values: &[&str]| -> ClientError {
@@ -6354,7 +6410,7 @@ pub(crate) fn s20b2_the_unlisted_carry_refusal_round_trips() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let refused = |key: &'static str, values: &[&str]| -> ClientError {
@@ -6410,7 +6466,7 @@ pub(crate) fn s20b2_the_carrying_copy_as_form() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
 
     // ── D-Bus, on the bff's account ──────────────────────────────────────
@@ -6476,7 +6532,7 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_named_carrying_create() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\nName = Source\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\nName = Source\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let ids_of = |text: &str| -> Vec<String> {
@@ -6514,8 +6570,10 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_named_carrying_create() {
         "S20b-2: the source's bytes keep their place: {p}"
     );
     let ids = ids_of(&p);
-    let alpha = ids.iter().position(|id| id == &format!("{drawn}/alpha"));
-    let gamma = ids.iter().position(|id| id == &format!("{drawn}/gamma"));
+    let alpha_section = format!("{drawn}/{}", shadow_id(&p, &drawn, "alpha"));
+    let gamma_section = format!("{drawn}/{}", shadow_id(&p, &drawn, "gamma"));
+    let alpha = ids.iter().position(|id| id == &alpha_section);
+    let gamma = ids.iter().position(|id| id == &gamma_section);
     assert!(
         matches!((alpha, gamma), (Some(a), Some(g)) if a < g),
         "S20b-2: the carried entries render in the source's order, not the list's: {ids:?}"
@@ -6530,7 +6588,7 @@ pub(crate) fn s20b2_the_dbus_client_round_trips_the_named_carrying_create() {
         "S20b-2: the source's name is dropped: {names:?}"
     );
     assert_eq!(
-        body_of(&p, &format!("{drawn}/gamma")),
+        body_of(&p, &gamma_section),
         body_of(POOL, "lab/gamma"),
         "S20b-2: the carried entry crosses with its keys"
     );
@@ -6546,7 +6604,7 @@ pub(crate) fn s20b2_the_named_carrying_create_empty_carry_refusal_round_trips() 
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let refused = |key: &'static str, values: &[&str]| -> ClientError {
@@ -6599,7 +6657,7 @@ pub(crate) fn s20b2_the_named_carrying_create_unlisted_carry_refusal_round_trips
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
     let refused = |key: &'static str, values: &[&str]| -> ClientError {
@@ -6656,7 +6714,7 @@ pub(crate) fn s20b2_the_named_carrying_create_as_form() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
-    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\ndevice = cuda0\n\n[lab/gamma]\ngpu_split = \"0/1,1/2\"\n";
+    const POOL: &str = "[lab]\nServerProfile = lab\n\n[lab/alpha]\nsame-as = alpha\ndevice = cuda0\n\n[lab/gamma]\nsame-as = gamma\ngpu_split = \"0/1,1/2\"\n";
     std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
     let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool");
 
@@ -6724,4 +6782,14 @@ pub(crate) fn s20b2_the_named_carrying_create_as_form() {
         drop(outsider);
         pipe_hang_up(server, client);
     }
+}
+
+/// The id of the Shadow of `model` in `profile` of the pool text: the add draws
+/// it (STEP 31).
+fn shadow_id(pool: &str, profile: &str, model: &str) -> String {
+    pai_core::instance_profiles::shadows_of(pool, model)
+        .into_iter()
+        .find(|(p, _)| p == profile)
+        .map(|(_, id)| id)
+        .expect("a Shadow of the model in the profile")
 }

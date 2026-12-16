@@ -3700,3 +3700,24 @@ fn dv1_devices_outside_accepts_a_model_device_inside() {
         "a device inside Devices is accepted"
     );
 }
+
+// ── STEP 31 review 3: the several-Shadows refusal names one of them by its id ──
+
+/// Review 3 item 2: `instance-profile-model-several` tells the user to name one
+/// Shadow by its id, not "by its id or its name" (the name can be shared).
+#[test]
+fn s31_review3_several_refusal_asks_for_the_id_only() {
+    let text = Refusal {
+        key: "instance-profile-model-several",
+        values: vec!["aaaaaaaa, bbbbbbbb".to_string()],
+    }
+    .text();
+    assert!(
+        text.contains("by its id."),
+        "the refusal asks for the id: {text}"
+    );
+    assert!(
+        !text.contains("or its name"),
+        "the refusal does not offer the name: {text}"
+    );
+}

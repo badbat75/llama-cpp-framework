@@ -999,6 +999,12 @@ pub(crate) async fn read(
                 return Ok(None);
             };
             document["usedBy"] = json!(client.used_by(&name)?);
+            // Only a model with Shadows says so: the answer of a model none of
+            // the profiles holds through a Shadow is the document it always was.
+            let shadows = shadows_of_model(client, &name)?;
+            if !shadows.is_empty() {
+                document["shadows"] = json!(shadows);
+            }
             document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
             // The origin is a fact beside the document: a refusal that names no
             // origin (`not-on-this-os`, `no-model-profile-named`) or a manager
@@ -1018,10 +1024,59 @@ pub(crate) async fn read(
         Ok((None, _)) => not_found(&id),
         Ok((Some(mut document), names)) => {
             names::put_own_name(&mut document, "model", &names);
+            // Each Shadow's instance profile, named as the names give it (STEP 31).
+            for shadow in document
+                .get_mut("shadows")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                let profile = shadow["profile"].as_str().unwrap_or_default().to_owned();
+                let mut named = json!({});
+                names::put_name(&mut named, "instance", &profile, &names);
+                shadow["profileName"] = named["name"].clone();
+            }
             axum::Json(document).into_response()
         }
         Err(failure) => read_failed(&sessions, &session, failure),
     }
+}
+
+/// The Shadows of the model profile `model` (STEP 31): one `{profile, id, name}`
+/// per entry of each instance profile whose `same-as` names it, in the pool's
+/// order. Each profile's text is its own read, so a manager that answers no
+/// revision with the list still shows them.
+fn shadows_of_model(client: &dyn ManagerClient, model: &str) -> Result<Vec<Value>, ClientError> {
+    let mut shadows = Vec::new();
+    // A transport with no instance profile verb answers none (as `used_by`
+    // answers an empty list through the same read); a refusal of the user or a
+    // manager that is gone still fails the read.
+    let profiles = match client.instance_profiles() {
+        Ok(profiles) => profiles,
+        Err(ClientError::Other(_) | ClientError::Invalid(_)) => return Ok(shadows),
+        Err(failure) => return Err(failure),
+    };
+    for profile in profiles {
+        let info = client.instance_profile(&profile.id)?;
+        for found in pai_core::instance_profiles::parse(&info.revision)
+            .into_iter()
+            .filter(|found| found.id == profile.id)
+        {
+            for entry in found.entries.iter().filter(|entry| {
+                entry
+                    .same_as
+                    .as_deref()
+                    .is_some_and(|same| same.eq_ignore_ascii_case(model))
+            }) {
+                shadows.push(json!({
+                    "profile": found.id,
+                    "id": entry.model,
+                    "name": entry.name,
+                }));
+            }
+        }
+    }
+    Ok(shadows)
 }
 
 /// The document of `id` in the two files, the enabled one first: a section in

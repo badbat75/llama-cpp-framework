@@ -10,7 +10,6 @@ use super::service::{
     Manager, ManagerError, Resolver, ServiceControl, UnitState,
 };
 use pai_core::api_keys::hash;
-use pai_core::assign::served_name;
 use pai_core::client::{
     bound_gateway_answer, gateway_config_json, gateway_config_of, GatewayBackend, GatewayConfig,
     GatewayKey, GatewayModel, GATEWAY_ANSWER_MAX_BYTES,
@@ -121,10 +120,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
-        let pool =
+        let models =
             read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
-        read_record(&crate::paths::instance_profiles_ini()).map_err(io)?;
-        let served = served_profiles(&pool);
+        let profiles = read_record(&crate::paths::instance_profiles_ini()).map_err(io)?;
+        let served = served_profiles(&profiles, &models);
         let ids: BTreeSet<String> = pai_core::ini::parse_sections(&record)
             .into_iter()
             .map(|section| section.id)
@@ -153,6 +152,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let Ok(state) = self.service.status(&id) else {
                 continue;
             };
+            let profile = record_key(&record, &id, "InstanceProfile").unwrap_or_default();
             // 13f: while the instance is pending restart and still running,
             // the row answers the address its `applied` record holds beside
             // the digest, the one the engine it launched still serves, not
@@ -172,7 +172,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 state: state_name(state).to_string(),
                 group: None,
                 startable: false,
-                models: gateway_models(&id, &served),
+                models: gateway_models(&id, &profile, &served),
             });
         }
         Ok(rows)
@@ -260,17 +260,29 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 }
 
-/// The served name of each model profile of the pool, mapped to its id: the first
-/// profile of a served name wins, `[*]` is no profile. Built once per read, so
-/// each instance's render is matched against it without a re-scan of the pool.
-fn served_profiles(pool: &str) -> BTreeMap<String, String> {
+/// The served name of each Shadow of the instance profile pool `profiles`, mapped
+/// to the id of its original model profile (STEP 31), keyed by the instance
+/// profile that holds the Shadow and the name: two profiles may serve one name,
+/// each for its own original, so an instance is matched within its own profile.
+/// The first Shadow of a name in a profile wins. Built once per read, so each
+/// instance's render is matched against it without a re-scan of the pool.
+fn served_profiles(profiles: &str, models: &str) -> BTreeMap<(String, String), String> {
     let mut served = BTreeMap::new();
-    for section in pai_core::ini::parse_sections(pool) {
-        if section.id == "*" {
-            continue;
+    for profile in pai_core::instance_profiles::parse(profiles) {
+        for entry in profile.entries {
+            let Some(original) = entry.same_as else {
+                continue;
+            };
+            // A Shadow without a name of its own is served under its original's
+            // served name, else the original's id, as the render writes it
+            // (`assign::render_profile`).
+            let name = entry
+                .name
+                .filter(|name| !name.is_empty())
+                .or_else(|| pai_core::assign::served_name(models, &original))
+                .unwrap_or_else(|| original.clone());
+            served.entry((profile.id.clone(), name)).or_insert(original);
         }
-        let name = served_name(pool, &section.id).unwrap_or_else(|| section.id.clone());
-        served.entry(name).or_insert(section.id);
     }
     served
 }
@@ -280,7 +292,11 @@ fn served_profiles(pool: &str) -> BTreeMap<String, String> {
 /// pool holds a profile served under that name. The row names the served name and
 /// carries the pool's profile id. `[*]` is no model. A render that cannot be read
 /// is no models.
-fn gateway_models(id: &str, served: &BTreeMap<String, String>) -> Vec<GatewayModel> {
+fn gateway_models(
+    id: &str,
+    profile: &str,
+    served: &BTreeMap<(String, String), String>,
+) -> Vec<GatewayModel> {
     let render = crate::paths::instance_models(id)
         .and_then(|path| read_record(&path).ok())
         .unwrap_or_default();
@@ -288,10 +304,10 @@ fn gateway_models(id: &str, served: &BTreeMap<String, String>) -> Vec<GatewayMod
         .into_iter()
         .filter(|section| section.id != "*")
         .filter_map(|section| {
-            let profile = served.get(&section.id)?;
+            let original = served.get(&(profile.to_string(), section.id.clone()))?;
             Some(GatewayModel {
                 name: section.id.clone(),
-                profile: profile.clone(),
+                profile: original.clone(),
             })
         })
         .collect()

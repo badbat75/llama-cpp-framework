@@ -129,20 +129,21 @@ Pre-empting the duplicate add at choice time: the S25 design review proposes sho
 before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
 It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
 
-### 31. Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15)
+### 31. Shadows, what is left (user, 2026-12-15)
 
-Requirement changed by the user (replaces the variants design of 25495bb7): a model profile holds the
-model's own settings once and no instance serves it directly; adding it to an instance profile creates a
-Shadow, named by the user (prefilled: the model's name, then `_cp01`, `_cp02`, ... the first free in that
-instance profile), locked afterwards, with its own hardware keys, served under its name; several Shadows of
-one original may sit in one instance profile; Shadows are not model profiles in the list; deleting the
-original is refused while any Shadow of it exists: remove the entries citing it first, each removal deletes its Shadow (user, 2026-12-15, no cascade). Design: ARCHITECTURE.md "Shadows: a model profile is a template, each
-instance profile entry is a Shadow of it" (the Shadow is the entry `[<p>/<s>]` with `same-as`, migration
-at the manager's start keeps today's served names, PROTOCOL 15). Accepted as recommended: renaming a model
-profile does not rename what clients select. Slices: (1) pai-core parse, render, pure migration; (2)
-manager verb, name rules, locked save, delete cascade, start step, gateway map, PROTOCOL 15; (3) bff,
-`pai --name`, bench lookup; (4) web UI (designer brief first); (5) docs. Waits for the user's go-ahead
-(2026-12-15: "stop everything").
+Built and deployed (step 31 commit): every instance profile entry is a Shadow of a model profile. Left:
+- ARCHITECTURE.md "Shadows": mark built, and align with the code: the POST body is `{model, name?,
+  fromProfile?, fromModel?}` answering 201 `{id, name, running, notConverged}`; the delete refusal names
+  `<instance profile label> (<Shadow name>)`; a Shadow name may equal no entry id, no original id and no
+  other display name of its profile; `shadowOf.name` is the original's served name (architect).
+- Stale text: the `delete_model_profile` doc comment (service.rs ~3326); the dead key
+  `instance-profile-model-listed` (cli.toml, checks.rs); `model-profile-assigned` says "instances" where
+  its args are instance profiles with Shadow names.
+- Unpinned (tester): a row with no `shadowOf` key; the entry summary of a non-Shadow while names are
+  unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
+- Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
+- Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
+
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
 The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which

@@ -915,11 +915,15 @@ pub enum InstanceProfileCmd {
         /// The engine's server profile to read.
         server: String,
     },
-    /// Give a profile a model profile, with an entry naming it and no key.
-    /// With the source pair it copies that entry instead (S17d).
+    /// Give a profile a Shadow of a model profile, with an entry and no key.
+    /// With the source pair it copies that entry's keys instead (S17d).
     Add {
         profile: String,
         model: String,
+        /// The Shadow's name (STEP 31). Without it the model profile's served
+        /// name, or the first free `_cpNN` of it.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
         /// The instance profile whose entry the add copies.
         #[arg(long, value_name = "PROFILE", requires = "from_model")]
         from_profile: Option<String>,
@@ -3002,6 +3006,7 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
         InstanceProfileCmd::Add {
             profile,
             model,
+            name,
             from_profile,
             from_model,
         } => {
@@ -3010,26 +3015,46 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             let model = profile_of(&names, "model", &model)?;
             // The parse keeps the pair together (both or neither), so either
             // both sources resolve by name or id and the entry is copied, or
-            // the plain add runs (S17d).
-            let a = match (from_profile, from_model) {
-                (Some(from_profile), Some(from_model)) => {
-                    let from_profile = profile_of(&names, "instance", &from_profile)?;
-                    let from_model = profile_of(&names, "model", &from_model)?;
-                    b.add_instance_profile_model_from(&profile, &model, &from_profile, &from_model)
-                        .map_err(refused)?
-                }
-                (None, None) => b
-                    .add_instance_profile_model(&profile, &model)
-                    .map_err(refused)?,
+            // the plain add runs (S17d). The manager resolves the source entry.
+            let (from_profile, from_model) = match (from_profile, from_model) {
+                (Some(from_profile), Some(from_model)) => (
+                    profile_of(&names, "instance", &from_profile)?,
+                    entry_arg(&names, &from_model)?,
+                ),
+                (None, None) => (String::new(), String::new()),
                 _ => unreachable!("the parse requires the pair together"),
             };
+            let (shadow_name, id, a) = b
+                .add_instance_profile_shadow_default(
+                    &profile,
+                    &model,
+                    name.as_deref(),
+                    &from_profile,
+                    &from_model,
+                )
+                .map_err(refused)?;
+            println!(
+                "{}",
+                strings::fill("instance-profile-shadow-id", &[&id, &shadow_name])
+            );
             print_affected(b, &a);
             Ok(())
         }
         InstanceProfileCmd::Remove { profile, model } => {
             let names = profile_names(b)?;
             let profile = profile_of(&names, "instance", &profile)?;
-            let model = profile_of(&names, "model", &model)?;
+            let model = entry_arg(&names, &model)?;
+            // A name that several entries answer to removes nothing: refused
+            // here, naming them (STEP 31 review 3). A model profile's id is one
+            // model and goes to the manager as it is, with no pool read.
+            if !names.iter().any(|p| p.kind == "model" && p.id == model) {
+                let info = b.instance_profile_detail(&profile).map_err(refused)?;
+                if let pai_core::instance_profiles::EntryMatch::Several(ids) =
+                    pai_core::instance_profiles::resolve_entry(&info.revision, &profile, &model)
+                {
+                    return Err(several_shadows(ids));
+                }
+            }
             let a = b
                 .remove_instance_profile_model(&profile, &model)
                 .map_err(refused)?;
@@ -3041,21 +3066,71 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             model,
             changes,
         } => {
+            // The identity keys are the model's own (STEP 31 review 3): an empty
+            // value would drop them from the entry, so it is refused before any
+            // read or send.
+            for change in &changes {
+                let (key, value) = split_placement(change)?;
+                if value.is_empty()
+                    && (key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+                        || pai_core::profile_ids::is_name_key(&key))
+                {
+                    return Err(refused(pai_core::client::ClientError::Invalid(
+                        pai_core::checks::Refusal {
+                            key: "model-profile-stay-key",
+                            values: vec![key],
+                        },
+                    )));
+                }
+            }
             let names = profile_names(b)?;
             let profile = profile_of(&names, "instance", &profile)?;
-            let model = profile_of(&names, "model", &model)?;
+            let given = model.clone();
+            let model = entry_arg(&names, &model)?;
             // The entry as the pool has it, edited, sent whole with that text
             // as the revision: a pool that moved under this command is the
             // manager's `Changed`, reported and never retried.
             let info = b.instance_profile_detail(&profile).map_err(refused)?;
-            let mut entry =
-                pai_core::ini::section_keys(&info.revision, &format!("{profile}/{model}"));
+            // The entry the argument names (STEP 31): a Shadow's id or name, or
+            // the model of one Shadow; a model the profile holds no entry of is
+            // left to the manager's own refusal.
+            let matched = [&given, &model]
+                .into_iter()
+                .map(|arg| {
+                    pai_core::instance_profiles::resolve_entry(&info.revision, &profile, arg)
+                })
+                .find(|m| *m != pai_core::instance_profiles::EntryMatch::None);
+            let entry_id = match matched {
+                Some(pai_core::instance_profiles::EntryMatch::One(id)) => id,
+                Some(pai_core::instance_profiles::EntryMatch::Several(ids)) => {
+                    return Err(several_shadows(ids))
+                }
+                _ => {
+                    return Err(refused(pai_core::client::ClientError::Invalid(
+                        pai_core::checks::Refusal {
+                            key: "no-instance-profile-model",
+                            values: vec![profile.clone(), given.clone()],
+                        },
+                    )))
+                }
+            };
+            // The identity keys (`same-as` and the names) stay as the manager
+            // has them: the manager keeps them, and the entry sent leaves them
+            // out, the filter below dropping them from the pool's values.
+            let mut entry: Vec<(String, String)> =
+                pai_core::ini::section_keys(&info.revision, &format!("{profile}/{entry_id}"))
+                    .into_iter()
+                    .filter(|(key, _)| {
+                        !key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+                            && !pai_core::profile_ids::is_name_key(key)
+                    })
+                    .collect();
             for change in &changes {
                 let (key, value) = split_placement(change)?;
                 set_entry_key(&mut entry, key, value);
             }
             let a = b
-                .set_instance_profile_model(&profile, &model, &entry, &info.revision)
+                .set_instance_profile_model(&profile, &entry_id, &entry, &info.revision)
                 .map_err(refused)?;
             print_affected(b, &a);
             Ok(())
@@ -3073,6 +3148,31 @@ fn profile_names(b: &server_control::Backend) -> Result<Vec<pai_core::client::Pr
 /// read (V4a).
 fn profile_of(names: &[pai_core::client::ProfileName], kind: &str, given: &str) -> Result<String> {
     server_control::resolve_profile(kind, given, names).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// The model argument of an entry verb (STEP 31): the model profile's id or name
+/// it resolves to. Several model profiles of that name are refused here, naming
+/// each id. Any other argument is given on as it is: a Shadow's id or served name
+/// is in the instance profile's rows, not in the names, so the entry is resolved
+/// from the pool the verb reads (`resolve_entry`), and the manager refuses what
+/// the pool does not hold.
+fn entry_arg(names: &[pai_core::client::ProfileName], given: &str) -> Result<String> {
+    match profile_of(names, "model", given) {
+        Ok(id) => Ok(id),
+        Err(e) => {
+            let wanted = given.trim();
+            let several = names
+                .iter()
+                .filter(|p| p.kind == "model" && p.name.trim().eq_ignore_ascii_case(wanted))
+                .count()
+                > 1;
+            if several {
+                Err(e)
+            } else {
+                Ok(given.to_string())
+            }
+        }
+    }
 }
 
 /// What a profile of `kind` shows as: its name, or its id where it has none
@@ -3207,6 +3307,17 @@ fn address_text(host: Option<&str>, port: u16) -> String {
 /// transport answers `Unavailable`, and both reach the terminal as one line.
 fn refused(e: pai_core::client::ClientError) -> anyhow::Error {
     anyhow::anyhow!("{}", e.text())
+}
+
+/// The refusal of an entry argument that several Shadows answer to (STEP 31):
+/// `ids` are their ids, in the file's order.
+fn several_shadows(ids: Vec<String>) -> anyhow::Error {
+    refused(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "instance-profile-model-several",
+            values: ids,
+        },
+    ))
 }
 
 /// One `placement` argument as its key and its value: `key=value` writes the
