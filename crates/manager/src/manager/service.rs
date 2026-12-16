@@ -1423,8 +1423,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// name per file is never shared). Taken only after the authorization:
     /// a caller polkit is still asking about holds up nobody.
     pub(super) writing: std::sync::Mutex<()>,
-    /// Set when the re-key of the profile ids (M7) failed at the start, so M8
-    /// skips itself on it ([`Self::rekey_failed`]).
+    /// Set when the re-key of the profile ids (M7) failed at the start, or when
+    /// `start_up` found a migration that failed, so M8 skips itself on it
+    /// ([`Self::rekey_failed`]).
     rekey_failed: std::sync::atomic::AtomicBool,
     /// The instances the last render pass found not converged, in the pass's
     /// order, each with the keyed fit check that stopped its pair. Memory only
@@ -6294,7 +6295,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             true
         };
         // STEP 31: today's entries become Shadows, before the render pass reads them.
-        let shadows = self.migrate_shadows();
+        // Not over a failed migration or a failed re-key, whose ids the Shadows would
+        // follow: those skip it, and only a migration that ran and failed holds the render.
+        let shadows_ok = if !migrated.is_empty() || self.rekey_failed() {
+            true
+        } else {
+            self.migrate_shadows()
+        };
         // CM5: the one-time adoption of the Hugging Face cache folders, before
         // the render pass so the pool it rewrites is what the renders read. A
         // refused or unresolved repository is logged and the start goes on.
@@ -6302,7 +6309,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         self.adopt_cache();
         // A failed Shadow migration renders nothing, as a failed re-key does: the
         // render would read a pool that still holds the entries it did not convert.
-        if renders && shadows {
+        if renders && shadows_ok {
             self.render_locked()
         } else {
             Vec::new()
@@ -6319,6 +6326,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let migrated = self.pool_text().and_then(|text| {
             let models = read_models_pool()?;
+            // A missing models.ini has no section to convert to: nothing to do.
+            if pai_core::ini::parse_sections(&models).is_empty() {
+                return Ok(());
+            }
             let mut draws = std::iter::from_fn(|| (self.id_random)());
             let next = pai_core::instance_profiles::migrate_to_shadows(&text, &models, &mut draws)
                 .ok_or(ManagerError::Invalid(pai_core::checks::Refusal {
@@ -6388,8 +6399,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         failures
     }
 
-    /// Whether the re-key of the profile ids (M7) failed at the start, so M8 skips
-    /// itself.
+    /// Whether the re-key of the profile ids (M7) or a migration failed at the
+    /// start, so M8 skips itself.
     pub fn rekey_failed(&self) -> bool {
         self.rekey_failed.load(std::sync::atomic::Ordering::SeqCst)
     }

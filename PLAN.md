@@ -141,6 +141,8 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
   its args are instance profiles with Shadow names.
 - Unpinned (tester): a row with no `shadowOf` key; the entry summary of a non-Shadow while names are
   unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
+- Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a
+  non-empty models.ini (ARCHITECTURE.md "Shadows" calls it intended); confirm with the user.
 - Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
 

@@ -160,12 +160,18 @@ pub fn shadow_name_candidates(base: &str) -> impl Iterator<Item = String> + '_ {
 /// and `display-name` = the served name of `<m>` (its pool `display-name`,
 /// else `<m>`) first, its hardware keys after. An entry whose `<m>` is not in
 /// `pool` is dropped; a Shadow whose `same-as` names no pool section is
-/// pruned. None when `random` runs out before an id is drawn.
+/// pruned. None when `random` runs out before an id is drawn, and when `pool`
+/// holds no section at all (nothing to convert to).
 pub fn migrate_to_shadows(
     text: &str,
     pool: &str,
     random: &mut dyn Iterator<Item = [u8; 4]>,
 ) -> Option<String> {
+    // A pool with no section holds no model to convert an entry to: answer
+    // nothing rather than drop or prune every entry.
+    if ini::parse_sections(pool).is_empty() {
+        return None;
+    }
     let eol = ini::detect_eol(text);
     // The text in blocks: the lines before the first header, then each section
     // with its header line.
@@ -804,6 +810,25 @@ mod tests {
             ),
             "the save dropped the Shadow's same-as or display-name, or moved them: {out:?}"
         );
+    }
+
+    /// Architect review of afe791fd (data, fail-closed): a pool with no section at
+    /// all (the text a `models.ini` absent or empty reads as) must not drop an
+    /// entry. The answer is refused (`None`) or the text unchanged, never a
+    /// converted or pruned file.
+    #[test]
+    fn sh1_migrate_keeps_every_entry_when_the_pool_has_no_section_review() {
+        let text = "[default]\nServerProfile = default\n\n[default/alpha]\ndevice = cuda0\n";
+        for pool in ["", "; models.ini: no model here yet\n"] {
+            let out = migrate_to_shadows(text, pool, &mut draws(&[[0x3f, 0x9a, 0x2c, 0x1e]]));
+            match out {
+                None => {}
+                Some(out) => assert_eq!(
+                    out, text,
+                    "a pool with no section (pool {pool:?}) dropped or converted an entry: {out:?}"
+                ),
+            }
+        }
     }
 
     /// `sh1` criterion (migration, failure path): an id source that runs out

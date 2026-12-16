@@ -157,6 +157,8 @@ mod convergence;
 mod rekey_instance_e2e;
 // M7 (ARCHITECTURE.md "M7, the wire of the profiles"): the re-key wired into start_up.
 mod rekey_wire_e2e;
+// STEP 31 review (architect, afe791fd): the Shadow migration at the start, after its failures and with no models.ini.
+mod shadow_start_e2e;
 
 #[test]
 fn au1_tune_grant_e2e() {
@@ -5388,5 +5390,45 @@ fn sh2b_bus_shadow_add_e2e() {
     isolated(
         "tests::sh2b_bus_shadow_add_e2e",
         crate::manager::dbus::sh2b_bus_shadow_add_e2e,
+    );
+}
+
+#[test]
+fn shadow_start_no_models_pool_e2e() {
+    isolated(
+        "tests::shadow_start_no_models_pool_e2e",
+        shadow_start_e2e::shadow_start_no_models_pool_e2e,
+    );
+}
+
+#[test]
+fn shadow_start_failed_rekey_e2e() {
+    isolated(
+        "tests::shadow_start_failed_rekey_e2e",
+        shadow_start_e2e::shadow_start_failed_rekey_e2e,
+    );
+}
+
+#[test]
+fn shadow_start_failed_migration_e2e() {
+    isolated(
+        "tests::shadow_start_failed_migration_e2e",
+        shadow_start_e2e::shadow_start_failed_migration_e2e,
+    );
+}
+
+#[test]
+fn shadow_start_failed_rekey_without_map_renders_e2e() {
+    isolated(
+        "tests::shadow_start_failed_rekey_without_map_renders_e2e",
+        shadow_start_e2e::shadow_start_failed_rekey_without_map_renders_e2e,
+    );
+}
+
+#[test]
+fn shadow_start_failed_migration_then_retry_converts_e2e() {
+    isolated(
+        "tests::shadow_start_failed_migration_then_retry_converts_e2e",
+        shadow_start_e2e::shadow_start_failed_migration_then_retry_converts_e2e,
     );
 }

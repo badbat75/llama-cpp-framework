@@ -26387,6 +26387,11 @@ fn sh2g_a_failed_shadow_migration_renders_nothing_body() {
         S17A_MODELS,
         false,
     );
+    // Only generated ids on the node: the re-key has nothing to rename, so it
+    // draws nothing and succeeds, and the Shadow migration is the one step that
+    // needs an id and fails.
+    std::fs::remove_file(sys.join("server@srv1.ini")).expect("server@srv1.ini");
+    std::fs::remove_file(sys.join("server@srcsrv.ini")).expect("server@srcsrv.ini");
     std::fs::write(
         sys.join("server@8f4e2f10.ini"),
         "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
@@ -26399,9 +26404,12 @@ fn sh2g_a_failed_shadow_migration_renders_nothing_body() {
     .expect(INSTANCES_FILE);
     std::fs::write(sys.join("models@a1b2c3d4.ini"), "[stale]\n").expect("the render");
     let pool_before = s17a_pool_of(&sys);
-    s17a_manager(&Caller(":1.9".into()))
-        .with_id_random(|| None)
-        .start_up();
+    let m = s17a_manager(&Caller(":1.9".into())).with_id_random(|| None);
+    m.start_up();
+    assert!(
+        !m.rekey_failed(),
+        "precondition: the re-key succeeded, so the Shadow migration is the step that failed"
+    );
     assert_eq!(
         std::fs::read_to_string(sys.join("models@a1b2c3d4.ini")).expect("the render"),
         "[stale]\n",
