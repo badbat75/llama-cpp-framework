@@ -350,3 +350,72 @@ fn cm3_the_job_stages_in_the_folder_the_manager_discards() {
         "CM3 D5: the job stages in the folder the manager discards, not `.hf-staging`"
     );
 }
+
+/// A job line answering with a drafter: `draft` is its object as the child
+/// writes it (`kind` and its own `path`), and the top level has no `path`.
+#[cfg(target_os = "linux")]
+fn answer_with_draft(draft: serde_json::Value) -> String {
+    serde_json::json!({
+        "result": {
+            "repo": REPO,
+            "project_url": "",
+            "model": "/m/Qwen4-35B-A3B-Q8_0.gguf",
+            "mmproj": null,
+            "draft": draft,
+            "tag": "Q8_0",
+            "commit": COMMIT,
+        }
+    })
+    .to_string()
+}
+
+/// CM3 (download child answer, draft object): a result whose drafter sits in
+/// its `draft` object (kind and its own `path`, no top-level `path`) parses to
+/// the drafter's kind and that path.
+#[cfg(target_os = "linux")]
+#[test]
+fn cm3_result_line_with_a_draft_object_reads_the_drafters_own_path() {
+    let line = answer_with_draft(serde_json::json!({
+        "kind": "DSpark",
+        "path": "/m/dflashs/d.gguf",
+    }));
+    match parse_job_line(&line) {
+        Some(JobLine::Answer(Ok(child))) => {
+            let (kind, path) = child
+                .downloaded
+                .draft
+                .expect("CM3: the answer names its drafter");
+            assert_eq!(kind, Sidecar::Dspark, "CM3: the drafter's kind");
+            assert_eq!(
+                path,
+                PathBuf::from("/m/dflashs/d.gguf"),
+                "CM3: the drafter's path is read from the draft object"
+            );
+        }
+        Some(JobLine::Answer(Err(message))) => {
+            panic!("CM3: a result line with a draft object is an answer, got the error: {message}")
+        }
+        _ => panic!("CM3: a result line with a draft object is an answer"),
+    }
+}
+
+/// CM3 (download child answer, draft object): a draft object without its own
+/// `path` is refused, as the answer is nonsense. The top level carries a `path`
+/// (the old wrong source), so only the draft's missing path can refuse it: the
+/// error text names the missing path.
+#[cfg(target_os = "linux")]
+#[test]
+fn cm3_result_line_with_a_draft_object_missing_its_path_is_refused() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&answer_with_draft(serde_json::json!({ "kind": "DSpark" })))
+            .expect("CM3: the fixture is JSON");
+    value["result"]["path"] = serde_json::json!("/m/old-top-level.gguf");
+    let line = value.to_string();
+    match parse_job_line(&line) {
+        Some(JobLine::Answer(Err(message))) => assert_eq!(
+            message, "the job's answer has no path",
+            "CM3: a draft object without a path is refused with the path's error"
+        ),
+        _ => panic!("CM3: a draft object without a path is an error, not an answer"),
+    }
+}

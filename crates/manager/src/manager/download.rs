@@ -1206,13 +1206,14 @@ fn parse_job_line(line: &str) -> Option<JobLine> {
 #[cfg(target_os = "linux")]
 fn result_of(result: &serde_json::Value) -> Result<ChildResult, String> {
     use serde_json::Value;
-    let text = |key: &str| {
-        result
+    let text_in = |object: &Value, key: &str| {
+        object
             .get(key)
             .and_then(Value::as_str)
             .map(str::to_string)
             .ok_or_else(|| format!("the job's answer has no {key}"))
     };
+    let text = |key: &str| text_in(result, key);
     let path = |key: &str| -> Result<std::path::PathBuf, String> {
         Ok(std::path::PathBuf::from(text(key)?))
     };
@@ -1224,7 +1225,7 @@ fn result_of(result: &serde_json::Value) -> Result<ChildResult, String> {
                 .and_then(Value::as_str)
                 .and_then(Sidecar::parse)
                 .ok_or_else(|| "the job's answer names an unknown sidecar".to_string())?;
-            Some((kind, path("path")?))
+            Some((kind, std::path::PathBuf::from(text_in(draft, "path")?)))
         }
     };
     Ok(ChildResult {
