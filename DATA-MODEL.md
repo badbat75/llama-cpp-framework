@@ -204,7 +204,7 @@ The per-user tree is also where the 2.4 names were, moved once by `pai` (section
   under the original's id. The instance id still names places (the render files, the unit, the state
   and log paths), by the user's ruling of 2026-11-27.
 - A key belongs to one list: `PLACEMENT_KEYS` (in the Shadow) and `MODEL_PROFILE_STAY_KEYS` (in
-  `models.ini`). The two lists share no key (36 and 44 keys, `checks.rs`).
+  `models.ini`). The two lists share no key (37 and 44 keys, `checks.rs`; the 37th is `moe-cache-cpu-share`, brief 94).
 
 ## 3. Databases
 
