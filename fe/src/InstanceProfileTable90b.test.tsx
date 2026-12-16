@@ -364,10 +364,6 @@ const TABLE_WORDS: Array<[string, string]> = [
     'A configuration of {0} in the instance profile {1}, on the server profile {2}.',
   ],
   [
-    'instance-profile-entry-name-locked',
-    'Clients select it by the name {0}. The name is fixed when a configuration is added.',
-  ],
-  [
     'instance-profile-entry-split',
     "This page sets this configuration's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every configuration of it.",
   ],

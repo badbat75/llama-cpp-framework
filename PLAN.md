@@ -190,9 +190,6 @@ render within its 5 s pull).
 
 - 34b left (reviewer, 2026-12-16): a bff pin that a non-name refusal on the entry save keeps its own field;
   `names::name_refusal`'s doc comment (names.rs ~152) to name the entry save.
-- 34c web UI (brief 91): the name as an editable field of the entry form, saved with Save, with the clients
-  warning; the model profile page's rename warnings (`model-profile-name-warning*`,
-  `model-profile-name-saved-restart`) are wrong since Shadows (a model profile rename moves no served name).
 - 34d docs: api contract, crates/bff/README.md, crates/README.md.
 - 34e (coordinator, from brief 91's question): check whether `set_model_profile_name`'s answer
   (`affected_of(pass, running_listing(model))`, service.rs ~3700) can still list running instances now that a

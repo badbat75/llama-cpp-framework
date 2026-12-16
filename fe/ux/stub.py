@@ -225,6 +225,10 @@ STATE = {
     # lists the two Shadows of Qwen3-27B on its model profile document; `none`
     # (the default) lists none.
     "shadows": "none",
+    # Brief 91 (the states `instance-profile-entry-name-*` of check.js): the
+    # entry's save with `display-name` answers ok (renames the Shadow, the default),
+    # taken (409 profile-name-taken, field name) or invalid (422, field name).
+    "ename": "ok",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
     # takes, so the check reads the Used by cell where an id has to break.
@@ -1990,6 +1994,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
+            # The entry's own id is `model` (the bff's held.model); a Shadow's
+            # original is its shadowOf.id. `entry_id` keeps the address's id.
+            entry_id = model
             if shadow is not None:
                 model = shadow["model"]
             if (
@@ -2025,7 +2032,7 @@ class Handler(SimpleHTTPRequestHandler):
                 {
                     "profile": pid,
                     "server": row["server"],
-                    "model": model,
+                    "model": entry_id,
                     "values": values,
                     "revision": "rev-entry-2" if moved else "rev-entry",
                     **({} if shadow is None else {"name": shadow["name"], "shadowOf": {"id": model, "name": model}}),
@@ -2516,6 +2523,27 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if p.startswith("/api/profiles/model/") and p.endswith("/name") and p.count("/") == 5:
             return self.json(200, {"running": [], "notConverged": []})
+        # Brief 91 (91.1 to 91.6, the states `instance-profile-entry-name-*` of
+        # check.js): the entry's save of the name. `display-name` in `values`
+        # renames the Shadow the next read answers; `ename=taken` refuses it with
+        # the bff's 409 and `ename=invalid` with 422, both with field `name`.
+        if (
+            p.startswith("/api/profiles/instance/")
+            and p.count("/") == 6
+            and p.split("/")[5] == "models"
+        ):
+            pid = unquote(p.split("/")[4])
+            model = unquote(p.split("/")[6])
+            sent = json.loads(body or b"{}").get("values", {})
+            if "display-name" in sent:
+                if STATE["ename"] == "taken":
+                    return self.json(409, {"key": "profile-name-taken", "args": [], "field": "name"})
+                if STATE["ename"] == "invalid":
+                    return self.json(422, {"key": "invalid-model-profile-id", "args": [], "field": "name"})
+                shadow = shadow_of(pid, model)
+                if shadow is not None:
+                    shadow["name"] = sent["display-name"]
+            return self.json(200, {"revision": "rev-entry-saved", "running": [], "notConverged": []})
         # Brief 16 slice 17f, as its 17f2 moves the form to the heading (17f2.10,
         # the state `instance-name-edit` of check.js): the display name form
         # saves the label here, and the bff's reply is 204. The check opens the

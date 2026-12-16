@@ -84,10 +84,10 @@ describe('88.30: the new UX check states', () => {
     expect(block).toMatch(/instance-profile-model-removed/)
   })
 
-  test('88.30: shadow-entry opens the Shadow entry by its stub id and expects the locked line and the link to the model profile', () => {
+  test('88.30 (amended by 91.1): shadow-entry opens the Shadow entry by its stub id and expects the name field and the link to the model profile', () => {
     const block = stateBlock('shadow-entry')
     expect(block).toMatch(/#\/profiles\/instance\/coder\/models\/[0-9a-f]{8}/)
-    expect(block).toMatch(/instance-profile-entry-name-locked/)
+    expect(block).toMatch(/instance-profile-shadow-name/)
     expect(block).toMatch(/#instance-profile-entry-split a/)
   })
 

@@ -84,6 +84,7 @@ import {
   fieldControl,
   fieldTakesFocus,
   focusFailure,
+  focusControl,
   focusField,
   focusMarked,
   gpuBlockNumber,
@@ -93,6 +94,7 @@ import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
+import { FieldError, Hint } from './Field.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { rowsOf, type NotConvergedRow } from './unfit.ts'
@@ -117,6 +119,7 @@ import {
 } from './SaveBar.tsx'
 import {
   instanceProfileHref,
+  instanceProfileModelHref,
   modelProfileHref,
   serverProfileHref,
 } from './route.ts'
@@ -142,6 +145,11 @@ import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
 import { GPU_DEVICES_ID } from './GpuSplit.tsx'
 import { t } from './strings.ts'
 
+/** A configuration's name: the manager's rule for a model profile id (checks::model_profile_id),
+ * and the spaces and tabs a name is trimmed of (91.2). */
+const NAME_RULE = /^[A-Za-z0-9._-]+$/
+const NAME_TRIM = /^[ \t]+|[ \t]+$/g
+
 /** The routes of the reads behind one screen: the entry, the model profile
  * that lends two file paths, and the server profile that names the GPUs. */
 const entryPath = (profile: string, model: string): string =>
@@ -157,6 +165,8 @@ const serverPath = (server: string): string =>
  * placement keys it holds (a key with no value is absent), and the revision a
  * save sends back. */
 type EntryDoc = {
+  /** The entry's id, the address its saves take (91.6); '' on a reply without one. */
+  id: string
   server: string
   revision: string
   values: Record<string, string>
@@ -199,6 +209,7 @@ function entryOf(body: unknown): EntryDoc | null {
         }
       : null
   return {
+    id: typeof body.model === 'string' ? body.model : '',
     server: body.server,
     revision: body.revision,
     values,
@@ -491,6 +502,10 @@ export default function InstanceProfileModelEntry({
     (modelUnread || profileName === null || serverUnread)
   // Raised by the bar's Reload (145): the read starts again.
   const [reads, setReads] = useState(0)
+  // A save that took a new name (91.6) addresses the entry by its id from then
+  // on, while the route still names it by the name it was opened at. A ref, not
+  // state: the rename starts no read, and a read taken later reads by the id.
+  const addressed = useRef<{ from: string; id: string } | null>(null)
   // The sign-ins in the bar's dialog (152): `rereads` remounts the form for
   // the new session, `dropped` says the edits went with it, `kept` counts the
   // sign-ins that kept the page (ends the alert).
@@ -507,7 +522,11 @@ export default function InstanceProfileModelEntry({
 
   useEffect(() => {
     let live = true
-    void readAll(id, model).then((a) => {
+    const entry =
+      addressed.current !== null && addressed.current.from === model
+        ? addressed.current.id
+        : model
+    void readAll(id, entry).then((a) => {
       if (!live) return
       if (a === 'signed-out' || a === 'revoked') {
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
@@ -536,6 +555,18 @@ export default function InstanceProfileModelEntry({
   function reload() {
     setAnswer(undefined)
     setReads((n) => n + 1)
+  }
+
+  /** The save took the name `name` (91.6): the page shows it, and the entry is
+   * addressed by its id, the hash taking the id form with no history entry. */
+  function renamed(name: string) {
+    const entry = doc?.id || model
+    addressed.current = { from: model, id: entry }
+    setAnswer((a) =>
+      typeof a === 'object' ? { ...a, doc: { ...a.doc, name } } : a,
+    )
+    if (entry !== model)
+      window.history.replaceState(null, '', instanceProfileModelHref(id, entry))
   }
 
   /** A sign-in in the bar's dialog (152): the form stays for the same user; for
@@ -603,7 +634,7 @@ export default function InstanceProfileModelEntry({
           key={signIns.rereads}
           profile={id}
           profileName={profileText}
-          model={model}
+          model={answer.doc.id || model}
           doc={answer.doc}
           beside={answer.beside}
           dropped={signIns.dropped}
@@ -612,6 +643,7 @@ export default function InstanceProfileModelEntry({
           onDirty={trackDirty}
           onReload={reload}
           onRenewed={renewed}
+          onRenamed={renamed}
           onInstances={onInstances}
         />
       )}
@@ -974,6 +1006,27 @@ async function sendEntrySave(
       return { kind: 'failed', text: t('api-client-unavailable') }
     case 'client-timeout':
       return { kind: 'failed', text: t('save-timeout') }
+    // 91.5: the manager's refusals of the name go under the name field, with
+    // the name the save sent.
+    case 'profile-name-taken':
+      return {
+        kind: 'refused',
+        text: t(
+          'instance-profile-shadow-name-taken',
+          values['display-name'] ?? '',
+        ),
+        field: 'name',
+        key: error.key,
+        args: [],
+      }
+    case 'invalid-model-profile-id':
+      return {
+        kind: 'refused',
+        text: t('api-invalid-model-profile-id', values['display-name'] ?? ''),
+        field: 'name',
+        key: error.key,
+        args: [],
+      }
     case 'no-instance-profile-model':
       return {
         kind: 'failed',
@@ -1021,6 +1074,7 @@ function Content({
   onDirty,
   onReload,
   onRenewed,
+  onRenamed,
   onInstances,
 }: {
   profile: string
@@ -1037,12 +1091,15 @@ function Content({
   onDirty: (dirty: boolean) => void
   onReload: () => void
   onRenewed: (session: Session) => boolean
+  /** A save took the name the page now shows (91.6). */
+  onRenamed: (name: string) => void
   onInstances: () => void
 }) {
   const fid = useId()
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
+    name: doc.name,
   })
   const [draft, setDraft] = useState<Record<string, string>>(doc.values)
   // The box state of the number fields the form edits (156).
@@ -1088,6 +1145,27 @@ function Content({
     ? copyPanel.pick
     : (others[0]?.id ?? '')
   const fields = useFieldErrors<string>()
+  // The name (91.1 to 91.5): the text typed, trimmed for the checks and the send;
+  // its error is `fields.errors.name`.
+  const [nameDraft, setNameDraft] = useState(doc.name)
+  const nameTrimmed = nameDraft.replace(NAME_TRIM, '')
+  const nameDirtyNow = nameTrimmed !== loaded.name
+  const nameValid = nameTrimmed !== '' && NAME_RULE.test(nameTrimmed)
+  // Not drawn while the manager's refusal of the name shows (91.3, 91.5): the
+  // typing clears the refusal, and then the warning comes back for a valid name.
+  const nameWarning =
+    nameDirtyNow && nameValid && fields.errors.name === undefined
+      ? t('instance-profile-entry-name-warning', loaded.name, nameTrimmed)
+      : undefined
+  const nameId = `${fid}-name`
+  const nameHintId = `${nameId}-hint`
+  const nameWarnId = `${nameId}-warning`
+  const nameErrId = `${nameId}-error`
+  const nameDescribedBy = [
+    nameHintId,
+    ...(nameWarning === undefined ? [] : [nameWarnId]),
+    ...(fields.errors.name === undefined ? [] : [nameErrId]),
+  ].join(' ')
   const { probe, modelInfo, fromModel, devices } = beside
   const names = useNames()
   // Nothing is named while the first names read is awaited (28 V2a.3).
@@ -1136,7 +1214,7 @@ function Content({
   const offerControl = useRef<string | null>(null)
 
   const changes = changed()
-  const dirty = Object.keys(changes).length > 0
+  const dirty = Object.keys(changes).length > 0 || nameDirtyNow
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
   // 80.3's marked-fields condition for the bar's alert: the row fields' marks
@@ -1191,6 +1269,23 @@ function Content({
     })
     h3.focus()
     h3.scrollIntoView?.()
+  }
+
+  /** The name typed (91.2): the field's error clears, and the form is dirty. */
+  function editName(text: string) {
+    setNameDraft(text)
+    fields.clear('name')
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
+  }
+
+  /** The name's check on the press of Save (91.4): the error its text gets, or
+   * none. The manager judges the other names (91.5). */
+  function nameMarkOf(): string | undefined {
+    if (!nameDirtyNow || nameValid) return undefined
+    return nameTrimmed === ''
+      ? t('field-error-required')
+      : t('api-invalid-model-profile-id', nameTrimmed)
   }
 
   /** One control picked: the value it now holds, in the draft. The edit answers
@@ -1630,7 +1725,13 @@ function Content({
       incomplete.length > 0
     // 21 T.11: the Tensor card's own checks, on the rules shown.
     const otMarks = otChecks()
-    if (failures.length > 0 || weightsBad || Object.keys(otMarks).length > 0) {
+    const nameMark = nameMarkOf()
+    if (
+      failures.length > 0 ||
+      weightsBad ||
+      Object.keys(otMarks).length > 0 ||
+      nameMark !== undefined
+    ) {
       const marked: Record<string, string> = Object.fromEntries(
         failures.map(([row, error]) => [row.key, error]),
       )
@@ -1644,11 +1745,15 @@ function Content({
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
-        fields.set(marked)
+        fields.set(
+          nameMark === undefined ? marked : { ...marked, name: nameMark },
+        )
         setMarks(weightsBad ? incomplete : null)
       })
       const first = failures[0]
-      if (first === undefined) {
+      if (nameMark !== undefined) {
+        focusControl(document.getElementById(nameId))
+      } else if (first === undefined) {
         if (weightsBad) {
           reveal('tensor-split')
           focusField('tensor-split')
@@ -1666,11 +1771,15 @@ function Content({
     if (!dirty) return
     const sent = draft
     const sentBoxed = boxed
+    const sentDraft = nameDraft
+    // 91.2: the name is sent with the other values only when it differs.
+    const sentName = nameDirtyNow ? nameTrimmed : undefined
     // The entry's whole value set: what the read held, with the changes on it.
     const values: Record<string, string | null> = {
       ...loaded.values,
       ...changes,
     }
+    if (sentName !== undefined) values['display-name'] = sentName
     saving.current = true
     setPhase('saving')
     alerts.setAlert(null)
@@ -1683,10 +1792,15 @@ function Content({
     saving.current = false
     if (answer.kind === 'saved') {
       const next = {
+        name: sentName ?? loaded.name,
         revision: answer.revision,
-        values: applied(loaded.values, values),
+        values: applied(loaded.values, changes),
       }
       setLoaded(next)
+      if (sentName !== undefined) {
+        setNameDraft((d) => (d === sentDraft ? sentName : d))
+        onRenamed(sentName)
+      }
       // What was sent is the clean state now. An edit made during the PUT stays
       // on screen, dirty against the new loaded values (01's 33b).
       setDraft((d) => (d === sent ? next.values : d))
@@ -1723,6 +1837,15 @@ function Content({
         await rebase()
         return
       case 'refused': {
+        // 91.5: the manager's refusal of the name goes under the name field.
+        if (answer.field === 'name') {
+          flushSync(() => {
+            alerts.setAlert({ text: t('save-invalid') })
+            fields.set({ name: answer.text })
+          })
+          focusControl(document.getElementById(nameId))
+          return
+        }
         // 21 T.12: `override-tensor` is the Tensor card's key, and the refusal
         // marks the control of the rule it names.
         if (answer.field === 'override-tensor') {
@@ -1782,6 +1905,7 @@ function Content({
   function discard() {
     if (saving.current || !dirty) return
     setDraft(loaded.values)
+    setNameDraft(loaded.name)
     setBoxed(numberStates(loaded.values))
     setWeights(
       gpuFileWeights(
@@ -1802,9 +1926,9 @@ function Content({
 
   // The edits as the last render had them, for a read again that lands after
   // them (brief 41): an edit made while the read runs counts.
-  const view = useRef({ changed, loaded })
+  const view = useRef({ changed, loaded, nameTyped: nameDirtyNow })
   useEffect(() => {
-    view.current = { changed, loaded }
+    view.current = { changed, loaded, nameTyped: nameDirtyNow }
   })
 
   /** The form's state from one set of values: what the read held with the
@@ -1860,7 +1984,13 @@ function Content({
     )
     const first = rows.find((row) => row.key in clash)
     flushSync(() => {
-      setLoaded({ revision: a.doc.revision, values: a.doc.values })
+      setLoaded({
+        name: a.doc.name,
+        revision: a.doc.revision,
+        values: a.doc.values,
+      })
+      // A name typed is kept on top of the fresh one (91.2); an untouched one follows it.
+      if (!view.current.nameTyped) setNameDraft(a.doc.name)
       reinit(applyEdits(a.doc.values, mine))
       setClashes(clash)
       fields.set({})
@@ -2016,11 +2146,43 @@ function Content({
         serverName={serverName}
         originalName={modelName}
       />
-      {doc.name !== '' && (
-        // 88.19: the name is fixed; the line says so, and no control renames it.
-        <p className="muted">
-          {t('instance-profile-entry-name-locked', doc.name)}
-        </p>
+      {loaded.name !== '' && (
+        // 91.1: the name clients select is a field of the form, under the summary.
+        <div className="field">
+          <div className="field-label">
+            <label htmlFor={nameId}>{t('instance-profile-shadow-name')}</label>
+          </div>
+          <div className="field-control">
+            <input
+              id={nameId}
+              type="text"
+              className="mono name-input"
+              value={nameDraft}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              readOnly={phase === 'saving'}
+              aria-disabled={phase === 'saving' || undefined}
+              aria-invalid={fields.errors.name === undefined ? undefined : true}
+              aria-describedby={nameDescribedBy}
+              onChange={(e) => editName(e.target.value)}
+            />
+            <Hint
+              id={nameHintId}
+              text={t('instance-profile-entry-name-hint')}
+              open
+            />
+            {nameWarning !== undefined && (
+              <p id={nameWarnId} className="field-hint">
+                {nameWarning}
+              </p>
+            )}
+            {fields.errors.name !== undefined && (
+              <FieldError id={nameErrId} text={fields.errors.name} />
+            )}
+          </div>
+        </div>
       )}
       {/* 85.3: the paragraph says what this page sets and what the model
           profile holds, and duplicates the entry from the instance profile.

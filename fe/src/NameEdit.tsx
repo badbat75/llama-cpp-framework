@@ -65,7 +65,6 @@ export function useNameEdit({
   current,
   words,
   empty,
-  warn,
   outcomeOf,
   write,
   failure,
@@ -81,9 +80,6 @@ export function useNameEdit({
   /** The text under the box for an empty name, which is then not sent. Undefined
    *  when an empty name is a valid one (the instance's clear, 17f2.6). */
   empty?: string
-  /** A line under the box for what is typed (28 V2d.7), told by the box's
-   *  description and not a live region. Undefined: no line. */
-  warn?: (typed: string) => string | undefined
   /** The line a write leaves: `sent` is false for a save that sent nothing. */
   outcomeOf: (trimmed: string, sent: boolean) => string
   /** Sends the trimmed name. */
@@ -235,10 +231,8 @@ export function useNameEdit({
   }
   if (current === undefined) return { pencil: null, block: null }
 
-  const warning = warn?.(text)
   const describedBy = [
     `${fieldId}-hint`,
-    ...(warning === undefined ? [] : [`${fieldId}-warning`]),
     ...(error === undefined ? [] : [`${fieldId}-error`]),
   ].join(' ')
 
@@ -293,11 +287,6 @@ export function useNameEdit({
               }}
             />
             <Hint id={`${fieldId}-hint`} text={words.hint} open />
-            {warning !== undefined && (
-              <p id={`${fieldId}-warning`} className="field-hint">
-                {warning}
-              </p>
-            )}
             {error !== undefined && (
               <FieldError id={`${fieldId}-error`} text={error} />
             )}

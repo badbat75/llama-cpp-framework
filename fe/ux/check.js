@@ -176,6 +176,12 @@ const IN_USE = (id) =>
 // text "undefined", so the state fails until the slice lands, as it asks.
 const IP_ADD = `main button:has-text("${S['instance-profile-models-add']}")`
 
+// Brief 91 (the states `instance-profile-entry-name-*`): the name field of a
+// configuration's entry, found by its label, and the entry it is on (the stub's
+// Shadow 9c0d1e2f, named Qwen3-27B_cp01).
+const ENTRY_NAME_FIELD = `.field:has(label:text-is("${S['instance-profile-shadow-name']}")) input`
+const ENTRY_NAME_HASH = '#/profiles/instance/coder/models/9c0d1e2f'
+
 // The states to look at: the stub's /__set query, the route, the expect: the
 // selectors (with the text they carry) only that state shows, the optional
 // click: selectors clicked in order once the state is rendered (each one only
@@ -928,7 +934,8 @@ const STATES = [
   {
     // Brief 28 V2f.7 (V2d.9): the model profile's name is 64 characters, so the
     // form the pencil opens shows the warning of a rename below the box once a
-    // valid change is typed; the state types one, then waits for `-warning`.
+    // valid change is typed. Brief 91 (91.8) retires that warning: the form now describes its hint only,
+    // so the state waits for the hint the form still shows.
     name: 'model-profile-rename',
     set: 'session=admin&pname=long',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
@@ -944,7 +951,7 @@ const STATES = [
       {
         fill: 'main .instance-name-form input',
         value: 'Cd'.repeat(32),
-        then: 'main .instance-name-form p.field-hint[id$="-warning"]',
+        then: 'main .instance-name-form .field-hint',
       },
     ],
   },
@@ -1623,8 +1630,8 @@ const STATES = [
   },
   {
     // Brief 88 (88.19, 88.20, 88.30): the entry of a Shadow, by its stub id. Its
-    // name is the h1, the locked line says it is fixed, and the split paragraph
-    // links the model profile.
+    // name is the h1, the name field under the summary holds it (91.1), and the
+    // split paragraph links the model profile.
     name: 'shadow-entry',
     set: 'session=admin',
     hash: '#/profiles/instance/coder/models/9c0d1e2f',
@@ -1633,8 +1640,73 @@ const STATES = [
       { selector: '#instance-profile-entry-split a', message: 'the split links the model profile (88.20)' },
     ],
     opens: [
-      { wait: `main p.muted:has-text("${S['instance-profile-entry-name-locked'].split('{0}')[0].trim()}")` },
+      { wait: `.field:has(label:text-is("${S['instance-profile-shadow-name']}")) input` },
       { wait: '#instance-profile-entry-split a' },
+    ],
+  },
+  {
+    // Brief 91 (91.1, 91.2): the entry of a configuration shows its name as a
+    // field under the Summary, with the hint, and no line says the name is fixed.
+    name: 'instance-profile-entry-name',
+    set: 'session=admin',
+    hash: ENTRY_NAME_HASH,
+    expect: [
+      { selector: '#page-heading', text: 'Qwen3-27B_cp01' },
+      { selector: `.field:has(label:text-is("${S['instance-profile-shadow-name']}")) input`, message: 'the name is a field labelled as the add form (91.1)' },
+      { selector: 'main', text: S['instance-profile-entry-name-hint'], message: 'the hint under the field (91.1)' },
+      { selector: 'main', text: 'name is fixed', absent: true, message: 'no fixed-name line (91.1)' },
+    ],
+    opens: [{ wait: '#instance-profile-entry-split a' }],
+  },
+  {
+    // Brief 91 (91.3, 91.1): a valid new name of 40 characters, typed: the warning
+    // names the loaded and the typed name, and the Save bar appears. The probe
+    // reads the field and the warning at 1280 and 320 px.
+    name: 'instance-profile-entry-name-edited',
+    set: 'session=admin',
+    hash: ENTRY_NAME_HASH,
+    expect: [{ selector: '#page-heading', text: 'Qwen3-27B_cp01' }],
+    probe: 'instance-profile-entry-name-field',
+    opens: [
+      {
+        fill: ENTRY_NAME_FIELD,
+        value: 'Qwen3-27B_cp02-name-of-forty-charactersx',
+        then: `main p:has-text("${S['instance-profile-entry-name-warning']?.split('{0}')[0]}")`,
+      },
+      { wait: 'main .save-bar' },
+    ],
+  },
+  {
+    // Brief 91 (91.5, 91.6): the manager refuses the name as taken (the stub's
+    // ename=taken, the bff's 409 with field name). The refusal sits under the
+    // field, the field is aria-invalid, and at 320 px it is not under the Save bar.
+    name: 'instance-profile-entry-name-taken',
+    set: 'session=admin&ename=taken',
+    hash: ENTRY_NAME_HASH,
+    expect: [{ selector: '#page-heading', text: 'Qwen3-27B_cp01' }],
+    probe: 'instance-profile-entry-name-field',
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main [aria-invalid="true"]',
+      },
+    ],
+  },
+  {
+    // Brief 91 (91.6): a saved rename (ename=ok) says Saved and the h1 holds the
+    // new name.
+    name: 'instance-profile-entry-name-saved',
+    set: 'session=admin&ename=ok',
+    hash: ENTRY_NAME_HASH,
+    expect: [{ selector: '#page-heading', text: 'Qwen3-27B_cp01' }],
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B_cp02', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: `main [role="status"]:has-text("${S['save-saved']}")`,
+      },
+      { wait: 'h1:has-text("Qwen3-27B_cp02")' },
     ],
   },
   {
@@ -7741,7 +7813,46 @@ async function copyPanelBox(page, width) {
   }, width)
 }
 
+// Brief 91 (91.1, 91.5, 91.7): the name field is in the viewport, at 320 px not
+// under the sticky Save bar, the warning's words stay in its box, and the page
+// does not scroll sideways. The field is found by its label.
+async function instanceProfileEntryNameField(page, width) {
+  return page.evaluate(
+    ({ label, warningHead, width }) => {
+      const found = []
+      const field = [...document.querySelectorAll('main input')].find((i) =>
+        [...(i.labels ?? [])].some((l) => (l.textContent ?? '').trim() === label),
+      )
+      if (field === undefined) return [`entry name: no field labelled "${label}"`]
+      const r = field.getBoundingClientRect()
+      const vw = document.documentElement.clientWidth
+      if (r.left < 0 || r.right > vw) {
+        found.push(`entry name: the field sits outside the viewport (${Math.round(r.left)} to ${Math.round(r.right)} of ${vw})`)
+      }
+      const bar = document.querySelector('main .save-bar')
+      if (width === 320 && bar !== null) {
+        const b = bar.getBoundingClientRect()
+        if (r.bottom > b.top && r.top < b.bottom) found.push('entry name: the field is under the Save bar at 320 px')
+      }
+      const warning = [...document.querySelectorAll('main p')].find(
+        (p) => warningHead !== '' && (p.textContent ?? '').includes(warningHead),
+      )
+      if (warning !== undefined && warning.scrollWidth > warning.clientWidth + 1) {
+        found.push('entry name: the warning is wider than its box')
+      }
+      if (document.documentElement.scrollWidth > vw + 1) found.push('entry name: the page scrolls sideways')
+      return found
+    },
+    {
+      label: S['instance-profile-shadow-name'],
+      warningHead: S['instance-profile-entry-name-warning']?.split('{0}')[0]?.trim() ?? '',
+      width,
+    },
+  )
+}
+
 const PROBES = {
+  'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-switch': instanceProfileSwitch,
   'instance-profile-server-open': instanceProfileServerOpen,
   'instance-profile-server-none': instanceProfileServerNone,
@@ -7832,7 +7943,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

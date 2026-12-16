@@ -2043,6 +2043,12 @@ fieldset {
   min-width: 0;
 }
 
+/* A configuration's name (brief 91, 91.1): a short text, capped at the width
+   of the page's other text inputs. */
+.name-input {
+  max-width: 28rem;
+}
+
 /* A section that saves (brief 55, NS4c.11): the Save button keeps the width
    of its words at the control column's left edge, --space-2 above it (the
    field grid's row gap joins it), none when the clash line's Use this value

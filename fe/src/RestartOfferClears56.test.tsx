@@ -795,40 +795,39 @@ async function renameWith(answer: NonNullable<BffOptions['profileRename']>) {
   return { bff, main }
 }
 
-const RENAME_LINE = (sent: string) =>
-  words('model-profile-name-saved-restart', NEW_NAME, sent)
+// 91.9 (amends 56 RO.2, RO.3 and RO.7 of the rename): a rename's outcome is
+// profile-name-saved whatever runs; its restart line and its restart offer are
+// retired, so these pins read the outcome only.
+const RENAME_LINE = () => words('profile-name-saved', NEW_NAME)
 
-test('56 RO.2: the rename’s line names only the instance still to restart once the other one restarted', async () => {
+test('56 RO.2 (amended by 91.9): a rename answering two running instances offers no restart and says only the name saved', async () => {
   const { main } = await renameWith(() =>
     reply(200, { running: ['alpha', 'beta'], notConverged: [] }),
   )
-  await waitFor(() =>
-    expect(renameLine(main)).toBe(RENAME_LINE('Alpha rig, Beta rig')),
-  )
-  press(offerButton(main, 'Alpha rig'))
-  await waitFor(() => expect(renameLine(main)).toBe(RENAME_LINE('Beta rig')))
+  await waitFor(() => expect(renameLine(main)).toBe(RENAME_LINE()))
+  expect(offerButtons(main), 'no restart offer (91.9)').toHaveLength(0)
 })
 
-test('56 RO.3: after both restarts the rename’s outcome is empty and the paragraph names both instances', async () => {
+test('56 RO.3 (amended by 91.9): a rename with two running instances leaves no restart button and no restart sentence', async () => {
   const { main } = await renameWith(() =>
     reply(200, { running: ['alpha', 'beta'], notConverged: [] }),
   )
-  await waitFor(() => expect(offerButtons(main)).toHaveLength(2))
-  press(offerButton(main, 'Alpha rig'))
-  await waitFor(() => expect(offerNames(main)).toHaveLength(1))
-  press(offerButton(main, 'Beta rig'))
-  await waitFor(() =>
-    expect(
-      leftParagraph(
-        main,
-        words('restart-offer-sent-many', 'Alpha rig, Beta rig'),
-      ),
-    ).toBeTruthy(),
+  await waitFor(() => expect(renameLine(main)).toBe(RENAME_LINE()))
+  expect(offerNames(main), 'no restart button (91.9)').toEqual([])
+  expect(main.textContent ?? '', 'no restart sentence (91.9)').not.toContain(
+    'Alpha rig, Beta rig',
   )
-  expect(renameLine(main), 'the rename outcome is empty').toBeUndefined()
-  expect(main.textContent ?? '', 'no name-saved line left').not.toContain(
-    'Name saved:',
-  )
+})
+
+test('56 RO.7 (review, amended by 91.9): the outcome shows once, after the answer, in a status of its own', async () => {
+  const answer = deferred()
+  const { main } = await renameWith(() => answer.promise)
+  answer.resolve(reply(200, { running: ['alpha'], notConverged: [] }))
+  await waitFor(() => expect(renameLine(main)).toBe(RENAME_LINE()))
+  const lines = within(main)
+    .queryAllByRole('status')
+    .filter((el) => text(el).startsWith('Name saved:'))
+  expect(lines, 'the outcome shows once').toHaveLength(1)
 })
 
 // ── The instance profile section's switch (InstanceProfilePage), RO.1-3 ───
@@ -988,21 +987,6 @@ test('56 RO.12: strings/en_US.json holds restart-offer-sent-many with the brief�
   expect((strings as Record<string, string>)['restart-offer-sent-many']).toBe(
     '{0} are restarting: their pages show when they are running again.',
   )
-})
-
-test('56 RO.7 (review): the rename’s restart sentence lands in a status that already exists before the rename answers', async () => {
-  const answer = deferred()
-  const { main } = await renameWith(() => answer.promise)
-  const before = within(main).queryAllByRole('status')
-  answer.resolve(reply(200, { running: ['alpha'], notConverged: [] }))
-  await waitFor(() => expect(renameLine(main)).toBe(RENAME_LINE('Alpha rig')))
-  const holder = within(main)
-    .queryAllByRole('status')
-    .find((el) => text(el).startsWith('Name saved:'))
-  expect(
-    before,
-    'the status holding the sentence existed before the answer',
-  ).toContain(holder)
 })
 
 test('56 RO.6 (designer review): a focus the user moves elsewhere while a restart is in flight stays there when the button goes', async () => {

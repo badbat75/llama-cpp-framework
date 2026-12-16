@@ -479,7 +479,7 @@ test('88.2: a refused add is not typing: the next model choice re-prefills the n
 
 // ── 88.3: the locked name, said before it is made ───────────────────────
 
-test('88.3: the hint says clients ask for the model by the name, it cannot be changed later, and which characters it takes', async () => {
+test('88.3 (amended by 91.1): the hint says clients ask for the model by the name, which characters it takes, and that it can be changed later on the page', async () => {
   const { main } = await loaded()
   const s = await modelsSection(main)
   const form = await openAdd(s)
@@ -490,7 +490,7 @@ test('88.3: the hint says clients ask for the model by the name, it cannot be ch
     .map((id) => document.getElementById(id))
     .find((el) => el?.textContent?.startsWith('Clients ask'))
   expect(text(hint ?? null)).toBe(
-    "Clients ask for the model by this name. It cannot be changed later. Letters, digits, '.', '-' and '_'.",
+    "Clients ask for the model by this name. Letters, digits, '.', '-' and '_'. You can change it later on the configuration's page.",
   )
 })
 

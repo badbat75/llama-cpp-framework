@@ -482,60 +482,54 @@ test('28 V2d.6: a model fresh read with the same values adopts its new revision,
   )
 })
 
-// ── 28 V2d.7: the warning inside the form ───────────────────────────────
+// ── 91.8: the pencil's form shows no rename warning (retires 28 V2d.7) ───
 
-test('28 V2d.7: a valid change shows model-profile-name-warning with the old and the new name, in the box description', async () => {
+test('91.8 (retires 28 V2d.7): a valid change shows no warning, the box describes its hint only', async () => {
   const names = newNames()
   const { main } = open(names)
   await ready(main, names)
   const box = await openForm(main)
   typeIn(box, VALID_NAME)
-  const warning = await within(main).findByText(
-    s('model-profile-name-warning', MODEL_NAME, VALID_NAME),
-  )
-  expect(describedBy(box)).toContain(warning)
-  expect(warning.closest('[aria-live]'), 'not a live region').toBeNull()
   expect(
-    warning.closest('[role="status"],[role="alert"]'),
-    'not a status or alert',
-  ).toBeNull()
+    describedBy(box).map((el) => el.textContent),
+    'the hint only, no warning',
+  ).toEqual([s('model-profile-name-edit-hint')])
 })
 
-test('28 V2d.7: an empty box shows model-profile-name-warning-empty with the old name, in the box description', async () => {
+test('91.8 (retires 28 V2d.7): an empty box shows no warning, the box describes its hint only', async () => {
   const names = newNames()
   const { main } = open(names)
   await ready(main, names)
   const box = await openForm(main)
   typeIn(box, '')
-  const warning = await within(main).findByText(
-    s('model-profile-name-warning-empty', MODEL_NAME),
-  )
-  expect(describedBy(box)).toContain(warning)
+  expect(
+    describedBy(box).map((el) => el.textContent),
+    'the hint only, no warning',
+  ).toEqual([s('model-profile-name-edit-hint')])
 })
 
-test('28 V2d.7: a name the rules refuse shows no warning', async () => {
+test('91.8 (retires 28 V2d.7): a name the rules refuse shows no warning, the box describes its hint only', async () => {
   const names = newNames()
   const { main } = open(names)
   await ready(main, names)
   const box = await openForm(main)
   typeIn(box, 'Qwen garden')
-  await within(main).findByRole('textbox', { name: s('profile-name-label') })
   expect(
-    within(main).queryByText(
-      s('model-profile-name-warning', MODEL_NAME, 'Qwen garden'),
-    ),
-  ).toBeNull()
+    describedBy(box).map((el) => el.textContent),
+    'the hint only, no warning',
+  ).toEqual([s('model-profile-name-edit-hint')])
 })
 
-test('28 V2d.7: the warning shows when no instance profile lists the model', async () => {
+test('91.8 (retires 28 V2d.7): no instance profile listing the model shows no warning either', async () => {
   const names = newNames()
   const { main } = open(names, { instances: [] })
   await ready(main, names)
   const box = await openForm(main)
   typeIn(box, VALID_NAME)
-  await within(main).findByText(
-    s('model-profile-name-warning', MODEL_NAME, VALID_NAME),
-  )
+  expect(
+    describedBy(box).map((el) => el.textContent),
+    'the hint only, no warning',
+  ).toEqual([s('model-profile-name-edit-hint')])
 })
 
 // ── 28 V2d.8: the outcome of a 200 ──────────────────────────────────────
@@ -555,28 +549,27 @@ test('28 V2d.8: a model rename answering no running instance says profile-name-s
   ).toBeNull()
 })
 
-test('28 V2d.8: a model rename answering running instances says the restart line with their names, and offers each restart', async () => {
+test('91.9 (retires 28 V2d.8, running): a model rename answering running instances says the name saved, with no restart line and no offer', async () => {
   const names = newNames()
   const { main } = open(names, {
     profileRename: () =>
       reply(200, { running: [INSTANCE_ID], notConverged: [] }),
   })
   await ready(main, names)
-  const box = await openForm(main)
-  typeIn(box, NEW_NAME)
-  fireEvent.keyDown(box, { key: 'Enter' })
-  await within(main).findByText(
-    s('model-profile-name-saved-restart', NEW_NAME, INSTANCE_NAME),
-  )
-  await within(main).findByRole('button', {
-    name: s('restart-offer-button', INSTANCE_NAME),
-  })
+  await renameTo(main, NEW_NAME)
+  await within(main).findByText(s('profile-name-saved', NEW_NAME))
+  expect(
+    within(main).queryByRole('button', {
+      name: s('restart-offer-button', INSTANCE_NAME),
+    }),
+    'no restart offer (91.9)',
+  ).toBeNull()
   expect(main.textContent ?? '', 'no instance id is shown').not.toContain(
     INSTANCE_ID,
   )
 })
 
-test('28 V2d.8: a model rename with unfit rows says which instances could not take the new name, by name', async () => {
+test('91.9 (retires 28 V2d.8, unfit): a model rename with unfit rows says the name saved and names no unfit instance', async () => {
   const names = newNames()
   const { main } = open(names, {
     profileRename: () =>
@@ -589,14 +582,10 @@ test('28 V2d.8: a model rename with unfit rows says which instances could not ta
       }),
   })
   await ready(main, names)
-  const box = await openForm(main)
-  typeIn(box, NEW_NAME)
-  fireEvent.keyDown(box, { key: 'Enter' })
-  await within(main).findByText(
-    s(
-      'model-profile-name-saved-unfit',
-      `${OTHER_INSTANCE_NAME}, ${INSTANCE_NAME}`,
-    ),
+  await renameTo(main, NEW_NAME)
+  await within(main).findByText(s('profile-name-saved', NEW_NAME))
+  expect(main.textContent ?? '', 'no unfit instance is named').not.toContain(
+    OTHER_INSTANCE_NAME,
   )
   expect(main.textContent ?? '', 'no instance id is shown').not.toContain(
     OTHER_INSTANCE_ID,
@@ -829,7 +818,7 @@ test('N3 28 V2d: a 404 on the model re-read after a rename shows the gone state,
 
 // ── S2: a timed-out rename shows no restart offer of the one before ──────
 
-test('S2 28 V2d: after a 504 on a second model rename, the restart offer of the first rename does not show', async () => {
+test('S2 28 V2d (amended by 91.9): after a 504 on a second model rename, the first rename shows no restart offer and the second leaves none', async () => {
   const names = newNames()
   let renames = 0
   const { main } = open(names, {
@@ -842,9 +831,7 @@ test('S2 28 V2d: after a 504 on a second model rename, the restart offer of the 
   })
   await ready(main, names)
   await renameTo(main, NEW_NAME)
-  await within(main).findByRole('button', {
-    name: s('restart-offer-button', INSTANCE_NAME),
-  })
+  await within(main).findByText(s('profile-name-saved', NEW_NAME))
   await renameTo(main, 'Qwen third')
   await within(main).findByText(s('write-timeout'))
   expect(
@@ -855,9 +842,9 @@ test('S2 28 V2d: after a 504 on a second model rename, the restart offer of the 
   ).toBeNull()
 })
 
-// ── U: the unfit line stands between the status and the Restart button ───
+// ── 91.9 (amends U 28 V2d): running and unfit rows together ─────────────
 
-test('U 28 V2d: the unfit line of a model rename stands between its status line and the Restart button', async () => {
+test('91.9 (amends U 28 V2d): a rename with a running instance and an unfit row says the name saved, with no unfit line and no restart button', async () => {
   const names = newNames()
   const { main } = open(names, {
     profileRename: (k, body) => {
@@ -872,22 +859,14 @@ test('U 28 V2d: the unfit line of a model rename stands between its status line 
   })
   await ready(main, names)
   await renameTo(main, NEW_NAME)
-  const status = await within(main).findByText(
-    s('model-profile-name-saved-restart', NEW_NAME, INSTANCE_NAME),
-  )
-  const unfit = await within(main).findByText(
-    s('model-profile-name-saved-unfit', OTHER_INSTANCE_NAME),
-  )
-  const restart = await within(main).findByRole('button', {
-    name: s('restart-offer-button', INSTANCE_NAME),
-  })
-  const following = Node.DOCUMENT_POSITION_FOLLOWING
+  await within(main).findByText(s('profile-name-saved', NEW_NAME))
   expect(
-    status.compareDocumentPosition(unfit) & following,
-    'after the status',
-  ).toBeTruthy()
-  expect(
-    unfit.compareDocumentPosition(restart) & following,
-    'before the Restart button',
-  ).toBeTruthy()
+    within(main).queryByRole('button', {
+      name: s('restart-offer-button', INSTANCE_NAME),
+    }),
+    'no restart offer (91.9)',
+  ).toBeNull()
+  expect(main.textContent ?? '', 'no unfit instance is named').not.toContain(
+    OTHER_INSTANCE_NAME,
+  )
 })

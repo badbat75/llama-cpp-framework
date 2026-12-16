@@ -192,12 +192,12 @@ test('88.19: the summary says a Shadow of the original, in the instance profile,
   )
 })
 
-test('88.19: the Shadow name is read only: no input holds it and no control renames it', async () => {
+test('88.19 (amended by 91.1): the name is an input holding the loaded name, and no button is a rename control', async () => {
   const { main } = await entryPage(SHADOW_B, 'Qwen3-27B_cp01')
   expect(
     [...main.querySelectorAll('input')].map((i) => i.value),
-    'no input holds the name',
-  ).not.toContain('Qwen3-27B_cp01')
+    'the name is an input (91.1)',
+  ).toContain('Qwen3-27B_cp01')
   expect(
     [...main.querySelectorAll('button')].filter((b) =>
       /rename/i.test(accName(b)),
@@ -206,10 +206,10 @@ test('88.19: the Shadow name is read only: no input holds it and no control rena
   ).toHaveLength(0)
 })
 
-test('88.19: the locked line under the summary says the name is fixed when a Shadow is added', async () => {
+test('88.19 (retired by 91.1): no line under the summary says the name is fixed', async () => {
   const { main } = await entryPage(SHADOW_B, 'Qwen3-27B_cp01')
-  await within(main).findByText(
-    en('instance-profile-entry-name-locked', 'Qwen3-27B_cp01'),
+  expect(text(main), 'no fixed-name sentence (91.1)').not.toMatch(
+    /name is fixed/,
   )
 })
 
@@ -288,10 +288,6 @@ const WORDS: Array<[string, string]> = [
   [
     'instance-profile-entry-summary',
     'A configuration of {0} in the instance profile {1}, on the server profile {2}.',
-  ],
-  [
-    'instance-profile-entry-name-locked',
-    'Clients select it by the name {0}. The name is fixed when a configuration is added.',
   ],
   [
     'instance-profile-entry-split',

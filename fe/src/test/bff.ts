@@ -302,7 +302,7 @@ export const EN: Record<string, string> = {
   // 88a (88.2 to 88.4): the name a Shadow is served under, asked by the add.
   'instance-profile-shadow-name': 'Name clients select',
   'instance-profile-shadow-name-hint':
-    "Clients ask for the model by this name. It cannot be changed later. Letters, digits, '.', '-' and '_'.",
+    "Clients ask for the model by this name. Letters, digits, '.', '-' and '_'. You can change it later on the configuration's page.",
   'instance-profile-shadow-name-taken':
     'This instance profile already serves a model as {0} (names are compared without letter case). Pick another name.',
   'instance-profile-shadow-adding': 'Adding…',
@@ -339,9 +339,13 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-back': 'Instance profile {0}',
   'instance-profile-entry-summary':
     'A configuration of {0} in the instance profile {1}, on the server profile {2}.',
-  // Brief 88 (88.29, 88c): the name is fixed, said under the summary.
-  'instance-profile-entry-name-locked':
-    'Clients select it by the name {0}. The name is fixed when a configuration is added.',
+  // Brief 91 (91.1, 91.3): the name of a configuration is a field under the
+  // summary, with its hint and, while a valid new name is typed, its warning.
+  // `instance-profile-entry-name-locked` is retired by 91 and leaves this mirror.
+  'instance-profile-entry-name-hint':
+    "Clients ask for this configuration by this name. Letters, digits, '.', '-' and '_'; no other configuration of this instance profile may have the same name, whatever the letter case.",
+  'instance-profile-entry-name-warning':
+    'Clients that ask for {0} must be changed to {1}. A running instance keeps serving {0} until it is restarted.',
   // 85a (85.3): the paragraph that replaces the model profile link.
   'instance-profile-entry-split':
     "This page sets this configuration's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every configuration of it.",
@@ -863,8 +867,10 @@ export const EN: Record<string, string> = {
   'model-profiles-new-note':
     'A new model profile is listed by no instance profile until you add it to one.',
   'model-profile-name': 'Name',
+  // Brief 91 (91.10): the create form's hint says the name lists the model
+  // profile, and that a configuration's name is asked when one is added.
   'model-profile-name-hint':
-    "Letters, digits, '.', '-' and '_'. Clients such as OpenCode ask for the model by this name.",
+    "Letters, digits, '.', '-' and '_'. This names the model profile in lists. Clients select the name of a configuration of it, asked when one is added.",
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
   // 38 F.1 (38F review): the projector picker's file radio.

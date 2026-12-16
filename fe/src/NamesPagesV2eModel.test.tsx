@@ -161,9 +161,9 @@ test('28 V2e.1: the model Name keeps its mono class and autocapitalize off, a cl
   expect(box.getAttribute('autocapitalize'), 'autocapitalize off').toBe('off')
 })
 
-test("28 V2e.1: the model Name hint reads the edit hint's words: Letters, digits, '.', '-' and '_'. Clients such as OpenCode ask for the model by this name.", () => {
+test("28 V2e.1 (amended by 91.10): the model Name hint says the name lists the model profile, and that a configuration's name is asked when one is added", () => {
   expect(table['model-profile-name-hint']).toBe(
-    "Letters, digits, '.', '-' and '_'. Clients such as OpenCode ask for the model by this name.",
+    "Letters, digits, '.', '-' and '_'. This names the model profile in lists. Clients select the name of a configuration of it, asked when one is added.",
   )
 })
 

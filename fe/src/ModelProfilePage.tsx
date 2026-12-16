@@ -79,7 +79,7 @@ import {
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
 import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
-import { useNames, writeModelName, type ModelRenamed } from './names.ts'
+import { useNames, writeModelName } from './names.ts'
 import { profileNameFailure, sameFileValues, useNameEdit } from './NameEdit.tsx'
 import { ReadAgain } from './ReadAgain.tsx'
 import PageHeading from './PageHeading.tsx'
@@ -379,10 +379,6 @@ async function readModelProfile(id: string): Promise<Answer> {
   }
 }
 
-/** A model profile's name: letters, digits, '.', '-' and '_' (the model id rule,
- *  28 V2d.7 for the warning). */
-const MODEL_NAME_RULE = /^[A-Za-z0-9._-]+$/
-
 export default function ModelProfilePage({
   id,
   store,
@@ -436,14 +432,6 @@ export default function ModelProfilePage({
   // latest, and the form adopts its revision only when its values are the loaded ones.
   const [renames, setRenames] = useState(0)
   const [renamedDoc, setRenamedDoc] = useState<ModelProfileDoc | null>(null)
-  // What the last rename answered (28 V2d.8): the restart offer and the unfit
-  // line. The write keeps it in a ref too, for the outcome line that reads it.
-  const [renamed, setRenamed] = useState<ModelRenamed | null>(null)
-  const renamedNow = useRef<ModelRenamed | null>(null)
-  // The name the last rename took (56 RO.2): the outcome line names it, and
-  // the offer's context (56 RO.1, RO.2) keeps the ids its buttons sent.
-  const [renamedName, setRenamedName] = useState('')
-  const renamedOffer = useRestartOffer()
   // The sign-in of a rename's 401 or of its restart offer (28 V2d.5, 17d review D1).
   const [renameAsking, setRenameAsking] = useState(false)
   const renameOffer = useRef('model-profile-name')
@@ -621,39 +609,15 @@ export default function ModelProfilePage({
       saving: t('profile-name-saving'),
     },
     empty: t('field-error-required'),
-    // The warning inside the form (28 V2d.7): an empty or unchanged box says
-    // the old name's clients must change, a valid new name says old and new.
-    warn: (typed) => {
-      if (typeof docName !== 'string') return undefined
-      const next = typed.replace(/^[ \t]+|[ \t]+$/g, '')
-      if (next === '' || next === docName)
-        return t('model-profile-name-warning-empty', docName)
-      if (!MODEL_NAME_RULE.test(next)) return undefined
-      return t('model-profile-name-warning', docName, next)
-    },
-    outcomeOf: (trimmed, sent) => {
-      if (!sent) return ''
-      const answer = renamedNow.current
-      // 56 RO.2, RO.3: the outcome of a rename that left restarts is the
-      // page's own line, and it shrinks as the offer's buttons go and goes
-      // once every one has; the form commits none.
-      if (answer !== null && answer.running.length > 0) return ''
-      return t('profile-name-saved', trimmed)
-    },
+    // A rename changes the template's label only: no served name moves, so
+    // no instance needs a restart (brief 91, 91.9).
+    outcomeOf: (trimmed, sent) =>
+      sent ? t('profile-name-saved', trimmed) : '',
     write: async (trimmed) => {
-      // The previous rename's answer goes at once, so a timed-out attempt
-      // shows no restart offer of it (28 V2d S2).
-      setRenamed(null)
-      renamedNow.current = null
-      renamedOffer.answer([])
       const answer = await writeModelName(id, trimmed)
-      if (typeof answer !== 'object' || !('running' in answer)) return answer
-      renamedNow.current = answer
-      // 56 RO.2: a new offer starts with every id pending, and the outcome
-      // line names the name this rename took.
-      setRenamedName(trimmed)
-      renamedOffer.answer(answer.running)
-      return 'saved'
+      return typeof answer === 'object' && 'running' in answer
+        ? 'saved'
+        : answer
     },
     failure: (result) => profileNameFailure('model', result),
     renewals: signIns.kept,
@@ -662,7 +626,6 @@ export default function ModelProfilePage({
       setRenameAsking(true)
     },
     onSaved: (sent) => {
-      setRenamed(renamedNow.current)
       void readName(true, sent)
       void names.read()
     },
@@ -716,48 +679,6 @@ export default function ModelProfilePage({
       </p>
       <PageHeading text={shown} actions={edit.pencil} />
       {edit.block}
-      {/* What a rename left to make (28 V2d.8): the instances that must
-          restart, the instances that could not take the new name by name, then
-          the restart offer. */}
-      {/* 56 RO.2, RO.3, RO.7: the outcome line is the page's own here, so it
-          shrinks to the instances the offer still holds, and goes once every
-          one has restarted (the form commits none: outcomeOf gives back ''
-          when instances run the model). It is always in the page, empty
-          until a sentence shows, so its words land in a region that was
-          already there (as the names-failed line below). */}
-      <p role="status">
-        {renamed !== null &&
-        renamed.running.length > 0 &&
-        renamedOffer.pending.length > 0
-          ? t(
-              'model-profile-name-saved-restart',
-              renamedName,
-              renamedOffer.pending.map((one) => nameOf(one)).join(', '),
-            )
-          : ''}
-      </p>
-      {renamed !== null && renamed.notConverged.length > 0 && (
-        <p role="status">
-          {t(
-            'model-profile-name-saved-unfit',
-            renamed.notConverged.map((row) => nameOf(row.instance)).join(', '),
-          )}
-        </p>
-      )}
-      {renamed !== null && renamedOffer.ids.length > 0 && (
-        <RestartOffer
-          ids={renamedOffer.ids}
-          sent={renamedOffer.sent}
-          nameOf={nameOf}
-          renewals={signIns.kept}
-          onChanged={onInstances}
-          onSent={renamedOffer.sentOne}
-          onSignIn={(control) => {
-            renameOffer.current = control
-            setRenameAsking(true)
-          }}
-        />
-      )}
       {/* The names-failed line is always in the page, so its words land in a
           node that was already there (28 V2b.2). */}
       <p role="status" id="model-profile-names-status">
