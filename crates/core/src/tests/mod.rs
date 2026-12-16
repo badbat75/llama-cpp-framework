@@ -19,6 +19,7 @@ mod redirect_lint;
 mod s4_engines;
 mod s6a_strata;
 mod s7b_engines;
+mod s7m1_engines;
 mod strings_lint;
 
 #[test]
@@ -395,5 +396,85 @@ fn s4_versions_dir_of_under_the_redirect() {
     isolated(
         "tests::s4_versions_dir_of_under_the_redirect",
         crate::tests::s4_engines::s4_versions_dir_of_under_the_redirect_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l1_a_model_profile_in_strata_pool_is_strata() {
+    isolated(
+        "tests::s7m1_l1_a_model_profile_in_strata_pool_is_strata",
+        crate::tests::s7m1_engines::s7m1_l1_a_model_profile_in_strata_pool_is_strata_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l2_a_model_profile_in_both_pools_is_llama_cpp() {
+    isolated(
+        "tests::s7m1_l2_a_model_profile_in_both_pools_is_llama_cpp",
+        crate::tests::s7m1_engines::s7m1_l2_a_model_profile_in_both_pools_is_llama_cpp_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l3_no_pool_file_reads_a_model_profile_as_llama_cpp() {
+    isolated(
+        "tests::s7m1_l3_no_pool_file_reads_a_model_profile_as_llama_cpp",
+        crate::tests::s7m1_engines::s7m1_l3_no_pool_file_reads_a_model_profile_as_llama_cpp_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l4_an_unreadable_strata_pool_is_an_error() {
+    isolated(
+        "tests::s7m1_l4_an_unreadable_strata_pool_is_an_error",
+        crate::tests::s7m1_engines::s7m1_l4_an_unreadable_strata_pool_is_an_error_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l5_an_instance_profile_in_strata_pool_is_strata() {
+    isolated(
+        "tests::s7m1_l5_an_instance_profile_in_strata_pool_is_strata",
+        crate::tests::s7m1_engines::s7m1_l5_an_instance_profile_in_strata_pool_is_strata_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l6_an_instance_profile_in_both_pools_is_llama_cpp() {
+    isolated(
+        "tests::s7m1_l6_an_instance_profile_in_both_pools_is_llama_cpp",
+        crate::tests::s7m1_engines::s7m1_l6_an_instance_profile_in_both_pools_is_llama_cpp_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l7_a_model_profile_id_matches_in_any_letter_case() {
+    isolated(
+        "tests::s7m1_l7_a_model_profile_id_matches_in_any_letter_case",
+        crate::tests::s7m1_engines::s7m1_l7_a_model_profile_id_matches_in_any_letter_case_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l8_an_instance_profile_id_matches_in_any_letter_case() {
+    isolated(
+        "tests::s7m1_l8_an_instance_profile_id_matches_in_any_letter_case",
+        crate::tests::s7m1_engines::s7m1_l8_an_instance_profile_id_matches_in_any_letter_case_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l9_an_instance_id_matches_in_any_letter_case() {
+    isolated(
+        "tests::s7m1_l9_an_instance_id_matches_in_any_letter_case",
+        crate::tests::s7m1_engines::s7m1_l9_an_instance_id_matches_in_any_letter_case_e2e,
+    );
+}
+
+#[test]
+fn s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_id() {
+    isolated(
+        "tests::s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_id",
+        crate::tests::s7m1_engines::s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_id_e2e,
     );
 }

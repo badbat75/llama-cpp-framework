@@ -950,3 +950,9 @@ strata-one-address = "A Strata instance listens on one address: a Bind that name
 strata-bind-interface-absent = "The Bind names the interface `{0}`, which holds no address on this machine: name an interface that is up, or all"
 # The previous engine log cannot be moved aside before a start: {0} is the log, {1} the error.
 strata-log-move-failed = "The previous engine log {0} cannot be moved aside: {1}"
+# A save of Strata's model profile pool that adds or removes a profile: create and delete do that.
+strata-pool-sections = "A save of Strata's model profile pool cannot add or remove a profile: create or delete the profile instead"
+# A line of Strata's model profile pool that is not a `key = value` line in a section, or repeats a key: {0} is the section, {1} the key (empty when the line has none).
+strata-pool-line = "A line of Strata's model profile pool cannot be read: section [{0}], key `{1}`; each key is written once, as `key = value`, inside a section"
+# A delete of a Strata model profile with its files: {0} is the profile. Its files are not removed.
+strata-delete-files = "The files of the Strata model profile {0} are not deleted with it: the prepare made them and other profiles may name them; delete the profile without its files"

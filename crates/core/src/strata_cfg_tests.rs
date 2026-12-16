@@ -1622,3 +1622,236 @@ fn s6_22_guard_a_named_interface_holding_one_address_is_accepted() {
     }];
     assert_eq!(check_one_address("eno1", &eno1), Ok(()));
 }
+
+/// The text of Strata's model profile pool: one `[id]` section per `(id, body)`.
+fn pool(sections: &[(&str, &str)]) -> String {
+    sections
+        .iter()
+        .map(|(id, body)| format!("[{id}]\n{body}\n"))
+        .collect()
+}
+
+const SWIFT_BODY: &str =
+    "pack = /models/swift/pack\nnative = /models/swift/swift.gguf\nshape = default\ntop-k = 40\n";
+
+/// S7m1.1: a save that adds a section to Strata's pool is refused (`strata-pool-sections`).
+#[test]
+fn s7m1_1_a_save_that_adds_a_pool_section_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", SWIFT_BODY), ("e5f6a7b8", SWIFT_BODY)]);
+    let refusal = models_file(&new, &old).expect_err("a section added by a save is refused");
+    assert_eq!(refusal.key, "strata-pool-sections");
+}
+
+/// S7m1.2: a save that removes a section from Strata's pool is refused (`strata-pool-sections`).
+#[test]
+fn s7m1_2_a_save_that_removes_a_pool_section_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY), ("e5f6a7b8", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let refusal = models_file(&new, &old).expect_err("a section removed by a save is refused");
+    assert_eq!(refusal.key, "strata-pool-sections");
+}
+
+/// S7m1.3 (guard, green today): a save that changes a section's values within the lists is accepted.
+#[test]
+fn s7m1_3_guard_a_changed_section_within_the_lists_is_accepted() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", &SWIFT_BODY.replace("top-k = 40", "top-k = 20"))]);
+    assert_eq!(models_file(&new, &old), Ok(()));
+}
+
+/// S7m1.4: a changed section that names a llama.cpp key (`ctx-size`) is refused by name.
+#[test]
+fn s7m1_4_a_changed_section_with_a_llama_cpp_key_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", &format!("{SWIFT_BODY}ctx-size = 4096\n"))]);
+    let refusal = models_file(&new, &old).expect_err("a key outside the list is refused");
+    assert_eq!(refusal.key, "model-profile-unknown-key");
+    assert_eq!(refusal.values, vec!["ctx-size".to_string()]);
+}
+
+/// S7m1.5: a changed section with `top-k` outside 1 to 64 is refused by its value.
+#[test]
+fn s7m1_5_a_changed_section_with_a_top_k_out_of_range_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", &SWIFT_BODY.replace("top-k = 40", "top-k = 99"))]);
+    let refusal = models_file(&new, &old).expect_err("a top-k of 99 is refused");
+    assert_eq!(refusal.key, "not-whole-number-in-range");
+}
+
+/// S7m1.6: a shadow-only key (`gpu`) sent in a pool save is refused as a model profile key.
+#[test]
+fn s7m1_6_a_shadow_key_in_a_pool_save_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("a1b2c3d4", &format!("{SWIFT_BODY}gpu = 0,1\n"))]);
+    let refusal = models_file(&new, &old).expect_err("gpu is not a model profile key");
+    assert_eq!(refusal.key, "model-profile-unknown-key");
+    assert_eq!(refusal.values, vec!["gpu".to_string()]);
+}
+
+/// S7m1.7 (guard, green today): an unchanged section is not judged, so a key outside the list in
+/// it passes; only the sections a save changes are checked.
+#[test]
+fn s7m1_7_guard_an_unchanged_hand_edited_section_passes() {
+    let hand = format!("{SWIFT_BODY}ctx-size = 4096\n");
+    let old = pool(&[("a1b2c3d4", &hand), ("e5f6a7b8", SWIFT_BODY)]);
+    let new = pool(&[
+        ("a1b2c3d4", &hand),
+        ("e5f6a7b8", &SWIFT_BODY.replace("top-k = 40", "top-k = 20")),
+    ]);
+    assert_eq!(models_file(&new, &old), Ok(()));
+}
+
+/// The configuration values of a Shadow entry, key to value.
+fn entry(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// S7m1.8: an entry key no Shadow may name is refused by name (`model-profile-unknown-key`).
+#[test]
+fn s7m1_8_an_entry_with_an_unknown_key_is_refused_by_name() {
+    let refusal =
+        entry_values(&entry(&[("frobnicate", "1")])).expect_err("a key no Shadow names is refused");
+    assert_eq!(refusal.key, "model-profile-unknown-key");
+    assert_eq!(refusal.values, vec!["frobnicate".to_string()]);
+}
+
+/// S7m1.9: a model profile key sent to an entry is refused as an entry key (`temperature` is not
+/// a Shadow key).
+#[test]
+fn s7m1_9_an_entry_with_a_model_profile_key_is_refused() {
+    let refusal = entry_values(&entry(&[("temperature", "0.7")]))
+        .expect_err("a model profile key is not an entry key");
+    assert_eq!(refusal.key, "model-profile-unknown-key");
+}
+
+/// S7m1.10: `same-as` in an entry's values is refused (`model-profile-stay-key`): the save never
+/// moves the reserved name key.
+#[test]
+fn s7m1_10_same_as_in_entry_values_is_refused() {
+    let refusal =
+        entry_values(&entry(&[("same-as", "swift")])).expect_err("same-as is reserved to the save");
+    assert_eq!(refusal.key, "model-profile-stay-key");
+}
+
+/// S7m1.11: `enabled` in an entry's values is refused (`model-profile-stay-key`), though it is no
+/// Shadow key: the stay-key rule answers first.
+#[test]
+fn s7m1_11_enabled_in_entry_values_is_refused_as_a_stay_key() {
+    let refusal = entry_values(&entry(&[("enabled", "false")]))
+        .expect_err("enabled is reserved to the switch");
+    assert_eq!(refusal.key, "model-profile-stay-key");
+}
+
+/// S7m1.12: an entry's value is judged by its key (`gpu = banana` is not a card list).
+#[test]
+fn s7m1_12_an_entry_value_is_judged_by_its_key() {
+    let refusal =
+        entry_values(&entry(&[("gpu", "banana")])).expect_err("a gpu list of names is refused");
+    assert_eq!(refusal.key, "strata-gpu-list");
+}
+
+/// S7m1.13 (guard, green today): a Shadow with keys and values the lists take is accepted.
+#[test]
+fn s7m1_13_guard_a_shadow_within_the_lists_is_accepted() {
+    let shadow = entry(&[("gpu", "0,1"), ("layer-split", "22"), ("kv", "int8")]);
+    assert_eq!(entry_values(&shadow), Ok(()));
+}
+
+/// S7m1.14: the two keys the pool and delete refusals name are known to the wire, so a client
+/// decodes them (`checks::KEYS`, which `cli.toml` must also carry).
+#[test]
+fn s7m1_14_the_strata_pool_and_delete_keys_are_known_to_the_wire() {
+    for key in [
+        "strata-pool-sections",
+        "strata-delete-files",
+        "strata-pool-line",
+    ] {
+        assert!(
+            Refusal::decode(key).is_some(),
+            "{key} is a refusal key of checks::KEYS"
+        );
+    }
+}
+
+/// S7m1.15: a changed section that names one key twice is refused (the parser keeps the last
+/// line, so the value checked would be the one the file does not mean first).
+#[test]
+fn s7m1_15_a_changed_section_with_a_duplicate_key_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    // 99 first, the valid 40 last: last-wins reads 40, so only the duplicate can refuse it.
+    let new = pool(&[(
+        "a1b2c3d4",
+        &SWIFT_BODY.replace("top-k = 40", "top-k = 99\ntop-k = 40"),
+    )]);
+    let refusal =
+        models_file(&new, &old).expect_err("a key given twice in a changed section is refused");
+    assert_eq!(refusal.key, "strata-pool-line");
+    assert_eq!(
+        refusal.values,
+        vec!["a1b2c3d4".to_string(), "top-k".to_string()]
+    );
+}
+
+/// S7m1.16: a changed section with a line that is no `key = value` line is refused.
+#[test]
+fn s7m1_16_a_changed_section_with_a_line_that_is_no_key_line_is_refused() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[(
+        "a1b2c3d4",
+        &SWIFT_BODY.replace("top-k = 40", "top-k = 20\nnot a key line"),
+    )]);
+    let refusal =
+        models_file(&new, &old).expect_err("a line with no `=` in a changed section is refused");
+    assert_eq!(refusal.key, "strata-pool-line");
+    assert_eq!(refusal.values, vec!["a1b2c3d4".to_string(), String::new()]);
+}
+
+/// S7m1.17: a save that changes only the letter case of a section header is not a pool-sections
+/// refusal: the header matches in any letter case, and the section's keys are unchanged.
+#[test]
+fn s7m1_17_a_header_letter_case_change_alone_is_not_a_section_change() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[("A1B2C3D4", SWIFT_BODY)]);
+    assert_eq!(models_file(&new, &old), Ok(()));
+}
+
+/// S7m1.18 (guard, green today): a header with spaces inside its brackets names the same section.
+#[test]
+fn s7m1_18_guard_a_header_with_inner_spaces_matches_its_section() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = format!("[ a1b2c3d4 ]\n{SWIFT_BODY}\n");
+    assert_eq!(models_file(&new, &old), Ok(()));
+}
+
+/// S7m1.19 (guard, green today): a reordered key line and a comment-only change leave a section
+/// unchanged, so its hand-edited key (`ctx-size`, outside the list) is not judged.
+#[test]
+fn s7m1_19_guard_reordered_keys_and_a_comment_leave_a_section_unchanged() {
+    let hand = format!("{SWIFT_BODY}ctx-size = 4096\n");
+    let reordered = format!("ctx-size = 4096\n{SWIFT_BODY}");
+    let old = pool(&[("a1b2c3d4", &hand)]);
+    let new = pool(&[("a1b2c3d4", &format!("; a note\n{reordered}"))]);
+    assert_eq!(models_file(&new, &old), Ok(()));
+}
+
+/// S7m1.20: the whole-file check is fail closed: an UNCHANGED section that repeats a key stops the
+/// save (`strata-pool-line`, naming the section), though the last value equals the file's.
+#[test]
+fn s7m1_20_an_unchanged_section_with_a_repeated_key_still_stops_the_save() {
+    let old = pool(&[("a1b2c3d4", SWIFT_BODY)]);
+    let new = pool(&[(
+        "a1b2c3d4",
+        &SWIFT_BODY.replace("top-k = 40", "top-k = 99\ntop-k = 40"),
+    )]);
+    let refusal =
+        models_file(&new, &old).expect_err("a repeated key in an unchanged section is refused");
+    assert_eq!(refusal.key, "strata-pool-line");
+    assert_eq!(
+        refusal.values,
+        vec!["a1b2c3d4".to_string(), "top-k".to_string()]
+    );
+}

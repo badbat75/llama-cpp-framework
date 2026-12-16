@@ -40,20 +40,53 @@ impl Engine {
 /// Strata when Strata's record (`engine_config_dir_of(Strata)/instances.ini`) holds a section of
 /// that id, llama.cpp otherwise. A record that cannot be read is an error, never llama.cpp's.
 pub fn instance_engine(id: &str) -> std::io::Result<Engine> {
-    let record = crate::paths::engine_config_dir_of(Engine::Strata).join("instances.ini");
-    let text = match std::fs::read_to_string(&record) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
-    };
-    let held = crate::ini::parse_sections(&text)
-        .iter()
-        .any(|section| section.id == id);
-    Ok(if held {
+    Ok(if pool_holds(Engine::Strata, "instances.ini", id)? {
         Engine::Strata
     } else {
         Engine::LlamaCpp
     })
+}
+
+/// The text of `file` in `engine`'s config folder: empty when the file is missing, an error for
+/// any other read failure.
+fn pool_text(engine: Engine, file: &str) -> std::io::Result<String> {
+    match std::fs::read_to_string(crate::paths::engine_config_dir_of(engine).join(file)) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether `engine`'s pool `file` holds a section of `id`, in any letter case.
+fn pool_holds(engine: Engine, file: &str, id: &str) -> std::io::Result<bool> {
+    let text = pool_text(engine, file)?;
+    Ok(crate::ini::parse_sections(&text)
+        .iter()
+        .any(|section| section.id.eq_ignore_ascii_case(id)))
+}
+
+/// The engine whose pool `file` holds `id`: llama.cpp's when its own pool holds it (a clash
+/// goes to llama.cpp), else Strata's when that holds it, else llama.cpp's.
+fn pool_engine(file: &str, id: &str) -> std::io::Result<Engine> {
+    if pool_holds(Engine::LlamaCpp, file, id)? {
+        return Ok(Engine::LlamaCpp);
+    }
+    Ok(if pool_holds(Engine::Strata, file, id)? {
+        Engine::Strata
+    } else {
+        Engine::LlamaCpp
+    })
+}
+
+/// The engine model profile `id` belongs to (S7m1): read from the two `models.ini` pools.
+pub fn model_profile_engine(id: &str) -> std::io::Result<Engine> {
+    pool_engine("models.ini", id)
+}
+
+/// The engine instance profile `id` belongs to (S7m1): read from the two `instance-profiles.ini`
+/// pools.
+pub fn instance_profile_engine(id: &str) -> std::io::Result<Engine> {
+    pool_engine("instance-profiles.ini", id)
 }
 
 #[cfg(test)]

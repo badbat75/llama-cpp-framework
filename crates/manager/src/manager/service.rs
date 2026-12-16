@@ -3198,7 +3198,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let values = all.as_slice();
         for (key, value) in values {
             create_key_text(key).map_err(ManagerError::Invalid)?;
-            create_value_text(key, value).map_err(ManagerError::Invalid)?;
+            pai_core::checks::model_value_text(key, value).map_err(ManagerError::Invalid)?;
         }
         if !create_source_shape(from, values) {
             let label = model_label(&engine_file_text("models.ini"), profile);
@@ -8963,20 +8963,6 @@ fn create_key_text(key: &str) -> Result<(), pai_core::checks::Refusal> {
         });
     }
     Ok(())
-}
-
-/// The refusal of one value of a new model profile's source: the INI format has
-/// no escaping and a line ends at a newline, so a value that is blank, carries
-/// a space at an end or carries a control character names the key it sits under;
-/// a `;` or `#` is the existing `comment-markers` rule, naming the same key.
-fn create_value_text(key: &str, value: &str) -> Result<(), pai_core::checks::Refusal> {
-    if value.is_empty() || value.trim() != value || value.chars().any(|c| c.is_control()) {
-        return Err(pai_core::checks::Refusal {
-            key: "model-profile-bad-text",
-            values: vec![key.to_string()],
-        });
-    }
-    pai_core::checks::comment_markers(key, value)
 }
 
 /// The section the clone of `source` writes under the id `id`: the source's own

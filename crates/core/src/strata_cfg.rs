@@ -656,6 +656,53 @@ pub fn health_is_ready(body: &str) -> bool {
         == Some(true)
 }
 
+/// The save of Strata's model profile pool `new` over `old` (S7m1): it adds and removes no
+/// section (`strata-pool-sections`; create and delete own that), and every section it changes
+/// passes S5's model profile key and value checks and the text rule.
+pub fn models_file(new: &str, old: &str) -> Result<(), Refusal> {
+    if let Err(e) = ini::strict_sections(new) {
+        return Err(refusal("strata-pool-line", &[&e.section, &e.key]));
+    }
+    let new = ini::parse_sections(new);
+    let old = ini::parse_sections(old);
+    // Section ids match in any letter case, as the readers match them.
+    let ids = |sections: &[ini::Section]| {
+        let mut ids: Vec<String> = sections.iter().map(|s| s.id.to_ascii_lowercase()).collect();
+        ids.sort();
+        ids
+    };
+    if ids(&new) != ids(&old) {
+        return Err(refusal("strata-pool-sections", &[]));
+    }
+    for section in &new {
+        if old
+            .iter()
+            .any(|o| o.id.eq_ignore_ascii_case(&section.id) && o.keys == section.keys)
+        {
+            continue;
+        }
+        for (key, value) in &section.keys {
+            check_model_key(key)?;
+            check_model_value(key, value)?;
+            checks::model_value_text(key, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// The configuration values of a Shadow entry (S7m1): `same-as` and `enabled` are the save's own
+/// (`model-profile-stay-key`); any other key is a Shadow key and its value is judged by it.
+pub fn entry_values(values: &BTreeMap<String, String>) -> Result<(), Refusal> {
+    for (key, value) in values {
+        if matches!(key.as_str(), "same-as" | "enabled") {
+            return Err(refusal("model-profile-stay-key", &[key]));
+        }
+        check_shadow_key(key)?;
+        check_shadow_value(key, value)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "strata_cfg_tests.rs"]
 mod tests;

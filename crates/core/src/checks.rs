@@ -135,6 +135,9 @@ pub const KEYS: &[&str] = &[
     "strata-sampling-out-of-range",
     "strata-bind-interface-absent",
     "strata-log-move-failed",
+    "strata-pool-sections",
+    "strata-delete-files",
+    "strata-pool-line",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -345,6 +348,9 @@ impl Refusal {
                 strings::fill("strata-bind-interface-absent", &[&v(0)])
             }
             "strata-log-move-failed" => strings::fill("strata-log-move-failed", &[&v(0), &v(1)]),
+            "strata-pool-sections" => strings::t("strata-pool-sections"),
+            "strata-delete-files" => strings::fill("strata-delete-files", &[&v(0)]),
+            "strata-pool-line" => strings::fill("strata-pool-line", &[&v(0), &v(1)]),
             other => other.to_string(),
         }
     }
@@ -774,6 +780,16 @@ pub fn whole_number(key: &str, text: &str, range: &RangeInclusive<i32>) -> Resul
         "not-whole-number-in-range",
         &[&key, &text.trim(), range.start(), range.end()],
     ))
+}
+
+/// The text rule of a value a save writes into a model profile (S7m1): a value that is blank, has a
+/// space at an end or carries a control character is `model-profile-bad-text`, then the comment
+/// markers rule ([`comment_markers`]).
+pub fn model_value_text(key: &str, value: &str) -> Result<(), Refusal> {
+    if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
+        return Err(Refusal::new("model-profile-bad-text", &[&key]));
+    }
+    comment_markers(key, value)
 }
 
 /// No `;` or `#` in the value of `field`: the INI format has no escaping.
