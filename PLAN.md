@@ -143,10 +143,6 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
   unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
 - Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a
   non-empty models.ini (ARCHITECTURE.md "Shadows" calls it intended); confirm with the user.
-- `pai model-profile disable` under the manager (Linux, Windows) writes `models.ini.disabled`, a file the
-  manager refuses (docs agent, 2026-12-16, unverified): check whether the command still works there.
-- Unpinned (reviewer, 2026-12-16): the instance profile draw skipping a `models.ini` section in another letter
-  case; the new `Io` refusal of an instance profile create when `models.ini` cannot be read.
 - Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
 

@@ -26707,6 +26707,79 @@ fn step31_shadow_draw_skips_an_uppercase_model_profile_id() {
     );
 }
 
+/// Step 31 leftover (a), the case rule: the draw of a new instance profile's
+/// id skips a model profile id of `models.ini` whatever its letter case, as the
+/// Shadow's draw does. A hand-written `[0A1B2C3D]` is taken by a draw of
+/// `0a1b2c3d`, so the next draw is the answer.
+fn step31_instance_profile_draw_skips_an_uppercase_model_profile_id_body() {
+    s17a_seed(
+        "[lab]\nServerProfile = srv1\n",
+        "[0A1B2C3D]\ndisplay-name = Model\n",
+        false,
+    );
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        fakes::FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_id_random(fakes::Draws(&[[0x0a, 0x1b, 0x2c, 0x3d], [0x11, 0xaa, 0x22, 0xbb]]).call());
+    let id = m
+        .create_instance_profile_named(&Caller(":1.42".into()), "Edge", "srv1", "", None)
+        .expect("a new instance profile with a name");
+    assert_eq!(
+        id, "11aa22bb",
+        "step 31 (a): 0a1b2c3d is [0A1B2C3D] in models.ini in another case, so the next draw is taken"
+    );
+}
+
+#[test]
+fn step31_instance_profile_draw_skips_an_uppercase_model_profile_id() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::step31_instance_profile_draw_skips_an_uppercase_model_profile_id",
+        step31_instance_profile_draw_skips_an_uppercase_model_profile_id_body,
+    );
+}
+
+/// Step 31 leftover (a), the read rule: `models.ini` that cannot be read (here
+/// a directory of that name) refuses the create with the read's own error kind,
+/// before an id is drawn or any file is written. A file that cannot be read is
+/// never taken for an empty pool, so `instance-profiles.ini` is unchanged.
+fn step31_instance_profile_create_refuses_when_models_ini_is_unreadable_body() {
+    let sys = s17a_seed("[lab]\nServerProfile = srv1\n", "", false);
+    let pool_before = s17a_pool_of(&sys);
+    std::fs::remove_file(sys.join("models.ini")).expect("models.ini");
+    std::fs::create_dir(sys.join("models.ini")).expect("models.ini as a directory");
+    let expected = std::fs::read_to_string(sys.join("models.ini"))
+        .expect_err("a directory cannot be read as text")
+        .kind();
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        fakes::FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_id_random(fakes::Draws(&[[0x11, 0xaa, 0x22, 0xbb]]).call());
+    let answer = m.create_instance_profile_named(&Caller(":1.42".into()), "Edge", "srv1", "", None);
+    assert!(
+        matches!(answer, Err(ManagerError::Io(kind)) if kind == expected),
+        "step 31 (a): an unreadable models.ini refuses the create with the read's error kind"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        pool_before,
+        "step 31 (a): a refused create writes nothing to instance-profiles.ini"
+    );
+}
+
+#[test]
+fn step31_instance_profile_create_refuses_when_models_ini_is_unreadable() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::step31_instance_profile_create_refuses_when_models_ini_is_unreadable",
+        step31_instance_profile_create_refuses_when_models_ini_is_unreadable_body,
+    );
+}
+
 /// Step 31 review: the original of a Shadow must match its model profile's
 /// `models.ini` header exactly, as before the draw change made the draw ignore
 /// case. An original named in another case is refused as an unknown model is,
