@@ -3,8 +3,9 @@
 Criteria are numbered **90.n**; test names cite them so (`90.3`). No em-dashes anywhere. Three slices that
 ship apart, in this order: **90a** the instance page (90.1 to 90.8), **90b** the instance profile page's
 table and the word "configuration" (90.9 to 90.18), **90c** the same unified select for the server profile
-on the instance profile page (90.19 to 90.21, right after 90b, same file). Proposals for later are 90.22
-to 90.25 (not part of any slice).
+on the instance profile page (90.19 to 90.21, right after 90b, same file), **90f** the list is always
+drawn (90.22 to 90.29, user ruling 2026-12-16, after 90c). Proposals for later are 90.30 to 90.33 (not
+part of any slice; they were 90.22 to 90.25 before 90f took those numbers; no test cites them).
 Screenshots of the pages as they are now: `build/ux-review/90/` (`instance-*`, `ipage-*`, `fold-*`,
 measured with `build/ux-review/90/measure*.js`).
 
@@ -378,32 +379,157 @@ long at 320 px it wraps; it is not shortened. No key is retired.
   `scrollWidth` vs `clientWidth` probe on the section at 320 px. Run the matrix once, at the end of 90c.
 - Out of scope: any bff or manager change; the models table (90b); the profile rename and delete.
 
+## Slice 90f: the list is always drawn (user, 2026-12-16)
+
+User ruling, 2026-12-16: on this node there is one server profile, so the instance profile page showed the
+name as a link and no select (90.19 case (d)); the user did not find the control and chose "Show the list
+always". Extended the same day: "it holds for every list in the profile pages". The coordinator's call: the
+instance page's "Profile in use" follows (one layout on both pages). The designer's reason: a control that
+appears only when the pool grows teaches nothing about the product and hides where the switch will be; a
+select with its one value selected and a dimmed button says "this is the choice, and it is the only one"
+with no sentence (1.3.1 Info and Relationships:
+https://www.w3.org/WAI/WCAG22/Understanding/info-and-relationships; 3.2.4 Consistent Identification:
+https://www.w3.org/WAI/WCAG22/Understanding/consistent-identification).
+
+**90.22 The rule.** A list that **switches a value the page already has** (a select with a current value, a
+button that writes it) is drawn whenever its pool was read, whatever the pool holds: the select with the
+current value selected, its action button `aria-disabled="true"` (never native `disabled`, 90.3), the link
+that sat under it. Not drawn when the pool read failed, is still being read (case (e): nothing, no flash),
+or holds no named profile at all and nothing is in use. A pool of one is therefore the same layout as a pool
+of ten. The select itself stays enabled (it opens, shows the one option, closes); only a write in flight
+makes it `aria-disabled`, as 90.3 says.
+
+**90.23 Instance page (`fe/src/InstanceProfileSection.tsx`, `showSwitch` ~204, the name `p` at ~275).**
+- `showSwitch` becomes: the pool was read (`'ids' in pool`) and the select would hold at least one option
+  (a named profile, or the running one listed, its name unread included). Today it is `others.length > 0`.
+- Cases that change: **(d) no other named profile**: the select shows the running profile selected (its name
+  or `name-unread`), the button off, the hint, the link `instance-profile-open`; the name `p` link is not
+  drawn. Also: the pool holds only unnamed others, or only the running one, or one named profile while the
+  instance runs none (then the select holds that one with the choose option selected: case (b)).
+- Cases kept: **(d) pool read failed**: as today (the running profile as its name link, no select, no button,
+  no Open link). **(e)** pool pending: nothing. **(b)** and **(c)** unchanged. The stand-in rules of 90.2 and
+  28 V2b (a profile with no name is not offered; the current one shows `name-unread`) are unchanged.
+- The names-failed line for unnamed others (`unnamedOthers`, ~206) keeps its words and its condition ("no
+  OTHER named profile is left to offer"), computed from `others.length === 0`, no longer from the select's
+  absence; it still sits after the field.
+
+**90.24 Instance profile page (`fe/src/InstanceProfilePage.tsx`, `showSelect` ~840, the name `p` ~929, the
+select branch ~954).**
+- `showSelect` becomes: the pool was read (`rows !== null`) and the select would hold at least one option.
+  Today it is `rows !== null && others.length > 0`.
+- Changed: **(d) no other named server profile** (one profile, or the others unnamed): the select shows the
+  one in use selected, the button off, the hint, `instance-profile-server-open`; no name `p`. Also the
+  pool of exactly the one in use when `runs` names a server profile the pool has.
+- Kept: **(d) pool read failed** (the section's `failed` line, the in-use name link or `instance-server-none`
+  as today); **(e)** pending (`awaiting`): nothing; **(b)** `runs` empty or not in the pool with one profile in
+  the pool: the select holds that one with `instance-profile-server-choose` selected, the button off
+  (unchanged: it was drawn already). `runs` empty and an empty pool: nothing is drawn but the failed or
+  none line as today (`instance-server-none`), because the select would hold only a choose option.
+- `unnamedLeft`/names-failed: as 90.23.
+
+**90.25 Inventory of every list on the profile pages** (grep `<select` in `fe/src`, 2026-12-16).
+
+| Where (file, component) | Today | 90f |
+| --- | --- | --- |
+| `InstanceProfileSection.tsx` Profile in use (instance page) | hidden with no other named profile, replaced by a name link | **changes**, 90.23 |
+| `InstanceProfilePage.tsx` Server profile in use (~962) | hidden with no other named server profile, replaced by a name link | **changes**, 90.24 |
+| `InstanceProfilePage.tsx` Add a model profile (~1870) | drawn with one option (the choose option plus it); with none the sentence `instance-profile-models-add-none` and a link | **no change**: it picks a thing to add, there is no current value, and with zero options there is nothing to select |
+| `InstanceProfileModelEntry.tsx` Copy from (~767, in the copy panel) | the panel is offered only when another entry exists (`others.length > 0`, ~2056) | **no change**: the source must differ from this entry (copying onto itself is meaningless), so with no other entry the list would hold zero options |
+| `Instances.tsx` Instance profile of the new-instance form (~1492) | drawn with one or more options; none: the sentence `instance-profiles-failed` or the pool's failure | **no change**: a first choice, no current value; one option is already drawn |
+| `InstanceProfiles.tsx` Server profile of the new-instance-profile form (~1032) | drawn with one or more; none: `instance-profile-no-server` with the link | **no change**, same reason |
+| `NewModelProfile.tsx` and `StartFrom.tsx` Copy from (new model profile, new instance profile, new configuration) | the Copy radio and its select are not drawn when no profile exists to copy (`rows.length > 0`, `showCopy`) | **no change**: a source other than none; zero options. With one it is drawn already |
+| `Field.tsx` enum fields (model and server profile pages) | always drawn | no change |
+| `TensorPlacement.tsx`, `HfSearch.tsx` | always drawn | no change |
+
+**90.26 Where the rule does not apply, and why.** A list whose only purpose is to pick something **other
+than** the current value (the copy sources) or to make a **first** choice (the add and create forms) and
+that has **zero** options to offer is not drawn: the sentence that says why, with its way out, stays
+(`instance-profile-models-add-none`, `instance-profile-no-server`, `instance-profiles-failed`). A
+disabled select with no option says nothing a sentence does not say better, and "choose" over an empty
+list is a dead end (1.3.1 and 3.3.2 Labels or Instructions:
+https://www.w3.org/WAI/WCAG22/Understanding/labels-or-instructions). With **one** option these lists are
+already drawn; nothing changes. The two switchers (90.23, 90.24) are the only lists that carry a current
+value and a write.
+
+**90.27 Words (strings).** No key is added, changed or retired: `instance-profile-switch-label`,
+`-switch`, `-open`, `-hint` and the `instance-profile-server-*` keys are used as they are. The name `p`
+and its link are gone in the cases of 90.23 and 90.24 (the Open link carries the destination).
+**Hint on why the button is off with one profile: none.** The button is off in every pool whenever the
+select shows the current value (90.3), so a line for one case would make the layouts differ, against the
+user's ruling ("the same layout whatever the pool holds"); the select with one option already says there is
+nothing else, and "Switch profile, button, dimmed" is what a screen reader says in every off state. If the
+user finds it unclear after use, the proposal is one muted line `instance-profile-switch-only` "This is the
+only instance profile." (and `instance-profile-server-switch-only` "This is the only server profile."),
+shown only with one option, `aria-describedby` of the button; not part of 90f.
+
+**90.28 Tests to amend (red first, then green).** Each pins the old (d); change to the new behaviour (the
+select with its one option selected, the button `aria-disabled`, the Open link drawn, no name link) and keep
+every pin of the failed and pending cases.
+- `InstanceProfileSwitch90a.test.tsx`: `90.2 (d): with no other profile named...` (~333) rewritten as the new
+  (d): select with one option, selected; button off, press sends nothing; Open link present; add a pool of
+  exactly one profile and a pool with the running one plus unnamed others (names-failed stays after the
+  field). The `pool failed` test (~322) stays.
+- `InstanceProfiles5.test.tsx`: `26.13: the field shows only when another instance profile exists` (~455)
+  becomes "the field shows with a pool of the one it runs".
+- `InstanceProfileServerSwitch90c.test.tsx`: `90.19 (d): when no other server profile has a name` (~243)
+  and `90.19 (d, the section line)` (~416: names-failed after the field, not after a name link). The pool
+  failed test (~220) and (e) (~262) stay.
+- `InstanceProfiles2.test.tsx`: `26.6, 17d2.3` (~485 to 512) becomes the pool-of-one select case.
+- `NamesPagesV2dRest.test.tsx` (~377 to 425): the `90.19 (d)` block now expects the select, one option
+  (the one in use), the Open link drawn, one Read again and one status line unchanged.
+- Grep to find the rest, in `NamesPagesV2b2.test.tsx`, `InstanceProfileSection35.test.tsx`,
+  `NotConverged30Instance.test.tsx`, `Boot.test.tsx`, `DownloadRefusal44b.test.tsx`: any fixture with a pool
+  of one (`instanceProfiles: [POOL[0]]`, `serverProfiles: [SERVERS[0]]`, names null on the others) that asserts
+  `queryByRole('combobox')` null or a name link in the section. New: 90.22 (one test per page: a pool of
+  one draws the select, `selectedOptions` length one, the button `aria-disabled`, a press sends nothing, and
+  the layout (label, select, button in one `.field-control`, hint, link) is the same as with three), and 90.22
+  (the failed pool still draws the name link only).
+- `InstanceProfileSwitch90aUx.test.ts` and `InstanceProfileServerSwitch90cUx.test.ts` (they pin the
+  states' expects): add the new states below.
+- The add and copy lists (90.25 "no change") get no new test; their existing pins must stay green.
+
+**90.29 UX states, stub, `fe/DESIGN.md`.**
+- Stub (`fe/ux/stub.py`, not touched by this brief: another tester is editing it for brief 91, so the 90f
+  tester adds this after): a knob that makes `GET /api/profiles/instance` and `GET /api/profiles/server`
+  answer one row each (the stub's `default` and the one the opened page uses), e.g. `/__set?pool=one`.
+- UX check (`fe/ux/check.js`): two new states, `instance-profile-switch-one` (`session=admin`,
+  `#/instances/default`, pool one: the select labelled `instance-profile-switch-label` has one option, the
+  button `aria-disabled="true"`, the `instance-profile-open` link, no `section > p:has(> a)`) and
+  `instance-profile-server-one` (`#/profiles/instance/coder`, the same with the server profile). Both at 1280
+  and 320 px, light and dark, three engines, axe clean, no sideways scroll, a `scrollWidth` vs
+  `clientWidth` probe on the section at 320 px, and a probe that the select's and the button's boxes equal
+  those of the states with several profiles (same 40 px, same wrap). Existing states keep their expects.
+  Run the full matrix once, at the end of 90f.
+- Out of scope: any bff or manager change; the add and copy lists; the hint of 90.27's proposal.
+- `fe/DESIGN.md`: rows 72 and 73 of section 2.1 say the select is drawn with one profile too (edited with
+  this brief).
+
 ## Proposals for later (the designer's review of the instance page; not in 90a or 90b)
 
 Ranked by what helps the user, from `instance-1280-light.png` and `instance-320-light.png`. What is already
 good and to be kept: the gap above each section is the same 40 px (measured), the header's one-row actions,
 the 40 px controls, nothing scrolls sideways at 320 px.
 
-**90.22 (recommend later) Show what a switch brings.** The user picks a profile by a name only. The
+**90.30 (recommend later) Show what a switch brings.** The user picks a profile by a name only. The
 pool read already returns `server`, `models` and `shadowCount` per row (brief 89.1) and
 `readInstanceProfileIds` throws them away. One muted line under the hint, for the chosen profile: "Server
 profile {0}, {1} configurations." (the server profile linked to its page), updating with the select. A
 relation shown where the choice is made (principle 9) and a check before the press. Needs
 `readInstanceProfileIds` to keep the rows (used by two other pages) and the three-engine pass.
 
-**90.23 (recommend later) Order of the settings.** Today: header, Start at boot, Instance tags, Instance
+**90.31 (recommend later) Order of the settings.** Today: header, Start at boot, Instance tags, Instance
 profile, Address. What the instance runs and where it listens are the consequential settings; tags are
 labels. Proposed: Start at boot (it sits with Start/Stop), Instance profile, Address, Instance tags last.
 It is a pure reorder with no design risk but it rewrites the tab-order assertions of `InstancePage`,
 `Boot`, `Instance*` tests; ship it alone.
 
-**90.24 (later, small) "Show log" is alone on its line**, 40 px under the run buttons, at both widths.
+**90.32 (later, small) "Show log" is alone on its line**, 40 px under the run buttons, at both widths.
 It belongs with the state line ("State: Running" and "Show log" on one row, the link at the end), which
 removes one row of the header and the orphaned link. CSS and one reorder in `InstancePage.tsx`.
 
-**90.25 (later, small) "Save address" sits in the label column** (x 288), the one action in the page
+**90.33 (later, small) "Save address" sits in the label column** (x 288), the one action in the page
 that is not under its controls (x 552): the Switch button, the tag add and the checkbox are all in the
 controls column. Move the button under the Port row in the controls column. CSS only.
 
-Order: 90a, then 90b (where the user sees the new word), then 90c; the proposals above when the page is
+Order: 90a, then 90b (where the user sees the new word), then 90c, then 90f; the proposals above when the page is
 next opened for work.

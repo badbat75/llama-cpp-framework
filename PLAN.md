@@ -149,6 +149,11 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
+- 90f (user, 2026-12-16: "vale per tutte le liste nei vari profili"): a list that switches a value the page
+  already has is drawn whenever its pool was read, even with one profile: current value selected, button
+  aria-disabled, Open link (90.22-90.29). Only the instance page's "Profile in use" and the instance profile
+  page's "Server profile in use" carry a current value; the add and copy pickers keep their sentence at zero
+  options (90.26).
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not
