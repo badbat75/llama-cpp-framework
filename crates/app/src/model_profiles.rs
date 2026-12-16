@@ -527,6 +527,11 @@ pub struct ModelProfile {
     /// (`common_base_params_to_speculative` forces its size to 0), and llama-bench
     /// has no such option.
     pub moe_cache_mib: Option<i32>,
+    /// Share of the MoE cache misses the CPU computes instead of uploading them
+    /// (--moe-cache-cpu-share, llama.cpp v1.0.0+, EXPERIMENTAL upstream), a fraction
+    /// from 0 to 1. `None` = omit the flag (llama.cpp's own 0: upload every miss).
+    /// It acts only with a MoE cache (`moe_cache_mib` above 0).
+    pub moe_cache_cpu_share: Option<f64>,
     /// Run an operation on the GPU even though its WEIGHTS sit in host memory
     /// (--op-offload / --no-op-offload). `None` = omit the flag, llama.cpp's own
     /// default (on); a tri-state like `reasoning_preserve`, since `Some(false)`
@@ -760,6 +765,7 @@ impl Default for ModelProfile {
             n_cpu_moe: None,
             n_cpu_ffn: None,
             moe_cache_mib: None,
+            moe_cache_cpu_share: None,
             op_offload: None,
             repack: None,
             no_host: false,
@@ -889,6 +895,10 @@ impl ModelProfile {
             n_cpu_moe: k.get("n-cpu-moe").and_then(|v| ini::parse_int(v)),
             n_cpu_ffn: k.get("n-cpu-ffn").and_then(|v| ini::parse_int(v)),
             moe_cache_mib: k.get("moe-cache-mib").and_then(|v| ini::parse_int(v)),
+            moe_cache_cpu_share: k
+                .get("moe-cache-cpu-share")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite()),
             op_offload: flag("op-offload"),
             repack: flag("repack"),
             no_host: flag_is_on("no-host"),
@@ -2306,6 +2316,13 @@ pub fn render_section(p: &ModelProfile) -> String {
     );
     out.push_str("; the experts of one token (the Models page names that minimum).\r\n");
     emit_i32(&mut out, "moe-cache-mib", p.moe_cache_mib);
+    out.push_str(
+        "; moe-cache-cpu-share (llama.cpp v1.0.0+, experimental) = a fraction from 0 to 1\r\n",
+    );
+    out.push_str(
+        "; of the MoE cache misses the CPU computes instead of uploading. Only with moe-cache-mib.\r\n",
+    );
+    emit_f64(&mut out, "moe-cache-cpu-share", p.moe_cache_cpu_share);
     out.push_str(
         "; op-offload = false stops llama.cpp from running an operation on the GPU when\r\n",
     );

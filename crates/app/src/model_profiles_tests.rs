@@ -652,6 +652,101 @@ fn render_omits_split_keys_when_empty() {
     assert!(!value_lines.iter().any(|l| l.starts_with("tensor-split =")));
 }
 
+// `moe-cache-cpu-share` (brief 94) is written only when set, and reads back as
+// the same number: a share of 0.25 is the value that must not come back as
+// "absent" or as another number.
+#[test]
+fn b94_render_writes_the_moe_cache_cpu_share_only_when_set() {
+    let with = ModelProfile {
+        id: "m".into(),
+        model: r"C:\models\m.gguf".into(),
+        moe_cache_cpu_share: Some(0.25),
+        ..Default::default()
+    };
+    let ini = render_section(&with);
+    assert!(ini.contains("moe-cache-cpu-share = 0.25\r\n"), "{ini}");
+
+    let without = ModelProfile {
+        id: "m".into(),
+        model: r"C:\models\m.gguf".into(),
+        ..Default::default()
+    };
+    let ini = render_section(&without);
+    let value_lines: Vec<&str> = ini
+        .lines()
+        .filter(|l| !l.trim_start().starts_with(';'))
+        .collect();
+    assert!(
+        !value_lines
+            .iter()
+            .any(|l| l.starts_with("moe-cache-cpu-share =")),
+        "{ini}"
+    );
+}
+
+// Review pin (green guard expected once the save refuses it): a share outside
+// 0 to 1 is refused at the save, as the manager refuses it. Both ends.
+#[test]
+fn b94_review_the_save_refuses_a_moe_cache_cpu_share_outside_0_to_1() {
+    for v in [1.5, -0.1] {
+        let p = ModelProfile {
+            moe_cache_cpu_share: Some(v),
+            ..valid()
+        };
+        let err = validate_for_save(&p).expect_err(&v.to_string());
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{v}");
+    }
+}
+
+// Review pin (green guard): a share the INI reader cannot take as a number
+// reads as absent, not as a value; 0 and 1 are the ends of the range and do
+// read back as themselves.
+#[test]
+fn b94_review_from_section_reads_a_bad_share_as_absent_and_the_ends_as_themselves() {
+    for raw in ["0,5", "NaN", "inf"] {
+        let text = format!("[m]\r\nmodel = m.gguf\r\nmoe-cache-cpu-share = {raw}\r\n");
+        let sections = ini::parse_sections(&text);
+        assert_eq!(
+            ModelProfile::from_section(&sections[0]).moe_cache_cpu_share,
+            None,
+            "{raw}"
+        );
+    }
+    for (raw, v) in [("0", 0.0), ("1", 1.0)] {
+        let text = format!("[m]\r\nmodel = m.gguf\r\nmoe-cache-cpu-share = {raw}\r\n");
+        let sections = ini::parse_sections(&text);
+        assert_eq!(
+            ModelProfile::from_section(&sections[0]).moe_cache_cpu_share,
+            Some(v),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
+fn b94_the_moe_cache_cpu_share_reads_back_from_its_rendered_section() {
+    let original = ModelProfile {
+        id: "m".into(),
+        model: r"C:\models\m.gguf".into(),
+        moe_cache_cpu_share: Some(0.25),
+        ..Default::default()
+    };
+    let sections = ini::parse_sections(&render_section(&original));
+    let parsed = ModelProfile::from_section(&sections[0]);
+    assert_eq!(parsed.moe_cache_cpu_share, Some(0.25));
+
+    let bare = ModelProfile {
+        id: "m".into(),
+        model: r"C:\models\m.gguf".into(),
+        ..Default::default()
+    };
+    let sections = ini::parse_sections(&render_section(&bare));
+    assert_eq!(
+        ModelProfile::from_section(&sections[0]).moe_cache_cpu_share,
+        None
+    );
+}
+
 /// The `model` key is written only when the profile has a model (M3b review
 /// D1). A profile whose source is the Hugging Face pick leaves the key out
 /// entirely: a blank `model =` beside `hf-repo` reads back as a second
@@ -833,6 +928,7 @@ fn full_model_profile() -> ModelProfile {
         n_cpu_moe: Some(12),
         n_cpu_ffn: Some(4),
         moe_cache_mib: Some(6144),
+        moe_cache_cpu_share: Some(0.25),
         // Some(false): the one value that changes the launch
         // (--no-op-offload), so the one that must not collapse into "absent".
         op_offload: Some(false),
