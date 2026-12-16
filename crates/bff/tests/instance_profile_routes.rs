@@ -4236,3 +4236,121 @@ async fn s89_1_a_profile_without_entries_counts_zero() {
         reply.body
     );
 }
+
+// ── STEP 34 slice b: renaming a Shadow on the entry save ────────────────
+
+/// s34b_1: `"display-name"` in the save's values is handed to the manager
+/// unchanged, beside the other keys, and the save is asked for the Shadow's id.
+#[tokio::test]
+async fn s34b_1_a_display_name_in_the_save_is_forwarded_to_the_manager() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (entry, _) = app.entry("alpha", SHADOW).await;
+    assert_eq!(entry.status, StatusCode::OK, "{}", entry.body);
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            SHADOW,
+            &json!({
+                "values": { "display-name": "Alpha renamed", "n-gpu-layers": "7" },
+                "revision": entry.revision()
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let (profile, model, values, _) = app.last_save();
+    assert_eq!((profile.as_str(), model.as_str()), ("alpha", SHADOW));
+    assert!(
+        values.contains(&("display-name".to_string(), "Alpha renamed".to_string())),
+        "the new name is forwarded: {values:?}"
+    );
+    assert!(
+        values.contains(&("n-gpu-layers".to_string(), "7".to_string())),
+        "the other keys are forwarded too: {values:?}"
+    );
+}
+
+/// s34b_2: the 2xx answer of a rename carries the revision of the entry read
+/// back after the write, the same one a read of the renamed entry gives.
+#[tokio::test]
+async fn s34b_2_a_rename_answers_the_revision_read_back_after_the_write() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = with_shadow_pool();
+    let app = app_for(fixture);
+    let (entry, _) = app.entry("alpha", SHADOW).await;
+    let sent = entry.revision();
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            SHADOW,
+            &json!({
+                "values": { "display-name": "Alpha renamed" },
+                "revision": sent
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let (after, _) = app.entry("alpha", SHADOW).await;
+    assert_ne!(reply.revision(), sent, "the rename moves the revision");
+    assert_eq!(
+        reply.revision(),
+        after.revision(),
+        "the answer is the revision the entry read gives after the rename"
+    );
+}
+
+/// s34b_3: a name another entry of the profile holds is the manager's 409
+/// `profile-name-taken`, on the `name` field the form marks.
+#[tokio::test]
+async fn s34b_3_a_rename_to_a_taken_name_is_409_on_the_name_field() {
+    let fixture = Fixture::default()
+        .with_pool()
+        .set_entry_fails(ClientError::Invalid(Refusal {
+            key: "profile-name-taken",
+            values: vec!["Alpha two".to_string()],
+        }));
+    let app = app_for(fixture);
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "display-name": "Alpha two" },
+                "revision": entry.revision()
+            }),
+        )
+        .await;
+    reply.assert_error_field(
+        StatusCode::CONFLICT,
+        "profile-name-taken",
+        &["Alpha two"],
+        "name",
+    );
+}
+
+/// s34b_4: a name the rules refuse (a space here, outside the Shadow charset)
+/// is the manager's 422 `invalid-model-profile-id`, on the `name` field.
+#[tokio::test]
+async fn s34b_4_a_rename_to_an_invalid_name_is_422_on_the_name_field() {
+    let fixture = Fixture::default()
+        .with_pool()
+        .set_entry_fails(ClientError::Invalid(Refusal {
+            key: "invalid-model-profile-id",
+            values: vec!["Alpha tuned".to_string()],
+        }));
+    let app = app_for(fixture);
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "display-name": "Alpha tuned" },
+                "revision": entry.revision()
+            }),
+        )
+        .await;
+    reply.assert_refused("invalid-model-profile-id", &["Alpha tuned"], "name");
+}

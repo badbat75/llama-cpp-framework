@@ -1015,7 +1015,10 @@ async fn save_entry(
     });
     match tokio::time::timeout(write_timeout, task).await {
         Ok(Ok(Ok(doc))) => json_response(&doc),
-        Ok(Ok(Err(failure))) => write_failure(&sessions, &session, failure, state.sent()),
+        Ok(Ok(Err(failure))) => match names::name_refusal(&failure) {
+            Some(answer) => answer,
+            None => write_failure(&sessions, &session, failure, state.sent()),
+        },
         Err(_) => timeout_answer(
             state.timed_out(),
             json_response(&save_answer(

@@ -150,6 +150,14 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
 - 90c: the same select for the server profile switch on the instance profile page (90.19-90.21).
+- Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
+  InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
+  switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not
+  reproducible in jsdom; `useLayoutEffect` would close it. Take it with a test that can drive the window, or
+  leave it.
+- 90e (designer, 90c review, coordinator's call): on the instance profile page, while a different server
+  profile is chosen, "Open this server profile" follows the chosen one; the switch's status line sits in the field
+  column; the Open link on the select's row after the button at wide widths (wraps at 320 px).
 - 90d (designer, 90a review, coordinator's call): on the instance page the status line after a switch sits
   inside the field's column, under the hint and above the "Open" link; the select gets a minimum width
   (about 12rem, keeping max-width 100%); a smaller gap between the hint and the link.
@@ -172,8 +180,8 @@ creation, unique case-insensitively against the profile's other entries; right `
 running instance serves the new name after its restart, like any entry save; the gateway's list follows the
 render within its 5 s pull).
 
-- 34a manager: the rename in the entry save, with the refusals (service tests).
-- 34b bff: the key forwarded, 409 `profile-name-taken` and 422 `invalid-model-profile-id` with `field: "name"`.
+- 34b left (reviewer, 2026-12-16): a bff pin that a non-name refusal on the entry save keeps its own field;
+  `names::name_refusal`'s doc comment (names.rs ~152) to name the entry save.
 - 34c web UI (brief 91): the name as an editable field of the entry form, saved with Save, with the clients
   warning; the model profile page's rename warnings (`model-profile-name-warning*`,
   `model-profile-name-saved-restart`) are wrong since Shadows (a model profile rename moves no served name).
