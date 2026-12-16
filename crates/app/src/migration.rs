@@ -259,6 +259,7 @@ fn move_placement_keys(
     let refused = |e: pai_core::client::ClientError| e.text();
     let profiles = b.instance_profile_list().map_err(refused)?;
     let names = b.profile_names().map_err(refused)?;
+    let rows = b.server_profiles().map_err(refused)?;
     // The manager draws the id of a profile it creates (M7), so the profile is
     // found by its display name, or by the id `unassigned` an older tree wrote.
     let found = names
@@ -274,7 +275,7 @@ fn move_placement_keys(
     let id = match found {
         Some(id) => id,
         None => {
-            let server = default_server(&names)
+            let server = default_server(&names, &rows)
                 .ok_or_else(|| crate::strings::t("import-no-server-profile"))?;
             b.create_instance_profile_named(unassigned, &server, "")
                 .map_err(refused)?
@@ -319,10 +320,18 @@ fn move_placement_keys(
 }
 
 /// The server profile a new `unassigned` runs on: the one named `default`, else
-/// the one whose id is `default`, else the first listed (M7).
-fn default_server(names: &[pai_core::client::ProfileName]) -> Option<String> {
-    let servers: Vec<&pai_core::client::ProfileName> =
-        names.iter().filter(|n| n.kind == "server").collect();
+/// the one whose id is `default`, else the first listed (M7). A profile of another
+/// engine is no choice (S7m2: until the Strata pages exist, S7w, the rows of llama.cpp only).
+fn default_server(
+    names: &[pai_core::client::ProfileName],
+    rows: &[pai_core::client::ServerProfileInfo],
+) -> Option<String> {
+    let llama = pai_core::engine::Engine::LlamaCpp.name();
+    let servers: Vec<&pai_core::client::ProfileName> = names
+        .iter()
+        .filter(|n| n.kind == "server")
+        .filter(|n| !rows.iter().any(|row| row.id == n.id && row.engine != llama))
+        .collect();
     servers
         .iter()
         .find(|n| n.name == "default")

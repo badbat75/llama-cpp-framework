@@ -82,7 +82,7 @@ fn m1_1_every_profile_gets_an_id() {
         "[old-inst]\nName = Inst\n",
     );
     let mut random = source(&[ID_A, ID_B, ID_C]);
-    let map = draw_map(dir.path(), &mut random).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut random).expect("draw");
     assert_eq!(names(&map.server), ["old-server"]);
     assert_eq!(names(&map.model), ["old-model"]);
     assert_eq!(names(&map.instance), ["old-inst"]);
@@ -104,7 +104,7 @@ fn m1_2_dry_source_refuses_and_writes_no_map() {
         "[Server]\nName = Old\n",
     );
     let mut random = source(&[]);
-    assert!(draw_map(dir.path(), &mut random).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut random).is_err());
     assert!(!dir.path().join("rekey-map.ini").exists());
 }
 
@@ -117,9 +117,11 @@ fn m1_3_second_call_answers_the_same_ids() {
         "server@old-server.ini",
         "[Server]\nName = Old\n",
     );
-    let first = draw_map(dir.path(), &mut source(&[ID_A])).expect("first draw");
+    let first =
+        draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).expect("first draw");
     let text = read(&dir.path().join("rekey-map.ini"));
-    let second = draw_map(dir.path(), &mut source(&[ID_B])).expect("second draw");
+    let second = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_B]))
+        .expect("second draw");
     assert_eq!(second, first);
     assert_eq!(read(&dir.path().join("rekey-map.ini")), text);
 }
@@ -144,7 +146,7 @@ fn m1_4_existing_map_is_extended_not_redrawn() {
         "server@new-server.ini",
         "[Server]\nName = New\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_A])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).expect("draw");
     assert_eq!(map.server.len(), 2);
     assert!(map
         .server
@@ -164,7 +166,12 @@ fn m1_5_draw_clashing_with_an_existing_id_is_drawn_again() {
         "[Server]\nName = Old\n",
     );
     put(dir.path(), "server@1a2b3c4d.ini", "[Server]\nName = Held\n");
-    let map = draw_map(dir.path(), &mut source(&[ID_A, ID_B])).expect("draw");
+    let map = draw_map(
+        dir.path(),
+        &dir.path().join("strata"),
+        &mut source(&[ID_A, ID_B]),
+    )
+    .expect("draw");
     assert_eq!(
         map.server,
         vec![("old-server".to_string(), "5e6f7a8b".to_string())]
@@ -178,7 +185,12 @@ fn m1_6_map_own_draws_are_checked() {
     let dir = tempfile::tempdir().expect("tempdir");
     put(dir.path(), "server@old-a.ini", "[Server]\nName = A\n");
     put(dir.path(), "server@old-b.ini", "[Server]\nName = B\n");
-    let map = draw_map(dir.path(), &mut source(&[ID_A, ID_A, ID_B])).expect("draw");
+    let map = draw_map(
+        dir.path(),
+        &dir.path().join("strata"),
+        &mut source(&[ID_A, ID_A, ID_B]),
+    )
+    .expect("draw");
     let ids: BTreeSet<&str> = map.server.iter().map(|(_, id)| id.as_str()).collect();
     assert_eq!(map.server.len(), 2);
     assert_eq!(ids, BTreeSet::from(["1a2b3c4d", "5e6f7a8b"]));
@@ -191,7 +203,7 @@ fn m1_7_draw_is_checked_against_its_own_kind_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     put(dir.path(), "server@1a2b3c4d.ini", "[Server]\nName = Held\n");
     put(dir.path(), "models.ini", "[old-model]\nmodel = a.gguf\n");
-    let map = draw_map(dir.path(), &mut source(&[ID_A])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).expect("draw");
     assert_eq!(
         map.model,
         vec![("old-model".to_string(), "1a2b3c4d".to_string())]
@@ -209,7 +221,7 @@ fn m1_8_nothing_to_map_writes_no_file() {
         "instance-profiles.ini",
         "[0a0b0c0d]\nName = Held\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[])).expect("draw");
     assert_eq!(map, RekeyMap::default());
     assert!(!dir.path().join("rekey-map.ini").exists());
 }
@@ -224,7 +236,7 @@ fn m1_9_generated_ids_are_not_mapped() {
         "server@old-server.ini",
         "[Server]\nName = Old\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_B])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_B])).expect("draw");
     assert_eq!(names(&map.server), ["old-server"]);
     assert_eq!(map.server[0].1, "5e6f7a8b");
 }
@@ -240,7 +252,12 @@ fn m1_10_instance_entries_add_no_id() {
         "instance-profiles.ini",
         "[old-inst]\nName = Inst\n[old-inst/old-model]\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_A, ID_B])).expect("draw");
+    let map = draw_map(
+        dir.path(),
+        &dir.path().join("strata"),
+        &mut source(&[ID_A, ID_B]),
+    )
+    .expect("draw");
     assert_eq!(names(&map.instance), ["old-inst"]);
     assert_eq!(names(&map.model), ["old-model"]);
 }
@@ -254,7 +271,7 @@ fn m1_11_global_section_is_not_mapped() {
         "models.ini",
         "[*]\nctx-size = 4096\n[old-model]\nmodel = a.gguf\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_A])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).expect("draw");
     assert_eq!(names(&map.model), ["old-model"]);
 }
 
@@ -273,7 +290,12 @@ fn m1_12_unreadable_pool_refuses_and_writes_nothing() {
     )
     .expect("write fixture");
     let before = entries(dir.path());
-    assert!(draw_map(dir.path(), &mut source(&[ID_A, ID_B])).is_err());
+    assert!(draw_map(
+        dir.path(),
+        &dir.path().join("strata"),
+        &mut source(&[ID_A, ID_B])
+    )
+    .is_err());
     assert_eq!(entries(dir.path()), before);
 }
 
@@ -291,7 +313,7 @@ fn m1_13_malformed_map_refuses_and_is_left_alone() {
         "rekey-map.ini",
         "[server]\nold-server = NOT-AN-ID\n",
     );
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert_eq!(
         read(&dir.path().join("rekey-map.ini")),
         "[server]\nold-server = NOT-AN-ID\n"
@@ -310,7 +332,7 @@ fn m1_14_map_with_a_clash_refuses_and_is_left_alone() {
         "rekey-map.ini",
         "[server]\nold-a = 0a0b0c0d\nold-b = 0a0b0c0d\n",
     );
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert_eq!(
         read(&dir.path().join("rekey-map.ini")),
         "[server]\nold-a = 0a0b0c0d\nold-b = 0a0b0c0d\n"
@@ -336,7 +358,7 @@ fn m1_15_failed_write_leaves_no_map() {
     let before = entries(dir.path());
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).expect("chmod");
     let _restore = Writable(dir.path().to_path_buf());
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert_eq!(entries(dir.path()), before);
 }
 
@@ -352,7 +374,12 @@ fn m1_16_case_clashing_names_are_left_unmapped() {
         "models.ini",
         "[Qwen]\nmodel = a.gguf\n[qwen]\nmodel = b.gguf\n[old-ok]\nmodel = c.gguf\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_A, ID_B])).expect("draw");
+    let map = draw_map(
+        dir.path(),
+        &dir.path().join("strata"),
+        &mut source(&[ID_A, ID_B]),
+    )
+    .expect("draw");
     assert_eq!(names(&map.model), ["old-ok"]);
     assert!(is_generated_id(&map.model[0].1));
 }
@@ -366,7 +393,7 @@ fn m1_17_bom_in_a_pool_refuses_and_writes_nothing() {
         "models.ini",
         "\u{feff}[old-model]\nmodel = a.gguf\n",
     );
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert!(!dir.path().join("rekey-map.ini").exists());
 }
 
@@ -379,7 +406,7 @@ fn m1_18_bom_in_a_server_profile_refuses_and_writes_nothing() {
         "server@old-server.ini",
         "\u{feff}[Server]\nName = Old\n",
     );
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert!(!dir.path().join("rekey-map.ini").exists());
 }
 
@@ -388,7 +415,7 @@ fn m1_18_bom_in_a_server_profile_refuses_and_writes_nothing() {
 fn m1_19_bom_in_the_instance_pool_refuses_and_writes_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     put(dir.path(), "instance-profiles.ini", "\u{feff}[old-inst]\n");
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert!(!dir.path().join("rekey-map.ini").exists());
 }
 
@@ -403,7 +430,7 @@ fn m1_21_invalid_server_ids_are_not_mapped() {
         "server@old-server.ini",
         "[Server]\nName = Old\n",
     );
-    let map = draw_map(dir.path(), &mut source(&[ID_B])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_B])).expect("draw");
     assert_eq!(names(&map.server), ["old-server"]);
 }
 
@@ -418,7 +445,7 @@ fn m1_22_duplicated_old_key_refuses_and_is_left_alone() {
     );
     let text = "[server]\nold-server = 0a0b0c0d\nold-server = 1a2b3c4d\n";
     put(dir.path(), "rekey-map.ini", text);
-    assert!(draw_map(dir.path(), &mut source(&[ID_A])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).is_err());
     assert_eq!(read(&dir.path().join("rekey-map.ini")), text);
 }
 
@@ -432,7 +459,7 @@ fn m1_23_stale_temp_file_does_not_stop_the_run() {
         "[Server]\nName = Old\n",
     );
     put(dir.path(), "rekey-map.ini.tmp", "junk");
-    let map = draw_map(dir.path(), &mut source(&[ID_A])).expect("draw");
+    let map = draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_A])).expect("draw");
     assert_eq!(names(&map.server), ["old-server"]);
     assert!(entries(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
 }
@@ -446,7 +473,7 @@ fn m1_24_chained_map_refuses_and_is_left_alone() {
     put(dir.path(), "server@1a2b3c4d.ini", SERVER);
     let text = "[server]\nold-srv = 1a2b3c4d\n1a2b3c4d = 5e6f7a8b\n";
     put(dir.path(), "rekey-map.ini", text);
-    assert!(draw_map(dir.path(), &mut source(&[ID_B])).is_err());
+    assert!(draw_map(dir.path(), &dir.path().join("strata"), &mut source(&[ID_B])).is_err());
     assert_eq!(read(&dir.path().join("rekey-map.ini")), text);
 }
 

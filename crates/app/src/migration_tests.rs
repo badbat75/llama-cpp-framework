@@ -1065,6 +1065,38 @@ fn m7_no_server_profile_at_all_creates_nothing_and_reports_the_refusal() {
     );
 }
 
+/// S7m2 (red): the server profile a new `unassigned` runs on is llama.cpp's: a Strata row
+/// named `default` is never chosen, the llama.cpp row is. The manager's rows carry the engine.
+#[test]
+fn s7m2_the_unassigned_profile_never_runs_on_a_strata_default() {
+    let dir = all_three();
+    let log = fake::log();
+    let row = |id: &str, engine: &str| pai_core::client::ServerProfileInfo {
+        id: id.into(),
+        engine: engine.into(),
+        port: 8580,
+        tags: vec![],
+        instance: None,
+    };
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(vec![
+            named("server", "5a7a0001", "default"),
+            named("server", "1f2e3d4c", "fast"),
+        ])
+        .with_servers(vec![
+            row("5a7a0001", "strata"),
+            row("1f2e3d4c", "llama.cpp"),
+        ]);
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(
+            &"create_instance_profile_named name=unassigned server=1f2e3d4c from=".to_string()
+        ),
+        "S7m2: the unassigned profile runs on llama.cpp's server profile, not Strata's default: {acts:?}"
+    );
+}
+
 /// The manager's rows of a fresh node that has its `default` server profile.
 fn default_server() -> Vec<pai_core::client::ProfileName> {
     vec![named("server", "default", "default")]

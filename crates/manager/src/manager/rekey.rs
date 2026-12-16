@@ -76,6 +76,7 @@ impl RekeyError {
 /// refuses and writes nothing.
 pub fn draw_map(
     dir: &Path,
+    strata: &Path,
     random: &mut dyn Iterator<Item = [u8; 4]>,
 ) -> Result<RekeyMap, RekeyError> {
     let path = dir.join(MAP_FILE);
@@ -104,15 +105,32 @@ pub fn draw_map(
     }
     let model = section_names(&models, |id| id != "*");
     let instance = section_names(&profiles, |id| !id.contains('/'));
+    // The ids Strata's folder holds are taken too (ARCHITECTURE.md, "Strata as the second engine",
+    // (8) decision 2): no re-key draw gives one of them.
+    let strata_models_path = strata.join(MODELS_FILE);
+    let strata_models = read_text(&strata_models_path).map_err(failed(&strata_models_path))?;
+    let strata_profiles_path = strata.join(INSTANCE_PROFILES_FILE);
+    let strata_profiles =
+        read_text(&strata_profiles_path).map_err(failed(&strata_profiles_path))?;
+    let strata_server = server_names(strata).map_err(failed(strata))?;
+    let strata_model = section_names(&strata_models, |id| id != "*");
+    let strata_instance = section_names(&strata_profiles, |id| !id.contains('/'));
 
     let before = map.clone();
     let drawn = |cause: Cause| RekeyError {
         path: path.clone(),
         cause,
     };
-    extend(&mut map.server, &server, "server", random).map_err(drawn)?;
-    extend(&mut map.model, &model, "model", random).map_err(drawn)?;
-    extend(&mut map.instance, &instance, "instance", random).map_err(drawn)?;
+    extend(&mut map.server, &server, "server", random, &strata_server).map_err(drawn)?;
+    extend(&mut map.model, &model, "model", random, &strata_model).map_err(drawn)?;
+    extend(
+        &mut map.instance,
+        &instance,
+        "instance",
+        random,
+        &strata_instance,
+    )
+    .map_err(drawn)?;
     if map != before {
         write_whole(&path, &render_map(&map), None, POOL_MODE).map_err(failed(&path))?;
         eprintln!(
@@ -470,12 +488,14 @@ fn extend(
     names: &BTreeSet<String>,
     kind: &str,
     random: &mut dyn Iterator<Item = [u8; 4]>,
+    elsewhere: &BTreeSet<String>,
 ) -> Result<(), Cause> {
     let mut folded: BTreeMap<String, usize> = BTreeMap::new();
     for name in names {
         *folded.entry(name.to_ascii_lowercase()).or_default() += 1;
     }
     let mut taken: BTreeSet<String> = names.iter().cloned().collect();
+    taken.extend(elsewhere.iter().cloned());
     taken.extend(listed.iter().map(|(old, _)| old.clone()));
     taken.extend(listed.iter().map(|(_, id)| id.clone()));
     for name in names {

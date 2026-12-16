@@ -194,7 +194,12 @@ async fn list(
         timeout,
         user,
         |client| {
-            let rows = client.server_profiles()?;
+            // S7m2: until the Strata pages exist (S7w), the list shows llama.cpp's rows only.
+            let rows: Vec<ServerProfileInfo> = client
+                .server_profiles()?
+                .into_iter()
+                .filter(|row| row.engine == ENGINE_LLAMA_CPP)
+                .collect();
             rows_json(client, &rows)
         },
         |_| true,

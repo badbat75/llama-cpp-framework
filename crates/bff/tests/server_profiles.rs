@@ -1169,6 +1169,35 @@ async fn any_other_failure_is_failed_without_the_detail() {
 
 // ── The list ─────────────────────────────────────────────────────────────
 
+/// S7m2 (red): until the Strata pages exist (S7w), the server profile list shows only llama.cpp's
+/// rows: a Strata row the manager answers is not in the list.
+#[tokio::test]
+async fn s7m2_the_list_leaves_out_a_strata_row_until_the_strata_pages_exist() {
+    let fixture = Fixture {
+        profiles: Ok(vec![
+            profile("big", ENGINE, 8123, &[], None),
+            profile("srv", "strata", 23620, &[], Some("5a7a0001")),
+        ]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let ids: Vec<String> = reply
+        .json()
+        .as_array()
+        .expect("the list is an array")
+        .iter()
+        .map(|row| row["id"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["big".to_string()],
+        "S7m2: the Strata row is not in the list until S7w: {}",
+        reply.body
+    );
+}
+
 /// `GET /api/profiles/server` is the manager's rows, in its order, each as
 /// `{id, engine, port, tags, instance, usedBy}`, `instance` the id using it or
 /// `null`. `ServerProfiles()` answers to any caller. IP4g added `usedBy`, read

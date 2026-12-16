@@ -95,6 +95,9 @@ mod gw2d_gateway_config;
 // config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
 mod s7a_gateway_strata;
 mod s7b_journal;
+// S7m2 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the draws and
+// the reads over both engines' folders. One isolated phase per test in `s7m2_strata_reads.rs`.
+mod s7m2_strata_reads;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -5897,5 +5900,117 @@ fn s7a_19_the_served_name_does_not_depend_on_the_install_folder() {
     isolated(
         "tests::s7a_19_the_served_name_does_not_depend_on_the_install_folder",
         crate::tests::s7a_gateway_strata::s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase,
+    );
+}
+
+#[test]
+fn s7m2_1_a_strata_name_that_is_not_a_literal_file_is_refused() {
+    isolated(
+        "tests::s7m2_1_a_strata_name_that_is_not_a_literal_file_is_refused",
+        crate::tests::s7m2_strata_reads::s7m2_1_a_strata_name_that_is_not_a_literal_file_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m2_2_read_file_strata_models_answers_strata_pool() {
+    isolated(
+        "tests::s7m2_2_read_file_strata_models_answers_strata_pool",
+        crate::tests::s7m2_strata_reads::s7m2_2_read_file_strata_models_answers_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m2_3_read_file_strata_server_record_and_tags_answer_their_files() {
+    isolated(
+        "tests::s7m2_3_read_file_strata_server_record_and_tags_answer_their_files",
+        crate::tests::s7m2_strata_reads::s7m2_3_read_file_strata_server_record_and_tags_answer_their_files_phase,
+    );
+}
+
+#[test]
+fn s7m2_4_model_profile_draw_skips_a_strata_section() {
+    isolated(
+        "tests::s7m2_4_model_profile_draw_skips_a_strata_section",
+        crate::tests::s7m2_strata_reads::s7m2_4_model_profile_draw_skips_a_strata_section_phase,
+    );
+}
+
+#[test]
+fn s7m2_5_instance_profile_draw_skips_a_strata_profile() {
+    isolated(
+        "tests::s7m2_5_instance_profile_draw_skips_a_strata_profile",
+        crate::tests::s7m2_strata_reads::s7m2_5_instance_profile_draw_skips_a_strata_profile_phase,
+    );
+}
+
+#[test]
+fn s7m2_6_server_profile_draw_skips_a_strata_server_file() {
+    isolated(
+        "tests::s7m2_6_server_profile_draw_skips_a_strata_server_file",
+        crate::tests::s7m2_strata_reads::s7m2_6_server_profile_draw_skips_a_strata_server_file_phase,
+    );
+}
+
+#[test]
+fn s7m2_7_server_profiles_lists_a_strata_row() {
+    isolated(
+        "tests::s7m2_7_server_profiles_lists_a_strata_row",
+        crate::tests::s7m2_strata_reads::s7m2_7_server_profiles_lists_a_strata_row_phase,
+    );
+}
+
+#[test]
+fn s7m2_8_instance_profile_reads_answer_the_strata_pool() {
+    isolated(
+        "tests::s7m2_8_instance_profile_reads_answer_the_strata_pool",
+        crate::tests::s7m2_strata_reads::s7m2_8_instance_profile_reads_answer_the_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m2_9_profile_names_cover_both_folders() {
+    isolated(
+        "tests::s7m2_9_profile_names_cover_both_folders",
+        crate::tests::s7m2_strata_reads::s7m2_9_profile_names_cover_both_folders_phase,
+    );
+}
+
+#[test]
+fn s7m2_10_a_strata_row_reports_its_instance_port_and_id() {
+    isolated(
+        "tests::s7m2_10_a_strata_row_reports_its_instance_port_and_id",
+        crate::tests::s7m2_strata_reads::s7m2_10_a_strata_row_reports_its_instance_port_and_id_phase,
+    );
+}
+
+#[test]
+fn s7m2_11_llama_cpp_wins_an_id_clash_in_the_lists() {
+    isolated(
+        "tests::s7m2_11_llama_cpp_wins_an_id_clash_in_the_lists",
+        crate::tests::s7m2_strata_reads::s7m2_11_llama_cpp_wins_an_id_clash_in_the_lists_phase,
+    );
+}
+
+#[test]
+fn s7m2_12_a_strata_server_file_is_withheld_from_a_reader_who_may_not_configure() {
+    isolated(
+        "tests::s7m2_12_a_strata_server_file_is_withheld_from_a_reader_who_may_not_configure",
+        crate::tests::s7m2_strata_reads::s7m2_12_a_strata_server_file_is_withheld_from_a_reader_who_may_not_configure_phase,
+    );
+}
+
+#[test]
+fn s7m2_13_a_shadow_draw_skips_a_strata_section() {
+    isolated(
+        "tests::s7m2_13_a_shadow_draw_skips_a_strata_section",
+        crate::tests::s7m2_strata_reads::s7m2_13_a_shadow_draw_skips_a_strata_section_phase,
+    );
+}
+
+#[test]
+fn s7m2_14_the_rekey_draw_skips_a_strata_section() {
+    isolated(
+        "tests::s7m2_14_the_rekey_draw_skips_a_strata_section",
+        crate::tests::s7m2_strata_reads::s7m2_14_the_rekey_draw_skips_a_strata_section_phase,
     );
 }

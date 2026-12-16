@@ -100,7 +100,12 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// unit when Strata's record holds its id, `CreateInstance` takes `strata` as its
 /// engine, and `CreateServerProfile` and `CreateInstanceProfile` write in
 /// Strata's folder; no reply changes its shape.
-pub const PROTOCOL: u32 = 17;
+/// 18 carries the S7m2 change of the Strata engine (ARCHITECTURE.md "Strata as the second
+/// engine", (8) decision 8): `ReadFile` takes the literal `strata/` names `models.ini`,
+/// `instances.ini`, `model-tags.ini` and `server@<id>.ini`, and `ServerProfiles`,
+/// `InstanceProfiles`, `GetInstanceProfile` and `ProfileNames` list Strata's rows beside
+/// llama.cpp's; the id draws skip Strata's files. No reply changes its shape.
+pub const PROTOCOL: u32 = 18;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.

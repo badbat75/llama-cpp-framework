@@ -723,6 +723,14 @@ impl Backend {
         }
     }
 
+    /// The server profile rows the manager answers, each with its engine (S7m2).
+    pub fn server_profiles(&self) -> Result<Vec<pai_core::client::ServerProfileInfo>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.server_profiles(),
+        }
+    }
+
     /// Creates the instance profile `name` running `server_profile`, or a copy
     /// of `from` when it is not empty; answers the id the manager drew (V4a).
     pub fn create_instance_profile_named(
@@ -1527,6 +1535,8 @@ pub mod fake {
         pub shadow_names: Arc<Mutex<Vec<(String, String, String)>>>,
         /// The rows `profile_names` answers (V4a); shared out.
         pub names: Arc<Mutex<Vec<ProfileName>>>,
+        /// S7m2: the rows `server_profiles` answers, with their engine.
+        pub servers: Arc<Mutex<Vec<pai_core::client::ServerProfileInfo>>>,
         /// What create_model_profile fails with (the call is recorded, nothing
         /// is kept).
         pub fail_create_model: Option<ClientError>,
@@ -1581,7 +1591,14 @@ pub mod fake {
                 fail_set_entry: None,
                 models_dir: Ok(String::new()),
                 names: Arc::new(Mutex::new(vec![])),
+                servers: Arc::new(Mutex::new(vec![])),
             }
+        }
+
+        /// S7m2: the fake with the rows `server_profiles` answers, each with its engine.
+        pub fn with_servers(self, rows: Vec<pai_core::client::ServerProfileInfo>) -> FakeClient {
+            *self.servers.lock().unwrap() = rows;
+            self
         }
 
         /// The fake with the profile rows `profile_names` answers (V4a).
@@ -1865,6 +1882,10 @@ pub mod fake {
         /// read is no action.
         fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
             Ok(self.names.lock().unwrap().clone())
+        }
+        /// S7m2: the rows `with_servers` set, as the manager answers them.
+        fn server_profiles(&self) -> Result<Vec<pai_core::client::ServerProfileInfo>, ClientError> {
+            Ok(self.servers.lock().unwrap().clone())
         }
         /// V4a: the call is recorded with its arguments, and the manager draws
         /// the id `drawn-profile`.
