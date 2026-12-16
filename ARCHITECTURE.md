@@ -6487,7 +6487,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
 - **Model files.** A Strata model is a pack, an MTP runtime and an expert profile beside its GGUF files, which Strata's own
   setup prepares (`strata scan`, `strata downloads`, `strata install`); the framework's Hugging Face download does not. In
   the first milestone the administrator prepares them in the node's models folder (a subfolder per model, written as a `pai`
-  member: the folder is 2775 `private-ai:pai`) and the profile names them. Downloads for Strata: later, not designed here.
+  member: the folder is 2775 `private-ai:pai`) and the profile names them. Downloads and preparation for Strata: section
+  (7), S8d.
 
 ### (3) The instance: unit, identity, launch, ready, stop, logs
 
@@ -6733,6 +6734,212 @@ strata-framework builds none).
     README pointing here) waits for the switch (S9): until then the live `strata-framework-hip` is upgraded only by that
     repo's 03 and 04 scripts, the one path that keeps the running service's `strata-start`.
 
+### (7) Strata's model files: scan, prepare, download (S8d; user 2026-12-16, designed 2026-12-16, not built)
+
+The user's ask (2026-12-16): the framework fetches and prepares what a Strata model needs, before the :8580 switch (S9),
+with progress in the web UI like llama.cpp's downloads; and, the same day, "maybe these steps should run when you assign a
+model to a configuration on Strata". Sources, all read 2026-12-16 in the Terminal 0.1.80 under
+`/opt/strata-hip/terminal/current`: `strata_cli/scan_cmd.py`, `strata_cli/downloads_cmd.py`,
+`strata_control/model_scan.py`, `strata_control/download_service.py`, `strata_control/paths.py` (`state_base`),
+`strata_control/prepared_files.py`, `strata_control/qwen4_family.py` (`write_uniform_profile` 1948, `gguf_trunk_view`,
+`GGUF_MTP_CHAIN`, `GGUF_PROFILE_FILE`), `strata_control/netpolicy.py` (header), `strata_cli/cli.py` (`install`, 237-243,
+`_install` 2250-2270), `setup.py` (header; `CONTROL` 104-113; `--output jsonl` events 1036-1070 and 16380-16395;
+`qwen4_prepared_folder` 11962, `qwen4_gguf_fetch` 11971, `qwen4_gguf_prepare` 12058, `qwen4_gguf_mtp_rt` 12108,
+`install_qwen4_gguf` 12590; the options 15255-15370); and the hand-run steps strata-framework used for the live models
+(`/var/lib/strata/{dl-qwen4-ud-q8.sh, prep-qwen4-ud-q8.sh, mtp-qwen4.sh}` and the Swift model's `build.log`).
+
+**What a Strata model needs beyond its GGUF files** (the "extra steps" strata-framework ran by hand; for a Qwen4 GGUF
+build, the only family the live node runs):
+
+| Step | Tool (the Terminal's) | Output | Depends on |
+| --- | --- | --- | --- |
+| Download the GGUF shards (shard 1, shard 2 = the PLE table), the picture reader | setup.py's resumable downloader, every file pinned by size and SHA-256 | the files | the model build only |
+| Trunk view | `tools/qwen4_split_gguf.py --gguf <shard1> --out trunk40[-<quant>].gguf` | the 40-block view the engine reads as `--native` and `--native-dense-gguf` (38.8 GB for Q8_K_XL, about the size of shard 1) | the model build (its `split_args`) |
+| Pack | `tools/iq_pack.py --gguf <trunk> --out <pack> --compat-bf16` | `pack/` (dense weights, `tokenizer/`, index): `--pack`, `tokenizer` | the trunk |
+| Expert profile | `qwen4_family.write_uniform_profile` | `expert-profile-40x256.bin` (81,944 B): `--expert-profile` | the model's shape (40 x 256) only, except a calibrated table on Intel Arc (`sycl`) or Strix Halo (`gfx1151` under `STRATA_HALO_Q4`): backend and GPU, neither on this node; it is then LEARNT at run time when `expert-profile-save` is set: the workload |
+| MTP runtime | the BF16 route `mtp_fetch.py` (only the `mtp.*` tensors of Qwen's pinned revision, about 5 GB, by range requests) -> `mtp_pack.py --experts q8_0` -> `mtp_rt.py`; or, for a build whose draft layer is in its own shard 1, `qwen4_mtp_rt.py --experts native` | `mtp-rt/` or `mtp-rt-blk40/` (about 0.9 to 1.7 GB): `--mtp` | the model build; its draft vocabulary (`--draft-vocab`, default `cjk`, else picked "from the languages of this computer") is a workload choice baked into the folder |
+
+So for this node's backends (hip, cuda) **every prepared file depends on the model build alone**: none on the backend, the
+shape engine, the GPU or the instance, except the draft vocabulary (a choice, pinned below) and the expert profile's
+learning (an instance's, below). Strata itself keeps them once per build ("ONE stable folder per build", the stamps of
+`prepared_files.py` making a second install reuse them).
+
+**Strata's own interfaces, and which one fits a manager-held job.**
+
+| Interface | What it does | Fit |
+| --- | --- | --- |
+| `strata scan PATH --output json` | Says by content which build(s) a file or folder holds, what is found, `missing`, `optional_missing`, `prepared` (the derived files an install would write), `write_to`; writes only its hash cache under `$XDG_STATE_HOME/strata/scan` | **Used**: the preview before a job, run as the service user, seconds (headers and sizes; `--verify size`) |
+| `strata downloads add PATH` | Queues the files a scan says are missing for a build **whose model file is already there** (`primary_found`); a detached worker (`start_new_session`) runs the queue from `$XDG_STATE_HOME/strata/downloads/queue.json` and outlives the command | **Not used**: it prepares nothing (the trunk, pack, profile and MTP runtime are "an install would write"), cannot start a model from nothing, and its detached worker escapes the manager's job (cancel, the one-job rule, the end of the job) |
+| `strata install -- <setup options>` with `STRATA_CONTROL_INSTALL=1` | setup.py in the mode the desktop app uses: "installs no Python package and no engine and compiles nothing: it downloads the model files, prepares them with the bundled tools and writes a run config"; everything it writes goes to `STRATA_INSTALL_DIR`; `--yes --no-start --output jsonl` is its documented form "for a program that installs a model": JSON lines `step`, `ok`, `warning`, `progress` (`label`, `done_bytes`, `total_bytes`), `error`, then `done` with `run_config` | **Used**: the job. It downloads what is missing (pinned, resumable, ModelScope or Hugging Face), prepares, and its `done` names a run config whose `args` carry every file path |
+
+Rejected, option B: the framework runs the five tools itself in Rust, as strata-framework's scripts did. It controls every
+path, but copies per-family knowledge (which tool, which arguments, which MTP route, the pinned Qwen revision, the stamps)
+that changes with Strata's releases (strata-framework's scripts went stale between 0.1.77 and 0.1.80), and covers only
+Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL mode cannot run as the service user.
+
+#### The decisions
+
+1. **Where the steps run: on the model, triggered from the Strata side.** The user's question, answered by the table: the
+   prepared files are the model build's, not the instance's, so they are made once per build and shared by every Shadow
+   of every Strata instance profile that serves that build. The GGUF download stays engine-neutral and as it is (the
+   llama.cpp job, its routes and page). The Strata step, **prepare**, starts from a llama.cpp model profile (its `model`
+   file and its `mmproj`) when the user adds that model to a Strata instance profile (the user's "assign"), or from the
+   model's own page ("Prepare for Strata"). It ends by creating a Strata model profile in `/etc/strata/models.ini` that
+   names the files and, when it was started from an instance profile, a Shadow of it there, switched off. Costs: a first
+   assignment of a build takes minutes to an hour (the split and pack read about 40 GB; the MTP fetch about 5 GB), the
+   second is seconds (Strata reuses its stamped files); the instance profile holds no Shadow until the files are whole, so
+   no configuration ever names a file that is not there (no "not ready" state to show or check at start). The alternative,
+   a Shadow created at once and marked not ready, needs a state the start must refuse and the page must show, for no gain.
+   Rejected also: preparing at the GGUF download for every model (40 GB more per model for llama.cpp-only users).
+2. **Who runs it: the manager's download job, a second kind.** The same `Job`, the same jobs list, the same one-job rule
+   (`download-busy`: one network and disk heavy job on the node at a time), the same `DownloadsAs`, `CancelDownloadAs`,
+   `DiscardDownloadAs` and `GET`/`DELETE /api/downloads` routes; a row gains `engine` (`llama.cpp`, `strata`) and `phase`
+   (the last `step` title Strata sent, its own words, shown as data), additive fields the web UI's guards ignore until
+   its slice. A new verb starts it, `StartStrataPrepareAs` (configure, as the signed-in user), and a new read previews
+   it, `StrataScanAs`: new method names, not new fields of `StartDownloadAs`, since the pipe ignores unknown JSON fields
+   and an older manager would run a llama.cpp download with them. PROTOCOL bumps once, with the first of them.
+3. **Under which identity: `private-ai`, by the existing spawner.** The child runs as `private-ai` with its groups plus
+   `render` and `video` (`DownloadSpawner`'s drop: setup.py probes the GPU), never root, never a `pai` member. The program
+   is the installed backend's `/opt/strata/<backend>/bin/strata` through `paths::strata_install_dir` (the server
+   profile's `Backend` rule: the only one installed, else the request names it), never a path from a client. Environment
+   cleared, then only: `PATH=/usr/bin:/bin`, `HOME`, `XDG_STATE_HOME` and `STRATA_INSTALL_DIR` all set to the job's own
+   folder `<data root>/strata-jobs/<job>/` (0700 `private-ai`, under the 0750 data root; created by the child, removed at
+   the job's end), and `STRATA_CONTROL_INSTALL=1`; no `HF_TOKEN` (every file Strata pins is in a public repository), no
+   proxy variable (below). So Strata's per-user state (settings, the scan cache, the provenance ledger, its logs, the run
+   config it writes) lives and dies with the job and never in `private-ai`'s home. The process starts in its own session
+   (`setsid` in `pre_exec`) so a cancel reaches its children (the downloader, the packer).
+4. **Where the files land: `<ModelsDir>/strata/`.** The job passes `--data-dir <ModelsDir>/strata` and `--models-dir
+   <ModelsDir>/strata/models`, both from the node setting read under the jobs lock at the start (NS6a, as the llama.cpp
+   job), and Strata lays out inside it (`models/<family>/prepared/<quant>/` for the trunk, the profile and the MTP runtime
+   of a prepare from files it was given, `packs/<tag>/` for the pack; its own layout, not ours). The GGUF files a prepare
+   starts from stay where the llama.cpp job put them (`models/`, `mmprojs/`) and are passed by role: `--gguf-dir <folder
+   of shard 1> --gguf-file shard1=<path> --gguf-file shard2=<path> [--gguf-file mmproj=<path>]` ("used where it is: never
+   copied, renamed or changed", setup.py's help). Files are owned `private-ai`, group `pai` by the folder's setgid bit,
+   readable and writable by `pai` members through the default ACL, like every downloaded file (DATA-MODEL.md 2.1).
+   The whole `strata/` subtree is Strata's: the llama.cpp job never writes there, `adopt_cache` never reads it.
+5. **The command.** `bin/strata install -- --family <F> --model <M> --gguf-dir <d> --gguf-file ... --data-dir <r>
+   --models-dir <r>/models --yes --no-start --output jsonl --mtp on|off --vision no|gpu --draft-vocab cjk --source
+   huggingface`, plus `--custom-label <name>` when the scan's build is `custom` (a fine-tune Strata has no pin for, as the
+   live Swift model). `F` and `M` are the scan's `family` and `model` of the build the user chose, re-read by the manager
+   from a fresh scan at the start (never taken from the client), and each argument is one argv entry (no shell). Pinned
+   choices (preferences, each a question below): `--draft-vocab cjk`, Strata's own default, so the shared MTP folder does
+   not depend on the service's locale; `--source huggingface`, one host for the firewall and the proxy question (Strata's
+   `auto` measures ModelScope too; every file is SHA-256 pinned either way).
+6. **Progress, cancel, discard.** `progress` lines set the row's `done` and `total` (the current label's; a new label
+   restarts them, as each file of a llama.cpp job does), `step` sets `phase`, `error` the failure text, `done` ends it.
+   Lines are capped as the llama.cpp child's (`REPORT_CAP`, 1 MiB a line). Cancel: SIGTERM to the child's process group,
+   then SIGKILL after the job bound (`JOB_EXIT_BOUND`, 30 s); the row ends `Cancelled`; Strata's partials
+   (`<file>.part`, `<file>.part.chunks`) stay, and a retry resumes them (setup.py's downloader). Discard (no job running,
+   as today): removes the job's folder and every `*.part` and `*.part.chunks` regular file under `<ModelsDir>/strata/`
+   (never a whole file, never a link followed); a half-made prepared file is left, since Strata's stamps make the next
+   run make it again (`prepared_files.py`).
+7. **The end: the model profile, from Strata's run config.** On `done` with exit 0, the manager reads the run config the
+   `done` line names, which must be inside the job's folder (canonical path), at most 1 MiB, JSON. From it, and nothing
+   else: `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `expert-profile`, `mtp` (the run config's MTP key or
+   `--mtp`), `mmproj` (the `vision` object's), `tokenizer`, `arch`, `shape` (the shape whose engine the `exe` names,
+   `component:strata-engine` or a `shapes/<shape>/` path; `default` otherwise). Every path value must be absolute, pass
+   `writable_result_text` (no control character, no bracket), and resolve canonically to a regular file or folder under
+   `<ModelsDir>/strata/` or be exactly one of the GGUF files the job was given: else the job fails
+   `download-placed-path-refused` with the path, nothing written. No other key of the run config is carried (no `args`
+   tuning, no `env`, no `sampling`: the user sets those on the profile and its Shadows; setup's context and KV choices
+   are for its own start, which the framework never runs). Then, under `writing`, the Strata model profile is drawn and
+   written with S5's checks (`model-profile-unknown-key` and the rest), named by the request (`model-profile-name-taken`
+   judged at the start, as the llama.cpp job does), and, when the request named a Strata instance profile, a Shadow of it
+   is added there switched off (`enabled = false`: the one-model rule leaves the choice of which Shadow is on to the
+   user). The profile and the Shadow are set on the row only once both are written, so a done row always names them.
+   `expert-profile-save` is never set by the job: learning is a choice per instance (below).
+8. **The preview: `StrataScanAs(profile)`** (configure). The manager runs `bin/strata scan <the profile's model file>
+   --output json --verify size` through the same spawner (bounded 60 s, output capped at 1 MiB), and answers the builds:
+   title, family, model, `custom`, `can_start`, the found files by role, `missing`, `optional_missing` (the picture
+   reader, the draft layer), `prepared` with their sizes, and the free space of `<ModelsDir>`. Strata's `problems`
+   sentences travel as data (an arg), like a llama.cpp job's error text. Refusals: `no-model-profile-named` (the profile),
+   `unknown-engine` (`strata`: no Strata package installed, as S4), `strata-scan-failed` (exit not 0 or 5, or
+   output that is not the JSON shape; the text as its arg), `strata-scan-nothing` (exit 5, or no build: Strata's
+   `problems` as args).
+9. **Refusals at the start of a prepare**, all before a job is registered: `strata-scan-nothing`; `strata-build-unknown`
+   (the build index the client chose is not in the fresh scan); `strata-files-missing` (the chosen build's required
+   `missing` files, by name: in this first form the GGUF files come from the llama.cpp download, so a missing shard is
+   fetched there first; Strata itself still downloads the MTP tensors it builds from); `strata-instance-profile-unknown`
+   (new: an instance profile named that is not in `/etc/strata/instance-profiles.ini`); `model-profile-name-taken`;
+   `download-busy`; `not-on-this-os` on Windows until S10.
+10. **Network.** Today neither job uses a proxy: the llama.cpp child is started with `env_clear()` and only `HF_TOKEN`
+    (`download.rs`), the manager's unit sets none, and no file of the framework names one. The Strata job does the same,
+    so it goes out directly to `huggingface.co` (the GGUF it is given are local; the MTP tensors from
+    `Qwen/Qwen4-35B-A3B` at the pinned revision). Strata honours `HTTPS_PROXY` "as with `urllib.request.urlopen`"
+    (`netpolicy.py`), so a node behind a proxy needs one node setting that both jobs pass the same way: a later slice,
+    asked below, not designed here.
+11. **The expert profile's learning stays per instance** (not in S8d's slices; for S8 and S9). The job writes the uniform
+    seed beside the pack and the model profile names it as `expert-profile`; it never sets `expert-profile-save`, which a
+    model profile shares between every Shadow: two running instances of one build would then write one file. The live
+    :8580 learns into its model folder (`--expert-profile-save` = `--expert-profile`); its import (S8) must point the save
+    at the instance's state folder (`strata-write-path` already allows it), and the render should then read the saved file
+    when it exists: decided with S8.
+
+**What it keeps, moves, removes.** Keeps the llama.cpp download, its routes, its page and `model-origins.ini` untouched;
+keeps the one-job rule and the jobs list, now holding two kinds; adds two verbs, one child command line, the `strata/`
+subtree of the models folder, the job folder, and the Strata model profile and Shadow written by the job. Removes
+nothing. Strata's own `strata downloads` queue is never used, so no Strata download outlives a manager job.
+
+**Trust boundaries of S8d.**
+
+| Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
+| --- | --- | --- | --- |
+| The bff to the manager (`StrataScanAs`, `StartStrataPrepareAs`) | `As` with `configure` (a `pai` member) | choose a model profile (whose `model` may name any path the instance account can read, as today), a build of its scan, a name, an instance profile, two switches | family and model from the manager's own scan; every path the child gets is the profile's file or the node's folder; texts judged before any job |
+| The manager (root) to the child | the manager drops to `private-ai` before exec, env cleared | the child runs Strata's Python from the root-owned package, reading the GGUF headers a `pai` member placed (bounded readers, in Python, as `private-ai`) | a child that answers nothing, too much, or a path outside the folder fails the job; nothing is written from it but the checked keys |
+| The child to the network | TLS to the hosts Strata pins, every file checked by SHA-256 | a hostile network can stall or corrupt a transfer | a hash mismatch stops the file (setup.py), the job fails |
+| The run config back to the manager | none: it is `private-ai`'s output | `private-ai` (or a compromised engine running as it) could write any path into it | canonical path under `<ModelsDir>/strata/` or one of the given files, `writable_result_text`, S5's checks; else nothing written |
+
+#### Slices (each test first, a fake `bin/strata` script under `<data root>/opt-strata/<backend>/` as S6's)
+
+- **S8d1 the pure parts (pai-core).** The scan answer's type and parse (`builds`, roles, `missing`, `optional_missing`,
+  `prepared`, `custom`, `problems`); the jsonl line parse (`step`, `progress`, `error`, `done`, anything else ignored, a
+  line over the cap refused); the run config to Strata model profile keys (decision 7) with the path rule against a root
+  and a given-files list; the install argv (decision 5) as one function. Done when: unit tests pin a scan of a Unsloth
+  build with a missing optional reader, a `custom` build, the argv order with and without `--custom-label`, a run config
+  shaped like the live Swift one (key left out) giving the eight keys, and a path outside the root refused.
+- **S8d2 `StrataScanAs`.** The spawn (the job's identity and environment, a bounded run, a capped answer), the refusals
+  of decision 8, the client trait and both transports, PROTOCOL. Done when: a fake `strata` that prints a scan answers
+  its builds through D-Bus and the pipe; exit 5 is `strata-scan-nothing`; garbage is `strata-scan-failed`; the fake sees
+  `HOME`, `XDG_STATE_HOME`, `STRATA_INSTALL_DIR` in the job folder and no other variable but `PATH` and
+  `STRATA_CONTROL_INSTALL`.
+- **S8d3 `StartStrataPrepareAs` and the job.** The second job kind in the shared list (`engine`, `phase` on the row), the
+  refusals of decision 9, progress, the end of decision 7 writing the Strata model profile and the Shadow switched off.
+  Depends on the manager writing Strata's pool and Shadows with S5's checks (S6's note: with S8 or its own slice, before
+  this). Done when: a fake that prints steps, progress and `done` with a run config leaves a done row naming the new
+  profile and Shadow; a run config naming `/etc/passwd` fails the job and writes nothing; a second start while either
+  kind runs is `download-busy`.
+- **S8d4 cancel and discard of a Strata job.** The process group stop with its bound; the discard of decision 6. Done
+  when: a fake that sleeps and spawns a child is gone with its child within the bound and the row is `Cancelled`; a
+  discard removes the `.part` and `.part.chunks` files under `strata/` and the job folder, and keeps a whole file and a
+  link's target.
+- **S8d5 the bff.** `GET /api/strata/scan?profile=<id>` and `POST /api/strata/prepare` (`{"profile", "build", "name",
+  "mtp", "vision", "instanceProfile"?}`), the list's two new fields; the contract in `fe/briefs/api-contract.md`. Done
+  when: the routes' tests show the refusals as keyed 4xx and a signed-out caller 401 without the manager asked.
+- **S8d6 the web UI** (a designer's brief first): in a Strata instance profile, "Add model" lists the node's llama.cpp
+  model profiles; choosing one shows the scan (the build, its files found, missing, the optional draft layer and picture
+  reader as switches, what will be prepared and the space it needs against the free space), then Prepare; the job shows in
+  the downloads list with its phase; at its end the Shadow appears. The model page gets "Prepare for Strata" (no instance
+  profile).
+- **S8d7 the real check on the node** (the user's go-ahead: about 40 GB written and about 5 GB fetched, no GPU): prepare
+  the Unsloth UD-Q8_K_XL already in the node's models folder (or another GGUF the user names) after S3's packages are
+  installed. It confirms what this design reads but has not run: that setup.py's CONTROL mode runs as `private-ai` with a
+  job-private `HOME` and the packaged Terminal (no per-user engine component), that `--gguf-file` takes a file outside
+  `--gguf-dir` (the picture reader in `mmprojs/`), and that the pack's tokenizer comes from the GGUF with no tokenizer
+  download. Done when: the Strata model profile it writes renders (S5) a run config whose file arguments equal the live
+  one's for the same build. A failure there sends the job to option B.
+
+#### Questions only the user can answer (S8d)
+
+1. **Disk**: the trunk view is about the size of shard 1 (38.8 GB against 40.5 GB for Q8_K_XL). Keep shard 1 too, so the
+   same model also runs on llama.cpp (recommended, the default), or let the user remove the llama.cpp copy after a prepare
+   (a delete verb, not designed)?
+2. **Draft vocabulary** of the MTP runtime: `cjk`, Strata's default (recommended), or another (`en`, `latin`, `cyrillic`,
+   `fr`) for this node's traffic? It is baked into the shared MTP folder of the build.
+3. **Download source**: Hugging Face only (recommended: one host to allow), or Strata's `auto` (it may pick ModelScope's
+   mirrors when faster)?
+4. **Proxy**: does this node reach Hugging Face directly? If not, one node setting for both download jobs is the next
+   slice.
+
 ### Trust boundaries and what fails closed
 
 | Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
@@ -6802,7 +7009,10 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
    `GET /api/engines`, `pai` naming the engine. Then the web UI from a designer's brief (S7w).
 8. **S8 import of a `strata.conf`.** `pai strata import <conf>` (configure): the conf and its `PROFILE` run config become a
    server profile, a model profile and a Shadow; read only on the source; a key outside the lists refused by name. Done when:
-   the live conf's shape imports in a test with its key left out.
+   the live conf's shape imports in a test with its key left out. The import must point an `expert-profile-save` at the
+   instance's state folder (section (7), decision 11).
+   - **S8d Strata's model files** (user, 2026-12-16: before S9): scan, prepare and download through Strata's own
+     installer as a second kind of the manager's download job, slices S8d1 to S8d7 in section (7).
 9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
    next llama.cpp install.
 10. **S10 Windows**: designed after S9, type-checked meanwhile.
@@ -6815,6 +7025,7 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 1. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended, assumed until answered),
    `omit`, or also on the framework's services.
 2. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
+3. S8d's four (disk, draft vocabulary, download source, proxy): section (7), "Questions only the user can answer (S8d)".
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
