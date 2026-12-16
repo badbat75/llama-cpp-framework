@@ -29,6 +29,7 @@ missing.** The config is still written, so you can fix the gaps one at a time.
 | nvcc host compiler | n/a | `cuda_host_compiler` | n/a |
 | Jobs and build type | `BuildJobs`, `BuildType` (Release) | `build_jobs`, `build_type` | `build_jobs`, `build_type` |
 | Minimal build | `Minimal` (`1` or `0`) | n/a | `minimal` |
+| Strata part | n/a | `[strata]` table, [below](#strata-engine-build) | n/a |
 | Windows only | `OpenSSLDir`, `VsDevShell`, `WixExe` | n/a | n/a |
 
 **The CUDA Toolkit, NCCL and the Vulkan SDK are shown, not recorded.** The build finds the newest of
@@ -588,8 +589,50 @@ which `std::path` does not split on Linux. The code under test is not at fault.
 
 ## Strata engine build
 
-[Strata](strata.md) has its own CMake build on the same dist and the same compiler cache. Its measured build findings are
-the reasons for the `[strata]` defaults that `xtask` will carry (planned in [ARCHITECTURE.md](../ARCHITECTURE.md), not built).
+`xtask build strata --backend hip|cuda` builds [Strata](strata.md) on Linux. `--backend` is required: each backend is a full
+engine compile for all its architectures, and there is no default. Run `xtask configure` first; it writes the `[strata]`
+part below. The phase builds the newest stable Strata release tag (`vX.Y.Z`, never a pre-release or nightly) and nothing
+else of the framework; its packages are [Strata's packages](build-packaging.md#the-strata-packages-linux).
+
+**What it does.** The steps are those of strata-framework's `01-configure.sh`, `02-build.sh` and `common.sh`, ported into
+`xtask/src/linux/build_strata.rs` (pure parts in `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
+checks out the llama.cpp commit Strata pins (its `terminal/setup.py`) in `<root>/strata/llama.cpp`, a clone apart from the
+framework's `<root>/llama.cpp`, and builds in `<root>/strata/<backend>/`: `engine/stage` (the engine), `engine/shapes`
+(the hip shapes `hy4`, `inkling2` and `q4_lite`), `kpack` (RCCL's archives, hip), `terminal/` (the Terminal archive), and
+`build-info.sh`, which the package phase reads. The engine is accepted on its `STAGE-DONE` line alone, as the script does;
+the exit code is recorded in the message only. The log is `<root>/strata/<backend>/engine.log`.
+
+```sh
+cargo run -p xtask -- configure
+cargo run -p xtask -- build strata --backend hip
+```
+
+**The `[strata]` part** of `build/linux/config-build.toml`. A configure re-run keeps the hand edits of `gpu_targets`,
+`build_jobs`, `lto`, `offload_jobs` and `cmake_extra`; the dist paths are detected again. A build that needs a key the
+part leaves empty stops and names it.
+
+| Key | Written by configure | What it sets |
+| --- | --- | --- |
+| `hip_path` | the newest complete TheRock dist | the HIP SDK of `--backend hip` |
+| `cuda_path` | the newest CUDA 12 or 13 dist with its `cuda_variant` | the CUDA SDK of `--backend cuda` |
+| `gpu_targets` | the ten gfx targets of strata-framework's `ALL_HIP_ARCHS` | the hip GPU targets; required for hip |
+| `cuda_variant`, `cuda_archs` | from the CUDA dist | the cuda build's variant and architectures; both required for cuda |
+| `build_jobs` | three quarters of the cores, below the core count | the make jobs (`default_jobs`) |
+| `lto` | `false` | the ThinLTO route of the hip engine, under [build findings](#build-findings); cuda only adds the plain flag |
+| `offload_jobs` | `4` | the device-image jobs of the hip engine (`STRATA_FW_OFFLOAD_JOBS`) |
+| `cmake_extra` | the sccache launchers, when sccache is on PATH | extra CMake arguments, appended to every engine's |
+
+**Deviations from the scripts**, kept on purpose: no `nice -n 10`; a failed step prints the log path
+instead of a `tail`; LTO and the offload jobs come from `[strata]`, not from the environment; with CUDA 11 and 12 both
+installed, the 12 dist is used at the point where the script stopped; RCCL's libraries are copied as files, which the
+loader finds by SONAME.
+
+**What has run.** S2, checked 2026-12-16: `build strata --backend hip` completed on this machine, Strata v0.2.33,
+engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
+`build-info.sh`. The `cuda` build has not run. The packages of the hip build are in
+[build-packaging.md](build-packaging.md#the-strata-packages-linux).
+
+### Build findings
 
 - **Plain LTO does not link.** `CMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` with the host GCC and the HIP clang fails at the link
   of `strata` (`ld.lld: undefined symbol`, 2026-11-19, Strata 0.2.16): the GCC LTO objects are not the LLVM bitcode lld reads.
@@ -617,6 +660,7 @@ the reasons for the `[strata]` defaults that `xtask` will carry (planned in [ARC
 | `xtask/src/main.rs` | The phases and their options |
 | `xtask/src/common/` | Shared: `dists.rs`, `llama.rs`, `cmake_options.rs`, `configurator.rs`, `prereq.rs`, `rocm.rs`, `version.rs`, `bench_share.rs`, `components.rs` (Linux and macOS: which package owns each staged file, and which product, `llama` or `framework`, each package is), `macos_pkg.rs` (the macOS `.pkg` names, identifiers, versions, prefixes and install order, pure so Linux tests them) |
 | `xtask/src/<os>/` | One OS's phases: `configure.rs`, `build_llama.rs`, `package.rs`, `install.rs`, `dists.rs` (the finders) |
+| `xtask/src/common/strata*.rs`, `xtask/src/common/strata_package.rs`, `xtask/src/linux/build_strata.rs`, `xtask/src/linux/package_strata.rs`, `xtask/strata/` | Strata, the second engine (Linux): the pure parts of its configure, build and packages, the steps that run them, and the CMake helpers and `package_engine_wrap.py` ported from strata-framework |
 | `xtask/cmake/` | The checked-in llama.cpp CMake options |
 | `crates/app/build.rs`, `crates/app/arch_tables.rs` | `pai-app`'s build script and the [architecture tables](#generated-architecture-tables) it generates from the clone |
 | `fe/`, `crates/bff/build.rs` | The web UI (React + Vite in TypeScript) and the build script that [embeds it](#the-web-ui-and-pai-bff) in `pai-bff` |

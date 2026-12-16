@@ -1,7 +1,7 @@
 ---
 title: Packaging and install
 type: reference
-updated: 2026-12-12
+updated: 2026-12-16
 ---
 
 # Packaging and install
@@ -21,7 +21,7 @@ Windows that also means the VC++ runtime. Each OS stages into `staging/` under t
 the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
 (`PLAN.md` step 11, R12): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
-and the framework's MSI requires it. On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
+and the framework's MSI requires it. Strata's packages (Linux) come from their own phase, [below](#the-strata-packages-linux). On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
 its Vulkan runtime install into `/opt/llama.cpp`, the framework into `/opt/private-ai`. On Linux and macOS
 `xtask/src/common/components.rs` splits the staged tree by path, so no file lands in two packages or
 in none; on Windows each product has its own staging tree. The engine's configuration follows: the
@@ -609,6 +609,39 @@ those, with `LicenseRef-NVIDIA-CUDA-EULA` for NVIDIA's terms.
 
 </details>
 
+### The Strata packages (Linux)
+
+**`xtask package strata --backend hip|cuda` builds two packages per format beside the eight, from the last
+`xtask build strata` of that backend (the [Strata build](build-compiling.md#strata-engine-build)).** They are not
+in `xtask package` with no product, and `xtask package llama.cpp` or `pai` leave them alone. Both `.deb` and `.rpm` are
+written to `dist/` as `strata-v0.2.33+pai1-<arch>` and `strata-hip-v0.2.33+pai1-<arch>` (the tag's version, `+pai`
+and the packaging's number: `+pai1` is the first packaging of a tag).
+
+| Package | Holds | Relations |
+| --- | --- | --- |
+| `strata` | The core: `strata@.service` (`ExecStart=pai-manager run-instance strata %i`, `ManagedOOMPreference=avoid`, `Restart=on-abnormal`; the run is not built until S6), `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | No dependency. `Breaks: private-ai-framework-core (<< 2.99.6)` (the `.rpm` `Conflicts`): the framework release that first knows Strata, 2.99.6 in the run below (an open choice in `PLAN.md`) |
+| `strata-hip` | `/opt/strata/hip/`: `engine/` (the engine, RCCL and its licences, `engine/licenses/`), `shapes/` (`hy4`, `inkling2`, `q4_lite`), `.kpack/`, `terminal/<version>` with a `current` link, `bin/strata` (a link into the Terminal), the version file `strata-hip`, the licences under `/usr/share/private-ai/licenses/strata-hip/` | `strata (= same version)` (`.rpm`: `Requires strata = <version>-pai<N>`), then the libraries of the ELF files |
+| `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run |
+
+The `strata-hip` `.deb` depends on `libc6, libstdc++6, libgcc-s1` beside the core. The Terminal is a vendored Python
+runtime: it carries its own licence texts in its tree (`terminal/current/python/lib/python3.12/LICENSE.txt` and the
+`*.dist-info` licences), which the package's copyright names. The licence check of the engine and the shapes is
+`licenses.rs`'s, with `libgomp` added with GCC's runtime library exception ([the licence table](../installer/licenses/README.md)).
+
+**Nothing starts at install.** The core's maintainer script only reloads systemd, and the backend's does nothing. An
+instance is started by hand, through the manager, once its run exists (S6).
+
+**What has run.** `xtask package strata --backend hip` on this machine (2026-12-16, S3) wrote `strata-v0.2.33+pai1` (`.deb`
+1.8 KiB, `.rpm` 8.2 KiB) and `strata-hip-v0.2.33+pai1` (`.deb` 1564 MiB, `.rpm` 1805 MiB, sizes rounded up as `xtask package`
+prints them). The `.rpm` requires `strata = 0.2.33-pai1` and conflicts with an older framework core. The `.deb`'s
+links resolve (`dpkg-deb -c`). Nothing has been
+installed on this machine; the instance runs only after Strata's launch slice (S6, [PLAN.md](../PLAN.md)).
+
+```sh
+cargo run -p xtask -- package strata --backend hip        # both formats
+cargo run -p xtask -- install strata --backend hip --dry-run
+```
+
 ## Install
 
 **`xtask install` covers first install, upgrade, same-version reinstall and downgrade with one
@@ -651,6 +684,8 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
 | `.rpm` with zypper | `zypper --non-interactive install --force --allow-unsigned-rpm`, every file in one transaction |
 | `.rpm` otherwise | `rpm -Uvh --replacepkgs --oldpackage`, every file in one transaction |
 
+- `xtask install strata --backend hip|cuda` installs the newest `strata` and `strata-<backend>` of `dist/` with the same
+  command (`apt-get` for a `.deb`), and nothing else. A bare `xtask install` leaves Strata out: checked with `--dry-run`.
 - The format comes from `ID` and `ID_LIKE` in `/etc/os-release`, and the package managers on PATH
   only second, since a Debian build host has `rpm` too.
 - A running llama-server is refused because rocBLAS and hipBLASLt load their kernel files lazily: a

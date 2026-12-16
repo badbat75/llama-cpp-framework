@@ -27,9 +27,10 @@ on the second and third of them (2026-11-10), and a median of 93 tok/s over a da
 
 ## 1. Engine facts
 
-- **Built and packaged by its own scripts.** Strata's build scripts (`00` to `04`) build the newest release tag and
-  package it per backend: HIP for AMD, CUDA for NVIDIA. Its CMake refuses both in one build, and it has no Vulkan
-  engine. The Linux `xtask` products for Strata are planned, not built ([ARCHITECTURE.md](../ARCHITECTURE.md)).
+- **Built and packaged per backend.** The newest release tag is built and packaged per backend: HIP for AMD, CUDA for
+  NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
+  and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
+  [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
 - **Versions.** 0.2.7 (2026-10-29) to 0.2.31 (2026-12-15, installed on the Linux machine that day). Each row names its
   release.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
