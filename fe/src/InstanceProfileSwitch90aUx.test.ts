@@ -140,3 +140,49 @@ describe('90.8: the instance-profile-switch-done state', () => {
     )
   })
 })
+
+describe('90.22: the instance-profile-switch-one state (a pool of one)', () => {
+  test("90.22: the state 'instance-profile-switch-one' opens the admin instance page with the pool of one", () => {
+    const state = stateBlock('instance-profile-switch-one')
+    expect(state, 'the state is in check.js').not.toBe('')
+    expect(state).toContain("set: 'session=admin&pool=one'")
+    expect(state).toContain("hash: '#/instances/default'")
+    expect(state).toMatch(/probe:\s*'instance-profile-switch-one'/)
+  })
+
+  test('90.22: the state expects the select with one option, the button aria-disabled, the Open link, and no p above the field', () => {
+    const state = stateBlock('instance-profile-switch-one')
+    expect(state, 'the select expect: the labelled select, one field').toMatch(
+      /\.field:has\(label:text-is\("\$\{S\['instance-profile-switch-label'\]\}"\)\)\s*select`,\s*count:\s*1,/,
+    )
+    expect(state, 'the button expect: aria-disabled, its key, one').toMatch(
+      /button\[aria-disabled="true"\]:has-text\("\$\{S\['instance-profile-switch'\]\}"\)`,\s*count:\s*1,/,
+    )
+    expect(state, 'the Open link expect: its key, one').toMatch(
+      /a:has-text\("\$\{S\['instance-profile-open'\]\}"\)`,\s*count:\s*1,/,
+    )
+    expect(state, 'no p above the field holds only a link').toMatch(
+      /'main section > p:has\(> a\)'[\s\S]{0,60}?absent:\s*true/,
+    )
+  })
+
+  test('90.22: the probe is in the probe table under instance-profile-switch-one', () => {
+    expect(checkJs).toMatch(
+      /'instance-profile-switch-one':\s*instanceProfileSwitchOne\b/,
+    )
+  })
+
+  test('90.22: the probe counts one option, reads the button off, the 40 px boxes and the 320 px scroll', () => {
+    const probe = probeBlock('instanceProfileSwitchOne')
+    expect(probe, 'the probe is in check.js').not.toBe('')
+    expect(probe, 'one option').toMatch(/options\.length\s*!==\s*1/)
+    expect(probe, 'the button is off').toMatch(
+      /aria-disabled[\s\S]{0,40}?'true'/,
+    )
+    expect(probe, 'the select and the button are 40 px high').toMatch(
+      /getBoundingClientRect\(\)\.height\)\s*!==\s*40/,
+    )
+    expect(probe).toMatch(/scrollWidth/)
+    expect(probe).toMatch(/clientWidth/)
+  })
+})

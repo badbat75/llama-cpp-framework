@@ -586,6 +586,41 @@ const STATES = [
     ],
   },
   {
+    // Brief 90f (90.22, 90.23, 90.29): the instance page's Instance profile
+    // section with a pool of one (stub `pool=one`): the select labelled "Profile
+    // in use" holds the one profile the instance runs, alone, the button is
+    // aria-disabled, and the Open link sits under the hint. No p above the field
+    // holds only a link. The probe reads both widths.
+    name: 'instance-profile-switch-one',
+    set: 'session=admin&pool=one',
+    hash: '#/instances/default',
+    probe: 'instance-profile-switch-one',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: 'h2', text: S['instance-profile-title'] },
+      {
+        selector: `main section .field:has(label:text-is("${S['instance-profile-switch-label']}")) select`,
+        count: 1,
+        message: 'the Profile in use select is the section\'s one field (90.22)',
+      },
+      {
+        selector: `main section button[aria-disabled="true"]:has-text("${S['instance-profile-switch']}")`,
+        count: 1,
+        message: 'the switch button is off with a pool of one (90.22)',
+      },
+      {
+        selector: `main section a:has-text("${S['instance-profile-open']}")`,
+        count: 1,
+        message: 'the Open this instance profile link is drawn with a pool of one (90.22)',
+      },
+      {
+        selector: 'main section > p:has(> a)',
+        absent: true,
+        message: 'no p above the field holds only a link (90.22)',
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6f (26.14, the brief's item 15): the instance page's
     // address section, on the record that names its host and port (stub.py
     // `hostname`/`port`). The markers name the keys 26.14 adds: absent from the
@@ -1351,6 +1386,41 @@ const STATES = [
         selector: `main section a:has-text("${S['instance-profile-server-open']}")`,
         absent: true,
         message: 'no Open link in case (b) (90.19)',
+      },
+    ],
+  },
+  {
+    // Brief 90f (90.22, 90.24, 90.29): the Server profile section with a pool of
+    // one (stub `pool=one`), on the profile the `default` instance profile uses
+    // (its server `default` is the pool's one row): the select holds that server
+    // profile alone, the button is aria-disabled, and the Open link sits under
+    // the hint. No p above the field holds only a link. The probe reads both widths.
+    name: 'instance-profile-server-one',
+    set: 'session=admin&pool=one',
+    hash: '#/profiles/instance/default',
+    probe: 'instance-profile-server-one',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: `main h2:has-text("${S['instance-profile-server-title']}")` },
+      {
+        selector: `main section .field:has(label:text-is("${S['instance-profile-server-switch-label']}")) select`,
+        count: 1,
+        message: 'the Server profile in use select is the section\'s one field (90.22)',
+      },
+      {
+        selector: `main section button[aria-disabled="true"]:has-text("${S['instance-profile-server-switch']}")`,
+        count: 1,
+        message: 'the switch button is off with a pool of one (90.22)',
+      },
+      {
+        selector: `main section a:has-text("${S['instance-profile-server-open']}")`,
+        count: 1,
+        message: 'the Open this server profile link is drawn with a pool of one (90.22)',
+      },
+      {
+        selector: 'main section > p:has(> a)',
+        absent: true,
+        message: 'no p above the field holds only a link (90.22)',
       },
     ],
   },
@@ -6136,6 +6206,83 @@ async function instanceProfileSwitchDone(page, width) {
   )
 }
 
+/** Brief 90f (90.22, 90.29): the instance page's section with a pool of one. The
+ *  select holds the one profile the instance runs, alone; the button is
+ *  aria-disabled; both the select and the button are 40 px high, as with several
+ *  profiles; the section does not scroll sideways at 320 px. */
+async function instanceProfileSwitchOne(page, width) {
+  return page.evaluate(
+    (args) => {
+      const [label, button, open, title, narrow] = args
+      const found = []
+      const head = [...document.querySelectorAll('main h2')].find(
+        (h) => (h.textContent ?? '').trim() === title,
+      )
+      const section = head?.closest('section')
+      if (!section) return ['instance profile one: no section under its heading']
+      const sel = [...section.querySelectorAll('select')].find(
+        (s) => (s.labels?.[0]?.textContent ?? '').trim() === label,
+      )
+      if (!sel) return ['instance profile one: no select labelled by the switch label']
+      if (sel.options.length !== 1) found.push(`instance profile one: the select holds ${sel.options.length} options, not one`)
+      const shown = sel.selectedOptions[0]?.textContent?.trim() ?? ''
+      if (shown !== 'default') found.push(`instance profile one: the select shows "${shown}", not default`)
+      const btn = [...section.querySelectorAll('button')].find(
+        (b) => (b.textContent ?? '').trim() === button,
+      )
+      if (!btn || btn.getAttribute('aria-disabled') !== 'true') {
+        found.push('instance profile one: the switch button is not aria-disabled')
+      }
+      if (sel && Math.round(sel.getBoundingClientRect().height) !== 40) found.push('instance profile one: the select is not 40 px high')
+      if (btn && Math.round(btn.getBoundingClientRect().height) !== 40) found.push('instance profile one: the switch button is not 40 px high')
+      const link = [...section.querySelectorAll('a')].find(
+        (a) => (a.textContent ?? '').trim() === open,
+      )
+      if (!link || link.getAttribute('href') !== '#/profiles/instance/default') {
+        found.push('instance profile one: no open link to the profile under the hint')
+      }
+      const loneLink = [...section.querySelectorAll('p')].some(
+        (p) => p.querySelector('a') !== null && p.closest('.field') === null,
+      )
+      if (loneLink) found.push('instance profile one: a p above the field holds only a link')
+      if (narrow && section.scrollWidth > section.clientWidth) {
+        found.push('instance profile one: the section scrolls sideways at 320 px')
+      }
+      return found
+    },
+    [
+      S['instance-profile-switch-label'],
+      S['instance-profile-switch'],
+      S['instance-profile-open'],
+      S['instance-profile-title'],
+      width === 320,
+    ],
+  )
+}
+
+/** Brief 90f (90.22, 90.29): the Server profile section with a pool of one: the
+ *  server profile in use, alone in the select, the button off, the Open link
+ *  drawn, the select and the button 40 px high. */
+async function instanceProfileServerOne(page, width) {
+  const found = await serverSectionProbe(page, width, 'default', { link: true })
+  const options = await page.evaluate((title) => {
+    const head = [...document.querySelectorAll('main h2')].find(
+      (h) => (h.textContent ?? '').trim() === title,
+    )
+    const section = head?.closest('section')
+    const sel = section?.querySelector('select')
+    const btn = [...(section?.querySelectorAll('button') ?? [])].find(
+      (b) => b.getAttribute('aria-disabled') === 'true',
+    )
+    const out = []
+    if (sel && sel.options.length !== 1) out.push(`server profile one: the select holds ${sel.options.length} options, not one`)
+    if (sel && Math.round(sel.getBoundingClientRect().height) !== 40) out.push('server profile one: the select is not 40 px high')
+    if (btn && Math.round(btn.getBoundingClientRect().height) !== 40) out.push('server profile one: the switch button is not 40 px high')
+    return out
+  }, S['instance-profile-server-title'])
+  return [...found, ...options]
+}
+
 /** The probes, by the name a state's `probe` gives. */
 /** 38 S.12 (amended in the 38S review): the Search results' rows. The list never
  *  scrolls sideways (an id with no break point breaks), every chevron is inside
@@ -7856,8 +8003,10 @@ const PROBES = {
   'instance-profile-switch': instanceProfileSwitch,
   'instance-profile-server-open': instanceProfileServerOpen,
   'instance-profile-server-none': instanceProfileServerNone,
+  'instance-profile-server-one': instanceProfileServerOne,
   'instance-profile-server-switch-done': instanceProfileServerSwitchDone,
   'instance-profile-switch-done': instanceProfileSwitchDone,
+  'instance-profile-switch-one': instanceProfileSwitchOne,
   'placement-default': placementDefault,
   'placement-long': placementLong,
   'tile-failure-clamp': tileFailureClamp,

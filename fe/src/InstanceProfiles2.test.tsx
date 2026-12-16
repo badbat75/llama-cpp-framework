@@ -54,7 +54,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { instanceProfileHref, instanceProfileModelHref } from './route.ts'
+import {
+  instanceProfileHref,
+  instanceProfileModelHref,
+  serverProfileHref,
+} from './route.ts'
 import strings from './strings/en_US.json'
 import {
   before,
@@ -484,30 +488,32 @@ test('26.6: the section is named instance-profile-server-title, names the server
   expect(sentSwitch(bff), 'the page writes nothing at rest').toEqual([])
 })
 
-test('26.6, 17d2.3: the field shows only when the pool holds another server profile: a pool of the one it runs has the link, no select and no button', async () => {
+// 90f: was "the field shows only when the pool holds another server profile":
+// a pool of the one it runs draws the select with that one option (90.22).
+test('26.6, 17d2.3: a pool of the one it runs draws the select with that one option, the button off and the Open link', async () => {
   const { main } = await loaded({
     serverProfiles: [{ id: 'default', tags: [] }],
   })
   const s = await section(main, 'instance-profile-server-title')
-  await within(s).findByRole('link', { name: 'default' })
+  const sel = (await within(s).findByRole('combobox', {
+    name: en('instance-profile-server-switch-label'),
+  })) as HTMLSelectElement
+  expect(sel.options, 'one option, the one in use').toHaveLength(1)
+  expect(sel.value, 'the one in use is selected').toBe('default')
   expect(
-    within(s).queryByRole('link', {
-      name: en('instance-profile-server-open'),
-    }),
-    '90.19 (d): no other profile: the Open link is not drawn, the name link is',
-  ).toBeNull()
+    within(s)
+      .getByRole('button', {
+        name: en('instance-profile-server-switch'),
+      })
+      .getAttribute('aria-disabled'),
+    'the button is off',
+  ).toBe('true')
   expect(
-    within(s).queryByRole('combobox', {
-      name: en('instance-profile-server-switch-label'),
-    }),
-    'no other profile: no select',
-  ).toBeNull()
-  expect(
-    within(s).queryByRole('button', {
-      name: en('instance-profile-server-switch'),
-    }),
-    'no other profile: no button',
-  ).toBeNull()
+    within(s)
+      .getByRole('link', { name: en('instance-profile-server-open') })
+      .getAttribute('href'),
+    'the Open link is drawn',
+  ).toBe(serverProfileHref('default'))
 })
 
 test('26.6: the switch sends PUT .../server with the chosen id alone, reads instance-profile-server-switching with the button switched off while it runs and ignores a second press, and on the answer names the new server profile, reads instance-profile-server-switched and reads the profile again', async () => {

@@ -105,3 +105,50 @@ describe('90.5, 90.21: the instance-profile-server-switch-done state', () => {
     ).toMatch(/S\['instance-profile-server-switched'\]\?\.split\(/)
   })
 })
+
+describe('90.22: the instance-profile-server-one state (a pool of one)', () => {
+  function probeBlock(name: string): string {
+    const start = checkJs.indexOf(`async function ${name}(`)
+    if (start < 0) return ''
+    return checkJs.slice(start, checkJs.indexOf('\n}\n', start))
+  }
+
+  test("90.22: the state 'instance-profile-server-one' opens the default profile page with the pool of one", () => {
+    const state = stateBlock('instance-profile-server-one')
+    expect(state, 'the state is in check.js').not.toBe('')
+    expect(state).toContain("set: 'session=admin&pool=one'")
+    expect(state).toContain("hash: '#/profiles/instance/default'")
+    expect(state).toMatch(/probe:\s*'instance-profile-server-one'/)
+  })
+
+  test('90.22: the state expects the select with one option, the button aria-disabled, the Open link, and no p above the field', () => {
+    const state = stateBlock('instance-profile-server-one')
+    expect(state, 'the select expect: the labelled select, one field').toMatch(
+      /\.field:has\(label:text-is\("\$\{S\['instance-profile-server-switch-label'\]\}"\)\)\s*select`,\s*count:\s*1,/,
+    )
+    expect(state, 'the button expect: aria-disabled, its key, one').toMatch(
+      /button\[aria-disabled="true"\]:has-text\("\$\{S\['instance-profile-server-switch'\]\}"\)`,\s*count:\s*1,/,
+    )
+    expect(state, 'the Open link expect: its key, one').toMatch(
+      /a:has-text\("\$\{S\['instance-profile-server-open'\]\}"\)`,\s*count:\s*1,/,
+    )
+    expect(state, 'no p above the field holds only a link').toMatch(
+      /'main section > p:has\(> a\)'[\s\S]{0,60}?absent:\s*true/,
+    )
+  })
+
+  test('90.22: the probe is in the probe table under instance-profile-server-one', () => {
+    expect(checkJs).toMatch(
+      /'instance-profile-server-one':\s*instanceProfileServerOne\b/,
+    )
+  })
+
+  test('90.22: the probe counts one option and reads the 40 px boxes', () => {
+    const probe = probeBlock('instanceProfileServerOne')
+    expect(probe, 'the probe is in check.js').not.toBe('')
+    expect(probe, 'one option').toMatch(/options\.length\s*!==\s*1/)
+    expect(probe, 'the select and the button are 40 px high').toMatch(
+      /getBoundingClientRect\(\)\.height\)\s*!==\s*40/,
+    )
+  })
+})

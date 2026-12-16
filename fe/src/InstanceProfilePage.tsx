@@ -551,11 +551,18 @@ export default function InstanceProfilePage({
   const nameUnread = typeof answer === 'object' && docName === null
   // A reference the names read does not give (28 V2b.1, V2a.4): the page says so
   // with its own name read fine.
+  // A Shadow's Model column shows its original (88.19): unread when the original
+  // has no name, whatever the Shadow's own name; the names read holds model
+  // profiles only, so the Shadow's own id is no key for it.
+  const modelUnread = (m: Entry) =>
+    m.shadowOf === undefined
+      ? names.nameOf('model', m.id) === null
+      : !m.shadowOf.name && names.nameOf('model', m.shadowOf.id) === null
   const refUnread =
     typeof answer === 'object' &&
     names.names !== null &&
     ((answer.server !== '' && names.nameOf('server', answer.server) === null) ||
-      answer.models.some((m) => names.nameOf('model', m.id) === null))
+      answer.models.some(modelUnread))
   const namesUnread = nameUnread || refUnread
   // Read again (28 V2b.1, V2b.2): the page's read and the names read together.
   // The focus goes to the h1 once the name is read; while it is not, it stays
@@ -835,9 +842,13 @@ function ServerSection({
   const serverName = (id: string) => names.nameOf('server', id)
   // A profile with no name is not offered (28 V2b.3).
   const others = listed.filter((id) => id !== runs && serverName(id) !== null)
-  // The select is drawn only when another named profile is there to switch to
-  // (90.19 d).
-  const showSelect = rows !== null && others.length > 0
+  // The select is drawn whenever it would hold an option: the profile in use or
+  // a named one (90.19 d, 90.24). A pool of one is drawn like a pool of ten.
+  // While the names read is pending nothing is drawn (90.22 names pending).
+  const showSelect =
+    rows !== null &&
+    names.names !== null &&
+    listed.some((id) => id === runs || serverName(id) !== null)
   // While the pool is read, nothing of the block under the h2 is drawn (90.19 e).
   const awaiting = rows === null && failed === null
   // When the rest are unnamed too, the names-failed words say why (28 V2b.3).
@@ -850,7 +861,7 @@ function ServerSection({
   // The page's own names-failed line is up when its reference is unread: one
   // line only (namesAbove).
   const sectionUnread =
-    !namesAbove && (currentUnread || (!showSelect && unnamedOthers))
+    !namesAbove && (currentUnread || (others.length === 0 && unnamedOthers))
   // An unread name reads name-unread (28 V2b.2).
   const shownOf = (id: string): string =>
     serverName(id) ?? (names.names === null ? '' : t('name-unread'))
@@ -926,11 +937,13 @@ function ServerSection({
     <section>
       <h2>{t('instance-profile-server-title')}</h2>
       {/* With no select, the profile it runs as a link to that profile (26.6). */}
+      {/* A link with no name yet is not drawn: nothing while the names read is
+          pending (90.22 names pending). */}
       {!showSelect &&
         !awaiting &&
         (runs === '' ? (
           <p>{t('instance-server-none')}</p>
-        ) : (
+        ) : names.names === null ? null : (
           <p>
             <a href={serverProfileHref(runs)}>
               {refName(names, 'server', runs)}

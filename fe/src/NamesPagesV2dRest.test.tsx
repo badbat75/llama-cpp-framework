@@ -394,23 +394,20 @@ test('28 V2b.3 (V2d rest 4): the server picker of the instance profile page says
     within(main).getAllByRole('button', { name: en('read-again') }),
     'one Read again on the page',
   ).toHaveLength(1)
-  // 90.19 (d): the other server profile has no name to offer, so no select and
-  // no button; the one in use is shown as its name link, and no Open link.
-  expect(
-    within(section).queryByRole('combobox'),
-    '90.19 (d): no select when no other server profile has a name',
-  ).toBeNull()
+  // 90f: the other server profile has no name to offer, so the select holds the
+  // one in use alone (90.22 d); the Open link is drawn, and the name link is not.
+  const sel = within(section).getByRole('combobox') as HTMLSelectElement
+  expect(sel.options, '90.22 (d): one option, the one in use').toHaveLength(1)
+  expect(sel.value, '90.22 (d): the one in use is selected').toBe(SERVER_ID)
   expect(
     within(section)
-      .getByRole('link', { name: SERVER_NAME })
+      .getByRole('link', { name: en('instance-profile-server-open') })
       .getAttribute('href'),
-    '90.19 (d): the one in use as its name link',
+    '90.22 (d): the Open link is drawn',
   ).toBe(serverProfileHref(SERVER_ID))
   expect(
-    within(section).queryByRole('link', {
-      name: en('instance-profile-server-open'),
-    }),
-    '90.19 (d): no Open link',
+    within(section).queryByRole('link', { name: SERVER_NAME }),
+    '90.22 (d): no name link',
   ).toBeNull()
 })
 

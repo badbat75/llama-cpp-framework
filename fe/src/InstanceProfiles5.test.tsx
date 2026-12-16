@@ -453,21 +453,31 @@ test('26.13: the Profile in use select is named instance-profile-switch-label, l
   )
 })
 
-test('26.13: the field shows only when another instance profile exists: a pool of the one it runs has the link, no select and no button', async () => {
+// 90f: was "the field shows only when another instance profile exists": the
+// field shows with a pool of the one it runs (90.22), with its one option and the button off.
+test('26.13: the field shows with a pool of the one it runs: the select holds that profile, the button is off and the Open link is drawn', async () => {
   const { main } = await instanceLoaded({
     instanceProfiles: [POOL[0]!],
   })
-  // No select here: the link to the one profile is what the section waits on.
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'Default profile' })
+  const sel = (await within(s).findByRole('combobox', {
+    name: words('instance-profile-switch-label'),
+  })) as HTMLSelectElement
   expect(
-    within(s).queryByRole('combobox'),
-    'no select when there is nothing to switch to',
-  ).toBeNull()
+    sel.selectedOptions[0]?.textContent,
+    'the one in use is selected',
+  ).toBe('Default profile')
+  expect(sel.options, 'one option').toHaveLength(1)
   expect(
-    within(s).queryByRole('button', { name: words('instance-profile-switch') }),
-    'no button either',
-  ).toBeNull()
+    within(s)
+      .getByRole('button', { name: words('instance-profile-switch') })
+      .getAttribute('aria-disabled'),
+    'the button is off',
+  ).toBe('true')
+  expect(
+    within(s).getByRole('link', { name: words('instance-profile-open') }),
+    'the Open link is drawn',
+  ).toBeTruthy()
 })
 
 test('26.13: the switch sends PUT .../profile with the chosen id alone, and on the answer of nothing running names the new profile, reads instance-profile-switched in its status and reads the instances list again', async () => {

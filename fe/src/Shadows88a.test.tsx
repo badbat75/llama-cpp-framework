@@ -1257,10 +1257,19 @@ test('88.4: a profile whose only model is unnamed and already a row, names-faile
   const onlyUnnamed: InstanceProfile[] = [
     { id: PROFILE, server: 'default', models: [SOURCE], usedBy: [] },
   ]
+  // 90f review: the row is a Shadow whose own name and whose original's name
+  // are both empty, the original absent from the names read: truly unnamed, so
+  // the page still says names-failed (the Shadow rule names a row by either).
+  const unnamedShadow: Row = {
+    id: SHADOW_A,
+    name: '',
+    shadowOf: { id: SOURCE, name: '' },
+    keys: 0,
+  }
   const { main } = await loaded({
     instanceProfiles: onlyUnnamed,
     profileNames: NAMES_NO_SOURCE,
-    instanceProfile: () => reply(200, doc([BASE_ROWS[0]!])),
+    instanceProfile: () => reply(200, doc([unnamedShadow])),
   })
   await within(main).findByText(en('names-failed'))
   expect(

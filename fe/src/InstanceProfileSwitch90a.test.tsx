@@ -156,6 +156,16 @@ function optionValues(sel: HTMLSelectElement): string[] {
   return [...sel.options].map((o) => o.value)
 }
 
+/** The section's elements as tag and class, in document order, the options
+ *  left out: the layout a pool of one must share with a pool of three (90.22). */
+function layoutOf(s: HTMLElement): string[] {
+  return [...s.querySelectorAll('*')]
+    .filter((el) => el.tagName !== 'OPTION')
+    .map(
+      (el) => `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`,
+    )
+}
+
 /** The button is off: aria-disabled, never the native disabled. */
 function isOff(b: HTMLElement): boolean {
   return b.getAttribute('aria-disabled') === 'true'
@@ -330,20 +340,112 @@ test('90.2 (d): a pool that failed to read draws no select, no button and no ope
   expect(openLink(s)).toBeNull()
 })
 
-test('90.2 (d): with no other profile named, the field is not drawn: the current profile reads as the name link, and no open link is drawn', async () => {
+// 90f: was "the field is not drawn, the name link stands in": the select is
+// drawn with the one in use selected, as with a pool of three (90.22 d).
+test('90.22 (d): with no other profile named, the select is drawn with the one in use selected, the button off and the Open link; no name link stands in the section', async () => {
   const { main } = openPage({
     instanceProfiles: [POOL[0]!, { ...POOL[1]!, name: null }],
   })
+  const s = await switchReady(main)
+  expect(optionTexts(select(s)), 'the one option is the one in use').toEqual([
+    'Default profile',
+  ])
+  expect(select(s).value).toBe('default')
+  expect(isOff(button(s)), 'the button is off').toBe(true)
+  expect(openLink(s)?.getAttribute('href')).toBe('#/profiles/instance/default')
+  expect(
+    within(s).queryByRole('link', { name: 'Default profile' }),
+    'no name link: the Open link carries the destination',
+  ).toBeNull()
+})
+
+// 90f: was "no select for a pool of one": a pool of exactly one is drawn.
+test('90.22: a pool of exactly the one profile the instance runs draws the select with its one option selected, the button off and the Open link', async () => {
+  const { main } = openPage({ instanceProfiles: [POOL[0]!] })
+  const s = await switchReady(main)
+  expect(optionValues(select(s))).toEqual(['default'])
+  expect(select(s).value).toBe('default')
+  expect(isOff(button(s))).toBe(true)
+  expect(openLink(s), 'the Open link is drawn').not.toBeNull()
+})
+
+// 90f: new: the off button of a pool of one is a dead control, not a write.
+test('90.22: a press on the off button of a pool of one sends nothing, and the select stays enabled', async () => {
+  const { bff, main } = openPage({ instanceProfiles: [POOL[0]!] })
+  const s = await switchReady(main)
+  expect(
+    select(s).getAttribute('aria-disabled'),
+    'the select is enabled',
+  ).toBeNull()
+  press(button(s))
+  await flushTasks()
+  expect(sentPuts(bff), 'a press on the off button sends nothing').toEqual([])
+})
+
+// 90f: new: the controls of a pool of one sit in the same layout as a pool of
+// three; only the option count differs.
+test('90.22: the layout of a pool of one is the layout of a pool of three: the same elements in the same order, the select and the button in one control row', async () => {
+  const three = openPage()
+  const threeLayout = layoutOf(await switchReady(three.main))
+  cleanup()
+  const one = openPage({ instanceProfiles: [POOL[0]!] })
+  const s = await switchReady(one.main)
+  expect(layoutOf(s), 'the same elements, classes and order').toEqual(
+    threeLayout,
+  )
+  expect(
+    select(s).closest('.field-control'),
+    'the select and the button share one control row',
+  ).toBe(button(s).closest('.field-control'))
+})
+
+// 90f: new: the failed pool keeps the one in use as its link and nothing else.
+test('90.22 (d, pool failed): a failed pool still draws the one in use as its link only: no select, no button and no Open link', async () => {
+  const { main } = openPage({ instanceProfiles: reply(500, {}) })
   const s = await sectionOf(main)
-  const nameLink = await within(s).findByRole('link', {
-    name: 'Default profile',
-  })
-  expect(nameLink.getAttribute('href')).toBe('#/profiles/instance/default')
+  await flushTasks(6)
+  const links = within(s).getAllByRole('link')
+  expect(links, 'one link, the one in use').toHaveLength(1)
+  expect(links[0]!.getAttribute('href')).toBe('#/profiles/instance/default')
   expect(within(s).queryByRole('combobox')).toBeNull()
   expect(
     within(s).queryByRole('button', { name: en('instance-profile-switch') }),
   ).toBeNull()
-  expect(openLink(s), 'the name link is the same destination').toBeNull()
+  expect(openLink(s)).toBeNull()
+})
+
+// 90f: new: (b) with a pool of one, the instance runs none.
+test('90.23 (b): a pool of one named profile the instance does not run: the choose option is selected, the button is off and no open link is drawn', async () => {
+  const { main } = openPage({
+    instances: [{ ...ITEM, instanceProfile: null }],
+    instanceProfiles: [POOL[0]!],
+  })
+  const s = await switchReady(main)
+  const sel = select(s)
+  expect(optionTexts(sel), 'the choose option, then the one profile').toEqual([
+    en('instance-profile-switch-choose'),
+    'Default profile',
+  ])
+  expect(shownText(sel)).toBe(en('instance-profile-switch-choose'))
+  expect(isOff(button(s)), 'the button is off').toBe(true)
+  expect(openLink(s)).toBeNull()
+})
+
+// 90f: new: unnamed others do not hide the one in use; names-failed stays after the field.
+test('90.23: a pool of the one it runs with unnamed others draws the select with its one option, and names-failed sits after the field', async () => {
+  const { main } = openPage({
+    instanceProfiles: [
+      POOL[0]!,
+      { ...POOL[1]!, name: null },
+      { ...POOL[2]!, name: null },
+    ],
+  })
+  const s = await switchReady(main)
+  expect(optionTexts(select(s))).toEqual(['Default profile'])
+  const failed = await within(s).findByText(en('names-failed'))
+  expect(before(select(s), failed), 'names-failed is after the field').toBe(
+    true,
+  )
 })
 
 test('90.2 (e): while the pool is still read nothing is drawn under the heading', async () => {
@@ -359,6 +461,88 @@ test('90.2 (e): while the pool is still read nothing is drawn under the heading'
   await within(s).findByRole('combobox', {
     name: en('instance-profile-switch-label'),
   })
+})
+
+// 90f (coordinator): nothing is drawn while the names read is awaited (28 V2a.3).
+test('90.22: while the names read is pending a pool of one draws no select and no button; when the names arrive the select shows the one in use', async () => {
+  const gate = deferred()
+  const { main } = openPage({
+    instanceProfiles: [POOL[0]!],
+    profileNames: () => gate.promise,
+  })
+  const s = await sectionOf(main)
+  await flushTasks(6)
+  expect(
+    within(s).queryByRole('combobox'),
+    'no select while the names are awaited',
+  ).toBeNull()
+  expect(
+    within(s).queryByRole('button', { name: en('instance-profile-switch') }),
+    'no button while the names are awaited',
+  ).toBeNull()
+  expect(openLink(s), 'no Open link while the names are awaited').toBeNull()
+  expect(within(s).queryByText(en('names-failed'))).toBeNull()
+  gate.resolve(
+    reply(200, {
+      server: {},
+      instance: { default: 'Default profile' },
+      model: {},
+    }),
+  )
+  const sel = select(await switchReady(main))
+  expect(optionTexts(sel), 'the one in use, named').toEqual(['Default profile'])
+})
+
+// 90f (reviewer): while the names are awaited no empty link is drawn: the profile
+// the instance runs, absent from the pool, is a link only once its name is read.
+test('90.22 (names pending): no link with empty text is drawn while the names are awaited', async () => {
+  const gate = deferred()
+  const { main } = openPage({
+    instances: [{ ...ITEM, instanceProfile: 'ghost' }],
+    instanceProfiles: [POOL[0]!],
+    profileNames: () => gate.promise,
+  })
+  const s = await sectionOf(main)
+  await flushTasks(6)
+  const empty = [...s.querySelectorAll('a')].filter(
+    (el) => (el.textContent ?? '').trim() === '',
+  )
+  expect(
+    empty,
+    'no empty focusable link while the names are awaited',
+  ).toHaveLength(0)
+})
+
+// 90f (coordinator, 2a): the one profile is unnamed and in use.
+test('90.23 (2a): a pool of one whose only profile is unnamed draws the select with the name-unread option selected, the Open link, and names-failed after the field', async () => {
+  const { main } = openPage({
+    instanceProfiles: [{ ...POOL[0]!, name: null }],
+    profileNames: NO_NAMES,
+  })
+  const s = await switchReady(main)
+  expect(select(s).value, 'the one in use is selected').toBe('default')
+  expect(shownText(select(s))).toBe(en('name-unread'))
+  expect(openLink(s), 'the Open link is drawn').not.toBeNull()
+  const failed = await within(s).findByText(en('names-failed'))
+  expect(before(select(s), failed), 'names-failed is after the field').toBe(
+    true,
+  )
+})
+
+// 90f (coordinator, 2b): the one in use is absent from the pool, one other is named.
+test('90.23 (2b): the profile the instance runs is absent from a pool holding one other named profile: the choose option is selected, the other profile is the one option, no Open link', async () => {
+  const { main } = openPage({
+    instances: [{ ...ITEM, instanceProfile: 'ghost' }],
+    instanceProfiles: [POOL[1]!],
+  })
+  const s = await switchReady(main)
+  const sel = select(s)
+  expect(optionTexts(sel), 'the choose option, then the other profile').toEqual(
+    [en('instance-profile-switch-choose'), 'Coder profile'],
+  )
+  expect(shownText(sel)).toBe(en('instance-profile-switch-choose'))
+  expect(isOff(button(s)), 'the button is off').toBe(true)
+  expect(openLink(s)).toBeNull()
 })
 
 // ── 90.3: the enable rule ─────────────────────────────────────────────────

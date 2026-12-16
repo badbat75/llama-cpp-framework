@@ -182,6 +182,16 @@ function openLink(s: HTMLElement): HTMLAnchorElement | null {
   }) as HTMLAnchorElement | null
 }
 
+/** The section's elements as tag and class, in document order, the options
+ *  left out: the layout a pool of one must share with a pool of three (90.22). */
+function layoutOf(s: HTMLElement): string[] {
+  return [...s.querySelectorAll('*')]
+    .filter((el) => el.tagName !== 'OPTION')
+    .map(
+      (el) => `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`,
+    )
+}
+
 /** The button is off: `aria-disabled="true"`, never the native attribute (90.3). */
 function off(el: HTMLElement): boolean {
   return el.getAttribute('aria-disabled') === 'true'
@@ -240,23 +250,51 @@ test('90.19 (d): when the pool failed to read there is no select and no button; 
   ).toBe(serverProfileHref('default'))
 })
 
-test('90.19 (d): when no other server profile has a name to offer there is no select and no button; the name link and no Open link', async () => {
+// 90f: was "no select when nothing else has a name": the one in use is drawn.
+test('90.22 (d): a pool of the one in use draws the select with that one option selected, the button off and the Open link; no name link', async () => {
   const { main } = await loaded({
     serverProfiles: [SERVERS[0]!],
   })
-  const s = await serverSection(main)
-  await within(s).findByRole('link', { name: 'Edge rig' })
+  const s = await selectReady(main)
+  expect(optionsOf(switchSelect(s))).toEqual([['Edge rig', 'default']])
+  expect(switchSelect(s).value, 'the one in use is selected').toBe('default')
+  expect(off(switchButton(s)), 'the button is off').toBe(true)
+  expect(openLink(s)?.getAttribute('href')).toBe(serverProfileHref('default'))
   expect(
-    within(s).queryByRole('combobox'),
-    'nothing to switch to: no select',
+    within(s).queryByRole('link', { name: 'Edge rig' }),
+    'no name link: the Open link carries the destination',
   ).toBeNull()
+})
+
+// 90f: new: the off button of a pool of one sends nothing.
+test('90.22: a press on the off button of a pool of one sends nothing, and the select stays enabled', async () => {
+  const { bff, main } = await loaded({
+    serverProfiles: [SERVERS[0]!],
+  })
+  const s = await selectReady(main)
   expect(
-    within(s).queryByRole('button', {
-      name: en('instance-profile-server-switch'),
-    }),
-    'nothing to switch to: no button',
+    switchSelect(s).getAttribute('aria-disabled'),
+    'the select is enabled',
   ).toBeNull()
-  expect(openLink(s), 'no Open link').toBeNull()
+  press(switchButton(s))
+  await quiet(bff)
+  expect(sent(bff), 'a press on the off button sends nothing').toEqual([])
+})
+
+// 90f: new: the section of a pool of one has the layout of a pool of three.
+test('90.22: the layout of a pool of one is the layout of a pool of three: the same elements in the same order, the select and the button in one control row', async () => {
+  const three = await loaded()
+  const threeLayout = layoutOf(await selectReady(three.main))
+  cleanup()
+  const one = await loaded({ serverProfiles: [SERVERS[0]!] })
+  const s = await selectReady(one.main)
+  expect(layoutOf(s), 'the same elements, classes and order').toEqual(
+    threeLayout,
+  )
+  expect(
+    switchSelect(s).closest('.field-control'),
+    'the select and the button share one control row',
+  ).toBe(switchButton(s).closest('.field-control'))
 })
 
 test('90.19 (e): while the pool is still being read nothing is drawn under the h2; the field appears once it is read', async () => {
@@ -413,10 +451,12 @@ test('90.19 (c): when the name of the profile in use is unread its option reads 
   ).toHaveLength(1)
 })
 
-test('90.19 (d, the section line): with no select, the names-failed line the section draws comes after the name link', async () => {
+// 90f: was "the names-failed line comes after the name link": with the one in
+// use drawn as the select's option, the line comes after the field.
+test('90.19 (d, the section line): with the select drawn for the one in use, the names-failed line the section draws comes after the field', async () => {
   // Only the server in use is named, so no other profile is offered: the page's
   // own names line stays down (its references are read) and the section says
-  // the rest are unread, below its link.
+  // the rest are unread, below its field.
   const { main } = await loaded({
     profileNames: {
       server: { default: 'Edge rig' },
@@ -424,15 +464,166 @@ test('90.19 (d, the section line): with no select, the names-failed line the sec
       model: NAMES.model,
     },
   })
-  const s = await serverSection(main)
-  const link = await within(s).findByRole('link', {
-    name: 'Edge rig',
-  })
+  const s = await selectReady(main)
   const failed = await within(s).findByText(en('names-failed'))
   expect(
-    before(link, failed),
-    'the names-failed line comes after the name link',
+    before(switchSelect(s), failed),
+    'the names-failed line comes after the field',
   ).toBe(true)
+})
+
+// 90f (coordinator): nothing is drawn while the names read is awaited (28 V2a.3).
+test('90.22 (names pending): a pool of one draws no select and no button while the names are awaited; when the names arrive the select shows the one in use', async () => {
+  const gate = deferred()
+  const { bff, main } = await loaded({
+    serverProfiles: [SERVERS[0]!],
+    profileNames: () => gate.promise,
+  })
+  const s = await serverSection(main)
+  expect(
+    within(s).queryByRole('combobox'),
+    'no select while the names are awaited',
+  ).toBeNull()
+  expect(
+    within(s).queryByRole('button', {
+      name: en('instance-profile-server-switch'),
+    }),
+    'no button while the names are awaited',
+  ).toBeNull()
+  expect(openLink(s), 'no Open link while the names are awaited').toBeNull()
+  expect(within(s).queryByText(en('names-failed'))).toBeNull()
+  gate.resolve(reply(200, NAMES))
+  const sel = switchSelect(await selectReady(main))
+  expect(optionsOf(sel), 'the one in use, named').toEqual([
+    ['Edge rig', 'default'],
+  ])
+  expect(bff.to('GET', '/api/profiles/names').length).toBeGreaterThan(0)
+})
+
+// 90f (coordinator, 2a): the one profile is unnamed and in use.
+test('90.19 (2a): a pool of one whose only profile is unnamed draws the select with the name-unread option selected, the Open link, and names-failed after the field', async () => {
+  const { main } = await loaded({
+    serverProfiles: [SERVERS[0]!],
+    profileNames: { server: {}, instance: NAMES.instance, model: NAMES.model },
+  })
+  const s = await selectReady(main)
+  expect(switchSelect(s).value, 'the one in use is selected').toBe('default')
+  expect(text(switchSelect(s).selectedOptions[0] ?? null)).toBe(
+    en('name-unread'),
+  )
+  expect(openLink(s), 'the Open link is drawn').not.toBeNull()
+  // The page's own names-failed line is up once, above the sections (namesAbove,
+  // the one-line rule of 28 V2b.3): the section draws none of its own.
+  expect(
+    within(main).getAllByText(en('names-failed')),
+    'one names-failed line on the page',
+  ).toHaveLength(1)
+  expect(
+    within(s).queryByText(en('names-failed')),
+    'the section draws no second names-failed line',
+  ).toBeNull()
+})
+
+// 90f (coordinator, 2b): the one in use is absent from the pool, one other is named.
+test('90.19 (2b): the profile the page names is absent from a pool holding one other named server profile: the choose option is selected, that profile is the one option, no Open link', async () => {
+  const { main } = await loaded({
+    instanceProfile: () => reply(200, doc('ghost')),
+    serverProfiles: [SERVERS[1]!],
+  })
+  const s = await selectReady(main)
+  const sel = switchSelect(s)
+  expect(
+    optionsOf(sel),
+    'the choose option, then the other server profile',
+  ).toEqual([
+    [en('instance-profile-server-choose'), ''],
+    ['Fast rig', 'fast'],
+  ])
+  expect(sel.value, 'the choose option is selected').toBe('')
+  expect(off(switchButton(s)), 'the button is off').toBe(true)
+  expect(openLink(s)).toBeNull()
+})
+
+// 90f (reviewer): while the names are awaited the fallback link (the profile the
+// profile uses, absent from the pool) is not drawn with empty text.
+test('90.22 (names pending, fallback link): no link with empty text is drawn while the names are awaited', async () => {
+  const gate = deferred()
+  const { main } = await loaded({
+    instanceProfile: () => reply(200, doc('ghost')),
+    serverProfiles: [SERVERS[1]!],
+    profileNames: () => gate.promise,
+  })
+  const s = await serverSection(main)
+  const empty = [...s.querySelectorAll('a')].filter(
+    (el) => (el.textContent ?? '').trim() === '',
+  )
+  expect(
+    empty,
+    'no empty focusable link while the names are awaited',
+  ).toHaveLength(0)
+})
+
+// 90f (reviewer): a Shadow with its own name, whose original's name is empty and
+// absent from the names read: the Model column reads name-unread, so the page
+// says names-failed with one Read again.
+test('90.22 (names, own name): a Shadow with its own name whose original is unnamed says names-failed with one Read again', async () => {
+  const { main } = await loaded({
+    instanceProfile: () =>
+      reply(200, {
+        ...doc('default'),
+        models: [
+          {
+            id: '5e6f7a8b',
+            name: 'Qwen3-27B_cp01',
+            shadowOf: { id: 'Old-Coder', name: '' },
+            keys: 0,
+            values: {},
+          },
+        ],
+      }),
+  })
+  await within(main).findByText(en('names-failed'))
+  expect(
+    within(main).getAllByRole('button', { name: en('read-again') }),
+    'one Read again on the page',
+  ).toHaveLength(1)
+})
+
+// 90f (designer, the server-one screenshots): a Shadow row answers its own id,
+// which the model names read does not hold; its shadowOf names the model.
+test('90.22 (names): a Shadow of a named model is named by its shadowOf: the page says no names-failed line', async () => {
+  const { main } = await loaded({
+    instanceProfile: () =>
+      reply(200, {
+        ...doc('default'),
+        models: [
+          { id: 'Qwen3-27B', keys: 0, values: {} },
+          {
+            id: '5e6f7a8b',
+            name: 'Qwen3-27B',
+            shadowOf: { id: 'Qwen3-27B', name: 'Qwen3-27B' },
+            keys: 0,
+            values: {},
+          },
+        ],
+      }),
+  })
+  expect(
+    within(main).queryByText(en('names-failed')),
+    'every model of the profile is named',
+  ).toBeNull()
+})
+
+// 90f: the control of the Shadow test: an unnamed model entry does say names-failed.
+test('90.22 (names control): an unnamed model entry of the profile says names-failed', async () => {
+  const { main } = await loaded({
+    instanceProfile: () =>
+      reply(200, {
+        ...doc('default'),
+        models: [{ id: 'ghost-model', keys: 0, values: {} }],
+      }),
+  })
+  await within(main).findByText(en('names-failed'))
 })
 
 // ── 90.19, 90.3: the enable rule and the choice ─────────────────────────

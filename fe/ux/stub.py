@@ -130,7 +130,10 @@ STATE = {
     "list": "one",
     "tags": "few",
     # Brief 16 17a: `pool=long` adds the widest row to the server profile pool,
-    # for the pool list's state.
+    # for the pool list's state. Brief 90f (the states `instance-profile-switch-one`
+    # and `instance-profile-server-one` of check.js): `pool=one` answers one row
+    # each from the instance profile pool and the server profile pool, the `default`
+    # one, so the section's select holds the one in use alone.
     "pool": "short",
     # Brief 87 slice 87a (87.8, the state `instance-profile-placement-long` of
     # check.js): `placement=long` names the coder profile's first model with the
@@ -680,6 +683,13 @@ ADDR_HOSTS = {
     "loopback": "127.0.0.1",
     "ipv6": "2001:0db8:85a3:0000:0000:8a2e:0370:7334",  # 39 characters
 }
+
+
+def pool_rows(rows):
+    # Brief 90f (`pool=one`, the states `instance-profile-switch-one` and
+    # `instance-profile-server-one` of check.js): a pool of one row, the first,
+    # which is `default` in both pools; every other state sees the whole pool.
+    return rows[:1] if STATE["pool"] == "one" else rows
 
 
 def server_used_by(pid):
@@ -1893,6 +1903,7 @@ class Handler(SimpleHTTPRequestHandler):
             rows = SERVER_PROFILES + (
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
+            rows = pool_rows(rows)
             return self.json(
                 200,
                 [
@@ -1936,7 +1947,8 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["listread"] == "empty":
                 return self.json(200, {"rows": []})
             return self.json(
-                200, {"rows": [instance_profile_row(r) for r in INSTANCE_PROFILES]}
+                200,
+                {"rows": [instance_profile_row(r) for r in pool_rows(INSTANCE_PROFILES)]},
             )
         # Brief 26 slice IP6b (fe/briefs/api-contract.md IP4, the states
         # `instance-profile`, `instance-profile-add` and `instance-profile-remove`

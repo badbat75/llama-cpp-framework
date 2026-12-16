@@ -199,9 +199,12 @@ export function InstanceProfileSection({
   const listed = pool !== undefined && 'ids' in pool ? pool.ids : []
   const runsListed = running !== null && listed.includes(running)
   const others = listed.filter((one) => one !== running && nameOf(one) !== null)
-  // The select is drawn only when another named profile is there to switch to
-  // (90.2 d).
-  const showSwitch = others.length > 0
+  // The select is drawn whenever it would hold an option: the running profile
+  // or a named one (90.22, 90.23). A pool of one is drawn like a pool of ten.
+  // While the names read is pending nothing is drawn (90.22 names pending).
+  const showSwitch =
+    names.names !== null &&
+    listed.some((one) => one === running || nameOf(one) !== null)
   // The others that have no name: when none is left to offer, names-failed says
   // why (28 V2b.3).
   const unnamedOthers =
@@ -209,6 +212,7 @@ export function InstanceProfileSection({
     'ids' in pool &&
     names.names !== null &&
     listed.some((one) => one !== running && nameOf(one) === null)
+  const unnamedLeft = others.length === 0 && unnamedOthers
   // The current profile's name is unread: names-failed and Read again sit under
   // the field (28 V2b.2).
   const currentUnread =
@@ -272,11 +276,14 @@ export function InstanceProfileSection({
   return (
     <section className="instance-server-switch">
       <h2>{t('instance-profile-title')}</h2>
-      {running !== null && pool !== undefined && !showSwitch && (
-        <p>
-          <a href={instanceProfileHref(running)}>{shownOf(running)}</a>
-        </p>
-      )}
+      {running !== null &&
+        pool !== undefined &&
+        names.names !== null &&
+        !showSwitch && (
+          <p>
+            <a href={instanceProfileHref(running)}>{shownOf(running)}</a>
+          </p>
+        )}
       {showSwitch && (
         <div className="field">
           <div className="field-label">
@@ -330,11 +337,11 @@ export function InstanceProfileSection({
           )}
         </div>
       )}
-      <NamesFailed unread={currentUnread || (!showSwitch && unnamedOthers)} />
+      <NamesFailed unread={currentUnread || unnamedLeft} />
       <p role="status" className="instance-server-switch-status">
         {statusWithNames(
           ended ? '' : status,
-          currentUnread || (!showSwitch && unnamedOthers),
+          currentUnread || unnamedLeft,
           names.reading,
         )}
       </p>

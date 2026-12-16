@@ -149,11 +149,10 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
-- 90f (user, 2026-12-16: "vale per tutte le liste nei vari profili"): a list that switches a value the page
-  already has is drawn whenever its pool was read, even with one profile: current value selected, button
-  aria-disabled, Open link (90.22-90.29). Only the instance page's "Profile in use" and the instance profile
-  page's "Server profile in use" carry a current value; the add and copy pickers keep their sentence at zero
-  options (90.26).
+- 90f left (reviewer, 2026-12-16, low): a configuration whose own name is '' or missing while its original
+  is named shows a blank or name-unread row label with no names-failed line (`modelUnread` checks the
+  original only; the bff always sends the name and the add form refuses an empty one). Fix: treat a missing
+  own name as unread, with a pin. The 90.29 probe compares a constant 40 px, not the several-profile boxes.
 - 92 (user, 2026-12-16): a disabled button's reason shows as a tip on the button (hover, keyboard focus, a
   tap on touch) instead of a line under it, reusing `Hint.tsx`; brief fe/briefs/92-disabled-button-hints.md.
   Instance page Remove and model profile Delete change; tips close on leaving the area, the covering ones
