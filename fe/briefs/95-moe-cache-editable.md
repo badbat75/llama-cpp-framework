@@ -56,10 +56,11 @@ CPU share, Dense FFN CPU layers.
 
 | State | The row shows |
 |---|---|
-| Blank or 0 | input empty or `0`, "MiB" after it; nothing else |
+| Absent, box ticked | "default" box ticked, input disabled and empty, "MiB" after it; nothing else |
+| Box unticked, blank or 0 | input empty or `0`; nothing else |
 | Value above 0, split mode not tensor | the value; no note |
 | Value above 0, split mode tensor (draft) | the value; the tensor note under it |
-| Invalid text (`abc`, `-1`, `1.5`, `1e3`) | `aria-invalid`, `field-error-number-min` ("Enter a whole number of at least 0.") under it, Save refused client side, no tensor note |
+| Invalid text (`abc`, `-1`, `1.5`, `1e3`), after Save is pressed | `aria-invalid`, `field-error-number-min` ("Enter a whole number of at least 0.") under it, focus on the input, Save refused client side, no tensor note; before Save, only the typed text |
 | Manager refusal `moe-cache-with-tensor-split` | `api-moe-cache-with-tensor-split` under the field, focus on the field, `aria-invalid`, no tensor note |
 | Saving, saved | as every field (DESIGN 5.2); a change needs a restart: the page's Restart offer |
 
@@ -72,15 +73,18 @@ CPU share, Dense FFN CPU layers.
 
 ## 4. Acceptance criteria
 
-- **95.1** On the entry page the MoE cache input (`#model-profile-moe-cache-mib-control`) is enabled (no
-  `disabled`, no `aria-disabled`) in every state of the model facts read: reading, dense, experts, failed. Its
+- **95.1** On the entry page the MoE cache input (`#model-profile-moe-cache-mib-control`) follows the page's
+  pattern for an optional whole number: with the key absent its "default" box (`#model-profile-moe-cache-mib-box`)
+  is ticked and the input is natively disabled and empty; unticking the box enables it (no `disabled`, no
+  `aria-disabled`). No rule locks it in any state of the model facts read: reading, dense, experts, failed. Its
   "MiB" unit is shown; no slider; no placeholder.
 - **95.2** Its value is the entry's `moe-cache-mib`, blank when absent.
 - **95.3** `moe-later-note` is gone: its text is nowhere on the entry page, and the key `model-profile-moe-later`
   is not in `en_US.json` (strings lint finds no unused key).
-- **95.4** Client validation: blank, `0`, `512` valid; `abc`, `-1`, `1.5`, `1e3` set `aria-invalid="true"`, show
-  `field-error-number-min` (0) under the field linked by `aria-describedby` (3.3.1), and refuse Save without a
-  request.
+- **95.4** Client validation, as for every number field of the page, runs when Save is pressed, not while typing:
+  blank (box ticked), `0`, `512` valid; `abc`, `-1`, `1.5`, `1e3` refuse Save without a request, set
+  `aria-invalid="true"`, show `field-error-number-min` (0) under the field linked by `aria-describedby` (3.3.1), and
+  move focus to the input (measured 2026-12-16, 1280 and 320 px).
 - **95.5** Save sends `moe-cache-mib` as typed when valid; blank sends the key removed; no change sends it as
   read, as for every field of the page.
 - **95.6** The share's off note follows the draft live: typing `512` in the cache removes the note
@@ -111,11 +115,13 @@ CPU share, Dense FFN CPU layers.
 On the stub's entry `default` (never `office`), Chromium, Firefox and WebKit, 1280 and 320 px, light and dark, axe
 clean, no sideways scroll:
 
-1. `instance-profile-entry-moe-cache`: the cache field enabled, no `model-profile-moe-later` text; fill `512`, then
-   the share's off note is gone (95.6).
-2. `instance-profile-entry-moe-cache-tensor`: fill the cache `512` and set the GPU split mode select to `tensor` in
+1. `instance-profile-entry-moe-cache`: the cache field present, no `model-profile-moe-later` text; click the
+   "default" box (`#model-profile-moe-cache-mib-box`) and wait for the input enabled, fill `512`, then the share's
+   off note is gone (95.6).
+2. `instance-profile-entry-moe-cache-tensor`: untick the box, fill the cache `512` and set the GPU split mode select to `tensor` in
    a `script` step (the chain has no select verb), then wait for the tensor note (95.7).
-3. `instance-profile-entry-moe-cache-error`: fill `-1`, then the error text under the field (95.4).
+3. `instance-profile-entry-moe-cache-error`: untick the box, fill `-1`, click "Save changes", then wait for the
+   error text under the field (95.4). A fill alone shows no error.
 
 The existing 94 states keep their meaning; the first one (off note on the stub entry) stays valid.
 

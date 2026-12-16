@@ -827,6 +827,7 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
   v1.1.1 patch. A sidecar-only file loaded without MTP then loads with a draft-sized output instead of
   being refused (not run). Either add `ml.load_mtp &&` or describe it in patches/llama.cpp/README.md; its
   redundant `graph_mtp` assert can go at the same time.
+- **After brief 95** (`moe-cache-mib` editable on the configuration page, 2026-12-16): the designer's advice, ranked: suggest a cache size from the model's facts (needs `moe_cache::floor` moved from `pai-app` to `pai-core`; a value below the floor fails the load, not the save); align the MoE cache CPU share's input with its neighbours (the same "default" box pattern, or the same column); say on the page that "default" ticked means no cache. Unchecked by the review: the Tab order after the cache input (95.12) and 200% text (95.13).
 - **After brief 94** (`moe-cache-cpu-share`, 2026-12-16): the designer's advice: show the "no effect" note
   only once a value above 0 is typed (the MoE cache is read-only on the web, so it is 0 for nearly
   everyone), a narrower control (about 110 px, like "MoE CPU layers"), and a stub entry save that can

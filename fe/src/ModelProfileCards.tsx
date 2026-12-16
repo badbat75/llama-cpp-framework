@@ -144,6 +144,9 @@ export type NumberRow = RowBase & {
    * the CPU, and a read that has not answered has not said. Every other state
    * opens the row; the reason paragraph right before it says which. */
   moeFacts?: true
+  /** Brief 95: the row takes the note that split mode tensor refuses a MoE cache
+   * above 0 (the note of the entry page's cache, under its field). */
+  tensorNote?: true
 }
 
 /** A select: its options in the table's order, and the option an absent key
@@ -619,12 +622,6 @@ export const CARDS: CardFields[] = [
         // 19 G.14: the slider only for a file the read answered experts of.
         slider: 'moe',
       },
-      // 178: the note of the row that stays disabled, right before it.
-      {
-        kind: 'note',
-        key: 'moe-later-note',
-        text: t('model-profile-moe-later'),
-      },
       {
         kind: 'number',
         integer: true,
@@ -632,6 +629,8 @@ export const CARDS: CardFields[] = [
         key: 'moe-cache-mib',
         label: t('model-profile-moe-cache'),
         hint: t('model-profile-moe-cache-hint'),
+        editable: true,
+        tensorNote: true,
       },
       {
         kind: 'text',
@@ -1814,6 +1813,17 @@ function intValue(text: string): number | null {
   return INT_TEXT.test(s) ? Number(s) : null
 }
 
+/** Brief 95: the MoE cache as the page holds it now, the text typed into its
+ * boxed field while the field is boxed (a ticked box is blank), else the draft's
+ * value, so the notes that read it follow the typing. */
+function moeCacheText(
+  values: Record<string, string>,
+  boxed: Record<string, Boxed>,
+) {
+  const b = boxed['moe-cache-mib']
+  return b === undefined ? (values['moe-cache-mib'] ?? '') : boxText(b)
+}
+
 /** 2h.7's 157: the two words a layer count takes as its whole value, by key:
  * llama.cpp reads both and neither the bff nor the manager checks these keys,
  * so a file holding `all` must not block a save. Checked on the trimmed text
@@ -2393,6 +2403,15 @@ function ModelProfileField({
       // control that is disabled now (134).
       const disabled = !editable || locked
       const text = boxText(b)
+      // Brief 95: a MoE cache above 0 under split mode tensor is refused on
+      // Save, so its note sits under the field, in a status region that is
+      // there before the note is. The field's own error takes its place.
+      const tensorNoteId = `${fieldId(row.key)}-tensor-note`
+      const showTensorNote =
+        row.tensorNote === true &&
+        (intValue(moeCacheText(values, boxed)) ?? 0) > 0 &&
+        (values['split-mode'] ?? '').trim() === 'tensor' &&
+        common.error === undefined
       // 19 G.13, 19 G.14: a layer row's slider reaches every block of the model
       // file, so it sits only where the read answered the counts, and for MoE
       // only where it answered experts. Its words are the key's own (157).
@@ -2418,6 +2437,18 @@ function ModelProfileField({
           ticked={b.ticked}
           text={text}
           full={disabled ? fullValue(row, text) : undefined}
+          after={
+            row.tensorNote === true ? (
+              <div role="status">
+                {showTensorNote && (
+                  <p className="note" id={tensorNoteId}>
+                    {t('model-profile-moe-cache-tensor-note')}
+                  </p>
+                )}
+              </div>
+            ) : undefined
+          }
+          sectionNoteId={showTensorNote ? tensorNoteId : undefined}
           onTick={(ticked) => onTick(row.key, ticked)}
           onText={(text) => onBoxText(row.key, text)}
         />
@@ -2493,8 +2524,7 @@ function ModelProfileField({
     // Brief 94: the share does nothing while the MoE cache is off (the entry's
     // moe-cache-mib absent, blank or 0): its note says so, and the field stays open.
     const off =
-      row.fraction === true &&
-      (intValue(values['moe-cache-mib'] ?? '') ?? 0) <= 0
+      row.fraction === true && (intValue(moeCacheText(values, boxed)) ?? 0) <= 0
     const noteId = `${fieldId(row.key)}-off`
     return (
       <TextField

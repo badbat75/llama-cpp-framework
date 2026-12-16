@@ -537,13 +537,12 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
 
 /// The model profile keys `pai-app` `model_profiles::render_section` writes that no control
 /// of the model profile page enables yet, each with the slice that enables it in the design's
-/// table: the Assets card's file picks and the MoE keys that need the model's facts. A body
-/// key here is refused like an unknown one. A slice that enables one moves the key to
-/// [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its control. `moe-cache-cpu-share` is an
-/// entry key ([`PLACEMENT_KEYS`]) and stays in this list by design: it is edited on the
-/// configuration page, never on the model profile page.
+/// table: the Assets card's file picks. A body key here is refused like an unknown one. A slice
+/// that enables one moves the key to [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its
+/// control. The MoE keys are entry keys ([`PLACEMENT_KEYS`]): they are edited on the
+/// configuration page, never on the model profile page, so they stay in this list by design.
 pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
-    // The MoE keys: they need the model's facts.
+    // The MoE keys: entry keys, edited on the configuration page.
     "moe-cache-mib",
     "moe-cache-cpu-share",
 ];

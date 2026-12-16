@@ -1384,9 +1384,10 @@ fn write_failure(
 /// is the entry's 404; a model profile the pool has not got marks the `model`
 /// field; a model the profile lists already is a conflict. Every other key keeps
 /// the manager's, 422, and marks a field only when its first value IS the key
-/// the form holds ([`KEY_IS_FIELD`]); the one exception is
+/// the form holds ([`KEY_IS_FIELD`]); the exceptions are
 /// `model-profile-device-outside`, whose first value is the model's label and
-/// whose entry key is the third value, so it marks that.
+/// whose entry key is the third value, so it marks that, and
+/// `moe-cache-with-tensor-split`, which has no value and marks the cache field.
 fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
     let key = if refusal.key == "instance-profile-bad-id" {
         "invalid-instance-profile-id"
@@ -1403,6 +1404,7 @@ fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
             "instance-profile-bad-id" => Some("id"),
             "no-model-profile-named" => Some("model"),
             "model-profile-device-outside" => refusal.values.get(2).map(String::as_str),
+            "moe-cache-with-tensor-split" => Some("moe-cache-mib"),
             key if KEY_IS_FIELD.contains(&key) => refusal.values.first().map(String::as_str),
             _ => None,
         },

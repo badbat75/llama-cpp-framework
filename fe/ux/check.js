@@ -3005,6 +3005,79 @@ const STATES = [
     ],
   },
   {
+    // Brief 95 (section 5): the MoE cache is editable; typing 512 takes the share's
+    // off note away before any Save (95.6).
+    name: 'instance-profile-entry-moe-cache',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default/models/' + MODEL_PROFILE_ID,
+    expect: [
+      {
+        selector: '#model-profile-moe-cache-mib-control',
+        message: 'the MoE cache field of the entry is enabled (95.1)',
+      },
+      {
+        selector: 'main',
+        text: S['model-profile-moe-cache-share-off'],
+        message: 'the share off note shows while the MoE cache is blank (94.4)',
+      },
+    ],
+    opens: [
+      { click: '#model-profile-moe-cache-mib-box', then: '#model-profile-moe-cache-mib-control:enabled' },
+      { fill: '#model-profile-moe-cache-mib-control', value: '512' },
+      {
+        gone: '#model-profile-moe-cache-cpu-share-off',
+      },
+    ],
+  },
+  {
+    // Brief 95 (section 5): a cache of 512 under split mode tensor shows the tensor
+    // note under the cache field (95.7).
+    name: 'instance-profile-entry-moe-cache-tensor',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default/models/' + MODEL_PROFILE_ID,
+    expect: [
+      {
+        selector: '#model-profile-moe-cache-mib-control',
+        message: 'the MoE cache field of the entry (95.1)',
+      },
+    ],
+    opens: [
+      { click: '#model-profile-moe-cache-mib-box', then: '#model-profile-moe-cache-mib-control:enabled' },
+      { fill: '#model-profile-moe-cache-mib-control', value: '512' },
+      {
+        script: () => {
+          const sel = document.getElementById('model-profile-split-mode-control')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'tensor')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      { wait: `main p:has-text("${S['model-profile-moe-cache-tensor-note']}")` },
+    ],
+  },
+  {
+    // Brief 95 (section 5): a typed -1 is refused on the client with the minimum
+    // under the cache field (95.4).
+    name: 'instance-profile-entry-moe-cache-error',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default/models/' + MODEL_PROFILE_ID,
+    expect: [
+      {
+        selector: '#model-profile-moe-cache-mib-control',
+        message: 'the MoE cache field of the entry (95.1)',
+      },
+    ],
+    opens: [
+      { click: '#model-profile-moe-cache-mib-box', then: '#model-profile-moe-cache-mib-control:enabled' },
+      { fill: '#model-profile-moe-cache-mib-control', value: '-1' },
+      {
+        // A number field shows its minimum error on Save, not while typing.
+        click: `main button:has-text("${S['save-button']}")`,
+        then: `main p:has-text("${S['field-error-number-min'].split('{0}')[0]}")`,
+      },
+    ],
+  },
+  {
     // Brief 87 (87.25, 87c): the GPU card's intro link opens the Common card and
     // takes the focus to its first GPU checkbox, which is in the viewport. The
     // Common card is folded first, so the link has something to open; the probe

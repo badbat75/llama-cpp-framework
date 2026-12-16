@@ -8993,7 +8993,17 @@ fn check_entry_values(values: &[(String, String)]) -> Result<(), pai_core::check
             .iter()
             .find(|(sent, _)| sent == key)
             .map(|(_, value)| value.clone())
-    })
+    })?;
+    // 95.9: a MoE cache above 0 under `split-mode = tensor` is refused, judged on
+    // the values this save sends (the whole entry), never on the stored ones.
+    let find = |key: &str| {
+        values
+            .iter()
+            .find(|(sent, _)| sent == key)
+            .map(|(_, value)| value.clone())
+    };
+    let moe = find("moe-cache-mib").and_then(|v| pai_core::ini::parse_int(&v));
+    pai_core::checks::moe_cache_split(moe, &find("split-mode").unwrap_or_default())
 }
 
 /// DV1b: the entry save's device bound (ARCHITECTURE.md "DV: a server profile's

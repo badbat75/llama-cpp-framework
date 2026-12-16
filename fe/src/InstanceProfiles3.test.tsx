@@ -477,7 +477,6 @@ const NOT_ON_ENTRY = [
   'min-p',
   'mmproj',
   'moe-dense-note',
-  'moe-later-note',
   'moe-reading-note',
   'n-predict',
   'ngram-map-k',

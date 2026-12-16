@@ -27379,3 +27379,187 @@ fn b94_11_an_entry_save_of_a_nan_share_is_refused_and_writes_nothing() {
         || b94_share_save_body("NaN", "not-a-number"),
     );
 }
+
+/// 95.9 (brief section 6.2): an entry save that sets a positive `moe-cache-mib`
+/// under `split-mode = tensor` is refused with the check's key and no args, and
+/// writes nothing. The check (`checks::moe_cache_split`) is only run by the
+/// model profile path today, so this entry save lands and the test is red.
+fn moe95_entry_save_refuses_a_moe_cache_under_split_tensor_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(
+        &before,
+        &[("moe-cache-mib", "512"), ("split-mode", "tensor")],
+    );
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal("moe-cache-with-tensor-split", &[])),
+        "95.9: a MoE cache above 0 under split mode tensor is refused on the entry save"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "95.9: a refused entry save writes nothing to the pool"
+    );
+}
+
+/// 95.9: a positive MoE cache under `split-mode = tensor` is refused on an entry save.
+#[test]
+fn moe95_entry_save_refuses_a_moe_cache_under_split_tensor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_entry_save_refuses_a_moe_cache_under_split_tensor",
+        moe95_entry_save_refuses_a_moe_cache_under_split_tensor_body,
+    );
+}
+
+/// Guard (green by design): a MoE cache under `split-mode = layer` lands, the
+/// refusal is for `tensor` only.
+fn moe95_entry_save_lands_a_moe_cache_under_split_layer_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let got = dv1b_save(
+        &dv1b_pool(&sys),
+        &[("moe-cache-mib", "512"), ("split-mode", "layer")],
+    );
+    assert_eq!(
+        got,
+        Ok(()),
+        "guard: a MoE cache under split mode layer lands"
+    );
+    assert!(
+        dv1b_pool(&sys).contains("moe-cache-mib = 512"),
+        "guard: the MoE cache is written"
+    );
+}
+
+/// Guard (green by design): a MoE cache under `split-mode = layer` lands.
+#[test]
+fn moe95_entry_save_lands_a_moe_cache_under_split_layer() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_entry_save_lands_a_moe_cache_under_split_layer",
+        moe95_entry_save_lands_a_moe_cache_under_split_layer_body,
+    );
+}
+
+/// Guard (green by design): `moe-cache-mib = 0` is "no cache" and lands under
+/// `split-mode = tensor`.
+fn moe95_entry_save_lands_a_zero_moe_cache_under_split_tensor_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let got = dv1b_save(
+        &dv1b_pool(&sys),
+        &[("moe-cache-mib", "0"), ("split-mode", "tensor")],
+    );
+    assert_eq!(got, Ok(()), "guard: a zero MoE cache lands under tensor");
+}
+
+/// Guard (green by design): a zero MoE cache under `split-mode = tensor` lands.
+#[test]
+fn moe95_entry_save_lands_a_zero_moe_cache_under_split_tensor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_entry_save_lands_a_zero_moe_cache_under_split_tensor",
+        moe95_entry_save_lands_a_zero_moe_cache_under_split_tensor_body,
+    );
+}
+
+/// 95.9 (reviewer): an entry save sends the whole entry, so a key the page
+/// blanked is absent from `values`. The split check must judge the entry as it
+/// will read once saved: here the stored `moe-cache-mib = 512` goes away with
+/// the save, so the stored cache must not refuse the sent `split-mode = tensor`.
+fn moe95_entry_save_judges_the_saved_entry_not_the_stored_cache_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "moe-cache-mib = 512\nsplit-mode = tensor\n");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("split-mode", "tensor")]);
+    assert_eq!(
+        got,
+        Ok(()),
+        "95.9: a save that drops the stored cache lands, the stored cache is gone with it"
+    );
+    assert!(
+        !dv1b_pool(&sys).contains("moe-cache-mib"),
+        "95.9: the blanked cache key is absent from the entry the save writes"
+    );
+}
+
+/// 95.9: the stored-cache fallback, pinned on an entry save.
+#[test]
+fn moe95_entry_save_judges_the_saved_entry_not_the_stored_cache() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_entry_save_judges_the_saved_entry_not_the_stored_cache",
+        moe95_entry_save_judges_the_saved_entry_not_the_stored_cache_body,
+    );
+}
+
+/// 95.9 (reviewer): the stored `split-mode = tensor` goes away with the save
+/// (the page blanked it), so the sent cache 512 lands with the layer default.
+fn moe95_entry_save_judges_the_saved_split_not_the_stored_body() {
+    let sys = dv1b_seed(DV1B_SERVER, "split-mode = tensor\n");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("moe-cache-mib", "512")]);
+    assert_eq!(
+        got,
+        Ok(()),
+        "95.9: a save that drops the stored split mode lands the cache under the default split"
+    );
+    let text = dv1b_pool(&sys);
+    assert!(
+        text.contains("moe-cache-mib = 512"),
+        "95.9: the cache is written: {text}"
+    );
+    assert!(
+        !text.contains("split-mode"),
+        "95.9: the blanked split mode is absent from the entry: {text}"
+    );
+}
+
+/// 95.9: the stored-split fallback, pinned on an entry save.
+#[test]
+fn moe95_entry_save_judges_the_saved_split_not_the_stored() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_entry_save_judges_the_saved_split_not_the_stored",
+        moe95_entry_save_judges_the_saved_split_not_the_stored_body,
+    );
+}
+
+/// 95.9 (reviewer): a Shadow copy of an entry that holds a cache above 0 under
+/// `split-mode = tensor` is refused, as the entry save is: the copy would
+/// otherwise write the model that never loads.
+fn moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor_body() {
+    let sys = s17a_seed(
+        &sh2_pool(
+            "[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nmoe-cache-mib = 512\nsplit-mode = tensor\n",
+        ),
+        S17A_MODELS,
+        false,
+    );
+    let before = s17a_pool_of(&sys);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let got = s17a_manager(&bff).add_instance_profile_shadow(
+        &alice,
+        "gpu",
+        "b2c3d4e5",
+        "Qwen_copy",
+        "gpu",
+        "d4e5f6a7",
+    );
+    assert!(
+        matches!(
+            got,
+            Err(ref e) if *e == ip3fix_refusal("moe-cache-with-tensor-split", &[])
+        ),
+        "95.9: the copy of a cache under tensor is refused, got {got:?}"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        before,
+        "95.9: a refused copy writes nothing"
+    );
+}
+
+/// 95.9: the Shadow copy of a cache under tensor is refused.
+#[test]
+fn moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor",
+        moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor_body,
+    );
+}

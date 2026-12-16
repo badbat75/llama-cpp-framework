@@ -668,6 +668,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     // 90b (90.12): the muted "Shadow of" line under a configuration's name is
     // the Model cell's link now; its key leaves with the line.
     'instance-profile-shadow-of',
+    // Brief 95 (95.3): the MoE cache row is editable, so its "stays as the file has it" note leaves.
+    'model-profile-moe-later',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

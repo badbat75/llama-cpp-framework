@@ -96,14 +96,9 @@ const ENTRY_KEYS = [
 ]
 
 /** The notes this page keeps: a note reads no key, so the rule above cannot
- * keep it. Each speaks for fields that are here: the three that read the model
+ * keep it. Each speaks for fields that are here: the two that read the model
  * file with the MoE keys, and the one of the draft cache types. */
-const ENTRY_NOTES = [
-  'moe-reading-note',
-  'moe-dense-note',
-  'moe-later-note',
-  'draft-cache-note',
-]
+const ENTRY_NOTES = ['moe-reading-note', 'moe-dense-note', 'draft-cache-note']
 
 type Row = CardFields['rows'][number]
 

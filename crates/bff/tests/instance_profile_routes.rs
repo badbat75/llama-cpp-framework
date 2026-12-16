@@ -4414,3 +4414,147 @@ async fn b94_9_a_share_out_of_range_marks_the_share_field() {
         "moe-cache-cpu-share",
     );
 }
+
+/// 95.5, 95.6 (brief section 6.1): the entry PUT takes `moe-cache-mib` as a
+/// whole number and writes it into the entry (200).
+#[tokio::test]
+async fn moe95_the_entry_put_accepts_a_moe_cache_of_2048() {
+    let app = app_for(Fixture::default().with_pool());
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "moe-cache-mib": "2048" }, "revision": entry.revision() }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "95.5: {}", reply.body);
+    assert!(
+        app.pool().contains("moe-cache-mib = 2048"),
+        "95.5: the MoE cache is written into the entry"
+    );
+}
+
+/// 95.5 (brief section 6.1): a save that does not send `moe-cache-mib` removes
+/// it from the entry; the page sends a blank as an absent key.
+#[tokio::test]
+async fn moe95_the_entry_put_without_the_key_removes_the_moe_cache() {
+    let app = app_for(Fixture::default().with_pool());
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (first, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "moe-cache-mib": "2048" }, "revision": entry.revision() }),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    let (second, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda0" }, "revision": first.revision() }),
+        )
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+    assert!(
+        !app.pool().contains("moe-cache-mib"),
+        "95.5: a save without the key removes the MoE cache from the entry"
+    );
+}
+
+/// 95.9 (brief section 6.2): the manager's `moe-cache-with-tensor-split` refusal
+/// on an entry save marks the `moe-cache-mib` field, the cache control. The
+/// refusal has no args, so only the key-to-field table can mark it. Red today:
+/// the entry PUT answers no field.
+#[tokio::test]
+async fn moe95_the_entry_put_refusal_of_a_moe_cache_under_tensor_marks_the_cache_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "moe-cache-with-tensor-split",
+                values: vec![],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "moe-cache-mib": "512", "split-mode": "tensor" },
+                "revision": entry.revision()
+            }),
+        )
+        .await;
+    reply.assert_refused("moe-cache-with-tensor-split", &[], "moe-cache-mib");
+}
+
+/// 95.4 (brief section 6.1): a non-whole MoE cache (`abc`) answered by the
+/// manager's range check is a 422 that marks `moe-cache-mib`. Guard: the bff
+/// already marks this key's field (`KEY_IS_FIELD`); the fake carries the
+/// manager's args for `0..=i32::MAX`.
+#[tokio::test]
+async fn moe95_the_entry_put_refusal_of_a_text_cache_marks_the_cache_field() {
+    let max = i32::MAX.to_string();
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "not-whole-number-in-range",
+                values: vec![
+                    "moe-cache-mib".to_string(),
+                    "abc".to_string(),
+                    "0".to_string(),
+                    max.clone(),
+                ],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "moe-cache-mib": "abc" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_refused(
+        "not-whole-number-in-range",
+        &["moe-cache-mib", "abc", "0", &max],
+        "moe-cache-mib",
+    );
+}
+
+/// 95.4 (brief section 6.1): a negative MoE cache (`-1`) is the same 422 on
+/// `moe-cache-mib`. Guard, as the `abc` pin.
+#[tokio::test]
+async fn moe95_the_entry_put_refusal_of_a_negative_cache_marks_the_cache_field() {
+    let max = i32::MAX.to_string();
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "not-whole-number-in-range",
+                values: vec![
+                    "moe-cache-mib".to_string(),
+                    "-1".to_string(),
+                    "0".to_string(),
+                    max.clone(),
+                ],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "moe-cache-mib": "-1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_refused(
+        "not-whole-number-in-range",
+        &["moe-cache-mib", "-1", "0", &max],
+        "moe-cache-mib",
+    );
+}

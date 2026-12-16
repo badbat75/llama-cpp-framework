@@ -145,10 +145,11 @@ chunk. The patch takes that path only when `n_copies` is 1, so the other 2D uplo
 
 **Why.** Under split-mode tensor the weights are uploaded as 2D copies with very many small rows. On
 HIP the staged path then never finishes: the loader spins in `hipLaunchHostFunc` (`sched_yield`) and
-the HSA events thread runs at full load, so the model never loads. A build without that commit loads
-the same model.
+the HSA events thread runs at full load, so the model never loads. The hang is reported upstream as
+https://github.com/ggml-org/llama.cpp/issues/34919. On this node, with llama.cpp v1.1.1 on the same
+instance, a build without that commit loaded the same model (observed).
 
 **Confirming it is live.** A load under split-mode tensor on HIP finishes, and a `gdb` backtrace of
 `llama-server` no longer shows `memcpy_host_to_device_staged` under `load_all_data`.
 
-**Drop it** when upstream limits the staged path to single-row copies, or fixes the hang in it.
+**Drop it** when issue #34919 is fixed upstream, or when upstream limits the staged path to single-row copies.

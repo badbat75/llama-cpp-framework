@@ -1367,7 +1367,8 @@ between instances (`--cpu-mask`, `common/arg.cpp` 1508), the GUI's `Devices` fie
 **Decided by the user (2026-11-21)**, see (5): 1. the sliders read the saved `model`; 2. an `hf-repo` not
 yet downloaded gives no layer facts; 3. **not** the recommendation: the manager **refuses** a profile
 whose `override-tensor`, `device-draft` or `mmproj-device` names a GPU outside its instance's server
-profile `Devices` ("The device bound" below); 4. `moe-cache-mib` later, with its floor.
+profile `Devices` ("The device bound" below); 4. `moe-cache-mib` later, with its floor. Since brief 95
+it is editable on the instance profile's entry page, its floor still not judged there ((2)).
 
 What stands: the manager's model read (`ModelInfoAs`, served at
 `GET /api/profiles/model/{id}/model-info`), the value rules, and the device bound. The sliders and the
@@ -1438,8 +1439,15 @@ holds no `hf-repo` ("An instance serves only its own model profiles").
 - **`n-gpu-layers`**: `0..=blockCount`, "auto" = key absent. **`n-cpu-moe`**: range `0..=4096` in
   `MODEL_PROFILE_INT_KEYS` (fact 1: below 0 never loads; 4096 is `shape_of`'s block cap, so no real
   model is refused and a huge loop is); shown only when `info.moe`.
-- **`moe-cache-mib`**: not on the web until its floor (`moe_cache::floor`, `pai-app`) moves to
-  `pai-core` (decision 4).
+- **`moe-cache-mib`**: an entry key (`checks::PLACEMENT_KEYS`), editable on the instance profile's
+  entry page since brief 95 (a whole MiB, `INT_NON_NEGATIVE`, blank removes it); the model profile
+  page carries neither MoE key (`checks::MODEL_PROFILE_KEYS_NOT_ON_WEB`, a body with one is 400). The
+  entry save and the Shadow copy (`check_entry_values`, `pai-manager` `service.rs`) refuse a positive
+  value under `split-mode = tensor`, judged on the values the write sends, never the stored ones
+  (`checks::moe_cache_split`, 422 `moe-cache-with-tensor-split`, no args, `field` `moe-cache-mib` from
+  the bff's `refused_of`). The floor (`moe_cache::floor`, `pai-app`) is not judged at the entry save:
+  a value below it fails the model's load in the instance, not the save. Later: a size suggested from
+  the model's facts, which needs the floor in `pai-core` (decision 4).
 - **Draft device and Vision GPU**: `device-draft`, `mmproj-device` with `checks::device_list`; the lists
   from `GET /api/node/devices`, an id the probe lacks kept and flagged, `none` offered for
   `mmproj-device`.
@@ -1487,6 +1495,8 @@ load (facts 1, 3, 4), never on the manager.
    flagged on the page, saved; or refused by the manager (chosen), which makes the server profile a
    hard bound on every device a profile names.
 4. **`moe-cache-mib` on the web**: later, with its floor moved to `pai-core`; or the range rule only.
+   Brief 95 put it on the entry page with the range rule and the tensor split refusal; the floor stays
+   in `pai-app`, its move left to the size suggestion.
 
 ### Choosing the model file on the web (step 10, "Choosing the model file"): accepted (user, 2026-11-21); built (M1 52b24604, M2 04e085d7, M3 da525bde, M3b b1e52c8d, M4); the profile's Hugging Face keys superseded by CM4 (7c283e7f, 2026-12-06)
 

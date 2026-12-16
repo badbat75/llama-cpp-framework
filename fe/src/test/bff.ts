@@ -704,7 +704,7 @@ export const EN: Record<string, string> = {
   'api-fit-target-format':
     'fit-target `{0}`: {1} as whole numbers, one value or a comma-separated list per device',
   'api-moe-cache-with-tensor-split':
-    "moe-cache-mib with split-mode tensor: llama.cpp's MoE cache does not support tensor parallelism and the model would not load. Clear the MoE cache or pick another split mode",
+    "MoE cache with GPU split mode tensor: llama.cpp's MoE cache does not support tensor parallelism and the model would not load. Set the MoE cache to 0 or pick another GPU split mode.",
   'api-model-profile-no-model':
     '`{0}` names no model file: every model profile needs a `model` path',
   'api-override-no-pattern': 'tensor override {0} has an empty pattern',
@@ -1319,8 +1319,9 @@ export const EN: Record<string, string> = {
   'field-error-share':
     'Enter a number from 0 to 1, such as 0.25 (a decimal comma also works).',
   'api-share-out-of-range': '{0} = `{1}` is outside 0 to 1',
-  'model-profile-moe-later':
-    "MoE cache stays as the file has it: its floor needs the model's tensors, which this page does not read yet. Change it in models.ini on the server machine.",
+  // Brief 95 (95.3): the note "stays as the file has it" is retired; the row is editable.
+  'model-profile-moe-cache-tensor-note':
+    'GPU split mode is tensor, which does not work with a MoE cache: Save will be refused. Set the cache to 0 or pick another split mode.',
   'model-profile-hardware-config': 'Hardware config',
   'model-profile-gpu-layers': 'GPU layers',
   'model-profile-gpu-layers-hint':
