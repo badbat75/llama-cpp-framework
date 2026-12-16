@@ -822,6 +822,15 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
+- **Patch 0001's load condition** (reviewer, 2026-12-16, f3416ec7): the patch loads d2t on
+  `(nf.trunk & TENSOR_NOT_REQUIRED) && d2t_meta`, without upstream's `ml.load_mtp`, inherited from the
+  v1.1.1 patch. A sidecar-only file loaded without MTP then loads with a draft-sized output instead of
+  being refused (not run). Either add `ml.load_mtp &&` or describe it in patches/llama.cpp/README.md; its
+  redundant `graph_mtp` assert can go at the same time.
+- **`moe-cache-cpu-share`** (2026-12-16): llama.cpp has it since v1.1.1 (share of MoE cache misses the CPU
+  computes instead of uploading experts); `checks.rs` and the web UI do not know it. Offered to the user
+  as a slice after 2.99.6.
+
 - **One full UX check matrix to list leaking states** (brief 87.3, 2026-12-15): `load()` now resets every
   stub key, but no full run of all states has listed a state that still leaks a value (about 35 min per
   engine). The instance profile states ran in Chromium, Firefox and WebKit with 0 failing.
