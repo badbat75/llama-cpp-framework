@@ -1430,3 +1430,174 @@ fn s5_73_a_same_as_in_the_shadow_renders_and_is_not_written() {
     );
     assert!(!text.contains("same-as"), "no same-as text in {text}");
 }
+
+// ── S6: the serve command line and the readiness of a Strata instance ──
+// ARCHITECTURE.md "Strata as the second engine", (3): `run-instance strata` execs `strata serve`,
+// `wait-ready` polls `GET /health` and takes the engine as loaded only when it says `loaded: true`.
+
+/// The `[Server]` of a Strata server profile with `ShutdownTimeout` as given.
+fn s6_server(shutdown: Option<i32>) -> StrataServer {
+    StrataServer {
+        backend: "hip".into(),
+        shutdown_timeout: shutdown,
+        ..Default::default()
+    }
+}
+
+/// The value the argv gives `flag`, the last occurrence as the engine reads it.
+fn s6_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.windows(2)
+        .rev()
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].as_str())
+}
+
+/// S6.1: the argv opens with `serve --profile <file>`, the render's file as given, and runs `--offline`.
+#[test]
+fn s6_1_serve_names_the_profile_and_runs_offline() {
+    let profile = Path::new("/etc/strata/run@aaaaaaaa.json");
+    let args = serve_args(profile, "127.0.0.1", 23620, &s6_server(None));
+    let head: Vec<&str> = args.iter().take(3).map(String::as_str).collect();
+    assert_eq!(
+        head,
+        ["serve", "--profile", "/etc/strata/run@aaaaaaaa.json"],
+        "{args:?}"
+    );
+    assert!(args.iter().any(|a| a == "--offline"), "{args:?}");
+}
+
+/// S6.2: an unset `ShutdownTimeout` launches with the default of 30 seconds.
+#[test]
+fn s6_2_an_unset_shutdown_timeout_is_30_on_the_command_line() {
+    let args = serve_args(
+        Path::new("/etc/strata/run@aaaaaaaa.json"),
+        "127.0.0.1",
+        23620,
+        &s6_server(None),
+    );
+    assert_eq!(
+        s6_value(&args, "--shutdown-timeout"),
+        Some("30"),
+        "{args:?}"
+    );
+}
+
+/// S6.3: a `ShutdownTimeout` of 0 (no drain) reaches the command line as 0, not the default.
+#[test]
+fn s6_3_a_shutdown_timeout_of_zero_is_passed_as_zero() {
+    let args = serve_args(
+        Path::new("/etc/strata/run@aaaaaaaa.json"),
+        "127.0.0.1",
+        23620,
+        &s6_server(Some(0)),
+    );
+    assert_eq!(s6_value(&args, "--shutdown-timeout"), Some("0"), "{args:?}");
+}
+
+/// S6.4: the record's address and port are the engine's `--host` and `--port`.
+#[test]
+fn s6_4_the_record_address_and_port_are_the_host_and_port_flags() {
+    let args = serve_args(
+        Path::new("/etc/strata/run@aaaaaaaa.json"),
+        "127.0.0.1",
+        23620,
+        &s6_server(None),
+    );
+    assert_eq!(s6_value(&args, "--host"), Some("127.0.0.1"), "{args:?}");
+    assert_eq!(s6_value(&args, "--port"), Some("23620"), "{args:?}");
+}
+
+/// S6.5: a `/health` body with `loaded: true` makes the instance ready.
+#[test]
+fn s6_5_a_loaded_engine_is_ready() {
+    assert!(health_is_ready(
+        r#"{"status":"ok","loaded":true,"model":"m"}"#
+    ));
+}
+
+/// S6.6 (guard, green today): a `/health` body with `loaded: false` is not ready.
+#[test]
+fn s6_6_guard_an_unloaded_engine_is_not_ready() {
+    assert!(!health_is_ready(r#"{"status":"ok","loaded":false}"#));
+}
+
+/// S6.7 (guard, green today): a body with no `loaded` key, or no JSON at all, is not ready.
+#[test]
+fn s6_7_guard_a_body_without_loaded_true_is_not_ready() {
+    assert!(!health_is_ready(r#"{"status":"ok"}"#));
+    assert!(!health_is_ready("ok"));
+    assert!(!health_is_ready(""));
+}
+
+/// S6.8 (guard, green today): `loaded` as the string "true" is not the JSON `true`, so not ready.
+#[test]
+fn s6_8_guard_loaded_as_a_string_is_not_ready() {
+    assert!(!health_is_ready(r#"{"status":"ok","loaded":"true"}"#));
+}
+
+/// S6.12: the argv is `serve --profile <file> --host <h> --port <p> --offline --shutdown-timeout <s>`,
+/// in that order, with no `--quiet`.
+#[test]
+fn s6_12_serve_argv_is_in_the_design_order_with_no_quiet() {
+    let args = serve_args(
+        Path::new("/run/strata-aaaaaaaa/run@aaaaaaaa.json"),
+        "127.0.0.1",
+        23620,
+        &s6_server(Some(45)),
+    );
+    let want = [
+        "serve",
+        "--profile",
+        "/run/strata-aaaaaaaa/run@aaaaaaaa.json",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "23620",
+        "--offline",
+        "--shutdown-timeout",
+        "45",
+    ];
+    assert_eq!(args, want, "the argv, in order");
+}
+
+/// S6.17: `Bind = localhost` is one socket on the IPv4 loopback even where the loopback interface
+/// carries `::1` too, so it is accepted (not `strata-one-address`).
+#[test]
+fn s6_17_localhost_alone_is_one_address_on_a_dual_stack_loopback() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let lo = Interface {
+        name: "lo".into(),
+        addrs: vec![
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ],
+    };
+    assert_eq!(check_one_address("localhost", &[lo]), Ok(()));
+}
+
+/// S6.18 (guard, green today): `Bind = localhost` with no interface list is accepted.
+#[test]
+fn s6_18_guard_localhost_with_no_interface_list_is_accepted() {
+    assert_eq!(check_one_address("localhost", &[]), Ok(()));
+}
+
+/// S6.20 (guard, green today): `localhost` and a second member are two addresses, so refused.
+#[test]
+fn s6_20_guard_localhost_with_a_second_member_is_refused() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    let lo = Interface {
+        name: "lo".into(),
+        addrs: vec![
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ],
+    };
+    let eno1 = Interface {
+        name: "eno1".into(),
+        addrs: vec![IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))],
+    };
+    assert_eq!(
+        check_one_address("localhost,eno1", &[lo, eno1]).map_err(|r| r.key),
+        Err("strata-one-address")
+    );
+}

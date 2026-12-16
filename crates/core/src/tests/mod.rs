@@ -17,6 +17,7 @@ mod gui_gone_lint;
 mod node_models_dir;
 mod redirect_lint;
 mod s4_engines;
+mod s6a_strata;
 mod strings_lint;
 
 #[test]
@@ -326,6 +327,24 @@ fn real_paths_child() {
             "{trees:?}"
         );
     }
+}
+
+#[test]
+fn s6a_strata_install_dir_under_the_redirect() {
+    // ── S6a.1: Strata's install root under the redirect ──────────────
+    isolated(
+        "tests::s6a_strata_install_dir_under_the_redirect",
+        crate::tests::s6a_strata::s6a_strata_install_dir_under_the_redirect_e2e,
+    );
+}
+
+#[test]
+fn s6a_strata_run_config_under_the_redirect() {
+    // ── S6a.2: the run config's path under the redirect ──────────────
+    isolated(
+        "tests::s6a_strata_run_config_under_the_redirect",
+        crate::tests::s6a_strata::s6a_strata_run_config_under_the_redirect_e2e,
+    );
 }
 
 #[test]

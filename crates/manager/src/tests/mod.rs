@@ -5523,6 +5523,15 @@ fn s4_19_strata_is_known_when_its_version_file_is_present() {
 }
 
 #[test]
+fn s6_13_guard_a_strata_create_is_refused_while_strata_is_absent() {
+    // ── S6: a create for strata is refused while Strata is not installed ──
+    isolated(
+        "tests::s6_13_guard_a_strata_create_is_refused_while_strata_is_absent",
+        crate::manager::service::s6_13_guard_a_strata_create_is_refused_while_strata_is_absent_e2e,
+    );
+}
+
+#[test]
 fn s4_20_strata_is_refused_while_its_version_file_is_absent() {
     // ── S4: known_engine follows the engine's version file ──────────────
     isolated(

@@ -1204,6 +1204,41 @@ pub(crate) fn instance_models_dir_e2e() {
     assert!(!models.exists(), "asking creates nothing");
 }
 
+/// Strata's install root (`ARCHITECTURE.md`, "S6 decisions" 1): `/opt/strata` on Linux, under the
+/// redirect `<data root>/opt-strata`, and no install root on the other systems.
+pub fn strata_install_dir() -> Option<PathBuf> {
+    if let Some(p) = data_root_override() {
+        return Some(p.join("opt-strata"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(PathBuf::from("/opt/strata"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// The render `run-instance strata <id>` writes at start (`ARCHITECTURE.md`, "S6 decisions" 2):
+/// `/run/strata-<id>/run@<id>.json` on Linux, under the redirect `<data root>/strata-run/<id>/`.
+pub fn strata_run_config(id: &str) -> PathBuf {
+    if let Some(p) = data_root_override() {
+        return p.join("strata-run").join(id).join(format!("run@{id}.json"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from(format!("/run/strata-{id}/run@{id}.json"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        data_root()
+            .join("strata-run")
+            .join(id)
+            .join(format!("run@{id}.json"))
+    }
+}
+
 /// E2E phase for [`instance_server_profile`], for the e2e test of this crate to
 /// call (`src/tests/mod.rs`): the resolution order of `ARCHITECTURE.md`
 /// "Instance profiles", the decision's "the pool file ... `paths::instance_server_profile`

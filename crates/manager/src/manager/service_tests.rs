@@ -28124,3 +28124,34 @@ pub(crate) fn s4_20_strata_is_refused_while_its_version_file_is_absent_e2e() {
         other => panic!("S4: strata with no version file must be unknown-engine, got {other:?}"),
     }
 }
+
+// ── S6: a Strata create on a node without Strata ─────────────────────────
+// ARCHITECTURE.md "Strata as the second engine", (3) and (1): `strata` is known only with its
+// version file, so a create for it is refused by name and writes no byte.
+
+/// S6.13 (guard, green today): a create for `strata` is refused as `unknown-engine` while Strata's
+/// version file is absent, and it writes nothing to Strata's folder or the llama.cpp folder.
+#[cfg(test)]
+pub(crate) fn s6_13_guard_a_strata_create_is_refused_while_strata_is_absent_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let strata_dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    let llama_dir = crate::paths::engine_config_dir();
+    let entries = |dir: &std::path::Path| std::fs::read_dir(dir).map(|rd| rd.count()).unwrap_or(0);
+    let llama_before = entries(&llama_dir);
+    match m.create_instance(&who, "strata", "bbbbbbbb", "sp") {
+        Err(ManagerError::Invalid(r)) => assert_eq!(r.key, "unknown-engine"),
+        other => panic!("S6: strata with no version file must be refused by name, got {other:?}"),
+    }
+    assert!(
+        !strata_dir.join("instances.ini").exists(),
+        "S6: a refused create writes no Strata record"
+    );
+    assert_eq!(
+        entries(&llama_dir),
+        llama_before,
+        "S6: a refused create writes no llama.cpp file"
+    );
+}

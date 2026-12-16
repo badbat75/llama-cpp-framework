@@ -382,7 +382,11 @@ pub fn check_one_model(enabled: usize) -> Result<(), Refusal> {
 /// A Bind of a Strata instance is the wildcard, or resolves to one address.
 pub fn check_one_address(value: &str, interfaces: &[Interface]) -> Result<(), Refusal> {
     let bind = bind::parse(value)?;
-    if matches!(bind, Bind::All) || bind::resolve(&bind, interfaces).len() <= 1 {
+    // `localhost` alone is the IPv4 loopback socket: the IPv6 one beside it on a dual-stack
+    // loopback is not a second address of the choice.
+    let localhost_alone =
+        matches!(&bind, Bind::Members(m) if m.as_slice() == [bind::Member::Localhost]);
+    if matches!(bind, Bind::All) || localhost_alone || bind::resolve(&bind, interfaces).len() <= 1 {
         Ok(())
     } else {
         Err(Refusal {
@@ -604,6 +608,36 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         entries.push(("reasoning_close_retry", js(true)));
     }
     Ok(ordered(&entries, "{\n  ", ",\n  ", "\n}\n"))
+}
+
+/// The shutdown timeout `strata serve` takes when the profile leaves `ShutdownTimeout` unset.
+const DEFAULT_SHUTDOWN_TIMEOUT: i32 = 30;
+
+/// The argv of `strata serve` for one instance (`ARCHITECTURE.md`, "Strata as the second engine", (3)).
+pub fn serve_args(profile: &Path, host: &str, port: u16, server: &StrataServer) -> Vec<String> {
+    vec![
+        "serve".to_string(),
+        "--profile".to_string(),
+        profile.to_string_lossy().into_owned(),
+        "--host".to_string(),
+        host.to_string(),
+        "--port".to_string(),
+        port.to_string(),
+        "--offline".to_string(),
+        "--shutdown-timeout".to_string(),
+        server
+            .shutdown_timeout
+            .unwrap_or(DEFAULT_SHUTDOWN_TIMEOUT)
+            .to_string(),
+    ]
+}
+
+/// Whether a `GET /health` body says the engine is loaded (`loaded` is the JSON `true`).
+pub fn health_is_ready(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|value| value.get("loaded").and_then(Value::as_bool))
+        == Some(true)
 }
 
 #[cfg(test)]

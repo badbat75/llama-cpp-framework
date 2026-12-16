@@ -47,6 +47,8 @@ pub mod adopt;
 pub enum ManagerCommand {
     /// `run-instance <id>`.
     RunInstance(String),
+    /// `run-instance strata <id>` (S6a): the Strata instance `<id>`.
+    RunStrata(String),
     /// `save-slots <id>`: the instance unit's `ExecStop=` on Linux, saving
     /// the conversation snapshots of the instance being stopped.
     SaveSlots(String),
@@ -215,6 +217,13 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
     }
     if command != "run-instance" {
         return Err(ArgsError::UnknownCommand(command.clone()));
+    }
+    if rest.first().map(String::as_str) == Some("strata") {
+        let (id, extra) = rest[1..].split_first().ok_or(ArgsError::MissingId)?;
+        if let Some(arg) = extra.first() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::RunStrata(id.clone()));
     }
     let (id, extra) = rest.split_first().ok_or(ArgsError::MissingId)?;
     if let Some(arg) = extra.first() {
@@ -415,6 +424,18 @@ pub fn health_of(host: &str, port: u16, timeout: std::time::Duration) -> Health 
     }
 }
 
+/// `GET /health` of a Strata instance on `<host>:<port>`, mapped to `Health`: ready only for
+/// `loaded: true` (`ARCHITECTURE.md`, "Strata as the second engine", (3)).
+pub fn strata_health_of(host: &str, port: u16, timeout: std::time::Duration) -> Health {
+    match crate::http::request_host(host, port, "GET", "/health", None, timeout) {
+        Ok(res) if res.status == 200 && pai_core::strata_cfg::health_is_ready(&res.body) => {
+            Health::Ready
+        }
+        Ok(_) => Health::Loading,
+        Err(_) => Health::Unreachable,
+    }
+}
+
 /// Why `wait-ready` did not become ready. The caller turns it into the journal
 /// line of the failed start, naming the instance.
 #[derive(Debug, PartialEq, Eq)]
@@ -471,6 +492,17 @@ fn argv0_is_engine(args: &[String]) -> bool {
     })
 }
 
+/// Whether the argv is Strata's python process (`strata.py serve ...`, the exec chain of
+/// `bin/strata`, ARCHITECTURE.md "S6 decisions" 3).
+#[cfg(target_os = "linux")]
+fn is_strata_serve(args: &[String]) -> bool {
+    args.get(1).is_some_and(|script| {
+        std::path::Path::new(script)
+            .file_name()
+            .is_some_and(|name| name == "strata.py")
+    }) && args.get(2).map(String::as_str) == Some("serve")
+}
+
 /// Where the readiness check asks, out of the launch's argv.
 ///
 /// Only the engine's argv is asked anything at all (`argv0_is_engine`): the
@@ -492,7 +524,8 @@ fn argv0_is_engine(args: &[String]) -> bool {
 /// nothing.
 #[cfg(target_os = "linux")]
 fn launch_target(args: &[String]) -> LaunchTarget {
-    if !argv0_is_engine(args) {
+    let strata = is_strata_serve(args);
+    if !strata && !argv0_is_engine(args) {
         return LaunchTarget::NotEngine;
     }
     let port = match launch_flag(args, "--port") {
@@ -501,6 +534,8 @@ fn launch_target(args: &[String]) -> LaunchTarget {
             Some(port) => port,
             None => return LaunchTarget::NoPort,
         },
+        // Strata's serve always names its port; llama's default is no Strata port.
+        None if strata => return LaunchTarget::NoPort,
         None => crate::server_cfg::DEFAULT_PORT as u16,
     };
     let host = crate::http::dial_host(launch_flag(args, "--host").unwrap_or_default());
@@ -957,6 +992,8 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             }
         }
         ManagerCommand::RunInstance(id) => id,
+        // S6a: the launch arrives in S6b; until then the command names that.
+        ManagerCommand::RunStrata(_) => return Err((1, strings::t("strata-run-not-yet"))),
         // The helper `wait-ready` starts: it restores the snapshots of the
         // instance `$MAINPID` runs, and answers 0 whatever happens.
         #[cfg(target_os = "linux")]

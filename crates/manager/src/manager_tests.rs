@@ -2180,3 +2180,183 @@ fn s9d4_wait_ready_prints_through_the_line_writer() {
     );
     assert!(body.contains("write_line("), "wait-ready: {body}");
 }
+
+// ── S6: `run-instance strata <id>` and the Strata readiness ──────────────
+// ARCHITECTURE.md "Strata as the second engine", (3): the unit's `ExecStart=` names the engine,
+// and `wait-ready` asks `GET /health` of a Strata instance, ready only for `loaded: true`.
+
+/// S6.9: `run-instance strata <id>` takes the engine before the id; the engine is not the id.
+#[test]
+fn s6_9_run_instance_takes_the_engine_before_the_id() {
+    assert_eq!(
+        parse(&["run-instance", "strata", "default"]),
+        Ok(ManagerCommand::RunStrata("default".into()))
+    );
+}
+
+/// A loopback listener answering its one connection with `response`; returns its port.
+#[cfg(test)]
+fn s6_serve_once(response: String) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+    let port = listener.local_addr().expect("its address").port();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    port
+}
+
+/// The HTTP answer of a `/health` with `body`, status 200.
+#[cfg(test)]
+fn s6_health_answer(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// S6.10: a Strata `/health` answering 200 with `loaded: true` is `Ready`.
+#[test]
+fn s6_10_a_loaded_strata_health_is_ready() {
+    let port = s6_serve_once(s6_health_answer(r#"{"status":"ok","loaded":true}"#));
+    let got = strata_health_of("127.0.0.1", port, std::time::Duration::from_secs(5));
+    assert_eq!(got, Health::Ready);
+}
+
+/// S6.11: a Strata `/health` answering 200 with `loaded: false` is still `Loading`, not `Ready`.
+#[test]
+fn s6_11_an_unloaded_strata_health_is_loading() {
+    let port = s6_serve_once(s6_health_answer(r#"{"status":"ok","loaded":false}"#));
+    let got = strata_health_of("127.0.0.1", port, std::time::Duration::from_secs(5));
+    assert_eq!(got, Health::Loading);
+}
+
+/// S6.14 (guard, green today): `run-instance` with a word that names no engine and an id is refused.
+#[test]
+fn s6_14_guard_an_unknown_engine_word_is_refused() {
+    assert!(parse(&["run-instance", "vllm", "default"]).is_err());
+}
+
+/// S6.15: a Strata `/health` answering 503 (not up) is `Loading`.
+#[test]
+fn s6_15_a_strata_503_is_loading() {
+    let body = r#"{"status":"starting","loaded":false}"#;
+    let answer = format!(
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let port = s6_serve_once(answer);
+    let got = strata_health_of("127.0.0.1", port, std::time::Duration::from_secs(5));
+    assert_eq!(got, Health::Loading);
+}
+
+/// S6.16: no answer at all (the port refuses) is `Unreachable`.
+#[test]
+fn s6_16_no_strata_answer_is_unreachable() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("a loopback listener")
+        .local_addr()
+        .expect("its address")
+        .port();
+    let got = strata_health_of("127.0.0.1", port, std::time::Duration::from_secs(5));
+    assert_eq!(got, Health::Unreachable);
+}
+
+/// S6.19: a launch whose argv is Strata's python process (`strata.py serve ...`, the exec chain of
+/// `bin/strata`) is asked at its own `--host` and `--port`.
+#[cfg(target_os = "linux")]
+#[test]
+fn s6_19_strata_argv_gives_its_host_and_port() {
+    let args: Vec<String> = [
+        "/usr/bin/python3",
+        "/opt/strata-hip/terminal/current/strata.py",
+        "serve",
+        "--profile",
+        "/run/strata-default/run@default.json",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "23620",
+        "--offline",
+        "--shutdown-timeout",
+        "30",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    assert!(
+        matches!(launch_target(&args), LaunchTarget::Engine(host, port) if host == "127.0.0.1" && port == 23620),
+        "S6: a strata.py serve argv gives its host and port"
+    );
+}
+
+/// The argv of a Strata process: `python3 <file> <args>`, as `bin/strata` execs it.
+#[cfg(target_os = "linux")]
+fn s6_strata_argv(file: &str, args: &[&str]) -> Vec<String> {
+    let mut argv = vec!["/usr/bin/python3".to_string(), file.to_string()];
+    argv.extend(args.iter().map(|s| s.to_string()));
+    argv
+}
+
+/// S6.21 (guard, green today): a Strata process that is not `serve` is not the engine.
+#[cfg(target_os = "linux")]
+#[test]
+fn s6_21_guard_a_strata_argv_that_is_not_serve_is_not_the_engine() {
+    let argv = s6_strata_argv("/opt/strata-hip/terminal/current/strata.py", &["status"]);
+    assert!(matches!(launch_target(&argv), LaunchTarget::NotEngine));
+}
+
+/// S6.22 (guard, green today): a file that only ends in `strata.py` is not Strata's process.
+#[cfg(target_os = "linux")]
+#[test]
+fn s6_22_guard_a_file_named_xstrata_is_not_strata() {
+    let argv = s6_strata_argv(
+        "/opt/x/xstrata.py",
+        &["serve", "--host", "127.0.0.1", "--port", "23620"],
+    );
+    assert!(matches!(launch_target(&argv), LaunchTarget::NotEngine));
+}
+
+/// S6.23: a Strata `serve` argv with no `--port` names no port: `NoPort`, not llama's default.
+#[cfg(target_os = "linux")]
+#[test]
+fn s6_23_strata_serve_without_a_port_is_no_port() {
+    let argv = s6_strata_argv(
+        "/opt/strata-hip/terminal/current/strata.py",
+        &["serve", "--host", "127.0.0.1"],
+    );
+    assert!(matches!(launch_target(&argv), LaunchTarget::NoPort));
+}
+
+/// S6.24: a Strata `serve` argv with `--port 0` is a port that is no listener: `NoPort`.
+#[cfg(target_os = "linux")]
+#[test]
+fn s6_24_strata_serve_on_port_zero_is_no_port() {
+    let argv = s6_strata_argv(
+        "/opt/strata-hip/terminal/current/strata.py",
+        &["serve", "--host", "127.0.0.1", "--port", "0"],
+    );
+    assert!(matches!(launch_target(&argv), LaunchTarget::NoPort));
+}
+
+/// S6.25: `run-instance strata` with no id is `MissingId`.
+#[test]
+fn s6_25_run_instance_strata_with_no_id_is_missing_id() {
+    assert_eq!(
+        parse(&["run-instance", "strata"]),
+        Err(ArgsError::MissingId)
+    );
+}
+
+/// S6.26: `run-instance strata <id> <extra>` is `ExtraArgument` naming the extra word.
+#[test]
+fn s6_26_run_instance_strata_with_an_extra_argument_is_refused() {
+    assert_eq!(
+        parse(&["run-instance", "strata", "default", "extra"]),
+        Err(ArgsError::ExtraArgument("extra".into()))
+    );
+}
