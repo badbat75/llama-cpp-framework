@@ -143,6 +143,13 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
   unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
 - Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a
   non-empty models.ini (ARCHITECTURE.md "Shadows" calls it intended); confirm with the user.
+- Id draws (architect, DATA-MODEL.md review 2026-12-16): the instance profile draw (service.rs ~4165) skips
+  no `models.ini` section, so a new instance profile may take a model profile's id; the Shadow add's
+  `pool_holds` (~9889) compares case-sensitively while the copy and migration ignore case. One small slice.
+- A Shadow with no `display-name` whose original has none renders under the original's id (assign.rs
+  ~291), an engine seeing a profile id; only after a hand edit. Decide: skip it or log it.
+- `settings.rs` ~145 still reads the retired `pai-config` window keys; `crates/README.md` "Config files"
+  still lists `models.ini.disabled` as written under the manager (macOS only).
 - Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
 

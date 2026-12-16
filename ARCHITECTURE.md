@@ -74,13 +74,8 @@ which owns the instance services' lifecycle on repair and uninstall). The framew
   only while that user is in `pai` ("The observer (Linux)").
 - **The gateway**: OpenAI-shaped HTTP for API clients, a bearer key unless the node holds none ("No
   key, no header"); it pulls `GatewayConfig` from the manager every 5 s.
-- **The instance files**: `server@<id>.ini` (the server profiles), `models.ini` (the model profiles),
-  `model-tags.ini`, `instance-profiles.ini` and the instance record `instances.ini`, in the
-  engine's configuration directory, written only by the manager; beside them each instance's render
-  of its pair, `launch@<id>.ini` and `models@<id>.ini`, the launch reading the first as its server
-  config and the second as `--models-preset` ("Convergence" below). `presets.ini` and
-  `presets.ini.disabled` survive only as the migration's per-user names ("Nodes and instances"
-  below).
+- **The instance files**: written only by the manager, read by the instances and through the manager by
+  its clients; each file, its writer, readers and mode: [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it).
 
 ### Identities and trust boundaries
 
@@ -122,21 +117,9 @@ chose it (2026-11-17).
 
 ### Data and where it lives
 
-| Data | Owner | Where (Linux / Windows) |
-| --- | --- | --- |
-| Instance files | the manager | `/etc/llama.cpp/` / `%ProgramData%\llama.cpp\config\` |
-| The framework's config (`bff.ini`, `manager.ini`, `gateway.ini`, the API key hashes `gateway-keys.ini`) | the manager (the administrator through it) | `/etc/private-ai/` / `%ProgramData%\private-ai\config\` |
-| Instance state (run, boot) | systemd, the SCM | the service manager |
-| Instance logs | the instance | the journal / `%ProgramData%\llama.cpp\logs\` |
-| Models | `private-ai`, group `pai` writable (Linux, mode 2775 with a default ACL); the instances read | `manager.ini` `[Node] ModelsDir`, else `/var/lib/private-ai/models` / `%ProgramData%\private-ai\models` ("One models folder for every engine") |
-| Slot snapshots | the instance's account | `/var/lib/private-ai/.local/share/private-ai/state/<id>` / `%ProgramData%\llama.cpp\state\<id>` |
-| The node's usage history | the observer | `/var/lib/private-ai-observer/metrics.db` (Linux only) |
-| `settings.ini`, `bench.db` | the desktop user | `~/.config/private-ai/`, `~/.local/share/private-ai/` / `%LOCALAPPDATA%\private-ai\` |
-| Web sessions | the bff, in memory | lost at restart, or ended by sign-out, idling out or the manager's first refusal of the user |
-| The record of who acted | the manager | the journal of `private-ai-manager` (its stderr) / `%ProgramData%\private-ai\logs\private-ai-manager.log` |
-| Web users' shared state (preferences, `bench.db`, tokens) | decided machine-wide, place not planned (`PLAN.md` step 10) | |
-
-The exact paths and modes are in `AGENTS.md` "Key conventions" and "Through the manager".
+Every file and database, its owner, writer, readers, path and mode, the start-time migrations and the
+invariants: [DATA-MODEL.md](DATA-MODEL.md). Kept here, as a decision only: web users' shared state
+(preferences, `bench.db`, tokens) is decided machine-wide, its place not planned (`PLAN.md` step 10).
 
 ### Sign-in hardening (SI, PLAN.md step 10 item 6's leftovers): built 2026-12-03 (SI2, SI4 12c0dd75; SI1 d51935f2; SI3 after them)
 
@@ -911,7 +894,7 @@ for editing (never the union: saving it back must not copy the profile's tags in
 | `Instances()`, no authorization | `a(sssqasas)`: `(id, engine, server_profile, port, profile_tags, instance_tags)` (later fields since: `crates/README.md`) | none; in id order as `ListInstances`; port 0 and no profile tags when the profile file is missing; a section naming no profile answers `""` and the clients leave that row out |
 | `ServerProfiles()`, no authorization | `a(ssqass)`: `(id, engine, port, tags, instance)`, `instance` `""` when unused | none; an unreadable file lists with port 0, no tags; never reads past `[Server]` keys, so `OpencodeApiKey` stays behind `control` |
 | `SetInstanceTags(instance, tags)` | `(sas)` | `NoInstance`, `server-bad-tags`; `[]` writes the key empty |
-| `CreateServerProfile(engine, profile, port)` | `(ssq)`, port `0` = absent | `unknown-engine`, `server-profile-bad-id` (`valid_instance_id`, so no name builds a path outside the engine dir), `ServerProfileExists` for any entry at the path (`symlink_metadata`: a dangling link counts); writes `render_for(ServerConfig { port, ..Default }, true)`, mode 0640 group `pai`; never overwrites; no address or cap check (an unused profile serves nothing) |
+| `CreateServerProfile(engine, profile, port)` | `(ssq)`, port `0` = absent | `unknown-engine`, `server-profile-bad-id` (`valid_instance_id`, so no name builds a path outside the engine dir), `ServerProfileExists` for any entry at the path (`symlink_metadata`: a dangling link counts); writes `render_for(ServerConfig { port, ..Default }, true)`, mode 0640 group `private-ai`; never overwrites; no address or cap check (an unused profile serves nothing) |
 | `DeleteServerProfile(engine, profile)` | `(ss)` | `unknown-engine`, `NoServerProfile`, `ServerProfileInUse` (the record read with `read_record`: unreadable is `Io`, never "unused"); no special case for `default` |
 | `CreateInstance` | see "Amendment: generated ids" (UL1b) and "Instance profiles" (IP4d) | the manager draws the id; slice 16's order and checks below still hold |
 | `RemoveInstance(id)` | `(s)` | below |
@@ -2082,12 +2065,10 @@ longer held once 2.99.1 was released with this node's `server@default.ini` namin
 /mnt/data/llama.cpp`: a fixed path would have moved where downloads land and what the picker lists.
 So there is still one folder per node, shared by every engine, but as a node setting.
 
-- **The setting**: `[Node] ModelsDir` in `manager.ini` (`/etc/private-ai/manager.ini`, root 0644: a
-  path, no secret; `%ProgramData%\private-ai\config\manager.ini`, which `NT SERVICE\ALL SERVICES` reads
-  and users do not, hence `ModelsDir()` for `pai`). The same file holds the monitoring design's
-  `[Metrics]` and the engines' port range, so there is one manager file. Writers: the administrator
-  by hand, or the migration. Readers: the manager and `run-instance`, so a hand edit applies at the
-  instance's next start.
+- **The setting**: `[Node] ModelsDir` in `manager.ini`, one manager file for the node's settings (file,
+  mode, writers and readers: [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it)).
+  Users cannot read it on Windows, hence the unauthenticated `ModelsDir()` for `pai`; `run-instance`
+  reads it, so a hand edit applies at the instance's next start.
 - **Validation**: a relative path, an empty path or a `;` is logged (`node-models-dir-refused`, on the
   gated `ModelFiles` only: the ungated `ModelsDir()` logs nothing, or any local caller could fill the
   journal) and the default folder is used. That fails safe: downloads go to a folder the package
@@ -2097,12 +2078,7 @@ So there is still one folder per node, shared by every engine, but as a node set
   (no manager, a transport error, a manager without the method) is an error and nothing is written; a
   refused **value** is not a failed call.
 - **The fill** (part of the re-key's step 1b, M3 of the reslice below, run once at the 2.99.2 manager
-  start): only when `manager.ini` has no `[Node] ModelsDir` and a server profile still had a
-  `ModelsDir` line. Each server profile's effective folder (unset: the engine's old folder); agreeing
-  folders write that value; a conflict writes the folder of the server profile the instance `default`
-  ran (through its instance profile's `ServerProfile`), logging each; no line anywhere writes the old
-  engine folder when it exists and is not empty, else nothing. A failed write stops the migration
-  before any instance is stopped.
+  start): which folder it writes, and when: [DATA-MODEL.md](DATA-MODEL.md#4-migrations), "The fill".
 
 **The rule until UL0** (under the manager, history: the precedence while the slices landed): the node
 setting when `manager.ini` has the key (a refused value gives the default folder, logged); else the
@@ -2124,19 +2100,11 @@ chose (d)** (2026-11-22). What it gains: llama-server never sees a tag, so a tag
 preset change (no restart, no unload at a reload), and `models.ini` keeps llama.cpp keys only. What it
 costs: a manager method and route, and keeping the record in step with the pool's ids.
 
-- **The record**: `model-tags.ini` in the engine's config directory (`paths::engine_config_dir`), one
-  section per model profile **id** (the generated id, "(9)" below), one key: `[3f9a2c1e]` / `Tags =
-  coding,fast`. No `[*]` section. A section with no tags is removed, not left empty. No package ships
-  it: a missing record is no tags, and the manager's first write creates it with the mode and group of
-  every served file; on Windows it inherits the config folder's ACL (users have no access). Any client
-  reads it through `ReadFile` / `ReadFileAs`; no client writes it. Removed with the engine's tree only
-  when that uninstall's checkbox is ticked.
-- **Matching**: a section matches a profile id in any letter case, the first section wins.
-- **The pool is the source of ids.** A section whose id `models.ini` does not hold is an orphan: every
-  reader ignores it, and the manager prunes orphans after every write of the pool, under the same
-  `writing` lock (`model_tags::prune(record, pool)`). A delete drops the tags; a hand edit of the pool
-  leaves an orphan until the next pool write (accepted, a label only).
-- **Rename** writes only the name key (`display-name`), so tags never move.
+- **The record**: `model-tags.ini`, keyed by the model profile id, written by the manager only, orphans
+  pruned after every pool write (format, matching and mode:
+  [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it)). A hand edit of the
+  pool leaves an orphan until the next pool write (accepted, a label only); a rename writes only the
+  name key, so tags never move.
 
 **(2) Grammar and checks.** `checks::tags_rule` (at most 8, each 1 to 32 of `a-z0-9-`, no
 duplicate), refusal `server-bad-tags` (`field` `tags`), applied before the record is read, so a refused
@@ -2451,14 +2419,13 @@ and two stopped instances could once share a port).
    ids at the migration: every instance gets a generated id.
 
 **Decisions.**
-- **The id** (user, 2026-11-27, replacing a 32-hex UUID): **8 random lowercase hex digits**, from 4
-  bytes of the OS's random source (`getrandom`), for example `llama.cpp@3f9a2c1e` (`pai_core::ids`). It
-  fits `paths::valid_instance_id` (1 to 32 of `a-z0-9-`, starting with a letter or digit), so every
-  path, unit, service and section rule holds. The Windows virtual account `NT SERVICE\llama.cpp_<id>`
+- **The id** (user, 2026-11-27, replacing a 32-hex UUID): 8 random lowercase hex digits from the OS's
+  random source, which fits every path, unit, service and section rule; the rule and its source:
+  [DATA-MODEL.md](DATA-MODEL.md#ids-and-names). The Windows virtual account `NT SERVICE\llama.cpp_<id>`
   is 18 characters; type-checked only, no Windows CI run starts an instance.
-  - **Collisions** (user, 2026-11-27): 2^32 values make a clash rare but possible. So the manager
-    draws the id **under its `writing` lock**, checks it against every id of the same kind on the
-    node, and draws again on a clash. Two concurrent creates therefore cannot draw the same id.
+  - **Collisions** (user, 2026-11-27): 2^32 values make a clash rare but possible, so the manager draws
+    under its `writing` lock and draws again on a clash; what each draw skips:
+    [DATA-MODEL.md](DATA-MODEL.md#ids-and-names), "What each draw checks".
 - **Uniqueness**: on one node, **the port is unique per engine** whatever the host. That is stricter
   than a binding rule, which would let `127.0.0.1:23620` and `192.168.1.5:23620` coexist; the stricter
   rule is what makes `<engine> :<port>` a name.
@@ -2466,10 +2433,10 @@ and two stopped instances could once share a port).
     with `AddressInUse`, its argument the holder's display name.
   - A label must not have the form `<engine> :<digits>`, so a label never reads as another
     instance's fallback: `instance-bad-label`. Labels stay unique ignoring case.
-- **The display name** is one `pai-core` function, `ids::instance_display(record, id)`: the label, else
-  `<engine> :<port>` (`llama.cpp :23620`). The manager puts display names, never ids, into every refusal
-  argument that names an instance (`instance-profile-in-use`, the in-use holders, `AddressInUse`,
-  `instance-running`), so `pai` and the bff show them as they come.
+- **The display name**: the label, else `<engine> :<port>` (`ids::instance_display`,
+  [DATA-MODEL.md](DATA-MODEL.md#ids-and-names)). The manager puts display names, never ids, into every
+  refusal argument that names an instance (`instance-profile-in-use`, the in-use holders,
+  `AddressInUse`, `instance-running`), so `pai` and the bff show them as they come.
 - **The API keeps the id as an opaque handle in URLs** (`/api/instances/{id}/...`, `#/instances/<id>`).
   Addressing by engine:port would let a port change between a list and an action reach another
   instance. The id is in every row for the links and is never shown.
@@ -2487,40 +2454,16 @@ and two stopped instances could once share a port).
 **The re-key** (user, 2026-11-27; `crates/manager/src/manager/rekey_instance.rs`). Every instance whose
 id is not a generated one is re-keyed by the manager after it serves (the bus name owned, the pipe
 served: the start cannot wait for a stop, the unit being `Type=dbus` with systemd's 90 s start timeout),
-after the profile re-key and before the renders. It is idempotent and runs on a fresh install too:
-llama.cpp's package ships `[default]`, which the first start re-keys. Per instance, from the old id `o`
-to the new id `n`:
-1. **Backup**, once: `instances.ini.pre-uuid`.
-2. **Intent**: `RekeyTo = <n>` in `o`'s section, drawn once under the `writing` lock against every id
-   on the node, the `RekeyTo` values already written included, so a resumed step never makes a second
-   id.
-3. **Read** the old unit's boot state and whether it runs, written as `RekeyBoot` and `RekeyRun`.
-4. **Stop** `o` if it runs (not asked again of one already stopping) and poll its state until inactive
-   or failed, bounded (two stop windows plus a margin); past the bound the instance is left as it is,
-   with `RekeyTo`, and logged. The clock and the sleep are injected, so the tests wait for nothing.
-5. **Move** the default state folder `.../state/<o>` to `.../state/<n>` (skipped when `n` exists). A
-   `StateDir` the user set does not move. On Windows the logs are renamed, each on its own; a failure
-   is logged and the re-key goes on. On Linux the journal history stays under `llama.cpp@<o>.service`.
-6. **Render** `models@<n>.ini` and `launch@<n>.ini`.
-7. **Commit**: `instances.ini` with the section renamed to `n`, every key kept, and `RekeyTo` replaced
-   by `RekeyFrom = <o>`, in one atomic write, only while `o`'s section still holds `RekeyTo = <n>` (a
-   client may have removed the instance during the wait).
-8. **Units**: stop `o` again (a user may have started it); Linux: enable `llama.cpp@<n>` if `RekeyBoot`,
-   disable `llama.cpp@<o>`; Windows: `set_boot_enabled(n, RekeyBoot)` (which creates a missing service,
-   idempotent), then `remove(o)`. No ACE is granted or removed: the folders grant `NT SERVICE\ALL
-   SERVICES` by inheritable entries. `models@<o>.ini` and `launch@<o>.ini` are deleted.
-9. **Start** `n` if `RekeyRun`, then drop `RekeyFrom`, `RekeyBoot` and `RekeyRun` in one write. The
-   manager never writes the instance's `applied` record (the folder belongs to the instance's account,
-   so root would follow a planted link): a stopped instance may show `pendingRestart` until its next
-   start.
-
-**Crash safety.** A section still named `o` with `RekeyTo` resumes from step 3; a section `n` holding
-`RekeyFrom` resumes from step 8. A `RekeyTo` that is no generated id, a `RekeyFrom` that is no valid
-instance id, or a `RekeyFrom` without both other keys is logged and nothing is touched (the values build
-paths and unit names). No sweep of units or files named by ids outside the record (a sweep would turn
-a lost `instances.ini` into a stopped server); Windows' `sync` does delete services the record does not
-name, at every start whose record names at least one instance, and `RekeyBoot` restores the start type.
-Only what was running is restarted, once.
+after the profile re-key. It is idempotent and runs on a fresh install too: llama.cpp's package ships
+`[default]`, which the first start re-keys. Its steps, the `Rekey*` keys that make it resumable and what
+it refuses to touch: [DATA-MODEL.md](DATA-MODEL.md#4-migrations), "The instance re-key". Decisions kept
+here: the clock and the sleep are injected, so the tests wait for nothing; no ACE is granted or removed
+(the folders grant `NT SERVICE\ALL SERVICES` by inheritable entries); the manager never writes the
+instance's `applied` record (the folder is the instance account's, so root would follow a planted link),
+so a stopped instance may show `pendingRestart` until its next start; no sweep of units or files named
+by ids outside the record (a sweep would turn a lost `instances.ini` into a stopped server), while
+Windows' `sync` does delete services the record does not name, at every start whose record names at
+least one instance, and `RekeyBoot` restores the start type. Only what was running is restarted, once.
 
 **A lost `instances.ini`** (accepted, 2026-12-03). The engine's reinstall restores the shipped
 `[default]` (port 23620), which is re-keyed to a new id. The old ids' pools, profiles, renders and state
@@ -2541,18 +2484,9 @@ Every profile kind (server, instance, model) gets a hidden generated id, by the 
 generated ids" above. Every reference holds the id; the display name is one editable value, so a
 rename touches that value and nothing cascades.
 
-**Where the id and the name live:**
-
-| Kind | Id | Name | References to it |
-| --- | --- | --- | --- |
-| Server profile | the file name, `server@<id>.ini` | `Name` in `[Server]` | `ServerProfile = <id>` in `instance-profiles.ini` |
-| Model profile | the section header in `models.ini`, `[<id>]` | the key `display-name` in that section; not a llama-server argument, and stripped at the render | the entries `[<p>/<m>]` of `instance-profiles.ini`; the tag record's sections |
-| Instance profile | the section header in `instance-profiles.ini`, `[<id>]`, and the prefix of its entries `[<id>/<m>]` | `Name` in `[<id>]` | `InstanceProfile = <id>` in `instances.ini` |
-| Instance | the section header in `instances.ini` (above) | `Label` | none |
-
-An id is 8 random lowercase hex digits, drawn under the `writing` lock against every id of the same
-kind on the node, and drawn again on a clash. A profile's shown name is its name key trimmed, else its
-id (`profile_ids::display_name`), so a profile whose name key is missing still has a name.
+**Where the id and the name live**, the id rule, the name rule and what each draw skips:
+[DATA-MODEL.md](DATA-MODEL.md#ids-and-names). A profile's shown name is its name key trimmed, else its
+id, so a profile whose name key is missing still has a name.
 
 **Invariant: an engine never sees a profile id** (user, 2026-11-27, a firm rule). Profile ids live
 only in the manager's own source files and their references: `models.ini`, `instance-profiles.ini`,
@@ -2570,9 +2504,7 @@ engine loads.
   rendering them by name would make a rename move folders, which the id was introduced to avoid.
 
 **Names.**
-- Unique per kind on the node, ignoring case.
-- Server and instance profile names follow the label text rule: 1 to 64 characters, no control
-  characters, no `;` or `#`.
+- Uniqueness and the text rules: [DATA-MODEL.md](DATA-MODEL.md#ids-and-names), "The name rule".
 - **A model profile's name is the model name clients send**, so it keeps the model profile id rule
   (`checks::model_profile_id`: `a-zA-Z0-9.-_`). The render writes each section's header as that name;
   llama-server's router serves a preset under its section name, so a client's `"model": <name>` works.
@@ -2606,24 +2538,14 @@ engine loads.
 **macOS** keeps `pai`'s per-user `models.ini`, read by llama-server directly. It has no manager and no
 render, so its section names stay the served names.
 
-**The profile re-key (before the instances' re-key, at the same manager start).**
-1. **Backup** once as `<name>.pre-uuid`: `models.ini`, `instance-profiles.ini`, every
-   `server@<valid id>.ini`, `instances.ini`, and `manager.ini` when it exists.
-   1b. **The node's models folder**: the fill of "One models folder for every engine" (6).
-2. **Intent**: the map `rekey-map.ini`, one section per kind and `old = <new id>` lines, written whole
-   (temporary file, synced, rename); a resumed step reads it back and extends it, never redraws. Ids
-   of one kind that differ only in case are **all** left unmapped and logged (mapping one would rewrite
-   the other's references; only a hand-edited file holds them).
-3. **Apply the map**, each rewrite idempotent, an existing name kept: `models.ini` headers get their id
-   and `display-name = old`; `server@old.ini` becomes `server@<id>.ini` with `Name = old`;
-   `instance-profiles.ini` headers, entry halves and `ServerProfile` values, plus `Name`;
-   `instances.ini`'s `InstanceProfile` values; then the old server files and the map are removed. A
-   reader between two writes does not matter: it runs under `writing` before any service answers.
-4. **Render** every instance: each header is its name, the old id, so **the served names and the
-   render's key sets are unchanged**.
-
-A crash anywhere before the map's removal resumes by applying the map again. The restore script puts
-back the `.pre-uuid` files and removes the `server@<id>.ini` files the map names.
+**The profile re-key (before the instances' re-key, at the same manager start).** The backups, the
+models folder fill, the map `rekey-map.ini` and its apply, and how a crash resumes:
+[DATA-MODEL.md](DATA-MODEL.md#4-migrations) (step 3, "The fill", "The profile map's apply"). Kept here:
+the map is written whole before any rewrite, so a resumed step reads it back and extends it, never
+redraws; ids of one kind that differ only in case are all left unmapped (mapping one would rewrite the
+other's references; only a hand-edited file holds them); a reader between two writes does not matter,
+since it runs under `writing` before any service answers; the render after it keeps the served names
+and key sets unchanged.
 
 #### Amendment: UR2, F2c, F3b, F3c, F5 and UL0 resliced (2026-12-02): built and installed 2026-12-03 (M7 6a62074e, M8 860cca19)
 
@@ -5788,25 +5710,19 @@ B is "the design's equivalent" the user allowed for a hidden model profile `same
 
 ### Design (B)
 
-**Keys and ids.** An entry that is a Shadow carries two reserved keys, `same-as` (the original's model profile id, exact
-spelling of the pool's section) and `display-name` (the served name, `profile_ids::MODEL_NAME_KEY`, already a name key the render
-leaves out, `profile_ids.rs:34`); every other key is hardware. `<s>` is an 8-hex id the manager draws under `writing`
-(`pai_core::ids::generate_id`, `crates/core/src/ids.rs:16`), **unique on the node like every other profile id** (user,
-2026-12-15, replacing a per-profile draw): the draw's `taken` is every id in `instance-profiles.ini` (each entry's model part,
-each instance profile id) and every `models.ini` section id, compared ignoring case. So no Shadow id ever equals a model
-profile id or another Shadow's, a log line or refusal naming `<s>` names one thing, and a later move of entries between
-profiles needs no rename. An entry is still addressed by the pair `(p, s)`: routes, verbs, `shadows_of` and the delete refusal
-are unchanged by this rule. Every path that writes an entry into another instance profile draws a FRESH `<s>` for it and keeps
-its `same-as`, `display-name` and hardware keys: today that is the one copy branch, `write_new_instance_profile`'s
-`NewInstance::Copy` (`crates/manager/src/manager/service.rs:4137-4147`, which renames each `[<from>/<m>]` to
-`[<profile>/<m>]` unchanged), reached from `copy_instance_profile` (`:4427`), `copy_instance_profile_carrying` (`:4448`) and
-`create_instance_profile_named` with a `from` or a carry list (`:4015`); the carry list keeps naming the SOURCE's Shadow ids.
-The draws of the other kinds widen the same way: `draw_model_profile_id` (`service.rs:3288`, today the pool's sections only)
-and `draw_instance_profile_id` (`:4158`, today the profile rows only) also skip every Shadow id, so a later model or instance
-profile never takes a Shadow's id. `same-as` and `display-name` are NOT placement keys, so `check_entry_values`
-already refuses them in an entry save (`model-profile-stay-key`): the name is locked and the original cannot be re-pointed.
-The entry writers must KEEP the two lines when they rewrite the keys (`set_entry_keys` replaces the entry, `instance_profiles.rs:171`:
-the save takes the reserved lines from the entry it replaces and puts them first; a test names it).
+**Keys and ids.** The Shadow is its entry `[<p>/<s>]`: the reserved keys `same-as` and `display-name`,
+then the hardware keys; its id, what each draw skips and the render's rules are the data model's
+([DATA-MODEL.md](DATA-MODEL.md#ids-and-names), [2.2](DATA-MODEL.md#22-file-format-rules)). The
+decisions: the id is **unique on the node** (user, 2026-12-15, replacing a per-profile draw), meaning no
+Shadow id equals a model profile id, an instance profile id or another Shadow's, so a log line or
+refusal naming `<s>` names one thing and a later move of entries between profiles needs no rename; the
+model and instance profile draws skip every Shadow id too. An entry is still addressed by the pair
+`(p, s)`. Every path that writes an entry into another instance profile (today the copy branch of
+`write_new_instance_profile`, reached from the two copy verbs and a create with a `from`) draws a FRESH
+`<s>` and keeps its `same-as`, `display-name` and hardware keys; the carry list keeps naming the
+SOURCE's Shadow ids. `same-as` and `display-name` are not placement keys, so an entry save refuses
+them (`model-profile-stay-key`): the name is locked and the original cannot be re-pointed; the entry
+writers keep the two lines first when they rewrite the keys (`set_entry_keys`).
 
 **Name rules.** The name is judged at creation only: the model id charset (`checks::model_profile_id`, letters, digits, `.-_`,
 `checks.rs:749`, what a client may type; refusal `invalid-model-profile-id`, an empty name included), and unique, ignoring
@@ -5821,15 +5737,11 @@ node-wide rule, so the migration below never has to rename. The original's own `
 is the template's label in the model profile list, and the three node-wide name checks on a model profile
 (`service.rs:3187`, `3944`, `4082`) keep judging it as a label, unchanged.
 
-**The render** (`assign.rs:253`). Same loop over the pool's ids in the pool's order; for each id the entries of the instance
-profile whose `same-as` equals the id (any letter case, as the pool is read), in the entry file's order, each written as: the
-header `[<display-name>]`, the original's section body with the name keys stripped, the original's own key lines dropped where
-the entry names the key (the existing rule, `assign.rs:285-291`), then the entry's hardware keys, with `same-as` and
-`display-name` left out like every name key (`same-as` joins the left-out list beside `profile_ids::NAME_KEYS`; the engine
-refuses an unknown key). An entry with no `same-as` renders nothing (nothing is served directly, whatever the pool holds under
-that id), an entry whose `same-as` names no pool section renders nothing. Because the order is the pool's, then the file's,
-a profile of one Shadow per model renders byte for byte what it renders today (the `launch@<id>.ini` digest does not move, so no
-running instance drifts at the upgrade).
+**The render**: the rule is [DATA-MODEL.md](DATA-MODEL.md#22-file-format-rules), "The render". The
+decision behind its order (the pool's ids, then the entry file's): a profile of one Shadow per model
+renders byte for byte what it rendered before Shadows, so the `launch@<id>.ini` digest does not move
+and no running instance drifts at the upgrade. `same-as` joins the left-out name keys, since the engine
+refuses an unknown key; an entry with no `same-as` serves nothing, whatever the pool holds under that id.
 
 **Resolving a Shadow, one place.** `pai_core::instance_profiles` gains `Entry.same_as: Option<String>` and `Entry.name:
 Option<String>` read by `parse`, and one function `shadows_of(profiles_text, original) -> Vec<(profile, id)>`; the manager's
@@ -6007,7 +5919,7 @@ harmless: the render and the gateway map serve a Shadow with no `display-name` u
 
 User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is the instance profile entry itself (`same-as` and
 `display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); the Shadow id
-unique on the node like every profile id, a copy drawing fresh ones (user, 2026-12-15); names unique per
+unique on the node (no model profile, instance profile or other Shadow holds it), a copy drawing fresh ones (user, 2026-12-15); names unique per
 instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
 no digest; the delete of an original is refused while any Shadow of it exists (user, 2026-12-15, no cascade); Duplicate on the instance profile page
 becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15. Build (afe791fd, 2026-12-16,

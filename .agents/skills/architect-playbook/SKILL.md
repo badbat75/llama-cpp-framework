@@ -1,6 +1,6 @@
 ---
 name: architect-playbook
-description: How the architect designs this project's components, interfaces, trust boundaries and deployment, and the pitfalls met so far. Use when designing or reviewing a change to them, or editing ARCHITECTURE.md.
+description: How the architect designs this project's components, interfaces, trust boundaries and deployment, and the pitfalls met so far. Use when designing or reviewing a change to them, or editing ARCHITECTURE.md or DATA-MODEL.md.
 ---
 
 Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
@@ -12,6 +12,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Read `PLAN.md` step 10 (the bff's decisions, with their dates) before designing anything the web UI touches.
 - Before inventing a framework key for `models.ini`, grep llama.cpp's `common/arg.cpp` for a native option (`--tags`, `--alias`): a key llama.cpp already reads is not a new one.
 - Write the design in `ARCHITECTURE.md`, then update the drawn views ("Drawn views").
+- A change to an entity, an id rule, a data file, a database table or a start-time migration also updates `DATA-MODEL.md` (you own it, user 2026-12-16); `ARCHITECTURE.md` links it rather than repeating it.
 - When a slice removes a built feature, update the design record in one pass: the heading status, the design sections, the slice list and the settled-choices paragraph, quoting the user's ruling as the reason and keeping the decision history (S22, 2026-12-15).
 - Read each commit with `git show <commit> -- <path>` and the tree with `git diff HEAD -- crates/<x>`; the manager's guarded methods sit around `authorize_as`, `check_principal`, `record_action`, the pipe parser is `manager/pipe.rs` `Request::parse`.
 - Check every edge-case clause of the design text against the code, not only the "done when" list: a clause in no done-when item is the one that goes unbuilt.
