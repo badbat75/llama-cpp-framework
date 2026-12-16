@@ -62,7 +62,7 @@ which owns the instance services' lifecycle on repair and uninstall). The framew
   [crates/README.md](crates/README.md#through-the-manager-linux-windows): the unauthenticated reads,
   the guarded verbs, their `<Method>As` forms for a user the bff vouches for ("Acting for a signed-in
   user"), `Authenticate`, the compare and swap `WriteFileIf` ("Saving the server file from the web")
-  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (14 at this
+  and `Version`, which answers the framework version and `manager::pipe::PROTOCOL` (15 at this
   writing; the constant's doc comment is the ledger of each bump). The retired verbs
   `SetModelProfile`, `SetServerProfile` and the association verbs left with `assignments.ini` (IP4f,
   3a378163). The client works over any `Read + Write` stream.
@@ -2998,7 +2998,7 @@ tunes an entry, not a model profile section.
 
 **The manager's verbs** (each with its `As` form, one action record): `InstanceProfiles`,
 `GetInstanceProfile`, `CreateInstanceProfile(p, server)`, `DeleteInstanceProfile(p)`,
-`SetInstanceProfileServer(p, s)`, `AddInstanceProfileModel(p, m)`, `RemoveInstanceProfileModel(p, m)`,
+`SetInstanceProfileServer(p, s)`, `AddInstanceProfileModel(p, m)` (replaced by `AddInstanceProfileShadow`, step 31, "Shadows" below), `RemoveInstanceProfileModel(p, m)`,
 `SetInstanceProfileModel(p, m, values, revision)` (the entry belongs to the profile: no instance
 argument), `SetInstanceProfile(instance, p)`, `SetInstanceAddress(instance, host, port)`,
 `CreateInstance(engine, id, instanceProfile)` answering the proposed port, and the copies
@@ -3042,7 +3042,8 @@ the recommended options; the source `fe/briefs/api-contract.md` copies).
   `no-server-profile-named`. A card the switch takes away is no refusal: the instances it no longer
   fits are in `notConverged`.
 - `POST /api/profiles/instance/{p}/models` `{model}` adds an entry: 201 with the affected answer; 404,
-  422 `no-model-profile-named` (field `model`), 409 `instance-profile-model-listed`. `PUT
+  422 `no-model-profile-named` (field `model`), 409 `instance-profile-model-listed` (since step 31 the add
+  makes a Shadow and the 409 is gone: "Shadows" below). `PUT
   .../models/{m}` `{values, revision}` only saves an entry: 200 `{revision, running, notConverged}`;
   404 `no-instance-profile-model`, 422 `model-profile-stay-key [key]` and the value rules, 409
   `stale-revision`, 422 `model-profiles-malformed` with no revision. Why the split: a create and a
@@ -3076,7 +3077,8 @@ with their password, kept a while) for the profile and instance writes (`CreateI
 `DeleteInstanceProfile`, `SetInstanceProfileServer`, `SetInstanceProfile`, `SetInstanceAddress`), and,
 since AU1 ("Unattended clients" below), `tune` (`Action::Tune`) for the instance profile reads
 (`InstanceProfiles`, `GetInstanceProfile`) and the per-model entry writes
-(`Add|Remove|SetInstanceProfileModel`, and step 17's `AddInstanceProfileModelFrom`).
+(`Add|Remove|SetInstanceProfileModel`, and step 17's `AddInstanceProfileModelFrom`; since step 31 the two adds are
+`AddInstanceProfileShadow`, the same right).
 - `pai instance-profile list|show|create <p> --server <s>|delete|server|add|remove`, and `create <p>
   --from <q>` (CP).
 - `pai instance-profile placement <p> <m> key=value… [key=]`: reads the entry from
@@ -5742,7 +5744,7 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): designed, not built
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit)
 
 This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
 default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
@@ -5755,7 +5757,7 @@ the hardware keys as today; one original may have several Shadows in one instanc
 own hardware, all served; deleting the original is REFUSED while any Shadow of it exists in any instance profile (user, 2026-12-15, replacing
 a delete cascade: the user first removes each entry that cites it); removing a Shadow from an instance profile deletes it.
 
-### What exists today (read in the code)
+### What existed before the build (read in the code at design time, line numbers of then)
 
 - An entry is `[<p>/<m>]` in `instance-profiles.ini`, unique per pair: `instance_profiles::parse` joins a repeated model
   (`crates/core/src/instance_profiles.rs:42-105`), `add_instance_profile_model` refuses a second with
@@ -5808,8 +5810,10 @@ the save takes the reserved lines from the entry it replaces and puts them first
 
 **Name rules.** The name is judged at creation only: the model id charset (`checks::model_profile_id`, letters, digits, `.-_`,
 `checks.rs:749`, what a client may type; refusal `invalid-model-profile-id`, an empty name included), and unique, ignoring
-case, among the `display-name` values of the entries of THIS instance profile (`profile_ids::check_names_unique`,
-`profile_ids.rs:118`, key `profile-name-taken`). One instance profile is rendered by every instance that runs it, so
+case, among the names THIS instance profile already answers to (`profile_ids::check_names_unique`, key `profile-name-taken`):
+as built, the `display-name` of every entry, every entry id and every original (`same-as`) the profile holds
+(`profile_shadow_names`, `crates/manager/src/manager/service.rs:9901`, build decision 2026-12-16), so a name never collides
+with an argument the entry resolution below also accepts. One instance profile is rendered by every instance that runs it, so
 uniqueness per instance profile is exactly uniqueness within one render, which is the only place a collision matters to
 llama-server (two `[name]` sections in one `models@<id>.ini`). Across instance profiles a name may repeat: two instances already
 serve a model under one name today, and the gateway already folds equal names from several engines (the same rule as now). No
@@ -5829,7 +5833,17 @@ running instance drifts at the upgrade).
 
 **Resolving a Shadow, one place.** `pai_core::instance_profiles` gains `Entry.same_as: Option<String>` and `Entry.name:
 Option<String>` read by `parse`, and one function `shadows_of(profiles_text, original) -> Vec<(profile, id)>`; the manager's
-`entry_profile_owners` (`service.rs:8598`) is rebuilt on it. The gateway's map (`served_profiles`, `gateway.rs:264`) is built
+delete refusal is built on the same reading (`shadows_of_model` and `shadow_holders`, `service.rs:9925`, `:8642`).
+**An entry argument** (build decision 2026-12-16) resolves by one function, `instance_profiles::resolve_entry`
+(`crates/core/src/instance_profiles.rs:74`): first an entry id of the profile (the Shadow id, any letter case); else every
+entry whose `display-name` or whose `same-as` equals the argument, taken together; one hit is that entry, several are the
+keyed refusal `instance-profile-model-several` (args: the Shadow ids, file order; 409 in the bff), none is
+`no-instance-profile-model`. Where it runs: in the manager for `RemoveInstanceProfileModel` and for the add's source entry
+(`service.rs:4613`, `:4536`); in the bff for the entry page and its save (`entry_id_of`, `crates/bff/src/instance_pool.rs:425`,
+the save then calls the manager with the resolved id); in `pai` for remove and placement (`crates/cli/src/cli.rs:3053`,
+`:3100`); in bench (`crates/app/src/bench/sweep.rs:1351`). `SetInstanceProfileModel` and the copy's carry list take exact
+entry ids in the manager (`service.rs:4706`, `:4115`), so a client that sends a name there gets
+`no-instance-profile-model`, never another entry's write. The gateway's map (`served_profiles`, `gateway.rs:264`) is built
 from the instance profile's entries (served name to `same-as`) instead of the pool's names, since a Shadow's name is in no pool
 section; a render section with no such entry is dropped as today.
 
@@ -5859,8 +5873,10 @@ times, so the picker never hides or marks a listed model and `instance-profile-m
 and `pai-app`'s `Backend`: `AddInstanceProfileShadow(profile, original, name, fromProfile, fromEntry)` (both `from` strings empty
 for none; under `writing`: the profile, the original in the pool (`no-model-profile-named`), the name rules, the source entry
 of the given profile (`no-instance-profile-model`), `check_entry_values` and `check_entry_device_bound` on the source keys as
-`add_instance_profile_model_from` judges them, then one write) answering `{shadow id, running}` as the add answers its running
-list. REMOVED: `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`; an older client meets an unknown method, loud on both
+`add_instance_profile_model_from` judges them, then one write) answering the Shadow id with the affected answer (`running`
+and `notConverged`, D-Bus `(s, AffectedAnswer)`, `crates/manager/src/manager/dbus.rs:1947`). As built (2026-12-16) a
+source entry given without its profile is the keyed `instance-profile-source-missing` (`service.rs:4519`), and the source
+entry is named as `resolve_entry` names one. REMOVED: `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`; an older client meets an unknown method, loud on both
 transports (the S17 rule: a new name fails closed where an optional field would not). UNCHANGED: `RemoveInstanceProfileModel`
 (removing the entry IS deleting the Shadow), `SetInstanceProfileModel` and the instance profile copy verbs, their model argument now
 the Shadow id; a copy carries each Shadow under a freshly drawn id with its keys whole, so the copy has the same names (a
@@ -5869,23 +5885,33 @@ unknown fields, so the bump is for the record: local skew needs a broken install
 
 **Deleting the original.** No cascade (user, 2026-12-15). `delete_model_profile` (`service.rs:3333`) keeps its refusal
 `model-profile-assigned`, now judged on Shadows: `entry_profile_owners` (`service.rs:8598`, rebuilt on `shadows_of`) lists the
-instance profiles holding an entry whose `same-as` is the id, and any one refuses the delete with `args` naming them (profile id
-and name, the Shadow's name); nothing is written. To delete the original the user first removes every Shadow, that is removes each
+instance profiles holding an entry whose `same-as` is the id, and any one refuses the delete with `args` naming them; nothing
+is written. As built the args are `[<model profile label>, "<holder>, <holder>"]`, each holder
+`<instance profile label> (<Shadow name>)` in the pool's order (`shadow_holders`, `service.rs:8642`, used at `:3370`). To delete the original the user first removes every Shadow, that is removes each
 entry that cites it from its instance profile (`RemoveInstanceProfileModel`, unchanged: removing the entry IS deleting the Shadow,
 no second step, no orphan); once the last is gone the delete is allowed and removes the pool section only, one write. A running
 instance does not matter to the delete (the Shadows are gone by then; removing an entry while its instance runs is allowed today and
 answers the running list). The delete with files (`DeleteModelProfileWithFilesAs`) has the same refusal and deletes no file when it
-refuses. `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName, id, name}]` (additive), so the page can say why
-delete is refused and link to each instance profile; no confirmation lists running instances.
+refuses. `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName, id, name}]` (additive; as built the field is
+absent when the model has no Shadow, `crates/bff/src/model_profiles.rs:1004`), so the page can say why delete is refused and
+link to each instance profile; no confirmation lists running instances.
 
 **The bff.** The routes stay keyed by a model id, which for an entry is the Shadow's: `GET|PUT|DELETE
-/api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:224`) unchanged in path, `{m}` the Shadow id. `POST
-.../{p}/models` takes `{model, name, from?}` (`model` the original) and answers 201 `{id, name}` with the affected answer; the
-old body without `name` is 400. The entry page and the rows of `GET .../instance/{p}` gain `name` and `shadowOf: {id, name}`
-(additive; the fe's guards ignore extras). `GET /api/profiles/instance` row `models` stays a list of ORIGINAL ids, each once
+/api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:224`) unchanged in path, `{m}` the Shadow id (or
+any argument `resolve_entry` takes, above). As built (2026-12-16): `POST .../{p}/models` takes `{model, name?, fromProfile?,
+fromModel?}` (`model` the original; the source pair both or neither, a one-sided or non-string one 400
+`instance-profile-malformed`, `crates/bff/src/instance_pool.rs:760`) and answers 201 `{id, name, running, notConverged}`
+(`id` the Shadow's id, `name` the name it took). A missing `name` is NOT 400: it defaults to the original's served name with
+every character outside the model id charset replaced by `-` (`instance_profiles::default_shadow_name`,
+`crates/core/src/instance_profiles.rs:127`), then the first free of `<base>`, `<base>_cp01` to `<base>_cp99`, found by
+retrying the add on `profile-name-taken` (`pai_core::client::add_shadow_first_free`, `crates/core/src/client.rs:1732`):
+each try is one judged manager write, so a race is still decided by the manager. A present but blank name is 422. The entry
+page and the rows of `GET .../instance/{p}` gain `name` and `shadowOf: {id, name}`, `name` the original's served name read on
+the same connect (additive; the fe's guards ignore extras). `GET /api/profiles/instance` row `models` stays a list of ORIGINAL ids, each once
 (additive consumers keep their meaning). Keyed refusals on the existing `{key, args}` shape: `profile-name-taken` (409, field
-`name`), `invalid-model-profile-id` (422, field `name`), `no-model-profile-named` (404), `no-instance-profile-model`. The model
-profile routes, list and tags do not change: no Shadow is in `models.ini`.
+`name`), `invalid-model-profile-id` (422, field `name`), `no-model-profile-named` (404), `no-instance-profile-model`,
+`instance-profile-model-several` (409, args the Shadow ids). The model profile routes, list and tags do not change: no Shadow
+is in `models.ini`.
 
 **The web UI** (designer's brief first). The add form asks for the Shadow's name (prefilled with the first free name in this order,
 user 2026-12-15: the model profile's own name, then `<name>_cp01`, `<name>_cp02`, and so on; "free" means not the `display-name` of
@@ -5911,7 +5937,35 @@ nothing; a Shadow cannot change its original or name through any verb (`model-pr
 input: the engine reads the render only, and `same-as` never reaches it. Downgrade to a 14 manager: the file is kept and the
 Shadow entries render nothing (the models vanish from the instance; documented, not guarded).
 
-### Slices (each leaves a working install; test first, each with its check)
+### Review of the build (afe791fd, architect, 2026-12-16)
+
+Met: the entry shape and reserved keys (`instance_profiles.rs:36`, `:365`); the save keeping them first and refusing them as
+input (`set_entry_keys`, `instance_profiles.rs:444`; `is_reserved_entry_key`, `service.rs:9918`, `:4736`); the node-wide
+draws (the add, `service.rs:4559`; each carried entry of a copy, `:4147`; `draw_model_profile_id`, `:3288`;
+`draw_instance_profile_id`, `:4164`); the re-key mapping `same-as` (`profile_ids.rs:279`); the render in pool order then file
+order with `same-as` and the name keys left out (`assign.rs:252`); the gateway map from the entries
+(`gateway.rs:269`); the delete refused on Shadows (`service.rs:3370`); `AddInstanceProfileShadow` and its `As` form on both
+transports under `Action::Tune` (`service.rs:4500`, `pipe.rs:535`, `dbus.rs:1947`), the two old adds gone, PROTOCOL 15
+(`pipe.rs:95`); the name judged against the charset before it reaches `set_key`, so no caller text builds a line unjudged.
+
+Not met, and it matters (data, fail-closed): the start step converts and PRUNES even when the steps it must follow failed.
+`migrate_shadows` (`service.rs:6297`, `:6318`) runs whatever `migrate_model` reported and whatever `rekey_profiles` answered;
+only the render after it is gated (`:6305`). The design put it after those steps "so `same-as` takes final ids", and its
+prune assumes the pool is final. Two cases drop entries for good: `models.ini` absent (`read_models_pool` reads NotFound as
+empty, `service.rs:9269`), for one a first start whose `migrate_model` failed before writing it, makes `migrate_to_shadows`
+drop every old entry and prune every Shadow (`instance_profiles.rs:210`, `:217`); and a model re-key that failed with its map
+on disk leaves pool ids and entry ids out of step, so the entries the retry would re-key are dropped first. The hardware keys
+of those entries are lost; the render would have rendered nothing for them anyway, so the loss is the user's tuning, not a
+wrong serve. Fix (recommended, one small slice): run `migrate_shadows` only when `migrate_model` reported nothing and the
+re-key succeeded (`!rekey_failed`), and leave the file untouched when `models.ini` holds no section; a test of each case writes
+nothing. The prune by `same-as` is my design's (this record, "Migration"), so the gap is the design's as much as the build's.
+
+Departures that are recorded above as the build's decisions, none crossing a trust boundary: the POST body and answer, the
+default name, the wider name rule, `resolve_entry` and where it runs, the delete args, `shadows` absent when empty. One more,
+harmless: the render and the gateway map serve a Shadow with no `display-name` under the original's served name
+(`assign.rs:291`, `gateway.rs:279`); no verb writes such an entry, only a hand edit.
+
+### Slices (each leaves a working install; test first, each with its check): all five built in afe791fd
 
 1. **pai-core.** `parse` reads `same-as` and `display-name`; `shadows_of`; the render resolves Shadows and leaves `same-as` out;
    the pure migration function (entries to Shadows, drop of unresolvable ones, prune by `same-as`), its draw node-wide (it holds
@@ -5943,7 +5997,11 @@ Shadow entries render nothing (the models vanish from the instance; documented, 
 
 1. **A later rename of the model profile.** Today a rename moves the name clients select; with locked Shadow names it does not,
    and a client must be given the new name by adding a new Shadow. Recommendation: accept (it is the ruling, and it protects the
-   clients). No other open choice: the name scope, the delete rule and the migration follow from the ruling.
+   clients). No other open choice: the name scope, the delete rule and the migration follow from the ruling. The build
+   follows the recommendation.
+2. **The overnight build decisions of 2026-12-16** (listed in afe791fd's message, taken while the user was away): the default
+   name for a missing `name`, the wider name rule, the entry resolution and its `instance-profile-model-several`, `shadowOf`
+   and `shadows` shapes. Recommendation: keep them (each fails closed: an ambiguous argument writes nothing).
 
 ### Settled choices, and what this record decided
 
@@ -5952,7 +6010,11 @@ User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is 
 unique on the node like every profile id, a copy drawing fresh ones (user, 2026-12-15); names unique per
 instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
 no digest; the delete of an original is refused while any Shadow of it exists (user, 2026-12-15, no cascade); Duplicate on the instance profile page
-becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15.
+becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15. Build (afe791fd, 2026-12-16,
+decisions of the build recorded in the sections above): a missing name defaults to the served name made charset-safe, then the
+first free `_cpNN`; a new name may equal no entry id, original id or display name of its profile; an entry argument resolves
+by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
+`shadows` absent when none.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
