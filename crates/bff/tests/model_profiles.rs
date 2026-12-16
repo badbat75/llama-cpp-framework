@@ -52,11 +52,13 @@ use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::ProfileName;
-use pai_core::client::{ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile};
+use pai_core::client::{
+    ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
+};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
@@ -187,6 +189,10 @@ struct Shared {
     names_as: Arc<Mutex<Vec<Option<String>>>>,
     /// What `ProfileNames` fails with, instead of `names` (V1a).
     names_error: Arc<Mutex<Option<ClientError>>>,
+    /// The pool's list answers no revision (as the D-Bus and pipe lists do).
+    pool_list_without_revision: Arc<AtomicBool>,
+    /// The pool read fails with `Unavailable` (the manager gone).
+    pool_fails: Arc<AtomicBool>,
 }
 
 /// A manager that answers `read_file` from the files it holds, logs every
@@ -214,39 +220,67 @@ impl FakeManager {
             .iter()
             .any(|u| Some(u.as_str()) == self.as_user.as_deref())
     }
-}
 
-impl ManagerClient for FakeManager {
-    /// The ids of the instance profiles that list the model profile `model`:
-    /// the way the IP4e list answers a row's `usedBy` with them (the design's
-    /// IP4, "Model profiles"). Mirrors the manager's own rule for those ids
-    /// (its `model-profile-assigned`): the pool's order, each id once, the
-    /// entry's model id compared without case. A machine with no pool at all
-    /// answers no owner and asks for nothing: that is the manager these tests'
-    /// call pins are written for.
-    fn used_by(&self, model: &str) -> Result<Vec<String>, ClientError> {
-        let pool = self
-            .shared
+    /// The pool's text, as the test put it in.
+    fn pool_text(&self) -> String {
+        self.shared
             .pool
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        if pool.is_empty() {
+            .clone()
+    }
+
+    /// The pool's profiles, each with the pool's text as revision, unlogged.
+    fn pool_profiles(&self) -> Vec<InstanceProfileInfo> {
+        let pool = self.pool_text();
+        pai_core::instance_profiles::parse(&pool)
+            .into_iter()
+            .map(|profile| InstanceProfileInfo {
+                id: profile.id,
+                server_profile: profile.server_profile.unwrap_or_default(),
+                entries: profile.entries.into_iter().map(|e| e.model).collect(),
+                revision: pool.clone(),
+            })
+            .collect()
+    }
+}
+
+impl ManagerClient for FakeManager {
+    /// The pool's instance profiles, each with the pool's text as revision,
+    /// as the manager's `InstanceProfiles` answers them. Every read is logged
+    /// (`instance-profiles`), so a pin counts the pool reads a request makes.
+    /// A machine with no pool at all answers none and asks for nothing: the
+    /// manager these tests' call pins are written for.
+    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+        if self.pool_text().is_empty() {
             return Ok(Vec::new());
         }
-        self.record(format!("used-by {model}"));
-        let mut owners: Vec<String> = Vec::new();
-        for profile in pai_core::instance_profiles::parse(&pool) {
-            if !owners.contains(&profile.id)
-                && profile
-                    .entries
-                    .iter()
-                    .any(|entry| entry.model.eq_ignore_ascii_case(model))
-            {
-                owners.push(profile.id);
-            }
+        self.record("instance-profiles".to_string());
+        if self.shared.pool_fails.load(Ordering::SeqCst) {
+            return Err(ClientError::Unavailable);
         }
-        Ok(owners)
+        let bare = self
+            .shared
+            .pool_list_without_revision
+            .load(Ordering::SeqCst);
+        Ok(self
+            .pool_profiles()
+            .into_iter()
+            .map(|mut found| {
+                if bare {
+                    found.revision.clear();
+                }
+                found
+            })
+            .collect())
+    }
+    /// One instance profile of the pool, by id, logged as `instance-profile`.
+    fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        self.record(format!("instance-profile {profile}"));
+        self.pool_profiles()
+            .into_iter()
+            .find(|found| found.id == profile)
+            .ok_or_else(|| ClientError::NoInstanceProfile(profile.to_string()))
     }
     fn read_file(&self, name: &str) -> Result<Option<ManagerFile>, ClientError> {
         self.record(format!("read {name}"));
@@ -509,40 +543,46 @@ const POOL_OFF: &str = "[mistral-7b]\r\nmodel = /models/mistral.gguf\r\n\r\n";
 
 /// The instance profile pool a row's `usedBy` is built from, as
 /// `instance-profiles.ini` holds it: one `[<profile>]` section per profile with
-/// its server profile, one `[<profile>/<model>]` section per model profile the
-/// profile lists (the model is the entry section's own id, its keys are
-/// placement keys). Written for the matching: `beta` lists `alpha` and
-/// `zz-zama-70b` (so the cell names `beta` for both), `Zeta` lists `QWEN3.8-27B`
-/// and `mistral-7b` in spellings whose case the match must meet, `alpha` lists
-/// `ALPHA` and `alpha`, one entry the reader folds. The pool's order is `beta`,
-/// `Zeta`, `alpha`: not sorted, so the ids a row answers come out as the pool
-/// spells and orders them.
+/// its server profile, one `[<profile>/<configuration>]` section per
+/// configuration (a Shadow), whose `same-as` names the model profile it copies.
+/// Written for the matching: `beta` holds a configuration of `alpha` and of
+/// `zz-zama-70b` (so the cell names `beta` for both), `Zeta` holds one of
+/// `QWEN3.8-27B` and one of `mistral-7b` in spellings whose case the match must
+/// meet, `alpha` holds one of `ALPHA` and one of `alpha`. The pool's order is
+/// `beta`, `Zeta`, `alpha`: not sorted, so the ids a row answers come out as the
+/// pool spells and orders them.
 const IP_POOL: &str = "\
 [beta]
 serverProfile = default
 
-[beta/alpha]
+[beta/1b1b1b1b]
+same-as = alpha
 n-gpu-layers = 99
 
-[beta/zz-zama-70b]
+[beta/2b2b2b2b]
+same-as = zz-zama-70b
 n-gpu-layers = 99
 
 [Zeta]
 serverProfile = big
 
-[Zeta/QWEN3.8-27B]
+[Zeta/3c3c3c3c]
+same-as = QWEN3.8-27B
 tensor-split = 1,0
 
-[Zeta/mistral-7b]
+[Zeta/4c4c4c4c]
+same-as = mistral-7b
 n-gpu-layers = 4
 
 [alpha]
 serverProfile = default
 
-[alpha/ALPHA]
+[alpha/5d5d5d5d]
+same-as = ALPHA
 n-gpu-layers = 99
 
-[alpha/alpha]
+[alpha/6d6d6d6d]
+same-as = alpha
 ctx-size = 4096
 ";
 
@@ -1159,22 +1199,101 @@ async fn a_row_names_the_instance_profiles_that_list_its_model() {
         Vec::<String>::new(),
         "no profile lists Bigger"
     );
-    let asked: Vec<String> = app
+}
+
+/// A list with no model rows reads no pool and answers no rows, even when the
+/// pool read would fail: the pool is read for the rows' `usedBy` only.
+#[tokio::test]
+async fn a_list_with_no_model_rows_reads_no_pool_and_answers_none() {
+    let app = app_holding_pool("", "", IP_POOL);
+    app.shared.pool_fails.store(true, Ordering::SeqCst);
+    let reply = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.rows(), Vec::<Value>::new(), "no model, no row");
+    assert!(
+        !app.calls()
+            .iter()
+            .any(|call| call.starts_with("instance-profile")),
+        "no pool read for a list with no rows: {:?}",
+        app.calls()
+    );
+}
+
+/// A list whose pool answers no revision (the D-Bus and pipe lists) reads the
+/// pool once for the whole list and each profile with entries once, never per
+/// row: one `InstanceProfiles` and one `GetInstanceProfile` per profile.
+#[tokio::test]
+async fn a_list_without_a_list_revision_reads_each_profile_once_for_the_whole_list() {
+    let app = app_holding_pool(FILE_ON, FILE_OFF, IP_POOL);
+    app.shared
+        .pool_list_without_revision
+        .store(true, Ordering::SeqCst);
+    let rows = app.list().await.rows();
+    assert!(rows.len() > 1, "the fixture has several rows: {rows:?}");
+    let mut profile_reads: Vec<String> = app
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("instance-profile "))
+        .collect();
+    profile_reads.sort();
+    assert_eq!(
+        profile_reads,
+        [
+            "instance-profile Zeta",
+            "instance-profile alpha",
+            "instance-profile beta"
+        ],
+        "{} rows, one read per profile with entries, never per row: {:?}",
+        rows.len(),
+        app.calls()
+    );
+    assert_eq!(
+        app.calls()
+            .iter()
+            .filter(|call| call.as_str() == "instance-profiles")
+            .count(),
+        1,
+        "one pool list for the whole request"
+    );
+}
+
+/// A list row names the profile holding a configuration (a Shadow) whose
+/// `same-as` is the row's model: `beta`'s `5a1b2c3d` is `alpha`'s Shadow, so
+/// `alpha`'s row names `beta`.
+#[tokio::test]
+async fn a_row_names_the_profile_that_holds_a_shadow_of_its_model() {
+    let pool = "[beta]\nServerProfile = default\n\n[beta/5a1b2c3d]\nsame-as = alpha\n";
+    let app = app_holding_pool(FILE_ON, FILE_OFF, pool);
+    let rows = app.list().await.rows();
+    let alpha = rows
+        .iter()
+        .find(|row| row["id"] == json!("alpha"))
+        .unwrap_or_else(|| panic!("no row alpha: {rows:?}"));
+    assert_eq!(
+        alpha["usedBy"],
+        json!(["beta"]),
+        "the profile holding a configuration of alpha is named in alpha's row"
+    );
+}
+
+/// A list reads the pool once, whatever the row count: the rows' `usedBy` are
+/// built from one `InstanceProfiles` read of the manager, not one per row.
+#[tokio::test]
+async fn a_list_reads_the_pool_once_whatever_the_row_count() {
+    let app = app_holding_pool(FILE_ON, FILE_OFF, IP_POOL);
+    let rows = app.list().await.rows();
+    assert!(rows.len() > 1, "the fixture has several rows: {rows:?}");
+    let reads = app
         .calls()
         .iter()
-        .filter(|call| call.starts_with("used-by"))
-        .cloned()
-        .collect();
+        .filter(|call| call.as_str() == "instance-profiles")
+        .count();
     assert_eq!(
-        asked,
-        [
-            "used-by zz-zama-70b",
-            "used-by Qwen3.8-27B",
-            "used-by alpha",
-            "used-by mistral-7b",
-            "used-by Bigger"
-        ],
-        "one pool read per row, in the list's order, each naming the profile"
+        reads,
+        1,
+        "{} rows, one pool read for the list: {:?}",
+        rows.len(),
+        app.calls()
     );
 }
 

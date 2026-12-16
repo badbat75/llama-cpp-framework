@@ -100,21 +100,83 @@ fn the_instance_verbs_are_on_the_trait_with_the_default_body() {
     }
 }
 
-/// A client that speaks only the instance profile list, of the verbs
-/// read through it: the shape of a transport whose `used_by` is the
-/// trait's default body.
-struct PoolOnly;
+/// The default body of `used_by` over a pool in the Shadow form, read per
+/// profile with no list revision (the D-Bus shape): `lab` holds a configuration
+/// of `Qwen3-27B`, `edge` holds none, `big` holds two, one of them in another
+/// spelling of the model, so `big` is listed once. The answer keeps the pool's
+/// order (`lab` before `big`, not sorted), and the pool's profile `edge`, which
+/// holds nothing, is skipped.
+#[test]
+fn used_by_default_body_matches_the_pool_ignoring_case_once_in_order() {
+    let revision = "[lab]\nServerProfile = default\n\
+                    [lab/c1]\nsame-as = Qwen3-27B\n\
+                    [lab/c2]\nsame-as = DeepSeek-V3\n\
+                    [edge]\nServerProfile = default\n\
+                    [big]\nServerProfile = default\n\
+                    [big/c3]\nsame-as = qwen3-27b\n\
+                    [big/c4]\nsame-as = QWEN3-27B\n";
+    let pool = ShadowPool::new(
+        &[
+            ("lab", &["c1", "c2"]),
+            ("edge", &[]),
+            ("big", &["c3", "c4"]),
+        ],
+        revision,
+    )
+    .without_list_revision();
+    assert_eq!(
+        pool.used_by("Qwen3-27B").expect("the pool answers"),
+        ["lab", "big"],
+        "case-insensitive, one id once, pool order"
+    );
+}
 
-fn pool_profile(id: &str, entries: &[&str]) -> InstanceProfileInfo {
-    InstanceProfileInfo {
-        id: id.to_string(),
-        server_profile: "default".to_string(),
-        entries: entries.iter().map(|e| e.to_string()).collect(),
-        revision: String::new(),
+/// A client whose pool holds Shadows: each profile lists its configuration
+/// ids as entries (what the wire carries), and the file's text is the
+/// revision `instance_profiles` answers (unless `without_list_revision`
+/// empties it, as the D-Bus list does) and `instance_profile` answers. The
+/// `same-as` of a configuration is only in that text. `failing_read` makes
+/// `instance_profile` of one profile answer the error it is given.
+struct ShadowPool {
+    profiles: Vec<(String, Vec<String>)>,
+    revision: String,
+    list_revision: bool,
+    failing: Option<(&'static str, ErrorMaker)>,
+}
+
+/// The maker of the error a failing read answers.
+type ErrorMaker = fn() -> ClientError;
+
+impl ShadowPool {
+    fn new(profiles: &[(&str, &[&str])], revision: &str) -> Self {
+        Self {
+            profiles: profiles
+                .iter()
+                .map(|(id, entries)| {
+                    (
+                        id.to_string(),
+                        entries.iter().map(|e| e.to_string()).collect(),
+                    )
+                })
+                .collect(),
+            revision: revision.to_string(),
+            list_revision: true,
+            failing: None,
+        }
+    }
+
+    fn without_list_revision(mut self) -> Self {
+        self.list_revision = false;
+        self
+    }
+
+    fn failing_read(mut self, profile: &'static str, make: fn() -> ClientError) -> Self {
+        self.failing = Some((profile, make));
+        self
     }
 }
 
-impl ManagerClient for PoolOnly {
+impl ManagerClient for ShadowPool {
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         Ok(Vec::new())
     }
@@ -151,28 +213,164 @@ impl ManagerClient for PoolOnly {
         Ok((true, true))
     }
     fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
-        Ok(vec![
-            pool_profile("lab", &["Qwen3-27B", "DeepSeek-V3"]),
-            pool_profile("edge", &[]),
-            pool_profile("big", &["qwen3-27b", "QWEN3-27B"]),
-        ])
+        Ok(self
+            .profiles
+            .iter()
+            .map(|(id, entries)| InstanceProfileInfo {
+                id: id.clone(),
+                server_profile: "default".to_string(),
+                entries: entries.clone(),
+                revision: if self.list_revision {
+                    self.revision.clone()
+                } else {
+                    String::new()
+                },
+            })
+            .collect())
+    }
+    fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        if let Some((failing, make)) = &self.failing {
+            if *failing == profile {
+                return Err(make());
+            }
+        }
+        self.profiles
+            .iter()
+            .find(|(id, _)| id == profile)
+            .map(|(id, entries)| InstanceProfileInfo {
+                id: id.clone(),
+                server_profile: "default".to_string(),
+                entries: entries.clone(),
+                revision: self.revision.clone(),
+            })
+            .ok_or_else(|| ClientError::NoInstanceProfile(profile.to_string()))
     }
 }
 
-/// The default body of `used_by`, over a fake that speaks only
-/// `instance_profiles`: the query `Qwen3-27B` answers `lab`, whose entry
-/// is mixed case, and `big`, whose two entries are lower and upper case,
-/// so the entry's model id is compared without case; `big` lists the
-/// model twice and its id appears once; `edge`, which lists no model, is
-/// skipped, and the ids keep the pool's order (`lab` before `big`).
-/// (IP4e, review's must-fix 1: no test read the default body, every bff
-/// fake overrode it.)
+/// `used_by` answers the profiles holding a configuration whose `same-as`
+/// is the model, not the configuration ids: `A` holds two configurations of
+/// `Qwen3-27B`, `B` one, so the answer is `A` (once) then `B`.
 #[test]
-fn used_by_default_body_matches_the_pool_ignoring_case_once_in_order() {
+fn used_by_answers_the_profiles_whose_configurations_are_shadows_of_the_model() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/c1]\nsame-as = Qwen3-27B\n\
+                    [A/c2]\nsame-as = Qwen3-27B\n\
+                    [B]\nServerProfile = default\n\
+                    [B/c3]\nsame-as = Qwen3-27B\n";
+    let pool = ShadowPool::new(&[("A", &["c1", "c2"]), ("B", &["c3"])], revision);
     assert_eq!(
-        PoolOnly.used_by("Qwen3-27B").expect("the pool answers"),
-        ["lab", "big"],
-        "case-insensitive, one id once, pool order"
+        pool.used_by("Qwen3-27B").expect("the pool answers"),
+        ["A", "B"],
+        "two configurations of the model in A, one in B: A once, then B"
+    );
+}
+
+/// A configuration of another model is no owner of `Qwen3-27B`. The
+/// positive control asks for the other model, whose two configurations live
+/// in `A` and `B`, so the empty answer for `Qwen3-27B` is not a vacuous pass.
+#[test]
+fn used_by_a_configuration_of_another_model_gives_no_owner_of_this_one() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/c1]\nsame-as = Gemma-3\n\
+                    [B]\nServerProfile = default\n\
+                    [B/c2]\nsame-as = Gemma-3\n";
+    let pool = ShadowPool::new(&[("A", &["c1"]), ("B", &["c2"])], revision);
+    assert_eq!(
+        pool.used_by("Gemma-3").expect("the pool answers"),
+        ["A", "B"],
+        "positive control: the configurations of Gemma-3 are found"
+    );
+    assert!(
+        pool.used_by("Qwen3-27B")
+            .expect("the pool answers")
+            .is_empty(),
+        "a configuration of Gemma-3 is no owner of Qwen3-27B"
+    );
+}
+
+/// The `same-as` of a configuration is compared without case: `qwen3-27b`
+/// in the file answers the query `Qwen3-27B`.
+#[test]
+fn used_by_compares_the_same_as_of_a_configuration_ignoring_case() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/c1]\nsame-as = qwen3-27b\n";
+    let pool = ShadowPool::new(&[("A", &["c1"])], revision);
+    assert_eq!(
+        pool.used_by("Qwen3-27B").expect("the pool answers"),
+        ["A"],
+        "the same-as is compared without case"
+    );
+}
+
+/// The pool's text is read per profile when the list carries none (the D-Bus
+/// list answers an empty revision): `A`'s own read gives the text, so `A`
+/// owns the model.
+#[test]
+fn used_by_reads_a_profile_text_when_the_list_has_none() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/c1]\nsame-as = Qwen3-27B\n";
+    let pool = ShadowPool::new(&[("A", &["c1"])], revision).without_list_revision();
+    assert_eq!(
+        pool.used_by("Qwen3-27B").expect("the pool answers"),
+        ["A"],
+        "the profile's own read carries the text the same-as is read from"
+    );
+}
+
+/// A profile deleted between the list and its read is no error for the
+/// answer: that profile owns nothing, and the others still answer.
+#[test]
+fn used_by_a_profile_deleted_between_the_list_and_the_read_is_no_owner_and_no_error() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/c1]\nsame-as = Qwen3-27B\n\
+                    [B]\nServerProfile = default\n\
+                    [B/c2]\nsame-as = Qwen3-27B\n";
+    let pool = ShadowPool::new(&[("A", &["c1"]), ("B", &["c2"])], revision)
+        .without_list_revision()
+        .failing_read("A", || ClientError::NoInstanceProfile("A".into()));
+    assert_eq!(
+        pool.used_by("Qwen3-27B")
+            .expect("a profile gone between the list and the read is no error"),
+        ["B"],
+        "A is gone, so it owns nothing; B still answers"
+    );
+}
+
+/// Any other failure of the profile's read is the answer's error: an
+/// unknown failure and a refused read are not "no owner".
+#[test]
+fn used_by_a_failed_profile_read_is_an_error_not_no_owner() {
+    let makers: [(&str, ErrorMaker); 2] = [
+        ("other", || ClientError::Other("boom".into())),
+        ("not authorized", || ClientError::NotAuthorized),
+    ];
+    for (case, make) in makers {
+        let revision = "[A]\nServerProfile = default\n\
+                        [A/c1]\nsame-as = Qwen3-27B\n";
+        let pool = ShadowPool::new(&[("A", &["c1"])], revision)
+            .without_list_revision()
+            .failing_read("A", make);
+        assert!(
+            pool.used_by("Qwen3-27B").is_err(),
+            "{case}: the failed read of A is the answer's error, not no owner"
+        );
+    }
+}
+
+/// An entry whose id is the model's id is no owner unless its `same-as` is
+/// the model: `A`'s entry `Qwen3-27B` is a configuration of `Gemma-3`, so only
+/// `B`, whose configuration is `Qwen3-27B`'s, answers.
+#[test]
+fn used_by_an_entry_named_like_the_model_is_no_owner_when_its_same_as_is_another_model() {
+    let revision = "[A]\nServerProfile = default\n\
+                    [A/Qwen3-27B]\nsame-as = Gemma-3\n\
+                    [B]\nServerProfile = default\n\
+                    [B/c2]\nsame-as = Qwen3-27B\n";
+    let pool = ShadowPool::new(&[("A", &["Qwen3-27B"]), ("B", &["c2"])], revision);
+    assert_eq!(
+        pool.used_by("Qwen3-27B").expect("the pool answers"),
+        ["B"],
+        "the entry id is not the model's owner: only the same-as is"
     );
 }
 

@@ -66,8 +66,8 @@ use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::{
-    role_of_word, role_word, Affected, ClientError, DeletedFiles, LinkedFileRow, ManagerClient,
-    ManagerFile, ModelInfoReply, ModelOrigin, ModelProfileSource,
+    pool_with_texts, role_of_word, role_word, shadow_owners, Affected, ClientError, DeletedFiles,
+    LinkedFileRow, ManagerClient, ManagerFile, ModelInfoReply, ModelOrigin, ModelProfileSource,
 };
 use pai_core::linked_files::Role;
 use pai_core::{checks, ini, model_tags};
@@ -222,16 +222,23 @@ fn model_of(section: &ini::Section) -> String {
 }
 
 /// The rows of the two files, in [`pool`]'s order, each with the instance
-/// profiles whose entries list it ([`Client::used_by`], read per row in the
-/// list's order).
+/// profiles holding a Shadow of it ([`shadow_owners`]). The instance pool is
+/// read once per list request (one `InstanceProfiles`, plus one
+/// `GetInstanceProfile` per profile with entries when the list carries no
+/// text), not once per row, and not at all when the list has no model row.
 fn rows(
     client: &dyn ManagerClient,
     on: &Option<ManagerFile>,
     off: &Option<ManagerFile>,
     record: &Option<ManagerFile>,
 ) -> Result<Vec<Value>, ClientError> {
-    pool(on, off)
-        .into_iter()
+    let rows = pool(on, off);
+    let instance_pool = if rows.is_empty() {
+        Vec::new()
+    } else {
+        pool_with_texts(client)?
+    };
+    rows.into_iter()
         .map(|row| {
             Ok(json!({
                 "id": row.id,
@@ -239,7 +246,7 @@ fn rows(
                 "engineAvailable": true,
                 "enabled": row.enabled,
                 "model": row.model,
-                "usedBy": client.used_by(&row.id)?,
+                "usedBy": shadow_owners(&instance_pool, &row.id),
                 "tags": tags_in(record, &row.id),
             }))
         })
@@ -1044,23 +1051,23 @@ pub(crate) async fn read(
 
 /// The Shadows of the model profile `model` (STEP 31): one `{profile, id, name}`
 /// per entry of each instance profile whose `same-as` names it, in the pool's
-/// order. Each profile's text is its own read, so a manager that answers no
-/// revision with the list still shows them.
+/// order. The pool is read by [`pool_with_texts`], so a manager that answers no
+/// revision with the list still shows them, and a profile deleted between the
+/// list and its read is left out.
 fn shadows_of_model(client: &dyn ManagerClient, model: &str) -> Result<Vec<Value>, ClientError> {
     let mut shadows = Vec::new();
     // A transport with no instance profile verb answers none (as `used_by`
     // answers an empty list through the same read); a refusal of the user or a
     // manager that is gone still fails the read.
-    let profiles = match client.instance_profiles() {
+    let profiles = match pool_with_texts(client) {
         Ok(profiles) => profiles,
         Err(ClientError::Other(_) | ClientError::Invalid(_)) => return Ok(shadows),
         Err(failure) => return Err(failure),
     };
     for profile in profiles {
-        let info = client.instance_profile(&profile.id)?;
-        for found in pai_core::instance_profiles::parse(&info.revision)
+        for found in pai_core::instance_profiles::parse(&profile.revision)
             .into_iter()
-            .filter(|found| found.id == profile.id)
+            .filter(|found| found.id.eq_ignore_ascii_case(&profile.id))
         {
             for entry in found.entries.iter().filter(|entry| {
                 entry

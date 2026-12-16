@@ -812,6 +812,44 @@ pub struct ApiKeyInfo {
     pub created_by: String,
 }
 
+/// The instance profiles of the pool, each with the pool's text as its
+/// revision: the list's revision when it carries one, else the profile's own
+/// read. Only a profile with entries is read, since a Shadow is an entry. A
+/// profile deleted between the list and its read is left out; any other
+/// failure of a read is the answer's error.
+pub fn pool_with_texts<C: ManagerClient + ?Sized>(
+    client: &C,
+) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+    let mut pool = Vec::new();
+    for mut profile in client.instance_profiles()? {
+        if !profile.entries.is_empty() && profile.revision.is_empty() {
+            match client.instance_profile(&profile.id) {
+                Ok(full) => profile.revision = full.revision,
+                Err(ClientError::NoInstanceProfile(_)) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        pool.push(profile);
+    }
+    Ok(pool)
+}
+
+/// The ids of the profiles of `pool` holding a configuration whose `same-as`
+/// is `model` (any letter case), in the pool's order, each once. The text
+/// names the originals, so a profile is an owner by its text alone.
+pub fn shadow_owners(pool: &[InstanceProfileInfo], model: &str) -> Vec<String> {
+    let mut owners: Vec<String> = Vec::new();
+    for profile in pool {
+        let holds = instance_profiles::shadows_of(&profile.revision, model)
+            .iter()
+            .any(|(id, _)| id.eq_ignore_ascii_case(&profile.id));
+        if holds && !owners.contains(&profile.id) {
+            owners.push(profile.id.clone());
+        }
+    }
+    owners
+}
+
 /// What the configurator asks the manager.
 pub trait ManagerClient {
     fn list_instances(&self) -> Result<Vec<String>, ClientError>;
@@ -991,26 +1029,16 @@ pub trait ManagerClient {
     }
     /// The ids of the instance profiles whose entries list the model profile
     /// `model`: what the web UI's model profile list and page answer `usedBy`
-    /// with (the design's IP4, "Model profiles", slice IP4e). The pool is read
-    /// and matched here, so one rule stands for every caller: the pool's order,
-    /// each id once, the entry's model id compared without case, as the
-    /// manager's own `model-profile-assigned` compares it. The default body
-    /// reads the pool with [`Self::instance_profiles`], the verb every
-    /// transport of a manager of this protocol speaks; a machine with no pool
-    /// answers no owner.
+    /// with (the design's IP4, "Model profiles", slice IP4e). The profiles
+    /// holding a configuration whose `same-as` is the model, in the pool's
+    /// order, each once ([`shadow_owners`]). Entries are configuration ids, so
+    /// an entry's own id is never compared with the model: only the text's
+    /// `same-as` names the original. The pool is read by [`pool_with_texts`]
+    /// over [`Self::instance_profiles`] and [`Self::instance_profile`], the
+    /// verbs every transport of a manager of this protocol speaks; a machine
+    /// with no pool answers no owner.
     fn used_by(&self, model: &str) -> Result<Vec<String>, ClientError> {
-        let mut owners: Vec<String> = Vec::new();
-        for profile in self.instance_profiles()? {
-            if !owners.contains(&profile.id)
-                && profile
-                    .entries
-                    .iter()
-                    .any(|entry| entry.eq_ignore_ascii_case(model))
-            {
-                owners.push(profile.id);
-            }
-        }
-        Ok(owners)
+        Ok(shadow_owners(&pool_with_texts(self)?, model))
     }
     /// One instance profile, by id.
     fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {

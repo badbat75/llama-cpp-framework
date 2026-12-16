@@ -157,6 +157,8 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
   configurations, columns Configuration then Instance profile (user's order), replacing the head row and the
   placement note; brief fe/briefs/93-model-profile-used-by.md. With it, `Client::used_by` counts the
   configurations' same-as (the list and page said "No instance profile" for a model with configurations).
+  Left (reviewer, minor): `shadow_owners` and `shadows_of_model` parse the pool text once per profile, and
+  the model profile page reads the pool twice (usedBy, then its Shadows); one read and one parse would do.
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not

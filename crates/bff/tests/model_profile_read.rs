@@ -72,7 +72,7 @@ use pai_core::client::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
@@ -150,6 +150,45 @@ n-gpu-layers = 99
 [gamma]
 
 [gamma/bigger]
+ctx-size = 8192
+
+[delta]
+serverProfile = default
+";
+
+/// `POOL` in the Shadow form the usedBy rule reads: each configuration is a
+/// section `[<profile>/<id>]` whose `same-as` names the model profile it copies,
+/// as the manager writes it (`usedBy` follows `same-as` only). The same
+/// profiles, spellings and order as `POOL`: `alpha` holds a configuration of
+/// `alpha`, `beta` one of `ALPHA` and one of `alpha` and one of
+/// `zz-nama-70b`, `gamma` one of `bigger`, `delta` none.
+const POOL_SHADOWS: &str = "\
+[alpha]
+serverProfile = default
+
+[alpha/1a1a1a1a]
+same-as = alpha
+n-gpu-layers = 99
+
+[beta]
+serverProfile = big
+
+[beta/2a2a2a2a]
+same-as = ALPHA
+tensor-split = 1,0
+
+[beta/3a2a2a2a]
+same-as = alpha
+n-gpu-layers = 99
+
+[beta/4a2a2a2a]
+same-as = zz-nama-70b
+n-gpu-layers = 99
+
+[gamma]
+
+[gamma/5a2a2a2a]
+same-as = bigger
 ctx-size = 8192
 
 [delta]
@@ -402,6 +441,14 @@ struct Shared {
     names_as: Arc<Mutex<Vec<Option<String>>>>,
     /// What `ProfileNames` fails with, instead of `names` (V1a).
     names_error: Arc<Mutex<Option<ClientError>>>,
+    /// The profile the pool still lists but whose one read answers
+    /// `NoInstanceProfile`: deleted between the list and the read.
+    gone_profile: Arc<Mutex<Option<String>>>,
+    /// The pool's list answers no revision (as the D-Bus and pipe lists do).
+    list_without_revision: Arc<AtomicBool>,
+    /// The pool's list answers each id in lower case, while the text spells
+    /// it as the file does.
+    list_ids_lowercase: Arc<AtomicBool>,
 }
 
 /// A manager that answers `read_file` from the files it holds, logs every
@@ -461,15 +508,12 @@ impl ManagerClient for FakeManager {
         let _ = profile;
         Ok(None)
     }
-    /// The ids of the instance profiles that list the model profile `model`:
-    /// the list's rows and the page's document answer `usedBy` with these,
-    /// computed by the bff from the manager's pool (the design's IP4, "Model
-    /// profiles"). Mirrors the manager's own rule for the ids of the profiles
-    /// that list a model (its `model-profile-assigned`): the pool's order, each
-    /// id once, the entry's model id compared without case. A machine with no
-    /// pool at all answers no owner and asks for nothing: that is the manager
-    /// these tests' call pins are written for.
-    fn used_by(&self, model: &str) -> Result<Vec<String>, ClientError> {
+    /// The pool's instance profiles, the list `usedBy` is built from (the
+    /// core's rule reads it, the Shadows of a model among them, STEP 31 3.3):
+    /// each with the pool's text as revision. Logged as `instance-profiles`
+    /// when the pool has text, so a pin counts the reads; a machine with no
+    /// pool at all answers none and asks for nothing.
+    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
         let text = self
             .shared
             .pool
@@ -479,30 +523,49 @@ impl ManagerClient for FakeManager {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        self.record(format!("used-by {model}"));
-        let mut owners: Vec<String> = Vec::new();
-        for profile in self.pool_profiles() {
-            if !owners.contains(&profile.id)
-                && profile
-                    .entries
-                    .iter()
-                    .any(|entry| entry.eq_ignore_ascii_case(model))
-            {
-                owners.push(profile.id);
-            }
-        }
-        Ok(owners)
+        self.record("instance-profiles".to_string());
+        let lower = self.shared.list_ids_lowercase.load(Ordering::SeqCst);
+        let bare = self.shared.list_without_revision.load(Ordering::SeqCst);
+        Ok(self
+            .pool_profiles()
+            .into_iter()
+            .map(|mut found| {
+                if lower {
+                    found.id = found.id.to_lowercase();
+                }
+                if bare {
+                    found.revision.clear();
+                }
+                found
+            })
+            .collect())
     }
-    /// The pool's instance profiles, the list the Shadows of a model are read
-    /// from (STEP 31 3.3): each with the pool's text as revision.
-    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
-        Ok(self.pool_profiles())
-    }
-    /// One instance profile of the pool, by id (STEP 31 3.3).
+    /// One instance profile of the pool, by id (STEP 31 3.3). A profile the
+    /// `gone_profile` knob names answers `NoInstanceProfile`, as a profile
+    /// deleted after the list does.
     fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        let gone = self
+            .shared
+            .gone_profile
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if gone
+            .as_deref()
+            .is_some_and(|g| g.eq_ignore_ascii_case(profile))
+        {
+            return Err(ClientError::NoInstanceProfile(profile.to_string()));
+        }
+        let lower = self.shared.list_ids_lowercase.load(Ordering::SeqCst);
         self.pool_profiles()
             .into_iter()
-            .find(|found| found.id == profile)
+            .find(|found| {
+                if lower {
+                    found.id.eq_ignore_ascii_case(profile)
+                } else {
+                    found.id == profile
+                }
+            })
             .ok_or_else(|| ClientError::Other(format!("no instance profile {profile}")))
     }
     fn read_file(&self, name: &str) -> Result<Option<ManagerFile>, ClientError> {
@@ -1105,31 +1168,51 @@ async fn the_read_answers_which_instance_profiles_name_the_model() {
         // there is the 404 answered before `usedBy` is built, pinned by
         // `a_read_of_no_such_section_asks_the_pool_nothing`.
         let file = format!("{FILE_ALPHA}[delta]\r\nmodel = /models/d.gguf\r\n");
-        let app = app_holding_pool(&file, "", POOL);
+        let app = app_holding_pool(&file, "", POOL_SHADOWS);
         assert_eq!(
             app.read(id).await.document()["usedBy"],
             used,
             "{id}: the pool order and spelling, each profile once, the case \
              met, the profile's own entry included"
         );
+        // The pool is read, however many times the read asks it (the usedBy
+        // rule and the Shadows read each do): the pins are on the files.
+        let mut calls = app.calls();
+        calls.retain(|call| call != "instance-profiles");
         assert_eq!(
-            app.calls(),
+            calls,
             [
                 format!("read {ON}"),
                 format!("read {OFF}"),
-                format!("used-by {id}"),
                 format!("read {TAGS}")
             ],
-            "{id}: the two preset files, then the pool and the record of the tags, nothing else"
+            "{id}: the two preset files, then the record of the tags, nothing else but the pool"
         );
     }
+}
+
+/// A page names the profile holding a configuration (a Shadow) whose `same-as`
+/// is the model: `beta`'s `5a1b2c3d` is `alpha`'s Shadow, so `alpha`'s page
+/// answers `usedBy` with `beta`.
+#[tokio::test]
+async fn a_page_names_the_profile_that_holds_a_shadow_of_its_model() {
+    let pool = "[beta]\nServerProfile = default\n\n[beta/5a1b2c3d]\nsame-as = alpha\n";
+    let app = app_holding_pool(FILE_ALPHA, "", pool);
+    assert_eq!(
+        app.read("alpha").await.document()["usedBy"],
+        json!(["beta"]),
+        "the page names the profile holding alpha's Shadow"
+    );
 }
 
 /// A model profile the records do not have is the 404 it is today, and asks
 /// the pool nothing: `usedBy` is built only for a section that was found.
 #[tokio::test]
 async fn a_read_of_no_such_section_asks_the_pool_nothing() {
-    let app = app_holding_pool(FILE_ALPHA, "", POOL);
+    // A Shadow of `zeta` (a model with no section): the positive control is
+    // the same pool answering `zeta`'s owner, the 404 never reads it.
+    let pool = format!("{POOL_SHADOWS}\n[beta/6e6e6e6e]\nsame-as = zeta\n");
+    let app = app_holding_pool(FILE_ALPHA, "", &pool);
     let args = app
         .read("zeta")
         .await
@@ -1142,8 +1225,57 @@ async fn a_read_of_no_such_section_asks_the_pool_nothing() {
     );
     assert_eq!(
         app.used_by("zeta"),
-        Vec::<String>::new(),
-        "no instance profile names zeta"
+        ["beta"],
+        "beta holds a Shadow of zeta: the pool names it for a model with no section"
+    );
+}
+
+/// A profile deleted between the list and its read is no failure of the page:
+/// `beta` is listed and answers `NoInstanceProfile` on its read, so it owns
+/// nothing and no Shadow, and `gamma`'s Shadow still answers.
+#[tokio::test]
+async fn a_page_survives_a_profile_deleted_between_the_list_and_the_read() {
+    let pool = "[beta]\nServerProfile = default\n\n[beta/9a9a9a9a]\nsame-as = alpha\n\
+                [gamma]\nServerProfile = default\n\n[gamma/8b8b8b8b]\nsame-as = alpha\n";
+    let app = app_holding_pool(FILE_ALPHA, "", pool);
+    *app.shared.gone_profile.lock().unwrap() = Some("beta".to_string());
+    app.shared
+        .list_without_revision
+        .store(true, Ordering::SeqCst);
+    let document = app.read("alpha").await.document();
+    assert_eq!(
+        document["usedBy"],
+        json!(["gamma"]),
+        "beta is gone, so it owns nothing; gamma still answers"
+    );
+    assert_eq!(
+        document["shadows"].as_array().map(Vec::len),
+        Some(1),
+        "the page's Shadows keep gamma's one and drop beta's: {document}"
+    );
+}
+
+/// A profile the list spells in lower case still counts when its text spells
+/// it as the file does: `[Beta]` with a Shadow of `alpha` is `beta`'s, in the
+/// list's and the page's usedBy and Shadows alike.
+#[tokio::test]
+async fn a_profile_whose_list_id_differs_in_case_from_its_text_still_counts() {
+    let pool = "[Beta]\nServerProfile = default\n\n[Beta/9a9a9a9a]\nsame-as = alpha\n";
+    let app = app_holding_pool(FILE_ALPHA, "", pool);
+    app.shared.list_ids_lowercase.store(true, Ordering::SeqCst);
+    app.shared
+        .list_without_revision
+        .store(true, Ordering::SeqCst);
+    let document = app.read("alpha").await.document();
+    assert_eq!(
+        document["usedBy"],
+        json!(["beta"]),
+        "the list's id names the profile whatever the text's case"
+    );
+    assert_eq!(
+        document["shadows"].as_array().map(Vec::len),
+        Some(1),
+        "the Shadow of alpha in [Beta] is found: {document}"
     );
 }
 
