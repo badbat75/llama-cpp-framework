@@ -153,12 +153,12 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
   is named shows a blank or name-unread row label with no names-failed line (`modelUnread` checks the
   original only; the bff always sends the name and the add form refuses an empty one). Fix: treat a missing
   own name as unread, with a pin. The 90.29 probe compares a constant 40 px, not the several-profile boxes.
-- 93 (user, 2026-12-16): the model profile page's "Used by" becomes a section with a table of the model's
-  configurations, columns Configuration then Instance profile (user's order), replacing the head row and the
-  placement note; brief fe/briefs/93-model-profile-used-by.md. With it, `Client::used_by` counts the
-  configurations' same-as (the list and page said "No instance profile" for a model with configurations).
-  Left (reviewer, minor): `shadow_owners` and `shadows_of_model` parse the pool text once per profile, and
-  the model profile page reads the pool twice (usedBy, then its Shadows); one read and one parse would do.
+- Left after 93 (2026-12-16), minor: `shadow_owners` and `shadows_of_model` parse the pool text once per
+  profile, and the model profile page reads the pool twice (usedBy, then its Shadows): one read and one parse
+  would do (reviewer). The 90.12 fold pair in fe/src/index.css (min-width 640 / max-width 639.98) leaves a
+  sub-pixel gap where both the column and the inline line show; 93 fixed its own pair by hiding the line in the
+  base rule (reviewer). Designer's advice: a bottom margin under `table.used-by` (the Expand all row hugs it),
+  and a narrower table at 1280 px (`width: auto` or a max width).
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not

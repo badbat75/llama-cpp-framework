@@ -99,8 +99,8 @@ test('48.35: a null origin shows no origin row, and the head still draws its row
   const { main } = await page({ origin: null })
   expect(
     headLabels(main),
-    '48.35: the head has its Used by row and no origin row',
-  ).toContain(USED_BY_LABEL)
+    '93.1: the head has no Used by row (its section holds it), and no origin row',
+  ).not.toContain(USED_BY_LABEL)
   expect(headLabels(main)).not.toContain(ORIGIN_LABEL)
 })
 
@@ -108,8 +108,8 @@ test('48.35: a document with no origin key shows no origin row (a local file has
   const { main } = await page()
   expect(
     headLabels(main),
-    '48.35: the head draws its Used by row, and no origin row',
-  ).toContain(USED_BY_LABEL)
+    '93.1: the head draws no Used by row, and no origin row',
+  ).not.toContain(USED_BY_LABEL)
   expect(headLabels(main)).not.toContain(ORIGIN_LABEL)
 })
 
@@ -118,7 +118,7 @@ test('48.35: an origin that is not an object is treated as absent, the page stil
   expect(
     headLabels(main),
     '48.35: the page builds its head from the document: a string origin is no row',
-  ).toContain(USED_BY_LABEL)
+  ).not.toContain(USED_BY_LABEL)
   expect(headLabels(main)).not.toContain(ORIGIN_LABEL)
   expect(
     main.querySelector('[role="alert"]'),
@@ -130,7 +130,7 @@ test('48.35: an origin whose repo is not a string is treated as absent', async (
   const { main } = await page({
     origin: { ...MODEL_ORIGIN, repo: 3 },
   })
-  expect(headLabels(main)).toContain(USED_BY_LABEL)
+  expect(headLabels(main)).not.toContain(USED_BY_LABEL)
   expect(headLabels(main)).not.toContain(ORIGIN_LABEL)
 })
 
@@ -138,13 +138,13 @@ test('48.35: an origin whose commit is not a string is treated as absent', async
   const { main } = await page({
     origin: { ...MODEL_ORIGIN, commit: null },
   })
-  expect(headLabels(main)).toContain(USED_BY_LABEL)
+  expect(headLabels(main)).not.toContain(USED_BY_LABEL)
   expect(headLabels(main)).not.toContain(ORIGIN_LABEL)
 })
 
 // ── 48.34: shown ────────────────────────────────────────────────────────
 
-test('48.34: the origin row follows the Used by row in the head', async () => {
+test('48.34 (93.1): the origin row leads the head, Used by having moved to its section', async () => {
   const { main } = await page({ origin: MODEL_ORIGIN })
   const labels = headLabels(main)
   expect(
@@ -153,8 +153,8 @@ test('48.34: the origin row follows the Used by row in the head', async () => {
   ).toContain(ORIGIN_LABEL)
   expect(
     labels.indexOf(ORIGIN_LABEL),
-    '48.34: Downloaded from comes after Used by',
-  ).toBeGreaterThan(labels.indexOf(USED_BY_LABEL))
+    '48.34 (93.1): Downloaded from is the first row of the head',
+  ).toBe(0)
 })
 
 test('48.34: the origin dd links the repo on huggingface.co, in a new tab without a referrer', async () => {

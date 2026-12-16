@@ -1192,6 +1192,37 @@ tr:last-child td {
   }
 }
 
+/* Brief 93 (93.6, 93.10): the Used by table of the model page. Its cells and
+   the muted line under a configuration's link break a long name anywhere, so
+   it cannot widen the table at 320 px. Each link is a 24 px tall box (2.5.8).
+   The line is hidden by its base rule and shown only below 640 px, where the
+   Instance profile column is hidden; the fold rules sit after the base rules
+   they override. */
+.used-by td {
+  overflow-wrap: anywhere;
+}
+
+.used-by a {
+  display: inline-block;
+  min-height: 24px;
+}
+
+.used-by-inline {
+  display: none;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639.98px) {
+  .used-by th:nth-child(2),
+  .used-by td:nth-child(2) {
+    display: none;
+  }
+
+  .used-by-inline {
+    display: block;
+  }
+}
+
 /* Brief 86, slice 86b, 86.10: the Placement cell wraps a long device list at
    ", " or anywhere, so a long id cannot widen the table. Brief 90.12: the Model
    cell wraps a long model name the same way. */

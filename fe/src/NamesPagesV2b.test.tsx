@@ -363,20 +363,34 @@ test('28 V2b.3: Used by links the instance profile by its name, its href the id'
   expectNoId(main, INSTANCE_ID)
 })
 
-test('28 V2b.3: Used by of a model profile links the instance profile by its name', async () => {
+test('28 V2b.3 (93.2, amends the head row): the Used by table of a model profile links the instance profile by its name, read from the names store when the reply names none', async () => {
   const { main } = open(MODEL_HASH, {
-    modelProfile: () => reply(200, modelDoc({ usedBy: [INSTANCE_ID] })),
+    modelProfile: () =>
+      reply(
+        200,
+        modelDoc({
+          usedBy: [INSTANCE_ID],
+          shadows: [
+            {
+              profile: INSTANCE_ID,
+              profileName: '',
+              id: '5e6f7a8b',
+              name: MODEL_NAME,
+            },
+          ],
+        }),
+      ),
   })
-  // 85.4: the placement note links the same profile too, so the query is
-  // scoped to the Used by row (the dt's own dd).
-  const row = await within(main).findByText(
-    en('model-profiles-column-used-by'),
-    { selector: 'dt' },
-  )
-  const link = await within(row.nextElementSibling as HTMLElement).findByRole(
-    'link',
-    { name: INSTANCE_PROFILE_NAME },
-  )
+  // 93.1: the head row is gone; the section's table names the profile in its
+  // Instance profile column (the link's text is the name, not the id).
+  const link = await waitFor(() => {
+    const a = main.querySelector<HTMLAnchorElement>(
+      'section[aria-labelledby="model-profile-used-by-title"] table.used-by td:nth-child(2) a',
+    )
+    expect(a, 'the Instance profile column of the Used by table').not.toBeNull()
+    return a!
+  })
+  expect(link.textContent).toBe(INSTANCE_PROFILE_NAME)
   expect(link.getAttribute('href')).toBe(`#/profiles/instance/${INSTANCE_ID}`)
   expectNoId(main, INSTANCE_ID)
 })
@@ -399,21 +413,23 @@ test('28 V2b.3 (88.22): Placement in names the instance profile of each Shadow, 
         }),
       ),
   })
-  // 88.22: the note says where each Shadow is set; the list after it holds one
-  // item per Shadow, its instance profile linked by name. The query is scoped to
-  // the note and its list, not the page's other links to the profile (Used by).
-  const list = await waitFor(() => {
-    const p = [...main.querySelectorAll<HTMLElement>('p.intro')].find((el) =>
-      (el.textContent ?? '').startsWith(
-        en('model-profile-placement-elsewhere'),
-      ),
+  // 93.2 (amends 88.22): the Used by table names each Shadow's profile in its
+  // Instance profile column. The query is scoped to that column: the same
+  // profile is also linked from the configuration's fold line (93.6).
+  const table = await waitFor(() => {
+    const t = main.querySelector<HTMLElement>(
+      'section[aria-labelledby="model-profile-used-by-title"] table.used-by',
     )
-    expect(p, 'the placement note of the model page').toBeDefined()
-    return p!.nextElementSibling as HTMLElement
+    expect(t, 'the Used by table of the model page').not.toBeNull()
+    return t!
   })
-  const links = within(list).getAllByRole('link', {
-    name: INSTANCE_PROFILE_NAME,
-  })
+  const links = [
+    ...table.querySelectorAll<HTMLAnchorElement>('tbody td:nth-child(2) a'),
+  ]
+  expect(
+    links.map((a) => a.textContent),
+    'the Instance profile column names the profile',
+  ).toEqual([INSTANCE_PROFILE_NAME])
   expect(
     links.map((a) => a.getAttribute('href')),
     'the link of the item goes to the instance profile',

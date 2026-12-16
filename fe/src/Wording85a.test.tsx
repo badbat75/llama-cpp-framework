@@ -399,7 +399,7 @@ test('85.3: the retired key instance-profile-entry-model-link is gone, and no li
 
 // ── 85.4: the model profile page's note ─────────────────────────────────
 
-test('88.22 (replaces 85.4): with Shadows, the note says where each is set, and one item per Shadow links its instance profile, named by its name, in order', async () => {
+test('88.22 (93.2, replaces 85.4): with Shadows, the Used by section gives the intro in the brief’s words, then one row per Shadow: its configuration, and its instance profile linked, in order', async () => {
   const { main } = await modelPage(['default', 'unassigned'], {}, [
     {
       profile: 'default',
@@ -414,20 +414,31 @@ test('88.22 (replaces 85.4): with Shadows, the note says where each is set, and 
       name: `${MODEL}_cp01`,
     },
   ])
-  const note = placementNote(
-    main,
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model',
+  const section = main.querySelector<HTMLElement>(
+    'section[aria-labelledby="model-profile-used-by-title"]',
   )
-  expect(text(note), 'the note in the brief’s words').toBe(
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
+  expect(section, 'the Used by section of the model page').not.toBeNull()
+  expect(
+    text(section!.querySelector('p.intro') as HTMLElement),
+    'the intro in the brief’s words',
+  ).toBe(
+    'Context, GPUs, layers, batch and cache are set in each configuration, not on this page.',
   )
-  const list = note.nextElementSibling as HTMLElement
+  const table = section!.querySelector<HTMLElement>('table.used-by')
+  expect(table, 'one table of the configurations').not.toBeNull()
   expect(
-    [...list.querySelectorAll('li')].map((li) => text(li)),
-    'one item per Shadow, in order',
-  ).toEqual([`Main profile as ${MODEL}`, `Spare profile as ${MODEL}_cp01`])
+    [...table!.querySelectorAll<HTMLElement>('tbody td:first-child > a')].map(
+      (a) => text(a),
+    ),
+    'one configuration per Shadow, in order',
+  ).toEqual([MODEL, `${MODEL}_cp01`])
   expect(
-    links(list),
+    [...table!.querySelectorAll<HTMLElement>('tbody td:nth-child(2) a')].map(
+      (a) => ({
+        text: text(a),
+        href: a.getAttribute('href'),
+      }),
+    ),
     'every instance profile is linked, not only the first',
   ).toEqual([
     { text: 'Main profile', href: instanceProfileHref('default') },
@@ -446,22 +457,18 @@ test('88.22 (replaces 85.4): with no Shadow the note says no instance profile se
   ])
 })
 
-test('88.22 (replaces 85.4): an instance profile whose name is not read is linked as Name not read', async () => {
+test('88.22 (93.2, replaces 85.4): an instance profile whose name is not read is linked as Name not read', async () => {
   const { main } = await modelPage(
     ['default'],
     { profileNames: { server: {}, instance: {}, model: {} } },
     [{ profile: 'default', profileName: '', id: '5e6f7a8b', name: MODEL }],
   )
-  const list = placementNote(
-    main,
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model',
-  ).nextElementSibling as HTMLElement
-  expect(links(list)).toEqual([
-    {
-      text: (strings as Record<string, string>)['name-unread'],
-      href: instanceProfileHref('default'),
-    },
-  ])
+  const cell = main.querySelector<HTMLElement>(
+    'section[aria-labelledby="model-profile-used-by-title"] table.used-by td:nth-child(2) a',
+  )
+  expect(cell, 'the Instance profile cell of the table').not.toBeNull()
+  expect(text(cell!)).toBe((strings as Record<string, string>)['name-unread'])
+  expect(cell!.getAttribute('href')).toBe(instanceProfileHref('default'))
 })
 
 test('85.4: the retired key model-profile-placement-link is gone from strings/en_US.json', () => {

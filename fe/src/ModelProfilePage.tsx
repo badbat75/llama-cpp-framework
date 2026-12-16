@@ -139,7 +139,11 @@ import {
   useSaveBarPadding,
   useWarnOnLeave,
 } from './SaveBar.tsx'
-import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
+import {
+  instanceProfileHref,
+  instanceProfileModelHref,
+  modelProfileIdUnreadable,
+} from './route.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { CardBox, Loading, LoadingText } from './Skeleton.tsx'
@@ -1119,19 +1123,17 @@ function Content({
 }) {
   const fid = useId()
   const names = useNames()
-  // The instance profiles that list the model (IP5.0): the head's Used by row,
-  // the placement note's link, and the reason the Delete cannot act (IP5.6). A
-  // read that names none is a profile nobody lists, the list's rule (IP5.3).
-  const usedBy = doc.usedBy ?? []
-  // Brief 88.22, 88.23: the Shadows of the model. A model with a Shadow cannot
-  // be deleted, and the placement note lists each Shadow.
+  // Brief 88.22, 88.23: the Shadows of the model, its configurations. A model
+  // with a Shadow cannot be deleted, and the Used by section lists each one
+  // (brief 93, 93.2).
   const shadows = doc.shadows ?? []
   // 85.4: the sentence a model no instance profile lists shows, its {0} the link.
   const [noneBefore, noneAfter] = t('model-profile-placement-none').split('{0}')
-  // The item's words are "{0} as {1}": the link to the profile, then the name.
-  const [itemBefore, itemMiddle, itemAfter] = t(
-    'model-profile-shadows-item',
-  ).split(/\{0\}|\{1\}/)
+  // Brief 93, 93.6: the muted line under a configuration's link, its {0} the
+  // instance profile's link.
+  const [inlineBefore, inlineAfter] = t('model-profile-used-by-inline').split(
+    '{0}',
+  )
   // Brief 48, CM7d: where the profile was downloaded from, the head's last row.
   const origin = originOf(doc.origin)
   const [loaded, setLoaded] = useState<Loaded>({
@@ -2386,32 +2388,15 @@ function Content({
           : t('model-profile-summary', doc.engine, summaryName)}
       </p>
       {/* Brief 22 IP5.4: the profile has no on/off state, so the state line of
-          24 A2.1 is gone with its switch. The head says who lists the profile
-          instead: the row the list's Used by column says (IP5.2), each instance
-          profile reaching its entry page, and the words of a profile none
-          lists. It is the shape of 16 17a.5's head list, the one `dl.assets`
-          above the settings. */}
-      <dl className="assets">
-        <dt>{t('model-profiles-column-used-by')}</dt>
-        {usedBy.length === 0 ? (
-          <dd className="muted">{t('model-profiles-unused')}</dd>
-        ) : (
-          <dd>
-            {usedBy.map((one, n) => (
-              <Fragment key={one}>
-                {n > 0 && ', '}
-                <a href={instanceProfileHref(one)}>
-                  {names.nameOf('instance', one) ?? t('name-unread')}
-                </a>
-              </Fragment>
-            ))}
-          </dd>
-        )}
-        {/* Brief 48, CM7d (48.34 to 48.37): the download's origin, read only:
+          24 A2.1 is gone with its switch. The origin is the head's one row
+          left (brief 93): the instance profiles that list the model are in the
+          Used by section under it. */}
+      {origin && (
+        <dl className="assets">
+          {/* Brief 48, CM7d (48.34 to 48.37): the download's origin, read only:
             the repo links its Hugging Face page in a new tab, and the muted
             span names the tag and the first 12 characters of the commit. A
             profile with no origin, or a malformed one, has no row. */}
-        {origin && (
           <Fragment>
             <dt>{t('model-profile-origin')}</dt>
             <dd>
@@ -2436,36 +2421,72 @@ function Content({
               </span>
             </dd>
           </Fragment>
-        )}
-      </dl>
-      {/* IP5.5, 85.4: one note under the head says where the placement lives
-          now. Each instance profile that lists the model is linked to its
-          entry of it; a model none lists says so and names where to add it. */}
-      {shadows.length === 0 ? (
-        <p className="intro">
-          {noneBefore}
-          <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
-          {noneAfter}
-        </p>
-      ) : (
-        <>
-          <p className="intro">{t('model-profile-placement-elsewhere')}</p>
-          <ul>
-            {shadows.map((one) => (
-              <li key={one.id}>
-                {itemBefore}
-                <a href={instanceProfileHref(one.profile)}>
-                  {one.profileName ||
-                    (names.nameOf('instance', one.profile) ?? t('name-unread'))}
-                </a>
-                {itemMiddle}
-                <span className="mono">{one.name}</span>
-                {itemAfter}
-              </li>
-            ))}
-          </ul>
-        </>
+        </dl>
       )}
+      {/* Brief 93 (93.1 to 93.5): the section says where each configuration of
+          the model is set. Each configuration links to its entry of the
+          instance profile that holds it, and the profile to its page. A model
+          no instance profile lists says so and names where to add it. */}
+      <section aria-labelledby="model-profile-used-by-title">
+        <h2 id="model-profile-used-by-title">
+          {t('model-profiles-column-used-by')}
+        </h2>
+        {shadows.length === 0 ? (
+          <p className="intro">
+            {noneBefore}
+            <a href="#/profiles/instance">{t('nav-instance-profiles')}</a>
+            {noneAfter}
+          </p>
+        ) : (
+          <>
+            <p className="intro">{t('model-profile-used-by-intro')}</p>
+            <table
+              className="used-by"
+              aria-labelledby="model-profile-used-by-title"
+            >
+              <thead>
+                <tr>
+                  <th scope="col">
+                    {t('instance-profile-models-column-name')}
+                  </th>
+                  <th scope="col">
+                    {t('model-profile-used-by-column-profile')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {shadows.map((one) => {
+                  const profile =
+                    one.profileName ||
+                    (names.nameOf('instance', one.profile) ?? t('name-unread'))
+                  return (
+                    <tr key={one.id}>
+                      <td>
+                        <a
+                          className="mono"
+                          href={instanceProfileModelHref(one.profile, one.id)}
+                        >
+                          {one.name}
+                        </a>
+                        <span className="used-by-inline muted">
+                          {inlineBefore}
+                          <a href={instanceProfileHref(one.profile)}>
+                            {profile}
+                          </a>
+                          {inlineAfter}
+                        </span>
+                      </td>
+                      <td>
+                        <a href={instanceProfileHref(one.profile)}>{profile}</a>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
       <section>
         {/* 22 D4.32: the heading is for the outline, so the page keeps one
             title above the form; the eye sees the cards' own headings. */}

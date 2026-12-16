@@ -1056,14 +1056,17 @@ export const EN: Record<string, string> = {
   // list's, IP5.2) and a note saying where the hardware settings live now, with
   // a link to the first instance profile's entry page. The words are the brief's.
   // 85a (85.4, 85.5): the note of the model profile page and its cache card.
-  'model-profile-placement-elsewhere':
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
   'model-profile-placement-none':
     'No instance profile serves this model yet: add it to one in {0}, which asks the name clients select. Until then it is only a template.',
   // Brief 88 (88.22, 88.23, 88c): one item per Shadow, the reason Delete waits.
-  'model-profile-shadows-item': '{0} as {1}',
+  // Brief 93 (93.2, 93.6, 93.9): the Used by table of the model page, its fold
+  // line and the Delete's reason, which names the section.
+  'model-profile-used-by-intro':
+    'Context, GPUs, layers, batch and cache are set in each configuration, not on this page.',
+  'model-profile-used-by-column-profile': 'Instance profile',
+  'model-profile-used-by-inline': 'Instance profile: {0}',
   'model-profile-delete-blocked':
-    'Cannot be deleted while it has configurations: remove each from its instance profile first, listed above.',
+    'Cannot be deleted while it has configurations: remove each from its instance profile first, as listed under Used by.',
   'model-profile-cache-reuse-card': 'Cache reuse',
   // IP5.5: the KV cache card keeps `cache-reuse` alone, and its intro says what
   // moved away.

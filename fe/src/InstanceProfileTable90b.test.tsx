@@ -376,12 +376,12 @@ const TABLE_WORDS: Array<[string, string]> = [
     '{0} has configurations in {1}, so it cannot be deleted. Remove each configuration from its instance profile first.',
   ],
   [
-    'model-profile-placement-elsewhere',
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
+    'model-profile-used-by-intro',
+    'Context, GPUs, layers, batch and cache are set in each configuration, not on this page.',
   ],
   [
     'model-profile-delete-blocked',
-    'Cannot be deleted while it has configurations: remove each from its instance profile first, listed above.',
+    'Cannot be deleted while it has configurations: remove each from its instance profile first, as listed under Used by.',
   ],
 ]
 

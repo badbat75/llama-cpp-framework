@@ -298,17 +298,18 @@ const WORDS: Array<[string, string]> = [
     'To serve this model again here with other hardware settings, use Add another configuration in the list of {0}.',
   ],
   [
-    'model-profile-placement-elsewhere',
-    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
-  ],
-  [
     'model-profile-placement-none',
     'No instance profile serves this model yet: add it to one in {0}, which asks the name clients select. Until then it is only a template.',
   ],
-  ['model-profile-shadows-item', '{0} as {1}'],
+  [
+    'model-profile-used-by-intro',
+    'Context, GPUs, layers, batch and cache are set in each configuration, not on this page.',
+  ],
+  ['model-profile-used-by-column-profile', 'Instance profile'],
+  ['model-profile-used-by-inline', 'Instance profile: {0}'],
   [
     'model-profile-delete-blocked',
-    'Cannot be deleted while it has configurations: remove each from its instance profile first, listed above.',
+    'Cannot be deleted while it has configurations: remove each from its instance profile first, as listed under Used by.',
   ],
   [
     'api-model-profile-assigned',

@@ -102,7 +102,8 @@ describe('88.30: the new UX check states', () => {
     expect(block).toMatch(/Qwen3-27B/)
     expect(block).toMatch(/aria-disabled="true"/)
     expect(block).toMatch(/model-profile-delete-blocked/)
-    expect(block).toMatch(/ul/)
+    // Brief 93.2: the two Shadows are the rows of the Used by table.
+    expect(block).toMatch(/table\.used-by/)
     expect(block, '92.10: the Delete opens its tip by focus').toMatch(
       /focus: \{[^}]*on: '#model-profile-delete'[^}]*then: 'main \.hint-tip/,
     )

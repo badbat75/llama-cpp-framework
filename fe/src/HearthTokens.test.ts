@@ -804,6 +804,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // 17c.9: the sortable header's text is a button, so it names its own 24 px
     // floor (2.5.8); it has no class of its own.
     '.model-profiles th button: min-height: 24px',
+    // Brief 93, slice 93 (93.10): the links of the Used by table are 24 px high (2.5.8).
+    '.used-by a: min-height: 24px',
     '.model-profiles-switch: min-height: 24px',
     '.model-profiles-switch: min-width: 24px',
     '.model-profiles-filter-row input: min-height: var(--control-h)',

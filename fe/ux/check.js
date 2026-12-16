@@ -1883,8 +1883,8 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: MODEL_PROFILE_ID },
       {
-        selector: 'main p.intro + ul > li >> nth=1',
-        message: 'the note lists the Shadows, one item each (88.22)',
+        selector: 'table.used-by tbody tr >> nth=1',
+        message: 'the Used by table lists the Shadows, one row each (88.22, 93.2)',
       },
     ],
     opens: [{ wait: 'button#model-profile-delete[aria-disabled="true"]' }],
@@ -1892,6 +1892,19 @@ const STATES = [
       on: '#model-profile-delete',
       then: 'main .hint-tip:has-text("' + S['model-profile-delete-blocked'] + '")',
     },
+  },
+  {
+    // Brief 93 (93.6, 93.7): the Used by table folds at 640 px. Below it the
+    // Instance profile column is hidden and each configuration's line shows its
+    // profile; `modelProfileUsedByNarrow` reads the table at each width: no
+    // sideways scroll, and the fold's columns.
+    name: 'model-profile-used-by-fold',
+    set: 'session=admin&shadows=two',
+    hash: '#/profiles/model/Qwen3-27B',
+    probe: 'model-profile-used-by-narrow',
+    expect: [
+      { selector: 'table.used-by tbody tr >> nth=1', message: 'the Used by table has its rows (93.2)' },
+    ],
   },
   {
     // Brief 88 (88.22, 88.23, 88.30): the default model has no Shadow (stub
@@ -2763,12 +2776,9 @@ const STATES = [
       { selector: 'h3', text: S['model-profile-assets'] },
       {
         selector: 'main p.intro',
-        text: `${S['model-profile-placement-elsewhere']}`,
+        text: `${S['model-profile-used-by-intro']}`,
         message:
-          'the note that says where the placement is set (IP5.5): the key is' +
-          ' IP5.8\'s new one, so the state reads the text "undefined" and fails' +
-          ' until the slice lands, as the check asks (a raw `S[key]` here would be' +
-          ' undefined and the harness would read the selector alone).',
+          'the intro of the Used by section, which says where the placement is set (93.2)',
       },
     ],
   },
@@ -8106,6 +8116,34 @@ function placementLong(page, width) {
   return placementTexts(page, width, 'Qwen3.6 35B A3B', ['ctx 4096', 'CUDA0, CUDA1, CUDA2'])
 }
 
+// Brief 93 (93.6, 93.7): the Used by table below 640 px. The page-level
+// no-sideways-scroll check is the harness's own, run for every state; this
+// probe checks the table inside its section: its scrollWidth against the
+// section's clientWidth. The Instance profile column is hidden and each
+// configuration's line shows its profile's link instead.
+async function modelProfileUsedByNarrow(page, width) {
+  if (width >= 640) return []
+  return page.evaluate(() => {
+    const out = []
+    const table = document.querySelector('main table.used-by')
+    if (table === null) return ['no Used by table (93.2)']
+    const box = table.parentElement
+    const room = box === null ? 0 : box.clientWidth
+    if (table.scrollWidth > room) {
+      out.push(`the Used by table is ${table.scrollWidth} px, its box ${room} px (93.7)`)
+    }
+    const shown = (el) =>
+      el !== null && el !== undefined && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0
+    const row = table.tBodies[0]?.rows[0]
+    if (row === undefined) return ['no configuration row (93.2)']
+    if (shown(row.cells[1])) out.push('the Instance profile column shows below 640 px (93.6)')
+    if (!shown(row.cells[0].querySelector('.used-by-inline'))) {
+      out.push('the Instance profile line is hidden below 640 px (93.6)')
+    }
+    return out
+  })
+}
+
 /** Brief 90, slice 90b (90.16): the fold of the Models table at 639, 640 and 480
  *  px, the viewport set here and the matrix's own restored after. Below 640 px the
  *  Model and Placement columns are hidden (their heads and cells, out of the
@@ -8261,6 +8299,7 @@ const PROBES = {
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
+  'model-profile-used-by-narrow': modelProfileUsedByNarrow,
   'placement-stacked': placementStacked,
   'instance-profile-models-fold': instanceProfileModelsFold,
   'server-profiles-narrow': serverListNarrow,

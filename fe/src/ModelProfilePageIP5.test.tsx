@@ -98,20 +98,6 @@ async function page(
   return { bff, main }
 }
 
-/** The page's head `dl.assets` row labelled `label`, its `dd` text. */
-function headRow(main: HTMLElement, label: string): HTMLElement {
-  const dt = [...main.querySelectorAll('dl.assets dt')].find(
-    (el) => (el.textContent ?? '').trim() === label,
-  )
-  expect(dt, `the head has a ${label} row`).not.toBeUndefined()
-  const dd = dt!.nextElementSibling
-  expect(
-    dd?.tagName,
-    `the ${label} row is followed by its dd (the shape of ServerProfilePage.tsx 434)`,
-  ).toBe('DD')
-  return dd! as HTMLElement
-}
-
 /** The links of a place, as text and href. */
 function links(el: HTMLElement): { text: string; href: string | null }[] {
   return [...el.querySelectorAll('a')].map((a) => ({
@@ -202,7 +188,7 @@ test('IP5.0: the page reads a document that carries usedBy and no enabled', asyn
 
 // ── IP5.4: the head ─────────────────────────────────────────────────────
 
-test('IP5.4: the page has no switch, and its head Used by row lists the instance profiles that use the model', async () => {
+test('IP5.4 (93.1): the page has no switch, and the head row Used by is gone from the head', async () => {
   const { main } = await page({ profileNames: PROFILE_NAMES }, [
     'unassigned',
     'default',
@@ -211,22 +197,22 @@ test('IP5.4: the page has no switch, and its head Used by row lists the instance
     [...main.querySelectorAll('[role="switch"]')],
     'IP5.4: a model profile has no on/off state, so the page shows no switch',
   ).toEqual([])
-  const dd = headRow(main, en('model-profiles-column-used-by'))
   expect(
-    links(dd),
-    'IP5.4: the head names the same instance profiles as the list, each reaching its entry page',
-  ).toEqual([
-    { text: 'Spare profile', href: '#/profiles/instance/unassigned' },
-    { text: 'Main profile', href: '#/profiles/instance/default' },
-  ])
+    [...main.querySelectorAll('dl.assets dt')].map((dt) =>
+      (dt.textContent ?? '').trim(),
+    ),
+    'IP5.4 (93.1): the Used by row leaves the head; the section under the summary names the profiles',
+  ).not.toContain(en('model-profiles-column-used-by'))
 })
 
-test('IP5.4: with no instance profile using the model, the head row says so in words', async () => {
+test('IP5.4 (93.3): with no instance profile using the model, the Used by section says so in words', async () => {
   const { main } = await page()
   expect(
-    headRow(main, en('model-profiles-column-used-by')).textContent,
-    'IP5.4: an unused model profile names no instance profile',
-  ).toContain(en('model-profiles-unused'))
+    main.querySelector(
+      'section[aria-labelledby="model-profile-used-by-title"] p.intro',
+    )?.textContent ?? '',
+    'IP5.4 (93.3): an unused model profile names no instance profile, and says where to add one',
+  ).toContain(en('model-profile-placement-none', en('nav-instance-profiles')))
 })
 
 // ── IP5.5: the cards that stay ──────────────────────────────────────────
@@ -347,7 +333,7 @@ test('IP5.5: the page reads no model file facts and no GPU list: they belong to 
 
 // ── IP5.5: the note under the head ──────────────────────────────────────
 
-test('IP5.5 (replaced by 88.22): the note under the head says where the placement lives, and lists each Shadow with a link to its instance profile', async () => {
+test('IP5.5 (93.2, replaces 88.22): the Used by table lists each configuration, and its Instance profile column links each profile', async () => {
   const { main } = await page(
     { profileNames: PROFILE_NAMES },
     ['default', 'unassigned'],
@@ -366,16 +352,19 @@ test('IP5.5 (replaced by 88.22): the note under the head says where the placemen
       },
     ],
   )
-  const note = [...main.querySelectorAll('p.intro')].find((p) =>
-    (p.textContent ?? '').includes(en('model-profile-placement-elsewhere')),
+  const table = main.querySelector(
+    'section[aria-labelledby="model-profile-used-by-title"] table.used-by',
   )
   expect(
-    note,
-    'IP5.5: one p.intro after the Used by row, the words of model-profile-placement-elsewhere',
-  ).not.toBeUndefined()
+    table,
+    'IP5.5 (93.2): one table of the configurations, under the section heading',
+  ).not.toBeNull()
   expect(
-    links(main.querySelector('ul') as HTMLElement),
-    '88.22: each Shadow is one item, linked to its instance profile, named by its name',
+    [...table!.querySelectorAll('td:nth-child(2) a')].map((a) => ({
+      text: (a.textContent ?? '').trim(),
+      href: a.getAttribute('href'),
+    })),
+    '88.22 (93.2): each Instance profile cell links its profile, named by it',
   ).toEqual([
     { text: 'Main profile', href: '#/profiles/instance/default' },
     { text: 'Spare profile', href: '#/profiles/instance/unassigned' },
@@ -432,7 +421,7 @@ test('IP5.6 (88.23): the page’s Delete cannot act while a Shadow of the model 
   )
   expect(
     reason?.textContent,
-    '88.23: the Delete is described by the reason',
+    '88.23 (93.9): the Delete is described by the reason, which names the Used by section',
   ).toBe(en('model-profile-delete-blocked'))
   // 92.10: the reason is no visible line of the bar; it is a visually hidden
   // description, and its words show as the Delete's tip (Hint92Delete.test.tsx).

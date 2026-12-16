@@ -14,6 +14,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
+import { instanceProfileHref, instanceProfileModelHref } from './route.ts'
 import {
   en,
   fakeBff,
@@ -151,27 +152,41 @@ test('88.23: a 409 model-profile-assigned on Delete names the words of the Shado
 
 // ── 88.22: the placement note names each Shadow ─────────────────────────
 
-test('88.22: with Shadows the placement note gives one list item per Shadow, in the reply order, each linked to its instance profile', async () => {
+test('88.22 (93.2): with Shadows the Used by table gives one row per Shadow, in the reply order, each configuration linked to its entry and its profile to its page', async () => {
   const { main } = await page(THREE, {}, ['coder', 'edge'])
-  const link = await waitFor(() => {
-    const a = main.querySelector<HTMLAnchorElement>(
-      'ul a[href="#/profiles/instance/coder"]',
-    )
-    expect(a, 'the list links coder').not.toBeNull()
-    return a!
+  const table = await waitFor(() => {
+    const t = main.querySelector<HTMLElement>('table.used-by')
+    expect(t, 'the table lists the Shadows').not.toBeNull()
+    return t!
   })
-  const list = link.closest('ul')!
   expect(
-    [...list.querySelectorAll(':scope > li')].map((li) => folded(li)),
-    'one item per Shadow, in the order of the reply',
+    [
+      ...table.querySelectorAll<HTMLAnchorElement>('tbody td:first-child > a'),
+    ].map((a) => [a.textContent, a.getAttribute('href')]),
+    'one configuration link per Shadow, in the order of the reply',
   ).toEqual([
-    en('model-profile-shadows-item', 'Coder', 'Qwen3-27B'),
-    en('model-profile-shadows-item', 'Coder', 'Qwen3-27B_cp01'),
-    en('model-profile-shadows-item', 'Edge', 'Qwen3-27B'),
+    ['Qwen3-27B', instanceProfileModelHref('coder', '5e6f7a8b')],
+    ['Qwen3-27B_cp01', instanceProfileModelHref('coder', '9c0d1e2f')],
+    ['Qwen3-27B', instanceProfileModelHref('edge', '4a5b6c7d')],
   ])
-  expect(folded(main.querySelector('p.intro'))).toContain(
-    en('model-profile-placement-elsewhere'),
-  )
+  expect(
+    [
+      ...table.querySelectorAll<HTMLAnchorElement>('tbody td:nth-child(2) a'),
+    ].map((a) => [a.textContent, a.getAttribute('href')]),
+    'the Instance profile column names each Shadow’s profile',
+  ).toEqual([
+    ['Coder', instanceProfileHref('coder')],
+    ['Coder', instanceProfileHref('coder')],
+    ['Edge', instanceProfileHref('edge')],
+  ])
+  expect(
+    folded(
+      main.querySelector(
+        'section[aria-labelledby="model-profile-used-by-title"] p.intro',
+      ),
+    ),
+    'the section’s sentence',
+  ).toBe(en('model-profile-used-by-intro'))
 })
 
 test('88.22: with no Shadow the placement note says no instance profile serves the model and links the instance profiles list', async () => {
@@ -191,10 +206,12 @@ test('88.22: a reply with no shadows (an older bff) reads as no Shadow and the p
   )
 })
 
-test('88.22: the placement note is not a list when no Shadow exists', async () => {
+test('88.22 (93.3): with no Shadow the section has no table and no list', async () => {
   const { main } = await page([], {}, [])
   expect(
-    main.querySelector('p.intro + ul, p.intro ~ ul'),
-    'no list under the note',
+    main.querySelector(
+      'table.used-by, section[aria-labelledby="model-profile-used-by-title"] ul',
+    ),
+    'no table and no list under the section',
   ).toBeNull()
 })

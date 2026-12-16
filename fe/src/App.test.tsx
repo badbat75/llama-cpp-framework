@@ -542,6 +542,9 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'session-role-admin',
     'session-role-user',
     'model-profile-read-only',
+    // Brief 93 (93.8): the sentence over the configurations and the item line leave.
+    'model-profile-placement-elsewhere',
+    'model-profile-shadows-item',
     'model-profile-delete-needs-off',
     'server-profile-unused',
     'server-profile-used-by',
