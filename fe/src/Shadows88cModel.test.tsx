@@ -99,7 +99,7 @@ function folded(el: Element | null): string {
 
 // ── 88.23: Delete waits while a Shadow exists (failure path first) ──────
 
-test('88.23: a model with Shadows has its Delete disabled, the reason named and described, and a press sends nothing', async () => {
+test('88.23 (92.10: the reason is visually hidden, not a line): a model with Shadows has its Delete disabled, the reason named and described, and a press sends nothing', async () => {
   const { bff, main } = await page(TWO_OF_CODER, {}, ['coder'])
   const del = deleteButton(main)
   expect(del.getAttribute('aria-disabled'), 'Delete is disabled').toBe('true')
@@ -111,9 +111,15 @@ test('88.23: a model with Shadows has its Delete disabled, the reason named and 
     en('model-profile-delete-blocked'),
   )
   expect(
-    reason!.closest('[hidden]'),
-    'the reason is shown, not hidden',
-  ).toBeNull()
+    reason!.classList.contains('visually-hidden'),
+    '92.10: the reason is a visually hidden description, not a line of the bar',
+  ).toBe(true)
+  const lines = [...main.querySelectorAll('p')].filter(
+    (p) =>
+      p.textContent === en('model-profile-delete-blocked') &&
+      !p.classList.contains('visually-hidden'),
+  )
+  expect(lines, '92.10: no visible line holds the reason').toHaveLength(0)
   fireEvent.click(del)
   await quiet(bff)
   expect(bff.to('DELETE', MODEL_READ), 'nothing sent').toHaveLength(0)

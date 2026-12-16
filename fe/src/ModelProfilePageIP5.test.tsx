@@ -432,8 +432,14 @@ test('IP5.6 (88.23): the page’s Delete cannot act while a Shadow of the model 
   )
   expect(
     reason?.textContent,
-    '88.23: the Delete is described by the visible reason',
+    '88.23: the Delete is described by the reason',
   ).toBe(en('model-profile-delete-blocked'))
+  // 92.10: the reason is no visible line of the bar; it is a visually hidden
+  // description, and its words show as the Delete's tip (Hint92Delete.test.tsx).
+  expect(
+    reason?.classList.contains('visually-hidden'),
+    '92.10: the reason is visually hidden, not a line',
+  ).toBe(true)
 })
 
 test('IP5.6: a save answering running instance ids names them and offers one Restart each', async () => {

@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { HintTip, useHint } from './Hint.tsx'
 import {
   apiError,
   call,
@@ -515,6 +516,20 @@ export default function InstancePage({
   const removableNow =
     instance !== undefined &&
     (instance.state === 'inactive' || instance.state === 'failed')
+  // The reason the verb cannot act, as a tip on it (92.1 to 92.9, Hint.tsx).
+  const removeBox = useRef<HTMLSpanElement>(null)
+  const removeAnchor = useRef<HTMLButtonElement>(null)
+  const removeTip = useRef<HTMLSpanElement>(null)
+  // Escape closes a hover or focus tip only where the tip covers content, the
+  // fallback below the row (92.4a, the user's rule: a tip that covers content
+  // is dismissed by Escape and by a click outside); at the end it covers
+  // nothing, and Escape keeps it (92.4, the ruling of 2026-12-16).
+  const [tipBeside, setTipBeside] = useState(true)
+  const removeHint = useHint(
+    canRemove && !removableNow,
+    removeBox,
+    tipBeside ? 'tap' : 'any',
+  )
 
   // 67 SF.7: the reason line is hidden while the gate holds the reason the row
   // shows, so the old reason never reads as the new run's; it shows again with
@@ -616,31 +631,57 @@ export default function InstancePage({
                 onRun={(action) => void run(action)}
               >
                 {/* The destructive verb of the page, last in the row and drawn
-                    in --danger (16 17c.6a, 22 D4.30). */}
+                    in --danger (16 17c.6a, 22 D4.30). Its box owns the pointer
+                    and focus handlers and the tip is its next sibling (92.1),
+                    as a list row's trash can is. */}
                 {canRemove && (
-                  <button
-                    id={`${uid}-remove`}
-                    type="button"
-                    className="secondary run-remove"
-                    aria-expanded={removing}
-                    aria-disabled={removableNow ? undefined : 'true'}
-                    aria-describedby={
-                      removableNow ? undefined : `${uid}-remove-reason`
-                    }
-                    onClick={() => {
-                      // A switched-off verb opens nothing (17c.6a, 17c review D1).
-                      if (!removableNow) return
-                      setRemoving(true)
-                    }}
+                  <span
+                    ref={removeBox}
+                    className="hint-box"
+                    onMouseOver={removeHint.show}
+                    onMouseOut={(e) => removeHint.leave(e, removeTip)}
+                    onMouseLeave={removeHint.hide}
+                    onFocus={removeHint.show}
+                    onBlur={removeHint.hide}
                   >
-                    {t('instance-remove')}
-                  </button>
+                    <button
+                      id={`${uid}-remove`}
+                      ref={removeAnchor}
+                      type="button"
+                      className="secondary run-remove"
+                      aria-expanded={removing}
+                      aria-disabled={removableNow ? undefined : 'true'}
+                      aria-describedby={
+                        removableNow ? undefined : `${uid}-remove-reason`
+                      }
+                      onClick={() => {
+                        // A switched-off verb opens nothing (17c.6a, 17c review
+                        // D1); a tap on it shows its reason (92.9).
+                        if (!removableNow) {
+                          removeHint.tap()
+                          return
+                        }
+                        setRemoving(true)
+                      }}
+                    >
+                      {t('instance-remove')}
+                    </button>
+                    {removeHint.shown && (
+                      <HintTip
+                        tipRef={removeTip}
+                        anchorRef={removeAnchor}
+                        reason={t('instance-remove-stop-first')}
+                        side="end"
+                        onPlace={setTipBeside}
+                      />
+                    )}
+                  </span>
                 )}
               </RunButtons>
-              {/* Why the verb cannot act, its line while it cannot (16 17c.6a,
-                  1.3.1): the same line the button names as its description. */}
+              {/* Why the verb cannot act: its description, out of sight (92.2);
+                  the words show as the verb's tip (16 17c.6a, 1.3.1). */}
               {canRemove && !removableNow && (
-                <p id={`${uid}-remove-reason`}>
+                <p id={`${uid}-remove-reason`} className="visually-hidden">
                   {t('instance-remove-stop-first')}
                 </p>
               )}

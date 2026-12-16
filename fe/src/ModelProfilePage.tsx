@@ -2767,9 +2767,10 @@ function Content({
               RO.5 keeps it across an edit while it is mid-flight, and 56 RO.3
               lets it leave one paragraph once every instance has restarted. */}
           {shadows.length > 0 && doc.name !== null && (
-            // 88.23: the reason the Delete waits, shown as a line (not only as
-            // a tip), named by the Delete through the bar's deleteReasonId.
-            <p id="model-profile-delete-blocked" className="muted">
+            // 92.10: the reason the Delete waits, out of sight: the Delete
+            // describes itself with it (the bar's deleteReasonId) and its words
+            // show as the Delete's tip, not as a line of the bar.
+            <p id="model-profile-delete-blocked" className="visually-hidden">
               {t('model-profile-delete-blocked')}
             </p>
           )}

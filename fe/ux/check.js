@@ -962,9 +962,90 @@ const STATES = [
       },
     ],
     open: {
-      click: 'main .run-actions button:last-of-type',
+      click: 'main .run-remove',
       then: '#confirm-cancel',
     },
+  },
+  {
+    // Brief 92 (92.1, 92.4a, section 4): the pointer enters the Remove and its
+    // tip shows (hover, the harness verb `pointer:`).
+    name: 'instance-remove-tip-hover',
+    set: 'session=admin&inst=active&removable=1',
+    hash: '#/instances/default',
+    expect: [{ selector: '#page-heading', text: DEFAULT_NAME }],
+    pointer: { on: `main .run-actions button:text-is("${S['instance-remove']}")`, then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")` },
+    probe: 'hint-tip-clear',
+  },
+  {
+    // Brief 92 (92.4): the pointer enters the Remove, the tip shows, then the
+    // pointer leaves the box for the page: the tip is gone.
+    name: 'instance-remove-tip-leave',
+    set: 'session=admin&inst=active&removable=1',
+    hash: '#/instances/default',
+    expect: [{ selector: '#page-heading', text: DEFAULT_NAME }],
+    pointer: { on: `main .run-actions button:text-is("${S['instance-remove']}")`, then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")`, leave: true },
+  },
+  {
+    // Brief 92 (92.1, 92.2, 92.4a, 92.8, 92.13): the instance page of a running
+    // instance whose record can be removed (stub.py `inst=active&removable=1`):
+    // the Remove is switched off, and its reason is no visible line of the page
+    // (92.2). Focus opens the reason as the Remove's tip, at the verb's inline
+    // end; the tip carries the words, and stays in the viewport at 320 px and at
+    // 200 % text.
+    name: 'instance-remove-tip',
+    set: 'session=admin&inst=active&removable=1',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: 'main .run-remove[aria-disabled="true"]',
+        message: 'the Remove, switched off while the instance runs (92.1)',
+      },
+      {
+        selector: `main p:visible:has-text("${S['instance-remove-stop-first']}"):not(.visually-hidden)`,
+        absent: true,
+        message: 'no visible line holds the reason (92.2)',
+      },
+    ],
+    focus: {
+      on: 'main .run-remove',
+      then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")`,
+    },
+    // 92.4a: Escape keeps the end tip at 1280 px (it covers nothing) and closes
+    // the fallback tip below the row at 320 px (it covers the page's text).
+    keys: {
+      press: 'Escape',
+      then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")`,
+      closesAt: 320,
+      beside: 'main .run-remove',
+    },
+    // 92.4a (the tip covers no text at the end) and 92.8 (the verbs share a
+    // centre line).
+    probe: ['hint-tip-clear', 'run-verbs-centre'],
+  },
+  {
+    // Brief 92 (92.9): the touch path. A tap on the switched-off Remove shows its
+    // reason as the tip and opens no Confirm (stub.py `inst=active&removable=1`).
+    // The click moves the pointer too, so a desktop run sees the hover tip as
+    // well; a touch device is not in the check's browsers.
+    name: 'instance-remove-tip-tap',
+    set: 'session=admin&inst=active&removable=1',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: '#confirm-cancel',
+        absent: true,
+        message: 'no Confirm opens before the tap (92.9)',
+      },
+    ],
+    open: {
+      click: 'main .run-remove',
+      then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")`,
+      force: true,
+    },
+    // 92.9: Escape closes a tip a tap opened; no Confirm is drawn meanwhile.
+    keys: { press: 'Escape', then: `main .hint-tip:has-text("${S['instance-remove-stop-first']}")`, none: '#confirm-cancel' },
   },
   {
     // Brief 28 V2f.7 (V2d.9): the model profile's name is 64 characters, so the
@@ -1793,8 +1874,9 @@ const STATES = [
   },
   {
     // Brief 88 (88.22, 88.23, 88.30): Qwen3-27B has a Shadow in default and one in
-    // coder (stub shadows=two): the note lists both, and Delete waits, its reason
-    // shown on the page.
+    // coder (stub shadows=two): the note lists both, and Delete waits. Its reason
+    // is no line of the bar (92.10): the Delete opens it as a tip by focus, and
+    // the tip carries the words.
     name: 'model-profile-shadows',
     set: 'session=admin&shadows=two',
     hash: '#/profiles/model/Qwen3-27B',
@@ -1805,10 +1887,11 @@ const STATES = [
         message: 'the note lists the Shadows, one item each (88.22)',
       },
     ],
-    opens: [
-      { wait: 'button#model-profile-delete[aria-disabled="true"]' },
-      { wait: `main p:has-text("${S['model-profile-delete-blocked']}")` },
-    ],
+    opens: [{ wait: 'button#model-profile-delete[aria-disabled="true"]' }],
+    focus: {
+      on: '#model-profile-delete',
+      then: 'main .hint-tip:has-text("' + S['model-profile-delete-blocked'] + '")',
+    },
   },
   {
     // Brief 88 (88.22, 88.23, 88.30): the default model has no Shadow (stub
@@ -5326,7 +5409,7 @@ async function shows(loc) {
  *  visible and brings nothing is a finding. */
 async function opened(page, state) {
   if (state.open === undefined) return []
-  const { click, then } = state.open
+  const { click, then, force } = state.open
   const loc = page.locator(click)
   if (!(await shows(loc))) {
     return state.optional
@@ -5334,7 +5417,9 @@ async function opened(page, state) {
       : [`open: "${click}" not visible within ${RENDER_MS} ms`]
   }
   try {
-    await loc.click()
+    // `force`: a target that looks disabled (aria-disabled) is still clicked;
+    // a mouse click also hovers, so a tip can open on the pointer as well.
+    await loc.click(force === true ? { force: true } : undefined)
     await page.locator(then).waitFor({ timeout: RENDER_MS })
   } catch {
     return [`open: "${click}" visible, "${then}" never appeared`]
@@ -5505,6 +5590,147 @@ async function focused(page, state) {
     return [`focus: "${on}" visible, "${then}" never appeared`]
   }
   return []
+}
+
+/** The state's `pointer` (brief 92, verb `hover:`): the pointer enters `on`,
+ *  and `then` is awaited shown. With `leave`, the pointer then goes to the
+ *  corner of the page, and `then` is awaited hidden (the pointer leaving the
+ *  box, 92.4). A target that is not there, or a tip that never shows, is a
+ *  finding: a missing target never passes. */
+async function pointed(page, state) {
+  if (state.pointer === undefined) return []
+  const { on, then, leave } = state.pointer
+  const tip = page.locator(then).first()
+  try {
+    const loc = page.locator(on).first()
+    await loc.waitFor({ timeout: RENDER_MS })
+    await loc.hover()
+    await tip.waitFor({ timeout: RENDER_MS })
+  } catch {
+    return [`pointer: "${on}" not there, or "${then}" never shown on hover`]
+  }
+  if (leave !== true) return []
+  try {
+    await page.mouse.move(0, 0)
+    await tip.waitFor({ state: 'hidden', timeout: RENDER_MS })
+  } catch {
+    return [`pointer: "${then}" still shown after the pointer left "${on}"`]
+  }
+  return []
+}
+
+/** The state's `keys` (brief 92, the tap's Escape): `then` is awaited shown,
+ *  the key is pressed, and `then` is awaited hidden; with `none`, that element
+ *  must not be drawn once the tip is shown (no Confirm opens on a tap). A tip
+ *  that never shows is a finding, so the hidden wait never passes vacuously.
+ *  `closesAt` (92.4a, the user's rule): the width where the key closes the tip,
+ *  a tip that covers content (the fallback below the row, 320 px). At any other
+ *  width the tip must sit at the end of `beside` (the control), covers nothing,
+ *  and the key must keep it once settled. */
+async function keyed(page, state, width) {
+  if (state.keys === undefined) return []
+  const { press, then, none, closesAt } = state.keys
+  const tip = page.locator(then).first()
+  try {
+    await tip.waitFor({ timeout: RENDER_MS })
+  } catch {
+    return [`keys: "${then}" never shown before ${press}`]
+  }
+  if (none !== undefined && (await page.locator(none).first().isVisible())) {
+    return [`keys: "${none}" is drawn while the tip shows`]
+  }
+  if (closesAt !== undefined && closesAt !== width) {
+    const { beside } = state.keys
+    if (beside === undefined) return [`keys: "${then}" names no control to sit beside`]
+    // The tip must sit at the end of its control first (`keys.beside`, the
+    // control's right edge against the tip's left, 1 px as the row's centre
+    // probe reads): a tip that fell back below would prove nothing here.
+    const gap = await page.evaluate(
+      ([tipSel, controlSel]) => {
+        const tip = document.querySelector(tipSel)
+        const control = document.querySelector(controlSel)
+        if (tip === null || control === null) return null
+        return (
+          tip.getBoundingClientRect().left -
+          control.getBoundingClientRect().right
+        )
+      },
+      ['main .hint-tip', beside],
+    )
+    if (gap === null || Math.abs(gap) > 1)
+      return [`keys: "${then}" is not at the end of its control (92.4a)`]
+    await page.keyboard.press(press)
+    // Settled before the read: a late close must not pass as kept.
+    await sleep(SETTLE_MS)
+    return (await tip.isVisible())
+      ? []
+      : [`keys: "${then}" closed by ${press} where it covers nothing (92.4a)`]
+  }
+  try {
+    await page.keyboard.press(press)
+    await tip.waitFor({ state: 'hidden', timeout: RENDER_MS })
+  } catch {
+    return [`keys: "${then}" still shown after ${press}`]
+  }
+  return []
+}
+
+/** 92.4a: a shown .hint-tip covers no visible text of `main` but its own
+ *  control (a button is skipped, the tip's words are the tip's) and no text
+ *  of the visually hidden kind. Read as the tip stands at this width; no tip
+ *  shown is a finding, so the pin never passes on a state that shows none. */
+async function hintTipClear(page, width) {
+  // The tip sits at the end of the verb at 1280 px and covers nothing there. At
+  // 320 px the row has no room, so the tip falls back below the row over the
+  // page's text by design (92.4a); the Escape step of the state then reads that
+  // tip closed (`keys.closesAt`), so this probe reads the end placement only.
+  if (width !== 1280) return []
+  return page.evaluate(() => {
+    const tip = document.querySelector('main .hint-tip')
+    if (tip === null) return ['hint tip: no tip shown to measure (92.4a)']
+    const t = tip.getBoundingClientRect()
+    const found = []
+    for (const el of document.querySelectorAll('main *')) {
+      if (el.closest('.hint-tip') !== null) continue
+      if (el.closest('button') !== null) continue
+      if (el.closest('.visually-hidden') !== null) continue
+      const own = [...el.childNodes].some(
+        (n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '',
+      )
+      if (!own) continue
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0) continue
+      if (r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top) {
+        const words = (el.textContent ?? '').trim().slice(0, 40)
+        found.push(`hint tip: covers "${words}" (92.4a)`)
+      }
+    }
+    return found
+  })
+}
+
+/** 92.8: the run row's verbs share one centre line, every drawn button's centre
+ *  within 1 px of the others, at 1280 px (the Remove keeps its place as the last
+ *  verb). Below 480 px the row wraps by design, so the verbs take one row step
+ *  each and the probe reads the wide layout only. A row that is not there is a
+ *  finding. */
+async function runVerbsCentre(page, width) {
+  if (width !== 1280) return []
+  return page.evaluate(() => {
+    const row = document.querySelector('main .run-actions')
+    if (row === null) return ['run row: no .run-actions on the page (92.8)']
+    const centres = [...row.querySelectorAll('button')]
+      .filter((b) => b.getClientRects().length > 0)
+      .map((b) => {
+        const r = b.getBoundingClientRect()
+        return r.top + r.height / 2
+      })
+    if (centres.length < 2) return ['run row: fewer than two verbs drawn (92.8)']
+    const spread = Math.max(...centres) - Math.min(...centres)
+    return spread > 1
+      ? [`run row: the verbs' centre lines differ by ${spread.toFixed(1)} px, over 1 px (92.8)`]
+      : []
+  })
 }
 
 /** The Models list in the narrow layout, read as the page stands below the
@@ -8053,6 +8279,8 @@ const PROBES = {
   'common-order': commonOrder,
   'gpu-link-focus': gpuLinkFocus,
   'copy-panel-box': copyPanelBox,
+  'hint-tip-clear': hintTipClear,
+  'run-verbs-centre': runVerbsCentre,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText, 'local-notice-text': localNoticeText }
@@ -8365,6 +8593,8 @@ async function textPass(browser, name, base, lines, guard) {
               f.push(...(await openedChain(page, state)))
               f.push(...(await hovered(page, state)))
               f.push(...(await focused(page, state)))
+              f.push(...(await pointed(page, state)))
+              f.push(...(await keyed(page, state, TEXT_WIDTH)))
               await sleep(SETTLE_MS)
               await page.addStyleTag({ content: css })
               await sleep(TEXT_SETTLE_MS)
@@ -8549,6 +8779,8 @@ async function check(browser, name, base, lines) {
                   f.push(...(await openedChain(page, state)))
                   f.push(...(await hovered(page, state)))
                   f.push(...(await focused(page, state)))
+                  f.push(...(await pointed(page, state)))
+                  f.push(...(await keyed(page, state, width)))
                   await sleep(SETTLE_MS)
                   f.push(...(await probed(page, state, width)))
                   f.push(...(await problems(page, width)))

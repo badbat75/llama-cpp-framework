@@ -190,6 +190,12 @@ place, the room left by the line, the status line under the row); the tip open u
 distinct from the page in dark and in forced colours; the tip not covering the Remove (2.4.11) or leaving the
 viewport.
 
+- **92.4c** (user rule, 2026-12-16: a covering tip closes with Escape or a click outside) The Remove's Escape follows
+  its placement: at the inline end (1280 px, `side="end"`), where the tip covers nothing, Escape closes only a
+  tap-opened tip; in the fallback below the row (320 px), where it covers the "Show log" link, Escape and a
+  pointerdown outside the box close a hover, focus or tap tip alike. Pinned by the states
+  `instance-remove-tip-hover` and `-leave`.
+
 ## 5. Out of scope
 
 - The buttons whose reason is "a write is running" or "nothing to save" (inventory row 10): they have no line

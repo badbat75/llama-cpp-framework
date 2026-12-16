@@ -1077,7 +1077,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
     ([1.4.13](https://www.w3.org/TR/WCAG22/#content-on-hover-or-focus): hoverable, persistent, dismissible with
     Escape without moving the focus, unless the tip covers nothing: user ruling 2026-12-16, "non esc per favore": a tip that covers no other content closes when the pointer leaves or the focus leaves, with no Escape; one that covers content closes with Escape or a click outside its box, user 2026-12-16: "ok esc o click fuori dal box va bene?"). Keyboard: Tab onto the button shows it
     ([2.1.1](https://www.w3.org/TR/WCAG22/#keyboard)). Touch: a tap on the button that cannot act shows the
-    tip and acts never; a tap elsewhere hides it. The tip closes by itself when the button can act. It is
+    tip and acts never; a tap elsewhere hides it. The instance page's Remove follows its placement: at the
+    inline end of the button (1280 px) the tip covers nothing, so Escape does not close a hover or focus tip; in
+    the fallback below the row (320 px) it covers the "Show log" link, so Escape and a click outside close it.
+    The tip closes by itself when the button can act. It is
     built from `Hint.tsx` and `.hint-tip`; no new component or token, no `role="tooltip"`. A line stays
     visible text when it is not only the button's reason: a page or dialog status, a note on what the button
     does when it is on, or something the user needs before they reach the button (a missing prerequisite with

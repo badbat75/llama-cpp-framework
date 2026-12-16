@@ -97,12 +97,19 @@ describe('88.30: the new UX check states', () => {
     expect(block).toMatch(/instance-profile-entry-missing/)
   })
 
-  test('88.30: model-profile-shadows expects two Shadow items and the Delete disabled with model-profile-delete-blocked', () => {
+  test('88.30 (92.10): model-profile-shadows expects two Shadow items and the Delete disabled with model-profile-delete-blocked, read as the Delete’s tip, not a visible line', () => {
     const block = stateBlock('model-profile-shadows')
     expect(block).toMatch(/Qwen3-27B/)
     expect(block).toMatch(/aria-disabled="true"/)
     expect(block).toMatch(/model-profile-delete-blocked/)
     expect(block).toMatch(/ul/)
+    expect(block, '92.10: the Delete opens its tip by focus').toMatch(
+      /focus: \{[^}]*on: '#model-profile-delete'[^}]*then: 'main \.hint-tip/,
+    )
+    expect(
+      block,
+      '92.10: the reason is no visible paragraph to wait for',
+    ).not.toMatch(/main p:has-text/)
   })
 
   test('88.30: model-profile-shadows-none is the default model with no Shadow: Delete enabled, the none sentence', () => {

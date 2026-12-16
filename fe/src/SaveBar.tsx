@@ -445,7 +445,9 @@ export function SaveBar({
             ref={anchor}
             type="button"
             className="secondary save-bar-delete"
-            onClick={onDelete}
+            // A tap on the Delete that cannot act shows its reason and acts
+            // never (92.9): a touch has no hover to open the tip.
+            onClick={deleteReason === undefined ? onDelete : () => hint.tap()}
             aria-disabled={deleteDisabled ? 'true' : undefined}
             aria-expanded={deleteExpanded ? 'true' : 'false'}
             aria-describedby={

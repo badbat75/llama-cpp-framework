@@ -1008,7 +1008,7 @@ test('16 17c.6a: the run buttons row ends with the text button instance-remove, 
   )
 })
 
-test('16 17c.6a: Remove is switched off while the instance runs, with instance-remove-stop-first as a line under the row naming its description, and follows the polled state', async () => {
+test('16 17c.6a (92.2 replaces the line under the row with a visually hidden description): Remove is switched off while the instance runs, with instance-remove-stop-first as its description, and follows the polled state', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   startAt(instanceHref(STOPPED.id))
   const bff = fakeBff({
@@ -1031,7 +1031,12 @@ test('16 17c.6a: Remove is switched off while the instance runs, with instance-r
     .map((id) => document.getElementById(id))
     .find((el) => el !== undefined)
   expect(reason, 'the reason is in the DOM').not.toBeUndefined()
-  expect(before(runRow(main), reason!), 'a line under the row').toBe(true)
+  // 92.2: no line under the row: the reason is a visually hidden description,
+  // and its words show as the Remove's tip (Hint92Remove.test.tsx).
+  expect(
+    reason!.classList.contains('visually-hidden'),
+    '92.2: no visible line under the row',
+  ).toBe(true)
   // The polled state: the list answers `inactive`, and Remove becomes active
   // with no reload.
   bff.setInstances([STOPPED])
