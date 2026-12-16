@@ -822,7 +822,7 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 ## Later, not planned yet
 
-- **Found 2026-12-16, to fix next** (seen on this node): (1) a web UI download of a five-shard model with two sidecars (`unsloth/DeepSeek-V4.1-Flash-1214-GGUF`, UD-IQ1_S, mmproj and DSpark) moved every file into place but ended `failed` with "the job's answer has no path", so no model profile was made (the coordinator made it by hand, 28ba888a); (2) moving the models folder (`node.models-dir` /mnt/data/llama.cpp to /mnt/data/private-ai, 16:44) left every model profile's `model`, `mmproj` and `model-draft` on the old path: check whether the move is the manager's and whether it should carry the paths.
+- **Found 2026-12-16, to fix next** (seen on this node): moving the models folder (`node.models-dir` /mnt/data/llama.cpp to /mnt/data/private-ai, 16:44) left every model profile's `model`, `mmproj` and `model-draft` on the old path: check whether the move is the manager's and whether it should carry the paths. (The multi-shard download that ended failed was a draft-path parse defect, fixed in the commit before this one.)
 - **Patch 0001's load condition** (reviewer, 2026-12-16, f3416ec7): the patch loads d2t on
   `(nf.trunk & TENSOR_NOT_REQUIRED) && d2t_meta`, without upstream's `ml.load_mtp`, inherited from the
   v1.1.1 patch. A sidecar-only file loaded without MTP then loads with a draft-sized output instead of
