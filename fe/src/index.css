@@ -1193,40 +1193,54 @@ tr:last-child td {
 }
 
 /* Brief 86, slice 86b, 86.10: the Placement cell wraps a long device list at
-   ", " or anywhere, so a long id cannot widen the table. */
-.instance-profile-models td:nth-child(2) {
+   ", " or anywhere, so a long id cannot widen the table. Brief 90.12: the Model
+   cell wraps a long model name the same way. */
+.instance-profile-models td:nth-child(2),
+.instance-profile-models td:nth-child(3) {
   overflow-wrap: anywhere;
 }
 
 /* Brief 87, slice 87a (87.4, 87.5, 87.7): each part of the Placement text is
    one inline-block, whole while it fits and breaking anywhere when it is wider
-   than its line. The in-cell copy under the model name is the same text, muted,
-   in the cell's font; from 480 px the column shows it and the copy is hidden,
-   below 480 px the column is hidden and the copy shows (the rules below sit
-   after the base rules they override). */
+   than its line. The in-cell copy under the configuration's name is the same
+   text, muted, in the cell's font. Brief 90.12: from 640 px the Model and
+   Placement columns show and the in-cell lines (the Model line and this copy)
+   are hidden; below 640 px the two columns are hidden and the lines show (the
+   rules below sit after the base rules they override). */
 .placement-part {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.placement-inline {
+.placement-inline,
+.model-inline {
   color: var(--muted);
 }
 
-@media (min-width: 480px) {
-  .placement-inline {
+/* Brief 90.12: the Model line breaks a long model name anywhere, as the
+   Placement text does, so a long name cannot widen the cell. */
+.model-inline {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .placement-inline,
+  .model-inline {
     display: none;
   }
 }
 
-@media (max-width: 479px) {
+@media (max-width: 639.98px) {
   .instance-profile-models th:nth-child(2),
-  .instance-profile-models td:nth-child(2) {
+  .instance-profile-models td:nth-child(2),
+  .instance-profile-models th:nth-child(3),
+  .instance-profile-models td:nth-child(3) {
     display: none;
   }
 
-  .placement-inline {
+  .placement-inline,
+  .model-inline {
     display: block;
   }
 }
@@ -3333,12 +3347,6 @@ fieldset.delete-files label.check > span + span {
 .instance-profile-models .ot-add.ot-another {
   margin-top: 0;
   margin-inline-end: var(--space-2);
-}
-
-/* The muted "Shadow of" line under a Shadow's name (brief 88, 88.17): a long
-   name breaks at its word boundaries, never inside a name, at 320 px. */
-.shadow-of {
-  overflow-wrap: break-word;
 }
 
 /* The heading of the Add another Shadow form (brief 88, 88.17): the same wrap

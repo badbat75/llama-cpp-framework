@@ -236,22 +236,22 @@ function fileKeys(): string[] {
 
 // ── 85.1: the instance profile page's section ───────────────────────────
 
-test('85.1: the instance profile page names its section Models, its intro says what the settings are for, its first column is Model', async () => {
+test('85.1 (amended by 90.9, 90.14): the instance profile page names its section Configurations, its intro says what the settings are for, its first column is Configuration', async () => {
   const { main } = await instancePage()
   const section = within(main).getByRole('heading', {
     level: 2,
-    name: 'Models',
+    name: 'Configurations',
   })
   const intro = section
     .closest('section')!
     .querySelector('p.intro') as HTMLElement | null
   expect(text(intro), 'the intro of the section, in the brief’s words').toBe(
-    'The models every instance running this profile serves, in this order. Open one to set its context, GPUs, layers, batch and cache here; use Add another Shadow to serve it again with other settings.',
+    'The configurations every instance running this profile serves, in this order. A configuration is a model with its own context, GPUs, layers, batch and cache here: open one to set them, or use Add another configuration to serve the same model again with other settings.',
   )
   const table = section.closest('section')!.querySelector('table')
   expect(table, 'the section holds its table').not.toBeNull()
   const first = within(table as HTMLElement).getAllByRole('columnheader')[0]
-  expect(text(first), 'the first column is Model').toBe('Model')
+  expect(text(first), 'the first column is Configuration').toBe('Configuration')
 })
 
 test('85.1: the old words Model profiles and Model profile are gone from the instance profile page', async () => {
@@ -307,11 +307,11 @@ test('85.2: the old copy wording is gone from the add form', async () => {
 
 // ── 85.3: the entry page's head ─────────────────────────────────────────
 
-test('85.3 (88.19): the entry page summary reads A Shadow of the model in the instance profile, on the server profile, with both as links', async () => {
+test('85.3 (88.19, amended by 90.14): the entry page summary reads A configuration of the model in the instance profile, on the server profile, with both as links', async () => {
   const { main } = await entryPage()
   const summary = main.querySelector('#instance-profile-entry-summary')
   expect(text(summary), 'the summary in the brief’s words').toBe(
-    `A Shadow of ${MODEL} in the instance profile ${PROFILE}, on the server profile ${SERVER}.`,
+    `A configuration of ${MODEL} in the instance profile ${PROFILE}, on the server profile ${SERVER}.`,
   )
   expect(links(summary!)).toEqual([
     { text: PROFILE, href: instanceProfileHref(PROFILE) },
@@ -324,7 +324,7 @@ test('85.3 (88.20): the entry page has one paragraph, instance-profile-entry-spl
   const split = main.querySelector('#instance-profile-entry-split')
   expect(split, 'the split paragraph is on the page').not.toBeNull()
   expect(text(split), 'the two sentences, in the brief’s words').toBe(
-    `This page sets this Shadow's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile ${MODEL}, shared by every Shadow of it. To serve this model again here with other hardware settings, use Add another Shadow in the list of ${PROFILE}.`,
+    `This page sets this configuration's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile ${MODEL}, shared by every configuration of it. To serve this model again here with other hardware settings, use Add another configuration in the list of ${PROFILE}.`,
   )
   expect(
     links(split!),
@@ -349,7 +349,7 @@ test('85.3: with the names not read (the read failed), the split paragraph and t
   expect(
     text(split),
     'the hint reads its sentence with the link, not "list of ."',
-  ).toContain(`use Add another Shadow in the list of ${unread}.`)
+  ).toContain(`use Add another configuration in the list of ${unread}.`)
 })
 
 test('85.3: while the names read is pending, the split paragraph and the duplicate hint are not rendered; once it answers, they show the names as links', async () => {
@@ -416,10 +416,10 @@ test('88.22 (replaces 85.4): with Shadows, the note says where each is set, and 
   ])
   const note = placementNote(
     main,
-    'Context, GPUs, layers, batch and cache are set for each Shadow of this model',
+    'Context, GPUs, layers, batch and cache are set for each configuration of this model',
   )
   expect(text(note), 'the note in the brief’s words').toBe(
-    'Context, GPUs, layers, batch and cache are set for each Shadow of this model, in the instance profile that holds it:',
+    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
   )
   const list = note.nextElementSibling as HTMLElement
   expect(
@@ -454,7 +454,7 @@ test('88.22 (replaces 85.4): an instance profile whose name is not read is linke
   )
   const list = placementNote(
     main,
-    'Context, GPUs, layers, batch and cache are set for each Shadow of this model',
+    'Context, GPUs, layers, batch and cache are set for each configuration of this model',
   ).nextElementSibling as HTMLElement
   expect(links(list)).toEqual([
     {

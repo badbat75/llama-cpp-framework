@@ -287,23 +287,23 @@ test('88.27: a row link of the list addresses the entry by the Shadow id (green 
 const WORDS: Array<[string, string]> = [
   [
     'instance-profile-entry-summary',
-    'A Shadow of {0} in the instance profile {1}, on the server profile {2}.',
+    'A configuration of {0} in the instance profile {1}, on the server profile {2}.',
   ],
   [
     'instance-profile-entry-name-locked',
-    'Clients select it by the name {0}. The name is fixed when a Shadow is added.',
+    'Clients select it by the name {0}. The name is fixed when a configuration is added.',
   ],
   [
     'instance-profile-entry-split',
-    "This page sets this Shadow's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every Shadow of it.",
+    "This page sets this configuration's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every configuration of it.",
   ],
   [
     'instance-profile-entry-duplicate-hint',
-    'To serve this model again here with other hardware settings, use Add another Shadow in the list of {0}.',
+    'To serve this model again here with other hardware settings, use Add another configuration in the list of {0}.',
   ],
   [
     'model-profile-placement-elsewhere',
-    'Context, GPUs, layers, batch and cache are set for each Shadow of this model, in the instance profile that holds it:',
+    'Context, GPUs, layers, batch and cache are set for each configuration of this model, in the instance profile that holds it:',
   ],
   [
     'model-profile-placement-none',
@@ -312,16 +312,16 @@ const WORDS: Array<[string, string]> = [
   ['model-profile-shadows-item', '{0} as {1}'],
   [
     'model-profile-delete-blocked',
-    'Cannot be deleted while it has Shadows: remove each from its instance profile first, listed above.',
+    'Cannot be deleted while it has configurations: remove each from its instance profile first, listed above.',
   ],
   [
     'api-model-profile-assigned',
-    '{0} has Shadows in {1}, so it cannot be deleted. Remove each Shadow from its instance profile first.',
+    '{0} has configurations in {1}, so it cannot be deleted. Remove each configuration from its instance profile first.',
   ],
 ]
 
 test.each(WORDS)(
-  '88.29: en_US.json holds the brief words of %s',
+  '88.29 (amended by 90.14): en_US.json holds the brief words of %s',
   (key, words) => {
     const table: Record<string, string> = strings
     expect(table[key], 'the words of the brief').toBe(words)
@@ -360,7 +360,7 @@ test('88.19: while names are unread the entry summary names the original by its 
   await within(main).findByRole('heading', { level: 1, name: 'Qwen3-27B_cp01' })
   await waitFor(() =>
     expect(text(main.querySelector('#instance-profile-entry-summary'))).toMatch(
-      new RegExp(`^A Shadow of ${SOURCE} in `),
+      new RegExp(`^A configuration of ${SOURCE} in `),
     ),
   )
   expect(
@@ -395,7 +395,7 @@ test('88.19: while the names store is unread the summary names the original by i
   await within(main).findByRole('heading', { level: 1, name: 'Qwen3-27B_cp01' })
   await quiet(bff)
   expect(text(main.querySelector('#instance-profile-entry-summary'))).toMatch(
-    new RegExp(`^A Shadow of ${SOURCE} in `),
+    new RegExp(`^A configuration of ${SOURCE} in `),
   )
   h.resolve(reply(200, NAMES))
   await quiet(bff)

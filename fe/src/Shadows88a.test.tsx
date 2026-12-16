@@ -237,10 +237,14 @@ function statuses(s: HTMLElement): string[] {
   return [...s.querySelectorAll('[role="status"]')].map((el) => text(el))
 }
 
-/** The page's Shadow rows of the Models table, in the order the table shows. */
+/** The page's Shadow rows of the Models table, in the order the table shows.
+ *  Brief 90.10: the configuration link is a direct child of the first cell; the
+ *  Model line below 640 px (90.12) nests its own link in `.model-inline`. */
 function rowLinks(s: HTMLElement): HTMLAnchorElement[] {
   return [
-    ...s.querySelectorAll<HTMLAnchorElement>('table tbody tr td:first-child a'),
+    ...s.querySelectorAll<HTMLAnchorElement>(
+      'table tbody tr td:first-child > a',
+    ),
   ]
 }
 
@@ -826,7 +830,7 @@ test('88.5: an add with a copied row fills the status with the new name and the 
 
 // ── 88.6: the rows are Shadows ──────────────────────────────────────────
 
-test('88.6: each row links its Shadow name to the entry page, with "Shadow of <original>" under the link', async () => {
+test('88.6 (amended by 90.10, 90.11): each row links its name to the entry page, and its Model cell links the original by name', async () => {
   const { main } = await loaded()
   const s = await modelsSection(main)
   const expected: Array<[string, string, string]> = [
@@ -840,9 +844,9 @@ test('88.6: each row links its Shadow name to the entry page, with "Shadow of <o
       instanceProfileModelHref(PROFILE, id),
     )
     expect(
-      text(link.closest('td')),
-      `${name} shows its original under the link`,
-    ).toContain(en('instance-profile-shadow-of', original))
+      text(link.closest('tr')!.cells[1]),
+      `${name} names its original in the Model cell (90.11)`,
+    ).toBe(original)
   }
 })
 
@@ -866,19 +870,15 @@ test('88.6: two Shadows of one original are two rows with their own names and id
 
 // ── 88.7: the link's accessible name ────────────────────────────────────
 
-test('88.7: the link is named by the Shadow name alone, and its Shadow of line follows it in reading order, not hidden', async () => {
+test('88.7 (amended by 90.10): the link is named by the Shadow name alone, and no line under it says Shadow of', async () => {
   const { main } = await loaded()
   const s = await modelsSection(main)
   const link = linkNamed(s, 'Qwen3-27B_cp01')
   expect(accName(link), 'the name only').toBe('Qwen3-27B_cp01')
-  const line = within(link.closest('td') as HTMLElement).getByText(
-    en('instance-profile-shadow-of', 'Qwen3-27B'),
-  )
   expect(
-    link.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'the line is read after the link',
-  ).toBeTruthy()
-  expect(line.closest('[aria-hidden="true"]'), 'the line is read').toBeNull()
+    (link.closest('td') as HTMLElement).querySelector('.shadow-of'),
+    'no Shadow of line in the cell',
+  ).toBeNull()
 })
 
 // ── 88.8: remove ────────────────────────────────────────────────────────
@@ -984,7 +984,7 @@ test('88.9: with every named model profile already listed the select still offer
 
 // ── 88.10: the copy choice ──────────────────────────────────────────────
 
-test('88.10: the copy choice is labelled Shadow to copy, and its hint is the new sentence', async () => {
+test('88.10 (amended by 90b, 90.14): the copy choice is labelled Configuration to copy, and its hint is the new sentence', async () => {
   const { main } = await loaded()
   const s = await modelsSection(main)
   const form = await openAdd(s)
@@ -995,7 +995,7 @@ test('88.10: the copy choice is labelled Shadow to copy, and its hint is the new
       "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings are shared, not copied.",
     ),
   ).toBeTruthy()
-  expect(en('instance-profile-models-copy-from')).toBe('Shadow to copy')
+  expect(en('instance-profile-models-copy-from')).toBe('Configuration to copy')
 })
 
 test('88.10: the copy choice comes after the name field', async () => {
@@ -1206,9 +1206,10 @@ test('88.2: the models intro names adding another Shadow and never says duplicat
   const s = await modelsSection(main)
   const intro = s.querySelector('p.intro')
   expect(intro, 'the section has its intro paragraph').not.toBeNull()
-  expect(text(intro), 'the intro names Add another Shadow').toContain(
-    'Add another Shadow',
-  )
+  expect(
+    text(intro),
+    'the intro names Add another configuration (90.14)',
+  ).toContain('Add another configuration')
   expect(
     text(intro).toLowerCase(),
     'the intro no longer says duplicate',
@@ -1239,16 +1240,17 @@ function rowsWithNullOriginal(): Record<string, unknown> {
   }
 }
 
-test('88.6: a Shadow row whose reply names no original still shows its Shadow of line, with the original id (88c review, decision 2)', async () => {
+test('88.6 (amended by 90.11, the defect pin): a row whose reply names no original shows Name not read in its Model cell, never the original id (88c review, decision 2)', async () => {
   const { main } = await loaded({
     profileNames: NAMES_NO_SOURCE,
     instanceProfile: () => reply(200, rowsWithNullOriginal()),
   })
   const s = await modelsSection(main)
-  const line = within(rowOf(s, 'Qwen3-27B')).queryByText(
-    en('instance-profile-shadow-of', SOURCE),
+  const cell = (rowOf(s, 'Qwen3-27B') as HTMLTableRowElement).cells[1]
+  expect(text(cell), 'the honest answer for an unread name').toBe(
+    en('name-unread'),
   )
-  expect(line, 'the row says Shadow of the original id').not.toBeNull()
+  expect(text(cell), 'the id is never shown').not.toContain(SOURCE)
 })
 
 test('88.4: a profile whose only model is unnamed and already a row, names-failed, shows exactly one Read again (88a review, decision 4)', async () => {

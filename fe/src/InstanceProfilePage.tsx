@@ -48,7 +48,11 @@ import {
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import { instanceProfileModelHref, serverProfileHref } from './route.ts'
+import {
+  instanceProfileModelHref,
+  modelProfileHref,
+  serverProfileHref,
+} from './route.ts'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
@@ -1111,6 +1115,11 @@ function ModelSection({
     names.names !== null &&
     pool.ids.some((id) => names.nameOf('model', id) === null)
   const nameOfModel = (id: string) => refName(names, 'model', id)
+  // 90.12: the Model line's words, split on the link they hold.
+  const [modelBefore, modelAfter] = t(
+    'instance-profile-model-inline',
+    '{0}',
+  ).split('{0}')
   /** A row's name: the Shadow's own, else the original's (a reply with no name). */
   const rowName = (entry: Entry) => entry.name ?? nameOfModel(entry.id)
   /** The name of the row `id` names, in the words that name a row. */
@@ -1417,9 +1426,7 @@ function ModelSection({
       ? { id: entry.id, name: nameOfModel(entry.id) }
       : {
           id: entry.shadowOf.id,
-          name:
-            entry.shadowOf.name ||
-            (names.nameOf('model', entry.shadowOf.id) ?? entry.shadowOf.id),
+          name: entry.shadowOf.name || nameOfModel(entry.shadowOf.id),
         }
 
   /** Add another Shadow of a row (88.13): its form opens after the row, the row's
@@ -1590,6 +1597,7 @@ function ModelSection({
             <thead>
               <tr>
                 <th scope="col">{t('instance-profile-models-column-name')}</th>
+                <th scope="col">{t('instance-profile-models-column-model')}</th>
                 <th scope="col">
                   {t('instance-profile-models-column-placement')}
                 </th>
@@ -1614,24 +1622,29 @@ function ModelSection({
                       >
                         {rowName(entry)}
                       </a>
-                      {entry.shadowOf !== undefined && (
-                        // 88.6: the original's name under the Shadow's, read after
-                        // the link in the same cell (88.7).
-                        <div className="muted shadow-of">
-                          {t(
-                            'instance-profile-shadow-of',
-                            originalOf(entry).name,
-                          )}
-                        </div>
-                      )}
-                      {/* Brief 87.4: the same Placement text under the name, shown
-                          below 480 px (index.css); its lead is the column's word. */}
+                      {/* 90.12: below 640 px the Model line and the Placement text
+                          fold under the name (index.css); from 640 px they are
+                          hidden and the columns show. */}
+                      <span className="model-inline">
+                        {modelBefore}
+                        <a href={modelProfileHref(originalOf(entry).id)}>
+                          {originalOf(entry).name}
+                        </a>
+                        {modelAfter}
+                      </span>
+                      {/* Brief 87.4: the same Placement text under the name; its
+                          lead is the column's word. */}
                       <span className="placement-inline">
                         <span className="visually-hidden">
                           {`${t('instance-profile-models-column-placement')}: `}
                         </span>
                         {placementCell(entry)}
                       </span>
+                    </td>
+                    <td>
+                      <a href={modelProfileHref(originalOf(entry).id)}>
+                        {originalOf(entry).name}
+                      </a>
                     </td>
                     <td>{placementCell(entry)}</td>
                     <td>
@@ -1685,7 +1698,7 @@ function ModelSection({
                     // (22 D4.4): the question that names the row, the red verb
                     // then Cancel, the alert where the refusal answers.
                     <ConfirmRow
-                      columns={3}
+                      columns={4}
                       question={t(
                         'instance-profile-models-remove-question',
                         rowName(entry),

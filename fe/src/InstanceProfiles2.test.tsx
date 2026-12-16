@@ -820,15 +820,16 @@ test('26.7: the section is named instance-profile-models-title with its intro un
   expect(before(h2, intro), 'the intro is under the heading').toBe(true)
   expect(
     [...modelsTable(s).querySelectorAll('thead th')].map((th) => text(th)),
-    'the three columns of 26.7',
+    'the four columns of 90.9 (the Model column joins 26.7 three)',
   ).toEqual([
     en('instance-profile-models-column-name'),
+    en('instance-profile-models-column-model'),
     en('instance-profile-models-column-placement'),
     en('profiles-column-actions'),
   ])
   expect(
     modelsTable(s)
-      .querySelectorAll('thead th')[2]
+      .querySelectorAll('thead th')[3]
       ?.querySelector('.visually-hidden'),
     'the Actions head is the eye-invisible one',
   ).not.toBeNull()
@@ -837,9 +838,14 @@ test('26.7: the section is named instance-profile-models-title with its intro un
     'the rows keep the read order, not the names in a sort',
   ).toEqual(['Qwen3-27B', 'gemma-3-12b-it'])
   for (const id of ['Qwen3-27B', 'gemma-3-12b-it']) {
-    const link = within(modelRow(s, id)).getByRole('link', { name: id })
+    // Brief 90.10: the configuration link is the row's first-cell link; a configuration named
+    // like its model makes the role-by-name query ambiguous (90.11).
+    const link = modelRow(s, id).querySelector<HTMLElement>(
+      'td:first-child > a',
+    )
+    expect(text(link), `${id}: the configuration link names the row`).toBe(id)
     expect(
-      link.getAttribute('href'),
+      link?.getAttribute('href'),
       `${id}: the row leads to this profile's entry page for the model`,
     ).toBe(instanceProfileModelHref(PROFILE, id))
   }
@@ -861,7 +867,7 @@ test('26.7: the Placement cell says the defaults for no keys, muted, the singula
         reply(200, doc({ models: [{ id: 'Qwen3-27B', keys }] })),
     })
     const s = await modelsSection(main)
-    const cell = modelRow(s, 'Qwen3-27B').querySelectorAll('td')[1]
+    const cell = modelRow(s, 'Qwen3-27B').querySelectorAll('td')[2]
     expect(text(cell), `${keys} keys`).toBe(wanted)
     expect(
       cell!.querySelector('.muted') !== null,
@@ -1288,9 +1294,10 @@ test('26.8: the confirm verb sends DELETE .../models/<id> once, the row goes, th
     modelRows(s).map((r) => text(r.querySelector('a'))),
     'the row is gone',
   ).toEqual(['gemma-3-12b-it'])
-  const next = within(modelRow(s, 'gemma-3-12b-it')).getByRole('link', {
-    name: 'gemma-3-12b-it',
-  })
+  // Brief 90.10: the configuration link, by its cell (90.11 makes the name ambiguous).
+  const next = modelRow(s, 'gemma-3-12b-it').querySelector<HTMLElement>(
+    'td:first-child > a',
+  )
   expect(document.activeElement, 'the focus is on the next row link').toBe(next)
   const sentence = en('instance-profile-model-removed', 'Qwen3-27B')
   expect(text(statusOf(s, sentence)), sentence).toBe(sentence)

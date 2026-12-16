@@ -102,9 +102,9 @@ function inlineOf(row: HTMLTableRowElement): HTMLElement {
   return copy!
 }
 
-/** The Placement cell, the second column. */
+/** The Placement cell, the third column (90.9: Configuration, Model, Placement). */
 function cellOf(row: HTMLTableRowElement): HTMLElement {
-  return row.querySelectorAll('td')[1] as HTMLElement
+  return row.querySelectorAll('td')[2] as HTMLElement
 }
 
 /** The text as a sighted reader gets it: the screen-reader-only words left out. */
@@ -302,9 +302,9 @@ test('87.10: the in-cell copy is read "Placement: ctx 4096, CUDA0, ROCm0, 2 more
 test('87.10: the row keeps its buttons in the Actions cell, after the Placement cell', async () => {
   const row = await rowFor(modelRow(MODEL, FULL))
   const cells = row.querySelectorAll('td')
-  expect(cells, 'the row keeps its three cells').toHaveLength(3)
+  expect(cells, 'the row keeps its four cells (90.9)').toHaveLength(4)
   expect(
-    cells[2].querySelectorAll('button'),
+    cells[3].querySelectorAll('button'),
     'the Actions cell holds the row buttons',
   ).toHaveLength(2)
 })

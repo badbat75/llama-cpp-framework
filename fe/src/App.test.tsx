@@ -662,6 +662,9 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'instance-profile-duplicate-gone',
     'instance-profile-duplicate-open-list',
     'instance-profile-duplicated',
+    // 90b (90.12): the muted "Shadow of" line under a configuration's name is
+    // the Model cell's link now; its key leaves with the line.
+    'instance-profile-shadow-of',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

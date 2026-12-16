@@ -149,8 +149,6 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
-- 90b: the instance profile page's table becomes Configuration | Model | Placement, folding below 640 px;
-  "Shadow" becomes "configuration" on every page (90.9-90.18).
 - 90c: the same select for the server profile switch on the instance profile page (90.19-90.21).
 - 90d (designer, 90a review, coordinator's call): on the instance page the status line after a switch sits
   inside the field's column, under the hint and above the "Open" link; the select gets a minimum width
@@ -160,6 +158,9 @@ order, "Show log" on the state line, the "Save address" button under its control
 Later (designer, brief 89 review): at 320 px each instance profiles list row is three lines (name, server,
 count): the server and the count could share one line above about 360 px; "No instance" in Used by wraps
 with room to spare (check R5 before any `nowrap`).
+Later (designer, brief 90b review): when a configuration is named like its model, the Model cell repeats the
+name (muted or drop the folded line, only if users find it confusing); a fixed Model column width so long
+names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
 ### 32. Engine-neutral model profiles (user, 2026-12-15)

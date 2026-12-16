@@ -841,7 +841,7 @@ test('81.9: en_US.json holds the six keys of section 3 with the brief English an
   const brief: Record<string, string> = {
     'instance-profile-models-source-defaults': "llama.cpp's defaults",
     'instance-profile-models-source-copy': "Another entry's settings",
-    'instance-profile-models-copy-from': 'Shadow to copy',
+    'instance-profile-models-copy-from': 'Configuration to copy',
     // 88.10: the copy choice's hint names what is copied and what stays shared.
     'instance-profile-models-copy-hint':
       "Its context, GPUs, layers, batch and cache are copied. The model profile's own settings are shared, not copied.",

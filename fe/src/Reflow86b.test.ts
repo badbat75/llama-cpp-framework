@@ -44,18 +44,28 @@ const declared = (body: string): string[] =>
 
 const norm = (v: string): string => v.replace(/\s+/g, ' ').trim()
 
-const PLACEMENT = '.instance-profile-models td:nth-child(2)'
+// 90.12 moved the Placement cell to the third column (the Model cell is the second).
+const PLACEMENT = '.instance-profile-models td:nth-child(3)'
 const BASE = '.instance-profile-models th, .instance-profile-models td'
 
 // The top-level rules whose selector is exactly the Placement cell's.
+// The Model and Placement cells share one rule since 90.12, so the match is by
+// the selector part, not the whole selector (the Placement part is the one).
 const placementRules = (): Rule[] =>
-  RULES.filter((r) => r.depth === 0 && r.flat === PLACEMENT)
+  RULES.filter(
+    (r) =>
+      r.depth === 0 &&
+      r.flat
+        .split(',')
+        .map((s) => s.trim())
+        .includes(PLACEMENT),
+  )
 
 test('86.10: the Placement cell has one top-level rule, and it sets overflow-wrap: anywhere and nothing else', () => {
   const list = placementRules()
   expect(
     list.length,
-    'one rule for `.instance-profile-models td:nth-child(2)` (brief 86.10: the cell wraps a long device list anywhere, so a long id cannot widen the table)',
+    'one rule for `.instance-profile-models td:nth-child(3)` (brief 86.10, moved by 90.12: the cell wraps a long device list anywhere, so a long id cannot widen the table)',
   ).toBe(1)
   const rule = list[0]
   expect(

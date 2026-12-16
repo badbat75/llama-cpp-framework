@@ -62,12 +62,12 @@ describe('88.30: the new UX check states', () => {
     const block = stateBlock('shadow-add-done')
     expect(block).toMatch(/instance-profile-model-added/)
     expect(block).toMatch(/Qwen3-27B_cp02/)
-    expect(block).toMatch(/instance-profile-shadow-of/)
+    expect(block).toMatch(/instance-profile-model-inline/)
   })
 
-  test('88.30: shadow-another-form opens the row Add another Shadow of Qwen3-27B and expects its prefill', () => {
+  test('88.30 (amended by 90.14): shadow-another-form opens the row Add another configuration of Qwen3-27B and expects its prefill', () => {
     const block = stateBlock('shadow-another-form')
-    expect(block).toMatch(/Add another Shadow/)
+    expect(block).toMatch(/Add another configuration/)
     expect(block).toMatch(/instance-profile-shadow-another-note/)
     expect(block).toMatch(/Qwen3-27B_cp02/)
   })

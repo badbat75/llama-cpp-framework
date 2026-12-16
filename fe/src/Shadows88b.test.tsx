@@ -263,7 +263,7 @@ test('88.12: Add another Shadow says it is expanded only while its form is open'
 
 // ── 88.13: the form in place ────────────────────────────────────────────
 
-test('88.13: the form opens right after its row, in one cell spanning the three columns', async () => {
+test('88.13: the form opens right after its row, in one cell spanning the four columns', async () => {
   const { main } = await loaded()
   const form = await openAnother(main, SHADOW_A, 'Qwen3-27B')
   const tr = form.closest('tr')
@@ -272,7 +272,8 @@ test('88.13: the form opens right after its row, in one cell spanning the three 
     tr!.previousElementSibling?.querySelector(`#model-${SHADOW_A}-link`),
     'the row before it is the Shadow it adds to',
   ).not.toBeNull()
-  expect(form.closest('td')?.getAttribute('colspan')).toBe('3')
+  // Brief 90.10: the form row spans all four columns, the Model column of 90.11 included.
+  expect(form.closest('td')?.getAttribute('colspan')).toBe('4')
 })
 
 test('88.13: the form is labelled by its h3 heading, which names the original model', async () => {
@@ -759,16 +760,19 @@ test('88.18: index.css holds no rule for the Notice row of an unlisted copy (td.
 
 // ── 88.12, 88.13, 88.14: the strings the form uses ──────────────────────
 
-test('88.12 to 88.14: en_US.json holds the four new strings in the brief words', () => {
+test('88.12 to 88.14 (amended by 90.14): en_US.json holds the four new strings in the brief words', () => {
   const table: Record<string, string> = strings
   const NEW_KEYS: Array<[string, string]> = [
-    ['instance-profile-shadow-another-row', 'Add another Shadow of {0}'],
-    ['instance-profile-shadow-another-title', 'Add another Shadow of {0}'],
+    ['instance-profile-shadow-another-row', 'Add another configuration of {0}'],
+    [
+      'instance-profile-shadow-another-title',
+      'Add another configuration of {0}',
+    ],
     [
       'instance-profile-shadow-another-note',
-      '{1} keeps its own settings. The new Shadow starts with its context, GPUs, layers, batch and cache and serves the same model profile, so a change to {0} reaches both.',
+      '{1} keeps its own settings. The new configuration starts with its context, GPUs, layers, batch and cache and serves the same model profile, so a change to {0} reaches both.',
     ],
-    ['instance-profile-shadow-another-button', 'Add Shadow'],
+    ['instance-profile-shadow-another-button', 'Add configuration'],
   ]
   expect(
     NEW_KEYS.filter(([key, words]) => table[key] !== words).map(([key]) => key),
@@ -938,14 +942,8 @@ function cssBodiesOf(cls: string): string[] {
   return [...css.matchAll(re)].map((m) => m[1] ?? '')
 }
 
-test('88.17: the Shadow of line wraps at word boundaries, never inside a name (designer D2, coordinator 2026-12-16)', () => {
-  const line = cssBodiesOf('shadow-of')
-  expect(
-    line.length,
-    'index.css has a rule for the Shadow of line',
-  ).toBeGreaterThan(0)
-  expect(line.some((b) => /overflow-wrap:\s*break-word/.test(b))).toBe(true)
-  expect(line.some((b) => /anywhere|break-all/.test(b))).toBe(false)
+test('88.17 (amended by 90.12): index.css has no rule for the Shadow of line, the line is gone with the Shadow of words', () => {
+  expect(cssBodiesOf('shadow-of'), 'no rule selects .shadow-of').toEqual([])
 })
 
 test('88.17: the Another form heading wraps at word boundaries, never inside a name (designer D2, coordinator 2026-12-16)', () => {
@@ -958,12 +956,9 @@ test('88.17: the Another form heading wraps at word boundaries, never inside a n
   expect(heading.some((b) => /anywhere|break-all/.test(b))).toBe(false)
 })
 
-test('88.17: the Shadow of line and the Another heading carry the classes the wrap rules name (designer D2)', async () => {
+test('88.17 (amended by 90.10): the Another heading carries the class its wrap rule names, and no row has a Shadow of line', async () => {
   const { main } = await loaded()
-  const line = within(main).getAllByText(
-    en('instance-profile-shadow-of', 'Qwen3-27B'),
-  )[0]!
-  expect(line.classList.contains('shadow-of')).toBe(true)
+  expect(main.querySelector('.shadow-of'), 'no Shadow of line').toBeNull()
   const form = await openAnother(main, SHADOW_A, 'Qwen3-27B')
   const heading = within(form).getByRole('heading', { level: 3 })
   expect(heading.classList.contains('shadow-another-title')).toBe(true)

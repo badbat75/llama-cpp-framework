@@ -307,7 +307,13 @@ test('28 V2b.3: Used by of the instance profile links each instance by its name'
 
 test('28 V2b.3: the model rows of the instance profile name each model profile, and no id is shown', async () => {
   const { main } = open(PROFILE_HASH, { instanceProfile: () => profileDoc() })
-  await within(main).findByRole('link', { name: MODEL_NAME })
+  // Brief 90.11: a configuration named like its model is a second link with that name, so the
+  // Model cell (the second column) is queried, not the role by name.
+  await within(main).findAllByRole('link', { name: MODEL_NAME })
+  expect(
+    main.querySelector('table tbody tr td:nth-child(2) a')?.textContent,
+    'the Model cell names the model profile',
+  ).toBe(MODEL_NAME)
   expectNoId(main, MODEL_ID)
 })
 

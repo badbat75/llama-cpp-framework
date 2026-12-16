@@ -43,6 +43,9 @@ const TEXT_THEME = 'light'
 // The fold of 22 D4.35: below this width the Models table folds its Engine
 // column into the name cell, which is where a probe of the folded layout reads.
 const NARROW_MAX = 480
+// Brief 90, slice 90b (90.12): the Model and Placement columns of the Models
+// table fold into the first cell below 640 px (amends the 480 px fold of 87.5).
+const FOLD_MAX = 640
 // The spacing of WCAG 1.4.12 Text Spacing: line height 1.5, letter 0.12em,
 // word 0.16em, paragraph 2em.
 const SPACING =
@@ -1318,6 +1321,17 @@ const STATES = [
     ],
   },
   {
+    // Brief 90, slice 90b (90.16): the Models table folds at 640 px, read at
+    // 639, 640 and 480 px by `instanceProfileModelsFold` (it sets the widths).
+    name: 'instance-profile-models-fold',
+    set: 'session=admin',
+    hash: '#/profiles/instance/coder',
+    probe: 'instance-profile-models-fold',
+    expect: [
+      { selector: 'main table.instance-profile-models tbody tr', message: 'the Models table has its rows (90.16)' },
+    ],
+  },
+  {
     // Brief 26, slice IP6b (26.8, the brief's item 15): the add form of the
     // Model profiles section, opened in place. The chain is the section's `+`,
     // then the form's primary verb with nothing chosen: the page check says
@@ -1452,7 +1466,7 @@ const STATES = [
         then: `main [role="status"]:has-text("${S['instance-profile-model-added'].split('{0}')[1].trim()}")`,
       },
       { wait: 'main tbody tr:has-text("Qwen3-27B_cp02")' },
-      { wait: `main tbody tr:has-text("${S['instance-profile-shadow-of'].split('{0}')[0].trim()}")` },
+      { wait: `main tbody tr:has-text("${S['instance-profile-model-inline'].split('{0}')[0].trim()}")` },
     ],
   },
   {
@@ -1463,7 +1477,7 @@ const STATES = [
     hash: '#/profiles/instance/coder',
     expect: [
       { selector: '#page-heading', text: 'coder' },
-      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another Shadow (88.12)' },
+      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another configuration (88.12)' },
     ],
     probe: 'instance-profile-models-narrow',
     opens: [
@@ -1482,7 +1496,7 @@ const STATES = [
     hash: '#/profiles/instance/coder',
     expect: [
       { selector: '#page-heading', text: 'coder' },
-      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another Shadow (88.12)' },
+      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another configuration (88.12)' },
     ],
     probe: 'instance-profile-models-narrow',
     opens: [
@@ -7336,7 +7350,7 @@ async function browseUnder(page, width) {
 }
 
 /** Brief 87, slice 87a (87.8): the Placement column and its in-cell copy, by
- *  width. From 480 px the column shows and the copy does not; below it the
+ *  width. From 640 px the column shows and the copy does not; below it the
  *  reverse. At 320 px the first cell's link is at most four lines, the context
  *  part is one line, and no line of the cell starts with a middle dot. */
 async function placementStacked(page, width) {
@@ -7396,14 +7410,14 @@ async function placementStacked(page, width) {
         found.push(`placement: no dot gap measured at ${width} px (87.7)`)
       }
     }
-    const cell = row.cells[1]
+    const cell = row.cells[2]
     const copy = row.cells[0].querySelector('.placement-inline')
     if (narrow) {
-      if (shown(cell)) found.push('placement: the Placement cell shows below 480 px (87.5)')
-      if (!shown(copy)) found.push('placement: the in-cell copy is hidden below 480 px (87.5)')
+      if (shown(cell)) found.push('placement: the Placement cell shows below 640 px (90.12)')
+      if (!shown(copy)) found.push('placement: the in-cell copy is hidden below 640 px (90.12)')
     } else {
-      if (!shown(cell)) found.push('placement: the Placement cell is hidden from 480 px (87.5)')
-      if (shown(copy)) found.push('placement: the in-cell copy shows from 480 px (87.5)')
+      if (!shown(cell)) found.push('placement: the Placement cell is hidden from 640 px (90.12)')
+      if (shown(copy)) found.push('placement: the in-cell copy shows from 640 px (90.12)')
       dotGaps(cell, true)
       return found
     }
@@ -7429,11 +7443,12 @@ async function placementStacked(page, width) {
     }
     dotGaps(copy, false)
     return found
-  }, { narrow: width <= NARROW_MAX, width })
+  }, { narrow: width < FOLD_MAX, width })
 }
 
-/** Brief 87, slice 87a (87.8): the words of one model row's Placement, as the
- *  width shows them: the Placement cell from 480 px, the in-cell copy below it.
+/** Brief 87, slice 87a (87.8), as 90.12 moves the fold: the words of one model
+ *  row's Placement, as the width shows them: the Placement cell from 640 px, the
+ *  in-cell copy below it.
  *  `rowText` finds the row, `want` are the parts it must hold. The state's
  *  expect marks the row by its first cell, which shows at both widths. */
 async function placementTexts(page, width, rowText, want) {
@@ -7447,13 +7462,13 @@ async function placementTexts(page, width, rowText, want) {
       if (row === undefined) return [`placement: no row holds "${rowText}" (87.8)`]
       const cell = narrow
         ? row.cells[0].querySelector('.placement-inline')
-        : row.cells[1]
+        : row.cells[2]
       const text = cell?.textContent ?? ''
       return want
         .filter((part) => !text.includes(part))
         .map((part) => `placement: "${part}" missing from the cell at ${narrow ? 'the in-cell copy' : 'the Placement cell'} (87.8)`)
     },
-    { narrow: width <= NARROW_MAX, rowText, want },
+    { narrow: width < FOLD_MAX, rowText, want },
   )
   return found
 }
@@ -7470,6 +7485,57 @@ function placementDefault(page, width) {
 /** The long placement row of `instance-profile-placement-long` (87.8). */
 function placementLong(page, width) {
   return placementTexts(page, width, 'Qwen3.6 35B A3B', ['ctx 4096', 'CUDA0, CUDA1, CUDA2'])
+}
+
+/** Brief 90, slice 90b (90.16): the fold of the Models table at 639, 640 and 480
+ *  px, the viewport set here and the matrix's own restored after. Below 640 px the
+ *  Model and Placement columns are hidden (their heads and cells, out of the
+ *  accessibility tree) and the first cell shows the Model line and the placement
+ *  line; from 640 px the columns show and the in-cell lines do not. The table is
+ *  no wider than its box at each width, and the narrow words are read by
+ *  `instanceProfileModelsNarrow` (no break inside a word at 480 px). Run once, at
+ *  the matrix's 1280 px light state, since it sets its own widths. */
+async function instanceProfileModelsFold(page, width) {
+  if (width !== 1280) return []
+  const before = page.viewportSize()
+  const found = []
+  try {
+    for (const w of [639, 640, 480]) {
+      await page.setViewportSize({ width: w, height: HEIGHT })
+      const here = await page.evaluate(({ fold }) => {
+        const out = []
+        const table = document.querySelector('main table.instance-profile-models')
+        if (table === null) return ['no models table (90.16)']
+        const shown = (el) =>
+          el !== null && el !== undefined && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0
+        const below = window.innerWidth < fold
+        const row = table.tBodies[0].rows[0]
+        const heads = table.tHead.rows[0].cells
+        const cells = row.cells
+        const modelLine = cells[0].querySelector('.model-inline')
+        const placeLine = cells[0].querySelector('.placement-inline')
+        const columns = [shown(heads[1]), shown(cells[1]), shown(heads[2]), shown(cells[2])]
+        if (below) {
+          if (columns.some((c) => c)) out.push('the Model and Placement columns show below 640 px (90.12)')
+          if (!shown(modelLine)) out.push('the Model line is hidden below 640 px (90.12)')
+          if (!shown(placeLine)) out.push('the placement line is hidden below 640 px (90.12)')
+        } else {
+          if (!columns.every((c) => c)) out.push('a Model or Placement column is hidden from 640 px (90.12)')
+          if (shown(modelLine) || shown(placeLine)) out.push('an in-cell line shows from 640 px (90.12)')
+        }
+        const box = table.parentElement
+        if (box !== null && table.scrollWidth > box.clientWidth) {
+          out.push(`the table is ${table.scrollWidth} px, its box ${box.clientWidth} px (90.16)`)
+        }
+        return out
+      }, { fold: FOLD_MAX })
+      found.push(...here.map((m) => `${w} px: ${m}`))
+      found.push(...(await instanceProfileModelsNarrow(page, w)).map((m) => `${w} px: ${m}`))
+    }
+  } finally {
+    if (before) await page.setViewportSize({ width: before.width, height: before.height })
+  }
+  return found
 }
 
 /** Brief 87, 87d (87.31): the copy settings panel of the entry page is a box
@@ -7533,6 +7599,7 @@ const PROBES = {
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
   'placement-stacked': placementStacked,
+  'instance-profile-models-fold': instanceProfileModelsFold,
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
   'clash-geometry': clashGeometry,

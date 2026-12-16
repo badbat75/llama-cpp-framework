@@ -211,7 +211,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 86, slice 86b, 86.10: the Placement cell (the second column) wraps
       // a long device list at ", " or anywhere, so a long id cannot widen the
       // table; a cell's rule beats the base rule by specificity, not by order.
-      '.instance-profile-models td:nth-child(2) = anywhere',
+      // Brief 90, slice 90b (90.12): the Model cell (the second column) and the
+      // Placement cell (the third) wrap a long name or device list anywhere, so a
+      // long id cannot widen the table; one rule names both.
+      '.instance-profile-models td:nth-child(2), .instance-profile-models td:nth-child(3) = anywhere',
       // Brief 87, slice 87a, 87.7: each part of the Placement text, in the
       // cell and in the copy under the name, breaks anywhere when it is wider
       // than its line (inline-block, max-width 100%).
@@ -219,9 +222,12 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 87, slice 87c (87.21, 87.26): the GPU card's one-line summary
       // wraps a long id anywhere, at 320 px.
       '.gpu-summary = anywhere',
-      // Brief 88, slice 88b (88.17): the Shadow's "Shadow of {0}" line and the
-      // title of the Add another Shadow form break a long name at 320 px.
-      '.shadow-of = break-word',
+      // Brief 90, slice 90b (90.12): the Model line in the first cell below 640 px
+      // breaks a long name anywhere, as the Placement copy does. The Shadow of line
+      // is gone (its rule with it).
+      '.model-inline = anywhere',
+      // Brief 88, slice 88b (88.17): the title of the Add another Shadow form breaks
+      // a long name at 320 px.
       '.shadow-another-title = break-word',
       // Brief 67 (SF.3, SF.11): the engine's failure line is data with no break
       // point, in the instance page and in the tile.
@@ -631,12 +637,13 @@ test('64 LO.8: .command-word is one top-level rule that is white-space nowrap an
 // Brief 86 slice 86e (the designer's review of the copy button): icon-button-gap,
 // the class that gives the copy button's icon the icon-to-text gap of the other
 // icon buttons (Reflow86e.test.ts).
-// Brief 88, slice 88b (88.17): shadow-of and shadow-another-title, the line
-// under a Shadow's name and the title of its Add another form.
+// Brief 88, slice 88b (88.17): shadow-another-title, the title of its Add another
+// form. Brief 90, slice 90b (90.12) adds model-inline, the Model line in the
+// first cell below 640 px, and drops shadow-of, the line the 90b design removes.
 // Brief 89, slice 89.4 adds instance-profile-count, the count of configurations
 // on the muted line under a profile's name (the 320 px line of the list).
 const CLASSES =
-  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine entry-copy-panel field field-control field-error field-hint field-label form-error full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state intro jump jump-label jump-toggle layout log-day log-line logs-alert logs-box logs-download-note logs-filter logs-filter-hint logs-filter-row logs-message logs-note logs-pick logs-picker logs-skeleton logs-status logs-tools mark memory-row memory-value menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-grid node-history-plot node-history-rule node-history-table node-history-times note not-converged-rows notice number open page-actions placement-inline placement-part port primary profile-tags radio-list run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shadow-another-title shadow-of shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated visually-hidden weight-group`.split(
+  `about after-radios alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets assets-card badge banner banner-tools blocks-slider boot-alert boot-status browse-list card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger delete-files devices-control devices-rows dialog dialog-actions dialog-wide download-panel engine entry-copy-panel field field-control field-error field-hint field-label form-error full-value gateway-key-made gateway-key-text gateway-keys gateway-keys-created gateway-switch gpu-id gpu-label gpu-rows gpu-summary gpu-weight group-head hint-box hint-tip icon icon-button-gap inactive instance-failure instance-header instance-profile-count instance-profile-models instance-profiles instance-show-log instance-state intro jump jump-label jump-toggle layout log-day log-line logs-alert logs-box logs-download-note logs-filter logs-filter-hint logs-filter-row logs-message logs-note logs-pick logs-picker logs-skeleton logs-status logs-tools mark memory-row memory-value menu-button model-inline model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label node-history-avg node-history-axis-top node-history-axis-zero node-history-band node-history-chart node-history-edge node-history-figures node-history-grid node-history-plot node-history-rule node-history-table node-history-times note not-converged-rows notice number open page-actions placement-inline placement-part port primary profile-tags radio-list run-actions run-alert run-remove save-actions save-alert save-bar save-bar-files save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary section-save server-profiles session shadow-another-title shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link source-picker stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status text-link theme-switch theme-switch-label tile tile-engine tile-facts tile-failure tile-head tile-id tiles unit usage-updated visually-hidden weight-group`.split(
     /\s+/,
   )
 

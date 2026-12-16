@@ -1,7 +1,8 @@
 // Brief 87, slice 87a (fe/briefs/87-instance-profile-polish.md, 87.5, 87.7 and
-// 87.12): the Placement column of the Models table of an instance profile is
-// shown from 480 px, and below it the same text sits under the model name in
-// the first cell (`span.placement-inline`). The parts of the text are
+// 87.12), as brief 90 slice 90b amends it (90.12): the Placement column of the
+// Models table of an instance profile is shown from 640 px (was 480 px), and
+// below it the same text sits under the model name in the first cell
+// (`span.placement-inline`). The Placement cell is the third column since 90b. The parts of the text are
 // `span.placement-part`, inline-block and kept whole. jsdom applies no
 // stylesheet, so the file reads index.css as text, the way Reflow86b.test.ts
 // does (comments dropped, the same rule regex, the nesting depth from the
@@ -76,46 +77,53 @@ const norm = (v: string): string => v.replace(/\s+/g, ' ').trim()
 // The selector parts of a rule, one per comma.
 const sel = (r: Rule): string[] => r.flat.split(',').map((s) => s.trim())
 
-const MIN_480 = '(min-width: 480px)'
-const MAX_479 = '(max-width: 479px)'
+const MIN_640 = '(min-width: 640px)'
+const MAX_639 = '(max-width: 639.98px)'
 const TABLE = '.instance-profile-models'
 
-test('87.5: from 480 px the in-cell copy is display none, and no rule hides the Placement column there', () => {
-  const copy = RULES_IN(MIN_480).filter((r) =>
+test('87.5 (amended by 90.12): from 640 px the in-cell copy is display none, and no rule hides the Placement column there', () => {
+  const copy = RULES_IN(MIN_640).filter((r) =>
     sel(r).includes('.placement-inline'),
   )
   expect(
     copy.length,
-    'one rule inside @media (min-width: 480px) selects .placement-inline (brief 87.5: from 480 px the column is the one copy)',
+    'one rule inside @media (min-width: 640px) selects .placement-inline (brief 87.5 as 90.12 moves it: from 640 px the column is the one copy)',
   ).toBe(1)
   expect(norm(prop(copy[0].body, 'display'))).toBe('none')
   const hides = RULES.filter(
     (r) =>
       sel(r).some(
-        (s) => s.includes(`${TABLE} `) && s.includes('nth-child(2)'),
+        (s) =>
+          s.includes(`${TABLE} `) &&
+          (s.includes('nth-child(2)') || s.includes('nth-child(3)')),
       ) && norm(prop(r.body, 'display')) === 'none',
   )
   expect(
-    hides.filter((r) => !RULES_IN(MAX_479).includes(r)),
-    'the Placement th and td are hidden only inside the max-width 479px block: none outside it (brief 87.5: the column is as 86b left it from 480 px)',
+    hides.filter((r) => !RULES_IN(MAX_639).includes(r)),
+    'the Model and Placement th and td are hidden only inside the max-width 639px block: none outside it (brief 87.5 as 90.12: the columns are as 86b left them from 640 px)',
   ).toEqual([])
 })
 
-test('87.5: below 480 px the Placement th and td are display none, and the in-cell copy is a block', () => {
-  const below = RULES_IN(MAX_479)
-  for (const part of [`${TABLE} th:nth-child(2)`, `${TABLE} td:nth-child(2)`]) {
+test('87.5 (amended by 90.12): below 640 px the Placement th and td are display none, and the in-cell copy is a block', () => {
+  const below = RULES_IN(MAX_639)
+  for (const part of [`${TABLE} th:nth-child(3)`, `${TABLE} td:nth-child(3)`]) {
     const rule = below.find((r) => sel(r).includes(part))
-    expect(rule, `a rule below 480 px selects ${part}`).toBeDefined()
+    expect(rule, `a rule below 640 px selects ${part}`).toBeDefined()
     expect(norm(prop(rule!.body, 'display')), part).toBe('none')
   }
   const copy = below.find((r) => sel(r).includes('.placement-inline'))
-  expect(copy, 'a rule below 480 px selects .placement-inline').toBeDefined()
+  expect(copy, 'a rule below 640 px selects .placement-inline').toBeDefined()
   expect(norm(prop(copy!.body, 'display'))).toBe('block')
 })
 
 test('87.5: the media rules come after the base rules of the selectors they override (a media block above its base loses)', () => {
-  const overriding = [...RULES_IN(MAX_479), ...RULES_IN(MIN_480)].filter((r) =>
-    sel(r).some((s) => s.includes('nth-child(2)') || s === '.placement-inline'),
+  const overriding = [...RULES_IN(MAX_639), ...RULES_IN(MIN_640)].filter((r) =>
+    sel(r).some(
+      (s) =>
+        s.includes('nth-child(2)') ||
+        s.includes('nth-child(3)') ||
+        s === '.placement-inline',
+    ),
   )
   expect(
     overriding.length,

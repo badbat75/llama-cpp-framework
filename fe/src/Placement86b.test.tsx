@@ -79,7 +79,8 @@ async function placementOf(models: unknown[]): Promise<HTMLElement> {
     [...r.querySelectorAll('a')].some((a) => a.textContent === MODEL),
   )
   expect(row, `the row of ${MODEL}`).toBeDefined()
-  return row!.querySelectorAll('td')[1] as HTMLElement
+  // Brief 90.9: the Placement cell is the third column, after Configuration and Model.
+  return row!.querySelectorAll('td')[2] as HTMLElement
 }
 
 /** A row built the way the bff builds it, from its values. */

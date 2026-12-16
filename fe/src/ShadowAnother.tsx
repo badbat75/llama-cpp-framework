@@ -56,7 +56,7 @@ export function AnotherRow({
   }, [nameId])
   return (
     <tr className="confirm-row">
-      <td colSpan={3}>
+      <td colSpan={4}>
         <form
           aria-labelledby={titleId}
           onSubmit={(e) => {
