@@ -6396,18 +6396,18 @@ package ships no default instance: a Strata instance needs a model, which no pac
 
 - **Server profile** `[Server]` (typed, `StrataServer`): `Name`, `Backend` (`hip` or `cuda`, one of the installed backend
   packages; unset means the only one installed, two installed and unset refused), `Parallel`, `ShutdownTimeout` (s, 0 to
-  300, default 60), `AllowedHosts`, `AnswerRoom`, `ReasoningCloseRetry`, `Tags`. Address and bind stay the instance
+  300, default 30: S5 decisions below), `AllowedHosts`, `AnswerRoom`, `ReasoningCloseRetry`, `Tags`. Address and bind stay the instance
   record's (`Hostname`, `Port`, `Bind`), as for llama.cpp; Strata binds one `--host`, so a `Bind` choice that resolves to
   several literals is refused for a Strata instance (`strata-one-address`), the wildcard allowed.
 - **Model profile** (the model's own, in `models.ini`): `display-name`, `shape` (`default`, `q4_lite`, `hy4`, `inkling2`:
   which engine program runs it), `arch`, the model's files `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`,
-  `expert-profile`, `tokenizer`, `mmproj`, the speculation `spec`, `spec-min-p`, the sampling defaults (`temperature`,
+  `expert-profile`, `expert-profile-save`, `tokenizer`, `mmproj`, the speculation `spec`, `spec-min-p`, the sampling defaults (`temperature`,
   `top-p`, `top-k`, `min-p`, `presence-penalty`, `repetition-penalty`), `reasoning-effort`. Keys are the engine flag's long
   name without `--` where one exists, as llama.cpp's preset keys are.
 - **Shadow** (placement and memory, in the entry `[<p>/<s>]`): `gpu`, `layer-split`, `max-context`, `kv`, `expert-cache`,
   `prefill`, `vram-reserve-mib`, `conversation-cache-mib`, `conversation-cache-slots`, `mmap-experts`, `vision` (`off`,
   `cpu`, `gpu`), `split-engine` (`off` only in the first milestone: `auto` and `on` run Strata's own Python decision,
-  `strata_control.split_engine.apply_run_config`, which the manager cannot run), `replicas`.
+  `strata_control.split_engine.apply_run_config`, which the manager cannot run), `replicas`, `adapt-every`, `adapt-swaps`.
 - **Closed lists, both of them.** A key outside the lists is refused (`model-profile-unknown-key`, the key), as llama-server
   refuses an unknown preset key. The lists start from the live run config and `build/linux/strata-params.md` (a local
   inventory of 0.1.60.1), and the first slice checks every flag against the engine's own flag list of the packaged release
@@ -6417,8 +6417,7 @@ package ships no default instance: a Strata instance needs a model, which no pac
   holds: an environment variable a user needs becomes a typed key, one per variable, as `MoeCacheDirectIo` did), and a free
   `args` list (Strata's `EXTRA_ARGS`): each flag the user needs becomes a key of the list.
 - **Paths.** A key naming a file the engine READS may name any path (the engine runs as `private-ai` and reads only what that
-  account may, as llama.cpp's `model` today). A key that makes the engine WRITE (`expert-profile-save`, if it joins the
-  list) must sit under the node's models folder or the instance's state folder (`strata-write-path`), or a `pai` member could
+  account may, as llama.cpp's `model` today). A key that makes the engine WRITE (`expert-profile-save`) must sit under the node's models folder or the instance's state folder (`strata-write-path`), or a `pai` member could
   make the engine overwrite another file `private-ai` owns.
 - **The render** `run@<id>.json`: the server profile's keys, the record's address, then the one Shadow switched on with its
   original's keys, mapped to the run config: flags into `args` in a fixed order, the rest into their JSON keys; `model_name`
@@ -6428,6 +6427,61 @@ package ships no default instance: a Strata instance needs a model, which no pac
   profile's; `log` the instance's engine log (below); no `api_key`. **Its bytes never depend on a JSON map's key order**
   (`serde_json`'s `preserve_order` differs per build here): the render writes the keys in one fixed order, pinned by a golden
   test. An instance profile with no Shadow switched on renders nothing and the launch refuses with `instance-no-model-profiles`, as today.
+- **S5 decisions** (2026-12-16, the tester's gaps; each the smallest choice that renders what the live :8580 runs, so the S9
+  switch changes no server behaviour). Sources: the strata-framework launcher `installer/strata-start` (`build`, `service`,
+  `vision_section`), the live run config's key order (read 2026-12-16 without its key), the Terminal 0.1.80's
+  `serve/server.py`, `serve/server_parts/http_api.py` (`sampling_defaults_from_config`, line 522), `strata_cli/cli.py`
+  (`serve`, lines 68-88) and `strata_control/runtime.py` (lines 623, 1716).
+  1. **Unknown keys.** A `[Server]` key outside its list: `server-unknown-key` (the key), new, since a server key is no
+     model profile's; a model profile or Shadow key outside its list: `model-profile-unknown-key` (the key), new.
+  2. **Names.** `display-name` is the reserved name key at both levels, as for llama.cpp (the model profile's own name; the
+     Shadow's name beside `same-as`): both check functions accept it, and who may set it stays the shared rule
+     (`model-profile-name-key`, the Shadow save's lifting). `model_name` is the llama.cpp served-name rule: the Shadow's
+     `display-name`, else the original's, else the original's id (so the render's inputs carry the original's id).
+  3. **Sampling** goes in the run config's `sampling` object, the one the server reads at start (`http_api.py:522`), with
+     the server's names and its checks: `temperature` (>= 0), `top-p` -> `top_p` (0 < x <= 1), `top-k` -> `top_k` (whole,
+     1 to 64), `min-p` -> `min_p` (0 to 1), `presence-penalty` -> `presence_penalty` (>= 0), `repetition-penalty` ->
+     `repetition_penalty` (> 0), written as JSON numbers in that order, only the keys set, no object when none is.
+     `reasoning-effort` -> the top-level string `reasoning_effort`.
+  4. **Key order** of `run@<id>.json` is the live run config's, which is strata-start's build then service order:
+     `exe`, `args`, `cwd`, `tokenizer`, `lib_dirs`, `arch`, `gpu`, `gpus_asked`, `layer_split`, `parallel`, `replicas`,
+     `split_engine`, `sampling`, `reasoning_effort`, `vision`, `model_name`, `log`, `port`, `backend`, `host`,
+     `open_browser`, `allowed_hosts`, `answer_room`, `reasoning_close_retry`; a key with no value is left out, except
+     `lib_dirs` (`[]` on hip, `[<backend>/engine]` on cuda, whose cuBLAS has no RUNPATH: strata-start), `split_engine`
+     (`off`) and `open_browser` (`false`), always written as strata-start does; `env` and `api_key` never. `answer_room`
+     is written only as `false` (`AnswerRoom = off`) and `reasoning_close_retry` only as `true` (`ReasoningCloseRetry =
+     on`), the server's defaults otherwise (strata-start `service`). `args`: strata-start's `FLAGS` order (`--pack`,
+     `--native`, `--ple-gguf`, `--expert-profile`, `--expert-cache`, `--prefill`, `--spec`, `--spec-min-p`, `--mtp`,
+     `--max-context`, `--kv`), then the live config's extra flags in its order (`--native-dense-gguf`,
+     `--vram-reserve-mib`, `--conversation-cache-mib`, `--conversation-cache-slots`, `--mmap-experts` (a bare flag when
+     `true`), `--expert-profile-save`, `--adapt-every`, `--adapt-swaps`), then `--vision` when `vision` is not `off`.
+     `vision` (`cpu`, `gpu`) needs `mmproj` and becomes strata-start's `vision` object (`mmproj`, `model` = `native`,
+     `exe`, `cpu_exe` on hip, `gpu`, `max_tokens`, `threads` on cpu), `gpu` adding `--vram-reserve-mib 700` unless set.
+     `gpu` (comma list of card indices) -> the number list `gpu` plus `gpus_asked: true`; `layer-split` -> the string
+     `layer_split`; `Parallel` and `replicas` -> numbers.
+  5. **Tokenizer**: the model profile's `tokenizer`, else `<pack>/tokenizer` (strata-start `build`); `pack` and `native` are
+     required, as strata-start's `PACK` and `GGUF`.
+  6. **Value refusals** (each `Refusal` key, its values): a key with a fixed word set, `not-one-of` (key, value, the set):
+     `Backend` (hip, cuda), `shape` (default, q4_lite, hy4, inkling2), `vision` (off, cpu, gpu), `AnswerRoom` and
+     `ReasoningCloseRetry` (on, off), `mmap-experts` (true, false); `split-engine` `auto` or `on`:
+     `strata-split-engine-off-only` (the value), other words `not-one-of`; a whole-number key outside its range,
+     `not-whole-number-in-range` (key, value, low, high: `ShutdownTimeout` 0 to 300, `top-k` 1 to 64); a number key that
+     is not one, `not-a-number`; `top-p`, `min-p`, `spec-min-p` outside 0 to 1, `share-out-of-range`; `gpu` not a comma
+     list of card indices, `strata-gpu-list` (the value); `Backend` unset with two installed, `strata-backend-unset` (the
+     installed ones); `Backend` not installed, or its folder or `terminal/current` missing at the render,
+     `strata-backend-not-installed` (the backend); `pack`, `native`, or `mmproj` with `vision` on, missing:
+     `strata-model-key-missing` (the key); no shape engine or several under `shapes/<shape>/engine/`:
+     `strata-shape-engine` (shape, backend); a write path outside the two folders, `strata-write-path` (key, value); plus
+     `strata-one-model` and `strata-one-address` above. Every new key joins `checks::KEYS` and `cli.toml`.
+  7. **Writes, stop, browser.** `expert-profile-save` joins the model profile list (the live config saves the learnt
+     profile over its `--expert-profile` file in the model's folder), `adapt-every` and `adapt-swaps` the Shadow list;
+     `expert-profile-save` is checked at the save (absolute, no `..`, under the node's models folder or the instance's
+     state folder) and again at the render on its parent's canonical path, so a symlink a `pai` member plants in the
+     models folder cannot point the write elsewhere (`strata-write-path`, fails closed). `ShutdownTimeout` defaults to 30,
+     Strata's own `runtime start` default (`runtime.py:623`, `1716`; the design's 60 had no source), and goes on the
+     command line as `--shutdown-timeout`, never in the render (a `serve` flag, `server.py:9942`; the run config has no
+     such key); the unit's `TimeoutStopSec=330` still covers the 300 maximum. `open_browser: false` always (strata-start;
+     the server opens a browser only with `--open`, which `run-instance` never passes, `server.py:10566`).
 - **Model files.** A Strata model is a pack, an MTP runtime and an expert profile beside its GGUF files, which Strata's own
   setup prepares (`strata scan`, `strata downloads`, `strata install`); the framework's Hugging Face download does not. In
   the first milestone the administrator prepares them in the node's models folder (a subfolder per model, written as a `pai`
