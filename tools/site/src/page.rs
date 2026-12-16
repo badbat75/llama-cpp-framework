@@ -144,6 +144,13 @@ const REQUIRED_MODEL: [&str; 4] = [
     "Choices that look better than they measure",
     "Not yet measured (placeholders)",
 ];
+const REQUIRED_ENGINE: [&str; 5] = [
+    "Engine facts",
+    "Settings",
+    "Choices that look better than they measure",
+    "Profiling",
+    "Not yet measured (placeholders)",
+];
 
 /// The rules of docs\AGENTS.md a program can check; each problem names its page.
 pub fn check(p: &Page, db: &Db) -> Vec<String> {
@@ -162,17 +169,23 @@ pub fn check(p: &Page, db: &Db) -> Vec<String> {
     let required: &[&str] = match ty {
         "gpu" => &REQUIRED_GPU,
         "model" => &REQUIRED_MODEL,
+        "engine" => &REQUIRED_ENGINE,
         "reference" => &[],
         t => {
-            err(format!("unknown type `{t}` (gpu, model or reference)"));
+            err(format!(
+                "unknown type `{t}` (gpu, model, engine or reference)"
+            ));
             &[]
         }
     };
-    if ty == "gpu" || ty == "model" {
-        for k in ["status", "platforms", "llama-cpp"] {
-            if p.get(k).is_none_or(str::is_empty) {
-                err(format!("front matter has no `{k}`"));
-            }
+    let keys: &[&str] = match ty {
+        "gpu" | "model" => &["status", "platforms", "llama-cpp"],
+        "engine" => &["status", "platforms", "engine"],
+        _ => &[],
+    };
+    for k in keys {
+        if p.get(k).is_none_or(str::is_empty) {
+            err(format!("front matter has no `{k}`"));
         }
     }
     for g in p.list("gpus") {
@@ -418,4 +431,159 @@ fn link(dest: &CowStr, pages: &[Page], base: &str) -> String {
     }
     let kind = if path.ends_with('/') { "tree" } else { "blob" };
     format!("{REPO}/{kind}/main/{full}{frag}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENGINE_FRONT: &str = "title: Strata\ntype: engine\nstatus: draft\nplatforms: [linux]\nengine: strata\nupdated: 2026-12-16";
+
+    const ENGINE_SECTIONS: [&str; 5] = [
+        "Engine facts",
+        "Settings",
+        "Choices that look better than they measure",
+        "Profiling",
+        "Not yet measured (placeholders)",
+    ];
+
+    fn page(front: &str, body: &str) -> Page {
+        let text = format!("---\n{front}\n---\n{body}");
+        let (meta, body) = split_front(&text);
+        Page {
+            file: "strata.md".into(),
+            stem: "strata".into(),
+            meta,
+            body: body.to_string(),
+        }
+    }
+
+    fn engine_body(skip: Option<&str>) -> String {
+        ENGINE_SECTIONS
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| Some(**t) != skip)
+            .map(|(i, t)| format!("## {}. {t}\n\nText.\n\n", i + 1))
+            .collect()
+    }
+
+    fn empty_db() -> Db {
+        Db {
+            campaigns: Vec::new(),
+            runs: Vec::new(),
+            models: Vec::new(),
+            gpus: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_engine_page_with_its_five_sections_and_front_matter_passes() {
+        let errs = check(&page(ENGINE_FRONT, &engine_body(None)), &empty_db());
+        assert!(errs.is_empty(), "a complete engine page passes: {errs:?}");
+    }
+
+    #[test]
+    fn an_engine_page_without_the_engine_key_is_refused() {
+        let front = ENGINE_FRONT.replace("engine: strata\n", "");
+        let errs = check(&page(&front, &engine_body(None)), &empty_db());
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("front matter has no `engine`")),
+            "a missing `engine:` key is named: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn an_engine_page_missing_status_or_platforms_is_refused_as_a_model_page_is() {
+        for key in ["status", "platforms"] {
+            let front: String = ENGINE_FRONT
+                .lines()
+                .filter(|l| !l.starts_with(&format!("{key}:")))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let errs = check(&page(&front, &engine_body(None)), &empty_db());
+            assert!(
+                errs.iter()
+                    .any(|e| e.contains(&format!("front matter has no `{key}`"))),
+                "a missing `{key}` is named: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_engine_page_missing_any_required_section_is_refused_by_name() {
+        for title in ENGINE_SECTIONS {
+            let errs = check(&page(ENGINE_FRONT, &engine_body(Some(title))), &empty_db());
+            assert!(
+                errs.iter()
+                    .any(|e| e.contains(&format!("no `## N. {title}` section"))),
+                "a page without `{title}` is refused by name: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_engine_section_may_carry_a_qualifier_in_parentheses() {
+        let body = engine_body(None).replace("## 2. Settings\n", "## 2. Settings (one card)\n");
+        let errs = check(&page(ENGINE_FRONT, &body), &empty_db());
+        assert!(
+            errs.is_empty(),
+            "`Settings (one card)` satisfies `Settings`: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn an_engine_page_citing_a_campaign_bench_db_lacks_is_refused() {
+        let body = engine_body(None) + "The value is measured (campaign `strata-missing`).\n";
+        let errs = check(&page(ENGINE_FRONT, &body), &empty_db());
+        assert!(
+            errs.iter().any(
+                |e| e.contains("cites campaign `strata-missing`, which bench.db does not hold")
+            ),
+            "a citation bench.db lacks is refused on an engine page: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn a_gpu_page_without_llama_cpp_is_refused_and_asked_for_no_engine_key() {
+        let front =
+            "title: Card\ntype: gpu\nstatus: draft\nplatforms: [linux]\nupdated: 2026-12-16";
+        let errs = check(&page(front, ""), &empty_db());
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("front matter has no `llama-cpp`")),
+            "a gpu page without `llama-cpp` is refused: {errs:?}"
+        );
+        assert!(
+            !errs.iter().any(|e| e.contains("`engine`")),
+            "a gpu page is not asked for an `engine` key: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn a_model_page_without_llama_cpp_is_refused_and_asked_for_no_engine_key() {
+        let front =
+            "title: Model\ntype: model\nstatus: draft\nplatforms: [linux]\nupdated: 2026-12-16";
+        let errs = check(&page(front, ""), &empty_db());
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("front matter has no `llama-cpp`")),
+            "a model page without `llama-cpp` is refused: {errs:?}"
+        );
+        assert!(
+            !errs.iter().any(|e| e.contains("`engine`")),
+            "a model page is not asked for an `engine` key: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_page_type_names_engine_among_the_valid_types() {
+        let front = ENGINE_FRONT.replace("type: engine", "type: nope");
+        let errs = check(&page(&front, &engine_body(None)), &empty_db());
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("unknown type `nope`") && e.contains("engine")),
+            "the unknown-type message lists `engine`: {errs:?}"
+        );
+    }
 }

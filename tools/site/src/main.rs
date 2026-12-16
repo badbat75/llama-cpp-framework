@@ -213,7 +213,7 @@ fn published<'a>(db: &'a Db, pages: &[Page]) -> Vec<&'a data::Campaign> {
 fn hero(pages: &[Page], db: &Db, published: &[&data::Campaign]) -> String {
     let guides = pages
         .iter()
-        .filter(|p| matches!(p.get("type"), Some("gpu" | "model")))
+        .filter(|p| matches!(p.get("type"), Some("gpu" | "model" | "engine")))
         .count();
     let all_runs: Vec<_> = published.iter().flat_map(|c| db.runs_of(c)).collect();
     let runs = all_runs.iter().filter(|r| r.status == "ok").count();
