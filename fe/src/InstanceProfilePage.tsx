@@ -120,7 +120,7 @@ type Written =
   | ({ ok: false } & Refusal)
 
 /** A request that did not go through. */
-const FAILED: Refusal = {
+export const FAILED: Refusal = {
   text: t('request-failed'),
   signIn: false,
   field: null,
@@ -239,7 +239,11 @@ async function write(
  *  writes carry no revision (section 3, the coordinator's ruling after
  *  api-contract.md IP4), so no answer here is a `stale-revision`: the refusals
  *  that say the page is behind are the keyed ones of `keys`. */
-function writtenOf(reply: Reply, profile: string, keys: RefusalKeys): Written {
+export function writtenOf(
+  reply: Reply,
+  profile: string,
+  keys: RefusalKeys,
+): Written {
   const gone = sessionRefusal(reply)
   if (gone !== null) return { ok: false, ...gone }
   if (!reply.ok) return { ok: false, ...refusalOf(profile, reply, keys) }

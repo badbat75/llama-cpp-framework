@@ -101,6 +101,8 @@ import { rowsOf, type NotConvergedRow } from './unfit.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { useNames } from './names.ts'
 import { sendFailure } from './save.ts'
+import { setEntryEnabled } from './entryEnabled.ts'
+import { FAILED, writtenOf } from './InstanceProfilePage.tsx'
 import {
   GPU_KEYS,
   applyEdits,
@@ -174,6 +176,8 @@ type EntryDoc = {
   name: string
   /** The model profile this Shadow is of (88.19); null on a reply without one. */
   shadowOf: { id: string; name: string } | null
+  /** The configuration's switch (brief 96): absent in a reply means enabled. */
+  enabled: boolean
 }
 
 /** One row of the instance profile's record: a Shadow, with its name (88.6). */
@@ -215,7 +219,16 @@ function entryOf(body: unknown): EntryDoc | null {
     values,
     name: typeof body.name === 'string' ? body.name : '',
     shadowOf,
+    enabled: body.enabled !== false,
   }
+}
+
+/** Whether two read values hold the same keys with the same values (96.15). */
+function sameValues(a: Record<string, string>, b: Record<string, string>) {
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length && keys.every((k) => b[k] === a[k])
+  )
 }
 
 async function readEntry(
@@ -642,6 +655,7 @@ export default function InstanceProfileModelEntry({
           nameOf={nameOf}
           onDirty={trackDirty}
           onReload={reload}
+          onMissing={() => setAnswer('missing')}
           onRenewed={renewed}
           onRenamed={renamed}
           onInstances={onInstances}
@@ -1076,6 +1090,7 @@ function Content({
   nameOf,
   onDirty,
   onReload,
+  onMissing,
   onRenewed,
   onRenamed,
   onInstances,
@@ -1093,6 +1108,8 @@ function Content({
   nameOf: (id: string) => string
   onDirty: (dirty: boolean) => void
   onReload: () => void
+  /** The entry is gone (a write answered 404): the page shows its missing state. */
+  onMissing: () => void
   onRenewed: (session: Session) => boolean
   /** A save took the name the page now shows (91.6). */
   onRenamed: (name: string) => void
@@ -1128,6 +1145,18 @@ function Content({
   // The rows the last save left unapplied (30 N2.1): shown while the phase is a
   // saved one, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
+  // 96.14 to 96.16: the configuration's switch, written apart from Save. It
+  // shows the state asked at once, its own status line and restart offer, and
+  // is not sent while a write of it is out.
+  const [on, setOn] = useState(doc.enabled)
+  const [switchStatus, setSwitchStatus] = useState('')
+  const [switching, setSwitching] = useState(false)
+  const switchInFlight = useRef(false)
+  const switchOffer = useRestartOffer()
+  // Counts the saves started: a re-read the switch began before a save and lands
+  // after it is older than what the save left, so it is dropped (96.15).
+  const writes = useRef(0)
+  const switchId = `${fid}-enabled`
   // The jump list is closed every time the form mounts (H10.2).
   const [jumpOpen, setJumpOpen] = useState(false)
   // 86e: the instance profile's entries (read on arrival, 86.28) and the copy
@@ -1784,6 +1813,7 @@ function Content({
     }
     if (sentName !== undefined) values['display-name'] = sentName
     saving.current = true
+    writes.current += 1
     setPhase('saving')
     alerts.setAlert(null)
     fields.set({})
@@ -1960,6 +1990,12 @@ function Content({
     const a = await readEntry(profile, model)
     saving.current = false
     setRebasing(false)
+    applyRead(a)
+  }
+
+  /** What a read again of the entry brings (brief 41): the failures the bar
+   * shows, or the fresh values with the edits kept on top of them. */
+  function applyRead(a: Awaited<ReturnType<typeof readEntry>>) {
     if (typeof a === 'string') {
       if (a === 'signed-out' || a === 'revoked')
         alerts.setAlert({
@@ -2135,6 +2171,75 @@ function Content({
     askSignIn.open()
   }
 
+  /** The switch's write (96.15): the state asked shows at once; a refusal puts
+   *  back the state the switch showed; an answer reads the entry again, so the
+   *  next Save sends the revision it left, and the edits of the form stay. */
+  async function toggle(next: boolean) {
+    if (switchInFlight.current) return
+    switchInFlight.current = true
+    const was = on
+    const name = loaded.name || modelName
+    setSwitching(true)
+    setOn(next)
+    alerts.setAlert(null)
+    switchOffer.answer([])
+    setSwitchStatus(
+      next
+        ? t('instance-profile-model-enabling', name)
+        : t('instance-profile-model-disabling', name),
+    )
+    const result = await setEntryEnabled(profile, model, next).then(
+      (reply) =>
+        writtenOf(reply, profile, {
+          'no-instance-profile-model': {
+            words: () => t('api-no-instance-profile-model', model),
+            field: '',
+            reread: true,
+          },
+          'instance-profile-model-several': {
+            words: () => t('api-instance-profile-model-several'),
+            field: '',
+          },
+        }),
+      () => ({ ok: false as const, ...FAILED }),
+    )
+    if (result.ok) {
+      setSwitchStatus(
+        next
+          ? t('instance-profile-model-enabled-done', name)
+          : t('instance-profile-model-disabled-done', name),
+      )
+      switchOffer.answer(result.running)
+      const seen = writes.current
+      const read = await readEntry(profile, model)
+      // A Save in flight, or one that answered since the read began, owns the
+      // revision: this read is older, so it is dropped.
+      if (!saving.current && writes.current === seen) {
+        if (read === 'missing') onMissing()
+        else if (
+          typeof read === 'object' &&
+          sameValues(read.doc.values, view.current.loaded.values)
+        )
+          // The same values: only the revision moves, no rebase note and no
+          // phase or field change; the switch's own status stays.
+          setLoaded((l) => ({ ...l, revision: read.doc.revision }))
+        else applyRead(read)
+      }
+    } else if (result.reread) {
+      onMissing()
+    } else {
+      setSwitchStatus('')
+      setOn(was)
+      alerts.setAlert({
+        text: result.text,
+        action: result.signIn ? 'sign-in' : undefined,
+      })
+      document.getElementById(switchId)?.focus()
+    }
+    switchInFlight.current = false
+    setSwitching(false)
+  }
+
   return (
     <>
       {/* The status slot before the Summary stays empty: the arrival notice of a
@@ -2187,6 +2292,58 @@ function Content({
           </div>
         </div>
       )}
+      {/* 96.14: the configuration's switch, after the name it selects the
+          configuration by, before the split sentence. */}
+      <div className="field">
+        <div className="field-label">
+          <label htmlFor={switchId}>
+            {t('instance-profile-entry-enabled-label')}
+          </label>
+        </div>
+        <div className="field-control">
+          <span className="check">
+            <input
+              id={switchId}
+              type="checkbox"
+              role="switch"
+              aria-label={t(
+                'instance-profile-model-enabled-switch',
+                loaded.name || modelName,
+              )}
+              checked={on}
+              aria-disabled={switching || undefined}
+              aria-describedby={`${switchId}-state ${switchId}-hint ${switchId}-note`}
+              onChange={(e) => void toggle(e.target.checked)}
+            />
+            <span id={`${switchId}-state`} aria-hidden="true">
+              {on
+                ? t('instance-profile-model-enabled-on')
+                : t('instance-profile-model-enabled-off')}
+            </span>
+          </span>
+          <p id={`${switchId}-hint`} className="field-hint">
+            {t('instance-profile-model-enabled-hint')}
+          </p>
+          <p id={`${switchId}-note`} className="field-hint">
+            {t('instance-profile-entry-enabled-note')}
+          </p>
+          <p role="status">{switchStatus}</p>
+          {switchOffer.ids.length > 0 && (
+            <RestartOffer
+              ids={switchOffer.ids}
+              sent={switchOffer.sent}
+              nameOf={nameOf}
+              renewals={renewals}
+              onChanged={onInstances}
+              onSent={switchOffer.sentOne}
+              onSignIn={(control) => {
+                offerControl.current = control
+                askSignIn.open()
+              }}
+            />
+          )}
+        </div>
+      </div>
       {/* 85.3: the paragraph says what this page sets and what the model
           profile holds, and duplicates the entry from the instance profile.
           Nothing while the first names read is awaited (28 V2a.3). */}

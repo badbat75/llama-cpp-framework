@@ -1226,6 +1226,13 @@ tr:last-child td {
   overflow-wrap: anywhere;
 }
 
+/* Brief 96.19: a configuration that is disabled reads muted in Used by, its
+   tag included. */
+.used-by tr[data-enabled='false'] > td,
+.used-by tr[data-enabled='false'] a {
+  color: var(--muted);
+}
+
 @media (max-width: 639.98px) {
   .used-by th:nth-child(2),
   .used-by td:nth-child(2) {

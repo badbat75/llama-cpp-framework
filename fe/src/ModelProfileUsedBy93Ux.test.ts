@@ -37,14 +37,14 @@ function probeBody(fn: string): string {
 }
 
 describe('93 section 3: the Used by table in the UX check', () => {
-  test('93.7 (UX): two states select the Used by table: the list state of 93.2, and a fold state read at 320 px and at 200 % text', () => {
+  test('93.7 (UX): three states select the Used by table: the list state of 93.2, a fold state read at 320 px and at 200 % text, and used-by-disabled (96.22)', () => {
     const tables = stateNames().filter((n) =>
       stateBlock(n).includes('table.used-by'),
     )
     expect(
       tables,
-      'the list state and one more, which the 320 px fold and the 200 % text read (the brief names no key)',
-    ).toHaveLength(2)
+      'the list state, the fold state the 320 px and 200 % text read (the brief names no key), and used-by-disabled of brief 96.22',
+    ).toHaveLength(3)
   })
 
   test('93.7 (UX): the fold state carries a probe, whose PROBES entry reads the table’s scrollWidth against its clientWidth', () => {

@@ -293,6 +293,12 @@ export const EN: Record<string, string> = {
   'instance-profile-model-disabled-done': '{0} is disabled.',
   'api-instance-profile-model-several':
     'More than one configuration of this instance profile has that name, so the switch cannot tell which one to write. Rename one of them first.',
+  'instance-profile-entry-enabled-label': 'Enabled',
+  'instance-profile-model-enabled-hint':
+    'A disabled configuration is not served: llama-server does not load it and the gateway does not list it. Its settings are kept. A change applies when the instance starts again.',
+  'instance-profile-model-disabled-tag': '(disabled)',
+  'instance-profile-entry-enabled-note':
+    'Written at once, not with Save changes.',
   'instance-profile-models-all-disabled':
     'Every configuration here is disabled: clients see no model from this instance profile.',
   'instance-profile-placement-default': "llama.cpp's defaults",

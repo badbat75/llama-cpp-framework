@@ -228,6 +228,13 @@ STATE = {
     # lists the two Shadows of Qwen3-27B on its model profile document; `none`
     # (the default) lists none.
     "shadows": "none",
+    # Brief 96 (96.22, 96.23, the states `ip-enabled-*`, `entry-enabled` and
+    # `used-by-disabled` of check.js): `disabled=one` switches off the Shadow
+    # 9c0d1e2f of coder, `disabled=all` every entry of default and coder; `none`
+    # (the default) keeps every entry on. `enable=refuse` answers the switch's
+    # write 403, as a session that is no longer an administrator's.
+    "disabled": "none",
+    "enable": "ok",
     # Brief 91 (the states `instance-profile-entry-name-*` of check.js): the
     # entry's save with `display-name` answers ok (renames the Shadow, the default),
     # taken (409 profile-name-taken, field name) or invalid (422, field name).
@@ -759,11 +766,22 @@ def shadow_of(pid, sid):
     return next((s for s in SHADOWS if s["profile"] == pid and s["id"] == sid), None)
 
 
+# Brief 96 (the `enabled` flag of an entry): absent in a reply means on; the
+# states of `disabled` switch entries off (see STATE).
+def entry_enabled(pid, eid):
+    if STATE["disabled"] == "all":
+        return pid not in ("default", "coder")
+    if STATE["disabled"] == "one":
+        return not (pid == "coder" and eid == "9c0d1e2f")
+    return True
+
+
 def shadow_row(s):
     values = entry_values_of(s["profile"], s["model"])
     return {
         "id": s["id"],
         "name": s["name"],
+        "enabled": entry_enabled(s["profile"], s["id"]),
         "shadowOf": {"id": s["model"], "name": s["model"]},
         "keys": len(values),
         "values": values,
@@ -774,7 +792,8 @@ def model_shadows(model):
     if STATE["shadows"] != "two":
         return []
     return [
-        {"profile": s["profile"], "profileName": s["profile"], "id": s["id"], "name": s["name"]}
+        {"profile": s["profile"], "profileName": s["profile"], "id": s["id"], "name": s["name"],
+         "enabled": entry_enabled(s["profile"], s["id"])}
         for s in SHADOWS
         if s["model"] == model
     ]
@@ -1976,6 +1995,7 @@ class Handler(SimpleHTTPRequestHandler):
                         {
                             "id": m,
                             "keys": len(entry_values_of(pid, m)),
+                            "enabled": entry_enabled(pid, m),
                             "values": entry_values_of(pid, m),
                         }
                         for m in profile_models(row)
@@ -2047,6 +2067,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "model": entry_id,
                     "values": values,
                     "revision": "rev-entry-2" if moved else "rev-entry",
+                    "enabled": entry_enabled(pid, entry_id),
                     **({} if shadow is None else {"name": shadow["name"], "shadowOf": {"id": model, "name": model}}),
                 },
             )
@@ -2478,6 +2499,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(409, {"key": "node-setting-changed", "args": []})
             SETTINGS_STORED[setting] = sent or None
             return self.json(200, {})
+        # Brief 96 (96.23, the states `ip-enabled-*` and `entry-enabled` of
+        # check.js): the entry's switch, PUT .../models/{m}/enabled, answers the
+        # write with `running` the default instance (the restart offer names it),
+        # or 403 with `enable=refuse`.
+        if p.startswith("/api/profiles/instance/") and p.endswith("/enabled") and p.count("/") == 7:
+            if STATE["enable"] == "refuse":
+                return self.json(403, {"key": "session-not-administrator", "args": []})
+            return self.json(200, {"running": ["default"], "notConverged": []})
         # Brief 41: a save that meets a change elsewhere (`conflict=1`).
         if STATE["conflict"] == "1" and (
             (p.startswith("/api/profiles/model/") and p.count("/") == 4)

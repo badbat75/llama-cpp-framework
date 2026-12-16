@@ -182,6 +182,8 @@ type ShadowOf = {
   profileName: string
   id: string
   name: string
+  /** The configuration's switch (brief 96): only `false` disables it. */
+  enabled?: boolean
 }
 
 /** What the read gave: the model profile, the key of its message, signed out. */
@@ -2460,13 +2462,19 @@ function Content({
                     one.profileName ||
                     (names.nameOf('instance', one.profile) ?? t('name-unread'))
                   return (
-                    <tr key={one.id}>
+                    <tr
+                      key={one.id}
+                      data-enabled={one.enabled === false ? 'false' : 'true'}
+                    >
                       <td>
                         <a
                           className="mono"
                           href={instanceProfileModelHref(one.profile, one.id)}
                         >
                           {one.name}
+                          {one.enabled === false && (
+                            <> {t('instance-profile-model-disabled-tag')}</>
+                          )}
                         </a>
                         <span className="used-by-inline muted">
                           {inlineBefore}

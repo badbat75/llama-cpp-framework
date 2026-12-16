@@ -3463,6 +3463,85 @@ const STATES = [
     ],
   },
   {
+    // Brief 96 (96.22, state 1): the Configurations table of coder with one
+    // disabled entry (stub disabled=one, the Shadow 9c0d1e2f): the Enabled
+    // column, one Off word, and no all-disabled line. The probe reads the table.
+    name: 'ip-enabled-table',
+    set: 'session=admin&disabled=one',
+    hash: '#/profiles/instance/coder',
+    probe: 'instance-profile-models-narrow',
+    expect: [
+      { selector: '#page-heading', text: 'coder' },
+      { selector: `main th:has-text("${S['instance-profile-models-column-enabled']}")` },
+      {
+        selector: `main tbody span:text-is("${S['instance-profile-model-enabled-off']}")`,
+        count: 1,
+        message: 'one Off word, for the disabled entry (96.2)',
+      },
+      {
+        selector: `main p:has-text("${S['instance-profile-models-all-disabled']}")`,
+        count: 0,
+        message: 'the all-disabled line is absent while one entry is on (96.4)',
+      },
+    ],
+  },
+  {
+    // Brief 96 (96.22, state 2): every entry of default disabled (stub
+    // disabled=all): the all-disabled line shows under the table.
+    name: 'ip-enabled-all-off',
+    set: 'session=admin&disabled=all',
+    hash: '#/profiles/instance/default',
+    probe: 'instance-profile-models-narrow',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: `main p:has-text("${S['instance-profile-models-all-disabled']}")`, count: 1 },
+    ],
+  },
+  {
+    // Brief 96 (96.22, state 3): from state 1, the enabled switch of the first
+    // row (on a running instance, the stub's write answers running) is clicked:
+    // the "is disabled." status and the Restart offer show.
+    name: 'ip-enabled-offer',
+    set: 'session=admin&disabled=one',
+    hash: '#/profiles/instance/coder',
+    probe: 'instance-profile-models-narrow',
+    expect: [{ selector: '#page-heading', text: 'coder' }],
+    opens: [
+      { wait: 'main tbody tr' },
+      {
+        click: `main tbody tr:nth-child(1) [role="switch"]`,
+        then: `main p[role="status"]:has-text("${S['instance-profile-model-disabled-done']?.split('{0}')[1]}")`,
+      },
+      { wait: `main button:has-text("${S['restart-offer-button']?.split('{0}')[0]}")` },
+    ],
+  },
+  {
+    // Brief 96 (96.22, state 4): the entry page of a disabled entry (stub
+    // disabled=one): the Enabled field, its Off word, and the hint and the note.
+    name: 'entry-enabled',
+    set: 'session=admin&disabled=one',
+    hash: '#/profiles/instance/coder/models/9c0d1e2f',
+    probe: 'instance-profile-entry-name-field',
+    expect: [
+      { selector: `main label:has-text("${S['instance-profile-entry-enabled-label']}")` },
+      { selector: `main .field-control:has-text("${S['instance-profile-model-enabled-off']}")` },
+      { selector: `main p:has-text("${S['instance-profile-model-enabled-hint']}")` },
+      { selector: `main p:has-text("${S['instance-profile-entry-enabled-note']}")` },
+    ],
+  },
+  {
+    // Brief 96 (96.22, state 5): the model profile whose Used by lists one
+    // disabled configuration (stub shadows=two, disabled=one): the (disabled) tag.
+    name: 'used-by-disabled',
+    set: 'session=admin&shadows=two&disabled=one',
+    hash: '#/profiles/model/Qwen3-27B',
+    probe: 'model-profile-used-by-narrow',
+    expect: [
+      { selector: 'table.used-by tbody tr >> nth=1', message: 'the Used by table has its rows (93.2)' },
+      { selector: `table.used-by td a:has-text("${S['instance-profile-model-disabled-tag']}")` },
+    ],
+  },
+  {
     name: 'about',
     // 18 AN.2 and AN.3: the framework's version and the operating system, read
     // again at every arrival, in one list of two rows. The host's engines and
@@ -8472,7 +8551,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
