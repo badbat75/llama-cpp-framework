@@ -163,6 +163,25 @@ name (muted or drop the folded line, only if users find it confusing); a fixed M
 names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
+### 34. Rename a configuration (user, 2026-12-16)
+
+The user's ruling of 2026-12-16 reverses the earlier "locked" name: a configuration's (Shadow's) `display-name`
+can be renamed after creation; `same-as` never changes. Design: ARCHITECTURE.md "Renaming a Shadow" (option A:
+the existing entry save `SetInstanceProfileModel` carries `display-name`; absent keeps the name; checks as at
+creation, unique case-insensitively against the profile's other entries; right `tune`; PROTOCOL unchanged; a
+running instance serves the new name after its restart, like any entry save; the gateway's list follows the
+render within its 5 s pull).
+
+- 34a manager: the rename in the entry save, with the refusals (service tests).
+- 34b bff: the key forwarded, 409 `profile-name-taken` and 422 `invalid-model-profile-id` with `field: "name"`.
+- 34c web UI (brief 91): the name as an editable field of the entry form, saved with Save, with the clients
+  warning; the model profile page's rename warnings (`model-profile-name-warning*`,
+  `model-profile-name-saved-restart`) are wrong since Shadows (a model profile rename moves no served name).
+- 34d docs: api contract, crates/bff/README.md, crates/README.md.
+
+Done when a configuration renamed on its page is served under the new name after the instance's restart, and
+every refusal names the field.
+
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
 The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which

@@ -5666,13 +5666,14 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit)
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit); the rename of a Shadow (user, 2026-12-16) designed, not built
 
 This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
 default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
 model's own settings (sampling, chat, speculation, source) exactly once and is a template, NO instance serves it directly;
 every time one is added to an instance profile a **Shadow** is created, with a name the user types at creation (what a
-client sees and selects; locked afterwards, no rename) and no model settings of its own; the render takes every model key from
+client sees and selects; locked afterwards in this ruling, renamable since the user's ruling of 2026-12-16, "Renaming a
+Shadow" below, while its link to the original stays fixed) and no model settings of its own; the render takes every model key from
 the original and the hardware keys (placement and memory) from the Shadow's entry; Shadows are not in the model profile list
 and not editable as model profiles, they are rows of the instance profile page ("Shadow of <original>") whose entry page edits
 the hardware keys as today; one original may have several Shadows in one instance profile (`Qwen4`, `Qwen4_v2`), each with its
@@ -5720,11 +5721,14 @@ model and instance profile draws skip every Shadow id too. An entry is still add
 `(p, s)`. Every path that writes an entry into another instance profile (today the copy branch of
 `write_new_instance_profile`, reached from the two copy verbs and a create with a `from`) draws a FRESH
 `<s>` and keeps its `same-as`, `display-name` and hardware keys; the carry list keeps naming the
-SOURCE's Shadow ids. `same-as` and `display-name` are not placement keys, so an entry save refuses
-them (`model-profile-stay-key`): the name is locked and the original cannot be re-pointed; the entry
-writers keep the two lines first when they rewrite the keys (`set_entry_keys`).
+SOURCE's Shadow ids. `same-as` is not a placement key, so an entry save refuses it
+(`model-profile-stay-key`): the original cannot be re-pointed. `display-name` was refused the same way
+(the name locked, user 2026-12-15) until the user's ruling of 2026-12-16: the entry save now takes it,
+judged by the name rules ("Renaming a Shadow" below). The entry writers keep the two lines first when
+they rewrite the keys (`set_entry_keys`).
 
-**Name rules.** The name is judged at creation only: the model id charset (`checks::model_profile_id`, letters, digits, `.-_`,
+**Name rules.** The name is judged at creation and, since 2026-12-16, at a rename (against the profile's
+OTHER entries: "Renaming a Shadow" below): the model id charset (`checks::model_profile_id`, letters, digits, `.-_`,
 `checks.rs:749`, what a client may type; refusal `invalid-model-profile-id`, an empty name included), and unique, ignoring
 case, among the names THIS instance profile already answers to (`profile_ids::check_names_unique`, key `profile-name-taken`):
 as built, the `display-name` of every entry, every entry id and every original (`same-as`) the profile holds
@@ -5770,7 +5774,8 @@ before and after, and the whole render is byte identical (above). A model listed
 the same name in both profiles: safe (above), and each keeps its own hardware as it has. Idempotent: after the pass every entry
 has `same-as`, so a second run finds nothing and writes nothing; an entry an older client adds later (no `same-as`) is converted
 at the next start. The same pass prunes the Shadows whose `same-as` names no pool section (a hand edit of the file). What the user feels: the entry page URL changes (its id is the Shadow's, not the model's), and a later rename of the
-model profile no longer renames what clients select (the name is locked, the user's rule).
+model profile no longer renames what clients select (the Shadow's name is its own; it was locked by the
+user's rule of 2026-12-15, and since 2026-12-16 it is renamed on the Shadow's entry, never through the model profile).
 
 **What Duplicate becomes.** The entry menu's Duplicate (brief 85, `create_model_profile` with `from` followed by an add;
 `instance-profile-duplicate-*`, `fe/src/strings/en_US.json:138-149`) is replaced by **Add another Shadow**: the same name
@@ -5831,7 +5836,7 @@ an entry of THIS instance profile, ignoring case, the same test the manager's `p
 the node: other instance profiles and model profile names are not consulted; the user may overtype it, the manager judges the
 result; no other automatic suffix anywhere; the charset hint is Duplicate's); "Add another Shadow" uses the same order. The WEB UI computes the suggestion from the rows it already holds (`GET .../instance/{p}` gives every entry's `name`), so no bff route or manager verb is added; the manager only enforces uniqueness and charset at the add (`profile-name-taken`), so a stale suggestion that lost a race is a keyed 409 shown on the name field, never a silent rename, the instance profile page lists Shadows as rows
 with their name and a "Shadow of <original>" line, the entry menu's Duplicate becomes "Add another Shadow", the entry page shows
-the name read-only and edits the hardware keys as today, the model profile list is untouched, the model profile page, from `shadows`, disables Delete (or shows the keyed refusal)
+the name read-only (editable since 2026-12-16, "Renaming a Shadow") and edits the hardware keys as today, the model profile list is untouched, the model profile page, from `shadows`, disables Delete (or shows the keyed refusal)
 and says which instance profiles hold Shadows of it, each a link, so the user removes them there first. `pai` takes the Shadow id where it takes an entry and a `--name`
 on the add.
 
@@ -5845,7 +5850,8 @@ Tags stay the original's.
 No new boundary, file, account or right: the same `tune`, the same bff session and `Origin` guards, the manager the only writer
 and judge (the bff relays refusals). What fails closed: a bad or taken name, a missing original or source, and any `from` that
 fails the entry checks write nothing (judged before the write, under `writing`); an entry the render cannot resolve renders
-nothing; a Shadow cannot change its original or name through any verb (`model-profile-stay-key`). A Shadow is no new engine
+nothing; a Shadow cannot change its original through any verb (`model-profile-stay-key`), and its name only
+through the entry save, judged there (2026-12-16). A Shadow is no new engine
 input: the engine reads the render only, and `same-as` never reaches it. Downgrade to a 14 manager: the file is kept and the
 Shadow entries render nothing (the models vanish from the instance; documented, not guarded).
 
@@ -5905,12 +5911,99 @@ harmless: the render and the gateway map serve a Shadow with no `display-name` u
 4. **web UI** (designer's brief first, replacing briefs 82, 84 and 85's parts). Check: the brief's tests and the UX check.
 5. **docs.** The contract, README, guides, the Duplicate text. Check: docs build.
 
+### Renaming a Shadow (user, 2026-12-16): designed, not built
+
+The user's ruling (2026-12-16, replacing "locked afterwards, no rename" of 2026-12-15): a Shadow's name (`display-name` in its
+entry `[<p>/<s>]`) can be changed after creation; its `same-as` stays fixed. What stands today (read in the code on
+2026-12-16): the entry save `set_instance_profile_model` (`crates/manager/src/manager/service.rs:4691`, `Action::Tune`, the
+pool text as revision) refuses `display-name` through `check_entry_values` (`service.rs:8908`: any non-placement key is
+`model-profile-stay-key`) and copies the entry's reserved lines from the file (`is_reserved_entry_key`, `service.rs:4742`,
+`:9944`); the add judges a name by `checks::model_profile_id` then `check_names_unique` against `profile_shadow_names`
+(`service.rs:4519-4522`, `:9927`).
+
+**Options.**
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. The entry save takes `display-name`** among its values; absent keeps the file's | Manager: one branch in `set_instance_profile_model` and a name helper; bff: the name refusals mapped on the save route; no new verb, transport, client method or `Backend` change | The "reserved keys never from the caller" rule splits: `same-as` stays refused by the unchanged `check_entry_values`, only `display-name` is lifted out before it. An older manager refuses the key (`model-profile-stay-key`), loud and nothing written | **Taken** |
+| B. A new verb `SetShadowName(profile, shadow, name)` with `As` form, as the three N3 name setters | Service, pipe, D-Bus, client trait on both transports, `pai-app` `Backend` and its stubs, PROTOCOL 16, a bff route `PUT .../models/{m}/name` through `names::rename` | No revision: a rename and a hardware save are two writes, so the page's entry revision moves under its open form and its next save is `stale-revision` unless the page re-reads | Rejected: more surface for the same check, and two writes where the page has one form |
+
+**Design (A).**
+
+- **Verb and wire.** `SetInstanceProfileModel(profile, model, values, revision)` unchanged in name, arguments and answer
+  (`Affected`), on both transports; `values` may now hold one `display-name` (key matched ignoring case, as `is_name_key`
+  matches it). Absent, the entry keeps its name, so `pai`'s placement (`crates/cli/src/cli.rs:3117`) and bench's sweep
+  (`entry_in`, `crates/app/src/bench/sweep.rs:1347`), which strip the name keys before they send, behave as today. PROTOCOL stays 15: no
+  method or shape changes, and the only skew outcome is the old manager's keyed refusal with nothing written.
+- **Checks, in order, under `writing`, before any write** (after today's profile lookup, revision compare and entry lookup):
+  the `display-name` value, if present, by `checks::model_profile_id` (refusal `invalid-model-profile-id`, an empty value
+  included: no verb removes a name), then by `check_names_unique` against the names of the profile's OTHER entries (every
+  other entry's id, `same-as` and `display-name`: `profile_shadow_names` with the renamed entry left out), refusal
+  `profile-name-taken`. Leaving out the entry itself lets a rename keep its own name in another letter case, or take its own
+  id or original, which `resolve_entry` already resolves to this entry alone. Then `check_entry_values` and
+  `check_entry_device_bound` on the remaining values, unchanged, so `same-as`, `Name`, `ServerProfile` and `InstanceProfile`
+  stay `model-profile-stay-key`. More than one `display-name` in one call: each judged, the last written (llama.cpp's
+  last-line-wins reading; only the pipe and the bus can send two). The charset bars control characters, `;` and `#`, so the
+  caller's text builds no extra line.
+- **Write.** `same-as` from the file, then `display-name` (the sent one, else the file's), then the values, in place
+  (`write_entry_section`): the entry keeps its position, so the render's order does not move. Same right as creating the
+  name (`Action::Tune`), one action record as today.
+- **bff.** `PUT /api/profiles/instance/{p}/models/{m}` `{values, revision}` unchanged in path and shape; `values` may hold
+  `"display-name"` (`values_of` already passes every string key). The failure mapping tries `names::name_refusal` first
+  (`crates/bff/src/names.rs:156`: 409 `profile-name-taken`, 422 `invalid-model-profile-id`, both with `field: "name"`), then
+  `write_failure` (`crates/bff/src/instance_pool.rs:1339`) as today. The answer's `revision` is the entry's after the write,
+  read back as today, so it moves with the name line. `{m}` is resolved before the write (`entry_id_of`); a page addressed by
+  the old NAME 404s after the rename, so the web UI keeps addressing an entry by its Shadow id.
+- **Effect.** The write re-renders every instance running the profile (`write_pool`): `models@<id>.ini` holds `[<new>]`
+  where it held `[<old>]`, every other byte the same. A running instance keeps serving the old name until it restarts: the
+  answer's `running` lists it (`drift_running_using_profile`, `service.rs:5196`), the entry page shows what it shows today
+  for any entry save that left a running instance behind ("Saved: restart {0} to apply.", `save-saved-restart-ids`, with the
+  restart offer's button, `fe/src/InstanceProfileModelEntry.tsx:1695`, `SaveBar.tsx:56`), and the instance's page its
+  pending restart from the launch digest. The rename joins that flow; no new state. Clients that selected the old name lose
+  it at that restart and must send the new one. **The gateway caches no name beyond its pull**: every 5 s
+  (`crates/gateway/src/run.rs:35`) it takes the manager's answer, whose models are read from the instance's render ON DISK
+  (`gateway_models`, `crates/manager/src/manager/gateway.rs:295`, mapped by `served_profiles`, `:269`). So within 5 s of the
+  save `/v1/models` lists the new name and drops the old, while the running engine still serves the old one: until the
+  restart, the old name is refused by the gateway and the new one is relayed and refused by the engine. The same window
+  exists today for any served-name change before a restart (an added or removed Shadow); it is closed by the restart the
+  page offers, and the designer's warning text should say clients must switch to the new name.
+- **What stays true.** A model profile rename (`set_model_profile_name`, `service.rs:3652`) changes the template's label only
+  and moves no served name (the render takes the Shadow's `display-name`; only a hand-edited nameless Shadow falls back to the
+  original's). The copy verbs carry the current name. bench.db records names at record time, so earlier runs keep the old
+  name. `resolve_entry` stops resolving the old name, so `pai` and `bench run` arguments that used it get
+  `no-instance-profile-model`.
+
+**Trust boundaries.** None new: the same bff session and `Origin` guards, the same `tune` right as the add that set the name,
+the manager the only judge. An attacker with `tune` could already remove and re-add a Shadow under any free name; the
+rename gives no more. What fails closed: a taken or invalid name, a stale revision, and `same-as` in the values, each with
+nothing written.
+
+**Slices (test first).**
+
+1. **manager.** The branch in `set_instance_profile_model` and the name helper. Check: service tests: a rename writes the
+   new `display-name` line, `same-as` and the hardware keys as sent, the entry in place; the render of an instance on the
+   profile holds `[new]` and no `[old]`, and the answer names a running instance; a save with no `display-name` keeps the
+   name; refused with nothing written: the name of another entry (other case), another entry's id, another entry's
+   original, an invalid charset, empty; allowed: the entry's own name in another case; `same-as` in the values still
+   `model-profile-stay-key`. No pipe or bus test: the wire is unchanged.
+2. **bff.** The save route's name mapping. Check: route tests with a stub client: `display-name` forwarded to the manager;
+   409 `profile-name-taken` and 422 `invalid-model-profile-id` with `field: "name"`; the answer's revision is the read-back
+   one.
+3. **web UI** (designer's brief first): the name an editable field of the entry page's form, saved by its Save, the restart
+   offer as today, a warning that clients must switch name. Check: the brief's tests and the UX check.
+4. **docs.** The api contract (`fe/briefs/api-contract.md`), `crates/bff/README.md` and `crates/README.md` where they say
+   the name is locked. Check: docs build.
+
+`pai` gets no rename command in this work (it can wait: the web UI is the request); its placement path neither sends nor
+loses the name.
+
 ### Questions only the user can answer
 
 1. **A later rename of the model profile.** Today a rename moves the name clients select; with locked Shadow names it does not,
    and a client must be given the new name by adding a new Shadow. Recommendation: accept (it is the ruling, and it protects the
    clients). No other open choice: the name scope, the delete rule and the migration follow from the ruling. The build
-   follows the recommendation.
+   follows the recommendation. Still true after the ruling of 2026-12-16: a model profile rename moves no served name; the
+   Shadow's own name is renamed on its entry ("Renaming a Shadow").
 2. **The overnight build decisions of 2026-12-16** (listed in afe791fd's message, taken while the user was away): the default
    name for a missing `name`, the wider name rule, the entry resolution and its `instance-profile-model-several`, `shadowOf`
    and `shadows` shapes. Recommendation: keep them (each fails closed: an ambiguous argument writes nothing).
@@ -5920,7 +6013,8 @@ harmless: the render and the gateway map serve a Shadow with no `display-name` u
 User, 2026-12-15: the template and Shadow model above. Architect: the Shadow is the instance profile entry itself (`same-as` and
 `display-name` in `[<p>/<s>]`), not a hidden `models.ini` section (one file, no reader of the pool to teach); the Shadow id
 unique on the node (no model profile, instance profile or other Shadow holds it), a copy drawing fresh ones (user, 2026-12-15); names unique per
-instance profile, charset of a model id, checked at creation; the render byte identical for today's shape, so the migration moves
+instance profile, charset of a model id, checked at creation (and at a rename since the user's ruling of 2026-12-16, which
+replaced "locked afterwards"); the render byte identical for today's shape, so the migration moves
 no digest; the delete of an original is refused while any Shadow of it exists (user, 2026-12-15, no cascade); Duplicate on the instance profile page
 becomes "Add another Shadow"; the verbs are one new add with `from`, two removed, PROTOCOL 15. Build (afe791fd, 2026-12-16,
 decisions of the build recorded in the sections above): a missing name defaults to the served name made charset-safe, then the

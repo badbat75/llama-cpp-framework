@@ -59,7 +59,7 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
 | Server profile | the file name, `server@<id>.ini` | `Name` in `[Server]` | `ServerProfile = <id>` in `instance-profiles.ini` |
 | Model profile | the section header in `models.ini`, `[<id>]` | `display-name` in that section (the template's label) | `same-as` of the Shadows; the sections of `model-tags.ini` |
 | Instance profile | the section header `[<id>]` in `instance-profiles.ini`, and the prefix of its entries `[<id>/<s>]` | `Name` in `[<id>]` | `InstanceProfile = <id>` in `instances.ini` |
-| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, never renamed | an argument of the entry verbs and routes |
+| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, renamed through the entry save (user, 2026-12-16; locked until then); its `same-as` never changes | an argument of the entry verbs and routes |
 | Instance | the section header in `instances.ini` | `Label` | none |
 
 - **The id rule.** A generated id is 8 lowercase hex digits drawn from 4 random bytes
@@ -78,7 +78,7 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
   (`profile_ids::check_name`). Names are unique ignoring case: per kind on the node for server, instance
   and model profiles (`check_names_unique`), on the node for instance labels (`instance-label-taken`),
   and per instance profile for Shadows (no name, entry id or `same-as` of the profile,
-  `profile_shadow_names`).
+  `profile_shadow_names`; a rename is judged against the profile's other entries only).
 - **Name and reference keys** (`profile_ids::NAME_KEYS`): the names `display-name` and `Name`, the
   references `ServerProfile` and `InstanceProfile`. With `same-as` they never reach an engine file
   (section 2.2).
