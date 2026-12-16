@@ -1,8 +1,9 @@
 // The instance page's Instance profile section (fe/briefs/26-instance-profiles.md,
-// 26.13), which replaces 17d's Server profile switch and the 17e Model profiles
-// section: the instance profile the instance runs, as a link, and a select of
-// every other instance profile with the button that writes the choice through
-// `PUT /api/instances/<id>/profile`. The pool is read when the section appears
+// 26.13, and brief 90a), which replaces 17d's Server profile switch and the 17e
+// Model profiles section: one select, "Profile in use", of every named instance
+// profile of the pool with the one the instance runs selected, the button that
+// writes the choice through `PUT /api/instances/<id>/profile`, and the link to
+// the profile the instance runs. The pool is read when the section appears
 // and again after each switch and each sign-in. A write answers the instances
 // that run the profile the record now names (`running`): the status says a
 // restart is needed (the page's own Restart is in its head). Every refusal
@@ -142,6 +143,19 @@ export function InstanceProfileSection({
   // The pool, undefined while the read is awaited.
   const [pool, setPool] = useState<ProfileIds | undefined>(undefined)
   const [chosen, setChosen] = useState('')
+  // The profile the last switch wrote, with the `current` it was written over:
+  // it stands for `current` until the page's list has caught up (90.5).
+  const [written, setWritten] = useState<{
+    was: string | null
+    profile: string
+  } | null>(null)
+  // The `current` the stand-in was last checked against: when the page's list
+  // moves to another profile, the stand-in is gone (90a review).
+  const [seenCurrent, setSeenCurrent] = useState(current)
+  if (seenCurrent !== current) {
+    setSeenCurrent(current)
+    setWritten(null)
+  }
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   // The rows the last switch left unapplied (30 N2.7): gone with the next one.
@@ -179,25 +193,34 @@ export function InstanceProfileSection({
   // Nothing is said while the first names read is awaited (28 V2a.3).
   const shownOf = (one: string): string =>
     nameOf(one) ?? (names.names === null ? '' : t('name-unread'))
-  const others =
-    pool !== undefined && 'ids' in pool
-      ? pool.ids.filter((one) => one !== current && nameOf(one) !== null)
-      : []
+  // The profile the instance runs now (90.5).
+  const running =
+    written !== null && written.was === current ? written.profile : current
+  const listed = pool !== undefined && 'ids' in pool ? pool.ids : []
+  const runsListed = running !== null && listed.includes(running)
+  const others = listed.filter((one) => one !== running && nameOf(one) !== null)
+  // The select is drawn only when another named profile is there to switch to
+  // (90.2 d).
+  const showSwitch = others.length > 0
   // The others that have no name: when none is left to offer, names-failed says
   // why (28 V2b.3).
   const unnamedOthers =
     pool !== undefined &&
     'ids' in pool &&
     names.names !== null &&
-    pool.ids.some((one) => one !== current && nameOf(one) === null)
+    listed.some((one) => one !== running && nameOf(one) === null)
   // The current profile's name is unread: names-failed and Read again sit under
-  // its link (28 V2b.2).
+  // the field (28 V2b.2).
   const currentUnread =
-    current !== null &&
+    running !== null &&
     pool !== undefined &&
     names.names !== null &&
-    nameOf(current) === null
-  const canSwitch = !busy && chosen !== ''
+    nameOf(running) === null
+  // The select shows the choice, else the profile the instance runs (90.1).
+  const shownChoice = chosen !== '' ? chosen : runsListed ? running : ''
+  // The button is on only for a different profile, and never while a write is
+  // in flight (90.3).
+  const canSwitch = !busy && chosen !== '' && chosen !== running
   // 56 RO.14: a head run clicked after the restart line and answered 2xx ends
   // it, both counters past the values the line was set with; a failed run
   // moves only `started`, and a run already in flight when the write answered
@@ -217,6 +240,7 @@ export function InstanceProfileSection({
     const result = await writeSwitch(id, profile, appNameOf)
     if (result.ok) {
       setChosen('')
+      setWritten({ was: current, profile })
       // Its own row is not shown: the status and the header's notice say it
       // (30 N3.5). A row for this instance: its settings did not apply, which
       // the switch's own words would hide (30 N2.8).
@@ -248,15 +272,12 @@ export function InstanceProfileSection({
   return (
     <section className="instance-server-switch">
       <h2>{t('instance-profile-title')}</h2>
-      {current !== null && pool !== undefined && (
+      {running !== null && pool !== undefined && !showSwitch && (
         <p>
-          <a href={instanceProfileHref(current)}>{shownOf(current)}</a>
+          <a href={instanceProfileHref(running)}>{shownOf(running)}</a>
         </p>
       )}
-      <NamesFailed
-        unread={currentUnread || (others.length === 0 && unnamedOthers)}
-      />
-      {others.length > 0 && (
+      {showSwitch && (
         <div className="field">
           <div className="field-label">
             <label htmlFor={`${fieldId}-control`}>
@@ -266,7 +287,7 @@ export function InstanceProfileSection({
           <div className="field-control">
             <select
               id={`${fieldId}-control`}
-              value={chosen}
+              value={shownChoice}
               aria-disabled={busy || undefined}
               aria-describedby={`${fieldId}-hint`}
               onChange={(e) => {
@@ -274,12 +295,16 @@ export function InstanceProfileSection({
                 setChosen(e.target.value)
               }}
             >
-              <option value="">{t('instance-profile-switch-choose')}</option>
-              {others.map((one) => (
-                <option key={one} value={one}>
-                  {nameOf(one)}
-                </option>
-              ))}
+              {!runsListed && (
+                <option value="">{t('instance-profile-switch-choose')}</option>
+              )}
+              {listed
+                .filter((one) => one === running || nameOf(one) !== null)
+                .map((one) => (
+                  <option key={one} value={one}>
+                    {shownOf(one)}
+                  </option>
+                ))}
             </select>
             <button
               id={`${fieldId}-switch`}
@@ -296,12 +321,20 @@ export function InstanceProfileSection({
             text={t('instance-profile-switch-hint')}
             open
           />
+          {running !== null && runsListed && (
+            <p>
+              <a href={instanceProfileHref(running)}>
+                {t('instance-profile-open')}
+              </a>
+            </p>
+          )}
         </div>
       )}
+      <NamesFailed unread={currentUnread || (!showSwitch && unnamedOthers)} />
       <p role="status" className="instance-server-switch-status">
         {statusWithNames(
           ended ? '' : status,
-          currentUnread || (others.length === 0 && unnamedOthers),
+          currentUnread || (!showSwitch && unnamedOthers),
           names.reading,
         )}
       </p>

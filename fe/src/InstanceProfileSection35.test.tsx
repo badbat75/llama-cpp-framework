@@ -118,7 +118,14 @@ async function profileSection(main: HTMLElement): Promise<HTMLElement> {
   })
   const s = h2.closest('section') ?? h2.parentElement
   expect(s, 'the profile section holds its heading').not.toBeNull()
-  await within(s as HTMLElement).findByRole('link', { name: 'Default profile' })
+  // The selected option of the select: findByText would also match an option
+  // that is not the one the instance runs.
+  await waitFor(() => {
+    const sel = within(s as HTMLElement).getByRole('combobox', {
+      name: en('instance-profile-switch-label'),
+    }) as HTMLSelectElement
+    expect(sel.selectedOptions[0]?.textContent).toBe('Default profile')
+  })
   return s as HTMLElement
 }
 
@@ -167,9 +174,11 @@ async function expectSwitchRefused(
   await switchToCoder(s, bff)
   expect(alertOf(s, sentence).textContent, 'the section alert').toBe(sentence)
   expect(
-    within(s).getByRole('link', { name: 'Default profile' }).textContent,
-    'the section keeps the profile it runs',
-  ).toBe('Default profile')
+    within(s)
+      .getByRole('link', { name: en('instance-profile-open') })
+      .getAttribute('href'),
+    'the section keeps the profile it runs: its open link leads to it',
+  ).toBe('#/profiles/instance/default')
 }
 
 // ── 35 P.6: the instance profile switch's port refusals ──────────────────

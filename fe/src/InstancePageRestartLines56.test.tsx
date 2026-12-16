@@ -176,7 +176,7 @@ function lines(s: HTMLElement): string[] {
 
 async function profileSection(main: HTMLElement): Promise<HTMLElement> {
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'Default profile' })
+  await within(s).findByText('Default profile')
   return s
 }
 

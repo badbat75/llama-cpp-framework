@@ -219,8 +219,9 @@ export const EN: Record<string, string> = {
   // 65535). `api-invalid-hostname` is the GUI's `client-unresolvable-host`
   // (crates/core/strings/en_US.toml), as every `api-` key copies it.
   'instance-profile-title': 'Instance profile',
-  'instance-profile-switch-label': 'Switch to',
-  'instance-profile-switch': 'Use this instance profile',
+  'instance-profile-switch-label': 'Profile in use',
+  'instance-profile-switch': 'Switch profile',
+  'instance-profile-open': 'Open this instance profile',
   'instance-profile-switch-choose': 'Choose an instance profile',
   'instance-profile-switch-hint':
     'The instance reads its instance profile when it starts.',

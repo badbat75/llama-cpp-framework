@@ -149,11 +149,12 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
-- 90a: the instance page's instance profile becomes one select "Profile in use" with a "Switch profile"
-  button that enables only on a different choice; no extra confirmation (90.1-90.8).
 - 90b: the instance profile page's table becomes Configuration | Model | Placement, folding below 640 px;
   "Shadow" becomes "configuration" on every page (90.9-90.18).
 - 90c: the same select for the server profile switch on the instance profile page (90.19-90.21).
+- 90d (designer, 90a review, coordinator's call): on the instance page the status line after a switch sits
+  inside the field's column, under the hint and above the "Open" link; the select gets a minimum width
+  (about 12rem, keeping max-width 100%); a smaller gap between the hint and the link.
 Later (designer, not planned yet): 90.22-90.25 (the server profile and count beside the select, section
 order, "Show log" on the state line, the "Save address" button under its controls).
 Later (designer, brief 89 review): at 320 px each instance profiles list row is three lines (name, server,

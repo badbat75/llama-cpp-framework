@@ -379,9 +379,16 @@ function instancePage(options: BffOptions = {}) {
   })
 }
 
-test('28 V2b.3: the instance page links its instance profile by the profile name, its href the id', async () => {
+test("28 V2b.3: the instance page shows its instance profile by the profile name, the open link's href the id", async () => {
   const { main } = instancePage()
-  const link = await within(main).findByRole('link', { name: PROFILE_NAME })
+  const select = (await within(main).findByRole('combobox', {
+    name: en('instance-profile-switch-label'),
+  })) as HTMLSelectElement
+  // The selected option reads the profile's name, never its id (90.1, case (a) of 90.2).
+  expect(select.selectedOptions[0]?.textContent).toBe(PROFILE_NAME)
+  const link = await within(main).findByRole('link', {
+    name: en('instance-profile-open'),
+  })
   expect(link.getAttribute('href')).toBe(instanceProfileHref(PROFILE_ID))
   expectNoId(main, PROFILE_ID)
 })
@@ -391,8 +398,11 @@ test('28 V2b.3: the instance page switch to an instance profile offers each prof
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-switch-label'),
   })) as HTMLSelectElement
-  // The page runs PROFILE_ID, which the switch leaves out (26.13).
-  expect(optionsOf(select)).toEqual([[OTHER_PROFILE_NAME, OTHER_PROFILE_ID]])
+  // The page runs PROFILE_ID: the select lists it too, selected (90.1).
+  expect(optionsOf(select)).toEqual([
+    [PROFILE_NAME, PROFILE_ID],
+    [OTHER_PROFILE_NAME, OTHER_PROFILE_ID],
+  ])
 })
 
 // ── The model entry page ────────────────────────────────────────────────

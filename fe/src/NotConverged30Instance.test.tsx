@@ -368,7 +368,15 @@ test('30 N3.5 (as N2.8 amends it): the profile switch with a row for this instan
       reply(200, { running: [], notConverged: [row('default')] }),
   })
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'office' })
+  await waitFor(() =>
+    expect(
+      (
+        within(s).getByRole('combobox', {
+          name: en('instance-profile-switch-label'),
+        }) as HTMLSelectElement
+      ).selectedOptions[0]?.textContent,
+    ).toBe('office'),
+  )
   choose(
     within(s).getByRole('combobox', {
       name: en('instance-profile-switch-label'),
@@ -396,7 +404,15 @@ test('30 N2.8: a row for another instance leaves the switch words and shows the 
       reply(200, { running: [], notConverged: [row('coder')] }),
   })
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'office' })
+  await waitFor(() =>
+    expect(
+      (
+        within(s).getByRole('combobox', {
+          name: en('instance-profile-switch-label'),
+        }) as HTMLSelectElement
+      ).selectedOptions[0]?.textContent,
+    ).toBe('office'),
+  )
   choose(
     within(s).getByRole('combobox', {
       name: en('instance-profile-switch-label'),

@@ -307,7 +307,14 @@ function sentPut(bff: ReturnType<typeof fakeBff>, path: string): unknown[] {
 /** The instance profile section of 26.13, with its link. */
 async function profileSection(main: HTMLElement): Promise<HTMLElement> {
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'Default profile' })
+  // The selected option of the select: findByText would also match an option
+  // that is not the one the instance runs.
+  await waitFor(() => {
+    const sel = within(s).getByRole('combobox', {
+      name: words('instance-profile-switch-label'),
+    }) as HTMLSelectElement
+    expect(sel.selectedOptions[0]?.textContent).toBe('Default profile')
+  })
   return s
 }
 
@@ -367,18 +374,25 @@ async function saveAddress(
 
 // ── 26.13: the instance profile section ───────────────────────────────────
 
-test('26.13: the page has a section named instance-profile-title that names the instance profile it runs as a link to that profile, and no section named instance-server-title and none named instance-models-title', async () => {
+test('26.13: the page has a section named instance-profile-title that names the instance profile it runs in its select, with an open link to that profile (90.1), and no section named instance-server-title and none named instance-models-title', async () => {
   const { main } = await instanceLoaded()
   const s = await profileSection(main)
   const h2 = within(s).getByRole('heading', {
     level: 2,
     name: words('instance-profile-title'),
   })
-  const link = within(s).getByRole('link', { name: 'Default profile' })
-  expect(before(h2, link), 'the link is under the heading').toBe(true)
+  const sel = profileSelect(s)
+  const link = within(s).getByRole('link', {
+    name: words('instance-profile-open'),
+  })
+  expect(before(h2, sel), 'the select is under the heading').toBe(true)
+  expect(
+    sel.selectedOptions[0]?.textContent,
+    'the select shows the instance profile it runs',
+  ).toBe('Default profile')
   expect(
     link.getAttribute('href'),
-    'the link leads to that instance profile',
+    'the open link leads to that instance profile',
   ).toBe('#/profiles/instance/default')
   // The 17d and 17e sections go (26.13 "What goes"): the page has no Server
   // profile section and no Model profiles section any more. The two headings
@@ -393,31 +407,31 @@ test('26.13: the page has a section named instance-profile-title that names the 
   }
 })
 
-test('26.13: the Switch to field is named instance-profile-switch-label, lists every other instance profile of the pool by id alone with the one it runs left out, is described by instance-profile-switch-hint, keeps its button switched off until a choice, and for it the page reads the pool, writes nothing, and reads the model profiles of 17e never', async () => {
+test('26.13: the Profile in use select is named instance-profile-switch-label, lists every named instance profile of the pool with the one it runs selected (90.1), is described by instance-profile-switch-hint, keeps its button switched off until a choice, and for it the page reads the pool, writes nothing, and reads the model profiles of 17e never', async () => {
   const { bff, main } = await instanceLoaded()
   const s = await profileSection(main)
   const select = profileSelect(s)
   const button = profileButton(s)
-  const link = within(s).getByRole('link', { name: 'Default profile' })
-  expect(before(link, select), 'the field follows the link').toBe(true)
+  const link = within(s).getByRole('link', {
+    name: words('instance-profile-open'),
+  })
   expect(before(select, button), 'the button follows the select').toBe(true)
+  expect(before(button, link), 'the open link follows the button').toBe(true)
+  // 90.1: every named profile of the pool, the one it runs included, in the
+  // pool's order; the one it runs is the selected option.
   expect(
     [...select.options].map((o) => o.value),
-    'the choice with no value, then every other instance profile of the pool, the one it runs left out',
-  ).toEqual(['', 'coder', 'lab'])
+    'every named profile of the pool, the one it runs included, in the pool order',
+  ).toEqual(['default', 'coder', 'lab'])
   expect(
-    text(select.options[0]!),
-    'the first option is a sentence, not an empty box (IP6f review R17)',
-  ).toBe(en('instance-profile-switch-choose'))
+    select.selectedOptions[0]?.value,
+    'the one the instance runs is selected',
+  ).toBe('default')
   // 28 V2b.3: each option is its profile's name, valued by its id (26.6).
   expect(
-    [...select.options].slice(1).map((o) => text(o)),
+    [...select.options].map((o) => text(o)),
     'each option is its name, as 26.6 R8 rules for the select this copies',
-  ).toEqual(['Coder profile', 'Lab profile'])
-  expect(
-    [...select.options].slice(1).map((o) => o.value),
-    'each option is valued by its id',
-  ).toEqual(['coder', 'lab'])
+  ).toEqual(['Default profile', 'Coder profile', 'Lab profile'])
   expect(
     [...select.options].map((o) => text(o)).join(' '),
     'no option names a port',
@@ -443,8 +457,9 @@ test('26.13: the field shows only when another instance profile exists: a pool o
   const { main } = await instanceLoaded({
     instanceProfiles: [POOL[0]!],
   })
-  const s = await profileSection(main)
-  within(s).getByRole('link', { name: 'Default profile' })
+  // No select here: the link to the one profile is what the section waits on.
+  const s = await section(main, 'instance-profile-title')
+  await within(s).findByRole('link', { name: 'Default profile' })
   expect(
     within(s).queryByRole('combobox'),
     'no select when there is nothing to switch to',
@@ -482,8 +497,8 @@ test('26.13: the switch sends PUT .../profile with the chosen id alone, and on t
     sentence,
   )
   expect(
-    text(await within(s).findByRole('link', { name: 'Coder profile' })),
-    'the section names the instance profile it now runs',
+    profileSelect(s).selectedOptions[0]?.textContent,
+    'the select shows the instance profile it now runs',
   ).toBe('Coder profile')
   await waitFor(() =>
     expect(
@@ -543,9 +558,11 @@ test('26.13: the refusals go in the section alert by their own words and the sec
     await flushTasks(6)
     expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
     expect(
-      text(within(s).getByRole('link', { name: 'Default profile' })),
-      `${sentence}: the section keeps the profile it runs`,
-    ).toBe('Default profile')
+      within(s)
+        .getByRole('link', { name: words('instance-profile-open') })
+        .getAttribute('href'),
+      `${sentence}: the section keeps the profile it runs (its open link)`,
+    ).toBe('#/profiles/instance/default')
     cleanup()
   }
   const signed = await instanceLoaded({

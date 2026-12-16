@@ -1155,13 +1155,13 @@ const TAB_PATH_INSTANCE = [
   // instances of this fixture have no tag, so the field shows no chip).
   about(en('instance-tags-own')),
   en('instance-tag-add'),
-  // 26.13: the Instance profile section: the link of the profile the instance
-  // runs, then the switch to another one (the fixture's pool has a second
-  // profile). The button is switched off until a profile is chosen, and keeps
-  // its stop.
-  'default',
+  // 26.13, 90.7: the Instance profile section: the select (the profile the
+  // instance runs is selected; the fixture's pool has a second profile), its
+  // button, then the open link. The button is switched off until another
+  // profile is chosen, and keeps its stop.
   en('instance-profile-switch-label'),
   en('instance-profile-switch'),
+  en('instance-profile-open'),
   // 26.14, 66c: the Address section, the page's last: the Bind choice, the
   // Port group's Dynamic box and input, then Save address. The helper lists
   // both radios of the choice (it does not model the browser's one stop per

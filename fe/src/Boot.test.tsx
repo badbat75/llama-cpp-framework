@@ -1047,7 +1047,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   // 17d.6a switch to another one (the fake's pool has `default` free, so the
   // select and its button are there).
   const profileLink = within(main).getByRole('link', {
-    name: 'default',
+    name: en('instance-profile-open'),
   })
   const profileSelect = within(main).getByRole('combobox', {
     name: en('instance-profile-switch-label'),
@@ -1092,9 +1092,9 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['Start at boot', bootBox(main)],
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
-    ['Instance profile link', profileLink],
     ['Instance profile switch', profileSelect],
     ['Instance profile switch button', profileSwitch],
+    ['Instance profile open link', profileLink],
   ]
   expect(names(expected)).toEqual(expected.map(([n]) => n))
 
@@ -1115,9 +1115,9 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['boot Sign in', bootSignIns(main)[0]!],
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
-    ['Instance profile link', profileLink],
     ['Instance profile switch', profileSelect],
     ['Instance profile switch button', profileSwitch],
+    ['Instance profile open link', profileLink],
   ]
   expect(names(expected)).toEqual(expected.map(([n]) => n))
 })

@@ -531,6 +531,52 @@ const STATES = [
     ],
   },
   {
+    // Brief 90, slice 90a (90.1, 90.2 a, 90.3, 90.7, 90.8): the instance page's
+    // Instance profile section at rest. The select labelled "Profile in use"
+    // shows `default` (the profile the instance runs), the button is off, and
+    // the link to the profile sits under the hint. No p above the field holds
+    // only a link (the name line is gone). The probe reads both widths.
+    name: 'instance-profile-switch',
+    set: 'session=admin',
+    hash: '#/instances/default',
+    probe: 'instance-profile-switch',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: 'h2', text: S['instance-profile-title'] },
+      { selector: `main label:has-text("${S['instance-profile-switch-label']}")` },
+    ],
+  },
+  {
+    // Brief 90, slice 90a (90.5, 90.8): the switch of the instance page. The
+    // select is set to `coder` (the value setter of the prototype, then a
+    // bubbling change), the button is pressed, the status line reads the
+    // switch's words for `coder`, and the select still shows `coder` with the
+    // button off. The stub records the write, so the page's next read agrees.
+    name: 'instance-profile-switch-done',
+    set: 'session=admin',
+    hash: '#/instances/default',
+    probe: 'instance-profile-switch-done',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: 'h2', text: S['instance-profile-title'] },
+    ],
+    opens: [
+      { wait: `main label:has-text("${S['instance-profile-switch-label']}")` },
+      {
+        script: () => {
+          const sel = document.querySelector('main section.instance-server-switch select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'coder')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      {
+        click: `main button:has-text("${S['instance-profile-switch']}")`,
+        then: `main p[role="status"]:text-is("${S['instance-profile-switched']?.replace('{0}', 'coder')}")`,
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6f (26.14, the brief's item 15): the instance page's
     // address section, on the record that names its host and port (stub.py
     // `hostname`/`port`). The markers name the keys 26.14 adds: absent from the
@@ -5749,6 +5795,87 @@ async function navInstanceLine(page) {
   )
 }
 
+/** Brief 90, slice 90a (90.2 a, 90.7, 90.8): the switch at rest. The labelled
+ *  select shows the profile the instance runs, the button is off, the open
+ *  link leads to the profile, and at 320 px the section does not scroll
+ *  sideways. */
+async function instanceProfileSwitch(page, width) {
+  return page.evaluate(
+    (args) => {
+      const [label, button, open, title, narrow] = args
+      const found = []
+      const head = [...document.querySelectorAll('main h2')].find(
+        (h) => (h.textContent ?? '').trim() === title,
+      )
+      const section = head?.closest('section')
+      if (!section) return ['instance profile: no section under its heading']
+      const sel = [...section.querySelectorAll('select')].find(
+        (s) => (s.labels?.[0]?.textContent ?? '').trim() === label,
+      )
+      if (!sel) return ['instance profile: no select labelled by the switch label']
+      const shown = sel.selectedOptions[0]?.textContent?.trim() ?? ''
+      if (shown !== 'default') found.push(`instance profile: the select shows "${shown}", not default`)
+      const btn = [...section.querySelectorAll('button')].find(
+        (b) => (b.textContent ?? '').trim() === button,
+      )
+      if (!btn || btn.getAttribute('aria-disabled') !== 'true') {
+        found.push('instance profile: the switch button is not aria-disabled at rest')
+      }
+      const link = [...section.querySelectorAll('a')].find(
+        (a) => (a.textContent ?? '').trim() === open,
+      )
+      if (!link || link.getAttribute('href') !== '#/profiles/instance/default') {
+        found.push('instance profile: no open link to the profile under the hint')
+      }
+      const loneLink = [...section.querySelectorAll('p')].some(
+        (p) => p.querySelector('a') !== null && p.closest('.field') === null,
+      )
+      if (loneLink) found.push('instance profile: a p above the field holds only a link')
+      if (narrow && section.scrollWidth > section.clientWidth) {
+        found.push('instance profile: the section scrolls sideways at 320 px')
+      }
+      return found
+    },
+    [
+      S['instance-profile-switch-label'],
+      S['instance-profile-switch'],
+      S['instance-profile-open'],
+      S['instance-profile-title'],
+      width === 320,
+    ],
+  )
+}
+
+/** Brief 90, slice 90a (90.5, 90.8): after the switch, the select shows the
+ *  profile written, `coder`, and the button is off again. */
+async function instanceProfileSwitchDone(page, width) {
+  return page.evaluate(
+    (args) => {
+      const [label, button, title] = args
+      const found = []
+      const head = [...document.querySelectorAll('main h2')].find(
+        (h) => (h.textContent ?? '').trim() === title,
+      )
+      const section = head?.closest('section')
+      if (!section) return ['instance profile: no section under its heading']
+      const sel = [...section.querySelectorAll('select')].find(
+        (s) => (s.labels?.[0]?.textContent ?? '').trim() === label,
+      )
+      if (!sel) return ['instance profile: no select after the switch']
+      const shown = sel.selectedOptions[0]?.textContent?.trim() ?? ''
+      if (shown !== 'coder') found.push(`instance profile: after the switch the select shows "${shown}", not coder`)
+      const btn = [...section.querySelectorAll('button')].find(
+        (b) => (b.textContent ?? '').trim() === button,
+      )
+      if (!btn || btn.getAttribute('aria-disabled') !== 'true') {
+        found.push('instance profile: the switch button is on after the switch')
+      }
+      return found
+    },
+    [S['instance-profile-switch-label'], S['instance-profile-switch'], S['instance-profile-title']],
+  )
+}
+
 /** The probes, by the name a state's `probe` gives. */
 /** 38 S.12 (amended in the 38S review): the Search results' rows. The list never
  *  scrolls sideways (an id with no break point breaks), every chevron is inside
@@ -7375,6 +7502,8 @@ async function copyPanelBox(page, width) {
 }
 
 const PROBES = {
+  'instance-profile-switch': instanceProfileSwitch,
+  'instance-profile-switch-done': instanceProfileSwitchDone,
   'placement-default': placementDefault,
   'placement-long': placementLong,
   'tile-failure-clamp': tileFailureClamp,
@@ -7459,7 +7588,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&copygone=0&inst=active&key=withheld&pool=short&placement=default&removable=0&unfit=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

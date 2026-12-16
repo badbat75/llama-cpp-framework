@@ -121,6 +121,11 @@ STATE = {
     # answers GET /api/profiles/names 503, so the names store keeps none.
     "names": "ok",
     "inst": "active",
+    # Brief 90 slice 90a (the states `instance-profile-switch` and
+    # `instance-profile-switch-done` of check.js): the instance profile the
+    # `default` instance runs. `PUT /api/instances/<id>/profile` records the
+    # profile written, and the next `GET /api/instances` answers it.
+    "iprofile": "default",
     "key": "withheld",
     "list": "one",
     "tags": "few",
@@ -1860,7 +1865,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
             # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.
@@ -2522,10 +2527,12 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 26 slice IP6f (26.13, fe/briefs/api-contract.md IP4d, the state
         # `instance-page` of check.js): the instance profile switch of the
         # instance page. The body is `{"instanceProfile": <id>}` and the answer
-        # is the affected answer. The check reads the section and never presses
-        # the verb, so the record stays: `running` is empty, as the stub starts
-        # nothing.
+        # is the affected answer. Brief 90 slice 90a (the state
+        # `instance-profile-switch-done`): the record takes the profile written,
+        # so the next read of the instance names it. `running` is empty, as the
+        # stub starts nothing.
         if p.startswith("/api/instances/") and p.endswith("/profile"):
+            STATE["iprofile"] = json.loads(body or b"{}").get("instanceProfile", STATE["iprofile"])
             return self.json(200, {"running": [], "notConverged": []})
         # Brief 26 slice IP6f (26.14, the state `instance-address` of check.js):
         # the address save. The body is `{"hostname", "port"}` and the answer is
