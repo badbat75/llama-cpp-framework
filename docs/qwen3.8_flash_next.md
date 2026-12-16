@@ -6,7 +6,7 @@ gpus: [AMD Radeon AI PRO R9700, NVIDIA GeForce RTX 4070 SUPER]
 models: [Qwen3.8-Flash-Next, Swift-Qwen3.8-Flash-Next]
 platforms: [windows, linux]
 llama-cpp: v0.6.0 to v0.8.0
-updated: 2026-11-04
+updated: 2026-12-16
 ---
 
 # Qwen3.8-Flash-Next: configuration reference (draft)
@@ -39,7 +39,7 @@ Every figure from v0.8.0, and every recorded one from v0.7.0 except campaign `fl
 comes from a build carrying patches the bundled build does not have:
 the FlashAttention band on RDNA4 and the backend sampler probe, and on all but the earliest v0.7.0 campaigns host buffers pinned for every runtime. v0.5.0 and v0.6.0 figures predate them; a figure read by hand on v0.7.0 does not record its build, so it may
 or may not have carried them. How far the figures move is open, above all with drafts
-([section 7](#7-windows), [section 9](#9-not-yet-measured-placeholders)).
+([section 7](#7-windows), [section 10](#10-not-yet-measured-placeholders)).
 
 ## 1. Model facts
 
@@ -123,7 +123,7 @@ method, the campaigns, the full comparison and [this model profile's figures](#t
 | `n-cpu-moe` | `16`: the lowest that leaves ~500 MB free on each card | below that margin hipBLASLt's workspace runs short on the first real prompt, which a 5-token test does not show |
 | `ctx-size` | `131072` | 262144 prefills 14 to 17% slower and decodes 4 to 8% slower on short prompts ([section 3](#3-quant-and-where-the-experts-live)) |
 | `no-host` | `true`, with `op-offload false` | the CPU repacks what it can: prefill 416 and 419 against 383 and 382, decode the same (campaign `flash-next-no-host-20261016`) |
-| `load-mode` | `none` whenever experts sit in RAM, set explicitly; on *Windows*, `mmap` with part of the experts on the card | *Windows*, every expert in RAM: `mmap` decodes up to 12.5% (R9700) and 25 to 39% (RTX 4070 SUPER) slower. *Linux*: `none` 25.6 ±0.1, `mmap` 23.9 ±2.6. A partial `n-cpu-moe` needs `mmap` on *Windows* ([section 8](#8-choices-that-look-better-than-they-measure)) |
+| `load-mode` | `none` whenever experts sit in RAM, set explicitly; on *Windows*, `mmap` with part of the experts on the card | *Windows*, every expert in RAM: `mmap` decodes up to 12.5% (R9700) and 25 to 39% (RTX 4070 SUPER) slower. *Linux*: `none` 25.6 ±0.1, `mmap` 23.9 ±2.6. A partial `n-cpu-moe` needs `mmap` on *Windows* ([section 9](#9-choices-that-look-better-than-they-measure)) |
 | `ubatch-size` | `512` | `768` buys 3% of prefill, decodes slower and halves the R9700's margin (campaign `flash-next-ubatch768-linux-20261021`). With `q8_0` at `n-cpu-moe 14`, `1024` and `2048` do not load |
 | `spec-type` | `ngram-map-k`, `size-m 64` | code 61 to 65 t/s against 28.6 with none; prose reasoning 40.0 ±1.6 against 29.4 ±1.3 (IQ3_XXS, v0.6.0) |
 
@@ -508,7 +508,21 @@ the output is byte-identical. These prompts accept no draft, and the band's gain
 an accepted draft. The runs that accept drafts, the `flash-next-mtp-*` and `swift-flash-next-*` campaigns, all carried
 it and have no leg without it, so their figures may not hold on the bundled v1.0.0.
 
-## 8. Choices that look better than they measure
+## 8. On Strata
+
+Strata, a separate engine (not llama.cpp), serves this model on the same two cards. Its settings and figures are on the
+[Strata page](strata.md), not in bench.db, and are not compared with the rows above: the method and the engine differ.
+
+**Layer split 22 with the chipset card first, and the MTP drafter at `SPEC=4`.** On three cold 43.8k-token runs with one
+stream (IQ3_S, 2026-11-10): decode 104 to 112 tok/s, and a prompt read of about 2,950 tok/s on the second and third.
+Over a day of production traffic (2026-11-26 to 27, Strata 0.2.22): decode median 93.3 tok/s, 69.9% of drafts accepted,
+98.6% of the input tokens from the conversation cache.
+
+**Two conversations at once:** `PARALLEL=2` with `--batch-mtp` and `ENV_STRATA_PIPED_MTP=1` gave 52 to 69 tok/s each, against
+30 to 46 without them (late October 2026, real client). The GPU queue settings that stopped the driver's evictions are
+on the [card page](amd_ai_pro_r9700.md#1-runtime-prerequisites).
+
+## 9. Choices that look better than they measure
 
 | option | result |
 | --- | --- |
@@ -521,7 +535,7 @@ it and have no leg without it, so their figures may not hold on the bundled v1.0
 | `load-mode none` with part of the experts on the card, on *Windows* | aborts right after the weight upload (`ROCm error: unspecified launch failure`, 4 of 4 runs); *Linux* runs it fine. Use `mmap` there |
 | `mmap` with every expert in RAM | llama.cpp warns about it, and on *Windows* decode drops by up to 12.5% on the R9700 and 25 to 39% on the RTX 4070 SUPER |
 
-## 9. Not yet measured (placeholders)
+## 10. Not yet measured (placeholders)
 
 | parameter | current value | question | result |
 | --- | --- | --- | --- |

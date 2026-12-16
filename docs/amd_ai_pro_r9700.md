@@ -6,7 +6,7 @@ gpus: [AMD Radeon AI PRO R9700]
 models: []
 platforms: [windows, linux]
 llama-cpp: v0.5.0 to v0.8.0
-updated: 2026-11-25
+updated: 2026-12-16
 ---
 
 # AMD Radeon AI PRO R9700: configuration reference
@@ -45,6 +45,8 @@ steps on upstream's tile kernel. How far the figures move is open ([section 7](#
 | `ROCBLAS_USE_HIPBLASLT` | unset | needed only without the staged runtime |
 | `HSA_USERPTR_FOR_PAGED_MEM` + `HSA_SVM_FOR_PAGED_MEM` (Linux) | both `0`: the launch exports them, from `RocmHostMemoryGtt` unset | paged host memory as a userptr or SVM mapping sits on the kernel LRU, so compaction and reclaim move it, and each move suspends every GPU queue of the process |
 | llama.cpp | v0.4.1 or later | carries [upstream's gfx1201 FlashAttention tuning](https://github.com/ggml-org/llama.cpp/pull/28102): prefill 805 t/s at 93.6k, 442 without |
+| `GPU_PINNED_MIN_XFER_SIZE=1000000` (Strata's engine, Linux, a discrete card) | set in Strata's `strata.conf`; its engine sets it only on its integrated GPUs | a pageable copy of 1 MiB or more takes the runtime's pin-in-place path, which evicts every GPU queue of the process on each request; with it those per-request evictions stopped (2026-11-24, not in bench.db; [Strata](strata.md#2-settings)) |
+| `transparent_hugepage` (Linux) | `madvise` (the value read on the box, 2026-11-24) | a THP compaction stalled one Strata request for 1,037 ms (2026-11-19); `never` was set and the GPU pauses went on with it off (page migration, not THP), so `madvise` was kept |
 | driver | 26.9.2 or later, once released | from 26.5.1 on, a card driving no display has its VRAM purged after ~10 s idle, followed by a TDR |
 
 ## 2. Device facts
@@ -57,6 +59,7 @@ steps on upstream's tile kernel. How far the figures move is open ([section 7](#
 - **The advertised PCIe link can mislead.** The card always reports Gen5 x16, the link to its own
   internal switch. Measure the real one with `tools\pcie-bench`. It matters for model load, snapshot
   restore and `split-mode tensor`.
+- **The chipset card's link can train at x2.** On the previous board the second card sat behind the CPU-chipset uplink, which trained at x2 on some Linux boots: 3.5 GB/s host to device against 7.0 at x4 (kernel line `available PCIe bandwidth ... limited by 16.0 GT/s PCIe x2 link`, 2026-11-10). Check each boot with `journalctl -k -b | grep 'available PCIe bandwidth'`; Strata's start log prints its own `PCIe probe`. The same probe read 3.3 to 3.6 GB/s on Windows boots of 2026-11-07 and 2026-11-09. From 2026-12-09 both cards sit on the CPU's Gen5 x8 slots.
 - **A decode step is mostly kernels** (*Linux*, v0.7.0, on the tile kernel). Tracing the 27B Q8_0 at 72k and 150k tokens, the Q8_0 GEMV takes 61
   to 73% of kernel time and FlashAttention the rest, growing with the context. Power stays at 212 to
   216 W of 300, so the headroom is in the kernels, not the power limit.

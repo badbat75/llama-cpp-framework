@@ -1,6 +1,6 @@
 ---
 name: write-docs
-description: Create, rewrite or update a guide in docs/ (a card or model page, or a change from a new benchmark campaign) so it reads as one complete review, not a log of additions. Use when asked to write, document, review or simplify documentation, to add measured findings to a guide, or to turn benchmark results into a page.
+description: Create, rewrite or update a guide in docs/ (a card, model or engine page, or a change from a new benchmark campaign) so it reads as one complete review, not a log of additions. Use when asked to write, document, review or simplify documentation, to add measured findings to a guide, or to turn benchmark results into a page.
 ---
 
 # Writing the guides: one complete review

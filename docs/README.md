@@ -1,7 +1,7 @@
 ---
 title: Documentation
 type: reference
-updated: 2026-11-14
+updated: 2026-12-16
 ---
 
 # Documentation
@@ -25,6 +25,12 @@ written is in [AGENTS.md](AGENTS.md). For easier reading, the same pages are on 
 | [Qwen3.8-27B](qwen3.8_27b.md) | dense, embedded MTP head; the R9700 with the RTX 4070 SUPER, two R9700s (layer and tensor split, two requests at once) | llama.cpp v0.5.0 to v0.8.0 |
 | [Qwen3.8-Flash-Next](qwen3.8_flash_next.md) | MoE (`qwen4exp`), experts in RAM, MoE cache, drafters; the same machines; the Swift fine-tune on two R9700s (layer against tensor split) | llama.cpp v0.6.0 to v0.8.0 |
 
+## Engines (`type: engine`)
+
+| page | covers |
+| --- | --- |
+| [Strata](strata.md) | the inference engine that is not llama.cpp: Qwen3.8-Flash-Next, Qwen4-35B-A3B and Inkling-2-Mini on the two R9700s (Linux, Windows in part); Strata 0.2.7 to 0.2.31, no `llama-cpp` key, nothing in bench.db |
+
 ## References (`type: reference`)
 
 | page | covers |
@@ -36,4 +42,4 @@ written is in [AGENTS.md](AGENTS.md). For easier reading, the same pages are on 
 | [Building on macOS](build-macos.md) | the whole macOS build, every phase (Apple Silicon, untested) |
 | [Benchmarks](../benchmarks/README.md) | bench.db, the versioned method (`standard-<X.Y>`), the shipped prompts, how to query |
 
-New pages start from [templates/](templates/) (`gpu.md`, `model.md`).
+New pages start from [templates/](templates/) (`gpu.md`, `model.md`, `engine.md`).

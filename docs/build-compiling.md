@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the framework
 type: reference
-updated: 2026-11-28
+updated: 2026-12-16
 ---
 
 # Compiling llama.cpp and the framework
@@ -585,6 +585,29 @@ The packages do not use the copy: `xtask package` stages the framework's executa
 
 **`cargo test` on Linux has 6 expected failures.** Their fixtures are Windows paths (`C:\m\x.gguf`),
 which `std::path` does not split on Linux. The code under test is not at fault.
+
+## Strata engine build
+
+[Strata](strata.md) has its own CMake build on the same dist and the same compiler cache. Its measured build findings are
+the reasons for the `[strata]` defaults that `xtask` will carry (planned in [ARCHITECTURE.md](../ARCHITECTURE.md), not built).
+
+- **Plain LTO does not link.** `CMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` with the host GCC and the HIP clang fails at the link
+  of `strata` (`ld.lld: undefined symbol`, 2026-11-19, Strata 0.2.16): the GCC LTO objects are not the LLVM bitcode lld reads.
+  The route that links compiles the host code with the dist's clang, adds `-flto=thin` and `-fuse-ld=lld` to the HIP
+  compiles through a CMake project include, and uses `llvm-ar` and `llvm-ranlib`. CUDA keeps the plain flag: `check_ipo_supported(LANGUAGES CUDA CXX)` said yes with nvcc 13.5 and a GNU host
+  (2026-11-19); the CUDA build itself was not measured, so whether it gains is open.
+- **A reconfigure keeps the old flag.** A `-D` writes a cache entry, so a configure without it keeps `ON` until the `b`, `bv`
+  and `bh` trees are wiped. The same holds for the sccache launchers.
+- **sccache's idle timeout and a hang.** The sccache server exits after 600 s idle, and a multi-architecture HIP object
+  compiles for longer: the client then compiles locally, with only a warning. `SCCACHE_IDLE_TIMEOUT=0` (the table above) is the
+  cure. On objects of about 100 MB the client and server also hung once (ninja stopped at 127 of 134 for 22 minutes, sccache
+  0.19.0; the cause is in sccache's server, not reproduced). The client-side mode and the 100 MB frame of the table above
+  were the cure, and the build finished green.
+- **Production medians, not a controlled A/B.** Decode medians from the serve log: 94.2 tok/s on the older engine with THP on (2026-11-16 to 19, 14,765 requests) and 97.2 on the ThinLTO engine with THP off (2026-11-19, 96 requests). The source's text quotes 98.8 (+4.9%) where its own table says 97.2; the table is used here.
+- **Crash loop under ThinLTO (open).** On 2026-11-19 a ThinLTO engine had 6 of 12 starts in 55 minutes end with
+  `illegal memory access (700)`. The engine before it had none in 2.7 days, and older builds showed the same signature. With
+  transparent huge pages set to `never` the next 27 minutes were clean, too few to tell the causes apart. Not settled: the
+  rollback is the non-LTO build.
 
 ## Source map
 
