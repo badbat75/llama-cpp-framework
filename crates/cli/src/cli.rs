@@ -1993,6 +1993,13 @@ fn show_lines_for(
         ),
     );
     row(
+        "MoeCacheDirectIo:",
+        cfg.moe_cache_direct_io.map_or_else(
+            || "default (llama.cpp decides)".into(),
+            |v| if v { "on".into() } else { "off".to_string() },
+        ),
+    );
+    row(
         "CudaAllreduce:",
         cfg.cuda_allreduce
             .clone()

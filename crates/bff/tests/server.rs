@@ -161,7 +161,7 @@ const KEY_B: [u8; 16] = [
 const SHIPPED: &str = include_str!("../../core/defaults/server@default.ini");
 
 /// Every `[Server]` key `server_cfg::from_text` reads.
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 23] = [
     "Port",
     "Hostname",
     "Threads",
@@ -171,6 +171,7 @@ const KEYS: [&str; 22] = [
     "Devices",
     "RocblasUseHipblaslt",
     "RocmHostMemoryGtt",
+    "MoeCacheDirectIo",
     "CudaAllreduce",
     "NcclSocketIfname",
     "CudaDisableGraphs",
@@ -1531,6 +1532,7 @@ Devices = CUDA0,ROCm1
 ModelsDir = /srv/models
 RocblasUseHipblaslt = false
 RocmHostMemoryGtt = false
+MoeCacheDirectIo = true
 CudaAllreduce = NCCL
 NcclSocketIfname = eth0
 CudaDisableGraphs = true
@@ -1559,6 +1561,7 @@ Unknown = 7
             "Devices": "CUDA0,ROCm1",
             "RocblasUseHipblaslt": "off",
             "RocmHostMemoryGtt": false,
+            "MoeCacheDirectIo": true,
             "CudaAllreduce": "nccl",
             "NcclSocketIfname": "eth0",
             "CudaDisableGraphs": true,
@@ -1600,6 +1603,22 @@ async fn rocm_host_memory_gtt_reads_its_bool_and_unset() {
     ] {
         let doc = app_holding(text).read_default().await.document();
         assert_eq!(doc["values"]["RocmHostMemoryGtt"], want, "{text:?}");
+    }
+}
+
+/// 36a.1: `MoeCacheDirectIo` reads as a bool with an unset state, the same
+/// shape as `RocmHostMemoryGtt`: `true` and `false` as themselves, `null` for
+/// a key the file does not set and for a value the configurator cannot read.
+#[tokio::test]
+async fn moe_cache_direct_io_reads_its_bool_and_unset() {
+    for (text, want) in [
+        ("[Server]\nMoeCacheDirectIo = true\n", json!(true)),
+        ("[Server]\nMoeCacheDirectIo = false\n", json!(false)),
+        ("[Server]\nMoeCacheDirectIo = sometimes\n", Value::Null),
+        ("[Server]\nPort = 8580\n", Value::Null),
+    ] {
+        let doc = app_holding(text).read_default().await.document();
+        assert_eq!(doc["values"]["MoeCacheDirectIo"], want, "{text:?}");
     }
 }
 
@@ -3063,6 +3082,59 @@ async fn a_save_of_an_nccl_socket_ifname_with_blanks_writes_it_trimmed() {
     );
 }
 
+/// 36a.1: the save takes `MoeCacheDirectIo`. A bool writes its key line,
+/// `true` or `false`, and `null` (unset) writes no line: the file reloads unset.
+#[tokio::test]
+async fn a_save_writes_moe_cache_direct_io_as_the_body_holds() {
+    let app = app_writing(WITH_KEY);
+    let cookie = app.sign_in().await;
+    for (value, lit) in [(json!(true), "true"), (json!(false), "false")] {
+        let doc = app
+            .get("/api/instances/default/server", Some(&cookie))
+            .await
+            .document();
+        assert_saved(
+            &app.put(
+                Some(&cookie),
+                &save_body(&doc, &[("MoeCacheDirectIo", value)]),
+            )
+            .await,
+        );
+        let text = app.file_text();
+        assert!(
+            text.lines()
+                .any(|l| l == format!("MoeCacheDirectIo = {lit}")),
+            "the body's {lit}: {text}"
+        );
+        assert_eq!(
+            pai_core::server_cfg::from_text(&text).moe_cache_direct_io,
+            Some(lit == "true"),
+            "the file reloads the value the body named"
+        );
+    }
+    let doc = app
+        .get("/api/instances/default/server", Some(&cookie))
+        .await
+        .document();
+    assert_saved(
+        &app.put(
+            Some(&cookie),
+            &save_body(&doc, &[("MoeCacheDirectIo", Value::Null)]),
+        )
+        .await,
+    );
+    let text = app.file_text();
+    assert!(
+        !text.lines().any(|l| l.starts_with("MoeCacheDirectIo =")),
+        "unset writes no key line of its own: {text}"
+    );
+    assert_eq!(
+        pai_core::server_cfg::from_text(&text).moe_cache_direct_io,
+        None,
+        "it reloads unset: {text}"
+    );
+}
+
 /// GT1: a `RocmHostMemoryGtt` that is not a bool is refused as a value, 422,
 /// with `field` naming the key the form marks. The refusal is the real one
 /// `checks::server_file` gives for a hand-edited file (the manager runs it on
@@ -3087,6 +3159,32 @@ async fn the_managers_bool_refusal_of_rocm_host_memory_gtt_is_422_naming_its_fie
     )
     .await
     .assert_refused(refusal.key, &args, "RocmHostMemoryGtt");
+    assert_eq!(app.file_text(), WITH_KEY, "nothing was written");
+}
+
+/// 36a.4: a `MoeCacheDirectIo` that is not a bool is refused as a value, 422,
+/// `not-one-of`, with `field` naming the key. The refusal is the real one
+/// `checks::server_file` gives (`yes` is not a bool).
+#[tokio::test]
+async fn the_managers_bool_refusal_of_moe_cache_direct_io_is_422_naming_its_field() {
+    let refusal = pai_core::checks::server_file("[Server]\nMoeCacheDirectIo = yes\n", "")
+        .expect_err("a non-bool value is refused");
+    assert_eq!(refusal.key, "not-one-of");
+    let args: Vec<&str> = refusal.values.iter().map(String::as_str).collect();
+
+    let app = app_writing(WITH_KEY);
+    let cookie = app.sign_in().await;
+    let doc = app.read_default().await.document();
+    app.set_write_outcome(Outcome::Invalid {
+        key: refusal.key,
+        values: refusal.values.clone(),
+    });
+    app.put(
+        Some(&cookie),
+        &save_body(&doc, &[("MoeCacheDirectIo", json!(false))]),
+    )
+    .await
+    .assert_refused(refusal.key, &args, "MoeCacheDirectIo");
     assert_eq!(app.file_text(), WITH_KEY, "nothing was written");
 }
 

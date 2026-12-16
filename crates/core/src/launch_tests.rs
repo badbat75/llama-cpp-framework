@@ -178,6 +178,8 @@ fn server_args_covers_every_config_field() {
         // GT1: on explicitly (unset is the same for the launch): launch env
         // only, asserted in the env test further down.
         rocm_host_memory_gtt: Some(true),
+        // 36a: unset here; the states are exported in the env test below.
+        moe_cache_direct_io: None,
         cuda_allreduce: Some("none".into()),
         cuda_disable_graphs: true,
         attn_rot_disable: true,
@@ -213,6 +215,9 @@ fn server_args_covers_every_config_field() {
         // of the ROCm runtime, which reads them below llama.cpp. Asserted
         // in the env test further down.
         rocm_host_memory_gtt: _,
+        // launch env only (36a): `env_vars` exports it as
+        // LLAMA_MOE_CACHE_DIRECT_IO, asserted in the env test further down.
+        moe_cache_direct_io: _,
         // launch env only: `env_vars` exports it as GGML_CUDA_ALLREDUCE,
         // which ggml-cuda / ggml-hip read themselves. Asserted in the env
         // test further down.
@@ -522,6 +527,40 @@ fn rocm_host_memory_gtt_exports_both_variables_unless_it_is_false() {
             "the pair rides every backend, devices {devices:?}"
         );
     }
+}
+
+/// 36a.2: `MoeCacheDirectIo = true` exports `LLAMA_MOE_CACHE_DIRECT_IO=1` and
+/// `false` exports `=0` (llama.cpp reads any non-zero integer as on, so the
+/// off state must be the `0`, not the absence).
+#[test]
+fn moe_cache_direct_io_exports_one_for_true_and_zero_for_false() {
+    let direct_io = |state: Option<bool>| -> Vec<(String, String)> {
+        env_vars(&ServerConfig {
+            moe_cache_direct_io: state,
+            ..band_off()
+        })
+        .into_iter()
+        .filter(|(k, _)| k == "LLAMA_MOE_CACHE_DIRECT_IO")
+        .collect()
+    };
+    let one = vec![("LLAMA_MOE_CACHE_DIRECT_IO".to_string(), "1".to_string())];
+    let zero = vec![("LLAMA_MOE_CACHE_DIRECT_IO".to_string(), "0".to_string())];
+    assert_eq!(direct_io(Some(true)), one, "true exports =1");
+    assert_eq!(direct_io(Some(false)), zero, "false exports =0");
+}
+
+/// 36a.2: unset exports nothing, so llama.cpp decides (the absence guard:
+/// green before the export exists, and it must stay green).
+#[test]
+fn moe_cache_direct_io_unset_exports_nothing() {
+    let env = env_vars(&ServerConfig {
+        moe_cache_direct_io: None,
+        ..band_off()
+    });
+    assert!(
+        !env.iter().any(|(k, _)| k == "LLAMA_MOE_CACHE_DIRECT_IO"),
+        "unset exports no LLAMA_MOE_CACHE_DIRECT_IO: {env:?}"
+    );
 }
 
 // Off must export NOTHING: ggml checks GGML_CUDA_DISABLE_GRAPHS for

@@ -485,6 +485,32 @@ fn server_rocm_host_memory_gtt_must_be_a_bool() {
     );
 }
 
+/// 36a.4: `MoeCacheDirectIo` is a bool in the file, so a hand-edited word is
+/// refused with `not-one-of`, the refusal every bool key of the file shares
+/// (`bool_value`), naming the key first. `yes` is refused: the reader drops it.
+#[test]
+fn server_moe_cache_direct_io_must_be_a_bool() {
+    for good in ["true", "false", " true "] {
+        assert_eq!(
+            server_file(&server(&format!("MoeCacheDirectIo = {good}\n")), ""),
+            Ok(()),
+            "{good:?} is a bool"
+        );
+    }
+    for bad in ["x", "1", "yes", ""] {
+        let e = match server_file(&server(&format!("MoeCacheDirectIo = {bad}\n")), "") {
+            Err(e) => e,
+            Ok(()) => panic!("{bad:?} is not a bool, yet the check passes it"),
+        };
+        assert_eq!(e.key, "not-one-of", "{bad:?} refused as not-one-of: {e:?}");
+        assert_eq!(
+            e.values.first().map(String::as_str),
+            Some("MoeCacheDirectIo"),
+            "the refusal names the key the form marks: {e:?}"
+        );
+    }
+}
+
 /// `LogVerbosity` is one of llama.cpp's six levels, 0 to 5 (the Server
 /// tab's dropdown); `-lv 7` would be taken as given.
 #[test]

@@ -1746,6 +1746,11 @@ pub fn server_file(text: &str, model_profiles: &str) -> Result<(), Refusal> {
     if let Some(v) = s.get("RocmHostMemoryGtt") {
         bool_value("RocmHostMemoryGtt", &v)?;
     }
+    // The MoE switch is a bool too: `launch::env_vars` reads it, and a word the
+    // reader drops would silently export nothing (llama.cpp decides instead).
+    if let Some(v) = s.get("MoeCacheDirectIo") {
+        bool_value("MoeCacheDirectIo", &v)?;
+    }
     // The bootstrap interface: one interface name on the trimmed value; a
     // blank reads as unset (the reader drops it) and passes.
     if let Some(v) = s.get("NcclSocketIfname") {

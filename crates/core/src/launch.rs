@@ -170,6 +170,15 @@ pub fn env_vars(cfg: &crate::server_cfg::ServerConfig) -> Vec<(String, String)> 
         env.push(("HSA_USERPTR_FOR_PAGED_MEM".into(), "0".into()));
         env.push(("HSA_SVM_FOR_PAGED_MEM".into(), "0".into()));
     }
+    // LLAMA_MOE_CACHE_DIRECT_IO: llama.cpp's direct I/O for the MoE expert cache
+    // (see server_cfg::moe_cache_direct_io). llama.cpp parses it with `atoi`, so
+    // `false` must be the `0`: the absence would leave llama.cpp to decide.
+    if let Some(on) = cfg.moe_cache_direct_io {
+        env.push((
+            "LLAMA_MOE_CACHE_DIRECT_IO".into(),
+            if on { "1" } else { "0" }.into(),
+        ));
+    }
     // GGML_CUDA_ALLREDUCE: the AllReduce of `--split-mode tensor`, read by
     // ggml-cuda and ggml-hip alike (one source, one name). Normalized here as
     // well as on read: the backend runs an unknown word as `none` behind a
@@ -813,6 +822,34 @@ pub(crate) fn instance_launch_e2e() {
             gtt_of(&cmd),
             want,
             "launch_command with RocmHostMemoryGtt {key:?}"
+        );
+    }
+
+    // ── 36a: MoeCacheDirectIo reaches the instance launch ────────────────
+    // The instance's own server profile sets the switch; `instance_command`
+    // exports it as LLAMA_MOE_CACHE_DIRECT_IO (`1` true, `0` false, nothing
+    // unset), the same path the GTT pair above takes.
+    for (key, want) in [("true", Some("1")), ("false", Some("0")), ("", None)] {
+        let line = if key.is_empty() {
+            String::new()
+        } else {
+            format!("MoeCacheDirectIo = {key}\n")
+        };
+        let text = format!(
+            "[Server]\nPort = 8081\nModelsDir = {}\nAttnRotDisable = true\n{line}",
+            models.display()
+        );
+        std::fs::write(sys.join("server@default.ini"), &text).expect("server@default.ini with MoE");
+        std::fs::write(&user_ini, &text).expect("server.ini with MoE");
+        let cmd = instance_command("default", &exe).expect("launch of server@default.ini");
+        let got = envs_of(&cmd)
+            .get(&OsString::from("LLAMA_MOE_CACHE_DIRECT_IO"))
+            .cloned()
+            .flatten();
+        assert_eq!(
+            got,
+            want.map(OsString::from),
+            "instance_command with MoeCacheDirectIo {key:?}"
         );
     }
 

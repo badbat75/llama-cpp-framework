@@ -917,6 +917,7 @@ fn server_set_apply_copies_every_field() {
         rocblas_use_hipblaslt: Some(false),
         // The GTT switch: the flag's word `on` lands as the explicit true.
         rocm_host_memory_gtt: Some(true),
+        moe_cache_direct_io: None,
         cuda_allreduce: Some("none".into()),
         nccl_socket_ifname: Some("eth0".into()),
         cuda_disable_graphs: true,
@@ -985,6 +986,7 @@ fn show_lines_prints_every_field() {
         // The GTT switch: on explicitly (unset is the same for the launch),
         // the state the row must print as `on`, not as a placeholder.
         rocm_host_memory_gtt: Some(true),
+        moe_cache_direct_io: Some(false),
         cuda_allreduce: Some("none".into()),
         cuda_disable_graphs: true,
         attn_rot_disable: true,
@@ -1020,6 +1022,7 @@ fn show_lines_prints_every_field() {
         models_dir,
         rocblas_use_hipblaslt,
         rocm_host_memory_gtt,
+        moe_cache_direct_io,
         cuda_allreduce,
         nccl_socket_ifname,
         cuda_disable_graphs,
@@ -1062,6 +1065,15 @@ fn show_lines_prints_every_field() {
                 "on (GTT)".to_string()
             } else {
                 "off (the runtime's defaults)".to_string()
+            },
+        ),
+        // 36a: the row prints the switch's word, as the one above it does.
+        (
+            "MoeCacheDirectIo:",
+            if moe_cache_direct_io.unwrap() {
+                "on".to_string()
+            } else {
+                "off".to_string()
             },
         ),
         ("CudaAllreduce:", cuda_allreduce.unwrap()),

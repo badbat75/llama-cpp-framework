@@ -126,6 +126,15 @@ pub struct ServerConfig {
     /// goes out for every backend (one rule, no backend detection: CUDA, Vulkan
     /// and Metal never read it).
     pub rocm_host_memory_gtt: Option<bool>,
+    /// llama.cpp's direct I/O for the MoE expert cache, exported as
+    /// `LLAMA_MOE_CACHE_DIRECT_IO`: `Some(true)` exports `1` (direct reads),
+    /// `Some(false)` exports `0` (mmap; llama.cpp reads any non-zero integer as
+    /// on, so the off state is the `0`, not the absence), None exports nothing
+    /// and llama.cpp decides from the size of the experts against the memory.
+    /// Read by llama.cpp itself, so it rides `launch::env_vars`, and it is per
+    /// llama-server process: a router's child cannot carry its own value
+    /// (`ARCHITECTURE.md` "llama.cpp's environment switches").
+    pub moe_cache_direct_io: Option<bool>,
     /// Which AllReduce `--split-mode tensor` reduces through, exported as
     /// `GGML_CUDA_ALLREDUCE`: one of [`ALLREDUCE_MODES`]. None = never export
     /// the variable, which is the backend's own default: on Linux the
@@ -514,6 +523,10 @@ fn from_keys(keys: &std::collections::BTreeMap<String, String>) -> ServerConfig 
         rocm_host_memory_gtt: keys
             .get("RocmHostMemoryGtt")
             .and_then(|v| ini::parse_bool(v)),
+        // Same three states as the GTT pair: unset lets llama.cpp decide.
+        moe_cache_direct_io: keys
+            .get("MoeCacheDirectIo")
+            .and_then(|v| ini::parse_bool(v)),
         cuda_allreduce: keys
             .get("CudaAllreduce")
             .and_then(|v| normalize_allreduce(v))
@@ -752,6 +765,11 @@ pub fn render_for_os(cfg: &ServerConfig, leave_dirs_unset: bool, windows: bool) 
         "RocmHostMemoryGtt",
         "; RocmHostMemoryGtt = true  ; paged host memory as the driver's GTT (exports HSA_USERPTR_FOR_PAGED_MEM=0 and HSA_SVM_FOR_PAGED_MEM=0): true exports both, false exports neither and the ROCm runtime's own defaults return; commented = both exported, the on state",
     );
+    let moe_cache_direct_io_line = bool_line_or_hint(
+        cfg.moe_cache_direct_io,
+        "MoeCacheDirectIo",
+        "; MoeCacheDirectIo = false  ; direct I/O for the MoE expert cache (env LLAMA_MOE_CACHE_DIRECT_IO, read by llama.cpp): true forces direct reads, false forces mmap; commented = llama.cpp decides",
+    );
     let cuda_allreduce_line = str_line_or_hint(
         cfg.cuda_allreduce.as_deref(),
         "CudaAllreduce",
@@ -875,6 +893,11 @@ LogVerbosity = {log_verbosity}
 ; its first prefill batch (ROCm issue #6461): set it false in that case. Inert
 ; on CUDA / Vulkan builds.
 {rocblas_hipblaslt_line}
+; MoeCacheDirectIo exports LLAMA_MOE_CACHE_DIRECT_IO, read by llama.cpp itself:
+; true forces direct reads of the MoE experts held in the expert cache, false
+; forces mmap, commented leaves llama.cpp to decide. Per llama-server process,
+; so every model of this instance takes the same choice.
+{moe_cache_direct_io_line}
 ; RocmHostMemoryGtt exports HSA_USERPTR_FOR_PAGED_MEM=0 and
 ; HSA_SVM_FOR_PAGED_MEM=0, which the ROCm runtime (libhsakmt) reads below
 ; llama.cpp: with both at 0 the paged host memory is the driver's GTT, so

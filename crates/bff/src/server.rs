@@ -304,6 +304,14 @@ const FIELDS: &[Field] = &[
         read: |c| json!(c.rocm_host_memory_gtt),
         write: |c, v| c.rocm_host_memory_gtt = switch(v),
     },
+    // The MoE expert cache's direct I/O (36a): a bool with an unset state, read
+    // as `null` for a key the file does not set; the save writes no line for it.
+    Field {
+        key: "MoeCacheDirectIo",
+        kind: Kind::Bool,
+        read: |c| json!(c.moe_cache_direct_io),
+        write: |c, v| c.moe_cache_direct_io = switch(v),
+    },
     Field {
         key: "CudaAllreduce",
         kind: Kind::Text,

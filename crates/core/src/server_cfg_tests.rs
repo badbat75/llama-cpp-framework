@@ -372,6 +372,8 @@ fn rich_config_round_trips_through_ini() {
         // GT1: same shape, and `true` is the state a `keep`-style collapse
         // (only write when false) would swallow.
         rocm_host_memory_gtt: Some(true),
+        // 36a: `false` is the value a `keep`-style collapse would drop.
+        moe_cache_direct_io: Some(false),
         // Non-default (unset is the default), like the knob above.
         cuda_allreduce: Some("none".into()),
         nccl_socket_ifname: Some("eth0".into()),
@@ -525,6 +527,75 @@ fn rocm_host_memory_gtt_renders_as_a_key_only_when_set() {
         text.lines()
             .any(|l| l.starts_with("; RocmHostMemoryGtt = ")),
         "unset writes its commented default line: {text}"
+    );
+}
+
+/// 36a.1: `MoeCacheDirectIo` is a bool. `true` and `false` are values, a word
+/// the reader does not know is unset, and an absent key stays unset.
+#[test]
+fn moe_cache_direct_io_reads_its_bool_and_drops_a_non_bool() {
+    for (text, want) in [
+        ("[Server]\nMoeCacheDirectIo = true\n", Some(true)),
+        ("[Server]\nMoeCacheDirectIo = false\n", Some(false)),
+        ("[Server]\nMoeCacheDirectIo = yes\n", None),
+        ("[Server]\nMoeCacheDirectIo =\n", None),
+        ("[Server]\n", None),
+    ] {
+        assert_eq!(from_text(text).moe_cache_direct_io, want, "reads {text:?}");
+    }
+}
+
+/// 36a.1: the three states round-trip through the writer. `false` is a value,
+/// not an absence (the trap of `RocblasUseHipblaslt`), and an absent key
+/// stays unset: no value is decided for llama.cpp.
+#[test]
+fn moe_cache_direct_io_round_trips_both_states_and_stays_unset_when_absent() {
+    for state in [Some(true), Some(false), None] {
+        let cfg = ServerConfig {
+            moe_cache_direct_io: state,
+            ..Default::default()
+        };
+        assert_eq!(round_trip(&cfg).moe_cache_direct_io, state, "{state:?}");
+    }
+}
+
+/// 36a.1: a set state writes its key line, `true` or `false`.
+#[test]
+fn moe_cache_direct_io_renders_as_a_key_line_when_set() {
+    // Named directories, so the render resolves nothing through `paths::`.
+    for (state, lit) in [(Some(true), "true"), (Some(false), "false")] {
+        let text = render(&ServerConfig {
+            moe_cache_direct_io: state,
+            models_dir: Some("/var/lib/llama.cpp/models".into()),
+            state_dir: Some("/var/lib/llama.cpp/state".into()),
+            ..Default::default()
+        });
+        let line = format!("MoeCacheDirectIo = {lit}");
+        assert!(
+            text.lines().any(|l| l == line),
+            "{state:?} writes {line:?}: {text}"
+        );
+    }
+}
+
+/// 36a.1: an unset state writes no value line, only the commented hint
+/// (the shape `RocmHostMemoryGtt` and `RocblasUseHipblaslt` render).
+#[test]
+fn moe_cache_direct_io_absent_renders_the_commented_hint_only() {
+    let text = render(&ServerConfig {
+        models_dir: Some("/var/lib/llama.cpp/models".into()),
+        state_dir: Some("/var/lib/llama.cpp/state".into()),
+        ..Default::default()
+    });
+    assert!(
+        !text
+            .lines()
+            .any(|l| l.trim_start().starts_with("MoeCacheDirectIo =")),
+        "unset writes no value line: {text}"
+    );
+    assert!(
+        text.lines().any(|l| l.starts_with("; MoeCacheDirectIo = ")),
+        "unset writes its commented hint: {text}"
     );
 }
 

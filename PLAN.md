@@ -212,9 +212,7 @@ Done when: the five slices are closed and deployed, and on this node an off conf
 
 After step 35. Let an administrator set llama.cpp's runtime environment switch `LLAMA_MOE_CACHE_DIRECT_IO` from the web UI (`1` direct I/O, `0` mmap, unset llama.cpp decides; read in `src/llama-moe-cache.cpp` of v1.2.0). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server; on ntfs3 the first direct read failed and llama.cpp fell back to mmap. The reader's 8 threads are a constant (`n_threads = 8`), not settable without a patch. Design: ARCHITECTURE.md "llama.cpp's environment switches: `MoeCacheDirectIo`": a typed tri-state `[Server] MoeCacheDirectIo` of the server profile (per instance is the finest scope: the router's preset children inherit its environment, so not per Shadow), exported by `launch::env_vars`, written through the existing server profile write (no new verb, no protocol change), effective at the instance's restart. `LLAMA_MOE_CACHE_IN_GRAPH` waits (same four touch points when asked).
 
-- 36a core: `ServerConfig` field, read and render, `env_vars` export, `checks::server_file` refuses a non-bool (`not-one-of`).
-- 36b bff: the `FIELDS` entry (`Tri`: `"on"`, `"off"`, `null`).
-- 36c web UI: the designer's brief (one Default / On / Off control on the server profile form, with the facts in the design record), then the control.
+- 36c web UI (the bff carries the key as a bool `true`/`false`/`null`, like `RocmHostMemoryGtt`, not the design's `Tri` words: coordinator, 2026-12-16): the designer's brief (one Default / On / Off control on the server profile form, with the facts in the design record), then the control.
 - 36d docs: api contract, crates/bff/README.md, crates/README.md.
 
 Done when: the four slices are closed and deployed, and on this node an instance whose server profile says `MoeCacheDirectIo = false` logs `direct I/O off (LLAMA_MOE_CACHE_DIRECT_IO)` after its restart (on the GPUs: the user's go-ahead).
