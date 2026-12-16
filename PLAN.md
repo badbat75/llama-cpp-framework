@@ -204,7 +204,6 @@ every refusal names the field.
 A toggle per configuration (Shadow) in the web UI; an off configuration is not served by llama-server and not listed by the gateway, and keeps its settings. Design: ARCHITECTURE.md "Switching a Shadow off" (entry key `enabled = false`, new verb `SetInstanceProfileShadowEnabled`, PROTOCOL 16, `PUT /api/profiles/instance/{p}/models/{m}/enabled`); brief 96 (`fe/briefs/96-configuration-enabled.md`). Coordinator's calls on the open choices, taking the recommendations (user away from the questions): takes effect at the next restart; switching off the last configuration is allowed; a profile copy carries the off state; the switch sits in the table row and on the entry page; the instance profiles list counts every configuration, off ones included.
 
 - 35d later (2026-12-16): long names wrap every few characters in the 122 px first cell at 320 px (designer); the entry page's switch re-read leaves the name stale when only the name changed elsewhere (reviewer: nothing is overwritten); at 320 px the table's switch shows no On/Off word (designer, optional).
-- 35f tests the design asked for and nobody wrote (architect, 2026-12-16): the manager answers `notConverged` when a Shadow is switched on over the instance's `ModelsMax`; `gateway_models` drops a switched-off Shadow. The code takes the shared paths; only the pins are missing.
 
 Done when: the five slices are closed and deployed, and on this node an off configuration is gone from `models@<id>.ini` after a restart and back after switching it on.
 

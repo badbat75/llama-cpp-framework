@@ -27895,3 +27895,49 @@ fn s35b_add_from_an_off_entry_makes_an_on_copy() {
         s35b_add_from_an_off_entry_makes_an_on_copy_body,
     );
 }
+
+/// 35f 1: switching a Shadow on over the instance's `ModelsMax` answers the
+/// instance as `notConverged` (the fit check of IP3c, `load-on-startup-over-max`).
+/// The profile's Shadow `Second` loads at startup and fills the cap of one; the
+/// switch puts `Qwen` (also `load-on-startup`) beside it, so the render of
+/// `a1b2c3d4` is over its cap and the answer names it.
+fn s35f_switch_on_over_models_max_answers_not_converged_body() {
+    const S35F_POOL: &str = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nenabled = false\nload-on-startup = true\nn-gpu-layers = 20\n\n[gpu/c3d4e5f6]\nsame-as = b2c3d4e5\ndisplay-name = Second\nload-on-startup = true\nn-gpu-layers = 10\n";
+    let sys = s17a_seed(S35F_POOL, S17A_MODELS, true);
+    std::fs::write(
+        sys.join("server@srv1.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\nDevices = ROCm0,ROCm1\nModelsMax = 1\n",
+    )
+    .expect("server@srv1.ini");
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    assert!(
+        m.render_failures().is_empty(),
+        "35f 1: positive control: one startup load under the cap of one, before the switch"
+    );
+    let answer = m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", true);
+    let rows = answer.map(|affected| {
+        affected
+            .not_converged
+            .into_iter()
+            .map(|row| (row.instance, row.key))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        rows,
+        Ok(vec![(
+            "a1b2c3d4".to_string(),
+            "load-on-startup-over-max".to_string()
+        )]),
+        "35f 1: the switch on answers the instance whose render is over its ModelsMax as notConverged"
+    );
+}
+
+#[test]
+fn s35f_switch_on_over_models_max_answers_not_converged() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35f_switch_on_over_models_max_answers_not_converged",
+        s35f_switch_on_over_models_max_answers_not_converged_body,
+    );
+}

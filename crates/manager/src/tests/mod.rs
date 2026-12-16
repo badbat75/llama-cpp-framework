@@ -5383,6 +5383,14 @@ fn sh2g_a_shadow_is_answered_by_its_served_name() {
     );
 }
 
+#[test]
+fn s35f_a_switched_off_shadow_is_not_a_gateway_model() {
+    isolated(
+        "tests::s35f_a_switched_off_shadow_is_not_a_gateway_model",
+        crate::tests::gw2d_gateway_config::s35f_a_switched_off_shadow_is_not_a_gateway_model_phase,
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn sh2b_bus_shadow_add_e2e() {

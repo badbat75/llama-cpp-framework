@@ -1426,6 +1426,36 @@ pub(crate) fn sh2g_a_shadow_is_answered_by_its_served_name_phase() {
     );
 }
 
+/// 35f 2: a Shadow switched off (`enabled = false` on its entry) is not a model
+/// of the gateway's list: the render leaves it out, so the row names only the
+/// Shadow that is on. The on Shadow beside it is the positive control.
+pub(crate) fn s35f_a_switched_off_shadow_is_not_a_gateway_model_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    write(
+        "instance-profiles.ini",
+        &format!(
+            "[{PROFILE}]\nServerProfile = {SERVER}\n\
+             [{PROFILE}/d4e5f6a7]\nsame-as = {MODEL}\ndisplay-name = qwen-off\nenabled = false\n\
+             [{PROFILE}/c3d4e5f6]\nsame-as = {MODEL}\ndisplay-name = qwen-on\n"
+        ),
+    );
+    seed_renders();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let running = backend(&cfg, RUNNING).expect("the running row");
+    assert_eq!(
+        running.models,
+        vec![GatewayModel {
+            name: "qwen-on".into(),
+            profile: MODEL.into(),
+        }],
+        "35f 2: the switched-off Shadow is no model of the gateway; the one on is"
+    );
+}
+
 /// Two instance profiles, each with a Shadow served as `Qwen4`, of two different
 /// originals: each instance's row names the original its own profile's Shadow
 /// is of, not the one another profile's Shadow of the same served name holds.
