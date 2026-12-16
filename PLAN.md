@@ -178,6 +178,9 @@ render within its 5 s pull).
   warning; the model profile page's rename warnings (`model-profile-name-warning*`,
   `model-profile-name-saved-restart`) are wrong since Shadows (a model profile rename moves no served name).
 - 34d docs: api contract, crates/bff/README.md, crates/README.md.
+- 34e (coordinator, from brief 91's question): check whether `set_model_profile_name`'s answer
+  (`affected_of(pass, running_listing(model))`, service.rs ~3700) can still list running instances now that a
+  model profile rename moves no served name; if so the answer is wrong (the page drops the restart offer, 91).
 
 Done when a configuration renamed on its page is served under the new name after the instance's restart, and
 every refusal names the field.
