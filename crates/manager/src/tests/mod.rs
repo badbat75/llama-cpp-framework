@@ -94,6 +94,7 @@ mod gw2d_gateway_config;
 // S7a of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (5)): the gateway's
 // config carries each Strata instance. One isolated phase per test in `s7a_gateway_strata.rs`.
 mod s7a_gateway_strata;
+mod s7b_journal;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -5725,6 +5726,30 @@ fn s6c_22_the_gate_refuses_strata_verbs_as_llama() {
 }
 
 // ── S7a (ARCHITECTURE.md "Strata as the second engine", (5)): the gateway lists Strata instances ──
+#[test]
+fn s7b_5_tail_of_a_strata_instance_reads_its_unit() {
+    isolated(
+        "tests::s7b_5_tail_of_a_strata_instance_reads_its_unit",
+        crate::tests::s7b_journal::s7b_5_tail_of_a_strata_instance_reads_its_unit_e2e,
+    );
+}
+
+#[test]
+fn s7b_6_tail_of_an_unrecorded_instance_reads_llama_cpp_unit() {
+    isolated(
+        "tests::s7b_6_tail_of_an_unrecorded_instance_reads_llama_cpp_unit",
+        crate::tests::s7b_journal::s7b_6_tail_of_an_unrecorded_instance_reads_llama_cpp_unit_e2e,
+    );
+}
+
+#[test]
+fn s7b_7_unreadable_strata_record_refuses_the_tail() {
+    isolated(
+        "tests::s7b_7_unreadable_strata_record_refuses_the_tail",
+        crate::tests::s7b_journal::s7b_7_unreadable_strata_record_refuses_the_tail_e2e,
+    );
+}
+
 #[test]
 fn s7a_1_a_strata_instance_without_its_server_profile_keeps_its_row_with_no_models() {
     isolated(

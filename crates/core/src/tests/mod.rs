@@ -18,6 +18,7 @@ mod node_models_dir;
 mod redirect_lint;
 mod s4_engines;
 mod s6a_strata;
+mod s7b_engines;
 mod strings_lint;
 
 #[test]
@@ -344,6 +345,38 @@ fn s6a_strata_run_config_under_the_redirect() {
     isolated(
         "tests::s6a_strata_run_config_under_the_redirect",
         crate::tests::s6a_strata::s6a_strata_run_config_under_the_redirect_e2e,
+    );
+}
+
+#[test]
+fn s7b_1_an_id_in_strata_record_runs_on_strata() {
+    isolated(
+        "tests::s7b_1_an_id_in_strata_record_runs_on_strata",
+        crate::tests::s7b_engines::s7b_1_an_id_in_strata_record_runs_on_strata_e2e,
+    );
+}
+
+#[test]
+fn s7b_2_an_unreadable_strata_record_is_an_error() {
+    isolated(
+        "tests::s7b_2_an_unreadable_strata_record_is_an_error",
+        crate::tests::s7b_engines::s7b_2_an_unreadable_strata_record_is_an_error_e2e,
+    );
+}
+
+#[test]
+fn s7b_3_an_id_outside_strata_record_runs_on_llama_cpp() {
+    isolated(
+        "tests::s7b_3_an_id_outside_strata_record_runs_on_llama_cpp",
+        crate::tests::s7b_engines::s7b_3_an_id_outside_strata_record_runs_on_llama_cpp_e2e,
+    );
+}
+
+#[test]
+fn s7b_4_no_strata_record_runs_every_id_on_llama_cpp() {
+    isolated(
+        "tests::s7b_4_no_strata_record_runs_every_id_on_llama_cpp",
+        crate::tests::s7b_engines::s7b_4_no_strata_record_runs_every_id_on_llama_cpp_e2e,
     );
 }
 

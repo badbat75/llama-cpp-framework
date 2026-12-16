@@ -8657,7 +8657,6 @@ fn append_record(
     port: u16,
     extras: &[(&str, String)],
 ) -> std::io::Result<()> {
-    use std::io::Write;
     // The file's own line ending, so a CRLF file gets CRLF records; a new
     // (empty) file gets LF.
     let eol = if existing.is_empty() {
@@ -8665,10 +8664,55 @@ fn append_record(
     } else {
         pai_core::ini::detect_eol(existing)
     };
-    let mut record = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        // A record created here gets 0644 whole (the umask can narrow `open`'s mode), since the
+        // observer's user reads it; an existing record keeps the mode an admin gave it.
+        let created = !path.exists();
+        options.mode(0o644);
+        let mut record = options.open(path)?;
+        if created {
+            record.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        }
+        write_record_lines(
+            &mut record,
+            existing,
+            eol,
+            id,
+            instance_profile,
+            port,
+            extras,
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        let mut record = options.open(path)?;
+        write_record_lines(
+            &mut record,
+            existing,
+            eol,
+            id,
+            instance_profile,
+            port,
+            extras,
+        )
+    }
+}
+
+/// Writes the section [`append_record`] adds to the open record `record`.
+fn write_record_lines(
+    record: &mut std::fs::File,
+    existing: &str,
+    eol: &str,
+    id: &str,
+    instance_profile: &str,
+    port: u16,
+    extras: &[(&str, String)],
+) -> std::io::Result<()> {
+    use std::io::Write;
     if !existing.is_empty() && !existing.ends_with('\n') {
         record.write_all(eol.as_bytes())?;
     }
@@ -8846,18 +8890,7 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
 /// Strata's record holds a section of that id, llama.cpp otherwise, so an id the record does not
 /// hold reads as llama.cpp's, whose verbs refuse it as they always did.
 fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
-    let record = crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE);
-    // A record that cannot be read is an error, never an empty record: an id it may hold must
-    // not be answered as llama.cpp's.
-    let text = read_record(&record).map_err(|e| ManagerError::Io(e.kind()))?;
-    let held = pai_core::ini::parse_sections(&text)
-        .iter()
-        .any(|section| section.id == id);
-    Ok(if held {
-        Engine::Strata
-    } else {
-        Engine::LlamaCpp
-    })
+    pai_core::engine::instance_engine(id).map_err(|e| ManagerError::Io(e.kind()))
 }
 
 /// The engine of the instance `id` a verb names, after the id rule: llama.cpp's instance is one

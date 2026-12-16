@@ -207,6 +207,16 @@ fn argv(unit: &str, extra: &[&str]) -> Vec<String> {
 
 #[test]
 fn lv2_tail_argv_is_exact_for_each_log() {
+    pai_core::isolated::isolated(
+        "observer::tests::lv2_tail_argv_is_exact_for_each_log",
+        lv2_tail_argv_is_exact_for_each_log_phase,
+    );
+}
+
+/// The tail argv of each log. A Strata instance reads Strata's record, so the data root is redirected and the phase runs isolated.
+fn lv2_tail_argv_is_exact_for_each_log_phase() {
+    let _root = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(_root.path());
     let cases = [
         (
             Log::Instance("a1b2c3d4".into()),

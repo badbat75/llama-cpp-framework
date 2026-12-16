@@ -19,6 +19,7 @@ mod au5g_lint;
 mod deps_lint;
 mod lock_walk;
 mod mod_readers;
+mod s7b_journal;
 mod v3b;
 mod v3c;
 
@@ -151,6 +152,77 @@ fn sweep_checks_values_with_the_save_e2e() {
     isolated(
         "tests::sweep_checks_values_with_the_save_e2e",
         crate::bench::sweep::sweep_checks_values_with_the_save_e2e,
+    );
+}
+
+#[test]
+fn the_log_is_the_journal_on_linux_and_the_services_file_on_windows() {
+    isolated(
+        "tests::the_log_is_the_journal_on_linux_and_the_services_file_on_windows",
+        crate::tests::s7b_journal::the_log_is_the_journal_on_linux_and_the_services_file_on_windows_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_log_is_the_journal_on_linux() {
+    isolated(
+        "tests::the_log_is_the_journal_on_linux",
+        crate::tests::s7b_journal::the_log_is_the_journal_on_linux_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_manager_reads_the_log_from_the_units_journal_without_a_call() {
+    isolated(
+        "tests::the_manager_reads_the_log_from_the_units_journal_without_a_call",
+        crate::tests::s7b_journal::the_manager_reads_the_log_from_the_units_journal_without_a_call_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn v3a_the_journal_unit_is_the_given_instances() {
+    isolated(
+        "tests::v3a_the_journal_unit_is_the_given_instances",
+        crate::tests::s7b_journal::v3a_the_journal_unit_is_the_given_instances_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s7b_pai_7_an_invalid_id_is_refused_before_the_record_is_read() {
+    isolated(
+        "tests::s7b_pai_7_an_invalid_id_is_refused_before_the_record_is_read",
+        crate::tests::s7b_journal::s7b_pai_7_an_invalid_id_is_refused_before_the_record_is_read_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s7b_pai_6_an_unreadable_strata_record_reads_nothing() {
+    isolated(
+        "tests::s7b_pai_6_an_unreadable_strata_record_reads_nothing",
+        crate::tests::s7b_journal::s7b_pai_6_an_unreadable_strata_record_reads_nothing_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s7b_pai_4_a_strata_record_id_log_source_is_its_strata_unit() {
+    isolated(
+        "tests::s7b_pai_4_a_strata_record_id_log_source_is_its_strata_unit",
+        crate::tests::s7b_journal::s7b_pai_4_a_strata_record_id_log_source_is_its_strata_unit_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s7b_pai_5_an_id_outside_strata_record_log_source_is_llama_cpp_unit() {
+    isolated(
+        "tests::s7b_pai_5_an_id_outside_strata_record_log_source_is_llama_cpp_unit",
+        crate::tests::s7b_journal::s7b_pai_5_an_id_outside_strata_record_log_source_is_llama_cpp_unit_e2e,
     );
 }
 

@@ -164,7 +164,8 @@ fn base_argv(log: &Log) -> Result<Vec<String>, ObserverError> {
             if !valid_instance_id(id) {
                 return Err(ObserverError::BadRequest);
             }
-            format!("llama.cpp@{id}.service")
+            let engine = pai_core::engine::instance_engine(id).map_err(ObserverError::Io)?;
+            engine.unit(id)
         }
         Log::Gateway => "private-ai-gateway.service".to_string(),
         Log::Manager => "private-ai-manager.service".to_string(),

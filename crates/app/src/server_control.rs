@@ -9,6 +9,7 @@ use pai_core::client::{
     Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
     ProfileName,
 };
+use pai_core::engine::instance_engine;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -965,6 +966,9 @@ pub enum LogSource {
     /// The journal of the instance's systemd unit, read with `journalctl`;
     /// journald rotates it.
     Journal { unit: String },
+    /// The engine of the instance could not be read (S7b): the reason, reported as the
+    /// log's read failure, so no unit is guessed.
+    Unreadable { reason: String },
 }
 
 impl Backend {
@@ -1134,6 +1138,7 @@ pub fn read_log(
 ) -> Result<String, String> {
     match source {
         LogSource::File(path) => read_log_file(path, since, max_bytes).map_err(|e| e.to_string()),
+        LogSource::Unreadable { reason } => Err(strings::fill("log-journal-failed", &[reason])),
         LogSource::Journal { unit } => {
             let out = run(&journalctl_once_args(unit, max_bytes, since))
                 .map_err(|e| strings::fill("log-journal-failed", &[&e]))?;
@@ -1314,9 +1319,22 @@ pub fn log_source_for(kind: Kind, os: Os) -> LogSource {
 /// id comes from the manager's record, so it is a valid instance id.
 fn log_source_of(kind: Kind, os: Os, id: &str) -> LogSource {
     match (kind, os) {
-        (Kind::Manager, Os::Linux) => LogSource::Journal {
-            unit: instance_unit_of(id),
-        },
+        (Kind::Manager, Os::Linux) => {
+            // An id the record may not hold is refused before the record is read or a unit built.
+            if !pai_core::paths::valid_instance_id(id) {
+                return LogSource::Unreadable {
+                    reason: strings::t("client-invalid-id"),
+                };
+            }
+            match instance_engine(id) {
+                Ok(engine) => LogSource::Journal {
+                    unit: engine.unit(id),
+                },
+                Err(e) => LogSource::Unreadable {
+                    reason: e.to_string(),
+                },
+            }
+        }
         (Kind::Manager, _) => {
             LogSource::File(crate::paths::instance_log(id).expect("the instance id is valid"))
         }

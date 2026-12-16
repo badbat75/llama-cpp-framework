@@ -419,34 +419,6 @@ fn the_client_saves_the_snapshots_only_on_the_local_backend() {
     );
 }
 
-/// Under the manager the log is the unit's journal on Linux and the
-/// service's file `llama-server@default.log` on Windows, read by the file
-/// tail; `Direct` reads the per-user file on every OS. (The Windows
-/// file's directory is pinned in `server_control_e2e`, under the redirect.)
-#[test]
-fn the_log_is_the_journal_on_linux_and_the_services_file_on_windows() {
-    assert_eq!(
-        log_source_for(Kind::Manager, Os::Linux),
-        LogSource::Journal {
-            unit: "llama.cpp@default.service".into()
-        }
-    );
-    match log_source_for(Kind::Manager, Os::Windows) {
-        LogSource::File(p) => {
-            assert_eq!(p.file_name().unwrap(), "llama-server@default.log", "{p:?}")
-        }
-        other => panic!("Windows manager reads the service's file, got {other:?}"),
-    }
-    for os in [Os::Linux, Os::Windows, Os::MacOs] {
-        match log_source_for(Kind::Direct, os) {
-            LogSource::File(p) => {
-                assert_eq!(p.file_name().unwrap(), "llama-server.log", "{os:?}: {p:?}")
-            }
-            other => panic!("{os:?}: Direct reads a file, got {other:?}"),
-        }
-    }
-}
-
 /// The Settings note under the manager: journald rotates on Linux; on
 /// Windows the service keeps one file per run and the previous run's
 /// (`manager::windows::open_instance_log`), so the note names no journal.
@@ -816,22 +788,6 @@ fn system_connect_child() {
 }
 
 // ── The log, through journald on the manager ────────────────────────
-
-#[test]
-fn the_manager_reads_the_log_from_the_units_journal_without_a_call() {
-    let log = fake::log();
-    let b = fake::backend(FakeClient::new(&log, InstanceState::Active));
-    assert_eq!(
-        b.log_source(),
-        LogSource::Journal {
-            unit: "llama.cpp@default.service".into()
-        }
-    );
-    assert!(
-        log.lock().unwrap().is_empty(),
-        "no manager call to know where the log is"
-    );
-}
 
 #[test]
 fn direct_reads_the_log_from_the_per_user_file() {
@@ -1438,20 +1394,6 @@ fn v3a_an_unreadable_record_refuses_the_server_file_and_reads_no_default() {
     assert!(
         !entries.iter().any(|e| e.starts_with("read_file server@")),
         "no server file is read: {entries:?}"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn v3a_the_journal_unit_is_the_given_instances() {
-    let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Active).with_instance("kitchen", "kitchen", 8581);
-    let b = fake::backend(c).for_instance("kitchen");
-    assert_eq!(
-        b.log_source(),
-        LogSource::Journal {
-            unit: "llama.cpp@kitchen.service".into()
-        }
     );
 }
 
