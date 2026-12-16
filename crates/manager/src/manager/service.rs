@@ -4658,6 +4658,60 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// Switches the Shadow `shadow` of the instance profile `profile` on or off
+    /// (`ARCHITECTURE.md` "Switching a Shadow off"): the line `enabled = false`
+    /// of its entry is written or removed, nothing else of the pool moves. Right
+    /// `tune`, as the entry save. A profile the pool has no section for is
+    /// [`ManagerError::NoInstanceProfile`], a Shadow the profile does not list is
+    /// the keyed `no-instance-profile-model`; the same state again writes nothing
+    /// and answers empty. Otherwise the pool is written and the running instances
+    /// that use `profile` are answered, as the entry save answers.
+    pub fn set_instance_profile_shadow_enabled<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+        shadow: &str,
+        enabled: bool,
+    ) -> Result<Affected, ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<Affected, ManagerError> {
+            self.authorize_as(&who, Action::Tune)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let text = self.pool_text()?;
+            let row = profile_rows(&text)
+                .into_iter()
+                .find(|row| row.id == profile)
+                .ok_or_else(|| ManagerError::NoInstanceProfile(profile.to_string()))?;
+            if !row.entries.iter().any(|entry| entry == shadow) {
+                return Err(two_value_refusal(
+                    "no-instance-profile-model",
+                    profile,
+                    shadow,
+                ));
+            }
+            let next =
+                pai_core::instance_profiles::set_entry_enabled(&text, profile, shadow, enabled);
+            if next == text {
+                return Ok(Affected {
+                    running: Vec::new(),
+                    not_converged: Vec::new(),
+                });
+            }
+            self.write_pool(&text, &next).and_then(|pass| {
+                Ok(self.affected_of(&pass, self.drift_running_using_profile(profile)?))
+            })
+        };
+        let answer = run();
+        self.record_action(
+            "set_instance_profile_shadow_enabled",
+            &format!("{profile}/{shadow}"),
+            Some(&who),
+            &answer,
+        );
+        answer
+    }
+
     /// Writes the keys of the entry `[profile/model]` of `instance-profiles.ini`
     /// as `values` sent them, and answers the running instances that use
     /// `profile`: the form checks of the moved keys ride this write
@@ -10011,6 +10065,7 @@ fn profile_shadow_names(text: &str, profile: &str, left_out: Option<&str>) -> Ve
 /// its `same-as` and its name.
 fn is_reserved_entry_key(key: &str) -> bool {
     key.eq_ignore_ascii_case(pai_core::instance_profiles::SAME_AS)
+        || key.eq_ignore_ascii_case(pai_core::instance_profiles::ENABLED)
         || pai_core::profile_ids::is_name_key(key)
 }
 

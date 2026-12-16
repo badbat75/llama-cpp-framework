@@ -4783,7 +4783,7 @@ fn body<T: for<'de> zbus::zvariant::DynamicDeserialize<'de>>(m: &zbus::Message) 
 }
 
 /// The `As` methods, each with its own arguments after the principal.
-fn as_methods() -> [(&'static str, AsCall); 10] {
+fn as_methods() -> [(&'static str, AsCall); 11] {
     [
         ("StartAs", |c, p| call(c, "StartAs", &(p, "default"))),
         ("StopAs", |c, p| call(c, "StopAs", &(p, "default"))),
@@ -4802,6 +4802,13 @@ fn as_methods() -> [(&'static str, AsCall); 10] {
         }),
         ("SetInstanceProfileServerAs", |c, p| {
             call(c, "SetInstanceProfileServerAs", &(p, "default", "default"))
+        }),
+        ("SetInstanceProfileShadowEnabledAs", |c, p| {
+            call(
+                c,
+                "SetInstanceProfileShadowEnabledAs",
+                &(p, "gpu", "d4e5f6a7", false),
+            )
         }),
         ("CreateServerProfileAs", |c, p| {
             call(
@@ -4877,7 +4884,7 @@ fn an_as_method_from_a_caller_that_is_not_the_bff_is_refused_over_dbus() {
         if let Some(name) = sender {
             assert_eq!(
                 asked_bff(&c),
-                vec![Caller(name.to_string()); 10],
+                vec![Caller(name.to_string()); as_methods().len()],
                 "{sender:?}: the caller is checked first, once per call"
             );
         }
@@ -5024,7 +5031,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 15),
+            (env!("CARGO_PKG_VERSION").to_string(), 16),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(

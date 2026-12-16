@@ -1188,6 +1188,28 @@ pub trait ManagerClient {
             "this transport of the manager has no SetInstanceProfileServer".into(),
         ))
     }
+    /// Switches the Shadow `shadow` of the instance profile `profile` on or off
+    /// (ARCHITECTURE.md "Switching a Shadow off"): the one line of its entry
+    /// moves, nothing else of the pool. A state the Shadow has already changes
+    /// nothing and answers empty. A profile the pool has no section for is
+    /// [`ClientError::NoInstanceProfile`], a Shadow the profile does not list is
+    /// the keyed `no-instance-profile-model`. Guarded as a write of a served
+    /// file is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn set_instance_profile_shadow_enabled(
+        &self,
+        profile: &str,
+        shadow: &str,
+        enabled: bool,
+    ) -> Result<Affected, ClientError> {
+        let _ = (profile, shadow, enabled);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceProfileShadowEnabled".into(),
+        ))
+    }
     /// Points the instance `instance` at the instance profile `profile`,
     /// only while `instance-profiles.ini` still holds `revision`, the text
     /// the caller read: other bytes are `ClientError::Changed`, and the

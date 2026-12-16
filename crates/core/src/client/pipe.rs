@@ -882,6 +882,24 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         ))?;
         affected_of(&reply)
     }
+    /// `set_instance_profile_shadow_enabled` (35b): the Shadow's state beside
+    /// the profile and the Shadow, answering the apply's rows.
+    fn set_instance_profile_shadow_enabled(
+        &self,
+        profile: &str,
+        shadow: &str,
+        enabled: bool,
+    ) -> Result<Affected, ClientError> {
+        let reply = self.call(self.guarded(
+            "SetInstanceProfileShadowEnabled",
+            &[
+                ("profile", json!(profile)),
+                ("shadow", json!(shadow)),
+                ("enabled", json!(enabled)),
+            ],
+        ))?;
+        affected_of(&reply)
+    }
     fn set_instance_profile(
         &self,
         instance: &str,

@@ -27563,3 +27563,335 @@ fn moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor() {
         moe95_shadow_copy_refuses_a_moe_cache_under_split_tensor_body,
     );
 }
+
+// ── 35b: switching a Shadow off (ARCHITECTURE.md "Switching a Shadow off") ─
+
+/// The 35b pool: the profile `gpu` on `srv1` with two Shadows of `b2c3d4e5`,
+/// `Qwen` (the one the switch turns off) and `Second`.
+const S35B_POOL: &str = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nn-gpu-layers = 20\n\n[gpu/c3d4e5f6]\nsame-as = b2c3d4e5\ndisplay-name = Second\nn-gpu-layers = 10\n";
+
+/// The same pool with `Qwen` switched off (`enabled = false` in its section).
+const S35B_OFF: &str = "[gpu]\nServerProfile = srv1\n\n[gpu/d4e5f6a7]\nsame-as = b2c3d4e5\ndisplay-name = Qwen\nenabled = false\nn-gpu-layers = 20\n\n[gpu/c3d4e5f6]\nsame-as = b2c3d4e5\ndisplay-name = Second\nn-gpu-layers = 10\n";
+
+/// The render of the instance `a1b2c3d4` (on `gpu`), as it is on disk.
+fn s35b_render() -> String {
+    std::fs::read_to_string(crate::paths::instance_models("a1b2c3d4").expect("render path"))
+        .unwrap_or_default()
+}
+
+/// S35b 1 (gate): the switch is `tune`. A caller without it is refused
+/// NotAuthorized and the authority was asked for `Tune`, nothing read.
+#[test]
+fn s35b_switch_is_gated_by_tune() {
+    assert_eq!(
+        au1_ask(&[], |m, who| m
+            .set_instance_profile_shadow_enabled(who, "gpu", "d4e5f6a7", false)
+            .map(|_| ())),
+        (Err(ManagerError::NotAuthorized), vec![Action::Tune]),
+        "35b 1: the Shadow switch asks for tune"
+    );
+}
+
+/// S35b 2: switching a Shadow off writes `enabled = false` on its entry, drops
+/// its section from the render, and answers the running instance of the
+/// profile (Affected, as the entry save does).
+fn s35b_off_writes_the_line_and_drops_the_section_body() {
+    let sys = s17a_seed(S35B_POOL, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    assert!(
+        m.render_failures().is_empty(),
+        "35b 2: the fixture's render lands before the switch"
+    );
+    assert!(
+        s35b_render().contains("[Qwen]"),
+        "35b 2: positive control: the Shadow is served before the switch: {}",
+        s35b_render()
+    );
+    write_applied("a1b2c3d4").expect("the applied record");
+    let answer = m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", false);
+    assert_eq!(
+        answer,
+        Ok(Affected {
+            running: vec!["a1b2c3d4".to_string()],
+            not_converged: Vec::new(),
+        }),
+        "35b 2: the switch answers the running instance of the profile whose pair it moved"
+    );
+    let pool = s17a_pool_of(&sys);
+    assert!(
+        pai_core::ini::text::section_text(&pool, "gpu/d4e5f6a7")
+            .unwrap_or_default()
+            .contains("enabled = false"),
+        "35b 2: the entry of the Shadow carries `enabled = false`: {pool}"
+    );
+    assert!(
+        !s35b_render().contains("[Qwen]"),
+        "35b 2: the render leaves the switched-off Shadow out: {}",
+        s35b_render()
+    );
+    assert!(
+        s35b_render().contains("[Second]"),
+        "35b 2: the Shadow that stays on is still rendered: {}",
+        s35b_render()
+    );
+}
+
+#[test]
+fn s35b_off_writes_the_line_and_drops_the_section() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_off_writes_the_line_and_drops_the_section",
+        s35b_off_writes_the_line_and_drops_the_section_body,
+    );
+}
+
+/// S35b 3: the same state again writes nothing: switching off a Shadow that is
+/// off, or on one that is on, leaves the pool's bytes and answers empty.
+fn s35b_same_state_again_writes_nothing_body() {
+    let sys = s17a_seed(S35B_POOL, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    let empty = Ok(Affected {
+        running: Vec::new(),
+        not_converged: Vec::new(),
+    });
+    assert_eq!(
+        m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", true),
+        empty,
+        "35b 3: switching on a Shadow that is on answers empty"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        S35B_POOL,
+        "35b 3: switching on a Shadow that is on writes no byte"
+    );
+    m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", false)
+        .expect("35b 3: the first switch off");
+    let off = s17a_pool_of(&sys);
+    assert_eq!(
+        m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", false),
+        empty,
+        "35b 3: switching off again answers empty"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        off,
+        "35b 3: switching off a Shadow that is off writes no byte"
+    );
+}
+
+#[test]
+fn s35b_same_state_again_writes_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_same_state_again_writes_nothing",
+        s35b_same_state_again_writes_nothing_body,
+    );
+}
+
+/// S35b 4: switching on removes the line: the pool is byte for byte what it
+/// was before the switch off, and the render serves the Shadow again.
+fn s35b_on_removes_the_line_and_restores_the_section_body() {
+    let sys = s17a_seed(S35B_POOL, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", false)
+        .expect("35b 4: the switch off");
+    assert!(
+        !s35b_render().contains("[Qwen]"),
+        "35b 4: positive control: the Shadow is off"
+    );
+    m.set_instance_profile_shadow_enabled(&alice, "gpu", "d4e5f6a7", true)
+        .expect("35b 4: the switch on");
+    assert_eq!(
+        s17a_pool_of(&sys),
+        S35B_POOL,
+        "35b 4: switching on removes the line and nothing else"
+    );
+    assert!(
+        s35b_render().contains("[Qwen]"),
+        "35b 4: the render serves the Shadow again: {}",
+        s35b_render()
+    );
+}
+
+#[test]
+fn s35b_on_removes_the_line_and_restores_the_section() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_on_removes_the_line_and_restores_the_section",
+        s35b_on_removes_the_line_and_restores_the_section_body,
+    );
+}
+
+/// S35b 5: an unknown profile is `NoInstanceProfile`, an unknown Shadow is the
+/// keyed `no-instance-profile-model` naming the profile and the Shadow. Nothing
+/// is written.
+fn s35b_unknown_names_are_refused_body() {
+    let sys = s17a_seed(S35B_POOL, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    assert_eq!(
+        m.set_instance_profile_shadow_enabled(&alice, "nope", "d4e5f6a7", false),
+        Err(ManagerError::NoInstanceProfile("nope".to_string())),
+        "35b 5: an unknown profile is refused NoInstanceProfile"
+    );
+    assert_eq!(
+        m.set_instance_profile_shadow_enabled(&alice, "gpu", "nope", false),
+        Err(two_value_refusal(
+            "no-instance-profile-model",
+            "gpu",
+            "nope"
+        )),
+        "35b 5: an unknown Shadow is refused no-instance-profile-model"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        S35B_POOL,
+        "35b 5: a refused switch writes no byte"
+    );
+}
+
+#[test]
+fn s35b_unknown_names_are_refused() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_unknown_names_are_refused",
+        s35b_unknown_names_are_refused_body,
+    );
+}
+
+/// S35b 6: the whole-entry save keeps an existing `enabled = false` line: the
+/// values it writes land, the line stays.
+fn s35b_entry_save_keeps_the_off_line_body() {
+    let sys = s17a_seed(S35B_OFF, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    let revision = s17a_pool_of(&sys);
+    let answer = m.set_instance_profile_model(
+        &alice,
+        "gpu",
+        "d4e5f6a7",
+        &[("n-gpu-layers".to_string(), "10".to_string())],
+        &revision,
+    );
+    assert!(answer.is_ok(), "35b 6: the save lands: {answer:?}");
+    let pool = s17a_pool_of(&sys);
+    let section = pai_core::ini::text::section_text(&pool, "gpu/d4e5f6a7").unwrap_or_default();
+    assert!(
+        section.contains("enabled = false"),
+        "35b 6: the save keeps the off line: {section}"
+    );
+    assert!(
+        section.contains("n-gpu-layers = 10"),
+        "35b 6: the save's value landed: {section}"
+    );
+}
+
+#[test]
+fn s35b_entry_save_keeps_the_off_line() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_entry_save_keeps_the_off_line",
+        s35b_entry_save_keeps_the_off_line_body,
+    );
+}
+
+/// S35b 7: the entry save refuses `enabled` in its values, the switch is not
+/// a model profile key: `model-profile-stay-key` naming it, nothing written.
+fn s35b_entry_save_refuses_enabled_body() {
+    let sys = s17a_seed(S35B_POOL, S17A_MODELS, true);
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let m = s17a_manager(&bff);
+    let revision = s17a_pool_of(&sys);
+    assert_eq!(
+        m.set_instance_profile_model(
+            &alice,
+            "gpu",
+            "d4e5f6a7",
+            &[("enabled".to_string(), "false".to_string())],
+            &revision,
+        ),
+        Err(ip3fix_refusal("model-profile-stay-key", &["enabled"])),
+        "35b 7: `enabled` is not a value of the entry save"
+    );
+    assert_eq!(
+        s17a_pool_of(&sys),
+        S35B_POOL,
+        "35b 7: the refused save writes no byte"
+    );
+}
+
+#[test]
+fn s35b_entry_save_refuses_enabled() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_entry_save_refuses_enabled",
+        s35b_entry_save_refuses_enabled_body,
+    );
+}
+
+/// S35b 8: a copy of an instance profile carries the off line: the copy's
+/// Shadow is off too (two `enabled = false` lines in the pool afterwards).
+fn s35b_copy_carries_the_off_line_body() {
+    let sys = s17a_seed(S35B_OFF, S17A_MODELS, true);
+    assert_eq!(
+        s17a_pool_of(&sys).matches("enabled = false").count(),
+        1,
+        "35b 8: positive control: one Shadow is off before the copy"
+    );
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    s17a_manager(&bff)
+        .copy_instance_profile(&alice, "gpu", "gpucopy")
+        .expect("35b 8: the copy lands");
+    assert_eq!(
+        s17a_pool_of(&sys).matches("enabled = false").count(),
+        2,
+        "35b 8: the copy's Shadow carries the off line"
+    );
+}
+
+#[test]
+fn s35b_copy_carries_the_off_line() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_copy_carries_the_off_line",
+        s35b_copy_carries_the_off_line_body,
+    );
+}
+
+/// S35b 11: a Shadow added from an off entry is ON: the copy drops the
+/// reserved `enabled` line (the switch is the entry's own, not the copy's),
+/// so the new section is rendered and the source stays off.
+fn s35b_add_from_an_off_entry_makes_an_on_copy_body() {
+    let sys = s17a_seed(S35B_OFF, S17A_MODELS, true);
+    assert_eq!(
+        s17a_pool_of(&sys).matches("enabled = false").count(),
+        1,
+        "35b 11: positive control: the source Shadow is off before the add"
+    );
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    s17a_manager(&bff)
+        .add_instance_profile_shadow(&alice, "gpu", "b2c3d4e5", "Copied", "gpu", "d4e5f6a7")
+        .expect("35b 11: the add from the off entry lands");
+    assert_eq!(
+        s17a_pool_of(&sys).matches("enabled = false").count(),
+        1,
+        "35b 11: the copy carries no off line, the source keeps its own"
+    );
+    assert!(
+        s35b_render().contains("[Copied]"),
+        "35b 11: the copy is ON and rendered: {}",
+        s35b_render()
+    );
+}
+
+#[test]
+fn s35b_add_from_an_off_entry_makes_an_on_copy() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::s35b_add_from_an_off_entry_makes_an_on_copy",
+        s35b_add_from_an_off_entry_makes_an_on_copy_body,
+    );
+}

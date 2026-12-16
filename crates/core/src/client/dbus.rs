@@ -771,6 +771,26 @@ impl ManagerClient for DbusClient {
         }?;
         affected_of(reply)
     }
+    /// `SetInstanceProfileShadowEnabledAs` / `SetInstanceProfileShadowEnabled`
+    /// (35b): the Shadow's state, answering the apply's rows.
+    fn set_instance_profile_shadow_enabled(
+        &self,
+        profile: &str,
+        shadow: &str,
+        enabled: bool,
+    ) -> Result<Affected, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "SetInstanceProfileShadowEnabledAs",
+                &(principal, profile, shadow, enabled),
+            ),
+            None => self.call(
+                "SetInstanceProfileShadowEnabled",
+                &(profile, shadow, enabled),
+            ),
+        }?;
+        affected_of(reply)
+    }
     fn set_instance_profile(
         &self,
         instance: &str,

@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 15}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 16}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1892,7 +1892,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 15}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 16}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1968,7 +1968,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 15,
+            protocol: 16,
         })),
         "the version this manager answers"
     );
@@ -3582,9 +3582,10 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
 /// S20b-2: the protocol is fourteen, the carrying copy verb
 /// `CopyInstanceProfileCarrying` having joined the methods the manager speaks.
 /// STEP 31 superseded pin: the protocol is fifteen (`sh2h_protocol_is_15`).
+/// STEP 35b superseded pin: the protocol is sixteen (`s35b_protocol_is_16`).
 #[test]
 fn s20b2_the_protocol_is_fourteen() {
-    assert_eq!(super::PROTOCOL, 15);
+    assert_eq!(super::PROTOCOL, 16);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
@@ -3639,12 +3640,83 @@ fn sh2b_the_retired_add_verbs_are_unknown_methods() {
     }
 }
 
-/// (h) PROTOCOL is 15 with the Shadow verbs.
+/// (h) PROTOCOL is 15 with the Shadow verbs (superseded by step 35b).
+/// STEP 35b superseded pin: the protocol is sixteen (`s35b_protocol_is_16`).
 #[test]
 fn sh2h_protocol_is_15() {
     assert_eq!(
         super::PROTOCOL,
-        15,
+        16,
         "STEP 31 (h): the protocol the Shadows bump"
+    );
+}
+
+/// S35b 9: `SetInstanceProfileShadowEnabled` is a pipe verb gated by `tune`:
+/// a caller without it is refused NotAuthorized, and the authority was asked
+/// for `Tune` (an unknown method would answer BadRequest instead).
+#[test]
+fn s35b_the_shadow_switch_is_a_pipe_verb_gated_by_tune() {
+    let c = core(false);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({
+            "method": "SetInstanceProfileShadowEnabled",
+            "profile": "gpu",
+            "shadow": "d4e5f6a7",
+            "enabled": false,
+        })]),
+    );
+    assert!(result.is_ok(), "35b 9: the stream ends cleanly: {result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "35b 9: the verb is known and refused without tune"
+    );
+    assert_eq!(
+        asked(&c),
+        vec![(alice(), Action::Tune)],
+        "35b 9: the verb asks for tune"
+    );
+}
+
+/// S35b 10: the protocol is sixteen, the Shadow switch joining the methods.
+#[test]
+fn s35b_protocol_is_16() {
+    assert_eq!(
+        super::PROTOCOL,
+        16,
+        "35b 10: the protocol the Shadow switch bumps"
+    );
+}
+
+/// S35b 12: `enabled` is a JSON boolean; the string "false" is a bad request,
+/// answered before any gate (the caller is refused nothing else).
+#[test]
+fn s35b_the_shadow_switch_refuses_a_string_enabled() {
+    let c = core(false);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({
+            "method": "SetInstanceProfileShadowEnabled",
+            "profile": "gpu",
+            "shadow": "d4e5f6a7",
+            "enabled": "false",
+        })]),
+    );
+    // A bad request is answered, then the stream ends with an error.
+    assert!(
+        result.is_err(),
+        "35b 12: the bad request ends the stream: {result:?}"
+    );
+    assert_bad_request(
+        replies.first().expect("35b 12: one reply"),
+        "35b 12: a string `enabled`",
+    );
+    assert_eq!(
+        calls(&c),
+        Vec::<Call>::new(),
+        "35b 12: nothing reached the service"
     );
 }

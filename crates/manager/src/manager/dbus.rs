@@ -2087,6 +2087,45 @@ where
         ))
     }
 
+    /// `SetInstanceProfileShadowEnabled`: switches a Shadow of an instance
+    /// profile on or off, `(ssb)`: the profile, the Shadow and the state
+    /// (ARCHITECTURE.md "Switching a Shadow off"). The answer is the apply's
+    /// rows, as the entry save's.
+    async fn set_instance_profile_shadow_enabled(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        shadow: String,
+        enabled: bool,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.set_instance_profile_shadow_enabled(&who, &profile, &shadow, enabled)
+            })
+            .await?,
+        ))
+    }
+
+    /// `SetInstanceProfileShadowEnabled` for `principal`, the principal first
+    /// (`sssb`).
+    async fn set_instance_profile_shadow_enabled_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        shadow: String,
+        enabled: bool,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.set_instance_profile_shadow_enabled(&who, &profile, &shadow, enabled)
+            })
+            .await?,
+        ))
+    }
+
     /// `SetInstanceProfile`: points an instance at an instance profile,
     /// `(sss)`: the instance, the profile and the revision, the text of
     /// `instance-profiles.ini` the caller read.

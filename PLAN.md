@@ -203,7 +203,6 @@ every refusal names the field.
 
 A toggle per configuration (Shadow) in the web UI; an off configuration is not served by llama-server and not listed by the gateway, and keeps its settings. Design: ARCHITECTURE.md "Switching a Shadow off" (entry key `enabled = false`, new verb `SetInstanceProfileShadowEnabled`, PROTOCOL 16, `PUT /api/profiles/instance/{p}/models/{m}/enabled`); brief 96 (`fe/briefs/96-configuration-enabled.md`). Coordinator's calls on the open choices, taking the recommendations (user away from the questions): takes effect at the next restart; switching off the last configuration is allowed; a profile copy carries the off state; the switch sits in the table row and on the entry page; the instance profiles list counts every configuration, off ones included.
 
-- 35b manager: the verb (pipe, D-Bus, client, Backend), PROTOCOL 16, the reserved key, copies carry it.
 - 35c bff: the route and `enabled` on the reads (entry rows, entry page, `shadows[]`).
 - 35d web UI: brief 96 (two sub-slices, A 96.1-96.13 and B 96.14-96.25).
 - 35e docs: api contract, crates/bff/README.md, crates/README.md.

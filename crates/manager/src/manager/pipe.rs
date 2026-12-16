@@ -92,7 +92,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// replaces `AddInstanceProfileModel` and `AddInstanceProfileModelFrom`, which
 /// an older client's call now meets as an unknown method. The answer is the
 /// apply's answer with the new Shadow's `id`.
-pub const PROTOCOL: u32 = 15;
+/// 16 carries the PLAN.md step 35b change, `SetInstanceProfileShadowEnabled`
+/// with its `As` form, the switch of a Shadow on or off (ARCHITECTURE.md
+/// "Switching a Shadow off"); an older manager meets it as an unknown method.
+pub const PROTOCOL: u32 = 16;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -193,6 +196,9 @@ enum Request {
     /// `profile`, `server_profile`: points an instance profile at another server
     /// profile (IP4a).
     SetInstanceProfileServer(String, String, Option<Principal>),
+    /// `profile`, `shadow`, `enabled`: switches a Shadow of an instance profile
+    /// on or off (ARCHITECTURE.md "Switching a Shadow off").
+    SetInstanceProfileShadowEnabled(String, String, bool, Option<Principal>),
     /// `instance`, `profile`, `revision`: points an instance at an instance
     /// profile, the revision the text of `instance-profiles.ini` the caller
     /// read.
@@ -580,6 +586,19 @@ impl Request {
             "SetInstanceProfileServerAs" => Request::SetInstanceProfileServer(
                 arg("profile")?,
                 arg("server_profile")?,
+                principal().map(Some)?,
+            ),
+            // The switch of a Shadow on or off: `enabled` a JSON boolean.
+            "SetInstanceProfileShadowEnabled" => Request::SetInstanceProfileShadowEnabled(
+                arg("profile")?,
+                arg("shadow")?,
+                v.get("enabled")?.as_bool()?,
+                None,
+            ),
+            "SetInstanceProfileShadowEnabledAs" => Request::SetInstanceProfileShadowEnabled(
+                arg("profile")?,
+                arg("shadow")?,
+                v.get("enabled")?.as_bool()?,
                 principal().map(Some)?,
             ),
             "SetInstanceProfile" => Request::SetInstanceProfile(
@@ -1356,6 +1375,15 @@ where
             requester(caller, principal)
                 .and_then(|who| {
                     manager.set_instance_profile_server(&who, &profile, &server_profile)
+                })
+                .map(affected_answer)
+        }
+        // The switch of a Shadow: the one line of its entry moves, and the
+        // answer is the apply's rows as the entry save's (35b).
+        Request::SetInstanceProfileShadowEnabled(profile, shadow, enabled, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.set_instance_profile_shadow_enabled(&who, &profile, &shadow, enabled)
                 })
                 .map(affected_answer)
         }
