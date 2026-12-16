@@ -1848,3 +1848,92 @@ fn b94_7_the_render_omits_the_share_when_the_entry_does_not_set_it() {
         );
     }
 }
+
+/// The 35a render's `instance-profiles.ini`: `default` with two Shadows, the
+/// first of `alpha` with `off_line` between its name and its hardware, the
+/// second of `beta` with `on_line` there (an empty line for none).
+fn sw35a_profiles(off_line: &str, on_line: &str) -> String {
+    file_of(
+        &[
+            "[default]",
+            "ServerProfile = default",
+            "",
+            "[default/3f9a2c1e]",
+            "same-as = alpha",
+            "display-name = Qwen4",
+            off_line,
+            "device = cuda0",
+            "",
+            "[default/0badf00d]",
+            "same-as = beta",
+            "display-name = Beta2",
+            on_line,
+            "device = cpu",
+            "",
+        ],
+        "\n",
+    )
+}
+
+/// 35a criterion (render, a): a Shadow switched off (`enabled = false`) is not
+/// in the render at all; the on Shadow still is.
+#[test]
+fn sw35a_render_leaves_out_an_off_shadow_entirely() {
+    let pool = ip1_pool("\n");
+    let profiles = sw35a_profiles("enabled = false", "");
+    let render = render_profile(&pool, &profiles, "default");
+    let sections = ip1_sections(&render);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>(),
+        ["*", "Beta2"],
+        "the switched-off Shadow Qwen4 is in the render: {render:?}"
+    );
+    assert!(
+        !render.contains("Qwen4") && !render.contains("cuda0"),
+        "the switched-off Shadow's name or hardware reached the render: {render:?}"
+    );
+}
+
+/// 35a criterion (render, b): a profile whose only Shadow is off renders the
+/// global section alone.
+#[test]
+fn sw35a_render_of_a_profile_whose_only_shadow_is_off_is_the_global_section_alone() {
+    let pool = ip1_pool("\n");
+    let profiles = [
+        "[default]",
+        "ServerProfile = default",
+        "",
+        "[default/3f9a2c1e]",
+        "same-as = alpha",
+        "display-name = Qwen4",
+        "enabled = false",
+        "",
+    ]
+    .join("\n");
+    let render = render_profile(&pool, &profiles, "default");
+    let sections = ip1_sections(&render);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>(),
+        ["*"],
+        "a profile with only an off Shadow renders more than the global section: {render:?}"
+    );
+}
+
+/// 35a criterion (render, c): the render never writes an `enabled` line, for an
+/// on Shadow that carries one or for any other entry.
+#[test]
+fn sw35a_render_writes_no_enabled_line_for_an_on_shadow() {
+    let pool = ip1_pool("\n");
+    let profiles = sw35a_profiles("", "enabled = true");
+    let render = render_profile(&pool, &profiles, "default");
+    assert!(
+        !render.contains("enabled"),
+        "the render writes an enabled line: {render:?}"
+    );
+}

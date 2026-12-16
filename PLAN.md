@@ -203,13 +203,16 @@ every refusal names the field.
 
 A toggle per configuration (Shadow) in the web UI; an off configuration is not served by llama-server and not listed by the gateway, and keeps its settings. Design: ARCHITECTURE.md "Switching a Shadow off" (entry key `enabled = false`, new verb `SetInstanceProfileShadowEnabled`, PROTOCOL 16, `PUT /api/profiles/instance/{p}/models/{m}/enabled`); brief 96 (`fe/briefs/96-configuration-enabled.md`). Coordinator's calls on the open choices, taking the recommendations (user away from the questions): takes effect at the next restart; switching off the last configuration is allowed; a profile copy carries the off state; the switch sits in the table row and on the entry page; the instance profiles list counts every configuration, off ones included.
 
-- 35a pai-core: `Entry.enabled`, the render skips an off Shadow, `set_entry_keys` keeps the line, `set_entry_enabled`.
 - 35b manager: the verb (pipe, D-Bus, client, Backend), PROTOCOL 16, the reserved key, copies carry it.
 - 35c bff: the route and `enabled` on the reads (entry rows, entry page, `shadows[]`).
 - 35d web UI: brief 96 (two sub-slices, A 96.1-96.13 and B 96.14-96.25).
 - 35e docs: api contract, crates/bff/README.md, crates/README.md.
 
 Done when: the five slices are closed and deployed, and on this node an off configuration is gone from `models@<id>.ini` after a restart and back after switching it on.
+
+### 36. llama.cpp environment switches on the web UI (user, 2026-12-16)
+
+After step 35. Let an administrator set llama.cpp's runtime environment switches from the web UI, starting with the MoE cache ones (`LLAMA_MOE_CACHE_DIRECT_IO`, read in `src/llama-moe-cache.cpp` of v1.2.0; also `LLAMA_MOE_CACHE_IN_GRAPH`). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server, which inherits the manager's launch environment. The direct I/O reader's 8 threads are a constant in v1.2.0 (`n_threads = 8`), not a variable, so a thread count is not settable without a patch. To design first (architect): the scope (per instance or per instance profile: the router's children inherit the process environment, so per configuration may not be possible), an allowlist of names and values written only by the manager, and how it is written (the unit's environment or the launch).
 
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 

@@ -30,10 +30,16 @@ pub struct Entry {
     pub same_as: Option<String>,
     /// The served name a Shadow names with `display-name`.
     pub name: Option<String>,
+    /// False when the entry carries `enabled = false` (any letter case).
+    pub enabled: bool,
 }
 
 /// The key naming the original a Shadow copies.
 pub const SAME_AS: &str = "same-as";
+
+/// The key switching a Shadow off: `false` (any letter case) reads as off, any
+/// other value, or no line, as on.
+pub const ENABLED: &str = "enabled";
 
 /// The Shadows of `original` in `text`: each entry whose `same-as` names it
 /// (any letter case), as (instance profile id, entry id), in the file's order.
@@ -346,6 +352,7 @@ pub fn parse(text: &str) -> Vec<Profile> {
                             keys: Vec::new(),
                             same_as: None,
                             name: None,
+                            enabled: true,
                         });
                         Some(out[place].entries.len() - 1)
                     }
@@ -372,6 +379,8 @@ pub fn parse(text: &str) -> Vec<Profile> {
                     entry.same_as = Some(value);
                 } else if key.eq_ignore_ascii_case(profile_ids::MODEL_NAME_KEY) {
                     entry.name = Some(value);
+                } else if key.eq_ignore_ascii_case(ENABLED) {
+                    entry.enabled = !value.eq_ignore_ascii_case("false");
                 } else {
                     entry.keys.push((key, value));
                 }
@@ -463,23 +472,96 @@ pub fn set_entry_keys(text: &str, profile: &str, model: &str, keys: &[(String, S
         if let Some(name) = entry.name {
             lines.push(format!("{} = {name}", profile_ids::MODEL_NAME_KEY));
         }
+        if !entry.enabled {
+            lines.push(format!("{ENABLED} = false"));
+        }
     }
-    // The entry's own `same-as` and name lines are written above and stay: a
-    // key the caller names with either one is dropped here.
+    // The entry's own `same-as`, name and `enabled` lines are written above and
+    // stay: a key the caller names with any of them is dropped here.
     lines.extend(
         keys.iter()
-            .filter(|(key, _)| !key.eq_ignore_ascii_case(SAME_AS) && !profile_ids::is_name_key(key))
+            .filter(|(key, _)| {
+                !key.eq_ignore_ascii_case(SAME_AS)
+                    && !key.eq_ignore_ascii_case(ENABLED)
+                    && !profile_ids::is_name_key(key)
+            })
             .map(|(key, value)| format!("{key} = {value}")),
     );
     let stripped = ini::text::delete_section(text, &section).unwrap_or_else(|| text.to_string());
     append_section(&stripped, eol, &section, &lines)
 }
 
+/// Switches the Shadow `[<profile>/<shadow>]` on or off in `text`. Off writes
+/// `enabled = false` after the section's `same-as` and `display-name` lines (or
+/// right under its header); on removes the line. A state the Shadow has already
+/// changes nothing, and the line ending of the file is kept.
+pub fn set_entry_enabled(text: &str, profile: &str, shadow: &str, enabled: bool) -> String {
+    let section = entry_name(profile, shadow);
+    let eol = ini::detect_eol(text);
+    if enabled {
+        let out = ini::text::remove_key(text, &section, ENABLED);
+        // A switched-off line that was the file's unterminated last line took
+        // with it only its own text: the line ending before it is left over,
+        // and the file ends as it did before the switch off.
+        let last = text.rsplit('\n').next().unwrap_or("");
+        let was_last = !text.ends_with('\n')
+            && ini::key_of_line(last).is_some_and(|(key, _)| key.eq_ignore_ascii_case(ENABLED))
+            && text.len() - out.len() == last.len();
+        if was_last {
+            if let Some(kept) = out.strip_suffix(eol) {
+                return kept.to_string();
+            }
+        }
+        return out;
+    }
+    let Some((start, end)) = ini::text::section_range(text, &section) else {
+        return text.to_string();
+    };
+    let body = &text[start..end];
+    // The state is the last `enabled` line, as `parse` reads it (any letter case).
+    let state = body
+        .split_inclusive('\n')
+        .filter_map(ini::key_of_line)
+        .rfind(|(key, _)| key.eq_ignore_ascii_case(ENABLED));
+    if let Some((_, value)) = state {
+        if value.eq_ignore_ascii_case("false") {
+            return text.to_string();
+        }
+        return ini::text::set_key(text, &section, ENABLED, "false");
+    }
+    // The insertion point: the end of the last `same-as` or `display-name` line
+    // of the section, else the end of its header line.
+    let mut at = 0;
+    let mut cursor = 0;
+    for (index, line) in body.split_inclusive('\n').enumerate() {
+        let line_end = cursor + line.len();
+        let anchored = index == 0
+            || ini::key_of_line(line).is_some_and(|(key, _)| {
+                key.eq_ignore_ascii_case(SAME_AS)
+                    || key.eq_ignore_ascii_case(profile_ids::MODEL_NAME_KEY)
+            });
+        if anchored {
+            at = line_end;
+        }
+        cursor = line_end;
+    }
+    let at = start + at;
+    let mut out = String::with_capacity(text.len() + ENABLED.len() + 10);
+    out.push_str(&text[..at]);
+    if text[..at].ends_with('\n') {
+        out.push_str(&format!("{ENABLED} = false{eol}"));
+    } else {
+        out.push_str(&format!("{eol}{ENABLED} = false"));
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         add_entry, add_profile, default_shadow_name, migrate_to_shadows, parse, resolve_entry,
-        set_entry_keys, shadows_of, EntryMatch,
+        set_entry_enabled, set_entry_keys, shadows_of, EntryMatch,
     };
 
     /// A pool file in its shape: two profiles, three entries, a comment, an
@@ -1196,5 +1278,265 @@ mod tests {
         assert_eq!(default_shadow_name("a/b:c"), "a-b-c");
         assert_eq!(default_shadow_name("Qwen3.8_27B-v2"), "Qwen3.8_27B-v2");
         assert_eq!(default_shadow_name("Café"), "Caf-");
+    }
+
+    /// A Shadow `[default/3f9a2c1e]` of `alpha` served as `Qwen4`, its line
+    /// `enabled = <value>` after the name when `enabled` is Some, then one
+    /// hardware key.
+    fn sw_text(enabled: Option<&str>) -> String {
+        let mut lines = vec![
+            "[default]".to_string(),
+            "ServerProfile = default".to_string(),
+            String::new(),
+            "[default/3f9a2c1e]".to_string(),
+            "same-as = alpha".to_string(),
+            "display-name = Qwen4".to_string(),
+        ];
+        if let Some(value) = enabled {
+            lines.push(format!("enabled = {value}"));
+        }
+        lines.push("device = cuda0".to_string());
+        lines.push(String::new());
+        lines.join("\n")
+    }
+
+    /// 35a criterion (parse, a): `enabled = false` in any letter case reads as
+    /// `Entry.enabled == false`, and the line is no key of the entry.
+    #[test]
+    fn sw35a_parse_reads_enabled_false_in_any_letter_case_and_keeps_it_out_of_keys() {
+        for value in ["false", "False", "FALSE"] {
+            let profiles = parse(&sw_text(Some(value)));
+            let entry = &profiles[0].entries[0];
+            assert!(
+                !entry.enabled,
+                "`enabled = {value}` does not read as a switched-off Shadow"
+            );
+            assert_eq!(
+                entry.keys,
+                [("device".to_string(), "cuda0".to_string())],
+                "the enabled line of `{value}` reached the entry's keys"
+            );
+        }
+    }
+
+    /// 35a criterion (parse, b): no `enabled` line, or any other value, reads as
+    /// on. Day-one guard: the parse reads every Shadow on today.
+    #[test]
+    fn sw35a_parse_reads_no_line_or_another_value_as_enabled() {
+        for value in [None, Some("true"), Some("0"), Some("no"), Some("")] {
+            let profiles = parse(&sw_text(value));
+            assert!(
+                profiles[0].entries[0].enabled,
+                "a Shadow with {value:?} for enabled reads as switched off"
+            );
+        }
+    }
+
+    /// 35a criterion (set_entry_keys): the whole-entry save keeps an existing
+    /// `enabled = false` line, after the same-as and display-name lines and
+    /// before the keys the caller sends.
+    #[test]
+    fn sw35a_set_entry_keys_keeps_the_enabled_false_line() {
+        let out = set_entry_keys(
+            &sw_text(Some("false")),
+            "default",
+            "3f9a2c1e",
+            &[("device".to_string(), "cpu".to_string())],
+        );
+        assert!(
+            out.contains(
+                "[default/3f9a2c1e]\nsame-as = alpha\ndisplay-name = Qwen4\nenabled = false\ndevice = cpu\n"
+            ),
+            "the whole-entry save dropped the enabled = false line: {out:?}"
+        );
+    }
+
+    // ---- 35a group: set_entry_enabled ----
+
+    /// 35a criterion (set_entry_enabled, a): switching a Shadow off adds the
+    /// `enabled = false` line, and only that line.
+    #[test]
+    fn sw35a_set_entry_enabled_off_adds_the_line_and_nothing_else() {
+        let out = set_entry_enabled(&sw_text(None), "default", "3f9a2c1e", false);
+        assert_eq!(
+            out,
+            sw_text(Some("false")),
+            "switching off does not write the enabled = false line in place"
+        );
+    }
+
+    /// 35a criterion (set_entry_enabled, b): switching a Shadow on removes the
+    /// line again.
+    #[test]
+    fn sw35a_set_entry_enabled_on_removes_the_line() {
+        let out = set_entry_enabled(&sw_text(Some("false")), "default", "3f9a2c1e", true);
+        assert_eq!(
+            out,
+            sw_text(None),
+            "switching on does not remove the enabled line"
+        );
+    }
+
+    /// 35a criterion (set_entry_enabled, c): off then on gives back the original
+    /// bytes exactly, in LF and in CRLF files.
+    #[test]
+    fn sw35a_set_entry_enabled_off_then_on_gives_back_the_original_bytes() {
+        for eol in ["\n", "\r\n"] {
+            let text = sw_text(None).replace('\n', eol);
+            let off = set_entry_enabled(&text, "default", "3f9a2c1e", false);
+            let back = set_entry_enabled(&off, "default", "3f9a2c1e", true);
+            assert_eq!(back, text, "off then on changed the bytes ({eol:?})");
+        }
+    }
+
+    /// 35a criterion (set_entry_enabled, d): setting the state a Shadow already
+    /// has changes nothing, in either direction.
+    #[test]
+    fn sw35a_set_entry_enabled_the_same_state_again_changes_nothing() {
+        let on = sw_text(None);
+        assert_eq!(
+            set_entry_enabled(&on, "default", "3f9a2c1e", true),
+            on,
+            "switching on a Shadow that is on changed the text"
+        );
+        let off = sw_text(Some("false"));
+        assert_eq!(
+            set_entry_enabled(&off, "default", "3f9a2c1e", false),
+            off,
+            "switching off a Shadow that is off changed the text"
+        );
+    }
+
+    /// A Shadow `[default/3f9a2c1e]` as `sw_text`, with `extra` lines between its
+    /// display-name and its hardware key, in the order given.
+    fn sw_with_lines(extra: &[&str]) -> String {
+        let mut lines = vec![
+            "[default]".to_string(),
+            "ServerProfile = default".to_string(),
+            String::new(),
+            "[default/3f9a2c1e]".to_string(),
+            "same-as = alpha".to_string(),
+            "display-name = Qwen4".to_string(),
+        ];
+        lines.extend(extra.iter().map(|line| line.to_string()));
+        lines.push("device = cuda0".to_string());
+        lines.push(String::new());
+        lines.join("\n")
+    }
+
+    /// 35a criterion: a file whose last line, the Shadow's last key, has no final
+    /// newline; off then on gives back its bytes exactly, in LF and in CRLF.
+    #[test]
+    fn sw35a_set_entry_enabled_off_then_on_without_a_final_newline_gives_back_the_bytes() {
+        for eol in ["\n", "\r\n"] {
+            let text = sw_text(None).trim_end_matches('\n').replace('\n', eol);
+            assert!(
+                !text.ends_with('\n'),
+                "the fixture still ends with a newline"
+            );
+            let off = set_entry_enabled(&text, "default", "3f9a2c1e", false);
+            let back = set_entry_enabled(&off, "default", "3f9a2c1e", true);
+            assert_eq!(
+                back, text,
+                "off then on of a file with no final newline changed the bytes ({eol:?})"
+            );
+        }
+    }
+
+    /// 35a criterion: a Shadow already off, written `Enabled = False` or
+    /// `enabled = FALSE`, is off already: switching it off changes nothing.
+    #[test]
+    fn sw35a_set_entry_enabled_off_on_a_differently_cased_false_changes_nothing() {
+        for line in ["Enabled = False", "enabled = FALSE"] {
+            let text = sw_with_lines(&[line]);
+            assert_eq!(
+                set_entry_enabled(&text, "default", "3f9a2c1e", false),
+                text,
+                "switching off a Shadow that reads `{line}` changed the bytes"
+            );
+        }
+    }
+
+    /// 35a: switching off over an existing `enabled = true` or `enabled = 0`
+    /// line rewrites that line in place: the result is the switched-off text,
+    /// with no second enabled line.
+    #[test]
+    fn sw35a_set_entry_enabled_off_rewrites_an_existing_on_value_in_place() {
+        for line in ["enabled = true", "enabled = 0"] {
+            let text = sw_with_lines(&[line]);
+            let out = set_entry_enabled(&text, "default", "3f9a2c1e", false);
+            assert_eq!(
+                out,
+                sw_text(Some("false")),
+                "switching off over `{line}` did not rewrite that line in place"
+            );
+        }
+    }
+
+    /// 35a: a `; enabled = false` comment line is not the key. The parse reads
+    /// the Shadow as on, and switching it off keeps the comment and adds the
+    /// real line, so switching on again gives the commented text back.
+    #[test]
+    fn sw35a_a_commented_enabled_line_is_not_the_key() {
+        let text = sw_with_lines(&["; enabled = false"]);
+        assert!(
+            parse(&text)[0].entries[0].enabled,
+            "a comment line reads as the enabled key"
+        );
+        let out = set_entry_enabled(&text, "default", "3f9a2c1e", false);
+        assert!(
+            !parse(&out)[0].entries[0].enabled,
+            "switching off over a commented line did not add the real line: {out:?}"
+        );
+        assert_eq!(
+            out.matches("; enabled = false").count(),
+            1,
+            "the comment line was lost or doubled: {out:?}"
+        );
+        assert_eq!(
+            set_entry_enabled(&out, "default", "3f9a2c1e", true),
+            text,
+            "switching back on did not give the commented text back"
+        );
+    }
+
+    /// 35a criterion: a Shadow whose section ends right after its display-name
+    /// line, with no hardware key and no final newline (the anchor line is the
+    /// file's last line): off then on gives back its bytes, LF and CRLF.
+    #[test]
+    fn sw35a_set_entry_enabled_off_then_on_when_the_anchor_line_is_the_last_line() {
+        for eol in ["\n", "\r\n"] {
+            let text = [
+                "[default]",
+                "ServerProfile = default",
+                "",
+                "[default/3f9a2c1e]",
+                "same-as = alpha",
+                "display-name = Qwen4",
+            ]
+            .join(eol);
+            let off = set_entry_enabled(&text, "default", "3f9a2c1e", false);
+            assert!(
+                !parse(&off)[0].entries[0].enabled,
+                "the switch off of a section ending on its name did not read as off ({eol:?}): {off:?}"
+            );
+            let back = set_entry_enabled(&off, "default", "3f9a2c1e", true);
+            assert_eq!(
+                back, text,
+                "off then on of a section ending on its name changed the bytes ({eol:?})"
+            );
+        }
+    }
+
+    /// 35a: switching a Shadow that the file does not hold (no section of that
+    /// id in the profile) answers the text unchanged.
+    #[test]
+    fn sw35a_set_entry_enabled_of_an_absent_section_answers_the_text_unchanged() {
+        let text = sw_text(None);
+        assert_eq!(
+            set_entry_enabled(&text, "default", "0badf00d", false),
+            text,
+            "a switch of an absent section changed the text"
+        );
     }
 }

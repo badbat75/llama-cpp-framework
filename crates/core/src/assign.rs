@@ -235,9 +235,9 @@ pub fn rows(
 /// The pool's global `[*]` section comes first, always, copied byte for byte.
 /// Then one section per Shadow of `profile`, in the file's order: the section of
 /// its original from `pool` (bytes kept), under the Shadow's own name, followed
-/// by the Shadow's hardware key lines. An entry with no `same-as`, or whose
-/// original the pool does not hold, renders nothing, so a profile with no Shadow
-/// is given `[*]` alone.
+/// by the Shadow's hardware key lines. An entry with no `same-as`, whose
+/// original the pool does not hold, or that is switched off (`enabled = false`)
+/// renders nothing, so a profile with no Shadow is given `[*]` alone.
 ///
 /// The Shadow wins: a key the original's section and the Shadow both name is
 /// written ONCE, with the Shadow's value (a pool section that still carries a
@@ -266,10 +266,11 @@ pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
         entries
             .iter()
             .filter(|shadow| {
-                shadow
-                    .same_as
-                    .as_deref()
-                    .is_some_and(|same| same.eq_ignore_ascii_case(&original))
+                shadow.enabled
+                    && shadow
+                        .same_as
+                        .as_deref()
+                        .is_some_and(|same| same.eq_ignore_ascii_case(&original))
             })
             .cloned()
             .collect::<Vec<_>>()

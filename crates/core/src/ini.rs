@@ -489,6 +489,14 @@ pub mod text {
         Ok(out)
     }
 
+    /// Byte span of the named section in `content`, from its header line's start
+    /// to the next section's start: the span [`section_text`] copies.
+    pub fn section_range(content: &str, section_name: &str) -> Option<(usize, usize)> {
+        let (header_pos, header_end) = find_section_header(content, section_name)?;
+        let next = next_section_start(content, header_end).unwrap_or(content.len());
+        Some((line_start_of(content, header_pos), next))
+    }
+
     /// The named section's raw text, header line included, exactly as it sits
     /// in `content` (comments, key order, hand-edits), up to the next section's
     /// header; or `None` when the section is missing. The unit `delete_section`
