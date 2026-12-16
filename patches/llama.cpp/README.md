@@ -13,6 +13,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
+| `0008-hip-staged-upload-single-row` | Uses the HIP staged upload only for single-row copies, so a split-mode tensor load does not hang | Fixes upstream PR #33482 (commit `7c51d8cd0`), not published |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -130,3 +131,24 @@ log must show no `invalid token` warning. Without the patch the stub sees no `Au
 A bad token is never logged: the warning names no value.
 
 **Drop it** when upstream's `is_valid_hf_token` accepts OAuth tokens.
+
+## `0008-hip-staged-upload-single-row`
+
+sha256 `524d0ec7270b4c9ae2b79dac54d6444dfe8aa7f20119f459acb17382a2f6ba41`. Applies as is on `v1.2.0`
+(2026-12-16) after `0001` to `0007`: `ggml_backend_cuda_buffer_set_tensor_2d` in
+`ggml/src/ggml-cuda/ggml-cuda.cu` still takes the staged path for any size times row count.
+
+**What it does.** Upstream PR #33482 (commit `7c51d8cd0`, "HIP: staged uploads for mmapped weights")
+copies a 2D upload through `memcpy_host_to_device_staged`: one host function and one copy per row
+chunk. The patch takes that path only when `n_copies` is 1, so the other 2D uploads go to
+`cudaMemcpy2DAsync` as they did before the commit. The single-row `set_tensor` is unchanged.
+
+**Why.** Under split-mode tensor the weights are uploaded as 2D copies with very many small rows. On
+HIP the staged path then never finishes: the loader spins in `hipLaunchHostFunc` (`sched_yield`) and
+the HSA events thread runs at full load, so the model never loads. A build without that commit loads
+the same model.
+
+**Confirming it is live.** A load under split-mode tensor on HIP finishes, and a `gdb` backtrace of
+`llama-server` no longer shows `memcpy_host_to_device_staged` under `load_all_data`.
+
+**Drop it** when upstream limits the staged path to single-row copies, or fixes the hang in it.
