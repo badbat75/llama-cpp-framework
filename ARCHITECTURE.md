@@ -46,6 +46,8 @@ which owns the instance services' lifecycle on repair and uninstall). The framew
 `-bff`, `-cli`, `-gateway`; on Windows one framework MSI (no gateway, no observer). macOS: split
 `.pkg`, no manager, no bff. Details: [docs/build-packaging.md](docs/build-packaging.md),
 [installer/AGENTS.md](installer/AGENTS.md), the Linux system files in `xtask/src/linux/system_files.rs`.
+Designed, not built: Strata as a second engine of the same manager (`strata@<id>.service`, `/etc/strata/`, the packages
+`strata`, `strata-hip`, `strata-cuda`): "Strata as the second engine" below.
 
 ### Interfaces
 
@@ -6278,6 +6280,355 @@ decisions of the build recorded in the sections above): a missing name defaults 
 first free `_cpNN`; a new name may equal no entry id, original id or display name of its profile; an entry argument resolves
 by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
 `shadows` absent when none.
+
+## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, not built
+
+The user's ask (2026-12-16): "start working to bring in the Strata engine: build, services, packages and configuration
+management". Already decided by the user, not reopened here (`PLAN.md` 13c): the manager writes and launches Strata's own run
+config (`strata serve`, or `strata runtime start --profile`), not `strata.conf` and `strata-start`; the first milestone runs
+and configures (start, stop, restart; server and model keys read and saved through the manager and the web UI); one Strata
+server holds one model, set at start (no router, no models preset); the Strata serving :8580 stays untouched until the user
+decides the switch, a separate go-ahead; every xtask phase takes a product, `llama.cpp`, `strata` or `pai` (today's
+`framework`); Strata's build scripts come from `/mnt/data/git/strata-framework` into xtask.
+
+### What exists (read 2026-12-16)
+
+**The framework, one engine.** `pai-manager` knows one engine, the constant `ENGINE = "llama.cpp"` (`service.rs:573`), which
+`known_engine` checks (`unknown-engine`) and `engine_of` falls back to for a record with no `Engine` key (`service.rs:8640`,
+`9205`). The unit name is written in each `ServiceControl` method as `llama.cpp@{id}.service` (`dbus.rs:2882-3007`), the
+observer's journal match the same (`observer/mod.rs:167`). The instance files sit in one engine folder,
+`paths::engine_config_dir()` (`/etc/llama.cpp`, `paths.rs:123`); "the engine is the directory" was chosen for the record and
+both pools from the start ("Nodes and instances", option A), and an instance id is meant unique across engines. The launch
+(`launch::instance_command`, `launch.rs:308`) builds llama-server's argv from `launch@<id>.ini` and `models@<id>.ini`;
+`run-instance`, `wait-ready` and `save-slots` are `pai-manager` subcommands (`manager.rs:195-216`) the engine's unit calls
+(`system_files.rs` `instance_unit`). The installed versions are read from `/usr/share/private-ai/llama.cpp/versions/`, files
+named `llama.cpp` and `llama.cpp-<runtime>` (`versions.rs`). xtask has two products, `llama` and `framework` (`main.rs`
+`Product`), and eight Linux packages (`components.rs`): the engine `llama.cpp` with its unit, its runtimes, and the framework's
+four.
+
+**Strata, as strata-framework builds it** (that repo's `README.md`, `docs/architecture.md`, the 00 to 04 scripts; Strata
+v0.2.31, installed `strata-framework-hip 0.1.0+strata.0.2.31`). One build per GPU backend, `hip` or `cuda` (Strata's CMake
+refuses both at once; no Vulkan engine). `/opt/strata-<backend>/` holds `engine/` (the engine, the picture readers, the ROCm or
+cuBLAS libraries; hip also RCCL and `.kpack/` archives), `shapes/<shape>/engine/<package>/` (hip: the shape engines `hy4`,
+`inkling2`, `q4_lite`), `terminal/<version>/` with `current` (the Python server and CLI with its own CPython), `bin/strata` and
+`bin/strata-start`. `strata-start` turns `strata.conf` (`KEY=value`, holding the API key) into a JSON run config in
+`$XDG_RUNTIME_DIR/strata/strata.json` (mode 0600) and execs `python serve/server.py --engine strata --config <json> --port <p>`
+(`installer/strata-start`). Licence: MIT (`LICENSE` of the Strata clone, carried in `/usr/share/doc/strata-framework-hip/copyright`).
+
+**The run config** (the live one read 2026-12-16, its key left out): `exe` (the engine: `engine/strata` or a shape's), `args`
+(the engine's flags: `--pack`, `--native`, `--ple-gguf`, `--expert-profile`, `--mtp`, `--max-context`, `--kv`, `--spec`,
+cache and memory flags), `cwd` (the Terminal's version folder: without it the server fails with `FileNotFoundError`, PLAN of
+strata-framework 2026-12-15), `tokenizer`, `arch`, `gpu`, `gpus_asked`, `layer_split`, `parallel`, `split_engine`,
+`sampling`, `reasoning_effort`, `vision`, `model_name`, `log`, `port`, `host`, `backend`, `env`, `allowed_hosts`,
+`reasoning_close_retry`. Two of them (`exe` and `cwd`) pin release paths and broke at each release (strata-framework PLAN,
+2026-12-15). Read in the Terminal 0.1.80 (`/opt/strata-hip/terminal/current/serve/server.py`): `GET /health` answers without a
+key, with `status`, `loaded`, `model` (line 8288); `/v1/*` asks the key when one is set (`_authorized`, 7950); the key comes
+from `--api-key`, else `$STRATA_API_KEY`, which wins over the config's `api_key` (9967; `strata_control/readiness.py:48`);
+without a key only `localhost` and IP addresses pass its `Host` check, other names need `allowed_hosts` (7808); the engine's
+output goes to the `log` file and nowhere when `log` is unset (`StrataEngine`, line 928: `subprocess.DEVNULL`); a config can make
+the server run programs (`before_load`, MCP servers: `runconfig.py` header) and fetch remote images, which `--offline` turns off.
+`strata serve --profile CONFIG.json` runs the server in the foreground, takes `--host`, `--port`, `--shutdown-timeout` (0 to
+300 s of draining), `--plan` (validate and print the launch, start nothing) and `--engine mock` ("a scripted engine for client
+tests, no GPU and no model"); `strata runtime start --profile <saved profile>` starts "a background service under the local
+owner host" that outlives the terminal (`strata serve --help`, `strata runtime --help`, 0.2.31).
+
+**The live Strata** (`/etc/systemd/system/strata.service`, written by hand): `User=private-ai`, `SupplementaryGroups=render
+video pai`, `ExecStart=/opt/strata-hip/bin/strata-start`, `KillMode=mixed`, `TimeoutStopSec=90`, `MemorySwapMax=0` (an engine
+page swapped back in stalled it 90 to 104 s, 2026-11-24/25), `LimitRTTIME=infinity`, `After=llama.cpp.target`, `Restart=on-failure`;
+it serves :8580 with a key, through a `PROFILE` run config that names a `q4_lite` component in the service user's home.
+
+### The shape
+
+```text
+ pai / pai-bff ──bus or pipe──> pai-manager ─┬─ /etc/llama.cpp/  instances.ini, server@, models.ini, instance-profiles.ini
+                                             │      render: models@<id>.ini + launch@<id>.ini  ──> llama.cpp@<id>.service
+                                             └─ /etc/strata/     instances.ini, server@, models.ini, instance-profiles.ini
+                                                    render: run@<id>.json                      ──> strata@<id>.service
+ strata@<id>.service: pai-manager run-instance strata <id>
+     └─ exec /opt/strata/<backend>/bin/strata serve --profile /etc/strata/run@<id>.json --host <h> --port <p> --offline
+            └─ the engine process (exe from the render: engine/strata or shapes/<shape>/engine/<package>/strata)
+```
+
+### (1) The engine in the manager: a closed enum, not a plug-in
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. `pai_core::engine::Engine`, an enum `{LlamaCpp, Strata}` with one method per thing an engine provides, a `match` in each** | Every engine-specific place becomes one match arm; a third engine is a new arm the compiler asks for everywhere | None new: exhaustive matches fail the build, not the node | **Recommended** |
+| B. A trait object per engine, registered at start | Indirection for two engines | A missing method shows only at run time if defaulted | Rejected: speculative (keep it simple) |
+| C. Strata as its own service beside the manager | A second authority over units, polkit, the gateway's list | Two checkers of one port range and one GPU set | Rejected: R8 says later engines fit the same manager |
+
+What an engine provides (each a method of `Engine`, in `pai-core` unless marked; the llama.cpp arm is today's code, moved):
+
+| What | llama.cpp | Strata |
+| --- | --- | --- |
+| Name (the `Engine` record key, `unknown-engine`) | `llama.cpp` | `strata` |
+| Config folder | `/etc/llama.cpp/`, `%ProgramData%\llama.cpp\config\` | `/etc/strata/`, `%ProgramData%\strata\config\` |
+| Installed (`versions::installed`) | `/usr/share/private-ai/llama.cpp/versions/llama.cpp` | `/usr/share/private-ai/strata/versions/strata`, `strata-hip`, `strata-cuda` |
+| Unit or service (manager, `ServiceControl` takes `(engine, id)`) | `llama.cpp@<id>.service`, `llama.cpp_<id>` | `strata@<id>.service`, `strata_<id>` |
+| Server profile keys (typed struct, its render and checks) | `ServerConfig`, `[Server]` | `StrataServer`, `[Server]`: below |
+| Model profile keys and Shadow (placement) keys | `MODEL_PROFILE_STAY_KEYS`, `PLACEMENT_KEYS` | two closed lists of Strata's: below |
+| Models an instance profile serves | any number | at most one Shadow switched on (`strata-one-model`) |
+| Render (manager, under `writing`) | `models@<id>.ini`, `launch@<id>.ini` | `run@<id>.json` |
+| Launch (`run-instance`) | exec llama-server (Linux) | exec `bin/strata serve` (below) |
+| Ready (`wait-ready`) | the router's `/health` | `/health` answering 200 with `loaded: true`, on loopback |
+| Stop | `ExecStop=` `save-slots` (snapshots) | none: `KillMode=mixed`, Strata drains (`--shutdown-timeout`) and stops its engine itself |
+| Served names (the gateway, `GatewayConfig`) | the render's section headers | the render's `model_name` |
+| Log | the journal | the journal (the server) and the engine's file (below) |
+
+The verbs keep their shapes: an instance id, a server profile id and a profile id name one thing on the node, so the manager
+finds the engine from the folder that holds it; the verbs that create (`CreateInstance`, `CreateServerProfile`, a model
+profile's create) take the engine, as `CreateServerProfile` already does. `Strata` becomes a known engine only when its
+package is installed (its version file present), so a node without Strata refuses `strata` with `unknown-engine` as today.
+PROTOCOL bumps once, with the slice that makes `strata` known (an older client never sends it; an older manager refuses it).
+
+**Rules that become node-wide** (each read in both folders under `writing`): an instance id, a server profile id and an
+instance profile id are drawn skipping both engines' (DATA-MODEL.md section 1's table gains the second folder); **a port
+belongs to one instance of the node whatever its engine** (invariant 4 today says "of an engine": two engines cannot bind one
+port either); the engines' range `[Node] EnginePorts` is shared. A model profile and its Shadows stay within one engine (a
+Shadow's `same-as` names a section of its own engine's `models.ini`), so the profile draws need no change.
+
+### (2) Strata's files, keys and render
+
+The folder `/etc/strata/` holds the same four files as llama.cpp's, in the same formats (one `models.ini` pool, one
+`instance-profiles.ini`, one `instances.ini`, `server@<id>.ini` per server profile), and one render per instance,
+`run@<id>.json`. Writer, readers and modes as llama.cpp's (DATA-MODEL.md 2.1), the render 0640 group `private-ai`. The
+package ships no default instance: a Strata instance needs a model, which no package can name.
+
+- **Server profile** `[Server]` (typed, `StrataServer`): `Name`, `Backend` (`hip` or `cuda`, one of the installed backend
+  packages; unset means the only one installed, two installed and unset refused), `Parallel`, `ShutdownTimeout` (s, 0 to
+  300, default 60), `AllowedHosts`, `AnswerRoom`, `ReasoningCloseRetry`, `Tags`. Address and bind stay the instance
+  record's (`Hostname`, `Port`, `Bind`), as for llama.cpp; Strata binds one `--host`, so a `Bind` choice that resolves to
+  several literals is refused for a Strata instance (`strata-one-address`), the wildcard allowed.
+- **Model profile** (the model's own, in `models.ini`): `display-name`, `shape` (`default`, `q4_lite`, `hy4`, `inkling2`:
+  which engine program runs it), `arch`, the model's files `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`,
+  `expert-profile`, `tokenizer`, `mmproj`, the speculation `spec`, `spec-min-p`, the sampling defaults (`temperature`,
+  `top-p`, `top-k`, `min-p`, `presence-penalty`, `repetition-penalty`), `reasoning-effort`. Keys are the engine flag's long
+  name without `--` where one exists, as llama.cpp's preset keys are.
+- **Shadow** (placement and memory, in the entry `[<p>/<s>]`): `gpu`, `layer-split`, `max-context`, `kv`, `expert-cache`,
+  `prefill`, `vram-reserve-mib`, `conversation-cache-mib`, `conversation-cache-slots`, `mmap-experts`, `vision` (`off`,
+  `cpu`, `gpu`), `split-engine` (`off` only in the first milestone: `auto` and `on` run Strata's own Python decision,
+  `strata_control.split_engine.apply_run_config`, which the manager cannot run), `replicas`.
+- **Closed lists, both of them.** A key outside the lists is refused (`model-profile-unknown-key`, the key), as llama-server
+  refuses an unknown preset key. The lists start from the live run config and `build/linux/strata-params.md` (a local
+  inventory of 0.1.60.1), and the first slice checks every flag against the engine's own flag list of the packaged release
+  (not run for this design: only `strata --help`, `serve --help` and `runtime --help` were). **Never a key**: `exe` and `cwd`
+  (the render resolves them from the installed package, so a Strata upgrade breaks no profile), `before_load`, `mcp_servers`
+  and anything else that makes the server run a program, `api_key`, `log`, `env` as a free map (DATA-MODEL invariant 14
+  holds: an environment variable a user needs becomes a typed key, one per variable, as `MoeCacheDirectIo` did), and a free
+  `args` list (Strata's `EXTRA_ARGS`): each flag the user needs becomes a key of the list.
+- **Paths.** A key naming a file the engine READS may name any path (the engine runs as `private-ai` and reads only what that
+  account may, as llama.cpp's `model` today). A key that makes the engine WRITE (`expert-profile-save`, if it joins the
+  list) must sit under the node's models folder or the instance's state folder (`strata-write-path`), or a `pai` member could
+  make the engine overwrite another file `private-ai` owns.
+- **The render** `run@<id>.json`: the server profile's keys, the record's address, then the one Shadow switched on with its
+  original's keys, mapped to the run config: flags into `args` in a fixed order, the rest into their JSON keys; `model_name`
+  the Shadow's `display-name`; `exe` resolved to `/opt/strata/<backend>/engine/strata` or, for a shape, the one
+  `shapes/<shape>/engine/<package>/strata` of the installed backend package (none or several found: a keyed refusal at the
+  render); `cwd` to the package's `terminal/current` resolved to its version folder at render time; `backend` the server
+  profile's; `log` the instance's engine log (below); no `api_key`. **Its bytes never depend on a JSON map's key order**
+  (`serde_json`'s `preserve_order` differs per build here): the render writes the keys in one fixed order, pinned by a golden
+  test. An instance profile with no Shadow switched on renders nothing and the launch refuses with `instance-no-model-profiles`, as today.
+- **Model files.** A Strata model is a pack, an MTP runtime and an expert profile beside its GGUF files, which Strata's own
+  setup prepares (`strata scan`, `strata downloads`, `strata install`); the framework's Hugging Face download does not. In
+  the first milestone the administrator prepares them in the node's models folder (a subfolder per model, written as a `pai`
+  member: the folder is 2775 `private-ai:pai`) and the profile names them. Downloads for Strata: later, not designed here.
+
+### (3) The instance: unit, identity, launch, ready, stop, logs
+
+`strata@.service`, shipped by the `strata` package (section 4), mirrors `llama.cpp@.service` where they agree:
+
+```text
+[Unit]   Description=Strata server %i (Private AI Framework); After=network-online.target private-ai-manager.service;
+         Wants=network-online.target; ConditionFileIsExecutable=/usr/libexec/private-ai/pai-manager; Before=strata.target
+[Service] Type=exec; User=private-ai; Group=private-ai; SupplementaryGroups=render video
+         StateDirectory=private-ai/.local/share/private-ai; StateDirectoryMode=0750
+         RuntimeDirectory=strata-%i; RuntimeDirectoryMode=0700
+         Environment=XDG_RUNTIME_DIR=/run/strata-%i XDG_STATE_HOME=/var/lib/private-ai/.local/share/private-ai/state/%i
+         ExecStart=/usr/libexec/private-ai/pai-manager run-instance strata %i
+         ExecStartPost=/usr/libexec/private-ai/pai-manager wait-ready %i
+         TimeoutStartSec=11min; KillMode=mixed; TimeoutStopSec=330; MemorySwapMax=0; LimitRTTIME=infinity
+         ManagedOOMPreference=avoid; Restart=on-abnormal; RestartSec=5
+[Install] WantedBy=multi-user.target
+```
+
+- **Identity.** The same `private-ai` account as llama.cpp's instances: it already reads the models folder and holds the GPU
+  groups; a second account would need its own group plumbing for the same reads (preference: one account; the cost is that a
+  compromised engine of either kind reads the other's state, as two llama.cpp instances can today). Not in `pai`: the live
+  unit's `SupplementaryGroups=... pai` existed only to read the hand-made `strata.conf`, which this design has no use for.
+- **Launch.** `run-instance strata <id>` (the engine named by the unit, and the record must be in that engine's folder, else
+  `NoConfig`: fails closed) reads the render, moves the previous engine log aside, and on Linux execs
+  `/opt/strata/<backend>/bin/strata serve --profile /etc/strata/run@<id>.json --host <h> --port <p> --offline
+  --shutdown-timeout <s> --quiet`. `strata serve`, not `strata runtime start`: the second backgrounds itself "under the local
+  owner host" and outlives the terminal (its `--help`), which leaves systemd's main process with nothing to track; the user's
+  2026-11-17 decision allows either. `--offline` always (no remote image fetch and no MCP subprocess from a request): an
+  instance a request can make fetch a URL is an SSRF lever on the node's network (preference; a key can open it later if asked).
+- **Ready.** `wait-ready <id>` (the engine read from the record) polls `GET /health` on loopback until 200 with `loaded: true`,
+  under the same deadline as llama.cpp's; `/health` needs no key.
+- **Stop.** `KillMode=mixed` sends SIGTERM to the server alone, which drains for `--shutdown-timeout` and stops its engine;
+  `TimeoutStopSec` = the profile's 300 s maximum plus 30, then SIGKILL to the rest. No snapshot save.
+- **Logs.** The server's lines go to the journal of `strata@<id>` (its stdout), read by `journalctl` and by the observer once
+  it maps the unit (a slice). The engine writes only to the run config's `log` file (above), so the render sets it to
+  `state/<id>/strata.log` under the instances' data root, and `run-instance` moves the previous run's to `strata.previous.log`
+  before the exec, as Windows does for llama.cpp's log; two runs kept, no growth past them. The observer reads that file in a
+  later slice (it is in `systemd-journal`, not `private-ai`: a read through the manager, or the file's group, decided then).
+- **systemd-oomd** (13c, user 2026-11-24). Facts ([systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html),
+  systemd 259 here): `auto` "will not actively use this cgroup's data ... However, if an ancestor cgroup has one of these
+  properties set to kill, a unit with auto can still be a candidate"; `avoid`: oomd "will only select this cgroup if there are
+  no other viable candidates"; `omit`: it "will ignore this cgroup as a candidate"; both need xattrs and are respected for a
+  root-owned cgroup, which a system unit's is. Measured here: `-.slice` carries `ManagedOOMSwap=auto`
+  (`/usr/lib/systemd/system/-.slice.d/10-oomd-root-slice-defaults.conf`) and `system.slice` nothing, so today no instance is a
+  candidate; another distribution may set `kill` on `-.slice`. **Recommendation: `ManagedOOMPreference=avoid` on both
+  engines' instance units**, `ManagedOOMMemoryPressure` not written (`auto` is the default, writing it changes nothing), and
+  nothing on `pai-manager`, `pai-bff`, the gateway and the observer (small processes, and `omit` or `avoid` everywhere would
+  only move the kill elsewhere). `omit` rejected: with the engines omitted, oomd's kill lands on whatever else is biggest (the
+  manager, a desktop, sshd), the case Strata's own `serve/oomd_pacer.py` header describes for a terminal. The llama.cpp unit
+  ships in the `llama.cpp` package, so its line deploys only with a llama.cpp install, which restarts the instances.
+
+### (4) Build, packages, install paths
+
+**xtask products.** `xtask <phase> [llama.cpp|strata|pai]` for `build`, `package` and `install`; `configure` writes all three
+products' parts. `llama` and `framework` stay as aliases of `llama.cpp` and `pai` (preference: the standing deploy go-ahead
+and the docs name `xtask build framework`; an alias keeps them true at no cost). `strata` takes `--backend hip|cuda`,
+mandatory for `build`, `package` and `install`, no default, as strata-framework does: each backend is a full engine compile
+for all its architectures, and guessing one is the slow mistake. With no product, `build` and `package` keep doing llama.cpp
+and pai only (Strata needs its backend).
+
+**What moves from strata-framework** (into `xtask/src/common/strata.rs` and `xtask/src/linux/build_strata.rs`, the Windows
+half later): the newest Strata release tag (never a nightly); llama.cpp at the commit Strata pins, in its own clone
+`<build root>/strata/llama.cpp` (never the framework's `<build root>/llama.cpp`, which follows the newest release tag); the
+engine through Strata's `build_hip_linux.sh` or `build_cuda_linux.sh` with `NO_PACKAGE=1`; the shape engines of hip (`hy4`,
+`inkling2`, `q4_lite`, each its own `OUT`, packaged through `package_engine_wrap.py`, which moves to `xtask/strata/`);
+`stage_rccl` (RCCL's library closure through Strata's `collect_libs.py`, RUNPATH `$ORIGIN`, the `.kpack` archives of the
+configured architectures); the Terminal through `package_terminal.py`. Every design record of strata-framework's
+`docs/architecture.md` that shapes the build (build root on ext4, RCCL, the q4_lite shape) is carried as is; its install
+records (component folder, `strata.conf` modes) are not, since this design has no `strata.conf` and no copy into a home.
+The configure keys (`CFG_GPU_TARGETS`, `CFG_LTO`, `CFG_OFFLOAD_JOBS`, `CFG_BUILD_JOBS`, the cuda variant) become a `[strata]`
+part of `config-build.toml`, the build tree `<build root>/strata/<backend>/`, the build root the framework's.
+
+**Packages** (Linux; versions at Strata's release, `<tag>+pai<n>` as llama.cpp's `1.2.0+pai2`):
+
+| Package | Holds | Depends |
+| --- | --- | --- |
+| `strata` | `strata@.service`, `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata/` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | `Breaks: private-ai-framework-core (<< the release that knows Strata)`, as `llama.cpp` breaks an older core |
+| `strata-hip` | `/opt/strata/hip/`: `engine/` (with RCCL and its licences), `.kpack/`, `shapes/`, `terminal/`, `bin/strata`; the version file `strata-hip` | `strata (= same version)` |
+| `strata-cuda` | `/opt/strata/cuda/`: `engine/` (cuBLAS), `terminal/`, `bin/strata`; the version file `strata-cuda` | `strata (= same version)` |
+
+The unit is in a package of its own because two backend packages cannot both ship one file (dpkg refuses a file owned by two
+packages, [Debian Policy 7.6](https://www.debian.org/doc/debian-policy/ch-relationships.html#overwriting-files-and-replacing-packages-replaces)), and both backends may be installed side by side, as today. Strata's
+ROCm and CUDA libraries stay inside its own `engine/` (Strata stages them with RUNPATH `$ORIGIN`), not shared with
+`llama.cpp-rocm`: the two engines may need different dist versions, and sharing would tie their upgrades (rejected).
+**Licences**: Strata's MIT text, Strata's own `notices/` for the Terminal's Python packages, and every ELF library under
+`engine/` through the framework's licence table (`xtask/src/common/licenses.rs`): a bundled library it does not name stops the
+package. That closes strata-framework's open point "the rest of `engine/` ships no licence texts" (its `docs/architecture.md`,
+RCCL record).
+
+**Install path: `/opt/strata/<backend>/`**, apart from the live `/opt/strata-<backend>/` of `strata-framework-hip`, so the
+framework's packages install beside it with no file in common (no `/usr/bin` link either) and installing them does not touch the
+live service. The alternative, the same `/opt/strata-hip/` with `Replaces: strata-framework-hip`, replaces the files the live
+engine runs from, so its install would itself be the switch. Recommendation: the separate path (user's question 1).
+`xtask install strata --backend <b>` installs the newest `strata` and `strata-<b>` of `.\dist\`; an install is an action with
+real effects and needs the user's go-ahead each time (the standing go-ahead covers only the framework's packages).
+
+**Windows.** Strata builds there (strata-framework's `.ps1` scripts, a zip per backend). The design keeps the same shape:
+the service `strata_<id>` created by the manager, `pai-manager run-instance strata <id>` as `NT SERVICE\strata_<id>`,
+`%ProgramData%\strata\config\`, the run config's `exe` and `cwd` from the install. The installer (an MSI per backend, or one
+with both) and the Terminal's per-user component folder under a virtual account are open and designed after the Linux
+milestone runs; until then the Windows code is type-checked only, as `PLAN.md` W15 asks. **macOS**: no Strata (no manager, and
+strata-framework builds none).
+
+### (5) Ports, keys, the gateway, the web UI
+
+- **Ports**: from the shared engines' range; Strata's own default (`serve` 8095) is never used, the record always names one.
+- **The API key.** The instance's own port has no key, as llama.cpp's instances ("the instances' own ports stay without a key,
+  said on the page", the gateway's rulings): API clients use the gateway, which holds the node's keys; the render writes no
+  `api_key`, and Strata's `Host` check lets IP addresses and `localhost` through and other names only from `AllowedHosts`.
+  The alternative, for clients that call the instance directly with a key (the live :8580 has one): the manager draws a key
+  per instance, keeps it in `/etc/strata/keys/<id>` (0600 root), hands it to the unit with
+  `LoadCredential=api-key:/etc/strata/keys/%i` ([systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), "LoadCredential="),
+  `run-instance` sets `STRATA_API_KEY` from `$CREDENTIALS_DIRECTORY/api-key` for the server alone, and `GatewayConfig`
+  carries it to the gateway's account so the relay authenticates upstream (Strata compares plain keys, so a hash cannot do).
+  It costs a secret file, its read verb under `configure`, and a key crossing the bus to the gateway. Recommendation: no key in
+  the first milestone (user's question 2).
+- **The gateway** lists a Strata instance's one model under its `model_name` and relays to it as to any backend; Strata's
+  OpenAI routes are the same paths. Switching engines in an exclusive group (GW6, GW7) works per instance, so a Strata and a
+  llama.cpp instance can share a group (the user's "one engine stops, the other starts" on shared GPUs) with no new rule.
+- **The bff and the web UI**: `GET /api/engines` (the installed engines and backends, from the version files) lands with the
+  slice that makes Strata known; the create forms take the engine; the server profile and entry pages show the engine's own
+  keys. Every page change starts from a designer's brief.
+
+### (6) Step 32 (engine-neutral model profiles), and the running Strata
+
+- **Step 32.** Its ruling (user, 2026-12-15): the Shadow is the model's form for one engine, its instance profile in that
+  engine's folder, its hardware keys in that engine's terms. This design puts Strata's pool in `/etc/strata/models.ini` with
+  Strata's names now, and leaves step 32 to merge the model's neutral half (sampling, chat, speculation) of both pools into one
+  with the two real vocabularies in hand; Strata's model files (`pack`, `mtp`, `expert-profile`) are that engine's form and
+  would move to its Shadows then. The cost: step 32 migrates two pools instead of one. The alternative, step 32 first, designs
+  a neutral vocabulary against one engine only. Recommendation: Strata first (user's question 3).
+- **The Strata on :8580 stays as it is** (`strata.service`, `strata-framework-hip`, `/opt/strata-hip/bin/strata.conf`) until
+  the user decides the switch. Nothing in slices S1 to S8 stops, starts or edits it, and the packages share no file with it.
+  The switch (S9, the user's go-ahead): import its conf into the manager's files (S8), stop and disable `strata.service`,
+  enable and start the instance on :8580; rollback: stop the instance, start `strata.service`. Removing `strata-framework-hip`
+  and the hand-written unit comes after, again on the user's word. Both engines on one node's GPUs at once is the user's
+  placement choice, as today (VRAM, strata-framework findings), not a rule of this design.
+- **The strata-framework repo.** Its build, package and install scripts are replaced by xtask; its findings
+  (`docs/findings.md`, `docs/PROFILING.md`) and the accounting fixtures are measurements, not build. Recommendation: retire its
+  00 to 04 scripts once an xtask-built package has run the switch, and keep the repo for the findings until the user moves them
+  (user's question 4).
+
+### Trust boundaries and what fails closed
+
+| Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
+| --- | --- | --- | --- |
+| `pai`, the bff to the manager | as today (polkit, the pipe's SDDL, `As` for the bff) | a `pai` member writes Strata profiles within the closed lists | an unknown key, a program-running key, a write path outside the two folders, a second model switched on: refused before the write |
+| The manager to systemd | root over the system bus | none new | an unknown engine name is never formatted into a unit name (the enum builds it) |
+| The instance's port (LAN client to Strata) | none (no key), Strata's `Host` check | use the model, as on any llama.cpp instance's port, on the address the administrator bound | `--offline`: no URL fetch, no subprocess from a request |
+| The gateway to the instance | none upstream (first milestone) | as above | unchanged |
+| The render to the engine | the file is 0640 root:`private-ai` | a reader in `private-ai` reads the profile, no secret in it | `exe` and `cwd` from the package, never from a profile |
+
+### Slices (each test first, each leaves a working install; S1 to S8 run nothing on the GPUs)
+
+1. **S1 xtask products.** `xtask build|package|install [llama.cpp|strata|pai]`, `llama` and `framework` as aliases, `strata`
+   refused without `--backend` (naming both). Done when: the parse tests pass and `xtask build pai --dry-run` (or the
+   phase's existing check) builds what `framework` built.
+2. **S2 xtask configure and build of Strata (Linux).** The `[strata]` part of `config-build.toml`; the release tag; the pinned
+   llama.cpp clone; the engine, shapes, RCCL and Terminal steps, each a tested command line (the bats tests of
+   strata-framework, ported). Done when: a real `xtask build strata --backend hip` (CPU compile only, the coordinator) leaves
+   a stage equal in its file list to the one strata-framework's `02-build.sh` leaves for the same tag.
+3. **S3 xtask package of Strata.** The three packages, the unit and target text (with `ManagedOOMPreference=avoid`), the
+   tmpfiles line, the version files, the licence table extended to Strata's libraries. Done when: `dpkg-deb -c` of each shows
+   the layout above, no path in common with `strata-framework-hip` (`dpkg -L`), and every ELF library under `engine/` has a text.
+4. **S4 the engine enum (pai-core, manager).** `Engine`, the per-engine folder, the version files, the unit name per engine,
+   the node-wide id draws and port rule; Strata not yet creatable. Done when: today's tests pass unchanged and new ones show a
+   port held by an instance of one engine refused for the other, an id drawn skipping both folders, `unknown-engine` for
+   `strata` while its version file is absent.
+5. **S5 Strata's keys, checks and render (pai-core).** `StrataServer`, the two closed lists against the packaged release's
+   flags, the path rules, `strata-one-model`, `strata-one-address`, the render with a golden test in fixed key order. Done
+   when: a fixture shaped like the live run config renders to it (paths and key aside) and each refusal has its test.
+6. **S6 the Strata instance (manager).** `CreateInstance` and the profile creates with `strata`, `run-instance strata`,
+   `wait-ready` on `/health`, the log move, the unit calls; PROTOCOL bumped. Done when: an e2e under the isolated data root
+   starts a fake `strata` script (the pattern of the fake llama-server) that answers `/health`, and a real check on the node
+   runs one instance with `--engine mock` (no GPU, no model) after the user's go-ahead to install the S3 packages.
+7. **S7 the gateway, the observer, `pai`, the bff.** `GatewayConfig` with Strata instances, the observer's unit map,
+   `GET /api/engines`, `pai` naming the engine. Then the web UI from a designer's brief (S7w).
+8. **S8 import of a `strata.conf`.** `pai strata import <conf>` (configure): the conf and its `PROFILE` run config become a
+   server profile, a model profile and a Shadow; read only on the source; a key outside the lists refused by name. Done when:
+   the live conf's shape imports in a test with its key left out.
+9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
+   next llama.cpp install.
+10. **S10 Windows**: designed after S9, type-checked meanwhile.
+
+### Questions only the user can answer
+
+1. Install path: `/opt/strata/<backend>/` beside the live install (recommended) or `/opt/strata-<backend>/` replacing
+   `strata-framework-<backend>` (its install is then the switch).
+2. The instance's API key: none, the gateway holds the keys (recommended), or a manager-drawn key per instance by
+   `LoadCredential=`, also given to the gateway.
+3. Strata's model profiles: its own pool now and step 32 merges later (recommended), or step 32 first.
+4. strata-framework: retire its 00 to 04 scripts after the switch and keep the repo for the findings (recommended), archive it
+   whole and move the findings here, or keep both build paths.
+5. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended), `omit`, or also on the
+   framework's services.
+6. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 

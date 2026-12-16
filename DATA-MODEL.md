@@ -17,7 +17,7 @@ per user (`paths::config_dir`, `paths::data_root`); it has no manager and no mac
 | Entity | What it is | Where it is held | Id | Source |
 | --- | --- | --- | --- | --- |
 | Node | The machine and its one manager. Its settings: the models folder and the engine port range | `manager.ini` `[Node]` (`ModelsDir`, `EnginePorts`) | none | `node_config.rs`, `node_settings.rs` |
-| Engine | llama.cpp, the only engine the manager serves; an engine is its config directory, so a profile of another engine is never found there | the engine's install; `ENGINE = "llama.cpp"` | none | `service.rs` (`ENGINE`) |
+| Engine | llama.cpp, the only engine the manager serves; an engine is its config directory, so a profile of another engine is never found there. A second engine, Strata, is designed, not built: its folder `/etc/strata/`, its render `run@<id>.json`, its engine log and the rules that become node-wide (ids, ports) are in ARCHITECTURE.md "Strata as the second engine", and move here when built | the engine's install; `ENGINE = "llama.cpp"` | none | `service.rs` (`ENGINE`) |
 | Server profile | How llama-server runs: the `[Server]` keys (`Name`, `Port`, `Hostname`, `Devices`, `ModelsMax`, `StateDir`, `SaveStateOnShutdown`, `Tags`...) | `server@<id>.ini` | see "Ids and names" | `server_cfg.rs`, `profile_ids.rs` |
 | Instance profile | The server profile an instance runs, and the model profiles it serves (its entries) | `instance-profiles.ini` `[<p>]` (`ServerProfile`, `Name`) | see "Ids and names" | `instance_profiles.rs` |
 | Model profile | One model's section: the file, sampling and behaviour keys, `display-name`. A template: no instance serves it directly | `models.ini` `[<id>]` | see "Ids and names" | `checks.rs` (`MODEL_PROFILE_STAY_KEYS`) |
