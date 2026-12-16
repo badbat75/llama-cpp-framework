@@ -153,6 +153,10 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
   is named shows a blank or name-unread row label with no names-failed line (`modelUnread` checks the
   original only; the bff always sends the name and the add form refuses an empty one). Fix: treat a missing
   own name as unread, with a pin. The 90.29 probe compares a constant 40 px, not the several-profile boxes.
+- 93 (user, 2026-12-16): the model profile page's "Used by" becomes a section with a table of the model's
+  configurations, columns Configuration then Instance profile (user's order), replacing the head row and the
+  placement note; brief fe/briefs/93-model-profile-used-by.md. With it, `Client::used_by` counts the
+  configurations' same-as (the list and page said "No instance profile" for a model with configurations).
 - 92 (user, 2026-12-16): a disabled button's reason shows as a tip on the button (hover, keyboard focus, a
   tap on touch) instead of a line under it, reusing `Hint.tsx`; brief fe/briefs/92-disabled-button-hints.md.
   Instance page Remove and model profile Delete change; tips close on leaving the area, the covering ones
