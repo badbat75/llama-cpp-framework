@@ -6822,9 +6822,9 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    huggingface`, plus `--custom-label <name>` when the scan's build is `custom` (a fine-tune Strata has no pin for, as the
    live Swift model). `F` and `M` are the scan's `family` and `model` of the build the user chose, re-read by the manager
    from a fresh scan at the start (never taken from the client), and each argument is one argv entry (no shell). Pinned
-   choices (preferences, each a question below): `--draft-vocab cjk`, Strata's own default, so the shared MTP folder does
-   not depend on the service's locale; `--source huggingface`, one host for the firewall and the proxy question (Strata's
-   `auto` measures ModelScope too; every file is SHA-256 pinned either way).
+   choices, decided 2026-12-16: `--draft-vocab cjk`, Strata's own default, so the shared MTP folder does not depend on the
+   service's locale (the user); `--source huggingface`, one host to allow (the coordinator; Strata's `auto` measures
+   ModelScope too, every file SHA-256 pinned either way).
 6. **Progress, cancel, discard.** `progress` lines set the row's `done` and `total` (the current label's; a new label
    restarts them, as each file of a llama.cpp job does), `step` sets `phase`, `error` the failure text, `done` ends it.
    Lines are capped as the llama.cpp child's (`REPORT_CAP`, 1 MiB a line). Cancel: SIGTERM to the child's process group,
@@ -6865,17 +6865,39 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
 10. **Network.** Today neither job uses a proxy: the llama.cpp child is started with `env_clear()` and only `HF_TOKEN`
     (`download.rs`), the manager's unit sets none, and no file of the framework names one. The Strata job does the same,
     so it goes out directly to `huggingface.co` (the GGUF it is given are local; the MTP tensors from
-    `Qwen/Qwen4-35B-A3B` at the pinned revision). Strata honours `HTTPS_PROXY` "as with `urllib.request.urlopen`"
-    (`netpolicy.py`), so a node behind a proxy needs one node setting that both jobs pass the same way: a later slice,
-    asked below, not designed here.
+    `Qwen/Qwen4-35B-A3B` at the pinned revision). Decided (coordinator, 2026-12-16): no proxy setting; this node reaches
+    `huggingface.co` directly (the manager's own Hugging Face download ran that day at about 160 MB/s). Strata honours
+    `HTTPS_PROXY` "as with `urllib.request.urlopen`" (`netpolicy.py`), so a node behind a proxy would need one node
+    setting both jobs pass the same way: not designed until a node needs it.
 11. **The expert profile's learning stays per instance** (not in S8d's slices; for S8 and S9). The job writes the uniform
     seed beside the pack and the model profile names it as `expert-profile`; it never sets `expert-profile-save`, which a
     model profile shares between every Shadow: two running instances of one build would then write one file. The live
     :8580 learns into its model folder (`--expert-profile-save` = `--expert-profile`); its import (S8) must point the save
     at the instance's state folder (`strata-write-path` already allows it), and the render should then read the saved file
     when it exists: decided with S8.
+12. **After a prepare, the offer to delete the llama.cpp copy** (user, 2026-12-16: "offer to delete it"; the model then
+    runs only on Strata). What Strata no longer needs is shard 1 alone: the trunk view replaces it as `--native`, while
+    shard 2 (the PLE table, `ple-gguf`) and the picture reader (`mmproj`) stay named by the Strata model profile. Of the
+    copy, nothing else goes: the delete is the existing **`DeleteModelProfileWithFilesAs`** of the llama.cpp model profile
+    the prepare started from, role `model` (CM3b, `remove_files.rs`; `DELETE /api/profiles/model/{id}?files=model`),
+    with one rule added to it: **a file a Strata model profile names is never deleted and never makes the delete
+    refuse**; it is kept and named back, beside `outside`, in a new `kept` list. "Names" means any file key of
+    `/etc/strata/models.ini` (`pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`, `expert-profile`,
+    `expert-profile-save`, `tokenizer`, `mmproj`), compared canonically, and a shard counts alone: today the verb treats a
+    split model as one entry and removes all its shards, so the rule makes it judge shard by shard, keeping shard 2 and
+    removing shard 1. The verb's other refusals hold unchanged: `model-profile-assigned` while any llama.cpp instance
+    profile lists the model profile (the user's "refused while a llama.cpp instance profile still names the model"),
+    `model-profile-file-shared` for a file another llama.cpp profile links, `no-model-profile-named`. The section, its
+    tags and its origin row go with the file, as today, so no llama.cpp profile is left naming a missing file. The files
+    go through the existing `RemoveSpawner` child as `private-ai`. Why the existing verb and not a new one: it already
+    owns the refusals, the privilege drop, the origin rows and the containment to the four subfolders; a second delete
+    path would need all of them again. Where the offer lives: the done row of a Strata prepare in the web UI (the size it
+    frees, `model-profile-assigned`'s instance profiles named when the delete is not yet possible) and the llama.cpp model
+    profile's own delete, which then shows the kept files; the confirm says the model will run only on Strata. A prepare's
+    done row knows its source profile (the request's), so no new record links the two profiles.
 
-**What it keeps, moves, removes.** Keeps the llama.cpp download, its routes, its page and `model-origins.ini` untouched;
+**What it keeps, moves, removes.** Keeps the llama.cpp download, its routes, its page and `model-origins.ini` untouched
+(the delete of decision 12 changes only which files it removes);
 keeps the one-job rule and the jobs list, now holding two kinds; adds two verbs, one child command line, the `strata/`
 subtree of the models folder, the job folder, and the Strata model profile and Shadow written by the job. Removes
 nothing. Strata's own `strata downloads` queue is never used, so no Strata download outlives a manager job.
@@ -6927,18 +6949,19 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
   `--gguf-dir` (the picture reader in `mmprojs/`), and that the pack's tokenizer comes from the GGUF with no tokenizer
   download. Done when: the Strata model profile it writes renders (S5) a run config whose file arguments equal the live
   one's for the same build. A failure there sends the job to option B.
+- **S8d8 the delete of the llama.cpp copy** (decision 12; after S8d3, before or with S8d6). Manager: the Strata-named rule
+  in `DeleteModelProfileWithFilesAs` and the `kept` list, the shard-by-shard judgment; bff: `kept` in the delete's answer;
+  web UI (in S8d6's brief): the offer on the prepare's done row. Done when: with a Strata model profile naming shard 2 and
+  the picture reader, the delete of the llama.cpp profile with role `model` removes shard 1 only and answers the other two
+  in `kept`; with a llama.cpp instance profile listing it, `model-profile-assigned` and nothing removed; a llama.cpp-only
+  delete (no Strata pool) behaves as today.
 
-#### Questions only the user can answer (S8d)
+#### Decided (S8d, 2026-12-16)
 
-1. **Disk**: the trunk view is about the size of shard 1 (38.8 GB against 40.5 GB for Q8_K_XL). Keep shard 1 too, so the
-   same model also runs on llama.cpp (recommended, the default), or let the user remove the llama.cpp copy after a prepare
-   (a delete verb, not designed)?
-2. **Draft vocabulary** of the MTP runtime: `cjk`, Strata's default (recommended), or another (`en`, `latin`, `cyrillic`,
-   `fr`) for this node's traffic? It is baked into the shared MTP folder of the build.
-3. **Download source**: Hugging Face only (recommended: one host to allow), or Strata's `auto` (it may pick ModelScope's
-   mirrors when faster)?
-4. **Proxy**: does this node reach Hugging Face directly? If not, one node setting for both download jobs is the next
-   slice.
+1. **Disk**: after a prepare, offer to delete the llama.cpp copy (the user): decision 12, slice S8d8.
+2. **Draft vocabulary**: `cjk`, Strata's default (the user): decision 5.
+3. **Download source**: Hugging Face only (the coordinator): decision 5.
+4. **Proxy**: none; the node reaches `huggingface.co` directly (the coordinator): decision 10.
 
 ### Trust boundaries and what fails closed
 
@@ -7012,7 +7035,7 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
    the live conf's shape imports in a test with its key left out. The import must point an `expert-profile-save` at the
    instance's state folder (section (7), decision 11).
    - **S8d Strata's model files** (user, 2026-12-16: before S9): scan, prepare and download through Strata's own
-     installer as a second kind of the manager's download job, slices S8d1 to S8d7 in section (7).
+     installer as a second kind of the manager's download job, slices S8d1 to S8d8 in section (7).
 9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
    next llama.cpp install.
 10. **S10 Windows**: designed after S9, type-checked meanwhile.
@@ -7025,7 +7048,7 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 1. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended, assumed until answered),
    `omit`, or also on the framework's services.
 2. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
-3. S8d's four (disk, draft vocabulary, download source, proxy): section (7), "Questions only the user can answer (S8d)".
+3. (S8d's four questions were answered on 2026-12-16: section (7), "Decided (S8d, 2026-12-16)".)
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
