@@ -1601,3 +1601,24 @@ fn s6_20_guard_localhost_with_a_second_member_is_refused() {
         Err("strata-one-address")
     );
 }
+
+/// S6.21: a named interface that resolves to no address is refused by its
+/// name (`strata-bind-interface-absent`, the interface as its value), not read as a Bind of
+/// no address that passes.
+#[test]
+fn s6_21_a_named_interface_that_resolves_to_nothing_is_refused_by_name() {
+    let refusal =
+        check_one_address("eno1", &[]).expect_err("an interface that holds no address is refused");
+    assert_eq!(refusal.key, "strata-bind-interface-absent");
+    assert_eq!(refusal.values, vec!["eno1".to_string()]);
+}
+
+/// S6.22 (guard, green today): a named interface holding one address is accepted.
+#[test]
+fn s6_22_guard_a_named_interface_holding_one_address_is_accepted() {
+    let eno1 = vec![Interface {
+        name: "eno1".to_string(),
+        addrs: vec![v4(192, 168, 1, 10)],
+    }];
+    assert_eq!(check_one_address("eno1", &eno1), Ok(()));
+}

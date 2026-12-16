@@ -159,6 +159,9 @@ mod rekey_instance_e2e;
 mod rekey_wire_e2e;
 // STEP 31 review (architect, afe791fd): the Shadow migration at the start, after its failures and with no models.ini.
 mod shadow_start_e2e;
+// S6b (ARCHITECTURE.md "S6 decisions" 4): the Strata launch's command runs and its server reads ready.
+#[cfg(unix)]
+mod strata_launch_e2e;
 
 #[test]
 fn au1_tune_grant_e2e() {
@@ -5537,5 +5540,15 @@ fn s4_20_strata_is_refused_while_its_version_file_is_absent() {
     isolated(
         "tests::s4_20_strata_is_refused_while_its_version_file_is_absent",
         crate::manager::service::s4_20_strata_is_refused_while_its_version_file_is_absent_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
+    // S6b.8: the Strata launch's `Command` runs the fake bin/strata; the server reads `Ready`.
+    isolated(
+        "tests::s6b_8_the_launch_command_runs_and_the_server_reads_ready",
+        strata_launch_e2e::s6b_8_the_launch_command_runs_and_the_server_reads_ready,
     );
 }

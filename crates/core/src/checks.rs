@@ -133,6 +133,8 @@ pub const KEYS: &[&str] = &[
     "strata-one-model",
     "strata-one-address",
     "strata-sampling-out-of-range",
+    "strata-bind-interface-absent",
+    "strata-log-move-failed",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -339,6 +341,10 @@ impl Refusal {
             "strata-sampling-out-of-range" => {
                 strings::fill("strata-sampling-out-of-range", &[&v(0), &v(1)])
             }
+            "strata-bind-interface-absent" => {
+                strings::fill("strata-bind-interface-absent", &[&v(0)])
+            }
+            "strata-log-move-failed" => strings::fill("strata-log-move-failed", &[&v(0), &v(1)]),
             other => other.to_string(),
         }
     }

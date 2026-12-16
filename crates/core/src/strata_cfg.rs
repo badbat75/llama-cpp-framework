@@ -382,6 +382,22 @@ pub fn check_one_model(enabled: usize) -> Result<(), Refusal> {
 /// A Bind of a Strata instance is the wildcard, or resolves to one address.
 pub fn check_one_address(value: &str, interfaces: &[Interface]) -> Result<(), Refusal> {
     let bind = bind::parse(value)?;
+    // A named interface that holds no address is refused by its name, not read as a Bind of no address.
+    if let Bind::Members(members) = &bind {
+        for member in members {
+            if let bind::Member::Interface(name) = member {
+                if !interfaces
+                    .iter()
+                    .any(|i| &i.name == name && !i.addrs.is_empty())
+                {
+                    return Err(Refusal {
+                        key: "strata-bind-interface-absent",
+                        values: vec![name.clone()],
+                    });
+                }
+            }
+        }
+    }
     // `localhost` alone is the IPv4 loopback socket: the IPv6 one beside it on a dual-stack
     // loopback is not a second address of the choice.
     let localhost_alone =

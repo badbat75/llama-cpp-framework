@@ -664,6 +664,185 @@ pub(crate) fn instance_launch(
         })
 }
 
+/// The Strata launch of `run-instance strata <id>` (`ARCHITECTURE.md`, "S6 decisions" 2 to 5): the
+/// instance's record, its instance profile, the one Shadow switched on with its model profile and
+/// its server profile are read from Strata's folder and rendered into `run@<id>.json` under the
+/// runtime folder; the previous engine log is moved aside, and the `Command` of
+/// `<install>/<backend>/bin/strata serve` is returned for the caller to exec.
+pub fn strata_instance_launch(
+    id: &str,
+) -> Result<(std::path::PathBuf, std::process::Command), String> {
+    use crate::strings;
+    use pai_core::{bind, engine::Engine, ini, strata_cfg};
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    if !crate::paths::valid_instance_id(id) {
+        return Err(strings::fill("manager-invalid-id", &[&id]));
+    }
+    let install = crate::paths::strata_install_dir().ok_or_else(|| strings::t("not-on-this-os"))?;
+    let config = crate::paths::engine_config_dir_of(Engine::Strata);
+    let record_file = config.join("instances.ini");
+    let no_config = |file: &Path| strings::fill("manager-no-config", &[&file.display(), &id]);
+    let section = |file: &Path, name: &str| -> Option<BTreeMap<String, String>> {
+        ini::read_all(file)
+            .into_iter()
+            .find(|s| s.id == name)
+            .map(|s| s.keys)
+    };
+
+    // The record: the instance profile it names, its port and its bind choice.
+    let record = section(&record_file, id).ok_or_else(|| no_config(&record_file))?;
+    let profile_name = record
+        .get("InstanceProfile")
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| no_config(&record_file))?;
+    let port: u16 = record
+        .get("Port")
+        .and_then(|p| p.trim().parse().ok())
+        .ok_or_else(|| no_config(&record_file))?;
+    let bind_text = record.get("Bind").ok_or_else(|| no_config(&record_file))?;
+
+    // The instance profile: its server profile, and the Shadows of its entries.
+    let profiles_file = config.join("instance-profiles.ini");
+    let profiles = ini::read_all(&profiles_file);
+    let server_name = profiles
+        .iter()
+        .find(|s| s.id == profile_name)
+        .and_then(|s| s.keys.get("ServerProfile"))
+        .map(|s| s.trim().to_string())
+        .filter(|name| crate::paths::valid_instance_id(name))
+        .ok_or_else(|| no_config(&profiles_file))?;
+    let on: Vec<&ini::Section> = profiles
+        .iter()
+        .filter(|s| {
+            s.id.split_once('/').is_some_and(|(p, _)| p == profile_name)
+                && s.keys.get("enabled").is_none_or(|v| v.trim() != "false")
+        })
+        .collect();
+    strata_cfg::check_one_model(on.len()).map_err(|r| r.text())?;
+    let shadow = on
+        .first()
+        .ok_or_else(|| strings::fill("manager-no-model-profiles", &[&profiles_file.display()]))?;
+    let original = shadow
+        .keys
+        .get("same-as")
+        .map(|s| s.trim().to_string())
+        .ok_or_else(|| no_config(&profiles_file))?;
+    let shadow_keys: BTreeMap<String, String> = shadow
+        .keys
+        .iter()
+        .filter(|(key, _)| key.as_str() != "enabled")
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+
+    // The server profile, the installed backends, the model profile and the node's models folder.
+    let server_file = config.join(format!("server@{server_name}.ini"));
+    let server_text = std::fs::read_to_string(&server_file).map_err(|_| no_config(&server_file))?;
+    // The backend packages: the folders under the install that hold an engine (`bin/strata`).
+    let mut backends: Vec<String> = std::fs::read_dir(&install)
+        .map(|dirs| {
+            dirs.filter_map(Result::ok)
+                .filter(|d| d.path().join("bin").join("strata").is_file())
+                .map(|d| d.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    backends.sort();
+    let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
+    let server = strata_cfg::server_from_ini(&server_text, &installed).map_err(|r| r.text())?;
+    let pool_file = config.join("models.ini");
+    let profile = section(&pool_file, &original).ok_or_else(|| no_config(&pool_file))?;
+    let models = std::fs::read_to_string(crate::paths::manager_ini())
+        .ok()
+        .and_then(|text| pai_core::node_config::models_dir_setting(&text))
+        .map_or_else(crate::paths::default_models_dir, |setting| setting.dir);
+
+    // The address: one literal, the wildcard of `all`, or 127.0.0.1 for `localhost` alone. A choice
+    // that holds no address yet (an interface still down) is waited for, as the llama.cpp launcher
+    // waits (BL3b), and refused when it never gets one.
+    let mut interfaces = bind::machine_interfaces();
+    if let Ok(choice) = bind::parse(bind_text) {
+        if bind::resolve(&choice, &interfaces).is_empty() {
+            let _ = bind::await_addresses(
+                &choice,
+                bind::machine_interfaces,
+                std::time::Duration::from_secs(30),
+                std::thread::sleep,
+            );
+            interfaces = bind::machine_interfaces();
+        }
+    }
+    strata_cfg::check_one_address(bind_text, &interfaces).map_err(|r| r.text())?;
+    let choice = bind::parse(bind_text).map_err(|r| r.text())?;
+    let host = bind::resolve(&choice, &interfaces)
+        .first()
+        .map(ToString::to_string)
+        .ok_or_else(|| strings::t("strata-one-address"))?;
+
+    let state = crate::paths::instance_state_dir().join(id);
+    let render = strata_cfg::render_run(&strata_cfg::RunInputs {
+        id,
+        server: &server,
+        host: &host,
+        port,
+        original_id: &original,
+        profile: &profile,
+        shadow: &shadow_keys,
+        models: &models,
+        install: &install,
+        state: &state,
+    })
+    .map_err(|r| r.text())?;
+
+    // The runtime folder and the render (owner-only), then the previous log moved aside.
+    let exe = install.join(&server.backend).join("bin").join("strata");
+    let launch_failed =
+        |e: std::io::Error| strings::fill("manager-launch-failed", &[&exe.display(), &e]);
+    let run = crate::paths::strata_run_config(id);
+    if let Some(folder) = run.parent() {
+        std::fs::create_dir_all(folder).map_err(&launch_failed)?;
+    }
+    service::write_secret_file(&run, &render, 0o600, None, None, &service::SystemGroup)
+        .map_err(&launch_failed)?;
+    std::fs::create_dir_all(&state).map_err(&launch_failed)?;
+    let log = state.join("strata.log");
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 0) {
+        std::fs::rename(&log, state.join("strata.previous.log")).map_err(|e| {
+            pai_core::checks::Refusal {
+                key: "strata-log-move-failed",
+                values: vec![log.display().to_string(), e.to_string()],
+            }
+            .text()
+        })?;
+    }
+
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(strata_cfg::serve_args(&run, &host, port, &server));
+    Ok((exe, cmd))
+}
+
+/// `run-instance strata <id>`: the launch of [`strata_instance_launch`], exec'd on Unix as
+/// `run_instance` execs llama-server; a refusal is its one line and the start fails.
+fn strata_run(id: &str) -> Result<i32, (i32, String)> {
+    let (exe, mut cmd) = strata_instance_launch(id).map_err(|text| (1, text))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Returns only when the exec failed.
+        let e = cmd.exec();
+        Err((
+            1,
+            crate::strings::fill("manager-launch-failed", &[&exe.display(), &e]),
+        ))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (exe, &mut cmd);
+        Err((1, crate::strings::t("not-on-this-os")))
+    }
+}
+
 /// The line a launch keeps when the launch render holds no address beside
 /// the pair digest (13f, ARCHITECTURE.md "The address of an instance pending
 /// restart"): the record carries the digest alone, and the gateway routes the
@@ -992,8 +1171,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             }
         }
         ManagerCommand::RunInstance(id) => id,
-        // S6a: the launch arrives in S6b; until then the command names that.
-        ManagerCommand::RunStrata(_) => return Err((1, strings::t("strata-run-not-yet"))),
+        ManagerCommand::RunStrata(id) => return strata_run(&id),
         // The helper `wait-ready` starts: it restores the snapshots of the
         // instance `$MAINPID` runs, and answers 0 whatever happens.
         #[cfg(target_os = "linux")]
