@@ -209,10 +209,6 @@ A toggle per configuration (Shadow) in the web UI; an off configuration is not s
 
 Done when: the five slices are closed and deployed, and on this node an off configuration is gone from `models@<id>.ini` after a restart and back after switching it on.
 
-### 36a. Defect: `pai model-profile delete` asks for an instance (found 2026-12-16)
-
-On this node `sudo pai model-profile delete 28ba888a --delete-files all` answered "There is no instance of that name.", with and without `--instance e3c2f44b` or `--instance "llama.cpp :23620"` (two instances, `llm` and `embedding`, neither named `default`). The manager verb `DeleteModelProfileWithFiles` called directly over D-Bus did the delete. Deleting a model profile names no instance: find where the command resolves one, reproduce it with a test, fix it.
-
 ### 36. llama.cpp environment switches on the web UI (user, 2026-12-16)
 
 After step 35. Let an administrator set llama.cpp's runtime environment switches from the web UI, starting with the MoE cache ones (`LLAMA_MOE_CACHE_DIRECT_IO`, read in `src/llama-moe-cache.cpp` of v1.2.0; also `LLAMA_MOE_CACHE_IN_GRAPH`). Tested by hand on this node 2026-12-16 with a systemd drop-in on `llama.cpp@e3c2f44b` (removed after): the variable reaches llama-server, which inherits the manager's launch environment. The direct I/O reader's 8 threads are a constant in v1.2.0 (`n_threads = 8`), not a variable, so a thread count is not settable without a patch. To design first (architect): the scope (per instance or per instance profile: the router's children inherit the process environment, so per configuration may not be possible), an allowlist of names and values written only by the manager, and how it is written (the unit's environment or the launch).

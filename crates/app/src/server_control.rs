@@ -248,7 +248,9 @@ impl ManagerBackend {
         })
     }
 
-    fn read_config(&self, file: ConfigFile) -> Result<Option<String>, ClientError> {
+    /// The file as the manager answers it, its error kept whole (a `NoInstance`
+    /// stays one, for a caller that reads a missing instance as no profile).
+    pub fn read_config(&self, file: ConfigFile) -> Result<Option<String>, ClientError> {
         let read = self.client()?.read_file(&self.manager_name(file)?)?;
         if file == ConfigFile::Server && read.as_ref().is_some_and(|f| f.withheld) {
             self.withheld.store(true, Ordering::Relaxed);

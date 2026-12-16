@@ -39,28 +39,49 @@ fn the_cli_resolves_models_dir_for_the_backend_and_os() {
         2,
         "the download and the delete must each resolve the folder through the resolver"
     );
+    // PLAN 36a: one helper holds the server profile reads, per backend; both
+    // commands bind the profile from it and resolve the folder from that.
+    let helper = gate_lint::fn_body(&code, "model_profile_folder_cfg");
+    assert_eq!(
+        helper
+            .matches(concat!(
+                "read_config(",
+                "server_control::ConfigFile::Server)"
+            ))
+            .count(),
+        1,
+        "the helper reads the server profile once, through the backend"
+    );
+    assert_eq!(
+        helper.matches(concat!("server_cfg::", "load(")).count(),
+        1,
+        "the helper reads the Direct backend's server file once"
+    );
+    assert!(
+        helper.contains("ClientError::NoInstance"),
+        "the helper must tolerate only NoInstance from the manager's read"
+    );
+    assert!(
+        helper.contains("refused("),
+        "the helper must refuse every other error from the manager's read"
+    );
     for f in ["run_model_profile_delete", "run_model_profile_download"] {
         let body = gate_lint::fn_body(&code, f);
-        assert_eq!(
-            body.matches(concat!("server_cfg::", "load(")).count(),
-            1,
-            "{f} must read the server profile once, the read it checks"
+        assert!(
+            body.contains("let cfg = model_profile_folder_cfg()?;"),
+            "{f} must bind the profile from the helper"
+        );
+        assert!(
+            !body.contains(concat!("server_cfg::", "load(")),
+            "{f} must not read the server profile itself"
         );
         let at = body
             .find(resolver)
             .unwrap_or_else(|| panic!("{f} does not call the resolver"));
         let args = body[at + resolver.len()..].trim_start();
-        let name = args
-            .strip_prefix('&')
-            .unwrap_or_else(|| panic!("{f}: the resolver's first argument is not a borrow: {args}"))
-            .split(',')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_string();
         assert!(
-            body.contains(&format!("let {name} = server_cfg::load(")),
-            "{f}: the resolver resolves from {name}, which is not the loaded profile"
+            args.starts_with("&cfg,"),
+            "{f}: the folder must resolve from the loaded profile, got: {args}"
         );
     }
 }
@@ -9042,4 +9063,227 @@ fn s31_review3_an_empty_identity_value_is_refused_locally() {
             "{key}: the save was sent"
         );
     }
+}
+
+/// A manager of the instances `ids`, every one running the server profile
+/// `big` (the fixture's `server@big.ini` sets `ModelsDir`). It answers the
+/// model profile files and the instances' records; nothing is refused.
+struct Step36aInstances {
+    files: Ip7aFiles,
+    ids: Vec<String>,
+}
+
+impl pai_core::client::ManagerClient for Step36aInstances {
+    fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
+        Ok(String::new())
+    }
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Ok(self.ids.clone())
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Ok(pai_core::client::InstanceState::Inactive)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn read_file(
+        &self,
+        name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Ok(self
+            .files
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(|text| pai_core::client::ManagerFile {
+                text: text.clone(),
+                withheld: false,
+            }))
+    }
+    fn write_file(
+        &self,
+        name: &str,
+        contents: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.files
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), contents.to_string());
+        Ok(())
+    }
+    fn delete_model_profile(
+        &self,
+        profile: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        let mut files = self.files.lock().unwrap();
+        let text = files.get("models.ini").cloned().unwrap_or_default();
+        if let Some(rest) = pai_core::ini::text::delete_section(&text, profile) {
+            files.insert("models.ini".to_string(), rest);
+        }
+        Ok(pai_core::client::Affected::default())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn instances(
+        &self,
+    ) -> Result<Vec<pai_core::client::InstanceInfo>, pai_core::client::ClientError> {
+        Ok(self
+            .ids
+            .iter()
+            .map(|id| pai_core::client::InstanceInfo {
+                urls: Vec::new(),
+                bind: String::new(),
+                dynamic_port: false,
+                id: id.clone(),
+                engine: "llama.cpp".into(),
+                server_profile: Some("big".into()),
+                port: 0,
+                profile_tags: vec![],
+                instance_tags: vec![],
+                label: None,
+                converged: true,
+                reason: None,
+                pending_restart: false,
+                instance_profile: None,
+                hostname: None,
+                display: String::new(),
+            })
+            .collect())
+    }
+}
+
+/// Run `args` (the words after `pai`) on a manager of the instances `ids`
+/// over `files`, on this thread's backend.
+fn step36a_run(files: &Ip7aFiles, ids: &[&str], args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(Step36aInstances {
+        files: files.clone(),
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+    }));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    crate::server_control::fake::scoped(b, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        let cli = Cli::try_parse_from(argv).expect("parses");
+        crate::cli::run(cli)
+    })
+}
+
+/// Step 36a 1 (red): on a manager whose instances are `e3c2f44b` and
+/// `39740683` (none named `default`), `model-profile delete --delete-files all`
+/// with no `--instance` removes the section and the file. Today the command
+/// reads the server profile of the instance `default` before the delete and
+/// ends with `client-no-instance`.
+#[test]
+fn step36a_1_delete_with_files_without_a_default_instance_succeeds() {
+    let (_dir, files, model, _ini) = ip7a_delete_fixture();
+    step36a_run(
+        &files,
+        &["e3c2f44b", "39740683"],
+        &["model-profile", "delete", "ip7a", "--delete-files", "all"],
+    )
+    .expect("the delete must succeed on a manager with no instance named default");
+    let map = files.lock().unwrap();
+    let models = map.get("models.ini").cloned().unwrap_or_default();
+    assert!(
+        !models.contains("[ip7a]"),
+        "the section must leave models.ini: {models:?}"
+    );
+    assert!(!model.exists(), "the picked file must be deleted");
+}
+
+/// Step 36a 2 (red): `--instance e3c2f44b`, an instance the record lists,
+/// names the instance the delete reads the server profile of, so the same
+/// delete with files succeeds and removes the section and the file.
+#[test]
+fn step36a_2_delete_with_files_and_an_instance_flag_naming_an_existing_instance_succeeds() {
+    let (_dir, files, model, _ini) = ip7a_delete_fixture();
+    step36a_run(
+        &files,
+        &["e3c2f44b", "39740683"],
+        &[
+            "--instance",
+            "e3c2f44b",
+            "model-profile",
+            "delete",
+            "ip7a",
+            "--delete-files",
+            "all",
+        ],
+    )
+    .expect("the delete must succeed when --instance names an existing instance");
+    let map = files.lock().unwrap();
+    let models = map.get("models.ini").cloned().unwrap_or_default();
+    assert!(
+        !models.contains("[ip7a]"),
+        "the section must leave models.ini: {models:?}"
+    );
+    assert!(!model.exists(), "the picked file must be deleted");
+}
+
+/// Step 36a 3 (red): `model-profile download` on a manager whose instances are
+/// `e3c2f44b` and `39740683` (none named `default`) reaches the fetch: the
+/// server profile read ends with `NoInstance` for the instance `default`
+/// before anything is asked for. The stand-in answers 404, so a request that
+/// happens fails as a listing error, never as `client-no-instance`.
+#[test]
+fn step36a_3_download_on_a_manager_with_no_default_instance_reaches_the_fetch() {
+    pai_core::isolated::isolated(
+        "cli::tests::step36a_3_download_on_a_manager_with_no_default_instance_reaches_the_fetch",
+        step36a_download_phase,
+    );
+}
+
+/// The phase of `step36a_3`: its own child process, with the endpoint pointed
+/// at the loopback stand-in through `HF_ENDPOINT`.
+fn step36a_download_phase() {
+    use pai_core::client::ClientError;
+    let asked = crate::server_control::fake::log();
+    let port = ip7a2_hf_stub(&asked);
+    std::env::set_var("HF_ENDPOINT", format!("http://127.0.0.1:{port}/"));
+    let (_dir, files, _model, _ini) = ip7a_delete_fixture();
+    let outcome = step36a_run(
+        &files,
+        &["e3c2f44b", "39740683"],
+        &["model-profile", "download", "org/Ip7a-GGUF"],
+    );
+    if let Err(e) = &outcome {
+        assert!(
+            !format!("{e:#}").contains(&ClientError::NoInstance.text()),
+            "the download must not end with the default instance's NoInstance: {e:#}"
+        );
+    }
+    let asked = asked.lock().unwrap().clone();
+    assert!(
+        !asked.is_empty(),
+        "the download must reach the fetch: nothing was asked for"
+    );
 }

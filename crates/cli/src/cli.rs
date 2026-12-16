@@ -2281,6 +2281,26 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
     }
 }
 
+/// The server profile a model-profile delete or download takes its folder from
+/// (IP7a, PLAN 36a). Under the manager it is read through the backend: a
+/// `NoInstance` (no instance named `default`, so no profile to read) gives the
+/// defaults, and the node's folder answers `models_dir_from`; any other refusal
+/// ends the command with the manager's words. Direct reads the per-user file.
+fn model_profile_folder_cfg() -> Result<server_cfg::ServerConfig> {
+    match server_control::backend() {
+        server_control::Backend::Manager(m) => {
+            match m.read_config(server_control::ConfigFile::Server) {
+                Ok(text) => Ok(server_cfg::from_text(text.as_deref().unwrap_or(""))),
+                Err(pai_core::client::ClientError::NoInstance) => {
+                    Ok(server_cfg::ServerConfig::default())
+                }
+                Err(e) => Err(refused(e)),
+            }
+        }
+        server_control::Backend::Direct => server_cfg::load().map_err(anyhow::Error::msg),
+    }
+}
+
 /// `model-profile delete`: the section, then the linked files `which` names (none by
 /// default). Everything that can refuse is checked BEFORE the section goes: an
 /// unknown id, and a picked file another model profile references (`shared_refusal`,
@@ -2315,15 +2335,16 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
     // The picked files sit under the ModelsDir of the server profile the
     // instance's record names, so that profile is read before the section
     // goes: a refused read ends the command with the manager's own words,
-    // leaving the section in `models.ini` and the files on disk (IP7a). The
-    // folder is resolved from THAT read: `server_cfg::models_dir()` reads the
-    // profile again and swallows a refusal there into the defaults, so the
-    // folders pruned would be the instance default's, not this profile's. No
-    // file picked: no folder to resolve.
+    // leaving the section in `models.ini` and the files on disk (IP7a). On
+    // Direct the folder follows that profile; under the manager the folder is
+    // the manager's ModelsDir (or the node's default) and the read only serves
+    // the refusal gate. A manager with no instance named `default` has no
+    // profile to read, and `NoInstance` is no refusal here (PLAN 36a). No file
+    // picked: no folder to resolve.
     let models_dir = if chosen.is_empty() {
         None
     } else {
-        let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
+        let cfg = model_profile_folder_cfg()?;
         Some(
             server_cfg::models_dir_from(
                 &cfg,
@@ -2413,12 +2434,11 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     // checked before anything is fetched: reading it needs `control`, which
     // polkit grants without a password only in the active session, so a shell
     // outside one is refused and the refusal ends the command with the
-    // manager's own words, fetching nothing (IP7a). The folder the files land
-    // in follows that profile, resolved from THAT read:
-    // `server_cfg::models_dir()` reads the profile a second time and swallows
-    // a refusal there into the defaults, so the files would land in the
-    // instance default folder, not the one the profile names.
-    let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
+    // manager's own words, fetching nothing (IP7a). On Direct the files land in
+    // the folder that profile names; under the manager the folder is the
+    // manager's ModelsDir (or the node's default) and the read only serves the
+    // refusal gate.
+    let cfg = model_profile_folder_cfg()?;
     let models_dir = std::path::PathBuf::from(
         server_cfg::models_dir_from(
             &cfg,
