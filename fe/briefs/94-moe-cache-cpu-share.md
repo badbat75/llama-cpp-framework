@@ -101,9 +101,10 @@ Existing key `model-profile-moe-later` stays as is (it speaks for the MoE cache 
   comma turned into a point (`0,25` sends `0.25`); saving blank sends the key removed (as an optional number does
   today). Save with no change to this field sends it unchanged, as the page does for every field.
 - **94.7** The server's refusal `share-out-of-range` (422, key and value as args) shows `api-share-out-of-range`
-  with the args filled, in the page's alert, and moves focus to the field and marks it `aria-invalid` (3.3.1), as
-  the page does for `moe-cache-with-tensor-split` (`InstanceProfileModelEntry.tsx` ~890 and ~934: the field the
-  refusal names is `moe-cache-cpu-share`).
+  with the args filled, **under the field** (the page's field-refusal rule: a refusal that names a field is that
+  field's error, not the page's alert; coordinator decision, 2026-12-16), and moves focus to the field and marks it
+  `aria-invalid` (3.3.1). The field the refusal names is `moe-cache-cpu-share` (`InstanceProfileModelEntry.tsx`
+  `REFUSALS.text` and `.field`, the `share-out-of-range` cases).
 - **94.8** A change that is saved shows the page's Restart offer when the instance is running (DESIGN 5.2), no
   separate text.
 - **94.9** Keyboard and reader: Tab reaches the input after the MoE cache row's last stop (MoE cache is read-only,

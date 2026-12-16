@@ -171,7 +171,13 @@ export type SelectRow = RowBase & {
 
 /** A text: one monospace input showing the string as it is. The unit, when the
  * table gives one, sits after the input (criterion 89). */
-export type TextRow = RowBase & { kind: 'text'; unit?: string }
+export type TextRow = RowBase & {
+  kind: 'text'
+  unit?: string
+  /** Brief 94: a fraction from 0 to 1 (the share of MoE cache misses): a decimal
+   * keyboard, a decimal comma sent as a point. */
+  fraction?: true
+}
 
 /** A checkbox: one checkbox whose text is the toggle. `absent` is the state an
  * absent key shows and, as the configurator keeps the default it has for a key
@@ -626,6 +632,14 @@ export const CARDS: CardFields[] = [
         key: 'moe-cache-mib',
         label: t('model-profile-moe-cache'),
         hint: t('model-profile-moe-cache-hint'),
+      },
+      {
+        kind: 'text',
+        fraction: true,
+        key: 'moe-cache-cpu-share',
+        label: t('model-profile-moe-cache-share'),
+        hint: t('model-profile-moe-cache-share-hint'),
+        editable: true,
       },
       {
         kind: 'number',
@@ -1878,6 +1892,14 @@ export function numberSend(row: NumberRow, b: Boxed): string | null {
  * passes. The empty text is checked by nothing, and a key with no entry here
  * has no check. */
 const TEXT_KEYS: Record<string, (text: string) => string | undefined> = {
+  // Brief 94: a fraction from 0 to 1, read with a decimal comma as the save sends it.
+  'moe-cache-cpu-share': (text) => {
+    const s = text.replace(/,/g, '.')
+    const n = Number(s)
+    return DECIMAL_TEXT.test(s) && n >= 0 && n <= 1
+      ? undefined
+      : t('field-error-share')
+  },
   'chat-template-kwargs': (text) =>
     // The comment markers first (166): a value holding one is cut by the INI
     // grammar before the engine ever reads it as JSON.
@@ -1932,8 +1954,8 @@ export function textError(row: TextRow, text: string): string | undefined {
 /** What a text field sends (133): the text trimmed, and nothing reformatted;
  * the emptied text is `null`, the key's removal, never `""` (a key the file
  * lacks is not in the draft, so the page sends nothing for it). */
-export function textSend(text: string): string | null {
-  const trimmed = text.trim()
+export function textSend(text: string, fraction = false): string | null {
+  const trimmed = fraction ? decimalText(text) : text.trim()
   return trimmed === '' ? null : trimmed
 }
 
@@ -2468,6 +2490,12 @@ function ModelProfileField({
     // The same gate as the select's: 134 keeps the full-value line of 118 under
     // a control that is disabled now, one a rule of 176 locks included.
     const disabled = !editable || locked
+    // Brief 94: the share does nothing while the MoE cache is off (the entry's
+    // moe-cache-mib absent, blank or 0): its note says so, and the field stays open.
+    const off =
+      row.fraction === true &&
+      (intValue(values['moe-cache-mib'] ?? '') ?? 0) <= 0
+    const noteId = `${fieldId(row.key)}-off`
     return (
       <TextField
         {...common}
@@ -2475,6 +2503,19 @@ function ModelProfileField({
         value={text}
         unit={row.unit}
         full={disabled ? fullValue(row, text) : undefined}
+        error={
+          common.error ??
+          (row.fraction === true && editable ? textError(row, text) : undefined)
+        }
+        decimal={row.fraction === true}
+        note={
+          off ? (
+            <p className="note" id={noteId}>
+              {t('model-profile-moe-cache-share-off')}
+            </p>
+          ) : undefined
+        }
+        noteId={off ? noteId : undefined}
         placeholder=""
         onChange={(text) => (editable ? onEdit(row.key, text) : undefined)}
       />

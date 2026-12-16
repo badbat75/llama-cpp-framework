@@ -1510,6 +1510,7 @@ const KEY_IS_FIELD: &[&str] = &[
     "not-a-number",
     "not-json-object",
     "not-one-of",
+    "share-out-of-range",
     "not-whole-number-in-range",
 ];
 

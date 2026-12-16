@@ -916,3 +916,7 @@ instance-profile-source-missing = "The copy names the entry {0} but no instance 
 # What `pai instance-profile add` prints first: the id the manager drew for the
 # Shadow and the name it took (STEP 31). {0} is the id, {1} the name.
 instance-profile-shadow-id = "The Shadow is {0}, named {1}."
+
+# The `moe-cache-cpu-share` of a model profile or an entry (brief 94) is outside
+# 0 to 1: {0} is the key, {1} the value as typed.
+share-out-of-range = "{0} = `{1}` is outside 0 to 1"

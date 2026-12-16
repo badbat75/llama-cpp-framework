@@ -889,6 +889,8 @@ const REFUSALS: RefusalTable = {
         return t('api-fit-target-format', ...args)
       case 'moe-cache-with-tensor-split':
         return t('api-moe-cache-with-tensor-split', ...args)
+      case 'share-out-of-range':
+        return t('api-share-out-of-range', ...args)
       case 'load-on-startup-over-max':
         return t('api-load-on-startup-over-max', ...args)
       case 'load-on-startup-unlimited':
@@ -927,6 +929,7 @@ const REFUSALS: RefusalTable = {
       case 'not-one-of':
       case 'not-json-object':
       case 'min-above-max':
+      case 'share-out-of-range':
       case 'device-bad-name':
         return args[0]
       case 'fit-target-format':
@@ -1675,7 +1678,7 @@ function Content({
       }
     }
     for (const row of pageTextRows()) {
-      const send = textSend(draft[row.key] ?? '')
+      const send = textSend(draft[row.key] ?? '', row.fraction === true)
       if (send === (loaded.values[row.key] ?? null)) continue
       values[row.key] = send
     }

@@ -3721,3 +3721,104 @@ fn s31_review3_several_refusal_asks_for_the_id_only() {
         "the refusal does not offer the name: {text}"
     );
 }
+
+// ── Brief 94 (MoE cache CPU share), backend: section 4, items 1 and 2 ──
+
+/// Brief 94 item 1: `moe-cache-cpu-share` is an entry key, a placement key that
+/// moves into the instance profile's entry with `moe-cache-mib`, never a stay key.
+#[test]
+fn b94_1_the_moe_cache_cpu_share_is_a_placement_key() {
+    assert!(
+        PLACEMENT_KEYS.contains(&"moe-cache-cpu-share"),
+        "moe-cache-cpu-share is not in PLACEMENT_KEYS"
+    );
+    assert!(
+        !MODEL_PROFILE_STAY_KEYS.contains(&"moe-cache-cpu-share"),
+        "moe-cache-cpu-share is in MODEL_PROFILE_STAY_KEYS too"
+    );
+}
+
+/// Brief 94 item 2, the entry path: `model_profile_values` is what the entry save
+/// (`manager` `check_entry_values`) and the model profile save both judge with.
+/// The values 0, 0.25 and 1 are accepted. A decimal comma is refused for this key
+/// (`b94_2c`).
+#[test]
+fn b94_2_a_moe_cache_cpu_share_from_0_to_1_is_accepted() {
+    for value in ["0", "0.25", "1"] {
+        let get = |k: &str| (k == "moe-cache-cpu-share").then(|| value.to_string());
+        assert_eq!(
+            model_profile_values(get),
+            Ok(()),
+            "moe-cache-cpu-share = {value} is refused"
+        );
+    }
+}
+
+/// Brief 94, decided by the coordinator: llama.cpp reads the share with
+/// `std::stof`, which stops at a decimal comma and would read 0, so `0,5` is
+/// refused as not a number (the web page turns the comma into a point first).
+#[test]
+fn b94_2c_a_moe_cache_cpu_share_with_a_decimal_comma_is_not_a_number() {
+    let get = |k: &str| (k == "moe-cache-cpu-share").then(|| "0,5".to_string());
+    assert_eq!(
+        model_profile_values(get),
+        Err(refusal("not-a-number", &["moe-cache-cpu-share", "0,5"]))
+    );
+}
+
+/// Brief 94 item 2, decided: a blank or whitespace-only STRING is refused as not
+/// a number, because the entry writes every key it is sent (a blank share would
+/// reach llama-server as an empty flag). The web page unsets with null, which
+/// removes the key and is not a string value.
+#[test]
+fn b94_2b_a_blank_moe_cache_cpu_share_is_not_a_number() {
+    for value in ["", "  "] {
+        let get = |k: &str| (k == "moe-cache-cpu-share").then(|| value.to_string());
+        assert_eq!(
+            model_profile_values(get),
+            Err(refusal("not-a-number", &["moe-cache-cpu-share", value])),
+            "{value:?} is not refused"
+        );
+    }
+}
+
+/// Brief 94 item 2: a number outside 0..1 is refused with the new refusal
+/// `share-out-of-range`, naming the key and the value as typed.
+#[test]
+fn b94_3_a_moe_cache_cpu_share_outside_0_to_1_is_refused() {
+    for value in ["-0.1", "1.5"] {
+        let get = |k: &str| (k == "moe-cache-cpu-share").then(|| value.to_string());
+        let r = model_profile_values(get).expect_err(value);
+        assert_eq!(
+            r,
+            refusal("share-out-of-range", &["moe-cache-cpu-share", value]),
+            "moe-cache-cpu-share = {value}"
+        );
+    }
+}
+
+/// Brief 94 item 2: a value that is not a number keeps `not-a-number`, as the
+/// other float keys do; `inf` and `NaN` parse as floats and are refused too.
+#[test]
+fn b94_4_a_moe_cache_cpu_share_that_is_not_a_number_is_not_a_number() {
+    for value in ["abc", "NaN", "inf"] {
+        let get = |k: &str| (k == "moe-cache-cpu-share").then(|| value.to_string());
+        let r = model_profile_values(get).expect_err(value);
+        assert_eq!(
+            r,
+            refusal("not-a-number", &["moe-cache-cpu-share", value]),
+            "moe-cache-cpu-share = {value}"
+        );
+    }
+}
+
+/// Brief 94 item 2: the refusal has its cli.toml text, which names the key and
+/// the value the user typed (the text is what the pai and bff users read).
+#[test]
+fn b94_5_the_share_out_of_range_text_names_the_key_and_the_value() {
+    let text = refusal("share-out-of-range", &["moe-cache-cpu-share", "1.5"]).text();
+    assert!(
+        text.contains("moe-cache-cpu-share") && text.contains("1.5"),
+        "the refusal text does not name the key and the value: {text:?}"
+    );
+}

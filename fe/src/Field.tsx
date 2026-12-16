@@ -717,6 +717,9 @@ export function TextField({
   unit,
   disabled,
   elsewhere,
+  decimal,
+  note,
+  noteId,
   onChange,
   onApply,
 }: Common & {
@@ -726,6 +729,11 @@ export function TextField({
   unit?: string
   /** Omitted: the input is enabled. */
   disabled?: boolean
+  /** Brief 94: a decimal keyboard, for a fraction. */
+  decimal?: boolean
+  /** Brief 94: a note drawn after the input, which describes it last of all. */
+  note?: ReactNode
+  noteId?: string
   onChange: (value: string) => void
   /** Omitted: every change applies the text, as the other fields do. Where it
    * is given the text is a draft of its own: Enter and the focus leaving apply
@@ -754,6 +762,7 @@ export function TextField({
         value={value}
         placeholder={placeholder}
         disabled={disabled}
+        inputMode={decimal ? 'decimal' : undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && onApply !== undefined) onApply()
@@ -763,6 +772,7 @@ export function TextField({
           error,
           unit: unitId,
           changed: changedOf(id, changed, disabled, elsewhere?.id),
+          sectionNote: noteId,
         })}
       />
       {unit !== undefined && (
@@ -770,6 +780,7 @@ export function TextField({
           {unit}
         </span>
       )}
+      {note}
     </LabelField>
   )
 }

@@ -64,6 +64,7 @@ const ENTRY_KEYS = [
   'n-cpu-moe',
   'n-cpu-ffn',
   'moe-cache-mib',
+  'moe-cache-cpu-share',
   'op-offload',
   'repack',
   'no-host',

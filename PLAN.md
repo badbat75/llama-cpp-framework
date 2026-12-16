@@ -827,9 +827,15 @@ estimate refuses a looped entry whose real split does not fit, pinned by a test.
   v1.1.1 patch. A sidecar-only file loaded without MTP then loads with a draft-sized output instead of
   being refused (not run). Either add `ml.load_mtp &&` or describe it in patches/llama.cpp/README.md; its
   redundant `graph_mtp` assert can go at the same time.
-- **`moe-cache-cpu-share`** (2026-12-16): llama.cpp has it since v1.1.1 (share of MoE cache misses the CPU
-  computes instead of uploading experts); `checks.rs` and the web UI do not know it. Offered to the user
-  as a slice after 2.99.6.
+- **After brief 94** (`moe-cache-cpu-share`, 2026-12-16): the designer's advice: show the "no effect" note
+  only once a value above 0 is typed (the MoE cache is read-only on the web, so it is 0 for nearly
+  everyone), a narrower control (about 110 px, like "MoE CPU layers"), and a stub entry save that can
+  answer a 422 so the field-refusal path runs in the browser; the reviewer's low pins for `.5`, `5.`,
+  `+0.5` as valid values.
+- **pai-bff log and metrics tests under load** (2026-12-16): `lv4_logs` `lv8a_*` answer 503
+  `log-unavailable` instead of 502 under load, also on HEAD; the `lv4`/`lv4b` cut and `m5b` history tests
+  flap; all pass alone. `logs.rs` maps every observer failure within `link.timeout` to 503 (`_ =>` arms
+  near lines 312 and 436). Make them load-proof.
 
 - **One full UX check matrix to list leaking states** (brief 87.3, 2026-12-15): `load()` now resets every
   stub key, but no full run of all states has listed a state that still leaks a value (about 35 min per

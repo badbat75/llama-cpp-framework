@@ -1796,3 +1796,55 @@ fn sh1e_the_render_follows_the_pool_order_across_originals() {
         "the Shadows render in the file's order, not the pool's: {render:?}"
     );
 }
+
+// ── Brief 94 (MoE cache CPU share), backend: section 4, item 3 ──
+
+/// A pool with one model `alpha`, and a profile `default` whose entry for it
+/// carries `entry_keys` after its display name.
+fn b94_render(entry_keys: &str) -> Vec<(String, std::collections::BTreeMap<String, String>)> {
+    let pool = file_of(&["[*]", "", "[alpha]", "model = /models/alpha.gguf"], "\n");
+    let profiles = file_of(
+        &[
+            "[default]",
+            "ServerProfile = default",
+            "",
+            "[default/3f9a2c1e]",
+            "same-as = alpha",
+            "display-name = alpha",
+            entry_keys,
+        ],
+        "\n",
+    );
+    ip1_sections(&render_profile(&pool, &profiles, "default"))
+}
+
+/// Brief 94 item 3: the entry's `moe-cache-cpu-share` is written into the
+/// llama-server section of its model, as the value typed. Day-one guard: the
+/// render writes every entry key, so this is green before the change.
+#[test]
+fn b94_6_the_render_writes_the_share_of_an_entry_that_sets_it() {
+    let sections = b94_render("moe-cache-cpu-share = 0.25");
+    let alpha = sections
+        .iter()
+        .find(|(id, _)| id == "alpha")
+        .expect("the render has no section for alpha");
+    assert_eq!(
+        alpha.1.get("moe-cache-cpu-share").map(String::as_str),
+        Some("0.25"),
+        "the section of alpha does not carry the share"
+    );
+}
+
+/// Brief 94 item 3: an entry that does not set the share renders no line for it,
+/// so llama.cpp's default applies. Day-one guard.
+#[test]
+fn b94_7_the_render_omits_the_share_when_the_entry_does_not_set_it() {
+    let sections = b94_render("");
+    assert!(!sections.is_empty(), "the render has no section at all");
+    for (id, keys) in &sections {
+        assert!(
+            !keys.contains_key("moe-cache-cpu-share"),
+            "section {id} carries an unset moe-cache-cpu-share"
+        );
+    }
+}

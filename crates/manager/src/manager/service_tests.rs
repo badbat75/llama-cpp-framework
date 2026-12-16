@@ -27331,3 +27331,51 @@ fn s34a_rename_to_own_original_is_allowed() {
         s34a_rename_to_own_original_is_allowed_body,
     );
 }
+
+// ── Brief 94 (MoE cache CPU share), manager: a refused share writes nothing ──
+
+/// Brief 94: an entry save carrying a share outside 0..1 is refused by the
+/// manager's entry checks (`share-out-of-range`) before a byte is written.
+fn b94_share_save_body(value: &str, key: &'static str) {
+    let sys = dv1b_seed(DV1B_SERVER, "");
+    let before = dv1b_pool(&sys);
+    let got = dv1b_save(&before, &[("moe-cache-cpu-share", value)]);
+    assert_eq!(
+        got,
+        Err(ip3fix_refusal(key, &["moe-cache-cpu-share", value])),
+        "a share of {value} is not refused as {key}"
+    );
+    assert_eq!(
+        dv1b_pool(&sys),
+        before,
+        "a refused share of {value} writes the pool"
+    );
+}
+
+/// Brief 94: 1.5 is refused as `share-out-of-range`, and the pool is unchanged.
+#[test]
+fn b94_10_an_entry_save_of_a_share_above_1_is_refused_and_writes_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::b94_10_an_entry_save_of_a_share_above_1_is_refused_and_writes_nothing",
+        || b94_share_save_body("1.5", "share-out-of-range"),
+    );
+}
+
+/// Brief 94, decided: a blank share string is refused as `not-a-number` before
+/// a byte is written (the entry would write `moe-cache-cpu-share = `).
+#[test]
+fn b94_12_an_entry_save_of_a_blank_share_is_refused_and_writes_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::b94_12_an_entry_save_of_a_blank_share_is_refused_and_writes_nothing",
+        || b94_share_save_body("", "not-a-number"),
+    );
+}
+
+/// Brief 94: NaN is refused as `not-a-number`, and the pool is unchanged.
+#[test]
+fn b94_11_an_entry_save_of_a_nan_share_is_refused_and_writes_nothing() {
+    pai_core::isolated::isolated(
+        "manager::service::tests::b94_11_an_entry_save_of_a_nan_share_is_refused_and_writes_nothing",
+        || b94_share_save_body("NaN", "not-a-number"),
+    );
+}

@@ -4354,3 +4354,63 @@ async fn s34b_4_a_rename_to_an_invalid_name_is_422_on_the_name_field() {
         .await;
     reply.assert_refused("invalid-model-profile-id", &["Alpha tuned"], "name");
 }
+
+// ── Brief 94 (MoE cache CPU share), backend: section 4, item 4 ──
+
+/// Brief 94 item 4: an entry save carrying `moe-cache-cpu-share` is forwarded to
+/// the manager with its value as sent. Day-one guard: the bff forwards every
+/// entry key and the manager judges it.
+#[tokio::test]
+async fn b94_8_an_entry_save_forwards_the_moe_cache_cpu_share() {
+    let app = app_for(Fixture::default().with_pool());
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "moe-cache-cpu-share": "0.25" },
+                "revision": entry.revision(),
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let (_, _, values, _) = app.last_save();
+    assert!(
+        values
+            .iter()
+            .any(|(k, v)| k == "moe-cache-cpu-share" && v == "0.25"),
+        "the manager was not sent the share: {values:?}"
+    );
+}
+
+/// Brief 94 items 2 and 4 (94.7): the manager's `share-out-of-range` refusal is
+/// relayed as 422 with its args, and the field it marks is the share's own
+/// (`moe-cache-cpu-share`, the first value), as the other value refusals mark it.
+#[tokio::test]
+async fn b94_9_a_share_out_of_range_marks_the_share_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_fails(ClientError::Invalid(Refusal {
+                key: "share-out-of-range",
+                values: vec!["moe-cache-cpu-share".to_string(), "1.5".to_string()],
+            })),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "moe-cache-cpu-share": "1.5" },
+                "revision": entry.revision(),
+            }),
+        )
+        .await;
+    reply.assert_refused(
+        "share-out-of-range",
+        &["moe-cache-cpu-share", "1.5"],
+        "moe-cache-cpu-share",
+    );
+}

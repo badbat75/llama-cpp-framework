@@ -44,6 +44,7 @@ pub const KEYS: &[&str] = &[
     "override-bad-device",
     "moe-cache-with-tensor-split",
     "not-a-number",
+    "share-out-of-range",
     "not-one-of",
     "not-json-object",
     "min-above-max",
@@ -194,6 +195,7 @@ impl Refusal {
             "override-tensor-space" => strings::fill("override-tensor-space", &[&v(0)]),
             "moe-cache-with-tensor-split" => strings::t("moe-cache-with-tensor-split"),
             "not-a-number" => strings::fill("not-a-number", &[&v(0), &v(1)]),
+            "share-out-of-range" => strings::fill("share-out-of-range", &[&v(0), &v(1)]),
             "not-one-of" => strings::fill("not-one-of", &[&v(0), &v(1), &v(2)]),
             "not-json-object" => strings::fill("not-json-object", &[&v(0)]),
             "min-above-max" => strings::fill("min-above-max", &[&v(0), &v(1), &v(2), &v(3)]),
@@ -533,15 +535,17 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
     "spec-ngram-map-k4v-min-hits",
 ];
 
-/// The model profile keys `pai-app` `model_profiles::render_section` writes that no control of
-/// the model profile page enables yet, each with the slice that enables it in the
-/// design's table: the Assets card's file picks and the MoE keys that need the
-/// model's facts. A body
-/// key here is refused like an unknown one. A slice that enables one moves the key
-/// to [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its control.
+/// The model profile keys `pai-app` `model_profiles::render_section` writes that no control
+/// of the model profile page enables yet, each with the slice that enables it in the design's
+/// table: the Assets card's file picks and the MoE keys that need the model's facts. A body
+/// key here is refused like an unknown one. A slice that enables one moves the key to
+/// [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its control. `moe-cache-cpu-share` is an
+/// entry key ([`PLACEMENT_KEYS`]) and stays in this list by design: it is edited on the
+/// configuration page, never on the model profile page.
 pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
     // The MoE keys: they need the model's facts.
     "moe-cache-mib",
+    "moe-cache-cpu-share",
 ];
 
 /// The model profile keys that MOVE into the instance profile's entry
@@ -562,6 +566,7 @@ pub const PLACEMENT_KEYS: &[&str] = &[
     "n-cpu-moe",
     "n-cpu-ffn",
     "moe-cache-mib",
+    "moe-cache-cpu-share",
     "op-offload",
     "repack",
     "no-host",
@@ -1178,6 +1183,21 @@ pub fn finite_number(key: &str, text: &str) -> Result<(), Refusal> {
     Err(Refusal::new("not-a-number", &[&key, &text.trim()]))
 }
 
+/// `text`, the value of `moe-cache-cpu-share`: a finite number from 0 to 1, written with a
+/// point, not a comma. llama.cpp reads it with `std::stof`, which stops at a decimal comma, so
+/// a comma is not a number for this key (unlike [`ini::parse_float`]).
+pub fn cpu_share(text: &str) -> Result<(), Refusal> {
+    const KEY: &str = "moe-cache-cpu-share";
+    let Some(v) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+        return Err(Refusal::new("not-a-number", &[&KEY, &text]));
+    };
+    if (0.0..=1.0).contains(&v) {
+        Ok(())
+    } else {
+        Err(Refusal::new("share-out-of-range", &[&KEY, &text]))
+    }
+}
+
 /// `value` of `key` as one of `allowed`, exactly as llama.cpp compares it.
 pub fn one_of(key: &str, value: &str, allowed: &[&str]) -> Result<(), Refusal> {
     if allowed.contains(&value) {
@@ -1417,6 +1437,9 @@ pub fn model_profile_values(get: impl Fn(&str) -> Option<String>) -> Result<(), 
         if let Some(v) = get(key) {
             finite_number(key, &v)?;
         }
+    }
+    if let Some(v) = get("moe-cache-cpu-share") {
+        cpu_share(&v)?;
     }
     for (key, allowed) in &MODEL_PROFILE_ENUM_KEYS {
         if let Some(v) = set(key) {

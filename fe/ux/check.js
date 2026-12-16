@@ -2965,6 +2965,46 @@ const STATES = [
     probe: 'common-order',
   },
   {
+    // Brief 94 (section 6): the entry's "MoE cache CPU share" row, with the MoE
+    // cache off (the stub's entry holds no moe-cache-mib), so the off note shows
+    // under the field (94.4).
+    name: 'instance-profile-entry-share',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default/models/' + MODEL_PROFILE_ID,
+    expect: [
+      {
+        selector: 'main',
+        text: S['model-profile-moe-cache-share'],
+        message: 'the MoE cache CPU share row of the entry (94.1)',
+      },
+      {
+        selector: 'main',
+        text: S['model-profile-moe-cache-share-off'],
+        message: 'the off note under the share while the MoE cache is off (94.4)',
+      },
+    ],
+  },
+  {
+    // Brief 94 (section 6): the share typed as 2, refused on the client with the
+    // error under the field (94.5).
+    name: 'instance-profile-entry-share-error',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default/models/' + MODEL_PROFILE_ID,
+    expect: [
+      {
+        selector: '#model-profile-moe-cache-cpu-share-control',
+        message: 'the MoE cache CPU share field of the entry (94.1)',
+      },
+    ],
+    opens: [
+      {
+        fill: '#model-profile-moe-cache-cpu-share-control',
+        value: '2',
+        then: `main p:has-text("${S['field-error-share']}")`,
+      },
+    ],
+  },
+  {
     // Brief 87 (87.25, 87c): the GPU card's intro link opens the Common card and
     // takes the focus to its first GPU checkbox, which is in the viewport. The
     // Common card is folded first, so the link has something to open; the probe

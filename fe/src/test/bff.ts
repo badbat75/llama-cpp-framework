@@ -1311,6 +1311,14 @@ export const EN: Record<string, string> = {
   // 2h.7's 177, 178, 182: the two note rows of the Hardware card.
   'model-profile-draft-file-off':
     'Draft device and Draft GPU layers apply only to a Draft model file, and this model profile has none (Assets).',
+  'model-profile-moe-cache-share': 'MoE cache CPU share',
+  'model-profile-moe-cache-share-hint':
+    "When the MoE cache is full and a token needs an expert that is not in it, llama.cpp can either upload that expert to the GPU or let the CPU compute it from the copy in RAM. This is the share of such misses the CPU takes: 0 uploads them all, 1 computes them all on the CPU, 0.25 a quarter.\nA higher share spares PCIe traffic and costs CPU time. Experimental, like the MoE cache.\nNo effect while MoE cache is 0 (off).\nDefault: 0 (llama.cpp's own).\nFlag: --moe-cache-cpu-share",
+  'model-profile-moe-cache-share-off':
+    'MoE cache is off, so this share has no effect yet.',
+  'field-error-share':
+    'Enter a number from 0 to 1, such as 0.25 (a decimal comma also works).',
+  'api-share-out-of-range': '{0} = `{1}` is outside 0 to 1',
   'model-profile-moe-later':
     "MoE cache stays as the file has it: its floor needs the model's tensors, which this page does not read yet. Change it in models.ini on the server machine.",
   'model-profile-hardware-config': 'Hardware config',
@@ -2980,6 +2988,7 @@ export const PLACEMENT_KEYS: string[] = [
   'n-cpu-moe',
   'n-cpu-ffn',
   'moe-cache-mib',
+  'moe-cache-cpu-share',
   'op-offload',
   'repack',
   'no-host',
