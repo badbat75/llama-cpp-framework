@@ -716,6 +716,10 @@ Each is one React component, reused by every page.
   with other fields (Settings > Gateway's Keepalive "On", brief 77), even on a page that has a
   Switch: a Switch writes at once, and one that waited for Save would look the same and act
   otherwise **(preference)**.
+  A Switch may also sit in a table row or a field of a page that has a Save bar when it is the thing's own
+  on/off with its own write (brief 96, a configuration's Enabled): named `Serve <name>`, its On/Off word beside
+  it, outside the bar's "n changed" and Discard, the row's text `--muted` while off, with the restart offer
+  after its status line.
   A Switch that is the page's subject (Settings > Gateway, brief 58) sits first under the intro,
   named by the page's `h1` (`aria-labelledby`), its word `aria-hidden` (the role already says on or
   off) and the state text beside it in its `aria-describedby`; the Switch and its word are one flex

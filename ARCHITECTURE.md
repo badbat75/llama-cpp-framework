@@ -5676,7 +5676,7 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit); the rename of a Shadow (user, 2026-12-16) designed, not built
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit); the rename of a Shadow (user, 2026-12-16) designed, not built; switching a Shadow off (user, 2026-12-16) designed, not built
 
 This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
 default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
@@ -6012,6 +6012,125 @@ nothing written.
 `pai` gets no rename command in this work (it can wait: the web UI is the request); its placement path neither sends nor
 loses the name.
 
+### Switching a Shadow off (user, 2026-12-16): designed, not built
+
+The user's request (2026-12-16): on the web UI a toggle per configuration (a Shadow) switches it on or off. A
+Shadow switched off is not visible to clients (llama-server does not serve it, the gateway does not list it) and
+stays in its instance profile with every key, so switching it on restores it unchanged. Not to be confused with
+the retired `pai model-profile enable|disable` (the per-user `models.ini.disabled` parking, refused under the
+manager, `crates/cli/src/cli.rs:2846`) nor with the model profile rows' legacy `enabled` field
+(`crates/bff/src/model_profiles.rs:247`): this switch is a Shadow's, in `instance-profiles.ini`.
+
+What stands (read 2026-12-16): the render walks the pool's originals and, per original, the Shadows whose
+`same-as` names it (`assign::render_profile`, `crates/core/src/assign.rs:252`); `parse` takes `same-as` and
+`display-name` out of `Entry.keys` (`crates/core/src/instance_profiles.rs:371`), so neither reaches the render;
+`set_entry_keys` keeps those two lines first (`instance_profiles.rs:450`); the entry save copies the reserved
+lines from the file (`is_reserved_entry_key`, `crates/manager/src/manager/service.rs:10012`) and refuses any
+non-placement key in `values` (`check_entry_values`, `service.rs:8964`, `model-profile-stay-key`); the gateway's
+`/v1/models` is read from each instance's render ON DISK every 5 s (`gateway_models`,
+`crates/manager/src/manager/gateway.rs:295`); the manager never asks a running router to reload its presets (no
+`?reload=1` caller in `crates/`; `ComponentControl::reload` is systemd's daemon reload); llama.cpp v1.2.0 has no
+preset key that hides a model (its preset-only keys are `load-on-startup`, `stop-timeout`, `dedup-cache-models`,
+`common/arg.cpp:4885-4903` of the clone), so the switch is the framework's own key. PROTOCOL is 15
+(`pipe.rs:95`).
+
+**Where the state lives.** A reserved key of the entry, `enabled = false`, written by the manager only, the line
+present only while the Shadow is off (switching on removes it, so a Shadow never switched off is byte for byte
+what it is today and no render digest moves at the upgrade). `parse` reads it into `Entry.enabled: bool`
+(`false` only for the value `false`, any letter case; no line or any other value is on) and keeps it out of
+`Entry.keys`, as `same-as`, so it never reaches the render. Rejected: a third file or a list in `[<p>]` (a second
+place to keep in step with the entry, its copy and its removal).
+
+**The render and the gateway.** `render_profile` skips a Shadow that is off: its section is not in
+`models@<id>.ini`. The gateway needs no change: it lists only sections of the render, so an off Shadow is gone
+from `/v1/models` within its 5 s pull, and a request naming it is refused by the gateway as any unknown model.
+Its name stays taken in its profile (`profile_shadow_names` reads every entry), so switching on can never
+collide with a name added meanwhile.
+
+**When it takes effect: at the instance's next restart**, as every entry change. The write re-renders every
+instance on the profile at once (`write_pool`); a running instance keeps serving the old set until it restarts,
+and the answer's `running` lists it (`drift_running_using_profile`, `pair_moved`), so the page offers the restart
+as it does after an entry save. Between the switch and the restart the gateway has already dropped (or added)
+the model while the engine still serves (or does not yet serve) it: the window the rename and any add or
+remove already have. Option rejected for now: ask the router to reload (`GET /models?reload=1`, which drops a
+model no longer in any source, `tools/server/server-models.cpp:984`); it would apply to every entry change, not
+this one, so it is its own later step if the user wants live changes.
+
+**Switching on is judged like an add.** The fit, the cards and the `load-on-startup` count are judged per
+instance on the render (`pair_fit`; `service.rs:9230`): switching on a Shadow that does not fit, or whose
+`load-on-startup` exceeds the instance's `ModelsMax`, writes the file and answers `notConverged` naming the
+instance, which keeps its last good pair, as an add does today. Switching off frees what the Shadow held, so
+it can only converge.
+
+**The verb (PROTOCOL 15 to 16).** New, with its `As` form, right `tune` (`Action::Tune`), on the pipe and
+D-Bus, in the client trait and `pai-app`'s `Backend` stubs: `SetInstanceProfileShadowEnabled(profile, shadow,
+enabled: bool)` answering `Affected` (`running`, `notConverged`). Under `writing`: the profile
+(`ManagerError::NoInstanceProfile`), the entry by its exact id as `SetInstanceProfileModel` takes it
+(`no-instance-profile-model`), then one write of `instance-profiles.ini` with the line set or removed; the same
+state again writes nothing and answers empty. No revision: the switch writes one line it owns and overwrites
+nothing the caller has not seen (an open entry page's revision still moves, as after any write).
+Rejected: carrying `enabled` in `SetInstanceProfileModel`'s `values` (no new verb, PROTOCOL unchanged), because
+that save is a whole-entry write with the pool text as revision: a row toggle would have to send every
+placement value back, and a toggle racing an open form would be `stale-revision` or would drop keys. An older
+manager meets an unknown method, loud on both transports (the S17 rule).
+
+**The other writers keep it.** The entry save keeps the line as it keeps `same-as` (`is_reserved_entry_key` and
+`set_entry_keys` learn `enabled`), and still refuses it in `values` (`model-profile-stay-key`, unchanged: it is
+no placement key), so a hardware or rename save never switches a Shadow on or off. The instance profile copies
+(whole and carrying) carry the line with the entry's other keys: a copy is the source as it stands. The start
+migration (`migrate_to_shadows`) touches only entries with no `same-as`, so it never meets the line. Removing
+the entry removes the line with it.
+
+**The bff.** `PUT /api/profiles/instance/{p}/models/{m}/enabled`, body `{"enabled": <bool>}` (the shape of
+`PUT /api/gateway/enabled`), `{m}` resolved by `entry_id_of` as the entry page is, then the manager with the
+exact id; answers 200 `{running, notConverged}`. Refusals on the existing `{key, args}` shape: 400
+`instance-profile-malformed` (no body, `enabled` missing or not a boolean), 404 `no-instance-profile-named` and
+`no-instance-profile-model`, 409 `instance-profile-model-several`, and the session, `Origin`, 403, 502 and 503
+answers every write route has (`write_failure`). The reads gain one additive field each: the rows of
+`GET /api/profiles/instance/{p}` and the entry page `enabled: bool`, and the model profile read's
+`shadows[]` `enabled: bool`. Unchanged on purpose: `usedBy` of the model profile rows and the instance
+profile list's `models` still count an off Shadow, since it still references its original and still blocks
+the original's delete (`model-profile-assigned`; the user removes the entry to delete the original).
+
+**Edge cases.**
+- The last Shadow of a profile switched off: allowed; the instance serves `[*]` alone, as a profile whose
+  last entry was removed does today (no refusal exists for that). The web UI says so (designer).
+- A Shadow with `load-on-startup = true` switched off: not rendered, so not loaded at the next start and not
+  counted against `ModelsMax`; switched on, judged as above.
+- Rename of an off Shadow: allowed, the line kept. Delete of its original: refused while it exists, as for any
+  Shadow.
+- `pai` and bench: no command in this work (the request is the web UI's; it can wait). `bench run` naming an
+  off Shadow resolves the entry as today and then meets an engine that does not serve it; a keyed refusal
+  there can wait until someone needs it.
+- Downgrade to a 15 manager: its `parse` reads `enabled` as a hardware key, so the render writes
+  `enabled = false` into the section and the router refuses the unknown key (the instance fails to start,
+  loud); its entry save would drop the line. Documented, not guarded, as Shadows' own downgrade.
+
+**Trust boundaries.** None new: the same bff session and `Origin` guards, the same `tune` right as adding or
+removing the Shadow (an attacker with `tune` could already remove it), the manager the only writer and judge.
+The caller sends a boolean only, so no caller text builds a line. Fails closed: an unknown profile or entry, an
+ambiguous `{m}`, a malformed body, each with nothing written.
+
+**Slices (test first, each with its check).**
+1. **pai-core.** `Entry.enabled` in `parse`; `render_profile` skips an off Shadow; `set_entry_keys` keeps the
+   line after `same-as` and `display-name`; a pure `set_entry_enabled(text, profile, shadow, on) -> String`
+   (line written for off, removed for on, the entry at its place, other bytes unchanged). Check: unit tests:
+   an off Shadow renders no section while its sibling Shadow of the same original does; `enabled` never in
+   a render; on, off, on gives the original bytes back; `enabled = FALSE` is off, `enabled = no` is on.
+2. **manager.** The verb and its `As` form on the service, pipe and D-Bus, client trait, `Backend` stubs,
+   PROTOCOL 16; `is_reserved_entry_key` with `enabled`; the copy carrying it. Check: service tests: off writes
+   the line and the instance's `models@` loses the section and the answer lists the running instance; the same
+   state again writes nothing; an unknown entry or profile writes nothing; an entry save keeps the line and
+   refuses `enabled` in `values`; a copy keeps the line; switching on a Shadow over `ModelsMax` answers
+   `notConverged`; `gateway_models` drops the off Shadow; one pipe and one bus test of the verb.
+3. **bff.** The route and the three read fields. Check: route tests with a stub client: 200 with the answer,
+   400 for a missing or non-boolean `enabled`, 404, 409 several, 401 without a session; the rows, the entry
+   page and `shadows` carry `enabled`; `usedBy` unchanged for an off Shadow.
+4. **web UI** (designer's brief first): the switch on each configuration row (and on its page), the restart
+   offer from `running`, the last-one notice, how an off row looks. Check: the brief's tests and the UX check.
+5. **docs.** `fe/briefs/api-contract.md`, `crates/bff/README.md`, `crates/README.md` (the verb, PROTOCOL 16).
+   Check: docs build.
+
 ### Questions only the user can answer
 
 1. **A later rename of the model profile.** Today a rename moves the name clients select; with locked Shadow names it does not,
@@ -6022,6 +6141,10 @@ loses the name.
 2. **The overnight build decisions of 2026-12-16** (listed in afe791fd's message, taken while the user was away): the default
    name for a missing `name`, the wider name rule, the entry resolution and its `instance-profile-model-several`, `shadowOf`
    and `shadows` shapes. Recommendation: keep them (each fails closed: an ambiguous argument writes nothing).
+3. **Switching a Shadow off** ("Switching a Shadow off" above): (a) it takes effect at the instance's restart, as
+   every entry change (recommended), or live through the router's reload, a separate step for every entry
+   change; (b) switching off the last Shadow of a profile is allowed (recommended) or refused; (c) a profile
+   copy carries the off state (recommended) or switches every carried Shadow on.
 
 ### Settled choices, and what this record decided
 

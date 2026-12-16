@@ -21,7 +21,7 @@ per user (`paths::config_dir`, `paths::data_root`); it has no manager and no mac
 | Server profile | How llama-server runs: the `[Server]` keys (`Name`, `Port`, `Hostname`, `Devices`, `ModelsMax`, `StateDir`, `SaveStateOnShutdown`, `Tags`...) | `server@<id>.ini` | see "Ids and names" | `server_cfg.rs`, `profile_ids.rs` |
 | Instance profile | The server profile an instance runs, and the model profiles it serves (its entries) | `instance-profiles.ini` `[<p>]` (`ServerProfile`, `Name`) | see "Ids and names" | `instance_profiles.rs` |
 | Model profile | One model's section: the file, sampling and behaviour keys, `display-name`. A template: no instance serves it directly | `models.ini` `[<id>]` | see "Ids and names" | `checks.rs` (`MODEL_PROFILE_STAY_KEYS`) |
-| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, and the placement and memory keys. Several Shadows of one model may sit in one instance profile | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` |
+| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, `enabled = false` when switched off (absent: on; designed 2026-12-16), and the placement and memory keys. Several Shadows of one model may sit in one instance profile | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` |
 | Instance | One llama-server: a systemd unit `llama.cpp@<id>` (Linux) or an SCM service `llama.cpp_<id>` (Windows), with its record | `instances.ini` `[<id>]` (`InstanceProfile`, `Hostname`, `Port`, `DynamicPort`, `Bind`, `Label`, `Tags`, `Engine`) | see "Ids and names" | `paths.rs`, `ids.rs` |
 | Model profile tags | The tags of a model profile, for labels and routing by tag | `model-tags.ini` `[<id>]` (`Tags`) | the model profile id | `model_tags.rs` |
 | Rendered pair | `models@<id>.ini`: the Shadows an instance serves, read by llama-server as `--models-preset`. `launch@<id>.ini`: the server config the instance launches with | the engine config folder | the instance id | `assign.rs`, `launch.rs` (`LAUNCH_PREFIX`) |
@@ -34,13 +34,13 @@ node (manager.ini [Node])
  └─ instance <i>                       instances.ini [<i>]
       InstanceProfile ──► instance profile <p>   instance-profiles.ini [<p>]
                               ServerProfile ──► server profile <s>   server@<s>.ini [Server]
-                              Shadows [<p>/<x>]  same-as = <m>, display-name, placement keys
+                              Shadows [<p>/<x>]  same-as = <m>, display-name, [enabled = false], placement keys
 
 model profile <m>                      models.ini [<m>]
     tags ──► model-tags.ini [<m>]
     Shadows of <m>: entries with same-as = <m>, in any instance profile
 
-render of instance <i>: models@<i>.ini = [*] + for each Shadow of <p>: <m>'s section under the
+render of instance <i>: models@<i>.ini = [*] + for each Shadow of <p> not switched off: <m>'s section under the
                                          Shadow's display-name, with the Shadow's placement keys
                         launch@<i>.ini  = server@<s>.ini + the record's address and bind choice
 ```
@@ -120,7 +120,7 @@ engine's package); Windows `%ProgramData%\llama.cpp\config\` (all services read,
 | --- | --- | --- | --- | --- | --- |
 | `server@<id>.ini` | INI, `[Server]`: the server profile's keys. One per server profile | manager (`ConfigFile::ServerProfile`); the package copies `server@default.ini` only while `instances.ini` and it are missing | manager (render, checks), the launch through `launch@` | 0640, group `private-ai` (0644 root when the package copied it before the group existed, until the manager's first write) | `paths::instance_ini`, `service.rs` `file_mode`, `xtask/src/linux/system_files.rs` `copy_missing_defaults` |
 | `models.ini` | INI, one section per model profile; `[*]` is the global section, rendered first; `display-name` labels the template | manager; the package copies the empty file when missing | manager (render, checks, tags), `pai` through the manager | 0644 | `paths.rs`, `service.rs` `file_mode` |
-| `instance-profiles.ini` | INI, `[<p>]` (`ServerProfile`, `Name`) and `[<p>/<s>]` Shadows (`same-as` and `display-name` first, then the placement and memory keys) | manager; the package copies it only while `instances.ini` and it are missing | manager (render), `paths::instance_server_profile` | 0644 | `paths::instance_profiles_ini`, `instance_profiles.rs` |
+| `instance-profiles.ini` | INI, `[<p>]` (`ServerProfile`, `Name`) and `[<p>/<s>]` Shadows (`same-as`, `display-name` and, when switched off, `enabled = false` first, then the placement and memory keys) | manager; the package copies it only while `instances.ini` and it are missing | manager (render), `paths::instance_server_profile` | 0644 | `paths::instance_profiles_ini`, `instance_profiles.rs` |
 | `instances.ini` | INI, `[<id>]`: `InstanceProfile`, `Hostname`, `Port`, `DynamicPort`, `Bind`, `Label`, `Tags`, `Engine`; transient `RekeyTo`, `RekeyFrom`, `RekeyBoot`, `RekeyRun` during the instance re-key | manager only; the package and the MSI copy the shipped `[default]` when missing | manager; `paths::instance_address`, `paths::instance_ids` (valid ids only); Windows `sync` | 0644 | `paths::instances_ini`, `rekey_instance.rs` |
 | `model-tags.ini` | INI, `[<model profile id>]` with `Tags` (comma list, no spaces). No `[*]`; a section with no tags is removed; a section is matched in any letter case, the first wins. Not shipped: missing means no tags. Never read by llama-server | manager only; pruned of ids `models.ini` lacks after every pool write (`model_tags::prune`) | manager; clients through `ReadFile` | 0644 | `model_tags.rs`, `service.rs` `write_model_tags` |
 | `models@<id>.ini` | INI rendered for one instance: a generated header line, `[*]`, then one section per Shadow of its instance profile (section 2.2) | manager (render; `rekey_copy` copies the pair on an instance re-key) | llama-server (`--models-preset`) | 0644 | `paths::instance_models`, `assign.rs` `render_profile`, `service.rs` `render_all_locked` |
@@ -196,9 +196,10 @@ The per-user tree is also where the 2.4 names were, moved once by `pai` (section
   originals and within one original in the file's order, one section per Shadow of the instance
   profile: the header `[<Shadow display-name>]` (else the original's `display-name`, else the
   original's header), the original's body, then the Shadow's keys, a key both name written once with
-  the Shadow's value. A Shadow whose original is missing, and an entry with no `same-as`, render
-  nothing.
-- **An engine never sees a profile id**: the render leaves out every `NAME_KEYS` key and `same-as`
+  the Shadow's value. A Shadow whose original is missing, an entry with no `same-as`, and a Shadow
+  switched off (`enabled` read as `false`, any letter case; any other value or no line is on; designed
+  2026-12-16) render nothing.
+- **An engine never sees a profile id**: the render leaves out every `NAME_KEYS` key, `same-as` and `enabled`
   (`profile_ids::is_name_key`, `assign.rs`), and writes each section under its served name. The one
   gap is a hand-edited Shadow with no `display-name` whose original has none either: it is rendered
   under the original's id. The instance id still names places (the render files, the unit, the state
@@ -353,15 +354,18 @@ silently by the reader.
 2. **Ids follow section 1.** Each draw skips the ids listed there; a Shadow id is none of a model
    profile's, an instance profile's or another Shadow's. A generated id is 8 lowercase hex digits.
 3. **Names are unique** ignoring case: per kind on the node for profiles, on the node for instance
-   labels, per instance profile for Shadow names (section 1). A Shadow's name and original cannot be
-   changed by any verb (`model-profile-stay-key`).
+   labels, per instance profile for Shadow names (section 1). A Shadow's original cannot be
+   changed by any verb (`model-profile-stay-key`); its name only through the entry save, judged by the
+   same rules (step 34).
 4. **The port of an engine belongs to one instance of the node**, whatever the host (`AddressInUse`,
    `service.rs`); a label never has the form `<engine> :<digits>` (`instance-bad-label`).
 5. **Every Shadow's `same-as` names a model profile section.** Enforced at creation
    (`no-model-profile-named`): the add's original must match a `models.ini` header exactly, letter case
    included (`pool_names_exactly`), though its id draw skips a section in any letter case (`pool_holds`,
    section 1); by step 4 (which prunes a dangling Shadow at the next start), and by the
-   render, which skips a Shadow whose original is absent (`assign.rs`).
+   render, which skips a Shadow whose original is absent (`assign.rs`). A Shadow switched off still
+   names its original: it keeps every key and its name (still taken in its profile), still counts in
+   `usedBy` and still blocks the original's delete (designed 2026-12-16).
 6. **Nothing in use is deleted.** A model profile with a Shadow (`model-profile-assigned`, listing the
    holders), a server profile an instance runs through its instance profile (`ServerProfileInUse`,
    `record_holder`), and an instance profile an instance runs (`InstanceProfileInUse`) are refused; an instance is removed
