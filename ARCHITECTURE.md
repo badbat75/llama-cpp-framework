@@ -6386,7 +6386,9 @@ PROTOCOL bumps once, with the slice that makes `strata` known (an older client n
 instance profile id are drawn skipping both engines' (DATA-MODEL.md section 1's table gains the second folder); **a port
 belongs to one instance of the node whatever its engine** (invariant 4 today says "of an engine": two engines cannot bind one
 port either); the engines' range `[Node] EnginePorts` is shared. A model profile and its Shadows stay within one engine (a
-Shadow's `same-as` names a section of its own engine's `models.ini`), so the profile draws need no change.
+Shadow's `same-as` names a section of its own engine's `models.ini`). The profile draws still skip both engines' pools,
+since every verb on an existing profile finds its engine from the folder that holds the id (section (8), decisions 1
+and 2; corrected 2026-12-16, which first said the profile draws need no change).
 
 ### (2) Strata's files, keys and render
 
@@ -6845,8 +6847,8 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    are for its own start, which the framework never runs). Then, under `writing`, the Strata model profile is drawn and
    written with S5's checks (`model-profile-unknown-key` and the rest), named by the request (`model-profile-name-taken`
    judged at the start, as the llama.cpp job does), and, when the request named a Strata instance profile, a Shadow of it
-   is added there switched off (`enabled = false`: the one-model rule leaves the choice of which Shadow is on to the
-   user). The profile and the Shadow are set on the row only once both are written, so a done row always names them.
+   is added there by the add's own rule (section (8), decision 7, changed 2026-12-16 from "always off"): on when the
+   profile has none on, else switched off, so the one-model rule leaves the choice of which Shadow is on to the user. The profile and the Shadow are set on the row only once both are written, so a done row always names them.
    `expert-profile-save` is never set by the job: learning is a choice per instance (below).
 8. **The preview: `StrataScanAs(profile)`** (configure). The manager runs `bin/strata scan <the profile's model file>
    --output json --verify size` through the same spawner (bounded 60 s, output capped at 1 MiB), and answers the builds:
@@ -6925,9 +6927,8 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
   `HOME`, `XDG_STATE_HOME`, `STRATA_INSTALL_DIR` in the job folder and no other variable but `PATH` and
   `STRATA_CONTROL_INSTALL`.
 - **S8d3 `StartStrataPrepareAs` and the job.** The second job kind in the shared list (`engine`, `phase` on the row), the
-  refusals of decision 9, progress, the end of decision 7 writing the Strata model profile and the Shadow switched off.
-  Depends on the manager writing Strata's pool and Shadows with S5's checks (S6's note: with S8 or its own slice, before
-  this). Done when: a fake that prints steps, progress and `done` with a run config leaves a done row naming the new
+  refusals of decision 9, progress, the end of decision 7 writing the Strata model profile and the Shadow by the add's
+  rule. Depends on S7m4 and S7m6 (section (8)). Done when: a fake that prints steps, progress and `done` with a run config leaves a done row naming the new
   profile and Shadow; a run config naming `/etc/passwd` fails the job and writes nothing; a second start while either
   kind runs is `download-busy`.
 - **S8d4 cancel and discard of a Strata job.** The process group stop with its bound; the discard of decision 6. Done
@@ -6962,6 +6963,224 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
 2. **Draft vocabulary**: `cjk`, Strata's default (the user): decision 5.
 3. **Download source**: Hugging Face only (the coordinator): decision 5.
 4. **Proxy**: none; the node reaches `huggingface.co` directly (the coordinator): decision 10.
+
+### (8) The manager writes Strata's pools (S7m; designed 2026-12-16, not built)
+
+The ask: the web UI briefs 98b to 98d (2e2a3343) and S8d3 need the manager to read and write Strata's server profiles,
+model profile pool, instance profiles and Shadows ("configurations") with S5's checks, and `PLAN.md` puts it before
+S8d3 and S9. Designed overnight on the coordinator's brief ("the simplest option consistent with llama.cpp's verbs");
+the user reviews it.
+
+**What stands** (read 2026-12-16 at 2e2a3343 plus the uncommitted S7b tree). S6c made `CreateServerProfile`,
+`CreateInstanceProfile` (explicit id), `CreateInstance`, start, stop and remove Strata-aware: `server_profile_engine`
+(Strata when only Strata's folder holds `server@<id>.ini`, `service.rs:9695`), `instance_engine` (Strata when Strata's
+record holds the id, `pai_core::engine`), `read_pool_of(engine)` and `write_pool_in(engine)` (no render for Strata,
+`service.rs:5416`). Everything else is llama.cpp's folder alone: `pool_text`, `read_models_pool`, `file_path` and
+`config_file` (`service.rs:525`, `11138`: `models.ini` and `server@<id>.ini` resolve to `/etc/llama.cpp`), so a Strata
+server profile cannot be read or saved through `ReadFile`/`WriteFileIf` today (98b's save would answer `Changed`, the
+file missing in llama.cpp's folder); `ServerProfiles`, `InstanceProfiles`, `GetInstanceProfile`, `ProfileNames` list
+llama.cpp's only; `create_instance_profile_named` and both copies pass `Engine::LlamaCpp` (`service.rs:4068`, `4495`,
+`4525`); every model profile verb and every Shadow verb reads `/etc/llama.cpp`; and the draws of a model profile,
+instance profile, Shadow and server profile id skip llama.cpp's files only (`draw_model_profile_id` 3320,
+`draw_instance_profile_id` 4202, `draw_server_profile_id` 4031), so S4's "ids node-wide" holds for instance ids alone.
+S5's checks exist and are pure (`strata_cfg.rs`: `check_model_key`/`value`, `check_shadow_key`/`value`,
+`check_write_path`, `server_from_ini`, `check_one_model`).
+
+#### The decisions
+
+1. **The existing verbs serve both engines; no Strata copy of any verb.** Every verb that names an EXISTING object finds
+   its engine from the folder that holds the id, as S6c does for instances and server profiles: `model_profile_engine(id)`
+   (Strata when Strata's `models.ini` holds the section, any letter case, and llama.cpp's does not) and
+   `instance_profile_engine(id)` (the same over `instance-profiles.ini`), beside `server_profile_engine` and
+   `instance_engine`, all four in `pai-core` `engine.rs` so the bff and `pai-app` read the same rule. On a clash (only a
+   hand edit can make one, decision 2) llama.cpp's folder wins, as `server_profile_engine` already decides, so no
+   llama.cpp behaviour moves. Options weighed:
+
+   | Option | Cost | Risk | Verdict |
+   | --- | --- | --- | --- |
+   | **A. Engine from the id's folder** (the existing method names, each verb dispatching on the lookup) | One lookup per verb, one `match` where the rules differ; no new method but the create | An older manager answers a Strata id with today's "not found" refusal: loud, nothing written | **Chosen** |
+   | B. An `engine` argument on each verb | A new method name per verb and its `As` form (the pipe ignores an unknown JSON field, so a field would run a Strata call on llama.cpp's pool in an older manager): about twenty methods on two transports and the client trait | A caller naming the wrong engine for an id: one more refusal to define | Rejected: cost, and the id already says it |
+   | C. New `Strata*` verbs | The same count as B, plus two code paths per rule | The two drift | Rejected |
+
+   Only the verbs that CREATE from nothing need the engine named: a model profile with no source (below), and those
+   already have it or take it from what they are made on (a server profile: `CreateServerProfile` `engine`, S6c; an
+   instance profile: the engine of its server profile, or of its `from`; a Shadow: the engine of its instance profile,
+   its `original` looked up in that engine's pool only; an instance: `CreateInstance` `engine`).
+2. **Ids node-wide.** The four draws skip both engines' files: model profile, instance profile and Shadow ids skip every
+   section of both `models.ini` and both `instance-profiles.ini` (any letter case, as today); a server profile id skips
+   `server@<id>.ini` in both folders. One helper reads the four files under `writing`. Without it decision 1's lookup
+   would be ambiguous for a fresh id. Ids drawn before this slice cannot clash (no Strata pool was ever written by the
+   manager; the S8 import draws through the same helper).
+3. **Files on the wire: the engine is a prefix of the served file name.** `ReadFile`, `WriteFile` and `WriteFileIf`
+   take `strata/models.ini` and `strata/server@<id>.ini` (written and read), and `strata/instances.ini` and
+   `strata/model-tags.ini` (read only, as llama.cpp's twins); the bare names stay llama.cpp's, byte for byte as today.
+   `config_file` matches the prefix as a literal (no path is built from it; the id keeps `valid_instance_id`), so
+   `strata/../x` is refused as every other name. An older manager answers `BadFileName`: loud, nothing written.
+   Rejected: resolving a bare `server@<id>.ini` by the id's folder (it works for a server profile but not for
+   `models.ini`, which has no id, so two rules for one verb), and a new `ReadEngineFile`/`WriteEngineFileIf` method pair
+   (four new methods for what a name already carries).
+4. **The checks a Strata file write runs** (one arm per engine in `check_and_write`, under `writing`, before a byte):
+   - `strata/server@<id>.ini`: `keep_held_names` (the save never renames: the name verb does), then
+     `strata_cfg::server_from_ini(text, installed backends)` (S5's keys and values, `strata-backend-unset`,
+     `strata-backend-not-installed`: the create's rule, so a save cannot point a profile at a backend the node lacks), no
+     address rule (a Strata server profile has no address, S6c). No render.
+   - `strata/models.ini`: `keep_held_names`, then a new pure `strata_cfg::models_file(new, old)`: **the set of sections
+     must equal the file's** (`strata-pool-sections`, no args: a save of the pool neither adds nor removes a profile;
+     the create and delete verbs do, with their own rules), and in each section whose lines changed: every key
+     `check_model_key`, every value `check_model_value`, and the generic value text rule the llama.cpp pool runs
+     (control characters, comment markers: `model-profile-bad-text`, `comment-markers`); `expert-profile-save`
+     through `check_write_path` against the node's models folder and the instances' state root
+     (`paths::instance_state_dir()`; the render judges it again against the one instance's `state/<id>`, S5 decision 7).
+     No llama.cpp file rule (`model-profile-model-not-listed`, projectors, download keys): Strata's files are paths the
+     engine reads as `private-ai` (section (2), "Paths"); a missing `pack` or `native` is refused at the start
+     (`strata-model-key-missing`), so an incomplete profile can be saved (98c.3). Then the prune of Strata's tags.
+   - The answer (`Affected`): Strata has no render to compare (S6 decision 2; the inputs digest is S7's), so `running`
+     lists the Strata instances whose unit is active and whose inputs the write touched: the server profile's for a
+     server file, the instances serving an on Shadow of a changed section for the pool, the instances of the profile
+     for an instance profile write. `notConverged` is always empty (no fit check for Strata).
+5. **Model profile verbs.**
+   - **Create: one new method, `CreateModelProfileInEngine` and its `As` form** `(engine, name, from, values)` answering
+     the drawn id; `engine` `llama.cpp` runs today's `create_model_profile_named` unchanged, `strata` requires
+     `known_engine` (`unknown-engine` otherwise, so on Windows too) and writes `[<id>]` with `display-name` into
+     Strata's pool: `from`, when given, must be a Strata profile (`no-model-profile-named` naming it, as the brief's 422
+     `field` `from`), its section cloned with its name dropped as llama.cpp's clone does; `values` judged by
+     `check_model_key`/`value` (empty is allowed: 98.5's "empty profile"). The old `CreateModelProfileNamed` stays
+     llama.cpp's. The S8d3 job calls the same internal write (`write_model_profile_in(Engine::Strata, ...)`).
+   - **Rename** (`SetModelProfileName`), **tags** (`SetModelProfileTags`, into `/etc/strata/model-tags.ini`, a record
+     per engine folder as "the engine is the directory" wants; the prune runs after every Strata pool write), **delete**
+     (`DeleteModelProfile`): by the lookup, the same rules in Strata's files. Names are unique **per kind per engine**
+     (the pool the verb writes; the rule S6c already applies to server profiles, `service.rs:3970`), not across engines
+     (a user question below). The delete keeps llama.cpp's rule: refused `model-profile-assigned` while any Shadow of
+     Strata's pool names it (user, 2026-12-15: no cascade; the page disables Delete meanwhile, 98c.7).
+   - **Delete with files**: refused for a Strata profile, new keyed `strata-delete-files [profile]`, nothing removed;
+     `LinkedFiles` answers no row for a Strata id, so the web UI never offers it. Why: Strata's files are the prepare
+     job's, shared by every Strata profile of one build and stamped by Strata (section (7), decision 1), and shard 2 and
+     the picture reader may still be named by a llama.cpp profile; removing them is not designed. S8d8's keep rule is
+     the other direction (the llama.cpp delete keeps what a Strata profile names) and is unchanged. Consequence: after
+     a plain delete of the last Strata profile of a build, its prepared files stay under `<ModelsDir>/strata/` with no
+     profile naming them (no longer in S8d8's `kept` list); a cleanup of orphaned prepared files is a later design.
+6. **Instance profile verbs.** `CreateInstanceProfileNamed` (fresh) takes the engine of its `server` by
+   `server_profile_engine`, as the explicit-id create already does; both copies take the engine of `from`;
+   `SetInstanceProfileServer` refuses a server profile of the other engine as `NoServerProfile` (cross-engine is
+   structural: the lookup is in the profile's own folder), and skips llama.cpp's `judge_switch` address check for
+   Strata (the Strata record always carries the address, S6c); `SetInstanceProfile` (an instance's profile) refuses a
+   profile of another engine than the instance's as `NoInstanceProfile`; `DeleteInstanceProfile` reads the holder in
+   the profile's own engine record. Reads: `InstanceProfiles` lists llama.cpp's then Strata's profiles (the reply shape
+   unchanged: the engine of a row is its server profile's, which `ServerProfiles` gives), `GetInstanceProfile` answers
+   from the profile's engine pool with that pool's text as its revision, `ServerProfiles` lists both folders with the
+   `engine` its rows already carry, `ProfileNames` both folders.
+7. **Shadow verbs** (the instance profile's engine decides; the bodies are today's with three Strata rules):
+   - **Keys.** `AddInstanceProfileShadow`'s copied keys and `SetInstanceProfileModel`'s `values` go through a new pure
+     `strata_cfg::entry_values`: each key `check_shadow_key` (`model-profile-unknown-key`: a model profile key sent to an
+     entry gets this key, the llama.cpp `model-profile-stay-key` does not apply), each value `check_shadow_value`; the
+     reserved `same-as` and `enabled` in `values` are refused `model-profile-stay-key` as for llama.cpp (the save never
+     moves them); `display-name` stays the rename (S34a), judged as today. No device bound (Strata's server profile has
+     no `Devices`). `split-engine` stays in S5's list (`off` only) for the S8 import and hand edits; the form never sends
+     it (98d), and a page save drops a hand-written `split-engine = off`, which is the render's own default.
+   - **Add while one is on: added switched off** (the brief's overnight decision, kept, and the rule lives in the
+     manager): under `writing`, when the Strata profile already holds a Shadow without `enabled = false`, the new
+     entry is written with `enabled = false`; with none on it is written on. This holds for `from` (an on or off
+     source alike: the add decides), and for the S8d3 job, which calls the same add, so section (7) decision 7's
+     "always off" becomes this rule. The reply of `AddInstanceProfileShadow` is unchanged (`(id, running)`: a new
+     field would change the D-Bus signature); the bff reads the profile once after the add and answers `enabled` from
+     the new row (98d.B1).
+   - **Switching on while another is on: refused `strata-one-model`** (`SetInstanceProfileShadowEnabled`), under
+     `writing`, nothing written; switching off and the same state again are as today. `strata-one-model` stays the
+     start's backstop for a hand-edited pool (S6c). Rejected: switching the other off in the same write (the
+     designer's "Serve this one", a later verb if the user wants it): a toggle that silently changes a second row.
+   - **Remove** (`RemoveInstanceProfileModel`): as today in Strata's pool.
+8. **Protocol 17 to 18**, once, with S7m2 (the first slice a client can tell apart: the `strata/` file names and the
+   Strata rows of the reads). The bff and `pai` ship with the manager (playbook: skew needs a broken install), so no
+   client branches on it; it is the `Version` answer for a cross-machine caller.
+9. **Windows and macOS.** No `cfg` code: Strata is "not installed" there. `known_engine("strata")` is false (no version
+   file), so every create answers `unknown-engine`; the lookups find nothing in an absent folder; but a plain
+   `WriteFile("strata/...")` would create `%ProgramData%\strata\config\` under bare `%ProgramData%`, which lacks the
+   MSI's protected DACL (playbook): so every `strata/` file write, on every OS, first requires
+   `paths::strata_install_dir()` (`None` off Linux) and answers `not-on-this-os` (a keyed refusal, as S8d decision 9)
+   with nothing created; reads of an absent file answer `None` as today. The SCM side is untouched: these verbs ask no
+   service (`ScmService` already answers a `ServiceError` for Strata, S6c).
+
+**What it keeps, moves, removes.** Keeps every llama.cpp verb, file name, reply shape and rule byte for byte (the
+lookups fall to llama.cpp for every id it holds); keeps S5's checks as the only Strata rules, adding two pure wrappers
+(`models_file`, `entry_values`) and two keys (`strata-pool-sections`, `strata-delete-files`); adds one method pair
+(`CreateModelProfileInEngine[As]`), four file names, Strata's `model-tags.ini`, and the node-wide draws. Changes
+section (7) decision 7 (the job's Shadow follows the add rule). Removes nothing.
+
+**Trust boundaries.** None new: the same callers (`pai` with polkit `tune`/`configure`, the bff with `As` for a `pai`
+member), the manager the only writer of `/etc/strata` (root, 0644 and 0640 as llama.cpp's), every key judged by
+the closed lists before a byte. What a `pai` member can do that they could not before: write Strata profiles within
+the lists, which is S5's stated exposure (a path the engine reads as `private-ai`; a write path only under the two
+folders). Fails closed: an unknown key, a section added or removed by a save, a second Shadow switched on, a Strata
+file name on a node without Strata, a delete with files: each refused with nothing written; a Strata id sent to an
+older manager is "not found".
+
+#### Slices (each test first, under the isolated data root, `<data root>/strata-config` as Strata's folder)
+
+- **S7m1 the pure parts (pai-core).** `engine::model_profile_engine`, `instance_profile_engine` (the clash rule);
+  `strata_cfg::models_file(new, old)` and `strata_cfg::entry_values(values)` with the two new keys in `checks::KEYS`
+  and `cli.toml`. Done when: unit tests show a section added or removed is `strata-pool-sections`, a changed section
+  with `ctx-size` is `model-profile-unknown-key`, `top-k = 99` is `not-whole-number-in-range`, an unchanged hand-edited
+  section passes, `same-as` in entry values is `model-profile-stay-key`, `gpu` sent to `models_file` is refused, and an
+  id in both folders reads as llama.cpp's.
+- **S7m2 reads, names and draws (manager).** The node-wide draw helper for the four draws; `config_file` with the
+  `strata/` names for reads; `InstanceProfiles`, `GetInstanceProfile`, `ServerProfiles`, `ProfileNames` over both
+  folders; `not-on-this-os` for a `strata/` name where `strata_install_dir` is `None`; PROTOCOL 18. Done when: a drawn
+  model profile id skips a section held only in Strata's pool (fake random source), a server profile id skips a
+  Strata file; `ReadFile("strata/models.ini")` answers Strata's text and `ReadFile("models.ini")` llama.cpp's;
+  `GetInstanceProfile` of a Strata profile answers Strata's pool as its revision; `ServerProfiles` lists a Strata row
+  with `engine` `strata`; today's tests pass.
+- **S7m3 the file writes.** `WriteFile`/`WriteFileIf` of `strata/server@<id>.ini` and `strata/models.ini` with
+  decision 4's checks, the tags prune and the Strata `Affected`. Done when: a save of a Strata server profile with
+  `Backend = cuda` and only hip installed is `strata-backend-not-installed`, nothing written; a pool save changing
+  `temperature` lands and lists the running instance that serves an on Shadow of it (fake service `Active`); a save
+  that drops a section is `strata-pool-sections`; a `WriteFileIf` with stale text is `Changed`; a `strata/` write in
+  a test built with `strata_install_dir` returning `None` is `not-on-this-os` and creates no folder; one pipe and one
+  bus test of a `strata/` name.
+- **S7m4 the model profile verbs.** `CreateModelProfileInEngine[As]` (service, pipe, D-Bus, client trait); rename,
+  tags, delete by the lookup; `strata-delete-files`; `LinkedFiles` empty for Strata. Done when: a create with `strata`
+  writes `[<id>]` with `display-name` only in Strata's pool, with `from` a llama.cpp id is `no-model-profile-named`,
+  with `strata` and no version file is `unknown-engine`; a rename and a tag set land in Strata's files; a delete of a
+  Strata profile with a Shadow is `model-profile-assigned`, without one removes the section and prunes its tags;
+  delete-with-files is `strata-delete-files`, nothing removed.
+- **S7m5 the instance profile verbs.** Decision 6. Done when: `CreateInstanceProfileNamed` on a Strata server profile
+  writes Strata's pool; a copy of a Strata profile lands in Strata's pool with fresh node-wide Shadow ids;
+  `SetInstanceProfileServer` to a llama.cpp server profile is `NoServerProfile`; `SetInstanceProfile` of a llama.cpp
+  instance to a Strata profile is `NoInstanceProfile`; deleting a Strata profile a Strata instance runs is
+  `InstanceProfileInUse`.
+- **S7m6 the Shadow verbs.** Decision 7. Done when: an add to a Strata profile with none on writes no `enabled` line,
+  with one on writes `enabled = false`; switching a second on is `strata-one-model` with the pool unchanged; an entry
+  save with `kv = int8` lands and with `ctx-size` is `model-profile-unknown-key`; an add of a llama.cpp original to a
+  Strata profile is `no-model-profile-named`; a remove lands; llama.cpp's Shadow tests pass unchanged.
+- Then the bff (98.B1 to 98.B3, 98c.B1, 98d.B1: `engine` on the model create calls the new method, the `strata/`
+  names for Strata documents, the add's `enabled` read back) and the web UI (S7wc, S7wd). S7wa and S7wb need S7m2 and
+  S7m3 (98b's save is a `strata/server@<id>.ini` write); S8d3 needs S7m4 and S7m6.
+
+#### The designer's open points (98c, 98d), settled from Strata's source
+
+Read in the installed Terminal 0.1.83 (`/opt/strata/hip/terminal/current`) and the engine's own `--help` text in its
+binary (`/opt/strata/hip/engine/strata`, `BUILD.json` version 0.1.83, package `strata-hip` 0.2.33+pai1), 2026-12-16:
+
+- **`native-dense-gguf`**: the engine's help: "native GDN/QSA/shared projections; repeat for each source model shard";
+  setup.py (line 340): the dense GGUF is passed "as --native and --native-dense-gguf". Hint: "The GGUF the engine reads
+  the model's dense (non-expert) projections from; usually the same file as Model file, set when the model's setup
+  names it." The flag can repeat per shard, the key holds one path: a model needing two is not expressible in this
+  milestone (the S8 import refuses it by name if met).
+- **`kv`**: the engine's help: `fp16|int8` "int8 codes + fp16 scale per 64 values, half the VRAM; default fp16 until
+  gate G-C accepts int8"; `q4_0` "half of int8's memory, slightly lower precision"; `k8v4` "816 B/cell (vs int8's
+  1,056)". So 98d's "Absent: int8" and the hint's "int8 (the default)" are wrong for the framework: the render passes no
+  `--kv` when unset, and the engine's own default applies (fp16 per its 0.1.83 help; Strata's launcher writes int8
+  itself for a context above 8192, `strata_cli/launch/adopt.py:468`, which the framework does not run). Hint: "How the
+  conversation memory is stored. fp16 takes the most; int8 half of fp16; k8v4 about three quarters of int8; q4_0 half
+  of int8, slightly less precise. Empty = the engine's own default." Absent column: "engine's".
+- **`replicas`**: `serve/server.py:9998`: "data-parallel replicas (opt-in): cut the "gpu" list into N equal groups and
+  run one engine on each, requests spread over them"; setup.py 15955: "each replica holds its own copy of the model".
+  Hint: "Run this many engines, each on an equal share of the GPUs listed above, with requests spread over them; each
+  holds its own copy of the model. Empty = one engine."
+- **Conversation cache**: the engine's help: `--conversation-cache-mib N` "RAM budget for parked conversations
+  (default: sized from the free RAM, up to 8192; 0 = off)", `--conversation-cache-slots N` "at most N parked
+  conversations (default 4)"; the server sizes it above 8 GiB on a machine with much RAM when no cache option is set
+  (`serve/server.py:4190`). The brief's hint holds; add "0 turns it off." to the size and "default = 4." to the slots.
+- **`split-engine` left out of the form**: agreed (decision 7): one value, nothing to choose; the key stays in S5's list.
 
 ### Trust boundaries and what fails closed
 
@@ -7026,10 +7245,11 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
      Done when: the fake service records `strata@<id>.service` for each verb on a Strata instance and
      `llama.cpp@<id>.service` unchanged for llama.cpp's, a create writes `[<id>]` with `Engine = strata` only in Strata's
      record, a start with two Shadows on is refused `strata-one-model` before the service is asked, today's tests pass.
-   - Writing Strata's model pool and Shadows through the manager with S5's checks is not in S6: it comes before the S9
-     switch, with S8's import or as its own slice. The real check on the node is decision 8, after the S3 install go-ahead.
+   - Writing Strata's model pool and Shadows through the manager with S5's checks is not in S6: designed in section
+     (8), slices S7m1 to S7m6. The real check on the node is decision 8, after the S3 install go-ahead.
 7. **S7 the gateway, the observer, `pai`, the bff.** `GatewayConfig` with Strata instances, the observer's unit map,
-   `GET /api/engines`, `pai` naming the engine. Then the web UI from a designer's brief (S7w).
+   `GET /api/engines`, `pai` naming the engine. The manager's reads and writes of Strata's pools, S7m1 to S7m6
+   (section (8)), before the bff routes of briefs 98 to 98d. Then the web UI from a designer's brief (S7w).
 8. **S8 import of a `strata.conf`.** `pai strata import <conf>` (configure): the conf and its `PROFILE` run config become a
    server profile, a model profile and a Shadow; read only on the source; a key outside the lists refused by name. Done when:
    the live conf's shape imports in a test with its key left out. The import must point an `expert-profile-save` at the
@@ -7049,6 +7269,13 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
    `omit`, or also on the framework's services.
 2. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
 3. (S8d's four questions were answered on 2026-12-16: section (7), "Decided (S8d, 2026-12-16)".)
+4. Section (8), decided overnight 2026-12-16, for review: (a) a Strata configuration added while another is on arrives
+   switched off, one added with none on arrives on, the prepare job included (recommended; the alternative refuses the
+   add with `strata-one-model`); (b) profile names unique per kind per engine, not across engines (recommended: the
+   rule S6c built for server profiles; the alternative judges both folders at every name write); (c) deleting a
+   Strata model profile never deletes files, its prepared files staying in `<ModelsDir>/strata/` until a later cleanup
+   design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
+   recommended: create and delete own those rules).
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
