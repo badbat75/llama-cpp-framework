@@ -64,6 +64,8 @@ type InstanceProfile = {
   server: string
   /** The model profiles it serves. */
   models: string[]
+  /** The entries (Shadows) the profile holds; absent on an older bff (brief 89.1). */
+  shadowCount?: number
   /** The instances that run it. */
   usedBy: string[]
 }
@@ -78,22 +80,30 @@ function rowOf(value: unknown): InstanceProfile | null {
     Array.isArray(value)
       ? value.filter((word): word is string => typeof word === 'string')
       : []
+  // A count is a whole number of entries, never negative; anything else is
+  // absent (the models' length stands in for it).
+  const count = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0
+      ? value
+      : undefined
   return {
     id: item.id,
     name: typeof item.name === 'string' ? item.name : undefined,
     server: typeof item.server === 'string' ? item.server : '',
     models: words(item.models),
+    shadowCount: count(item.shadowCount),
     usedBy: words(item.usedBy),
   }
 }
 
-/** The Model profiles column's words (26.2): the count, its singular, the
- *  none. The name cell's muted line repeats them (the IP6a review R2), so the
- *  cell and the line are one function and not two copies that can drift. */
-function modelWords(models: number): string {
-  if (models === 0) return t('instance-profiles-models-none')
-  if (models === 1) return t('instance-profiles-models-count-one')
-  return t('instance-profiles-models-count', String(models))
+/** The Configurations column's words (brief 89.2): the count of the profile's
+ *  entries, its singular, the none. The name cell's muted line repeats them
+ *  (the IP6a review R2), so the cell and the line are one function and not two
+ *  copies that can drift. */
+function shadowWords(shadows: number): string {
+  if (shadows === 0) return t('instance-profiles-models-none')
+  if (shadows === 1) return t('instance-profiles-configurations-count-one')
+  return t('instance-profiles-configurations-count', String(shadows))
 }
 
 /** What the read gave: the rows, the error of its message, or the session. */
@@ -385,17 +395,19 @@ function Body({
             </thead>
             <tbody>
               {rows.map((p) => {
-                // The model count of the Model profiles column (26.2), the
-                // words of `modelWords` so the name cell's muted line says the
-                // same words (IP6a review R2): a row read at 320 px, where both
-                // columns are folded, says what the row says at 1280 px.
-                const models =
-                  p.models.length === 0 ? (
+                // The configuration count of the Configurations column (brief
+                // 89.2), the words of `shadowWords` so the name cell's muted
+                // line says the same words (IP6a review R2): a row read at 320
+                // px, where both columns are folded, says what the row says at
+                // 1280 px.
+                const shadows = p.shadowCount ?? p.models.length
+                const configurations =
+                  shadows === 0 ? (
                     <span className="muted">
                       {t('instance-profiles-models-none')}
                     </span>
                   ) : (
-                    modelWords(p.models.length)
+                    shadowWords(shadows)
                   )
                 // The server profile: the link to its page, in its own column
                 // and in the name cell's second line (26.2, the way 22 D4.35
@@ -415,8 +427,10 @@ function Body({
                 const line =
                   server === null ? null : (
                     <span className="muted">
-                      {server}
-                      {` · ${modelWords(p.models.length)}`}
+                      {server}{' '}
+                      <span className="instance-profile-count">
+                        {shadowWords(shadows)}
+                      </span>
                     </span>
                   )
                 return (
@@ -429,7 +443,7 @@ function Body({
                         {line}
                       </td>
                       <td>{server}</td>
-                      <td>{models}</td>
+                      <td>{configurations}</td>
                       <td>
                         {p.usedBy.length === 0 ? (
                           <span className="muted">

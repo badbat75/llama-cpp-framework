@@ -231,8 +231,9 @@ pub(crate) fn routes(
 // ── The reads ────────────────────────────────────────────────────────────
 
 /// `GET /api/profiles/instance`: the pool's rows in the pool's own order, each
-/// `{id, server, models, usedBy}`, `models` the entry model ids in the file's
-/// order and `usedBy` the instances whose record runs the profile.
+/// `{id, server, models, shadowCount, usedBy}`, `models` the entry model ids in
+/// the file's order, `shadowCount` the number of its entries (89.1) and `usedBy`
+/// the instances whose record runs the profile.
 async fn list(
     connect: Connect,
     timeout: Duration,
@@ -249,12 +250,13 @@ async fn list(
         &session,
         identity.user,
         |client| {
-            let mut profiles = Vec::new();
+            let mut profiles: Vec<(InstanceProfileInfo, usize)> = Vec::new();
             for mut profile in client.instance_profiles()? {
                 match client.instance_profile(&profile.id) {
                     Ok(info) => {
-                        profile.entries = originals_of(&info.revision, &profile.id);
-                        profiles.push(profile);
+                        let (originals, shadows) = entries_of(&info.revision, &profile.id);
+                        profile.entries = originals;
+                        profiles.push((profile, shadows));
                     }
                     // Gone between the list and its read: the rest of the list stands.
                     Err(ClientError::NoInstanceProfile(_)) => {}
@@ -268,32 +270,35 @@ async fn list(
     .await
 }
 
-/// The models a profile's list names (STEP 31): each entry's original, its
+/// The models a profile's list names and the number of its entries, from one
+/// read of its section. The models (STEP 31): each entry's original, its
 /// `same-as` when it is a Shadow, the entry's own id otherwise, each once in the
-/// file's order. `GET /api/profiles/instance` keeps `models` as originals.
-fn originals_of(text: &str, profile: &str) -> Vec<String> {
+/// file's order; `GET /api/profiles/instance` keeps them as `models`. The count
+/// (89.1) is the entries (Shadows, each once): two Shadows of one model count 2.
+fn entries_of(text: &str, profile: &str) -> (Vec<String>, usize) {
+    let entries = own_profile(text, profile)
+        .map(|found| found.entries)
+        .unwrap_or_default();
     let mut originals: Vec<String> = Vec::new();
-    for entry in own_profile(text, profile)
-        .into_iter()
-        .flat_map(|found| found.entries)
-    {
+    for entry in &entries {
         let original = entry.same_as.clone().unwrap_or_else(|| entry.model.clone());
         if !originals.contains(&original) {
             originals.push(original);
         }
     }
-    originals
+    (originals, entries.len())
 }
 
-/// The pool's rows as the web UI's list.
-fn rows_json(profiles: &[InstanceProfileInfo], rows: &[InstanceInfo]) -> Value {
+/// The pool's rows as the web UI's list, each profile with its entry count.
+fn rows_json(profiles: &[(InstanceProfileInfo, usize)], rows: &[InstanceInfo]) -> Value {
     json!({
         "rows": profiles
             .iter()
-            .map(|profile| json!({
+            .map(|(profile, shadows)| json!({
                 "id": profile.id,
                 "server": profile.server_profile,
                 "models": profile.entries,
+                "shadowCount": shadows,
                 "usedBy": used_by(rows, &profile.id),
             }))
             .collect::<Vec<_>>()

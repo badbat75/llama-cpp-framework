@@ -1677,6 +1677,7 @@ async fn the_list_answers_rows_in_pool_order_with_used_by() {
                     "name": "alpha",
                     "server": "default",
                     "models": ["alpha1", "alpha2"],
+                    "shadowCount": 2,
                     "usedBy": ["default", "two"]
                 },
                 {
@@ -1684,6 +1685,7 @@ async fn the_list_answers_rows_in_pool_order_with_used_by() {
                     "name": "beta",
                     "server": "big",
                     "models": ["beta1"],
+                    "shadowCount": 1,
                     "usedBy": ["four"]
                 }
             ]
@@ -4147,6 +4149,90 @@ async fn s31_r5_a_profile_gone_between_the_list_and_its_read_is_skipped() {
     assert!(
         !rows.to_string().contains("\"beta\""),
         "the gone profile is not in the rows: {}",
+        reply.body
+    );
+}
+
+// ── 89: the list row counts its Shadows (brief 89) ────────────────────────
+
+/// The row of `id` in a list reply (`rows`), by its id.
+fn list_row<'a>(doc: &'a Value, id: &str) -> &'a Value {
+    doc["rows"]
+        .as_array()
+        .expect("rows is an array")
+        .iter()
+        .find(|row| row["id"] == id)
+        .unwrap_or_else(|| panic!("the {id} row in {doc}"))
+}
+
+/// 89.1: two Shadows of one model give `models` one original and `shadowCount`
+/// two: the count is the entries, the `models` list stays the originals.
+#[tokio::test]
+async fn s89_1_two_shadows_of_one_model_count_two() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default"), ("gamma", "big")],
+        &[
+            (
+                "gamma",
+                SHADOW,
+                &[("same-as", "alpha"), ("display-name", "Alpha one")],
+            ),
+            (
+                "gamma",
+                SHADOW_TWO,
+                &[("same-as", "alpha"), ("display-name", "Alpha two")],
+            ),
+        ],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    let row = list_row(&doc, "gamma");
+    assert_eq!(row["models"], json!(["alpha"]), "{}", reply.body);
+    assert_eq!(row["shadowCount"], json!(2), "{}", reply.body);
+}
+
+/// 89.1: a profile whose entries are not Shadows counts one per entry, so the
+/// `alpha` pool (two plain entries) counts 2 and `beta` (one) counts 1.
+#[tokio::test]
+async fn s89_1_plain_entries_count_one_each() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    assert_eq!(
+        list_row(&doc, "alpha")["shadowCount"],
+        json!(2),
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        list_row(&doc, "beta")["shadowCount"],
+        json!(1),
+        "{}",
+        reply.body
+    );
+}
+
+/// 89.1: a profile with no entries answers `shadowCount` 0, a number and not
+/// an absent field, so the page reads "None" from it.
+#[tokio::test]
+async fn s89_1_a_profile_without_entries_counts_zero() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default"), ("gamma", "big")],
+        &[("alpha", "alpha1", &[("device", "cuda0")])],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    assert_eq!(
+        list_row(&doc, "gamma")["shadowCount"],
+        json!(0),
+        "{}",
         reply.body
     );
 }

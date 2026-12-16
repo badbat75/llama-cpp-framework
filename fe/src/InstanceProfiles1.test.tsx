@@ -510,12 +510,12 @@ test('26.2: the table has its five columns in order, one row per profile in the 
 test('26.2: the Model profiles cell counts the models, the one model with the singular key, and none with the muted instance-profiles-models-none', async () => {
   const { main } = await loaded()
   expect(text(cells(main, 'svc')[2]), 'two models').toBe(
-    en('instance-profiles-models-count', '2'),
+    en('instance-profiles-configurations-count', '2'),
   )
   expect(
     text(cells(main, 'small')[2]),
     'one model: the singular key, no number',
-  ).toBe(en('instance-profiles-models-count-one'))
+  ).toBe(en('instance-profiles-configurations-count-one'))
   const none = cells(main, 'solo')[2]
   expect(text(none), 'no model').toBe(en('instance-profiles-models-none'))
   expect(
@@ -1053,8 +1053,8 @@ test('IP6a review R2: each row’s muted second line under the name carries the 
   const { main } = await loaded()
   const wanted: [string, string][] = [
     // id, the Model profiles cell's text of 26.2, the singular and the none too.
-    ['small', en('instance-profiles-models-count-one')],
-    ['svc', en('instance-profiles-models-count', '2')],
+    ['small', en('instance-profiles-configurations-count-one')],
+    ['svc', en('instance-profiles-configurations-count', '2')],
     ['solo', en('instance-profiles-models-none')],
   ]
   for (const [id, count] of wanted) {
@@ -1069,10 +1069,19 @@ test('IP6a review R2: each row’s muted second line under the name carries the 
       links[0]!.getAttribute('href'),
       `${id}: it is a link to the server profile`,
     ).toBe(`#/profiles/server/${text(server)}`)
+    const countEl = line!.querySelector('.instance-profile-count')
     expect(
-      text(line!),
-      `${id}: the line is the Server profile and the Model profiles column, in words`,
-    ).toBe(`${text(server)} · ${count}`)
+      countEl,
+      `${id}: the count is in .instance-profile-count (89.4)`,
+    ).not.toBeNull()
+    expect(text(countEl), `${id}: the count is the column's own text`).toBe(
+      count,
+    )
+    expect(
+      text(line!).replace(count, '').trim(),
+      `${id}: the line is the Server profile, then the count (89.4)`,
+    ).toBe(text(server))
+    expect(text(line!), `${id}: no separator (89.4)`).not.toContain('·')
     expect(count, `${id}: the count is the column's own text`).toBe(
       text(models),
     )

@@ -727,6 +727,21 @@ main > * {
     display: block;
   }
 
+  /* The count is the muted line's second line (brief 89.4): a block of its own,
+     with `normal` overflow-wrap so "configurations" stays whole in the name
+     cell's content box at 320 px (no `white-space: nowrap`: the table would
+     scroll sideways). The name cell's end padding drops to 8 px so the table
+     fits its scroll box (brief 89.4). These rules exist only in this block,
+     where the line shows; the `tbody` prefix gives them the specificity of
+     the rule above that shows the line. */
+  .instance-profiles tbody td:first-child .instance-profile-count {
+    display: block;
+    overflow-wrap: normal;
+  }
+  .instance-profiles tbody td:first-child {
+    padding-inline-end: 8px;
+  }
+
   /* The column keeps a box, so every head stands over its column (22 D4.25):
      the head row has four cells, and a row whose second cell is out of the
      layout fills its `Used by` and `−` into the first two columns, one column

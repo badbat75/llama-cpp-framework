@@ -692,6 +692,14 @@ INSTANCE_PROFILES = [
     {"id": "office", "server": "default", "models": [], "usedBy": []},
 ]
 
+# Brief 89.1: a list row's `shadowCount` is the number of entries the page shows
+# for the profile, its models' rows plus its Shadows (the counts come from the
+# profile entries above and SHADOW_PRISTINE).
+def instance_profile_row(row):
+    shadows = sum(1 for s in SHADOWS if s["profile"] == row["id"])
+    return dict(row, shadowCount=len(profile_models(row)) + shadows)
+
+
 # The placement keys of each entry of each profile (brief 26, 26.7): the page's
 # read counts an entry's keys, so the Placement column says
 # `instance-profile-placement-default` for 0 and `instance-profile-placement-count`
@@ -1918,7 +1926,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/instance":
             if STATE["listread"] == "empty":
                 return self.json(200, {"rows": []})
-            return self.json(200, {"rows": INSTANCE_PROFILES})
+            return self.json(
+                200, {"rows": [instance_profile_row(r) for r in INSTANCE_PROFILES]}
+            )
         # Brief 26 slice IP6b (fe/briefs/api-contract.md IP4, the states
         # `instance-profile`, `instance-profile-add` and `instance-profile-remove`
         # of check.js): one profile's page. The body is `{id, server, models:

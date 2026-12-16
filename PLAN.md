@@ -156,6 +156,9 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
 - 90c: the same select for the server profile switch on the instance profile page (90.19-90.21).
 Later (designer, not planned yet): 90.22-90.25 (the server profile and count beside the select, section
 order, "Show log" on the state line, the "Save address" button under its controls).
+Later (designer, brief 89 review): at 320 px each instance profiles list row is three lines (name, server,
+count): the server and the count could share one line above about 360 px; "No instance" in Used by wraps
+with room to spare (check R5 before any `nowrap`).
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
 ### 32. Engine-neutral model profiles (user, 2026-12-15)

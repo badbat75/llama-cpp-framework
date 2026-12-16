@@ -161,10 +161,10 @@ export const EN: Record<string, string> = {
     'There are no instance profiles yet: add one with the + below.',
   'instance-profiles-column-name': 'Instance profile',
   'instance-profiles-column-server': 'Server profile',
-  'instance-profiles-column-models': 'Model profiles',
+  'instance-profiles-column-models': 'Configurations',
   'instance-profiles-column-used-by': 'Used by',
-  'instance-profiles-models-count': '{0} models',
-  'instance-profiles-models-count-one': '1 model',
+  'instance-profiles-configurations-count': '{0} configurations',
+  'instance-profiles-configurations-count-one': '1 configuration',
   'instance-profiles-models-none': 'None',
   'instance-profiles-unused': 'No instance',
   'instance-profiles-delete-row': 'Delete instance profile {0}',
@@ -2687,6 +2687,8 @@ export type InstanceProfile = {
   name?: string | null
   server: string
   models: string[]
+  /** The entries (Shadows) the profile holds (brief 89.1); absent on an older bff. */
+  shadowCount?: number
   usedBy: string[]
 }
 

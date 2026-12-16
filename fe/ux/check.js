@@ -5366,9 +5366,10 @@ async function navColumn(page, width) {
 /** The Instance profiles list in the narrow layout, read as the page stands
  *  below the 480 px fold (brief 26, the IP6a review R2 and R3):
  *  - R2: the Server profile and the Model profiles columns are folded away, so
- *    each row's muted second line under the name carries both: the server
- *    profile link, ` · `, the count text of 26.2. Its link takes `--muted`, the
- *    line's own colour, so a row shows one purple link and not two.
+ *    each row's muted second line under the name carries the server profile
+ *    link; the count text of 26.2 sits on its own line below it (89.4), with
+ *    no separator. The link takes `--muted`, the line's own colour, so a row
+ *    shows one purple link and not two.
  *  - R3: no cell of the table breaks inside a word (the rule D4.37 states for
  *    an id: a line may start after a space or a hyphen, nowhere inside a word),
  *    and a head reads its two words whole.
@@ -5377,7 +5378,11 @@ async function navColumn(page, width) {
  *    and takes a scrollbar, which narrows the box further. */
 async function instanceListNarrow(page, width) {
   if (width > NARROW_MAX) return []
-  return page.evaluate(() => {
+  // Brief 89.7: the coder row's muted line counts its entries (its models and
+  // its Shadows, the profile entries and SHADOW_PRISTINE of fe/ux/stub.py), not
+  // its distinct models.
+  const want = S['instance-profiles-configurations-count'].replace('{0}', '4')
+  return page.evaluate((want) => {
     const found = []
     const table = document.querySelector('table.instance-profiles')
     if (table === null) {
@@ -5463,7 +5468,13 @@ async function instanceListNarrow(page, width) {
         found.push(`fold: the second line of "${id}" holds no server profile link`)
         continue
       }
-      const wanted = `${word(link)} · ${word(td[2])}`
+      // 89.4: the server link, then the count on its own line, no separator.
+      const count = line.querySelector('.instance-profile-count')
+      if (count === null) {
+        found.push(`fold: the second line of "${id}" holds no count (89.4)`)
+        continue
+      }
+      const wanted = `${word(link)} ${word(count)}`
       if (word(line) !== wanted) {
         found.push(
           `fold: the second line of "${id}" is "${word(line)}", expected "${wanted}" (R2)`,
@@ -5476,9 +5487,17 @@ async function instanceListNarrow(page, width) {
           `fold: the second line's link of "${id}" is ${own} and the line's words are ${muted} (R2: the link takes --muted)`,
         )
       }
+      if (
+        id === 'coder' &&
+        word(line.querySelector('.instance-profile-count')) !== want
+      ) {
+        found.push(
+          `configurations: the count of "coder" is "${word(count)}", expected "${want}" (89.7)`,
+        )
+      }
     }
     return found
-  })
+  }, want)
 }
 
 /** The Model profiles section of one instance profile, in the narrow layout
