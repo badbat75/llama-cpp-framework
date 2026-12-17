@@ -374,6 +374,14 @@ fn s7b_3_an_id_outside_strata_record_runs_on_llama_cpp() {
 }
 
 #[test]
+fn s7b_5_an_id_in_both_records_runs_on_llama_cpp() {
+    isolated(
+        "tests::s7b_5_an_id_in_both_records_runs_on_llama_cpp",
+        crate::tests::s7b_engines::s7b_5_an_id_in_both_records_runs_on_llama_cpp_e2e,
+    );
+}
+
+#[test]
 fn s7b_4_no_strata_record_runs_every_id_on_llama_cpp() {
     isolated(
         "tests::s7b_4_no_strata_record_runs_every_id_on_llama_cpp",

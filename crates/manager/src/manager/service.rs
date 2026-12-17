@@ -4078,7 +4078,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 name,
                 others,
             )?;
-            self.write_pool_quiet(&text)
+            self.write_pool_quiet(Engine::LlamaCpp, &text)
         };
         let answer = run();
         self.record_action("set_instance_profile_name", profile, Some(&who), &answer);
@@ -4289,12 +4289,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             drawn = self.draw_instance_profile_id()?;
-            let source = if from.is_empty() && carry.is_none() {
-                NewInstance::Fresh { server_profile }
+            let (source, engine) = if from.is_empty() && carry.is_none() {
+                (
+                    NewInstance::Fresh { server_profile },
+                    server_profile_engine(server_profile),
+                )
             } else {
-                NewInstance::Copy { from, carry }
+                (NewInstance::Copy { from, carry }, profile_engine(from)?)
             };
-            self.write_new_instance_profile(&drawn, Some(name), source, Engine::LlamaCpp)
+            self.write_new_instance_profile(&drawn, Some(name), source, engine)
         };
         let answer = run().map(|()| drawn.clone());
         let action = if from.is_empty() && carry.is_none() {
@@ -4332,6 +4335,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if rows.iter().any(|row| row.id == profile) {
             return Err(ManagerError::InstanceProfileExists(instance_label(
                 &text, profile,
+            )));
+        }
+        // The other engine's pool holds the id too: a profile id is node-wide (S7m5).
+        let other = match engine {
+            Engine::LlamaCpp => Engine::Strata,
+            Engine::Strata => Engine::LlamaCpp,
+        };
+        let other_text = read_pool_of(other).map_err(|e| ManagerError::Io(e.kind()))?;
+        if profiles_hold(&other_text, profile) {
+            return Err(ManagerError::InstanceProfileExists(instance_label(
+                &other_text,
+                profile,
             )));
         }
         if let Some(name) = name {
@@ -4423,7 +4438,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
                 // No render: the new profile runs no instance, and the instance
                 // that runs the source keeps running it.
-                self.write_pool_quiet(&named(next))
+                self.write_pool_quiet(engine, &named(next))
             }
         }
     }
@@ -4819,13 +4834,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let text = self.pool_text()?;
+            // The holder is read in the profile's own engine record (S7m5).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(io)?;
             let row = profile_rows(&text)
                 .into_iter()
                 .find(|row| row.id == profile)
                 .ok_or_else(|| ManagerError::NoInstanceProfile(profile.to_string()))?;
-            let record =
-                read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE)).map_err(io)?;
+            let record = record_of(engine)?;
             // In use, in each of the two ways a profile is in use: an instance's
             // record section names it, and the profile carries the id of an
             // instance the record has, the profile the migration gave that
@@ -4862,7 +4878,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 next = cut_section(&next, &format!("{profile}/{entry}"))?;
             }
             let next = cut_section(&next, profile)?;
-            self.write_pool(&text, &next).map(|_| ())
+            self.write_pool_in(engine, &text, &next).map(|_| ())
         };
         let answer = run();
         self.record_action("delete_instance_profile", profile, Some(&who), &answer);
@@ -4887,11 +4903,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let engine = profile_engine(from)?;
             self.write_new_instance_profile(
                 profile,
                 None,
                 NewInstance::Copy { from, carry: None },
-                Engine::LlamaCpp,
+                engine,
             )
         };
         let answer = run();
@@ -4914,6 +4931,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let engine = profile_engine(from)?;
             self.write_new_instance_profile(
                 profile,
                 None,
@@ -4921,7 +4939,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     from,
                     carry: Some(carry),
                 },
-                Engine::LlamaCpp,
+                engine,
             )
         };
         let answer = run();
@@ -5359,12 +5377,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
+            // The profile's own engine decides: its pool and its server profile folder (S7m5).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             if !profile_rows(&text).iter().any(|row| row.id == profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
             }
             let no_profile = || ManagerError::NoServerProfile(server_profile.to_string());
-            let path = crate::paths::instance_ini(server_profile).ok_or_else(no_profile)?;
+            let dir = crate::paths::engine_config_dir_of(engine);
+            let path = server_profile_path(&dir, server_profile).ok_or_else(no_profile)?;
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
@@ -5372,17 +5393,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // the pool points it at the new server profile: judged as the
             // address write judges one, before the pool is written, so a
             // refusal leaves the pool's bytes unchanged. A profile no instance
-            // names is judged on nothing.
+            // names is judged on nothing. Strata's record carries the address
+            // (S6c), so llama.cpp alone is judged.
             let next =
                 pai_core::ini::text::set_key(&text, profile, "ServerProfile", server_profile);
-            let record = self.read_record_locked()?;
-            for section in pai_core::ini::parse_sections(&record) {
-                if instance_profile_of(&record, &section.id).as_deref() == Some(profile) {
-                    self.judge_switch(&record, &next, &section.id, profile)?;
+            if engine == Engine::LlamaCpp {
+                let record = self.read_record_locked()?;
+                for section in pai_core::ini::parse_sections(&record) {
+                    if instance_profile_of(&record, &section.id).as_deref() == Some(profile) {
+                        self.judge_switch(&record, &next, &section.id, profile)?;
+                    }
                 }
             }
-            self.write_pool(&text, &next).and_then(|pass| {
-                Ok(self.affected_of(&pass, self.drift_running_using_profile(profile)?))
+            self.write_pool_in(engine, &text, &next).and_then(|pass| {
+                let running = if engine == Engine::LlamaCpp {
+                    self.drift_running_using_profile(profile)?
+                } else {
+                    self.strata_running_using_profile(profile)?
+                };
+                Ok(self.affected_of(&pass, running))
             })
         };
         let answer = run();
@@ -5420,29 +5449,41 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<Affected, ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            self.rekeying_check(instance)?;
-            let record = self.read_record_locked()?;
+            // The instance's own engine decides: its record, and the pool it must name a profile of (S7m5).
+            let engine = instance_engine(instance)?;
+            let record = record_of(engine)?;
+            if let Some(refused) = rekeying_refusal(&record, instance) {
+                return Err(refused);
+            }
             if !pai_core::ini::parse_sections(&record)
                 .iter()
                 .any(|section| section.id == instance)
             {
                 return Err(ManagerError::NoInstance);
             }
-            let pool = self.pool_text()?;
+            let pool = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             if !profile_rows(&pool).iter().any(|row| row.id == profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
             }
             if pool != revision {
                 return Err(ManagerError::Changed);
             }
-            self.judge_switch(&record, &pool, instance, profile)?;
+            if engine == Engine::LlamaCpp {
+                self.judge_switch(&record, &pool, instance, profile)?;
+            }
             let text =
                 pai_core::ini::text::set_key(&record, instance, INSTANCE_PROFILE_KEY, profile);
             // The record carries the instance profile and the address of every
             // instance, so the write re-renders them all: the answer is the
             // states it left (IP3c), read from the pass it ran.
-            self.write_record(&text)
-                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
+            self.write_record_in(engine, &text).and_then(|pass| {
+                let running = if engine == Engine::LlamaCpp {
+                    self.drift_running()?
+                } else {
+                    self.strata_active(vec![instance.to_string()])
+                };
+                Ok(self.affected_of(&pass, running))
+            })
         };
         let answer = run();
         self.record_action("set_instance_profile", instance, Some(&who), &answer);
@@ -5746,6 +5787,30 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         read_pool().map_err(|e| ManagerError::Io(e.kind()))
     }
 
+    /// The Strata instances of `ids` whose unit is active: the `running` answer of a Strata write
+    /// (S7m5, `ARCHITECTURE.md`, "Strata as the second engine", (8) decision 4). Strata has no
+    /// launch pair to compare, so the active units of the instances the write touched are the answer.
+    fn strata_active(&self, ids: Vec<String>) -> Vec<String> {
+        ids.into_iter()
+            .filter(|id| {
+                self.service
+                    .status(Engine::Strata, id)
+                    .is_ok_and(|state| state == UnitState::Active)
+            })
+            .collect()
+    }
+
+    /// The Strata instances whose record section runs `profile`, the active ones (S7m5, decision 4).
+    fn strata_running_using_profile(&self, profile: &str) -> Result<Vec<String>, ManagerError> {
+        let record = record_of(Engine::Strata)?;
+        let ids = pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| instance_profile_of(&record, id).as_deref() == Some(profile))
+            .collect();
+        Ok(self.strata_active(ids))
+    }
+
     /// The instances a write of the instance profile `profile` answers as
     /// `running` (IP3c, `ARCHITECTURE.md` "Convergence"): the ones of the record
     /// running that profile, in the record's own order, the write left running a
@@ -5804,9 +5869,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// served-file write on its own, for the one pool write that can change no
     /// instance's render, [`Self::copy_instance_profile`]: its new sections are
     /// a profile no instance runs.
-    fn write_pool_quiet(&self, text: &str) -> Result<(), ManagerError> {
+    fn write_pool_quiet(&self, engine: Engine, text: &str) -> Result<(), ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
-        let dir = crate::paths::engine_config_dir();
+        let dir = crate::paths::engine_config_dir_of(engine);
         std::fs::create_dir_all(&dir).map_err(io)?;
         write_served_file(
             &dir.join(INSTANCE_PROFILES_FILE),
@@ -5858,6 +5923,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// profile it runs, so a record write changes what the instance renders.
     fn write_record(&self, text: &str) -> RenderPass {
         self.write_served(INSTANCES_FILE, text)
+    }
+
+    /// The record write of `engine` (S7m5): llama.cpp's is [`Self::write_record`]; Strata's record
+    /// is written as it is, and no render runs, as [`Self::write_pool_in`] writes Strata's pool.
+    fn write_record_in(&self, engine: Engine, text: &str) -> RenderPass {
+        if engine == Engine::LlamaCpp {
+            return self.write_record(text);
+        }
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let dir = crate::paths::engine_config_dir_of(engine);
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        write_served_file(
+            &dir.join(INSTANCES_FILE),
+            &ConfigFile::Models,
+            text,
+            &*self.group,
+        )
+        .map_err(io)?;
+        Ok(Vec::new())
     }
 
     /// The write every served file of the engine's config directory shares:
@@ -7043,7 +7127,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if next == text {
                 return Ok(());
             }
-            self.write_pool_quiet(&next)
+            self.write_pool_quiet(Engine::LlamaCpp, &next)
         });
         match migrated {
             Ok(()) => true,
@@ -9300,6 +9384,17 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
 /// hold reads as llama.cpp's, whose verbs refuse it as they always did.
 fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
     pai_core::engine::instance_engine(id).map_err(|e| ManagerError::Io(e.kind()))
+}
+
+/// The engine the instance profile `profile` belongs to (S7m5, `pai_core::engine::instance_profile_engine`).
+fn profile_engine(profile: &str) -> Result<Engine, ManagerError> {
+    pai_core::engine::instance_profile_engine(profile).map_err(|e| ManagerError::Io(e.kind()))
+}
+
+/// The text of `instances.ini` in `engine`'s folder, as [`read_record`] reads llama.cpp's (S7m5).
+fn record_of(engine: Engine) -> Result<String, ManagerError> {
+    read_record(&crate::paths::engine_config_dir_of(engine).join(INSTANCES_FILE))
+        .map_err(|e| ManagerError::Io(e.kind()))
 }
 
 /// The engine the model profile `id` belongs to (S7m4, `pai_core::engine::model_profile_engine`).

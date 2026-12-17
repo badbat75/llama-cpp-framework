@@ -104,6 +104,9 @@ mod s7m3_strata_writes;
 // S7m4 of the Strata engine: the model profile verbs over Strata's pool. One isolated phase per
 // test in `s7m4_strata_model_profiles.rs`.
 mod s7m4_strata_model_profiles;
+// S7m5 of the Strata engine: the instance profile verbs follow the engine of their profile. One
+// isolated phase per test in `s7m5_strata_instance_profiles.rs`.
+mod s7m5_strata_instance_profiles;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -6316,5 +6319,141 @@ fn s7m4_17_a_strata_create_with_a_display_name_value_is_refused() {
     isolated(
         "tests::s7m4_17_a_strata_create_with_a_display_name_value_is_refused",
         crate::tests::s7m4_strata_model_profiles::s7m4_17_a_strata_create_with_a_display_name_value_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_1_a_strata_profile_switched_to_a_llama_server_is_refused() {
+    isolated(
+        "tests::s7m5_1_a_strata_profile_switched_to_a_llama_server_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_1_a_strata_profile_switched_to_a_llama_server_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_2_a_delete_of_a_strata_profile_in_use_is_refused() {
+    isolated(
+        "tests::s7m5_2_a_delete_of_a_strata_profile_in_use_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_2_a_delete_of_a_strata_profile_in_use_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_3_a_create_on_a_strata_server_writes_strata_pool() {
+    isolated(
+        "tests::s7m5_3_a_create_on_a_strata_server_writes_strata_pool",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_3_a_create_on_a_strata_server_writes_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m5_4_a_copy_of_a_strata_profile_lands_in_strata_pool() {
+    isolated(
+        "tests::s7m5_4_a_copy_of_a_strata_profile_lands_in_strata_pool",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_4_a_copy_of_a_strata_profile_lands_in_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m5_5_a_llama_instance_switched_to_a_strata_profile_is_refused() {
+    isolated(
+        "tests::s7m5_5_a_llama_instance_switched_to_a_strata_profile_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_5_a_llama_instance_switched_to_a_strata_profile_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_6_a_strata_id_through_the_llama_delete_is_refused() {
+    isolated(
+        "tests::s7m5_6_a_strata_id_through_the_llama_delete_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_6_a_strata_id_through_the_llama_delete_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_7_a_strata_instance_switched_to_a_llama_profile_is_refused() {
+    isolated(
+        "tests::s7m5_7_a_strata_instance_switched_to_a_llama_profile_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_7_a_strata_instance_switched_to_a_llama_profile_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_8_a_strata_instance_switched_to_a_strata_profile_lands_in_strata_record() {
+    isolated(
+        "tests::s7m5_8_a_strata_instance_switched_to_a_strata_profile_lands_in_strata_record",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_8_a_strata_instance_switched_to_a_strata_profile_lands_in_strata_record_phase,
+    );
+}
+
+#[test]
+fn s7m5_9_instance_profiles_list_llama_first_then_strata() {
+    isolated(
+        "tests::s7m5_9_instance_profiles_list_llama_first_then_strata",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_9_instance_profiles_list_llama_first_then_strata_phase,
+    );
+}
+
+#[test]
+fn s7m5_10_a_copy_of_a_llama_profile_onto_a_strata_id_is_refused() {
+    isolated(
+        "tests::s7m5_10_a_copy_of_a_llama_profile_onto_a_strata_id_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_10_a_copy_of_a_llama_profile_onto_a_strata_id_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_11_a_create_with_a_strata_id_is_refused() {
+    isolated(
+        "tests::s7m5_11_a_create_with_a_strata_id_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_11_a_create_with_a_strata_id_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_12_a_strata_create_onto_a_llama_id_is_refused() {
+    isolated(
+        "tests::s7m5_12_a_strata_create_onto_a_llama_id_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_12_a_strata_create_onto_a_llama_id_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_13_a_copy_of_a_strata_profile_onto_a_llama_id_is_refused() {
+    isolated(
+        "tests::s7m5_13_a_copy_of_a_strata_profile_onto_a_llama_id_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_13_a_copy_of_a_strata_profile_onto_a_llama_id_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_14_a_strata_server_switch_names_the_active_instance() {
+    isolated(
+        "tests::s7m5_14_a_strata_server_switch_names_the_active_instance",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_14_a_strata_server_switch_names_the_active_instance_phase,
+    );
+}
+
+#[test]
+fn s7m5_15_a_strata_instance_switch_names_the_active_instance() {
+    isolated(
+        "tests::s7m5_15_a_strata_instance_switch_names_the_active_instance",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_15_a_strata_instance_switch_names_the_active_instance_phase,
+    );
+}
+
+#[test]
+fn s7m5_16_a_strata_server_switch_lands_in_strata_pool() {
+    isolated(
+        "tests::s7m5_16_a_strata_server_switch_lands_in_strata_pool",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_16_a_strata_server_switch_lands_in_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections() {
+    isolated(
+        "tests::s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections_phase,
     );
 }

@@ -36,15 +36,12 @@ impl Engine {
     }
 }
 
-/// The engine instance `id` runs (S7b, `ARCHITECTURE.md`, "Strata as the second engine"):
-/// Strata when Strata's record (`engine_config_dir_of(Strata)/instances.ini`) holds a section of
-/// that id, llama.cpp otherwise. A record that cannot be read is an error, never llama.cpp's.
+/// The engine instance `id` runs (S7b, `ARCHITECTURE.md`, "Strata as the second engine"): the
+/// engine whose record (`instances.ini` in its folder) holds a section of that id, llama.cpp's
+/// first on a clash as [`pool_engine`] decides it, llama.cpp otherwise. A record that cannot be
+/// read is an error, never llama.cpp's.
 pub fn instance_engine(id: &str) -> std::io::Result<Engine> {
-    Ok(if pool_holds(Engine::Strata, "instances.ini", id)? {
-        Engine::Strata
-    } else {
-        Engine::LlamaCpp
-    })
+    pool_engine("instances.ini", id)
 }
 
 /// The text of `file` in `engine`'s config folder: empty when the file is missing, an error for

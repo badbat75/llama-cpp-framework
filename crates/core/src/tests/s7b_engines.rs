@@ -1,6 +1,6 @@
 //! S7b (`ARCHITECTURE.md`, "Strata as the second engine"): the engine an instance id runs is
-//! read from both records, Strata's first. Each phase redirects the data root, so each runs
-//! through `isolated` (the `#[test]`s of `mod.rs`).
+//! read from both records, llama.cpp's first on a clash (decision 1). Each phase redirects the data
+//! root, so each runs through `isolated` (the `#[test]`s of `mod.rs`).
 
 use crate::engine::{instance_engine, Engine};
 use crate::paths;
@@ -61,5 +61,23 @@ pub(crate) fn s7b_4_no_strata_record_runs_every_id_on_llama_cpp_e2e() {
         instance_engine(ID).expect("a missing record reads as empty"),
         Engine::LlamaCpp,
         "no Strata record, so llama.cpp"
+    );
+}
+
+/// S7b.5 (red): an id both records hold is a clash, and a clash goes to llama.cpp (ARCHITECTURE.md,
+/// "Strata as the second engine", (8) decision 1): llama.cpp's record wins, Strata's does not.
+pub(crate) fn s7b_5_an_id_in_both_records_runs_on_llama_cpp_e2e() {
+    let root = tempfile::tempdir().expect("tempdir");
+    paths::redirect_for_tests(root.path());
+    let strata = paths::engine_config_dir_of(Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("strata config dir");
+    std::fs::write(strata.join("instances.ini"), record_of(ID)).expect("strata record");
+    let llama = paths::engine_config_dir_of(Engine::LlamaCpp);
+    std::fs::create_dir_all(&llama).expect("llama.cpp config dir");
+    std::fs::write(llama.join("instances.ini"), record_of(ID)).expect("llama.cpp record");
+    assert_eq!(
+        instance_engine(ID).expect("a readable record answers"),
+        Engine::LlamaCpp,
+        "S7b.5: a clash goes to llama.cpp's record"
     );
 }
