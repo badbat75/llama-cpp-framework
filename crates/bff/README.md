@@ -1725,8 +1725,9 @@ writer of the records, and it is the one that does the work: a create appends th
 render `models@<id>.ini` off the pool, and drops the leftovers of a
 same-named instance removed before the manager existed; a removal takes the instance's unit, the whole
 pair it renders (`models@<id>.ini` beside `launch@<id>.ini`) with the record of the pair its launch
-left, and its record section, the record last, the pool and the server profile it named staying
-(IP3c: the pair is one state). (`CreateInstance` / `RemoveInstance`, their checks
+left, its default state folder `state/<id>` (snapshots, a Strata instance's learnt expert profile, logs; a profile's own
+`StateDir` elsewhere is never touched), and its record section, the record last, the pool and the server profile
+it named staying (IP3c: the pair is one state). (`CreateInstance` / `RemoveInstance`, their checks
 and their order: [crates/README.md](../README.md#through-the-manager-linux-windows).)
 
 | Route | Answers |

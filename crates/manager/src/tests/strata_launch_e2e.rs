@@ -270,3 +270,215 @@ pub(crate) fn sa1_5_removing_a_stopped_strata_instance_removes_its_applied_phase
         "SA1.5: removing the instance removes its applied record"
     );
 }
+
+/// The stopped Strata instance `default` under a redirected root, removed through the manager.
+fn remove_stopped_default(
+    root: &std::path::Path,
+) -> Result<(), crate::manager::service::ManagerError> {
+    seed(root, &record("localhost", 23635), PROFILES);
+    let mut service = FakeService::new();
+    service.state = UnitState::Inactive;
+    let mgr = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan());
+    mgr.remove_instance(&Caller(":1.42".into()), "default")
+}
+
+/// SX1.1: removing a stopped Strata instance removes its whole state folder (the learnt
+/// `expert-profile.bin`, `strata/`, the log, `applied`).
+pub(crate) fn sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let state = crate::paths::instance_state_dir().join("default");
+    std::fs::create_dir_all(state.join("strata").join("cache")).expect("nested folder");
+    std::fs::write(state.join("expert-profile.bin"), "learnt").expect("profile");
+    std::fs::write(state.join("strata").join("cache").join("x.bin"), "x").expect("nested");
+    std::fs::write(state.join("strata.log"), "log").expect("log");
+    std::fs::write(state.join("applied"), "0123abcd\n127.0.0.1\n23635\n").expect("applied");
+
+    remove_stopped_default(dir.path()).expect("the stopped instance is removed");
+    assert!(
+        !state.exists(),
+        "SX1.1: the state folder of the removed instance is gone"
+    );
+}
+
+/// SX1.2: another instance's state folder stays.
+pub(crate) fn sx1_2_removing_an_instance_keeps_another_instances_state_folder_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let root = crate::paths::instance_state_dir();
+    let mine = root.join("default");
+    let other = root.join("0123abcd");
+    for folder in [&mine, &other] {
+        std::fs::create_dir_all(folder).expect("state folder");
+        std::fs::write(folder.join("expert-profile.bin"), "learnt").expect("profile");
+    }
+
+    remove_stopped_default(dir.path()).expect("the stopped instance is removed");
+    assert!(
+        !mine.exists(),
+        "SX1.2 control: the removed instance's folder is gone"
+    );
+    assert!(
+        other.join("expert-profile.bin").is_file(),
+        "SX1.2: another instance's state folder stays"
+    );
+}
+
+/// SX1.3: a state folder that is a symlink to a directory elsewhere is not followed.
+pub(crate) fn sx1_3_a_symlinked_state_folder_is_not_followed_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(outside.join("sub")).expect("outside");
+    std::fs::write(outside.join("keep.txt"), "k").expect("file");
+    std::fs::write(outside.join("sub").join("deep.txt"), "d").expect("nested file");
+    let root = crate::paths::instance_state_dir();
+    std::fs::create_dir_all(&root).expect("state root");
+    std::os::unix::fs::symlink(&outside, root.join("default")).expect("link");
+
+    let removed = remove_stopped_default(dir.path());
+    assert!(removed.is_ok(), "SX1.3: the removal goes on: {removed:?}");
+    assert!(
+        outside.join("keep.txt").is_file() && outside.join("sub").join("deep.txt").is_file(),
+        "SX1.3: the link's target keeps its files"
+    );
+    assert!(
+        std::fs::symlink_metadata(root.join("default")).is_err(),
+        "SX1.3: the link itself goes with the instance"
+    );
+}
+
+/// SX1.4: a missing state folder is no error.
+pub(crate) fn sx1_4_a_missing_state_folder_is_no_error_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let state = crate::paths::instance_state_dir().join("default");
+    assert!(!state.exists(), "the fixture has no state folder");
+    let removed = remove_stopped_default(dir.path());
+    assert!(
+        removed.is_ok(),
+        "SX1.4: no state folder, no error: {removed:?}"
+    );
+}
+
+/// The stopped llama.cpp instance `default` of the redirected root, its server profile `own`
+/// (`profile_ini`), removed through the manager.
+fn remove_stopped_llama(profile_ini: &str) -> Result<(), crate::manager::service::ManagerError> {
+    let config = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&config).expect("engine config dir");
+    std::fs::write(
+        config.join("instances.ini"),
+        "[default]\nServerProfile = own\nPort = 8581\n",
+    )
+    .expect("record");
+    std::fs::write(config.join("server@own.ini"), profile_ini).expect("server profile");
+    let mut service = FakeService::new();
+    service.state = UnitState::Inactive;
+    let mgr = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan());
+    mgr.remove_instance(&Caller(":1.42".into()), "default")
+}
+
+/// SX1.5: removing a stopped llama.cpp instance removes its `state/<id>` too, the slot files in it.
+pub(crate) fn sx1_5_removing_a_stopped_llama_instance_removes_its_state_folder_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let state = crate::paths::instance_state_dir().join("default");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(state.join("slot0.llamastate"), "kv").expect("slot file");
+
+    let removed = remove_stopped_llama("[Server]\nName = Own\n");
+    assert!(
+        removed.is_ok(),
+        "SX1.5: the instance is removed: {removed:?}"
+    );
+    assert!(
+        !state.exists(),
+        "SX1.5: the llama.cpp instance's state folder is gone"
+    );
+}
+
+/// SX1.6: a StateDir the server profile names elsewhere is never touched. The default folder
+/// goes (the positive control), the profile's own survives.
+pub(crate) fn sx1_6_a_profiles_own_state_dir_survives_the_removal_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let own = dir.path().join("users-own-folder");
+    std::fs::create_dir_all(own.join("sub")).expect("own folder");
+    std::fs::write(own.join("keep.llamastate"), "kv").expect("own file");
+    std::fs::write(own.join("sub").join("deep"), "d").expect("own nested file");
+    let state = crate::paths::instance_state_dir().join("default");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(state.join("slot0.llamastate"), "kv").expect("slot file");
+
+    let profile = format!("[Server]\nName = Own\nStateDir = {}\n", own.display());
+    let removed = remove_stopped_llama(&profile);
+    assert!(
+        removed.is_ok(),
+        "SX1.6: the instance is removed: {removed:?}"
+    );
+    assert!(
+        !state.exists(),
+        "SX1.6 control: the default state folder is gone"
+    );
+    assert!(
+        own.join("keep.llamastate").is_file() && own.join("sub").join("deep").is_file(),
+        "SX1.6: the profile's own StateDir keeps its files"
+    );
+}
+
+/// SX1.7: a removal that cannot delete the state folder answers `Io` and keeps the record's
+/// section. The failure is a nested folder the process may not write into, which a root process
+/// is not stopped by: there the phase has nothing to pin and returns.
+pub(crate) fn sx1_7_a_state_folder_that_cannot_be_deleted_keeps_the_record_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let state = crate::paths::instance_state_dir().join("default");
+    let locked = state.join("locked");
+    std::fs::create_dir_all(&locked).expect("nested folder");
+    std::fs::write(locked.join("f"), "x").expect("nested file");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("mode");
+    let stopped_by_mode = std::fs::write(locked.join("probe"), "x").is_err();
+    let removed = remove_stopped_llama("[Server]\nName = Own\n");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).expect("mode back");
+    if !stopped_by_mode {
+        return;
+    }
+    assert!(
+        matches!(removed, Err(crate::manager::service::ManagerError::Io(_))),
+        "SX1.7: an undeletable state folder answers Io: {removed:?}"
+    );
+    let record = std::fs::read_to_string(crate::paths::engine_config_dir().join("instances.ini"))
+        .expect("record");
+    assert!(
+        record.contains("[default]"),
+        "SX1.7: the record's section stays: {record}"
+    );
+}
+
+/// SX1.8: a running instance is refused and its state folder is kept.
+pub(crate) fn sx1_8_a_running_instances_state_folder_is_kept_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let state = crate::paths::instance_state_dir().join("default");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(state.join("slot0.llamastate"), "kv").expect("slot file");
+    let config = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&config).expect("engine config dir");
+    std::fs::write(
+        config.join("instances.ini"),
+        "[default]\nServerProfile = own\nPort = 8581\n",
+    )
+    .expect("record");
+    let mut service = FakeService::new();
+    service.state = UnitState::Active;
+    let mgr = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan());
+    let refused = mgr.remove_instance(&Caller(":1.42".into()), "default");
+    assert!(
+        refused.is_err(),
+        "SX1.8: a running instance is not removed: {refused:?}"
+    );
+    assert!(
+        state.join("slot0.llamastate").is_file(),
+        "SX1.8: its state folder is kept"
+    );
+}

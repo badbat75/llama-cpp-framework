@@ -9009,10 +9009,9 @@ pub(crate) fn manager_instance_crud_e2e() {
             POOL.as_bytes(),
             "the model profiles stay"
         );
-        assert_eq!(
-            std::fs::read(state.join("lan-2/keep.llamastate")).expect("snapshot"),
-            b"snapshot".to_vec(),
-            "the state directory stays: a later instance of the id finds its snapshots"
+        assert!(
+            !state.join("lan-2").exists(),
+            "the removed instance's state folder goes with it"
         );
         let got = records(&lines);
         assert_eq!(got.len(), 1, "one record for the remove: {got:?}");
@@ -29147,7 +29146,7 @@ pub(crate) fn s6c_20_unreadable_strata_record_refuses_each_verb_e2e() {
 }
 
 /// S6c.21: a Strata remove leaves llama.cpp's models.ini, the launch pair and instances.ini byte
-/// for byte, and keeps Strata's state folder for the id, as llama.cpp's remove keeps its state.
+/// for byte.
 #[cfg(test)]
 pub(crate) fn s6c_21_strata_remove_leaves_llama_files_and_state_alone_e2e() {
     let _tree = s6c_tree(false);
@@ -29164,8 +29163,6 @@ pub(crate) fn s6c_21_strata_remove_leaves_llama_files_and_state_alone_e2e() {
     for (i, file) in llama_files.iter().enumerate() {
         std::fs::write(file, format!("llama file {i}\n")).expect("llama.cpp file");
     }
-    let state = crate::paths::instance_state_dir().join("aaaaaaaa");
-    std::fs::create_dir_all(&state).expect("state folder");
     let before: Vec<Vec<u8>> = llama_files
         .iter()
         .map(|f| std::fs::read(f).expect("read llama.cpp file"))
@@ -29183,10 +29180,6 @@ pub(crate) fn s6c_21_strata_remove_leaves_llama_files_and_state_alone_e2e() {
         .map(|f| std::fs::read(f).expect("read llama.cpp file"))
         .collect();
     assert_eq!(after, before, "S6c.21: llama.cpp's files are unchanged");
-    assert!(
-        state.is_dir(),
-        "S6c.21: Strata's state folder for the id is kept"
-    );
 }
 
 /// S6c.22: a caller without `control` is refused a Strata start, stop and remove, and one without

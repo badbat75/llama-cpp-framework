@@ -6694,13 +6694,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// Removes the instance `id`: its unit, the
     /// whole pair it renders (`models@<id>.ini` beside `launch@<id>.ini`) with
-    /// the `applied` record its launch left in its state folder, and its record
-    /// section, in that order, the record last (IP3c: the pair is ONE state, so
-    /// the removal takes both of its files, and a recreation of the id starts
-    /// with no record of the pair the old install applied). The server profile
-    /// it runs, the pool, its state directory with the snapshots it holds and
-    /// every other instance's pair stay. The checks answer before anything is
-    /// removed:
+    /// the `applied` record its launch left, its default state folder
+    /// `state/<id>` (a failure to remove it is [`ManagerError::Io`] with the
+    /// record kept for a retry), and its record section, in that order, the
+    /// record last (IP3c: the pair is ONE state, so the removal takes both of
+    /// its files, and a recreation of the id starts with no record of the pair
+    /// the old install applied). The server profile it runs, the pool, a state
+    /// folder a profile's own `StateDir` names elsewhere and every other
+    /// instance's pair stay. The checks answer before anything is removed:
     /// the id rule ([`ManagerError::InvalidId`], before any path), the record
     /// read with [`read_record`] (a record that cannot be read is
     /// [`ManagerError::Io`], one with no section of the id
@@ -6750,7 +6751,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .map_err(ManagerError::Service)?;
             // The record of what the last launch applied (IP3c), and for llama.cpp the whole
             // pair. A file missing is the removal already done. A Strata instance has no
-            // llama.cpp pair: its render is the unit's, in the runtime folder.
+            // llama.cpp pair: its render is the unit's, in the runtime folder. Then the
+            // instance's default state folder, for both engines (the learnt expert profile,
+            // the engine's cache, its log): a link in its place is unlinked, never followed,
+            // and a profile's own `StateDir` elsewhere is never touched. A failure refuses the
+            // removal with the record kept, as a pair file's does, so the next one finishes it.
             let mut pair = Vec::new();
             pair.extend(applied_file(id));
             if engine == Engine::LlamaCpp {
@@ -6763,6 +6768,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     done => done.map_err(io),
                 }?;
             }
+            let state = crate::paths::instance_state_dir().join(id);
+            match std::fs::symlink_metadata(&state) {
+                Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&state),
+                Ok(_) => std::fs::remove_file(&state),
+                Err(e) => Err(e),
+            }
+            .or_else(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })
+            .map_err(io)?;
             pai_core::ini::delete_section(&dir.join(INSTANCES_FILE), id).map_err(io)?;
             // BLs4: the instance is gone, so the reason cached for it goes
             // with it: the map holds one entry per instance the record lists.

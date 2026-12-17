@@ -6118,6 +6118,78 @@ fn sa1_5_removing_a_stopped_strata_instance_removes_its_applied() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder() {
+    isolated(
+        "tests::sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder",
+        strata_launch_e2e::sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_2_removing_an_instance_keeps_another_instances_state_folder() {
+    isolated(
+        "tests::sx1_2_removing_an_instance_keeps_another_instances_state_folder",
+        strata_launch_e2e::sx1_2_removing_an_instance_keeps_another_instances_state_folder_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_3_a_symlinked_state_folder_is_not_followed() {
+    isolated(
+        "tests::sx1_3_a_symlinked_state_folder_is_not_followed",
+        strata_launch_e2e::sx1_3_a_symlinked_state_folder_is_not_followed_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_4_a_missing_state_folder_is_no_error() {
+    isolated(
+        "tests::sx1_4_a_missing_state_folder_is_no_error",
+        strata_launch_e2e::sx1_4_a_missing_state_folder_is_no_error_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_5_removing_a_stopped_llama_instance_removes_its_state_folder() {
+    isolated(
+        "tests::sx1_5_removing_a_stopped_llama_instance_removes_its_state_folder",
+        strata_launch_e2e::sx1_5_removing_a_stopped_llama_instance_removes_its_state_folder_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_6_a_profiles_own_state_dir_survives_the_removal() {
+    isolated(
+        "tests::sx1_6_a_profiles_own_state_dir_survives_the_removal",
+        strata_launch_e2e::sx1_6_a_profiles_own_state_dir_survives_the_removal_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_7_a_state_folder_that_cannot_be_deleted_keeps_the_record() {
+    isolated(
+        "tests::sx1_7_a_state_folder_that_cannot_be_deleted_keeps_the_record",
+        strata_launch_e2e::sx1_7_a_state_folder_that_cannot_be_deleted_keeps_the_record_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sx1_8_a_running_instances_state_folder_is_kept() {
+    isolated(
+        "tests::sx1_8_a_running_instances_state_folder_is_kept",
+        strata_launch_e2e::sx1_8_a_running_instances_state_folder_is_kept_phase,
+    );
+}
+
 // ── HYG: test hygiene, the Strata records come from the redirect (service_tests.rs) ──
 #[test]
 fn hyg_1_status_reads_the_redirected_strata_record() {

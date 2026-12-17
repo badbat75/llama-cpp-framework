@@ -8002,6 +8002,12 @@ becomes the instances' reach. What the user does: keep models in the shared fold
 place), or grant read to the group `private-ai` on their own folder. The refusal is the existing
 not-found or unreadable answer for that path.
 
+Accepted limit, until this design lands (reviewer, 2026-12-17): the instance removal deletes the default state folder
+`state/<id>` as root (`remove_instance`), unlinking a link in `<id>`'s place, but the engine's account `private-ai` owns
+the state root, so a compromised engine could swap an ancestor (`state` itself) for a link that root's removal would
+follow. The manager without root removes it as an account with no more reach than the engine's, which closes it; until
+then it needs a compromised engine and a `pai` member's removal of a stopped instance.
+
 #### Windows
 
 **The account.** The virtual account `NT SERVICE\private-ai-manager` (the service's own SID, no
