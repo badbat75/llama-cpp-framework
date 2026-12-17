@@ -4,6 +4,22 @@ pub(crate) mod fakes {
     use super::super::*;
     use std::sync::Mutex;
 
+    /// `manager` reading and writing the engine config folders from two fresh empty folders,
+    /// never the real `/etc/llama.cpp` and `/etc/strata`: for a unit test that builds a manager
+    /// without the data-root redirect. The folders live for the process.
+    pub fn handed<S: ServiceControl, A: Authority, R: Resolver>(
+        manager: Manager<S, A, R>,
+    ) -> Manager<S, A, R> {
+        let folder = |name: &str| {
+            tempfile::Builder::new()
+                .prefix(name)
+                .tempdir()
+                .expect("engine config folder")
+                .keep()
+        };
+        manager.with_engine_dirs(folder("handed-llama-"), folder("handed-strata-"))
+    }
+
     /// One recorded call to the service manager.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Call {
@@ -28518,6 +28534,42 @@ fn seam_instances_lists_the_handed_strata_record() {
         rows.iter()
             .map(|row| (&row.id, &row.engine))
             .collect::<Vec<_>>()
+    );
+}
+
+/// SEAM guard (hermeticity), listing: the `server_profile` of a Strata row of `instances` is the
+/// one the handed pool names. Both the id and the server profile name are fresh, so only the
+/// handed folder holds them: a row without the profile read it through `paths::instance_server_profile_of`,
+/// which resolves the production `/etc/strata`. Reads only.
+#[test]
+fn seam_instances_names_the_handed_strata_server_profile() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    std::fs::write(
+        strata.path().join("instances.ini"),
+        "[7d7d7d7d]\nInstanceProfile = seamsp\nPort = 23632\nBind = localhost\nEngine = strata\n",
+    )
+    .expect("Strata record");
+    std::fs::write(
+        strata.path().join("instance-profiles.ini"),
+        "[seamsp]\nServerProfile = seamsrv\n",
+    )
+    .expect("Strata instance profiles");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let row = m
+        .instances()
+        .into_iter()
+        .find(|row| row.id == "7d7d7d7d")
+        .expect("the handed Strata row is listed");
+    assert_eq!(
+        row.server_profile.as_deref(),
+        Some("seamsrv"),
+        "SEAM: the server profile comes from the handed pool, not from /etc/strata"
     );
 }
 

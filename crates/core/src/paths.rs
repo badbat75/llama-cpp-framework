@@ -420,7 +420,11 @@ pub fn instance_server_profile(id: &str) -> Option<String> {
 /// (`engine_config_dir_of`): Strata's `instances.ini` and `instance-profiles.ini` for Strata
 /// (S6d1, `ARCHITECTURE.md`, "S6d decisions" 1).
 pub fn instance_server_profile_of(engine: Engine, id: &str) -> Option<String> {
-    let dir = engine_config_dir_of(engine);
+    instance_server_profile_in(&engine_config_dir_of(engine), id)
+}
+
+/// [`instance_server_profile_of`] over the config folder `dir` itself.
+pub fn instance_server_profile_in(dir: &std::path::Path, id: &str) -> Option<String> {
     let record = crate::ini::read_all(&dir.join("instances.ini"));
     let section = record.iter().find(|s| s.id == id)?;
     let named = |keys: &std::collections::BTreeMap<String, String>, key: &str| {

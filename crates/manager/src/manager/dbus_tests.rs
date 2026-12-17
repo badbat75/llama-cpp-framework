@@ -5377,14 +5377,14 @@ fn gw2b_the_key_as_verbs_over_dbus_refuse_any_other_sender() {
 #[test]
 fn gw2b_the_plain_key_verbs_over_dbus_refuse_an_unauthorized_caller() {
     use super::super::service::fakes::{
-        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+        handed, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
     };
     let core = Arc::new(
-        Manager::new(
+        handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(false).bff(&Caller(BFF.into())),
             FakeResolver::lan(),
-        )
+        ))
         .with_group(FakeGroup::new())
         .with_passwords(FakePasswords::new()),
     );

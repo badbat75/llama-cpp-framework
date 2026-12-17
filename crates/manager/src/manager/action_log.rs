@@ -166,7 +166,7 @@ pub fn manager_log_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::service::fakes::{FakeAuthority, FakeResolver, FakeService};
+    use crate::manager::service::fakes::{handed, FakeAuthority, FakeResolver, FakeService};
     use crate::manager::service::{Caller, Manager, ManagerError};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Barrier, Mutex};
@@ -394,11 +394,11 @@ mod tests {
         let desktop = Caller(":1.42".into());
 
         let buf = std::sync::Arc::new(Mutex::new(Vec::<u8>::new()));
-        let m = Manager::new(
+        let m = handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(true),
             FakeResolver::lan(),
-        )
+        ))
         .with_log(WriterLog::new(std::sync::Arc::clone(&buf)));
         assert_eq!(m.stop(&desktop, "default"), Ok(()));
         let text = {
@@ -411,11 +411,11 @@ mod tests {
         );
 
         let file = dir.path().join("logs").join(LOG_FILE);
-        let m = Manager::new(
+        let m = handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(true),
             FakeResolver::lan(),
-        )
+        ))
         .with_log(FileActionLog::new(&file));
         assert_eq!(m.stop(&desktop, "default"), Ok(()));
         assert_eq!(
@@ -525,11 +525,11 @@ mod tests {
         let desktop = Caller(":1.42".into());
 
         // The call that runs: its record is lost, the stop stands.
-        let m = Manager::new(
+        let m = handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(true),
             FakeResolver::lan(),
-        )
+        ))
         .with_log(FileActionLog::new(&path));
         assert_eq!(
             m.stop(&desktop, "default"),
@@ -538,11 +538,11 @@ mod tests {
         );
 
         // The call that is refused: the lost record does not change the answer.
-        let m = Manager::new(
+        let m = handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(false),
             FakeResolver::lan(),
-        )
+        ))
         .with_log(FileActionLog::new(&path));
         assert_eq!(
             m.stop(&desktop, "default"),

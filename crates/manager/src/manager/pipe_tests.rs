@@ -1,3 +1,4 @@
+use super::super::service::fakes::handed;
 /// E2E-free tests: nothing here reaches `paths::` (the requests are refused
 /// before the core reads a file, or ask only a fake), so they are plain
 /// `#[test]`s. The round trips through the files are the e2e phase in
@@ -21,8 +22,12 @@ fn core_in(state: UnitState, allow: bool) -> Arc<Core> {
     let mut service = FakeService::new();
     service.state = state;
     Arc::new(
-        Manager::new(service, FakeAuthority::new(allow), FakeResolver::lan())
-            .with_group(crate::manager::service::fakes::FakeGroup::new()),
+        handed(Manager::new(
+            service,
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        ))
+        .with_group(crate::manager::service::fakes::FakeGroup::new()),
     )
 }
 
@@ -1256,8 +1261,12 @@ fn a_service_failure_carries_its_message() {
     let mut service = FakeService::new();
     service.failing = vec!["default".into()];
     let c = Arc::new(
-        Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
-            .with_group(crate::manager::service::fakes::FakeGroup::new()),
+        handed(Manager::new(
+            service,
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        ))
+        .with_group(crate::manager::service::fakes::FakeGroup::new()),
     );
     let (result, replies) = serve(
         &c,
@@ -3321,11 +3330,11 @@ fn bl2_node_interfaces_are_answered_over_the_pipe_in_the_shape() {
         ]
     };
     let core = Arc::new(
-        Manager::new(
+        handed(Manager::new(
             FakeService::new(),
             FakeAuthority::new(true),
             FakeResolver::lan(),
-        )
+        ))
         .with_group(crate::manager::service::fakes::FakeGroup::new())
         .with_interfaces(machine),
     );
@@ -3524,11 +3533,11 @@ fn sd1_the_pipe_answers_the_run_beside_the_reason() {
     ));
     *service.invocation.lock().unwrap() = Some("run-1".into());
     let c = Arc::new(
-        Manager::new(
+        handed(Manager::new(
             service,
             crate::manager::service::fakes::FakeAuthority::new(true),
             crate::manager::service::fakes::FakeResolver::lan(),
-        )
+        ))
         .with_group(crate::manager::service::fakes::FakeGroup::new()),
     );
     let (result, replies) = serve(
@@ -3557,11 +3566,11 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
         "bind: address already in use".into(),
     ));
     let c = Arc::new(
-        Manager::new(
+        handed(Manager::new(
             service,
             crate::manager::service::fakes::FakeAuthority::new(true),
             crate::manager::service::fakes::FakeResolver::lan(),
-        )
+        ))
         .with_group(crate::manager::service::fakes::FakeGroup::new()),
     );
     let (_, replies) = serve(

@@ -1959,9 +1959,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// Strata config folders `llama` and `strata`, in place of the production folders
     /// ([`crate::paths::engine_config_dir_of`]): the manager's own reads and writes of those
     /// folders go through them. The launch-time resolvers that read through other global paths
-    /// (`profile_file_of`, `assignment_files`, `engine_has_rocm`, `render_of_id`, `launch_render`,
-    /// and the Strata server profile of `instances()` via `paths::instance_server_profile_of`)
-    /// still read the production folders.
+    /// (`profile_file_of`, `assignment_files`, `engine_has_rocm`, `render_of_id` and
+    /// `launch_render`) still read the production folders.
     pub fn with_engine_dirs(
         mut self,
         llama: std::path::PathBuf,
@@ -6949,8 +6948,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             })
             .map(|section| {
                 let port = section_port(section).unwrap_or(0);
-                let server_profile =
-                    crate::paths::instance_server_profile_of(Engine::Strata, &section.id);
+                let server_profile = crate::paths::instance_server_profile_in(
+                    &self.engine_dir(Engine::Strata),
+                    &section.id,
+                );
                 InstanceInfo {
                     profile_tags: strata_profile_tags(&self.dirs(), server_profile.as_deref()),
                     server_profile,
