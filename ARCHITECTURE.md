@@ -27,6 +27,7 @@ user (2026-11-15, revised 2026-11-21 and 2026-11-22), not built.
   API client ──HTTP──> pai-gateway ──HTTP──> the instances        v
                          (GatewayConfig from the manager)  the engine's instance files
   pai-bff ──unix socket──> pai-manager observer ──> the journal (Linux)
+  pai-bff ──unix socket──> pai-gateway's routing table (Linux; designed, GS111)
 ```
 
 | Component | What it is | Runs as | Guide |
@@ -75,7 +76,9 @@ Designed, not built: Strata as a second engine of the same manager (`strata@<id>
   `private-ai-bff`, the peer checked by `SO_PEERCRED`; each request names the signed-in user, answered
   only while that user is in `pai` ("The observer (Linux)").
 - **The gateway**: OpenAI-shaped HTTP for API clients, a bearer key unless the node holds none ("No
-  key, no header"); it pulls `GatewayConfig` from the manager every 5 s.
+  key, no header"); it pulls `GatewayConfig` from the manager every 5 s. Designed (GS111): a second,
+  local socket `/run/private-ai-gateway/admin.sock` answering the bff alone (`SO_PEERCRED`) its routing
+  table for the web UI's synopsis ("The routing synopsis for the web UI").
 - **The instance files**: written only by the manager, read by the instances and through the manager by
   its clients; each file, its writer, readers and mode: [DATA-MODEL.md](DATA-MODEL.md#21-where-each-file-is-who-writes-it-who-reads-it).
 
@@ -4280,6 +4283,134 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 - Token counts (`usage`'s and the `timings`' `_n` fields) are read only as JSON integers: a count written otherwise (`5.0`, `-3`, `1e30`) is absent, from the log as from the counters (decided 2026-12-12). Only the `*_ms` timings are read as floats, and one that is negative or not finite moves no counter (a counter only grows; a lying backend must not make one fall or print `inf`).
 - `/metrics` follows the order of the checks as every route: 503 before the first answer, then the key. `backend_up` has a series per `running` backend of the installed answer; `in_flight` one per backend that ever held a place, gone ones kept until the restart as the other series.
 
+### The routing synopsis for the web UI (GS111, `PLAN.md` step 39, user 2026-12-18): designed, not built
+
+The user (2026-12-18): Settings > Gateway shows each path the gateway offers, the models on it and the instances that
+serve them, "in near real time" (`fe/briefs/111-gateway-synopsis.md`, `111b-gateway-synopsis-live.md`). The user was
+away and asked the team to decide: every choice below is the architect's, to be reviewed.
+
+**What exists.** The verdict lives only in the gateway's memory: `Table` (the source's answer and the health per row,
+`crates/gateway/src/lib.rs`), `Table::routable` and `Shared::listed` (what `GET /v1/models` lists), `probe::Health`
+(`Class` unknown, up, down; the names of the last good probe). The manager knows what each instance should serve and its
+state, never up, down or listed. `/metrics` has `backend_up` only, behind a key. The bff reaches the gateway today only
+through the manager (the unit and the keys: `crates/bff/src/node.rs`); it holds no API key. The bff already reads one
+local service over a unix socket with the pipe's framing: the observer (`crates/bff/src/observer.rs` `converse`).
+
+**Options for how the bff gets the table.**
+
+| | **(a) A local admin socket on the gateway (taken)** | (b) The gateway pushes to the manager | (c) The manager probes itself | (d) A keyless loopback TCP listener | (e) The client listener, with a key |
+| --- | --- | --- | --- | --- | --- |
+| Shape | `/run/private-ai-gateway/admin.sock`, one request, one frame | a new verb, the manager keeps the last table, the bff reads it `As` | the manager joins `GatewayConfig` with its own `/v1/models` probes | one more port, a route with no key | the bff calls `/metrics` or a new route with a key |
+| Verdict | the gateway's own, the same function `/v1/models` uses | the gateway's, one push old | a second verdict that can disagree with the gateway's | the gateway's | the gateway's |
+| Cost | one listener task, a unit line, a bff client that exists (`converse`) | a protocol bump, both transports, state in a manager that keeps none | HTTP from root, a second probe loop; rejected already for the gateway itself ("The service", option C) | rejected for metrics ("Metrics": any local account, a local proxy is the loopback too) | the bff holding a key, which the keys' design never gives it |
+| Later (director) | the bff on the gateway's machine only; with step 14 the director relays it | carries over | carries over | | |
+
+(a) is the smallest that gives the gateway's own verdict. Step 14 (a gateway on another machine) can wait: then the
+director, which already pulls from it, relays the same answer.
+
+**The socket.**
+- `/run/private-ai-gateway/admin.sock`, created by the gateway itself before it serves; the unit gains
+  `RuntimeDirectory=private-ai-gateway` (mode 0755 by default, owned by `User=`, removed when the unit stops:
+  [systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)). A file left at the path
+  is removed first. The path is injectable for tests (a parameter of `serve_set`'s caller, as the observer's is the bff's).
+- **Not a systemd `.socket` unit**: a listening socket unit starts its service on incoming traffic
+  ([systemd.socket(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html)), so the bff's poll
+  would start a gateway the administrator switched off.
+- **Mode 0666, the gate is the peer's uid.** Connecting needs write permission on the socket
+  ([unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)); a group gate would need the gateway to chown to
+  `private-ai-bff` (a capability it does not have) or the bff unit to name the gateway's group as
+  `SupplementaryGroups=` (a group that exists only while `-gateway` is installed; preference: never tie the bff's start
+  to another package). So every connection is checked with `SO_PEERCRED` (unix(7): the credentials at `connect`): served
+  only when the uid is `private-ai-bff`'s (looked up at each connection, as `is_bff_uid`) and not 0; else closed with no
+  frame. An unknown bff account refuses everyone (fails closed).
+- **Framing**: the manager pipe's (u32 little-endian length, JSON, `pai_core::client::pipe::{read_frame, write_frame}`).
+  One request frame of at most 1 KiB, `{"read": "routes"}`, read within 2 s; one answer frame carrying `"done": true`;
+  then the close. At most 4 connections served at once, a fifth closed at accept. Errors are one frame
+  `{"error": <word>, "done": true}`: `not-ready` (no answer from the source since the start), `unknown-read`. No
+  version field: the bff and the gateway ship at one framework version; an older gateway has no socket and reads as
+  unreachable.
+- **The answer**, built under one table lock (as `listed`), from the last pull and the last probes, no probe of its own:
+
+```json
+{"done": true,
+ "paths": [{"path": "/v1", "endpoints": ["/v1/chat/completions", "/v1/completions", "/v1/responses",
+                                          "/v1/embeddings", "/v1/rerank", "/v1/models"]}],
+ "available": ["Qwen3-Embedding-0.6B-Q8_0", "Swift-Qwen4-35B-A3B-Q8_K_XL"],
+ "backends": [{"name": "strata-0f902a3d", "state": "running", "health": "up",
+               "models": [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL", "listed": true, "routed": true}]}]}
+```
+
+  `endpoints`: `RELAY_ROUTES` then `MODELS_ROUTE` (`router.rs`), the path `/v1` a constant beside them, never a copy.
+  `available`: `Shared::listed()`, exactly what `GET /v1/models` lists now. Per row of the source's answer, every state:
+  `state` the source's word; `health` the `Class` of the row's health at the row's address, `unknown` when there is
+  none or it is at another address; per model the source names for the row, `listed` (up, and its last good probe lists
+  the name) and `routed` (the name is in `Table::routable`). Never an address, a key, a hash, `keyless`, the revision,
+  ranks, load, affinity or metrics.
+
+**The bff: `GET /api/gateway/routes`.** A peeked read (the idle deadline does not move), one bound for the whole read,
+`MANAGER_TIMEOUT` (5 s):
+1. No session: 401 `session-required`, nothing asked.
+2. The socket (2 s, through `observer::converse` or a copy of its gather with one frame): no socket, a refused or
+   closed connect, the bound passed, or `not-ready`: 503 `gateway-unreachable` (new key). Any other error frame or an
+   answer of another shape: 502 `client-other`.
+3. The manager's `instances()` as the bff's own account (`connect(None)`, the read `GET /api/instances` uses): its
+   failures as that route maps them (503 `client-unavailable`, 502 `client-other`; the bound passed, as the other reads).
+4. The join, by the row name: `pai_core::gateway_cfg` gains `row_name(engine, id)` and `row_of(name) -> (engine, id)`,
+   the two prefixes beside `STRATA_ROW_PREFIX` (the manager's private `ROW_PREFIX` moves there, and `gateway.rs` names
+   rows through `row_name`), so naming and parsing are one rule. A row whose name does not parse or whose id the manager
+   no longer lists is left out (gone within the last pull). Each instance: `id`, `engine`, `label` and `port` from the
+   manager's row, as `GET /api/instances` gives them; `state` the gateway's word in the instance list's words
+   (`running` `active`, `stopped` `inactive`, `starting` `activating`, `stopping` `deactivating`, `failed` `failed`);
+   `health`, `listed`, `routed` from the gateway. `models`: every name a kept row names, once, in name order, each with
+   `available` (in the gateway's `available`) and its instances, llama.cpp rows first, then the others, each in the
+   manager's row order.
+
+The designer's shape is adopted as is. Two amendments to brief 111 section 2: **no 403** (the read asks no `As` verb:
+the data is what `GET /api/instances` and `GET /api/gateway/enabled` already show a session, and neither re-checks
+`pai`; a user removed from `pai` keeps it until the session's idle deadline, as on those pages), and **422
+`gateway-not-installed` only on Windows** (no gateway package there; the route asks nothing). On Linux a gateway not
+installed and one stopped look alike to the socket, so both are 503 `gateway-unreachable`; the page knows installed
+and running from the unit's read, which it polls anyway and which gates this one (GS111.2). The fe's 403 and 422
+branches stay, harmless.
+
+**The state's source.** The gateway's copy (at most one pull, 5 s, behind the manager), not a `Status` call per
+instance: the line and the verdict then come from one snapshot, so the page never reads "Running" beside a verdict made
+while the instance was stopped, and a poll costs one manager call, not one per instance. A start shows within the pull
+plus the probe the pull triggers at once (`due_rows`), as GS111.21 states.
+
+**No protocol change**: the manager's `PROTOCOL` stays 25; `GatewayConfig` is unchanged. The socket is the gateway's
+own interface, not the manager's. **No DATA-MODEL change**: no entity, id or file; the socket is a runtime endpoint
+under `/run`, removed at the unit's stop.
+
+**Trust and failure** (the row in "Trust boundaries" below): a local account other than the bff gets a closed
+connection; a flood of connects costs the gateway an accept and a close each, at most 4 served at once, on a task
+apart from the client listeners and the driver; the table lock is held as long as `GET /v1/models` holds it. A
+compromised bff learns nothing the manager's open reads do not give it. A compromised gateway can show a false
+synopsis, which is less than the misrouting it can already do. The gateway down, stopping or not yet answered:
+503, the page keeps the last list and its stale line (GS111.18).
+
+**Slices (each test first, in order).**
+- **GS111g1, the table's synopsis** (`pai-core`, `pai-gateway`, `pai-manager` for the prefix move): `row_name` and
+  `row_of`; `Shared::synopsis()` answering the JSON above. Done when unit tests show: `not-ready` before the first
+  answer; a running row up and listing the name is `listed` and `routed` and the name is `available`; the same row up
+  without the name (the rename) is `listed: false`, `routed: false`; before its first probe `unknown`; after two failed
+  probes `down`; a stopped row `unknown` with its names; a row at a new address `unknown`; `available` equals what
+  `GET /v1/models` lists in every case; the endpoints equal `RELAY_ROUTES` plus `MODELS_ROUTE`; no `address` or key in
+  the text. The manager's gateway tests stay green with the moved prefix.
+- **GS111g2, the socket** (`pai-gateway`, `xtask` unit): served beside the driver at an injected path; the peer rule a
+  pure function (`admits(peer, bff)`: equal and not root; an unknown bff refuses). Done when: a test connecting as its
+  own uid (injected as the bff's) gets the answer frame; another uid injected gets a close with no frame; `unknown-read`
+  for another request; a stale file at the path is replaced; the socket's mode is 0666; the fifth concurrent
+  connection is closed; the unit text has `RuntimeDirectory=private-ai-gateway` (`system_files.rs` test).
+- **GS111b1, the bff route** (`pai-bff`), with a test socket thread and the fake manager: 401 without a session and
+  nothing asked; 200 with the join (label, port, engine, state mapped, llama.cpp rows first, an unknown id left out,
+  `available` from the gateway); 503 `gateway-unreachable` for no socket and for `not-ready`; 502 `client-other` for a
+  bad frame; the manager down, 503 `client-unavailable`; the read leaves the idle deadline where it was; Windows 422
+  `gateway-not-installed` type-checked.
+- **GS111a, GS111b**: the web UI as the briefs say, against the route (the fe's type guard ignores extra fields).
+- Docs after: `crates/bff/README.md` (the route), `fe/briefs/api-contract.md`, `crates/README.md` "The gateway" (the
+  socket), the drawn views (a socket from the bff to the gateway).
+
 ### Trust boundaries
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
@@ -4288,6 +4419,7 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 | Gateway to a backend | The address the source gave | A lying server sees prompts, never a key; on another node's wire, prompts in clear until step 14 decides | 502 |
 | Gateway to the manager | Its OS account (`is_gateway`) | A compromised gateway: read hashes, addresses, prompts in flight; ask for marked instances, decided by the manager; no administrator right, no other call | `NotAuthorized`; no first answer: 503 |
 | Gateway to the director (step 14) | mTLS, the gateway's own certificate | The same; the director can send clients' prompts anywhere, as it governs the nodes | handshake refused |
+| bff to the gateway's admin socket (GS111, designed) | `SO_PEERCRED`: the peer's uid is `private-ai-bff`'s, not root | Another local account: a connect closed with no frame. A compromised bff: the names, states and health the instance list already shows. A compromised gateway: a false synopsis (it can misroute anyway) | the peer closed; an unknown bff uid refuses every peer; no answer from the source yet is `not-ready` |
 | Administrator to keys | The session or polkit / the pipe token, group `pai` | Create keys, recorded with their name | refused, recorded |
 | Client to an instance's own port | **Nobody** (the user's decision) | Everything: the gateway is a gate only for instances on `127.0.0.1`, or behind a firewall for other nodes | no |
 
