@@ -169,7 +169,9 @@ Decided with the user on 2026-11-14.
   "Prepare for Strata". Both open one in-place card that scans the file and shows what Strata found, what is missing
   (Prepare disabled, with the reason as text), two switches (draft layer on, picture reader), what will be written and
   the new profile's name. The job is a row of the Download panel (phase, cancel, discard), mounted also on those two
-  pages. The draft vocabulary is never shown. The delete of the llama.cpp copy (S8d8) has its place after the done
+  pages. A done Strata row also shows once per page load for a job that ended while the user was away (brief 106.11).
+  The card is the Download panel's box with no shadow; each found file is its name, then role and size muted under it
+  (brief 106a). The draft vocabulary is never shown. The delete of the llama.cpp copy (S8d8) has its place after the done
   row's links.
 
 ### 2.3 Navigation
