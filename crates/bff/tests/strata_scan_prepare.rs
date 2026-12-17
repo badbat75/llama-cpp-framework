@@ -620,6 +620,7 @@ async fn a_strata_row_carries_its_engine_phase_and_shadow() {
             engine: "strata".to_string(),
             phase: Some("Writing the pack".to_string()),
             shadow: Some("strata-inst/qwen-strata".to_string()),
+            source: Some("swift".to_string()),
         }]),
         ..Fixture::default()
     };
@@ -631,6 +632,62 @@ async fn a_strata_row_carries_its_engine_phase_and_shadow() {
     assert_eq!(row["engine"], "strata", "{}", reply.body);
     assert_eq!(row["phase"], "Writing the pack", "{}", reply.body);
     assert_eq!(row["shadow"], "strata-inst/qwen-strata", "{}", reply.body);
+}
+
+/// S8d8a: a Strata row names the llama.cpp model profile its prepare started from, as `source`.
+#[tokio::test]
+async fn a_strata_row_names_the_llama_profile_it_started_from() {
+    let fixture = Fixture {
+        downloads: Ok(vec![DownloadJob {
+            job: "dl00000004".to_string(),
+            name: "qwen-strata".to_string(),
+            repo: "unsloth/Qwen4".to_string(),
+            state: DownloadState::Running,
+            done: 0,
+            total: 0,
+            profile: None,
+            error: None,
+            engine: "strata".to_string(),
+            phase: None,
+            shadow: None,
+            source: Some("swift".to_string()),
+        }]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.send(Method::GET, DOWNLOADS, Some(&cookie), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let row = &reply.json()["jobs"][0];
+    assert_eq!(row["source"], "swift", "{}", reply.body);
+}
+
+/// S8d8a: a Strata row whose source the job no longer has answers `source` null.
+#[tokio::test]
+async fn a_strata_row_without_a_source_answers_null() {
+    let fixture = Fixture {
+        downloads: Ok(vec![DownloadJob {
+            job: "dl00000005".to_string(),
+            name: "qwen-strata".to_string(),
+            repo: "unsloth/Qwen4".to_string(),
+            state: DownloadState::Running,
+            done: 0,
+            total: 0,
+            profile: None,
+            error: None,
+            engine: "strata".to_string(),
+            phase: None,
+            shadow: None,
+            source: None,
+        }]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.send(Method::GET, DOWNLOADS, Some(&cookie), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let row = &reply.json()["jobs"][0];
+    assert_eq!(row.get("source"), Some(&json!(null)), "{}", reply.body);
 }
 
 // ── The contract's pins, beyond the first set ─────────────────────────────

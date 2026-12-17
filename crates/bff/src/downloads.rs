@@ -255,7 +255,8 @@ fn start_request(body: &Value) -> Option<StartRequest> {
 /// One job of the list: `state` as the contract's word, `profile` the model
 /// profile a done job created, `error` the refusal its failure carries or the
 /// manager's text as `download-failed`, `engine` the engine the job prepares for,
-/// `phase` and `shadow` a Strata job's step and Shadow (S8d5), null for llama.cpp.
+/// `phase` and `shadow` a Strata job's step and Shadow (S8d5), null for llama.cpp; `source` the
+/// llama.cpp profile a Strata prepare started from (S8d8a), null for none.
 fn job_json(job: &DownloadJob) -> Value {
     json!({
         "job": job.job,
@@ -269,6 +270,7 @@ fn job_json(job: &DownloadJob) -> Value {
         "engine": job.engine,
         "phase": job.phase,
         "shadow": job.shadow,
+        "source": job.source,
     })
 }
 

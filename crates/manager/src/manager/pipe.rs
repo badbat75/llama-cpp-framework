@@ -115,7 +115,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// "Strata as the second engine", (8) decision 12): a file a Strata model profile names is kept,
 /// never removed nor refused, and named back in a new `kept` list (the pipe's top-level `kept`,
 /// the bus's sixth `as` row); the reply's other fields are unchanged.
-pub const PROTOCOL: u32 = 21;
+/// 22 carries the S8d8a change of the `Downloads` rows (ARCHITECTURE.md "Strata as the second
+/// engine", (8)): each row gains `source`, the llama.cpp model profile a Strata prepare started
+/// from (the pipe's `source`, the bus's twelfth string, `null` or empty for none); no verb changes.
+pub const PROTOCOL: u32 = 22;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1326,6 +1329,7 @@ where
                         "engine": row.engine,
                         "phase": row.phase,
                         "shadow": row.shadow,
+                        "source": row.source,
                     }))
                     .collect::<Vec<_>>())
             }),

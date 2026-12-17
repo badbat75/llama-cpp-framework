@@ -719,6 +719,7 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
                 engine: "llama.cpp".to_string(),
                 phase: None,
                 shadow: None,
+                source: None,
             },
             DownloadJob {
                 job: "dl00000002".to_string(),
@@ -732,6 +733,7 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
                 engine: "llama.cpp".to_string(),
                 phase: None,
                 shadow: None,
+                source: None,
             },
         ]),
         ..Fixture::default()
@@ -747,12 +749,14 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
                 "job": "dl00000001", "state": "running", "name": "qwen4-35b",
                 "repo": "ggml-org/Qwen4-35B-A3B-GGUF", "done": 13_207_024_435u64,
                 "total": 52_613_349_376u64, "profile": null, "error": null,
-                "engine": "llama.cpp", "phase": null, "shadow": null
+                "engine": "llama.cpp", "phase": null, "shadow": null,
+                "source": null
             },
             {
                 "job": "dl00000002", "state": "done", "name": "tiny", "repo": "r/tiny",
                 "done": 10, "total": 10, "profile": "1ffa699d", "error": null,
-                "engine": "llama.cpp", "phase": null, "shadow": null
+                "engine": "llama.cpp", "phase": null, "shadow": null,
+                "source": null
             }
         ] }),
         "{}",
@@ -781,6 +785,7 @@ async fn a_failed_job_error_is_decoded_or_named_download_failed() {
         engine: "llama.cpp".to_string(),
         phase: None,
         shadow: None,
+        source: None,
     };
     let fixture = Fixture {
         downloads: Ok(vec![

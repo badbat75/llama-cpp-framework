@@ -3691,6 +3691,61 @@ fn cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs() {
     );
 }
 
+// S8d8a (fe/briefs/99b): the job row's source. The Strata phases live in `s8d3_strata_prepare.rs`.
+#[test]
+#[cfg(unix)]
+fn s8d8a_1_a_failed_prepare_row_names_its_source() {
+    isolated(
+        "tests::s8d8a_1_a_failed_prepare_row_names_its_source",
+        s8d3_strata_prepare::s8d8a_1_a_failed_prepare_row_names_its_source,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn s8d8a_2_a_done_prepare_row_names_its_source() {
+    isolated(
+        "tests::s8d8a_2_a_done_prepare_row_names_its_source",
+        s8d3_strata_prepare::s8d8a_2_a_done_prepare_row_names_its_source,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn s8d8a_3_pipe_row_carries_the_source() {
+    isolated(
+        "tests::s8d8a_3_pipe_row_carries_the_source",
+        s8d3_strata_prepare::s8d8a_3_pipe_row_carries_the_source,
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn s8d8a_4_dbus_row_carries_the_source() {
+    isolated(
+        "tests::s8d8a_4_dbus_row_carries_the_source",
+        s8d3_strata_prepare::s8d8a_4_dbus_row_carries_the_source,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn s8d8a_6_a_source_in_another_case_is_stored_canonical() {
+    isolated(
+        "tests::s8d8a_6_a_source_in_another_case_is_stored_canonical",
+        s8d3_strata_prepare::s8d8a_6_a_source_in_another_case_is_stored_canonical,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8a_5_a_llama_row_carries_no_source() {
+    isolated(
+        "tests::s8d8a_5_a_llama_row_carries_no_source",
+        cm3_download::s8d8a_5_a_llama_row_carries_no_source,
+    );
+}
+
 // CM6m (fe/briefs/48, section 4): the manager's changes for the bff's download routes.
 // Each phase runs as an isolated test here; the phases live in cm3_download.rs.
 #[test]

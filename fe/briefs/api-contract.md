@@ -819,12 +819,15 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
      "name": "qwen4-35b", "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
      "done": 13207024435, "total": 52613349376,
      "profile": "1ffa699d" | null, "error": {"key": string, "args": [string]} | null,
-     "engine": "llama.cpp" | "strata", "phase": string | null, "shadow": string | null}
+     "engine": "llama.cpp" | "strata", "phase": string | null, "shadow": string | null,
+     "source": string | null}
 
 - `done` and `total` are the whole job's bytes; `total` is 0 until the size is known.
 - `engine` the engine the job prepares for. A llama.cpp row carries `phase` and `shadow` null. A Strata
   row's `phase` is the last step title the job reported, as the manager's own words, and its `shadow` the
   Shadow the job adds (`<instance profile>/<model id>`), each null until it is known (S8d5).
+- `source` the llama.cpp model profile a Strata prepare started from, set when the prepare registers and
+  kept through its end (`failed` and `done` included); `null` for a llama.cpp row and for a row with none (S8d8a).
 - `profile` the id of the profile a `done` job created, else `null`.
 - `error` for a `failed` job, else `null`: a refusal the manager encoded is decoded to its key and
   args; any other text becomes `{"key": "download-failed", "args": [<the text>]}`.

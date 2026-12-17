@@ -1918,10 +1918,12 @@ fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
 /// the state's word (`running`, `done`, `failed`, `cancelled`), the bytes
 /// written and the total, the profile a done job created and the error of a
 /// failed one (`null` for neither), the profile name and the repository the
-/// job asked for (CM6m 1), and since S8d3 the engine, the phase and the Shadow
-/// (the last two `null` for none). A row missing one of them, or holding a value of
-/// no shape of it, is no answer, and a state word this protocol does not know
-/// is none either.
+/// job asked for (CM6m 1), since S8d3 the engine, the phase and the Shadow
+/// (the last two `null` for none), and since S8d8a the source profile (`null`
+/// for none). A row missing one of the first eight fields, or holding a value of
+/// no shape of it, is no answer; a row missing the engine, the phase, the Shadow
+/// or the source reads them as a llama.cpp row with none. A state word this
+/// protocol does not know is no answer either.
 fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
     let bad = || ClientError::Other(v.to_string());
     let rows = v.as_array().ok_or_else(&bad)?;
@@ -1960,6 +1962,10 @@ fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
                 Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
             },
             shadow: match row.get("shadow") {
+                None | Some(Value::Null) => None,
+                Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
+            },
+            source: match row.get("source") {
                 None | Some(Value::Null) => None,
                 Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
             },

@@ -109,6 +109,8 @@ pub struct DownloadRow {
     pub phase: Option<String>,
     /// S8d3: the Shadow a Strata job added (`<instance profile>/<model id>`), set with the profile.
     pub shadow: Option<String>,
+    /// S8d8a: the llama.cpp model profile a Strata prepare started from; none for a llama.cpp download.
+    pub source: Option<String>,
 }
 
 #[cfg(not(windows))]
@@ -134,6 +136,8 @@ struct JobInner {
     phase: Mutex<Option<String>>,
     /// S8d3: the Shadow a Strata job added.
     shadow: Mutex<Option<String>>,
+    /// S8d8a: the llama.cpp model profile a Strata prepare started from, set at its registration.
+    source: Mutex<Option<String>>,
 }
 
 /// One download job of the node: its state and progress behind atomics and
@@ -178,6 +182,7 @@ impl Job {
                 error: Mutex::new(None),
                 phase: Mutex::new(None),
                 shadow: Mutex::new(None),
+                source: Mutex::new(None),
             }),
         }
     }
@@ -197,6 +202,12 @@ impl Job {
     #[cfg(target_os = "linux")]
     pub(super) fn set_phase(&self, title: &str) {
         *self.inner.phase.lock().unwrap_or_else(|e| e.into_inner()) = Some(title.to_string());
+    }
+
+    /// S8d8a: names the llama.cpp model profile a Strata prepare started from, at its registration.
+    #[cfg(target_os = "linux")]
+    pub(super) fn set_source(&self, profile: &str) {
+        *self.inner.source.lock().unwrap_or_else(|e| e.into_inner()) = Some(profile.to_string());
     }
 
     /// Ends the job done, naming its profile and, when it added one, its Shadow. Both are set
@@ -250,6 +261,12 @@ impl Job {
             shadow: self
                 .inner
                 .shadow
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+            source: self
+                .inner
+                .source
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),

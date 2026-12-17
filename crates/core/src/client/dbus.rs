@@ -58,11 +58,12 @@
 //! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
 //! StartDownloadAs(s principal, s repo, s file, as sidecars, s name)
 //!                                   (the same reply)
-//! Downloads() -> a(ssttsssssss)  (job, state word, bytes done, bytes total,
+//! Downloads() -> a(ssttssssssss)  (job, state word, bytes done, bytes total,
 //!                            the profile a done job created, the error of a
 //!                            failed one: each empty when unset, then the
 //!                            profile name and the repository the job asked
-//!                            for, then the engine, the phase and the Shadow)
+//!                            for, then the engine, the phase, the Shadow and
+//!                            the source profile)
 //! DownloadsAs(s principal)           (the same reply)
 //! CancelDownload(s job)
 //! CancelDownloadAs(s principal, s job)
@@ -223,19 +224,21 @@ type DeletedFilesBusRow = (
 );
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow)`,
-/// the whole list one `a(ssttsssssss)`. `state` is the word
+/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source)`,
+/// the whole list one `a(ssttssssssss)`. `state` is the word
 /// `download_state_of_word` reads back (`running`, `done`, `failed`,
-/// `cancelled`); the bus has no null, so a row with no profile, error, phase
-/// or Shadow carries the empty string, which the client reads as none. `name`
-/// and `repo` (CM6m 1) are the profile name and the repository the job asked
-/// for; `engine`, `phase` and `shadow` (S8d3) are the engine, the current step
-/// and the Strata Shadow entry.
+/// `cancelled`); the bus has no null, so a row with no profile, error, phase,
+/// Shadow or source carries the empty string, which the client reads as none.
+/// `name` and `repo` (CM6m 1) are the profile name and the repository the job
+/// asked for; `engine`, `phase` and `shadow` (S8d3) are the engine, the current
+/// step and the Strata Shadow entry; `source` (S8d8a) is the llama.cpp profile a
+/// Strata prepare started from.
 type DownloadBusRow = (
     String,
     String,
     u64,
     u64,
+    String,
     String,
     String,
     String,
@@ -1326,17 +1329,19 @@ impl ManagerClient for DbusClient {
         Ok(id)
     }
     fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
-        // `a(ssttsssssss)`: the job, the state's word, the bytes done and the
+        // `a(ssttssssssss)`: the job, the state's word, the bytes done and the
         // total, the profile a done job created and the error of a failed
         // one, the profile name and the repository the job asked for (CM6m 1),
-        // the engine, the phase and the Shadow (S8d3).
+        // the engine, the phase, the Shadow (S8d3) and the source (S8d8a).
         // A state word this protocol does not know is no answer.
         let rows: Vec<DownloadBusRow> = match self.acting() {
             Some(principal) => body(self.call("DownloadsAs", &(principal,))?)?,
             None => body(self.call("Downloads", &())?)?,
         };
         let mut jobs = Vec::with_capacity(rows.len());
-        for (job, state, done, total, profile, error, name, repo, engine, phase, shadow) in rows {
+        for (job, state, done, total, profile, error, name, repo, engine, phase, shadow, source) in
+            rows
+        {
             let Some(state) = download_state_of_word(&state) else {
                 return Err(ClientError::Other(format!(
                     "the state `{state}` is not one this protocol knows"
@@ -1354,6 +1359,7 @@ impl ManagerClient for DbusClient {
                 engine,
                 phase: (!phase.is_empty()).then_some(phase),
                 shadow: (!shadow.is_empty()).then_some(shadow),
+                source: (!source.is_empty()).then_some(source),
             });
         }
         Ok(jobs)

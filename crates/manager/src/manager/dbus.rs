@@ -503,18 +503,20 @@ fn download_state_word(state: super::download::JobState) -> &'static str {
 }
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow)`,
-/// the whole list one `a(ssttsssssss)`. `state` is the word of
+/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source)`,
+/// the whole list one `a(ssttssssssss)`. `state` is the word of
 /// `download_state_word`; the bus has no null, so a row with no profile, no
-/// error, no phase or no Shadow carries the empty string, as every other
-/// row's absent text does. `name` and `repo` (CM6m 1) are the profile name and
-/// the repository the job asked for; `engine`, `phase` and `shadow` (S8d3) are
-/// the engine the job runs for, its current step and the Strata Shadow it adds.
+/// error, no phase, no Shadow or no source carries the empty string, as every
+/// other row's absent text does. `name` and `repo` (CM6m 1) are the profile name
+/// and the repository the job asked for; `engine`, `phase` and `shadow` (S8d3)
+/// are the engine the job runs for, its current step and the Strata Shadow it
+/// adds; `source` (S8d8a) is the llama.cpp profile a Strata prepare started from.
 type DownloadBusRow = (
     String,
     String,
     u64,
     u64,
+    String,
     String,
     String,
     String,
@@ -539,6 +541,7 @@ fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow>
                 row.engine,
                 row.phase.unwrap_or_default(),
                 row.shadow.unwrap_or_default(),
+                row.source.unwrap_or_default(),
             )
         })
         .collect()

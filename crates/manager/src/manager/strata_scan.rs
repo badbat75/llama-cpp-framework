@@ -211,6 +211,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: &W,
         profile: &str,
     ) -> Result<String, ManagerError> {
+        self.strata_scan_of(who, profile).map(|(_, text)| text)
+    }
+
+    /// The scan of [`Self::strata_scan`] with the section id the request matched (S8d8a): the
+    /// pool's own spelling of the profile, which a prepare's row names as its source.
+    pub(super) fn strata_scan_of<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+    ) -> Result<(String, String), ManagerError> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Configure)?;
         // S8d2b: the profile is a llama.cpp model profile (its `model` names the file); a Strata
@@ -229,7 +239,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             return Err(one_value_refusal("strata-model-path-bad", model));
         }
         let (install, backend) = installed_backend()?;
-        self.run_scan(&install, &backend, model)
+        let text = self.run_scan(&install, &backend, model)?;
+        Ok((section.id.clone(), text))
     }
 
     /// The child's identity (decision 3): the instance account, or in a test the test process.

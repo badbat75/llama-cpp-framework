@@ -703,6 +703,29 @@ pub(crate) fn cm6m_1_a_row_carries_the_name_and_the_repository_asked() {
     wait_for("the job done", || row(&h, &job).state == JobState::Done);
 }
 
+/// E2E phase: S8d8a.5. A llama.cpp download's row names no source profile: the source is the
+/// profile a Strata prepare started from, and a download starts from none.
+pub(crate) fn s8d8a_5_a_llama_row_carries_no_source() {
+    let h = harness(Plan {
+        gated: true,
+        ..model_only()
+    });
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("S8d8a.5: the job starts");
+    wait_for("the job running", || {
+        row(&h, &job).state == JobState::Running
+    });
+    assert_eq!(
+        row(&h, &job).source,
+        None,
+        "S8d8a.5: a llama.cpp row carries no source"
+    );
+    h.release.send(()).expect("release the child");
+    wait_for("the job done", || row(&h, &job).state == JobState::Done);
+}
+
 /// E2E phase: CM6m 2. A start naming a profile the pool already holds is refused
 /// `model-profile-name-taken [name]` before the child runs: no job, no transfer.
 pub(crate) fn cm6m_2_a_start_refuses_a_taken_name_before_the_child_runs() {

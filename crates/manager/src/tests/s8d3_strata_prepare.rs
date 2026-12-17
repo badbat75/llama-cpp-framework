@@ -1261,12 +1261,12 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
     );
 }
 
-/// S8d3.21: the protocol is 20 (superseded by S8d8: 21), the version that carries `StartStrataPrepareAs`.
+/// S8d3.21: the protocol is 20 (superseded by S8d8a: 22), the version that carries `StartStrataPrepareAs`.
 #[cfg(unix)]
 pub(crate) fn s8d3_21_protocol_is_20() {
     assert_eq!(
         crate::manager::pipe::PROTOCOL,
-        21,
+        22,
         "StartStrataPrepareAs bumps the protocol"
     );
 }
@@ -1486,4 +1486,115 @@ pub(crate) fn s8d3_35_a_failed_profile_write_writes_no_shadow() {
         "a profile that cannot be written fails the job"
     );
     assert_eq!(pools(&fx), before, "both pool files are as they were");
+}
+
+/// S8d8a.1: a failed prepare's row still names the llama.cpp profile it started from.
+#[cfg(unix)]
+pub(crate) fn s8d8a_1_a_failed_prepare_row_names_its_source() {
+    let fx = setup();
+    let mut child = Child::good(&good_run_config(&fx));
+    child.done =
+        r#"{"event":"done","exit_code":3,"run_config":"$STRATA_INSTALL_DIR/run-config.json"}"#
+            .into();
+    terminal(&fx, &child);
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Failed, "the exit code is the verdict");
+    assert_eq!(
+        row.source.as_deref(),
+        Some(PROFILE),
+        "a failed row still names the profile the prepare started from"
+    );
+}
+
+/// S8d8a.2: a done prepare's row names the llama.cpp profile the start was given.
+#[cfg(unix)]
+pub(crate) fn s8d8a_2_a_done_prepare_row_names_its_source() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "the job is done");
+    assert_eq!(
+        row.source.as_deref(),
+        Some(PROFILE),
+        "the done row names the source profile the start was given"
+    );
+}
+
+/// S8d8a.3: over the pipe, the Downloads row of a prepare carries its source profile.
+#[cfg(unix)]
+pub(crate) fn s8d8a_3_pipe_row_carries_the_source() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    settle(&core, &job);
+    let rows = bff
+        .acting_for("alice")
+        .downloads()
+        .expect("Downloads as alice over the pipe");
+    let row = rows
+        .into_iter()
+        .find(|r| r.job == job)
+        .expect("the pipe lists the job");
+    assert_eq!(
+        row.source.as_deref(),
+        Some(PROFILE),
+        "the pipe row names the source profile"
+    );
+}
+
+/// S8d8a.4: over D-Bus, the row of a prepare carries its source profile.
+#[cfg(target_os = "linux")]
+pub(crate) fn s8d8a_4_dbus_row_carries_the_source() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_dbus(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("StartStrataPrepareAs as alice");
+    let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
+    assert_eq!(
+        row.source.as_deref(),
+        Some(PROFILE),
+        "the D-Bus row names the source profile"
+    );
+}
+
+/// S8d8a.6: a prepare naming the llama.cpp profile in another case stores the profile's canonical
+/// id as the row's source, the id the section is written under.
+#[cfg(unix)]
+pub(crate) fn s8d8a_6_a_source_in_another_case_is_stored_canonical() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(&PROFILE.to_uppercase(), 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "the job is done");
+    assert_eq!(
+        row.source.as_deref(),
+        Some(PROFILE),
+        "the row stores the canonical id of the profile, not the case it was named in"
+    );
 }

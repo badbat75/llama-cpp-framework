@@ -238,7 +238,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
         }
         // The fresh scan of the llama.cpp model profile's file: the builds it finds now.
-        let text = self.strata_scan(&who, &request.profile)?;
+        let (source, text) = self.strata_scan_of(&who, &request.profile)?;
         let answer = parse_scan(&text).map_err(ManagerError::Invalid)?;
         let unknown = || one_value_refusal("strata-build-unknown", &request.build.to_string());
         let build = answer
@@ -283,6 +283,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // Registered last: no refusal above leaves a job behind, and the one-job rule is judged
         // under the lock the job is registered under.
         let (job, models_dir) = self.register_job(&request.name, "", "strata")?;
+        job.set_source(&source);
         let data_dir = models_dir.join("strata");
         let argv = install_argv(&InstallArgs {
             family: &build.family,
