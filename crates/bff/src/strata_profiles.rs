@@ -72,9 +72,15 @@ pub(crate) fn server_document(
 }
 
 /// The document of a Strata model profile (98c section 1): the envelope of the
-/// llama.cpp model document, with Strata's `engine` and its keys as `values`.
+/// llama.cpp model document, with Strata's `engine` and its keys as `values`; its
+/// `id` is the section's own spelling of the name.
 pub(crate) fn model_document(text: &str, id: &str, revision: &str, available: bool) -> Value {
+    let section_id = ini::parse_sections(text)
+        .into_iter()
+        .find(|section| section.id.eq_ignore_ascii_case(id))
+        .map_or_else(|| id.to_string(), |section| section.id);
     json!({
+        "id": section_id,
         "engine": ENGINE_STRATA,
         "engineAvailable": available,
         "enabled": true,
