@@ -81,6 +81,15 @@ fn calls(c: &Arc<Core>) -> Vec<Call> {
     c.service().calls.lock().unwrap().clone()
 }
 
+/// The calls that are not unit state reads: decision PR makes every list ask one `Status` per row,
+/// so a pin that a write touches no unit leaves those out.
+fn unit_calls(c: &Arc<Core>) -> Vec<Call> {
+    calls(c)
+        .into_iter()
+        .filter(|call| !matches!(call, Call::Status(_)))
+        .collect()
+}
+
 fn asked(c: &Arc<Core>) -> Vec<(Caller, Action)> {
     c.authority().asked.lock().unwrap().clone()
 }
@@ -745,7 +754,7 @@ pub(crate) fn manager_dbus_client_e2e() {
             vec![(alice.clone(), Action::Configure)],
             "the guarded call a write is: configure asked of the sender"
         );
-        assert_eq!(calls(&c), vec![], "a tags change touches no unit");
+        assert_eq!(unit_calls(&c), vec![], "a tags change touches no unit");
 
         assert_eq!(
             client.set_instance_tags("default", &[]),
@@ -849,8 +858,10 @@ pub(crate) fn manager_dbus_client_e2e() {
             vec![],
             "the list is answered with no identity, as the list of ids is"
         );
-        assert_eq!(calls(&c), vec![], "reading the list touches no unit");
+        // Decision PR: a list asks the state of each row's unit, and nothing else.
+        assert_eq!(unit_calls(&c), vec![], "reading the list touches no unit");
 
+        let before_label = calls(&c).len();
         assert_eq!(
             client.set_instance_label("default", "  Coding box "),
             Ok(()),
@@ -866,8 +877,9 @@ pub(crate) fn manager_dbus_client_e2e() {
             vec![(alice.clone(), Action::Configure)],
             "the guarded call a write is: configure asked of the sender"
         );
+        // Decision PR: the earlier lists asked each row's unit; the relabel itself asks nothing.
         assert_eq!(
-            calls(&c),
+            calls(&c)[before_label..],
             vec![],
             "IP3c: a relabel starts, stops and restarts no unit, and asks the state of none: \
              the label is metadata, answered with no apply, so its own running row is read on \

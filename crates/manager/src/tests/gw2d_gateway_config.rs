@@ -1241,6 +1241,72 @@ pub(crate) fn sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp_phase(
     );
 }
 
+/// PR1 (decision PR): the rows of `instances()` read pending restart only while the unit is
+/// Active. `RUNNING` (Active) and `STOPPED` both hold a moved pair; only the running row reads it.
+pub(crate) fn pr1_a_stopped_llama_cpp_instance_reads_no_pending_restart_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_applied_for(
+        RUNNING,
+        &format!("{}\n127.0.0.1\n8580\n", moved_pair_digest(RUNNING)),
+    );
+    seed_applied_for(
+        STOPPED,
+        &format!("{}\n127.0.0.1\n8581\n", moved_pair_digest(STOPPED)),
+    );
+    let m = mgr(FakeAuthority::new(true));
+    assert!(
+        m.pending_restart(STOPPED),
+        "PR1 control: the file compare itself still reads the stopped pair as moved"
+    );
+    let rows = m.instances();
+    let pending = |id: &str| {
+        rows.iter()
+            .find(|r| r.id == id)
+            .map(|r| r.pending_restart)
+            .expect("the row is listed")
+    };
+    assert!(
+        pending(RUNNING),
+        "PR1 control: the Active instance reads pending restart"
+    );
+    assert!(
+        !pending(STOPPED),
+        "PR1: a stopped instance whose pair moved reads no pending restart in the list"
+    );
+}
+
+/// PR1 (decision PR): a unit state that does not read counts as not Active: the row of an
+/// instance whose `status` fails reads no pending restart even though its pair moved.
+pub(crate) fn pr1_an_unreadable_unit_state_reads_no_pending_restart_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    seed_applied_for(
+        RUNNING,
+        &format!("{}\n127.0.0.1\n8580\n", moved_pair_digest(RUNNING)),
+    );
+    let pending = |service: FakeService| {
+        with_service(service, FakeAuthority::new(true))
+            .instances()
+            .into_iter()
+            .find(|r| r.id == RUNNING)
+            .map(|r| r.pending_restart)
+            .expect("the row is listed")
+    };
+    let mut active = FakeService::new();
+    active.running = vec![RUNNING.into()];
+    assert!(
+        pending(active),
+        "PR1 control: the same row, Active, reads pending restart"
+    );
+    let mut unreadable = FakeService::new();
+    unreadable.failing = vec![RUNNING.into()];
+    assert!(
+        !pending(unreadable),
+        "PR1: a unit state that does not read is no Active, so no pending restart"
+    );
+}
+
 /// 13f no drift: an instance NOT pending restart (its `applied` record holds the
 /// pair on disk's own digest) answers the record's NEW address however the
 /// `applied` record's address lines read (they name the launched address, which

@@ -6862,6 +6862,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         reason.map(|reason| FailureRead { reason, run })
     }
 
+    /// Whether the unit of instance `id` is Active; a state that does not read is not.
+    fn is_active(&self, engine: Engine, id: &str) -> bool {
+        self.service
+            .status(engine, id)
+            .is_ok_and(|state| state == UnitState::Active)
+    }
+
     /// Every instance the record lists, in id order as `list_instances`
     /// answers it, each with the server profile its section names (the
     /// `ServerProfile` of the section, verbatim: the file the launch reads is
@@ -6874,8 +6881,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// is: the tags are what the web UI shows, and the manager passes none of
     /// them to the engine. BLs4 (ARCHITECTURE.md, the BLs design, decision 4):
     /// the row carries no reason of a failed run: the list is answered to any
-    /// caller, so it reads no unit, no run identity and no journal, and the
-    /// reason travels only through the gated [`Self::instance_failure`].
+    /// caller, so it reads each row's unit state (PR1: the drift shows only
+    /// while Active) but no run identity and no journal, and the reason
+    /// travels only through the gated [`Self::instance_failure`].
     pub fn instances(&self) -> Vec<pai_core::client::InstanceInfo> {
         use pai_core::client::InstanceInfo;
         let dir = self.engine_dir(Engine::LlamaCpp);
@@ -6898,14 +6906,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     // the rows the last render pass left in memory, so the read
                     // measures the pair against no card (review 8). The drift is
                     // the pair on disk against the `applied` record its launch
-                    // left (IP3c review 4), a compare of files that reaches no
-                    // service manager and asks the GPU probe nothing.
+                    // left (IP3c review 4), read only while the unit is Active
+                    // (PR1): the file compare asks the GPU probe nothing.
                     converged,
                     reason: reason.map(|refusal| pai_core::client::NotConverged {
                         key: refusal.key.to_string(),
                         args: refusal.values,
                     }),
-                    pending_restart: self.pending_restart(&section.id),
+                    pending_restart: self.is_active(Engine::LlamaCpp, &section.id)
+                        && self.pending_restart(&section.id),
                     ..instance_row(section, &record, &interfaces, ENGINE, port)
                 }
             })
@@ -6933,7 +6942,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 InstanceInfo {
                     profile_tags: strata_profile_tags(&self.dirs(), server_profile.as_deref()),
                     server_profile,
-                    pending_restart: strata_pending_restart(&section.id, &interfaces),
+                    pending_restart: self.is_active(Engine::Strata, &section.id)
+                        && strata_pending_restart(&section.id, &interfaces),
                     ..instance_row(section, &strata, &interfaces, Engine::Strata.name(), port)
                 }
             })
@@ -7790,12 +7800,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the files digest differently. An instance with no record of what it
     /// applied runs a pair this install never recorded, so it drifts too, until
     /// its next start; an id with no readable pair drifts by no definition
-    /// (`ARCHITECTURE.md` "Convergence", IP3c). A compare of files, asking
-    /// NOTHING of the service manager: the drift is what the files say, so every
-    /// read of it (the bus's rows, the pipe's `ListInstances`, the plain list)
-    /// answers it and reaches no unit. A pair that drifted and is running wants
-    /// the restart now; a pair that drifted and is stopped wants it at its next
-    /// start, which is the same row.
+    /// (`ARCHITECTURE.md` "Convergence", IP3c). The file fact alone, asking
+    /// NOTHING of the service manager and ungated by the unit's state: the
+    /// gateway and the writes' answers gate themselves. The row of
+    /// [`Self::instances`] shows it only while the unit is Active (PR1).
     pub fn pending_restart(&self, id: &str) -> bool {
         match (applied_digest(id), pair_digest(id)) {
             (Some(applied), Some(pair)) => applied != pair,
@@ -11679,7 +11687,8 @@ fn strata_inputs_now(id: &str, interfaces: &[pai_core::bind::Interface]) -> Opti
 
 /// Whether a start of Strata instance `id` would run other inputs than the running engine started
 /// with: the digest on line 1 of `applied` against [`strata_inputs_now`]. No `applied` reads true;
-/// a gather that misses reads false.
+/// a gather that misses reads false. Ungated by the unit's state; the row of `instances()` shows it
+/// only while the unit is Active (PR1).
 fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
     strata_inputs_now(id, interfaces)
         .is_some_and(|now| applied_digest(id).is_none_or(|applied| applied != now))

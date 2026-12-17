@@ -67,6 +67,15 @@ fn calls(c: &Arc<Core>) -> Vec<Call> {
     c.service().calls.lock().unwrap().clone()
 }
 
+/// The calls that are not unit state reads: decision PR makes every list ask one `Status` per row,
+/// so a pin that a write touches no unit leaves those out.
+fn unit_calls(c: &Arc<Core>) -> Vec<Call> {
+    calls(c)
+        .into_iter()
+        .filter(|call| !matches!(call, Call::Status(_)))
+        .collect()
+}
+
 fn asked(c: &Arc<Core>) -> Vec<(Caller, Action)> {
     c.authority().asked.lock().unwrap().clone()
 }
@@ -729,7 +738,7 @@ pub(crate) fn manager_pipe_client_e2e() {
             vec![(alice.clone(), Action::Configure)],
             "the guarded call a write is: configure asked of the caller"
         );
-        assert_eq!(calls(&c), vec![], "a relabel touches no unit");
+        assert_eq!(unit_calls(&c), vec![], "a relabel touches no unit");
         let after_write = client.instances().expect("instances");
         assert_eq!(
             (

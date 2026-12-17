@@ -316,8 +316,8 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
   answer has `""`, `false` and `[]`.
 - **`converged`, `reason` and `pendingRestart` are the manager's states of the row**, read off
   `Instances` (IP4d, 870fa961): `converged` false goes with a `reason` of `{"key", "args"}`, the
-  manager's key of the check the row fails and its args, `pendingRestart` is true when the running
-  instance is not what the render says. An instance with no `Instances` row is `converged` true, no
+  manager's key of the check the row fails and its args, `pendingRestart` is true only while its unit is Active
+  and the instance is not what the render says (decision PR). An instance with no `Instances` row is `converged` true, no
   `reason` and `pendingRestart` false: the three are extra, like the port and the tags. The download
   warning DW5 added as `warning` is gone since CM8a (6bed1b97).
 - **A new connection per request**, so a manager started after the bff is seen at the next request.

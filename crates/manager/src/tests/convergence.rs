@@ -1037,9 +1037,9 @@ pub(crate) fn ip3c_drift_e2e() {
     // ── 3a. The instance launched with the pair it has shows no drift ────
     mark_applied("desk", &pair_digest(&sys, "desk"));
     // `lab` is stopped, and its launch recorded the pair it has (IP3c review 4):
-    // the drift is the compare of the pair on disk against that record, answered
-    // of the files with no unit asked, so a pair standing on its record shows no
-    // drift whatever its unit does.
+    // the drift is the compare of the pair on disk against that record, and a
+    // pair standing on its record shows no drift (a stopped unit shows none
+    // either: decision PR).
     mark_applied("lab", &pair_digest(&sys, "lab"));
     let list = rows(&m, &alice);
     assert_eq!(
@@ -1533,7 +1533,22 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
         .filter(|c| matches!(c, Call::Status(_)))
         .count();
 
-    // ── 4b. The core's list asks the probe no card, and the service no unit ──
+    // Decision PR: a row reads drift only while its unit is Active, so a list asks the state of
+    // each row's unit once, and nothing else of the service.
+    let status_calls = |m: &Arc<Core>| -> Vec<String> {
+        m.service()
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|c| match c {
+                Call::Status(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // ── 4b. The core's list asks the probe no card, and the service one unit per row ──
     let list = m.instances();
     assert!(
         list.iter().any(|i| i.id == "desk"),
@@ -1546,16 +1561,11 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
          are derived from the files"
     );
     assert_eq!(
-        m.service()
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|c| matches!(c, Call::Status(_)))
-            .count(),
-        states,
-        "IP3c review 4: the list of instances asks the state of no unit"
+        status_calls(&m).len(),
+        states + list.len(),
+        "IP3c review 4 (decision PR): the list of instances asks the state of each row's unit once"
     );
+    let states = states + list.len();
 
     // ── 4c. The stream's `ListInstances`: the same, over the wire ───────────
     let rows = rows(&m, &alice);
@@ -1570,29 +1580,23 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
         "IP3c review 4: `ListInstances` over the stream asks the probe nothing"
     );
     assert_eq!(
-        m.service()
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|c| matches!(c, Call::Status(_)))
-            .count(),
-        states,
-        "IP3c review 4: `ListInstances` over the stream asks the state of no unit"
+        status_calls(&m).len(),
+        states + rows.len(),
+        "IP3c review 4 (decision PR): `ListInstances` over the stream asks the state of each row's unit once"
     );
 
     // ── 4d. A drifted instance: the state of THAT one is asked, of no other ──
     // The save of `a1b2c3d4` moves `desk`'s pair, and `desk` runs: the save's
     // `running` is where the state of `desk` is asked. `lab` runs `b2c3d4e5`, the
-    // profile the save does not touch, so its pair stands and its state is asked
-    // of no unit. The list that follows asks the state of no unit at all, so the
-    // asks counted below are the save's, and the row for `desk` comes from the
-    // files.
+    // profile the save does not touch, so its pair stands and the save asks it
+    // nothing. The list that follows asks each row's unit once (decision PR),
+    // `lab`'s included, and the row for `desk` comes from the files.
     m.add_instance_profile_shadow(&alice, "a1b2c3d4", "e5f6a7b8", "e5f6a7b8", "", "")
         .expect("IP3c review 4: the entry add lands");
     // The save's own pass measures every render against the cards, so the probe's
     // count is taken HERE: the pin below is about the list, not about the save.
     let probes_now = asked.lock().unwrap().len();
+    let after_save = status_calls(&m);
     let list = m.instances();
     assert_eq!(
         list.iter()
@@ -1601,19 +1605,20 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
         Some(true),
         "IP3c review 4: the drifted running instance shows its drift"
     );
-    let asked_now: Vec<Call> = m
-        .service()
-        .calls
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|c| matches!(c, Call::Status(_)))
-        .cloned()
-        .collect();
+    let mut asked_now: Vec<String> = status_calls(&m)[after_save.len()..].to_vec();
+    asked_now.sort();
+    let mut expected: Vec<String> = list.iter().map(|i| i.id.clone()).collect();
+    expected.sort();
     assert_eq!(
-        asked_now,
-        vec![Call::Status("desk".to_string())],
-        "IP3c review 4: the state is asked only of the instances that drifted"
+        asked_now, expected,
+        "IP3c review 4 (decision PR): the list asks the state of each row's unit, once"
+    );
+    assert_eq!(
+        list.iter()
+            .find(|i| i.id == "lab")
+            .map(|i| i.pending_restart),
+        Some(false),
+        "decision PR: the stopped row reads no drift"
     );
     assert_eq!(
         asked.lock().unwrap().len(),

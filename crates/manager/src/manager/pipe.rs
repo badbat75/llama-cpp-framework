@@ -965,7 +965,7 @@ fn requester(caller: &Caller, principal: Option<Principal>) -> Result<Requester,
 /// is the keyed check that stopped that pair (`null` for a converged instance),
 /// and `pendingRestart` says the pair the instance launched with, as its
 /// `applied` record holds it, is not the pair on disk: a compare of the files,
-/// asking no unit (IP3c review 4). `ListInstances` and `Instances` give the same
+/// shown only while the unit is Active (IP3c review 4, PR1). `ListInstances` and `Instances` give the same
 /// rows, so a client of the older list of plain ids reads the id out of each
 /// row. The label is
 /// JSON `null` when the section has none: the pipe has a null, so the row says
@@ -1087,7 +1087,7 @@ where
         // SD.1): the pair carries the run the reason was read for, the
         // invocation the manager's cache keys it by, as a `run` member left
         // out when the service manager gives none (never null). The rows carry
-        // no reason: the ungated list reads no unit and no journal, and the
+        // no reason: the ungated list reads no journal and no run identity, and the
         // reason travels only through this method.
         Request::InstanceFailure(id, principal) => requester(caller, principal)
             .and_then(|who| manager.instance_failure_read(&who, &id))

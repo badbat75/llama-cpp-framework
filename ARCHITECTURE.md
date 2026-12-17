@@ -2472,7 +2472,8 @@ it refuses to touch: [DATA-MODEL.md](DATA-MODEL.md#4-migrations), "The instance 
 here: the clock and the sleep are injected, so the tests wait for nothing; no ACE is granted or removed
 (the folders grant `NT SERVICE\ALL SERVICES` by inheritable entries); the manager never writes the
 instance's `applied` record (the folder is the instance account's, so root would follow a planted link),
-so a stopped instance may show `pendingRestart` until its next start; no sweep of units or files named
+so a re-keyed instance has no record until its launch: the restart of what was running writes one, and a stopped
+one reads no `pendingRestart` (the row's drift is read only while the unit is Active, decision PR); no sweep of units or files named
 by ids outside the record (a sweep would turn a lost `instances.ini` into a stopped server), while
 Windows' `sync` does delete services the record does not name, at every start whose record names at
 least one instance, and `RekeyBoot` restores the start type. Only what was running is restarted, once.
@@ -3213,14 +3214,31 @@ running instance until it restarts.
 - **Drift (pending restart) is derived too.** `pai-manager run-instance` writes the SHA-256 of the
   pair it launches with into the instance's state folder (`.../state/<id>/applied`), which the
   instance's account can write and the manager can read (Linux before the exec; Windows the parent).
-  `pendingRestart`: the instance is running and the hash of the pair on disk differs from `applied`. A
-  change reverted before a restart shows no drift; boot starts by systemd or the SCM need no manager
-  bookkeeping. An instance with no `applied` record reads `pendingRestart` and is never in a save's
-  `running`.
+  `pendingRestart`: the instance is running (its unit Active) and the hash of the pair on disk differs from
+  `applied`. A change reverted before a restart shows no drift; boot starts by systemd or the SCM need no
+  manager bookkeeping. A running instance with no `applied` record reads `pendingRestart` and is never in a
+  save's `running`. A stopped instance never reads it, whatever its files say: its next start applies the pair
+  on disk anyway, so "needs a restart" would be false (decision PR, 2026-12-17, below).
+- **Decision PR: the row's drift only while running, both engines** (13c follow-up, 2026-12-17; `GeneralLLM`, stopped,
+  listed "(needs a restart)" by `pai instance list`). Until then the row's drift was the file compare alone, asked of no
+  unit (IP3c review 4), so a stopped instance whose files moved, or that never recorded `applied`, read pending. Options:
+  (a) gate in the manager's row: `pending_restart` = unit Active and the file drift, one rule for every reader (the bus's
+  `InstanceStates`, the pipe's `ListInstances`, so `pai`, the bff's rows); costs one unit-state read per row per list,
+  the read every other drift consumer already makes (`drift_running`, `strata_running_touched`, the gateway's
+  `UnitState::Active` gate), and for a stopped Strata row it saves the gather; a unit state that does not read answers no
+  drift (fail soft, as a gather miss). (b) keep the file fact and reword it as "the files moved since the last launch",
+  each reader gating on state: `pai` would need a state call per row and two texts, and every new reader the same gate.
+  **Chosen: (a)**; the file compare `Manager::pending_restart` and Strata's `strata_pending_restart` stay ungated for
+  the gateway and the save answers, which gate themselves. No security effect: a unit's state is not secret (any local
+  user reads it from systemd or the SCM). Slice **PR1** (test first): `Manager::instances()` sets the llama.cpp row's
+  `pending_restart` to `status(LlamaCpp, id) == Active && self.pending_restart(id)` and the Strata row's to
+  `status(Strata, id) == Active && strata_pending_restart(..)`, the status first. Done when a stopped llama.cpp
+  instance whose pair moved and a stopped Strata instance whose inputs moved each read `pendingRestart` false in
+  `instances()`, the same instances running read true.
 - **The states on the wire.** The bus's `Instances` row keeps its signature; a sibling method
   `InstanceStates()` answers `{id, converged, reason, pendingRestart}` per instance, as the pipe's
   `ListInstances` does. It has no `As` form: answered to any caller, as `Instances` is, and reads only
-  files. A manager without the method reads as all converged in the client (a skew of one deploy, no
+  files and each instance's unit state (decision PR). A manager without the method reads as all converged in the client (a skew of one deploy, no
   security effect).
 - **The save's answer.** Every save that can re-render answers `{running, notConverged}`: `running`
   the affected instances that are up and now drift, `notConverged` the affected ones that kept their
@@ -7631,8 +7649,9 @@ after the launch). Today `pending_restart` false is set on every Strata row (sec
    judge (`strata_judge_start`) and the failure read name the refusal. A value S5's checks would refuse is not judged by
    the read: its digest differs, the row reads pending, and the restart then refuses with the check's text.
 3. **No `applied`, or SA1's one-line or render-digest file: pending true, as llama.cpp's rule.** llama.cpp's
-   `pending_restart` answers true for a readable pair with no record (`(None, Some)`), so a never-started instance and
-   one started by an older install read pending until their next start. Strata follows it for one rule across the
+   `pending_restart` answers true for a readable pair with no record (`(None, Some)`), so an instance running from an
+   older install reads pending until its next start; the row reads it only while the unit is Active (decision PR, in
+   "Convergence"), so a never-started or stopped instance reads none. Strata follows it for one rule across the
    page. The deploy of SD1 makes every Strata instance started under SA1 read pending once, until its restart. On this
    node, after SD2 deploys, `strata@0f902a3d` (the gateway's :8580 backend, started 2026-12-17 before SA1 was deployed,
    so it has no `applied`) reads pending restart until its next start.

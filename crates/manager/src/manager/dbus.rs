@@ -661,8 +661,9 @@ where
     /// client of the bus calls both and merges the rows, as the web service
     /// reads them in one row over the stream. Converged with its reason are the
     /// rows the last render pass left in memory (review 8), the drift the compare
-    /// of the pair on disk against what the instance's launch applied: the call
-    /// asks the service manager for no unit and the engine's probe for no card.
+    /// of the pair on disk against what the instance's launch applied, shown
+    /// only while the unit is Active (PR1): the call reads each row's unit
+    /// state and asks the engine's probe for no card.
     /// Answered to any caller, as the list it belongs to is.
     async fn instance_states(&self) -> Vec<(String, bool, String, Vec<String>, bool)> {
         self.core(|m| {

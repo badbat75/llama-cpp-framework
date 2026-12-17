@@ -142,11 +142,11 @@ fn bls4_a_new_run_reads_its_own_journal() {
     assert_eq!(asks(&m).len(), 2, "a second run is read again");
 }
 
-/// BLs4: the list is answered to any caller, so `instances()` reads no unit, no run
-/// identity and no journal, and a failed row carries no reason: the reason travels
-/// only through the gated `InstanceFailure`. Isolated: the rows read the record of
-/// the data root.
-pub(crate) fn bls4_the_list_reads_no_unit_no_run_and_no_reason() {
+/// BLs4 (decision PR): the list is answered to any caller, so `instances()` reads one unit
+/// state per row, no run identity and no journal, and a failed row carries no reason: the
+/// reason travels only through the gated `InstanceFailure`. Isolated: the rows read the
+/// record of the data root.
+pub(crate) fn bls4_the_list_reads_one_status_per_row_no_run_and_no_reason() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
     let engine = crate::paths::engine_config_dir();
@@ -179,14 +179,23 @@ pub(crate) fn bls4_the_list_reads_no_unit_no_run_and_no_reason() {
         Vec::<String>::new(),
         "no run identity is read"
     );
-    assert!(
-        !m.service()
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|call| matches!(call, Call::Status(_))),
-        "no unit is read"
+    // Decision PR: the list reads each row's unit state once, and nothing else of the unit.
+    let mut statuses: Vec<String> = m
+        .service()
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|call| match call {
+            Call::Status(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        vec![ID.to_string(), RUNNING.to_string()],
+        "one unit state per row"
     );
 }
 

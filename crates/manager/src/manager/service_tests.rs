@@ -7280,8 +7280,16 @@ pub(crate) fn manager_instance_label_e2e() {
             before,
             "the verb writes the record and no file of its own"
         );
+        // Decision PR: every list asks the state of each row's unit, nothing else is asked.
         assert_eq!(
-            m.service().calls.lock().unwrap().clone(),
+            m.service()
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| !matches!(c, fakes::Call::Status(_)))
+                .cloned()
+                .collect::<Vec<_>>(),
             Vec::<fakes::Call>::new(),
             "the label is nothing the engine reads: a relabel does not stop, \
              start or restart the instance, which is running the whole time"
@@ -8617,7 +8625,15 @@ pub(crate) fn manager_instance_crud_e2e() {
             "a new instance does not start at boot"
         );
         assert_eq!(
-            *m.service().calls.lock().unwrap(),
+            // Decision PR: the list asked each row's unit state before the boot read.
+            m.service()
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| !matches!(c, Call::Status(_)))
+                .cloned()
+                .collect::<Vec<_>>(),
             vec![Call::BootEnabled("newone".into())],
             "boot is read from the service manager, and it answers off for an id \
              with no wants link"
@@ -29721,10 +29737,11 @@ Label = Swift Lab\nTags = fast,lab\nDynamicPort = true\n",
     );
     assert!(row.converged, "S6d1.a: Strata's apply state is converged");
     assert!(row.reason.is_none(), "S6d1.a: no reason");
-    // SD1 item 3: a launchable tree with no `applied` reads pending, as llama.cpp's rule does.
+    // Decision PR: a stopped instance reads no drift, with no `applied` as well (SD1 item 3's
+    // pending-true holds only while the unit is Active).
     assert!(
-        row.pending_restart,
-        "S6d1.a: no applied record reads pending restart"
+        !row.pending_restart,
+        "S6d1.a: a stopped instance reads no pending restart"
     );
 }
 

@@ -718,3 +718,38 @@ pub(crate) fn sd3_3_an_active_instance_with_no_applied_is_not_listed_phase() {
         "SD3: no applied means no write moved the instance: {running:?}"
     );
 }
+
+/// PR1 (decision PR): a stopped Strata instance whose inputs moved reads no pending restart in
+/// `instances()`; the same instance Active reads it.
+pub(crate) fn pr1_a_stopped_strata_instance_reads_no_pending_restart_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23660), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let moved = PROFILES.replace("prefill = 2048", "prefill = 4096");
+    std::fs::write(
+        dir.path()
+            .join("strata-config")
+            .join("instance-profiles.ini"),
+        moved,
+    )
+    .expect("the moved profile");
+    let row_with = |service: FakeService| {
+        Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
+            .instances()
+            .into_iter()
+            .find(|row| row.id == "default" && row.engine == "strata")
+            .map(|row| row.pending_restart)
+            .expect("PR1: the Strata row is listed")
+    };
+    assert!(
+        row_with(FakeService::new()),
+        "PR1 control: the Active instance whose inputs moved reads pending restart"
+    );
+    let mut stopped = FakeService::new();
+    stopped.state = UnitState::Inactive;
+    assert!(
+        !row_with(stopped),
+        "PR1: a stopped Strata instance whose inputs moved reads no pending restart"
+    );
+}

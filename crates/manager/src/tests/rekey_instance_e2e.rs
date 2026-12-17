@@ -118,7 +118,10 @@ pub(crate) fn rekey_instance_applied_e2e() {
         .into_iter()
         .find(|i| i.id == NEW)
         .expect("the new id is listed");
-    assert!(row.pending_restart, "the list shows the pending restart");
+    assert!(
+        !row.pending_restart,
+        "PR1: the list reads a stopped instance as no pending restart"
+    );
 
     // The launch records the pair (a file of its own, the link gone).
     fs::remove_file(&link).expect("the link");

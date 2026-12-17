@@ -237,10 +237,10 @@ mod bls4_failure;
 
 // BLs4 (ARCHITECTURE.md, the BLs4 entry): the list reads no reason, one isolated phase in `bls4_failure.rs`.
 #[test]
-fn bls4_the_list_reads_no_unit_no_run_and_no_reason() {
+fn bls4_the_list_reads_one_status_per_row_no_run_and_no_reason() {
     isolated(
-        "tests::bls4_the_list_reads_no_unit_no_run_and_no_reason",
-        crate::tests::bls4_failure::bls4_the_list_reads_no_unit_no_run_and_no_reason,
+        "tests::bls4_the_list_reads_one_status_per_row_no_run_and_no_reason",
+        crate::tests::bls4_failure::bls4_the_list_reads_one_status_per_row_no_run_and_no_reason,
     );
 }
 
@@ -6214,6 +6214,31 @@ fn sd3_3_an_active_instance_with_no_applied_is_not_listed() {
     isolated(
         "tests::sd3_3_an_active_instance_with_no_applied_is_not_listed",
         strata_launch_e2e::sd3_3_an_active_instance_with_no_applied_is_not_listed_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn pr1_a_stopped_strata_instance_reads_no_pending_restart() {
+    isolated(
+        "tests::pr1_a_stopped_strata_instance_reads_no_pending_restart",
+        strata_launch_e2e::pr1_a_stopped_strata_instance_reads_no_pending_restart_phase,
+    );
+}
+
+#[test]
+fn pr1_a_stopped_llama_cpp_instance_reads_no_pending_restart() {
+    isolated(
+        "tests::pr1_a_stopped_llama_cpp_instance_reads_no_pending_restart",
+        crate::tests::gw2d_gateway_config::pr1_a_stopped_llama_cpp_instance_reads_no_pending_restart_phase,
+    );
+}
+
+#[test]
+fn pr1_an_unreadable_unit_state_reads_no_pending_restart() {
+    isolated(
+        "tests::pr1_an_unreadable_unit_state_reads_no_pending_restart",
+        crate::tests::gw2d_gateway_config::pr1_an_unreadable_unit_state_reads_no_pending_restart_phase,
     );
 }
 
