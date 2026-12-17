@@ -113,6 +113,8 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
 
 ## Pitfalls
+- A bare `setTimeout(0)` flush before an absence or "answer landed" assertion flakes under load: wait with `quiet(bff)` (real time only: never under `vi.useFakeTimers()`, and it times out on a page that polls; there use a bounded `advanceTimersByTimeAsync` loop).
+- A shell-script fake that must leave no process behind `exec`s its long command (`exec sleep 120`): killing the `sh` leaves its child running.
 - A long rerun: one background script that runs every command in turn and writes one done marker, waited on with ONE bounded wait; a monitor or a wait per command left about 50 task entries in the coordinator's list (2026-12-08). Kill by PID, never `pkill -f` (it matches the calling shell).
 - A variable used only inside `#[cfg(unix)]` is bound inside it, or the Windows clippy fails.
 - Core pipe tests wrap every reply in `{"ok": ...}` or `{"error": ...}`, or it is `Other` for the wrong reason; the acting form of a bus or pipe phase needs `.with_passwords(FakePasswords::new())`.
