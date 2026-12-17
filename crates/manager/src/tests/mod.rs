@@ -7759,3 +7759,51 @@ fn s6c_30_a_fresh_strata_create_with_two_backends_installed_is_accepted() {
         crate::manager::service::s6c_30_a_fresh_strata_create_with_two_backends_installed_is_accepted_e2e,
     );
 }
+
+#[test]
+fn s6d1_a_instances_list_a_strata_row_after_the_llama_rows() {
+    isolated(
+        "tests::s6d1_a_instances_list_a_strata_row_after_the_llama_rows",
+        crate::manager::service::s6d1_a_instances_list_a_strata_row_after_the_llama_rows_e2e,
+    );
+}
+
+#[test]
+fn s6d1_b_an_id_in_both_records_is_one_llama_row() {
+    isolated(
+        "tests::s6d1_b_an_id_in_both_records_is_one_llama_row",
+        crate::manager::service::s6d1_b_an_id_in_both_records_is_one_llama_row_e2e,
+    );
+}
+
+#[test]
+fn s6d1_c_a_llama_profile_save_on_a_strata_port_names_the_strata_label() {
+    isolated(
+        "tests::s6d1_c_a_llama_profile_save_on_a_strata_port_names_the_strata_label",
+        crate::manager::service::s6d1_c_a_llama_profile_save_on_a_strata_port_names_the_strata_label_e2e,
+    );
+}
+
+#[test]
+fn s6d1_d_the_failure_read_of_a_strata_id_asks_strata() {
+    isolated(
+        "tests::s6d1_d_the_failure_read_of_a_strata_id_asks_strata",
+        crate::manager::service::s6d1_d_the_failure_read_of_a_strata_id_asks_strata_e2e,
+    );
+}
+
+#[test]
+fn s6d1_e_a_llama_write_of_a_strata_profile_id_is_refused() {
+    isolated(
+        "tests::s6d1_e_a_llama_write_of_a_strata_profile_id_is_refused",
+        crate::manager::service::s6d1_e_a_llama_write_of_a_strata_profile_id_is_refused_e2e,
+    );
+}
+
+#[test]
+fn s6d1_d2_the_unit_reads_of_a_strata_id_ask_strata() {
+    isolated(
+        "tests::s6d1_d2_the_unit_reads_of_a_strata_id_ask_strata",
+        crate::manager::service::s6d1_d2_the_unit_reads_of_a_strata_id_ask_strata_e2e,
+    );
+}

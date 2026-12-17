@@ -229,13 +229,18 @@ impl ManagerBackend {
             return Ok(file.manager_name());
         }
         let id = self.instance_id();
-        let profile = self
+        let row = self
             .client()?
             .instances()?
             .into_iter()
             .find(|i| i.id == id)
-            .and_then(|i| i.server_profile)
             .ok_or(ClientError::NoInstance)?;
+        // S6d1 (`ARCHITECTURE.md`, "S6d decisions" 4): a Strata row's server profile is not this
+        // command's to read or write, so the refusal comes before any file is named.
+        if row.engine == pai_core::engine::Engine::Strata.name() {
+            return Err(ClientError::InstanceEngineStrata);
+        }
+        let profile = row.server_profile.ok_or(ClientError::NoInstance)?;
         Ok(format!("server@{profile}.ini"))
     }
 

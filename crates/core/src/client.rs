@@ -62,6 +62,9 @@ pub enum ClientError {
     NotAuthorized,
     InvalidId,
     NoInstance,
+    /// The instance runs under Strata: its server profile is edited in the web UI (S6d1), so
+    /// the command line reads and writes none of its files.
+    InstanceEngineStrata,
     BadFileName,
     /// The id of the instance already on that address.
     AddressInUse(String),
@@ -158,6 +161,7 @@ impl ClientError {
             ClientError::NotAuthorized => strings::t("client-not-authorized"),
             ClientError::InvalidId => strings::t("client-invalid-id"),
             ClientError::NoInstance => strings::t("client-no-instance"),
+            ClientError::InstanceEngineStrata => strings::t("instance-engine-strata"),
             ClientError::BadFileName => strings::t("client-bad-file-name"),
             ClientError::AddressInUse(id) => strings::fill("client-address-in-use", &[id]),
             // The arms are forced by the exhaustive match, the smallest the

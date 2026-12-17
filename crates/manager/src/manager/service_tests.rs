@@ -41,6 +41,10 @@ pub(crate) mod fakes {
         pub invocation_asks: Mutex<Vec<String>>,
         /// S6c: the unit each call reached, in order (`units()`).
         pub units: Mutex<Vec<String>>,
+        /// S6d1: the engine and id each `failure` read was asked for, in order (`failure_units()`).
+        pub failure_units: Mutex<Vec<(pai_core::engine::Engine, String)>>,
+        /// S6d1: the engine and id each `invocation` read was asked for, in order (`invocation_units()`).
+        pub invocation_units: Mutex<Vec<(pai_core::engine::Engine, String)>>,
     }
 
     impl FakeService {
@@ -58,6 +62,8 @@ pub(crate) mod fakes {
                 failure_asks: Mutex::new(Vec::new()),
                 invocation_asks: Mutex::new(Vec::new()),
                 units: Mutex::new(Vec::new()),
+                failure_units: Mutex::new(Vec::new()),
+                invocation_units: Mutex::new(Vec::new()),
             }
         }
 
@@ -80,6 +86,16 @@ pub(crate) mod fakes {
         /// S6c: the units the calls reached, in order.
         pub fn units(&self) -> Vec<String> {
             self.units.lock().unwrap().clone()
+        }
+
+        /// S6d1: the engine and id each `failure` read was asked for, in order.
+        pub fn failure_units(&self) -> Vec<(pai_core::engine::Engine, String)> {
+            self.failure_units.lock().unwrap().clone()
+        }
+
+        /// S6d1: the engine and id each `invocation` read was asked for, in order.
+        pub fn invocation_units(&self) -> Vec<(pai_core::engine::Engine, String)> {
+            self.invocation_units.lock().unwrap().clone()
         }
     }
 
@@ -151,9 +167,13 @@ pub(crate) mod fakes {
         }
         fn failure(
             &self,
-            _engine: pai_core::engine::Engine,
+            engine: pai_core::engine::Engine,
             id: &str,
         ) -> Result<Option<pai_core::unit_failure::FailureReason>, ServiceError> {
+            self.failure_units
+                .lock()
+                .unwrap()
+                .push((engine, id.to_string()));
             self.failure_asks.lock().unwrap().push(id.to_string());
             if self.reason_unreadable {
                 return Err(ServiceError("the journal cannot be read".into()));
@@ -162,9 +182,13 @@ pub(crate) mod fakes {
         }
         fn invocation(
             &self,
-            _engine: pai_core::engine::Engine,
+            engine: pai_core::engine::Engine,
             id: &str,
         ) -> Result<Option<String>, ServiceError> {
+            self.invocation_units
+                .lock()
+                .unwrap()
+                .push((engine, id.to_string()));
             self.invocation_asks.lock().unwrap().push(id.to_string());
             Ok(self.invocation.lock().unwrap().clone())
         }
@@ -29347,5 +29371,228 @@ pub(crate) fn s6c_30_a_fresh_strata_create_with_two_backends_installed_is_accept
             .join(format!("server@{id}.ini"))
             .exists(),
         "S6c.30: the profile is written in Strata's folder"
+    );
+}
+
+// ── S6d1: the instance list, the address check and the failure read see a Strata instance ──
+// ARCHITECTURE.md "S6d decisions" 1 to 6. Strata's server profile `srv` is not the instance id
+// `aaaaaaaa` that runs it (decision 6). Each phase is an isolated data-root phase: the redirect is
+// process-wide, so the `#[test]` wrappers in `tests/mod.rs` run them in their own process.
+
+/// S6d1.a: `instances()` lists llama.cpp's rows first, then one row per section of Strata's record,
+/// with every field decision 1 names read from Strata's two files.
+#[cfg(test)]
+pub(crate) fn s6d1_a_instances_list_a_strata_row_after_the_llama_rows_e2e() {
+    let _tree = s6c_tree(true);
+    std::fs::write(
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini"),
+        "[Server]\nName = Swift\nBackend = hip\nParallel = 2\nTags = swift-tag\n",
+    )
+    .expect("S6d1.a: Strata's server profile");
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n\
+Label = Swift Lab\nTags = fast,lab\nDynamicPort = true\n",
+    );
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nPort = 23621\n",
+    )
+    .expect("S6d1.a: llama.cpp's record");
+    let bff = Caller(":1.9".into());
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    let rows = m.instances();
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["bbbbbbbb", "aaaaaaaa"],
+        "S6d1.a: llama.cpp's rows first, then Strata's"
+    );
+    let row = &rows[1];
+    assert_eq!(row.engine, "strata", "S6d1.a: the engine is the folder's");
+    assert_eq!(row.port, 23620, "S6d1.a: the section's Port");
+    assert_eq!(row.bind, "localhost", "S6d1.a: the section's Bind");
+    assert!(row.dynamic_port, "S6d1.a: the section's DynamicPort");
+    assert_eq!(row.hostname, None, "S6d1.a: no Hostname in the section");
+    assert_eq!(row.label.as_deref(), Some("Swift Lab"), "S6d1.a: the Label");
+    assert_eq!(row.display, "Swift Lab", "S6d1.a: the display is the label");
+    assert_eq!(
+        row.instance_tags,
+        ["fast", "lab"],
+        "S6d1.a: the section's Tags"
+    );
+    assert_eq!(
+        row.instance_profile.as_deref(),
+        Some("sp"),
+        "S6d1.a: the InstanceProfile"
+    );
+    assert_eq!(
+        row.server_profile.as_deref(),
+        Some("srv"),
+        "S6d1.a: the server profile Strata's pool gives, not the id"
+    );
+    assert_eq!(
+        row.profile_tags,
+        ["swift-tag"],
+        "S6d1.a: the server profile's [Server] Tags"
+    );
+    assert!(
+        !row.urls.is_empty() && row.urls.iter().all(|u| u.ends_with(":23620/")),
+        "S6d1.a: the urls are on the section's port, got {:?}",
+        row.urls
+    );
+    assert!(row.converged, "S6d1.a: Strata's apply state is converged");
+    assert!(row.reason.is_none(), "S6d1.a: no reason");
+    assert!(!row.pending_restart, "S6d1.a: no pending restart");
+}
+
+/// S6d1.b: an id both records hold is llama.cpp's row only; a Strata-only id still lists.
+#[cfg(test)]
+pub(crate) fn s6d1_b_an_id_in_both_records_is_one_llama_row_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n\
+[cccccccc]\nInstanceProfile = sp\nPort = 23622\nBind = localhost\nEngine = strata\n",
+    );
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[aaaaaaaa]\nPort = 23621\n",
+    )
+    .expect("S6d1.b: llama.cpp's record");
+    let bff = Caller(":1.9".into());
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    let rows = m.instances();
+    let pairs: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|r| (r.id.as_str(), r.engine.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("aaaaaaaa", "llama.cpp"), ("cccccccc", "strata")],
+        "S6d1.b: the shared id is llama.cpp's row, the Strata-only id is Strata's"
+    );
+    assert_eq!(
+        rows[1].port, 23622,
+        "S6d1.b: the Strata-only row keeps its own port"
+    );
+}
+
+/// S6d1.c: a llama.cpp server profile save on a port Strata's instance holds is `AddressInUse`
+/// naming that instance's label. The llama.cpp instance runs the profile with no address of its
+/// own, so only Strata's record can refuse the save.
+#[cfg(test)]
+pub(crate) fn s6d1_c_a_llama_profile_save_on_a_strata_port_names_the_strata_label_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n\
+Label = Swift Lab\n",
+    );
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nInstanceProfile = lp\n",
+    )
+    .expect("S6d1.c: llama.cpp's record");
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCE_PROFILES_FILE),
+        "[lp]\nServerProfile = llama1\n",
+    )
+    .expect("S6d1.c: llama.cpp's pool");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.write_file(
+            &who,
+            "server@llama1.ini",
+            "[Server]\nName = Lama\nPort = 23620\n",
+            false
+        ),
+        Err(ManagerError::AddressInUse("Swift Lab".to_string())),
+        "S6d1.c: the llama.cpp save is refused by Strata's section, named by its label"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("server@llama1.ini")
+            .exists(),
+        "S6d1.c: nothing is written"
+    );
+}
+
+/// S6d1.d: the failure read of a Strata id asks the unit fake for `(strata, id)`, not llama.cpp's.
+#[cfg(test)]
+pub(crate) fn s6d1_d_the_failure_read_of_a_strata_id_asks_strata_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Failed);
+    assert!(
+        m.instance_failure_read(&who, "aaaaaaaa").is_ok(),
+        "S6d1.d: the read is answered"
+    );
+    assert_eq!(
+        m.service.failure_units(),
+        vec![(pai_core::engine::Engine::Strata, "aaaaaaaa".to_string())],
+        "S6d1.d: the failure read asks Strata's unit"
+    );
+}
+
+/// S6d1.e: a write of the unprefixed `server@<id>.ini` whose id Strata's folder holds is
+/// `ServerProfileExists`, and writes nothing in either folder.
+#[cfg(test)]
+pub(crate) fn s6d1_e_a_llama_write_of_a_strata_profile_id_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let strata_file =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let before = std::fs::read(&strata_file).expect("S6d1.e: Strata's profile");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.write_file(
+            &who,
+            "server@srv.ini",
+            "[Server]\nName = Lama\nPort = 23630\n",
+            false
+        ),
+        Err(ManagerError::ServerProfileExists("srv".to_string())),
+        "S6d1.e: the llama.cpp write of a Strata profile id is refused"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("server@srv.ini")
+            .exists(),
+        "S6d1.e: llama.cpp's folder is unchanged"
+    );
+    assert_eq!(
+        std::fs::read(&strata_file).expect("S6d1.e: Strata's profile"),
+        before,
+        "S6d1.e: Strata's profile is unchanged"
+    );
+}
+
+/// S6d1.d2: a failed Strata instance's read asks Strata's unit for its state and its run
+/// (`invocation`), as it asks for the reason: every unit read of a Strata id names `strata`.
+#[cfg(test)]
+pub(crate) fn s6d1_d2_the_unit_reads_of_a_strata_id_ask_strata_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Failed);
+    assert!(
+        m.instance_failure_read(&who, "aaaaaaaa").is_ok(),
+        "S6d1.d2: the read is answered"
+    );
+    assert_eq!(
+        (m.service.units(), m.service.invocation_units()),
+        (
+            vec![s6c_strata_unit("aaaaaaaa")],
+            vec![(pai_core::engine::Engine::Strata, "aaaaaaaa".to_string())]
+        ),
+        "S6d1.d2: the state read (units) and the run read (invocation) both ask Strata's unit"
     );
 }

@@ -6611,6 +6611,63 @@ package ships no default instance: a Strata instance needs a model, which no pac
      packages, the coordinator runs, as itself, `/opt/strata/hip/bin/strata serve --engine mock --profile <a run config in
      its scratch> --host 127.0.0.1 --port <free>` and reads `/health`: it shows the packaged Terminal answers in the shape
      `strata_health_of` reads (the mock has no `alive`, so `loaded` is true). The first instance start is S9's, on the GPUs.
+- **S6d decisions** (2026-12-17; met at the :8580 switch: `Instances`, `InstanceStates`, `pai instance list` and
+  `pai --instance` saw no Strata instance, 0f902a3d was started with the bus's `Start`). Read: `Manager::instances`,
+  `check_binding`, `profile_file`, `instance_cfg`, `instance_devices`, `profile_in_use`, `profile_holder`,
+  `failure_read_with_run`, `write_file` (`crates/manager/src/manager/service.rs`); `paths::instance_ids`,
+  `instance_server_profile`; every caller of `instances()` in `pai-app`, `pai-cli` and `pai-bff`.
+  1. **The list.** `Manager::instances()` answers llama.cpp's rows (id order, as today) then one row per section of
+     Strata's `instances.ini` whose id is valid (id order), `engine` = `"strata"` (the folder is the engine). An id both
+     records hold is llama.cpp's row only (`pai_core::engine::instance_engine`'s clash rule). A Strata row reads Strata's
+     two files only, with the same code as llama.cpp's on that text: `port` the section's `Port` (0 when unreadable),
+     `hostname`, `bind`, `dynamic_port`, `label`, `instance_tags`, `display`, `instance_profile` from the section, `urls`
+     by `instance_urls` on that port; `server_profile` the `ServerProfile` Strata's pool gives the section's
+     `InstanceProfile` (a new `paths::instance_server_profile_of(engine, id)`, llama.cpp's being today's function);
+     `profile_tags` that file's `[Server] Tags` (read as `strata_server_rows` reads them). The apply states are neutral,
+     set on the row, never asked of llama.cpp's helpers: `converged` true, `reason` none, `pending_restart` false. Strata
+     has no render pass and no applied record (decision 2 above); a drift read for Strata waits for the digest of its
+     inputs. `Instances` and `InstanceStates` (`dbus.rs`), and the pipe's `ListInstances` and `Instances` (`pipe.rs`,
+     moot until S10: Windows has no Strata record) map this list, so they change with it, no signature changes and no PROTOCOL bump (additive rows of an existing engine field).
+  2. **The bus's `ListInstances` stays llama.cpp's ids** (`paths::instance_ids`) in S6d1: the bff's `GET /api/instances` and its
+     instance write routes key off it and write `"engine": "llama.cpp"` on every row (`crates/bff/src/lib.rs`), so the
+     web UI's Instances page is unchanged until S6d2.
+  3. **The helpers stay llama.cpp's, by their callers.** `paths::instance_ids`, `instance_server_profile`,
+     `profile_file`, `instance_cfg`, `instance_devices`, `profile_in_use`, `profile_holder` serve llama.cpp's render
+     pass, memory check, `check_model_files` and `check_address` (a llama.cpp server profile save; a Strata profile has
+     no address and its save never calls it, its in-use rule is `strata_holder`). Making them node-wide would hand a
+     Strata id to the render pass, which would write `models@<id>.ini` in llama.cpp's folder (rejected). `instance_devices`
+     has no Strata meaning: Strata's cards are each entry's `gpu`, judged by Strata's own checks (S5). Two reads do go
+     node-wide: **`check_binding`** also walks Strata's record, a Strata section binding its `Bind` resolved over the
+     interfaces on its section's `Port` (a section with no valid `Port` or `Bind` binds nothing), so a llama.cpp server
+     profile save cannot take a Strata instance's address (ports are already node-wide in `port_taken_on_node`, S4; this
+     closes the profile-port path, which does not call it); and **the failure read** (`failure_read_with_run`) asks the
+     unit of `instance_engine(id)`, not always llama.cpp's.
+  4. **The CLI needs no change for control and listing**: `resolve_instance` and `pai instance list` read `instances()`
+     rows, `control` goes to `Start`/`Stop`/`Restart`, which already follow `instance_engine`. Two effects: a bare
+     command on a node with one llama.cpp and one Strata instance now asks (`instance-ask`) instead of taking "the only
+     one" (accepted: explicit beats a guess between engines); and `pai --instance <strata> server ...` would read and
+     write `server@<profile>.ini` in llama.cpp's folder (`server_control.rs` `manager_name`). So `manager_name` refuses
+     a row whose engine is not llama.cpp with a new keyed text `instance-engine-strata` (cli.toml; Strata's server
+     profile is edited in the web UI), and **the manager fails closed** at the boundary: `write_file` and
+     `write_file_if` of an unprefixed `server@<id>.ini` refuse `ServerProfileExists(id)` with nothing written when
+     Strata's folder holds that id (`server_profile_home`'s clash rule; today any `pai` member could create the clash
+     over the bus). `slot` and `bench` against a Strata instance are not designed: they reach its address and Strata
+     answers llama-server's routes as it does (not pinned).
+  5. **The bff and web UI.** Every bff reader of `instances()` sees the Strata row in S6d1: the Configurations page's
+     "Used by" names the Strata instance and its delete is disabled (correct, wrong today), a Strata server profile reads
+     in use (`server_profiles.rs` `user_of`), the logs route accepts its id (S7b's journal by engine), `server.rs` answers
+     404 `client-no-instance` (the unprefixed name is missing in llama.cpp's folder). Interim defect: the "Used by" link
+     opens an instance page that says `instance-gone`. **S6d2** (bff + web UI, designer's brief first): `GET
+     /api/instances` lists every `Instances` row with its own `engine` (the fe already shows the engine line when there
+     are two, `Instances.tsx` `manyEngines`), and the brief says what a Strata tile and page offer.
+  6. **Tests** (manager unit tests over a `PRIVATE_AI_DATA_ROOT` tree, a Strata server profile id different from the
+     instance id): (a) `instances()` gives the Strata row with every field of decision 1, after llama.cpp's; (b) an id
+     in both records gives one llama.cpp row; (c) a llama.cpp server profile save whose `Port` is a Strata section's
+     port, for a llama.cpp instance with no `Port` of its own, is `AddressInUse` naming the Strata label; (d) the failure
+     read of a Strata id asks the fake for `(strata, id)`; (e) a `write_file` of `server@<id>.ini` that Strata's folder
+     holds is `ServerProfileExists`, llama.cpp's folder unchanged; (f) `pai-app`: `read_config(Server)` for a Strata row
+     answers `instance-engine-strata` and calls no `read_file`. No bus test: both bus verbs map the list unchanged.
+     S6d1 is one coder sitting (manager plus the one `pai-app` refusal); S6d2 follows a brief.
 - **systemd-oomd** (13c, user 2026-11-24). Facts ([systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html),
   systemd 259 here): `auto` "will not actively use this cgroup's data ... However, if an ancestor cgroup has one of these
   properties set to kill, a unit with auto can still be a candidate"; `avoid`: oomd "will only select this cgroup if there are

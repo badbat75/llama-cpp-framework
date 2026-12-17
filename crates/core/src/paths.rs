@@ -413,7 +413,15 @@ pub fn try_instance_ids() -> std::io::Result<Vec<String>> {
 /// them is an instance with no profile to read, and the launch of such a section
 /// refuses for the same reason.
 pub fn instance_server_profile(id: &str) -> Option<String> {
-    let record = crate::ini::read_all(&instances_ini());
+    instance_server_profile_of(Engine::LlamaCpp, id)
+}
+
+/// [`instance_server_profile`] over the record and the pool of `engine`'s config folder
+/// (`engine_config_dir_of`): Strata's `instances.ini` and `instance-profiles.ini` for Strata
+/// (S6d1, `ARCHITECTURE.md`, "S6d decisions" 1).
+pub fn instance_server_profile_of(engine: Engine, id: &str) -> Option<String> {
+    let dir = engine_config_dir_of(engine);
+    let record = crate::ini::read_all(&dir.join("instances.ini"));
     let section = record.iter().find(|s| s.id == id)?;
     let named = |keys: &std::collections::BTreeMap<String, String>, key: &str| {
         keys.get(key)
@@ -423,7 +431,7 @@ pub fn instance_server_profile(id: &str) -> Option<String> {
     // The instance profile, and the server profile the pool's section for it
     // names: a pool with no such section names no server profile.
     if let Some(profile) = named(&section.keys, "InstanceProfile") {
-        let pool = crate::ini::read_all(&instance_profiles_ini());
+        let pool = crate::ini::read_all(&dir.join("instance-profiles.ini"));
         let pool = pool.iter().find(|s| s.id == profile)?;
         return named(&pool.keys, "ServerProfile");
     }

@@ -1052,3 +1052,5 @@ strata-import-undo-failed = "an undo failed, so the objects still made stay: {0}
 strata-import-left = "{0} {1} is left in the manager: delete it by hand"
 # A conf switch (ANSWER_ROOM, REASONING_CLOSE_RETRY) that is neither on nor off: {0} is the key's name, never its value.
 strata-import-switch = "{0} takes on or off: nothing was imported"
+# The instance runs under Strata: its server profile is edited in the web UI, so this command reads and writes no file of it.
+instance-engine-strata = "This instance runs under Strata: its server profile is edited in the web UI, not by this command."

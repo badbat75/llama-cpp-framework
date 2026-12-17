@@ -2184,6 +2184,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         keep_api_key: bool,
     ) -> Result<(), ManagerError> {
         self.write_guarded(who, name, "write_file", |file, engine| {
+            refuse_strata_held(engine, file)?;
             if engine == Engine::Strata {
                 return self.check_and_write_strata(file, name, contents);
             }
@@ -2232,6 +2233,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         expected: &str,
     ) -> Result<Affected, ManagerError> {
         self.write_guarded(who, name, "write_file_if", |file, engine| {
+            refuse_strata_held(engine, file)?;
             // The compare is the first thing under the lock, before any check
             // of `contents`: `expected` is the whole text the caller read, so
             // other bytes mean its read is stale and the write is refused.
@@ -6640,12 +6642,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
+        let engine = instance_engine(id)?;
         match self
             .service
-            .status(Engine::LlamaCpp, id)
+            .status(engine, id)
             .map_err(ManagerError::Service)?
         {
-            UnitState::Failed => Ok(self.failure_read(id)),
+            UnitState::Failed => Ok(self.failure_read(engine, id)),
             _ => Ok(None),
         }
     }
@@ -6666,12 +6669,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
+        let engine = instance_engine(id)?;
         match self
             .service
-            .status(Engine::LlamaCpp, id)
+            .status(engine, id)
             .map_err(ManagerError::Service)?
         {
-            UnitState::Failed => Ok(self.failure_read_with_run(id)),
+            UnitState::Failed => Ok(self.failure_read_with_run(engine, id)),
             _ => Ok(None),
         }
     }
@@ -6680,8 +6684,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// carries an `InvocationID`, so two polls of one run read the journal once
     /// and a new run reads its own. An `Err` of the read answers no reason and
     /// is not kept, so the next read tries again.
-    fn failure_read(&self, id: &str) -> Option<pai_core::unit_failure::FailureReason> {
-        self.failure_read_with_run(id).map(|read| read.reason)
+    fn failure_read(
+        &self,
+        engine: Engine,
+        id: &str,
+    ) -> Option<pai_core::unit_failure::FailureReason> {
+        self.failure_read_with_run(engine, id)
+            .map(|read| read.reason)
     }
 
     /// BLs5d: [`Self::failure_read`] with the run the reason was read for:
@@ -6690,9 +6699,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// new run answers its own. A journal that gives no reason answers no
     /// read, as [`Self::failure_read`] answers no reason, and is kept the
     /// same way.
-    fn failure_read_with_run(&self, id: &str) -> Option<pai_core::unit_failure::FailureRead> {
+    fn failure_read_with_run(
+        &self,
+        engine: Engine,
+        id: &str,
+    ) -> Option<pai_core::unit_failure::FailureRead> {
         use pai_core::unit_failure::FailureRead;
-        let invocation = self.service.invocation(Engine::LlamaCpp, id).ok().flatten();
+        let invocation = self.service.invocation(engine, id).ok().flatten();
         if let Some(invocation) = &invocation {
             let cache = self.failure_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((seen, reason)) = cache.get(id) {
@@ -6704,7 +6717,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }
             }
         }
-        let reason = match self.service.failure(Engine::LlamaCpp, id) {
+        let reason = match self.service.failure(engine, id) {
             Ok(reason) => reason,
             Err(_) => return None,
         };
@@ -6739,17 +6752,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         use pai_core::client::InstanceInfo;
         let dir = crate::paths::engine_config_dir();
         let record = read_record(&dir.join(INSTANCES_FILE)).unwrap_or_default();
-        let list = |value: Option<&String>| {
-            value
-                .map(|v| {
-                    v.split(',')
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(String::from)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
         // BL5u: the machine's interfaces, the list the rows' choices resolve
         // over, read once for the whole list.
         let interfaces = bind_interfaces(&(self.interfaces)());
@@ -6762,37 +6764,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 };
                 let (converged, reason) = self.convergence(&section.id);
                 InstanceInfo {
-                    // BL5u: the urls the section's choice (or its earlier
-                    // `Hostname` literal) gives on the row's port.
-                    urls: instance_urls(section, port, &interfaces),
-                    // The section's bind choice, canonical, `""` when the
-                    // section names none or names one the grammar refuses.
-                    bind: section
-                        .keys
-                        .get("Bind")
-                        .and_then(|v| pai_core::bind::parse(v).ok())
-                        .map(|bind| pai_core::bind::canonical(&bind))
-                        .unwrap_or_default(),
-                    // The section's dynamic port flag: its `DynamicPort` when
-                    // it reads true, false otherwise.
-                    dynamic_port: section
-                        .keys
-                        .get("DynamicPort")
-                        .and_then(|v| pai_core::ini::parse_bool(v))
-                        .unwrap_or(false),
-                    id: section.id.clone(),
-                    engine: ENGINE.to_string(),
                     server_profile: crate::paths::instance_server_profile(&section.id),
-                    port,
                     profile_tags,
-                    instance_tags: list(section.keys.get("Tags")),
-                    // No `Label` key, or a blank one, is no label: the UI
-                    // falls back to the engine and the port of this row.
-                    label: section
-                        .keys
-                        .get("Label")
-                        .map(|v| v.trim().to_string())
-                        .filter(|v| !v.is_empty()),
                     // The pair of the apply (IP3c): converged and its reason are
                     // the rows the last render pass left in memory, so the read
                     // measures the pair against no card (review 8). The drift is
@@ -6805,21 +6778,37 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         args: refusal.values,
                     }),
                     pending_restart: self.pending_restart(&section.id),
-                    // The two fields appended to the row (IP4b): the instance
-                    // profile the section names, and the host its section sets.
-                    // A section with neither, as a migration of an older record
-                    // leaves them, answers none.
-                    instance_profile: instance_profile_of(&record, &section.id),
-                    hostname: section
-                        .keys
-                        .get("Hostname")
-                        .map(|v| v.trim().to_string())
-                        .filter(|v| !v.is_empty()),
-                    display: pai_core::ids::instance_display(&record, &section.id),
+                    ..instance_row(section, &record, &interfaces, ENGINE, port)
                 }
             })
             .collect();
         rows.sort_by(|a, b| a.id.cmp(&b.id));
+        // S6d1 (`ARCHITECTURE.md`, "S6d decisions" 1): Strata's record rows after llama.cpp's, in
+        // id order. An id llama.cpp's record holds is llama.cpp's row only (the clash rule).
+        let taken: Vec<String> = pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .collect();
+        let strata_dir = crate::paths::engine_config_dir_of(Engine::Strata);
+        let strata = read_record(&strata_dir.join(INSTANCES_FILE)).unwrap_or_default();
+        let mut strata_rows: Vec<InstanceInfo> = pai_core::ini::parse_sections(&strata)
+            .iter()
+            .filter(|section| {
+                crate::paths::valid_instance_id(&section.id) && !taken.contains(&section.id)
+            })
+            .map(|section| {
+                let port = section_port(section).unwrap_or(0);
+                let server_profile =
+                    crate::paths::instance_server_profile_of(Engine::Strata, &section.id);
+                InstanceInfo {
+                    profile_tags: strata_profile_tags(server_profile.as_deref()),
+                    server_profile,
+                    ..instance_row(section, &strata, &interfaces, Engine::Strata.name(), port)
+                }
+            })
+            .collect();
+        strata_rows.sort_by(|a, b| a.id.cmp(&b.id));
+        rows.extend(strata_rows);
         rows
     }
 
@@ -8415,6 +8404,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         binding(&cfg, &self.resolver).ok()
     }
 
+    /// The address Strata's section `section` holds (S6d1, `ARCHITECTURE.md`, "S6d decisions" 5):
+    /// its `Bind` resolved over the machine's interfaces on its `Port`. A section with no valid
+    /// `Port` or no `Bind` the grammar accepts binds nothing.
+    fn strata_binding(&self, section: &pai_core::ini::Section) -> Option<Binding> {
+        let bind = pai_core::bind::parse(section.keys.get("Bind")?).ok()?;
+        let port = section_port(section)?;
+        Some(Binding {
+            port: i32::from(port),
+            ips: pai_core::bind::resolve(&bind, &bind_interfaces(&(self.interfaces)())),
+        })
+    }
+
     /// Refuse when the binding `mine` collides with the address of another
     /// instance: the walk every check of an address shares, the save of a
     /// server profile, the switch of an instance to another one, the write of
@@ -8454,6 +8455,27 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if addresses_collide(mine, &theirs) {
                 return Err(ManagerError::AddressInUse(holder_display(
                     &record, &other, &theirs,
+                )));
+            }
+        }
+        // S6d1 (`ARCHITECTURE.md`, "S6d decisions" 5): Strata's sections hold their `Bind` on their
+        // `Port` too; an id llama.cpp's record holds is llama.cpp's row, so its section holds nothing.
+        let strata =
+            read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
+                .map_err(|e| ManagerError::Io(e.kind()))?;
+        let llama_ids = crate::paths::instance_ids();
+        for section in pai_core::ini::parse_sections(&strata) {
+            if !crate::paths::valid_instance_id(&section.id) || llama_ids.contains(&section.id) {
+                continue;
+            }
+            let Some(theirs) = self.strata_binding(&section) else {
+                continue;
+            };
+            if addresses_collide(mine, &theirs) {
+                return Err(ManagerError::AddressInUse(holder_display(
+                    &strata,
+                    &section.id,
+                    &theirs,
                 )));
             }
         }
@@ -8720,6 +8742,102 @@ fn host_ip(host: &str) -> Option<IpAddr> {
         Some(inner) => inner.parse().ok(),
         None => host.parse().ok(),
     }
+}
+
+/// The row of instance `section` of `record` on `port`, every field the list reads from the
+/// record and the section alone (BL5u, BL4, IP4b). The engine's own reads (the server profile,
+/// its tags, the apply state) are set by the caller: a row takes them from `..` of this one.
+fn instance_row(
+    section: &pai_core::ini::Section,
+    record: &str,
+    interfaces: &[pai_core::bind::Interface],
+    engine: &str,
+    port: u16,
+) -> pai_core::client::InstanceInfo {
+    use pai_core::client::InstanceInfo;
+    let list = |value: Option<&String>| {
+        value
+            .map(|v| {
+                v.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    InstanceInfo {
+        // BL5u: the urls the section's choice (or its earlier
+        // `Hostname` literal) gives on the row's port.
+        urls: instance_urls(section, port, interfaces),
+        // The section's bind choice, canonical, `""` when the
+        // section names none or names one the grammar refuses.
+        bind: section
+            .keys
+            .get("Bind")
+            .and_then(|v| pai_core::bind::parse(v).ok())
+            .map(|bind| pai_core::bind::canonical(&bind))
+            .unwrap_or_default(),
+        // The section's dynamic port flag: its `DynamicPort` when
+        // it reads true, false otherwise.
+        dynamic_port: section
+            .keys
+            .get("DynamicPort")
+            .and_then(|v| pai_core::ini::parse_bool(v))
+            .unwrap_or(false),
+        id: section.id.clone(),
+        engine: engine.to_string(),
+        server_profile: None,
+        port,
+        profile_tags: Vec::new(),
+        instance_tags: list(section.keys.get("Tags")),
+        // No `Label` key, or a blank one, is no label: the UI
+        // falls back to the engine and the port of this row.
+        label: section
+            .keys
+            .get("Label")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty()),
+        // A row with no apply of its own (Strata's, S6d1) is converged and has no drift.
+        converged: true,
+        reason: None,
+        pending_restart: false,
+        // The two fields appended to the row (IP4b): the instance
+        // profile the section names, and the host its section sets.
+        // A section with neither, as a migration of an older record
+        // leaves them, answers none.
+        instance_profile: instance_profile_of(record, &section.id),
+        hostname: section
+            .keys
+            .get("Hostname")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty()),
+        display: pai_core::ids::instance_display(record, &section.id),
+    }
+}
+
+/// The `Port` of a record section as a port number: `None` when the key is missing or out of
+/// range (S6d1: a Strata section with no valid port binds nothing and lists port 0).
+fn section_port(section: &pai_core::ini::Section) -> Option<u16> {
+    section
+        .keys
+        .get("Port")
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .filter(|port| (1..=65535).contains(port))
+        .and_then(|port| u16::try_from(port).ok())
+}
+
+/// The `[Server] Tags` of the server profile `profile` of Strata's folder (S6d1: a Strata row's
+/// profile tags, read as `strata_server_rows` reads them). Empty when the name is none, builds no
+/// path or its file cannot be read.
+fn strata_profile_tags(profile: Option<&str>) -> Vec<String> {
+    let Some(name) = profile else {
+        return Vec::new();
+    };
+    server_profile_path(&crate::paths::engine_config_dir_of(Engine::Strata), name)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| crate::server_cfg::from_text(&text).tags)
+        .unwrap_or_default()
 }
 
 /// The urls an instance row gives (BL5u, brief 66 section 0 P2): the section's
@@ -10395,15 +10513,33 @@ pub(super) fn read_pool_of(engine: Engine) -> std::io::Result<String> {
 /// folders (ARCHITECTURE.md, "Strata as the second engine", (8) decision 2), so such a file is
 /// a manager-written state no verb should pick between. None when neither holds it.
 fn server_profile_home(name: &str) -> Result<Option<Engine>, ManagerError> {
-    let held = |engine: Engine| {
-        server_profile_path(&crate::paths::engine_config_dir_of(engine), name)
-            .is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
-    };
-    match (held(Engine::LlamaCpp), held(Engine::Strata)) {
+    match (
+        server_profile_held(Engine::LlamaCpp, name),
+        server_profile_held(Engine::Strata, name),
+    ) {
         (true, true) => Err(ManagerError::ServerProfileExists(name.to_string())),
         (true, false) => Ok(Some(Engine::LlamaCpp)),
         (false, true) => Ok(Some(Engine::Strata)),
         (false, false) => Ok(None),
+    }
+}
+
+/// Whether the file of server profile `name` is in `engine`'s folder (a symlink counts).
+fn server_profile_held(engine: Engine, name: &str) -> bool {
+    server_profile_path(&crate::paths::engine_config_dir_of(engine), name)
+        .is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+}
+
+/// S6d1 (`ARCHITECTURE.md`, "S6d decisions" 4): an unprefixed `server@<id>.ini` write is refused
+/// `ServerProfileExists` when Strata's folder holds the id, so nothing is written in either folder.
+fn refuse_strata_held(engine: Engine, file: &ConfigFile) -> Result<(), ManagerError> {
+    match file {
+        ConfigFile::ServerProfile(id)
+            if engine == Engine::LlamaCpp && server_profile_held(Engine::Strata, id) =>
+        {
+            Err(ManagerError::ServerProfileExists(id.clone()))
+        }
+        _ => Ok(()),
     }
 }
 

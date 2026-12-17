@@ -1588,3 +1588,28 @@ fn bl5b_2_direct_set_instance_bind_is_unavailable() {
         Err(ClientError::Unavailable)
     ));
 }
+
+/// S6d1.f: the server file of a Strata row is refused with the keyed text `instance-engine-strata`
+/// (Strata's server profile is edited in the web UI), and no file is read from the manager.
+#[test]
+fn s6d1_f_a_strata_row_server_file_is_refused_by_key_and_read_nothing() {
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("kitchen", "kitchen", 8581)
+        .with_file("server@kitchen.ini", "[Server]\nPort = 8581\n");
+    c.instances[0].engine = "strata".into();
+    let b = fake::backend(c).for_instance("kitchen");
+    let err = b
+        .read_config(ConfigFile::Server)
+        .expect_err("S6d1.f: a Strata row's server file is refused");
+    assert_eq!(
+        err,
+        crate::strings::t("instance-engine-strata"),
+        "S6d1.f: the refusal is the keyed text"
+    );
+    let entries = log.lock().unwrap().clone();
+    assert!(
+        !entries.iter().any(|e| e.starts_with("read_file")),
+        "S6d1.f: no file is read: {entries:?}"
+    );
+}
