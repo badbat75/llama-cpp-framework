@@ -46,6 +46,7 @@ import {
   ChangedText,
   CheckboxField,
   DefaultBoxField,
+  DefaultBoxSelect,
   type ElsewhereProp,
   FieldError,
   Hint,
@@ -156,6 +157,10 @@ export type SelectRow = RowBase & {
   kind: 'select'
   options: Option[]
   absent: string
+  /** Brief 108b: the select takes the Default box, the page keeps its state in
+   * `boxed` (ticked: the key is left out, its text the value the select holds
+   * unticked); `absent` is the empty option the ticked box shows. */
+  box?: true
   /** 2h.6's 171 (133's row of the selects with no `default` option): every
    * option is a value the file holds, so every state sends its own value, the
    * absent one included. The absent option is only what the control shows for a
@@ -167,9 +172,9 @@ export type SelectRow = RowBase & {
    * are that option's. */
   alias?: Record<string, string>
   /** Brief 25 GT5b.1 (the review's D1): the words the absent key means, in a
-   * muted line under the select while the control is at `absent`, and the
+   * muted line under the select while its Default box is ticked, and the
    * select's description. A native select cannot wrap them, so they sit outside
-   * it and its option keeps the shared `option-default`. Absent: no line. */
+   * it. Absent: no line. */
   unsetNote?: string
 }
 
@@ -178,6 +183,8 @@ export type SelectRow = RowBase & {
 export type TextRow = RowBase & {
   kind: 'text'
   unit?: string
+  /** Brief 108b: the text takes the Default box, kept in `boxed` like a number. */
+  box?: true
   /** Brief 94: a fraction from 0 to 1 (the share of MoE cache misses): a decimal
    * keyboard, a decimal comma sent as a point. */
   fraction?: true
@@ -440,9 +447,9 @@ export type CardFields = {
   rows: Row[]
 }
 
-/** The tri-state of section 1.3: default / on / off, as `emit_bool` writes it. */
+/** The on / off of section 1.3, as `emit_bool` writes it; the key left out is the
+ * row's Default box. */
 const TRISTATE: Option[] = [
-  { value: 'default', text: t('option-default') },
   { value: 'true', text: t('option-on') },
   { value: 'false', text: t('option-off') },
 ]
@@ -453,10 +460,9 @@ const OFF_ON: Option[] = [
   { value: 'true', text: t('option-on') },
 ]
 
-/** The cache types of 2e.2 (criterion 96): `default` is a string, the ten
- * types are the literals the file writes. */
+/** The cache types of 2e.2 (criterion 96): the ten types are the literals the
+ * file writes. */
 const CACHE_TYPES: Option[] = [
-  { value: 'default', text: t('option-default') },
   ...[
     'f32',
     'f16',
@@ -487,7 +493,6 @@ const REASONING_FORMAT: Option[] = [
 
 /** The reasoning-effort options of 101 (MP 917-918). */
 const EFFORT: Option[] = [
-  { value: 'default', text: t('option-default') },
   { value: 'minimal', text: t('option-minimal') },
   { value: 'low', text: t('option-low') },
   { value: 'medium', text: t('option-medium') },
@@ -499,20 +504,17 @@ const EFFORT: Option[] = [
 /** The Lazy tensors options of 107 (MP 564-565): the file's value is the
  * option's value, matched exactly. */
 const LAZY_MODES: Option[] = [
-  { value: 'default', text: t('option-default') },
   { value: 'on', text: t('option-on') },
   { value: 'auto', text: t('option-auto') },
   { value: 'off', text: t('option-off') },
 ]
 
 /** The Load mode options of 107 (MP 102-103 of `components.slint`): three
- * strings, then the literals the file writes. The unset entry is the shared
- * `option-default` (brief 25 GT5b.1, the review's D1: a native select clips the
- * long words at 320 px), and the row says what an unset key means in a line
- * under the select. The value it stands for stays `default`, so the key is
- * still left out of the file. */
+ * strings, then the literals the file writes. The key left out is the row's
+ * Default box, and the row says what an unset key means in a line under the
+ * select (brief 25 GT5b.1, the review's D1: a native select clips long words
+ * at 320 px). */
 const LOAD_MODES: Option[] = [
-  { value: 'default', text: t('option-default') },
   { value: 'auto', text: t('option-auto') },
   { value: 'none', text: t('option-none') },
   { value: 'mmap', text: 'mmap' },
@@ -637,6 +639,7 @@ export const CARDS: CardFields[] = [
         kind: 'text',
         fraction: true,
         key: 'moe-cache-cpu-share',
+        box: true,
         label: t('model-profile-moe-cache-share'),
         hint: t('model-profile-moe-cache-share-hint'),
         editable: true,
@@ -654,7 +657,8 @@ export const CARDS: CardFields[] = [
         key: 'op-offload',
         reading: 'flag',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-op-offload'),
         hint: t('model-profile-op-offload-hint'),
         editable: true,
@@ -664,7 +668,8 @@ export const CARDS: CardFields[] = [
         key: 'repack',
         reading: 'flag',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-repack'),
         hint: t('model-profile-repack-hint'),
         editable: true,
@@ -683,7 +688,8 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'lazy-mode',
         options: LAZY_MODES,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-lazy-tensors'),
         hint: t('model-profile-lazy-tensors-hint'),
         editable: true,
@@ -693,7 +699,8 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'load-mode',
         options: LOAD_MODES,
-        absent: 'default',
+        absent: '',
+        box: true,
         // 25 GT5b.1: an unset key is not llama.cpp's `auto` on a ROCm instance,
         // so the words the option cannot carry sit under the select.
         unsetNote: t('model-profile-load-mode-default'),
@@ -737,6 +744,7 @@ export const CARDS: CardFields[] = [
         kind: 'text',
         unit: 'MiB',
         key: 'fit-target',
+        box: true,
         label: t('model-profile-fit-free-vram'),
         hint: t('model-profile-fit-free-vram-hint'),
         editable: true,
@@ -795,7 +803,8 @@ export const CARDS: CardFields[] = [
         key: 'kv-unified',
         reading: 'flag',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-unified-kv'),
         hint: t('model-profile-unified-kv-hint'),
         editable: true,
@@ -845,7 +854,6 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'pooling',
         options: [
-          { value: 'default', text: t('option-default') },
           { value: 'none', text: t('option-none') },
           { value: 'mean', text: t('option-mean') },
           // Not a strings key: a literal of the Embeddings table of
@@ -854,7 +862,8 @@ export const CARDS: CardFields[] = [
           { value: 'last', text: t('option-last') },
           { value: 'rank', text: t('option-rank') },
         ],
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-pooling'),
         hint: t('model-profile-pooling-hint'),
         editable: true,
@@ -869,7 +878,8 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'cache-type-k',
         options: CACHE_TYPES,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-k-cache-type'),
         hint: t('model-profile-k-cache-type-hint'),
         editable: true,
@@ -878,7 +888,8 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'cache-type-v',
         options: CACHE_TYPES,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-v-cache-type'),
         hint: t('model-profile-v-cache-type-hint'),
         editable: true,
@@ -888,7 +899,8 @@ export const CARDS: CardFields[] = [
         key: 'flash-attn',
         reading: 'valued',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-flash-attention'),
         hint: t('model-profile-flash-attention-hint'),
         editable: true,
@@ -980,7 +992,8 @@ export const CARDS: CardFields[] = [
         kind: 'select',
         key: 'reasoning-effort',
         options: EFFORT,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-reasoning-effort'),
         hint: t('model-profile-reasoning-effort-hint'),
         editable: true,
@@ -990,7 +1003,8 @@ export const CARDS: CardFields[] = [
         key: 'reasoning-preserve',
         reading: 'flag',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-keep-past-thinking'),
         hint: t('model-profile-keep-past-thinking-hint'),
         editable: true,
@@ -1085,7 +1099,8 @@ export const CARDS: CardFields[] = [
         key: 'backend-sampling',
         reading: 'flag',
         options: TRISTATE,
-        absent: 'default',
+        absent: '',
+        box: true,
         label: t('model-profile-backend-sampling'),
         hint: t('model-profile-backend-sampling-hint'),
         editable: true,
@@ -1238,7 +1253,8 @@ export const CARDS: CardFields[] = [
             kind: 'select',
             key: 'spec-draft-type-k',
             options: CACHE_TYPES,
-            absent: 'default',
+            absent: '',
+            box: true,
             label: t('model-profile-draft-k-cache-type'),
             hint: t('model-profile-draft-k-cache-type-hint'),
             editable: true,
@@ -1247,7 +1263,8 @@ export const CARDS: CardFields[] = [
             kind: 'select',
             key: 'spec-draft-type-v',
             options: CACHE_TYPES,
-            absent: 'default',
+            absent: '',
+            box: true,
             label: t('model-profile-draft-v-cache-type'),
             hint: t('model-profile-draft-v-cache-type-hint'),
             editable: true,
@@ -1652,7 +1669,20 @@ function pageFieldRows(): FieldRow[] {
 /** The select rows the form edits (130), in the page's order. */
 export function pageEditableRows(): SelectRow[] {
   return pageFieldRows().filter(
-    (one): one is SelectRow => one.kind === 'select' && one.editable === true,
+    (one): one is SelectRow =>
+      one.kind === 'select' && one.editable === true && one.box !== true,
+  )
+}
+
+/** The rows the form keeps in `boxed` (brief 108b): the number rows and the
+ * select and text rows with a Default box, in the page's order. */
+export function pageBoxedRows(): (NumberRow | SelectRow | TextRow)[] {
+  return pageFieldRows().filter(
+    (one): one is NumberRow | SelectRow | TextRow =>
+      (one.kind === 'number' && one.editable === true) ||
+      ((one.kind === 'select' || one.kind === 'text') &&
+        one.editable === true &&
+        one.box === true),
   )
 }
 
@@ -1684,7 +1714,8 @@ export function pageTextRows(): TextRow[] {
   return [
     pleRow(),
     ...pageFieldRows().filter(
-      (one): one is TextRow => one.kind === 'text' && one.editable === true,
+      (one): one is TextRow =>
+        one.kind === 'text' && one.editable === true && one.box !== true,
     ),
   ]
 }
@@ -1990,11 +2021,44 @@ export function textSend(text: string, fraction = false): string | null {
  * (156): a key the file lacks has its box ticked, with nothing to show. */
 export function numberStates(
   values: Record<string, string>,
-  rows: NumberRow[] = pageNumberRows(),
+  rows: (NumberRow | SelectRow | TextRow)[] = pageBoxedRows(),
 ): Record<string, Boxed> {
   const states: Record<string, Boxed> = {}
-  for (const row of rows) states[row.key] = boxedFrom(held(values, row.key))
+  for (const row of rows)
+    states[row.key] =
+      row.kind === 'select'
+        ? selectBoxed(row, values)
+        : boxedFrom(held(values, row.key))
   return states
+}
+
+/** The box of a select row (brief 108b): ticked for a key the file lacks, else
+ * unticked at the state the select shows for the file's value. */
+function selectBoxed(row: SelectRow, values: Record<string, string>): Boxed {
+  return heldFor(row, values) === undefined
+    ? boxedFrom(undefined)
+    : { ticked: false, text: selectState(row, values) }
+}
+
+/** The error of a boxed row's text: a number's, a text's; a select has none. */
+export function boxedError(
+  row: NumberRow | SelectRow | TextRow,
+  b: Boxed | undefined,
+): string | undefined {
+  if (row.kind === 'number') return numberError(row, b)
+  if (row.kind === 'select' || b === undefined || b.ticked) return undefined
+  return textError(row, b.text)
+}
+
+/** What a boxed row sends: the key's removal while ticked, else its text as a
+ * number, a text or a select's option sends it. */
+export function boxedSend(
+  row: NumberRow | SelectRow | TextRow,
+  b: Boxed,
+): string | null {
+  if (row.kind === 'number') return numberSend(row, b)
+  if (b.ticked) return null
+  return row.kind === 'text' ? textSend(b.text, row.fraction === true) : b.text
 }
 
 /** The written-as line of an editable row (134): the spelling the file holds,
@@ -2530,6 +2594,94 @@ function ModelProfileField({
       />
     )
   }
+  if (row.kind === 'select' && row.box === true) {
+    // Brief 108b: the Default box before the select. The page keeps the state
+    // in `boxed`; the options are the row's, plus the file's own value when no
+    // option carries it (87), kept last whatever is picked.
+    const b = boxed[row.key] ?? selectBoxed(row, values)
+    const disabled = !editable || locked
+    const loadedState = selectState(row, loaded)
+    const base =
+      heldFor(row, loaded) === undefined
+        ? row.options
+        : optionsAt(row, loadedState)
+    const options =
+      b.ticked || base.some((o) => o.value === b.text)
+        ? base
+        : [...base, { value: b.text, text: b.text }]
+    const raw = heldFor(row, loaded)
+    const written =
+      !b.ticked &&
+      b.text === loadedState &&
+      row.reading !== undefined &&
+      raw !== undefined
+        ? readAs(row.reading, raw).written
+        : undefined
+    const text = options.find((o) => o.value === b.text)?.text ?? b.text
+    return (
+      <DefaultBoxSelect
+        {...common}
+        disabled={disabled}
+        box={t('field-default')}
+        ticked={b.ticked}
+        value={b.text}
+        options={options}
+        full={disabled && !b.ticked ? fullValue(row, text) : undefined}
+        written={
+          written === undefined
+            ? undefined
+            : { id: `model-profile-written-${row.key}`, text: written }
+        }
+        note={
+          row.unsetNote === undefined
+            ? undefined
+            : { id: `${common.id}-unset`, text: row.unsetNote }
+        }
+        onTick={(ticked) =>
+          !ticked && b.text === ''
+            ? onBoxText(row.key, row.options[0]!.value)
+            : onTick(row.key, ticked)
+        }
+        onChange={(value) =>
+          editable && options.some((o) => o.value === value)
+            ? onBoxText(row.key, value)
+            : undefined
+        }
+      />
+    )
+  }
+  if (row.kind === 'text' && row.box === true) {
+    // Brief 108b: the Default box before the input, the state in `boxed`.
+    const b = boxed[row.key] ?? boxedFrom(heldFor(row, values))
+    const disabled = !editable || locked
+    const text = boxText(b)
+    const off =
+      row.fraction === true && (intValue(moeCacheText(values, boxed)) ?? 0) <= 0
+    const noteId = `${fieldId(row.key)}-off`
+    return (
+      <DefaultBoxField
+        {...common}
+        disabled={disabled}
+        box={t('field-default')}
+        decimal={row.fraction === true}
+        unit={row.unit}
+        ticked={b.ticked}
+        text={text}
+        error={common.error ?? (editable ? textError(row, text) : undefined)}
+        full={disabled ? fullValue(row, text) : undefined}
+        after={
+          off ? (
+            <p className="note" id={noteId}>
+              {t('model-profile-moe-cache-share-off')}
+            </p>
+          ) : undefined
+        }
+        sectionNoteId={off ? noteId : undefined}
+        onTick={(ticked) => onTick(row.key, ticked)}
+        onText={(text) => onBoxText(row.key, text)}
+      />
+    )
+  }
   if (row.kind === 'text') {
     // No placeholder: an example in a field nobody can type into reads as a
     // value (criterion 87). An editable text field (164) holds the text the
@@ -2627,15 +2779,6 @@ function ModelProfileField({
     row.kind === 'select' && editable
       ? editableWritten(row, values, loaded)
       : state?.written
-  // 25 GT5b.1 (the review's D1): the row that words its absent key shows those
-  // words under the select while the control is at the absent option, and names
-  // them as its description. They go with the first value picked.
-  const note =
-    row.kind === 'select' &&
-    row.unsetNote !== undefined &&
-    select.value === row.absent
-      ? { id: `${common.id}-unset`, text: row.unsetNote }
-      : undefined
   return (
     <SelectField
       {...common}
@@ -2643,7 +2786,6 @@ function ModelProfileField({
       options={select.options}
       value={select.value}
       full={full}
-      note={note}
       written={
         written === undefined
           ? undefined

@@ -161,6 +161,24 @@ The other hints keep their "default = ..." lines: they now describe the box name
   disabled and empty; `moe-cache-cpu-share`'s off note (brief 94) is unchanged.
 - **DB108b.6** Ticked, a row sends what it sends today at `absent` (`null`); unticked, its value. The
   Copy settings panel (86e) sets the boxes from the copied values (a key it lacks ticks the box).
+- **DB108b.7 Every checkbox is a 24 x 24 px target** (108b review, 2026-12-18: a 20 px Default box under
+  the sticky Save bar's edge at 320 px failed axe `target-size` in `instance-profile-entry-moe-cache-error`,
+  Firefox; any 20 px box fails the same way wherever a scroll leaves it at the bar's edge). The sheet's one
+  checkbox rule (`input[type='checkbox']`, `fe/src/index.css` ~2853, shared by Default boxes, check rows
+  and the GPU rows) gives the element itself at least `1.5rem` by `1.5rem` (24 px at the 16 px root),
+  so [2.5.8 Target Size (Minimum)](https://www.w3.org/TR/WCAG22/#target-size-minimum) holds by size,
+  not by the spacing exception. It is the element's own box that counts: axe measures the focusable
+  element, so padding on the wrapping `label` does not help. **(preference: the drawn box simply
+  grows to 24 px, the tick centred in it as today; drawing a 20 px box inside a 24 px element is
+  allowed but buys nothing)**. The row switch (`.model-profiles-switch`, 44 x 24) is unchanged.
+  What the tester pins: (1) `fe/src/HearthTokens.test.ts` **H1a.12** "the sizes that moved are the
+  controls" is amended by name: the checkbox rule carries `min-width: 1.5rem` and `min-height: 1.5rem`
+  (or `width`/`height` of at least that; the test reads the rule from the sheet, as it does the block
+  slider's 24 px); (2) the UX check's `instance-profile-entry-moe-cache-error` passes in the three
+  browsers at 320 px with the state unchanged (no scroll or masking step added), and the full check has
+  no `target-size` finding. jsdom cannot measure the box; nothing else is pinned there. The geometry
+  probes that measure a `label.check` band against its box (designer playbook, 2026-12-14) are re-run;
+  a probe that pinned 20 px is amended in the same slice.
 
 ### 108c: Strata configuration (and the Strata model's `shape`)
 
@@ -199,6 +217,31 @@ rows.
   "not documented by <engine>", never a guess. Lines such as "Empty = unset." go.
 - **DB108d.2** The coder writes the proposed strings of the table into `en_US.json`; a test pins, per
   page, that each boxed field's hint contains `default =`.
+
+- **DB108d.3 A ticked select shows the engine's known default, and unticking lands on it** (108b
+  review: unticking a cache type landed on the first option, f32, which Save would write, twice the
+  KV memory of llama.cpp's own f16). Each llama.cpp select row with a box carries its default from
+  section 4: `cache-type-k`, `cache-type-v`, `spec-draft-type-k`, `spec-draft-type-v` f16
+  (`common.h` 622-623, 370-371); `flash-attn` auto; `op-offload` on; `repack` on; `lazy-mode` auto;
+  `kv-unified` off; `load-mode` none on an instance whose server profile runs on ROCm on Linux, else
+  auto (the framework's rule, `service.rs` 11386-11415; where the page cannot tell, the empty option
+  and the unset note as today); `pooling` and `reasoning-effort` have no single value (the model's or
+  the template's own): the empty option. Ticked: the select is disabled at that option. Unticked from
+  unset: the select shows that option, the field is marked changed, and Save writes it. This replaces
+  DB108a.2's "else the first option" wherever a default is known; the first option remains only where
+  none is.
+- **DB108d.4 A ticked field never reads blank when its default is known.** A ticked number or text
+  field shows the default value in its disabled input (Parallel 1 on Strata; `batch-size` 2048,
+  `ubatch-size` 512, `ctx-checkpoints` 32, `checkpoint-min-step` 8192, `fit-ctx` 4096, `fit-target`
+  1024, `cache-ram` 8192, `moe-cache-cpu-share` 0 and the rest of section 4's values; `max-context`
+  4096, `conversation-cache-slots` 4 on Strata). Where the default is a behaviour, not a value
+  (`n-gpu-layers` auto, `ctx-size` the trained context, Threads the physical cores, Allowed hosts,
+  Strata `conversation-cache-mib`), the disabled input shows short default words in muted text
+  (`field-default-words-*` keys, one per field, e.g. "auto: as many as fit", "the trained context",
+  "localhost and IP addresses"); where section 4 says "not documented", it stays empty. A ticked select
+  with no value (DB108d.3's empty option) carries the same words as its empty option's text. The words
+  are display only: they are never sent, and the select's list while unticked never holds them.
+  Screen readers hear them as the control's value ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)).
 
 Table: section 4.
 

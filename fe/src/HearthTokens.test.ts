@@ -766,9 +766,34 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
       '.ot-layers input.number',
     ].sort(),
   )
+  // Amended by 108b DB108b.7 (fe/briefs/108-default-box.md): every checkbox is a
+  // 24 x 24 px target through the one rule `input[type='checkbox']`: its own
+  // box (axe measures the focusable element, not the label) is at least 1.5rem
+  // each way, by `min-width`/`min-height` or by `width`/`height`, read from the
+  // sheet as the block slider's 24 px is. The sizes it adds are this pin's, so
+  // the list below leaves them out.
+  const checkbox = single(
+    TOP.filter((r) => r.compact === "input[type='checkbox']"),
+    'the one checkbox rule',
+  ).body
+  const px = (v: string): number =>
+    v.endsWith('rem')
+      ? parseFloat(v) * 16
+      : v.endsWith('px')
+        ? parseFloat(v)
+        : 0
+  for (const [floor, size] of [
+    ['min-width', 'width'],
+    ['min-height', 'height'],
+  ] as const)
+    expect(
+      Math.max(px(prop(checkbox, floor)), px(prop(checkbox, size))),
+      `108b DB108b.7: the checkbox's own ${size} is at least 24px (2.5.8 by size, not by spacing)`,
+    ).toBeGreaterThanOrEqual(24)
   const rest = sizes.filter(
     (s) =>
       !/\bblocks\b/.test(s) &&
+      !/^input\[type='checkbox'\]: /.test(s) &&
       !/\.ot-|tensor|placement/.test(s) &&
       // 28 V2f.3 and V2f.5: the name and Used by cells of the Server profiles
       // list are pinned by the cascade at each width (NamesPagesV2fCss.test.ts).

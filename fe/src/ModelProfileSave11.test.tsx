@@ -99,17 +99,18 @@ const FIELDS: CardField[] = [
   },
   { key: 'reasoning', label: REASON, kind: 'select', absent: 'auto' },
   { key: 'reasoning-format', label: FORMAT, kind: 'select', absent: 'auto' },
+  // Brief 108b: an absent key ticks the Default box over the empty option.
   {
     key: 'reasoning-effort',
     label: EFFORT,
     kind: 'select',
-    absent: 'default',
+    absent: '',
   },
   {
     key: 'reasoning-preserve',
     label: PRESERVE,
     kind: 'select',
-    absent: 'default',
+    absent: '',
   },
   { key: 'reasoning-budget', label: BUDGET, kind: 'number' },
   { key: 'reasoning-budget-message', label: MSG, kind: 'text' },
@@ -538,20 +539,21 @@ test('2h.132, 2h.133: an absent reasoning and reasoning-format show auto, and pi
   )
 })
 
-test('2h.171, 2h.133: reasoning-effort default sends null and another option sends its value', async () => {
+test('2h.171, 2h.133 (brief 108b): reasoning-effort with its Default box ticked sends null and another option sends its value', async () => {
   const first = await form()
   expect(selectOf(first.main, EFFORT).value, 'the file value shows').toBe('low')
-  pick(first.main, EFFORT, 'default')
+  fireEvent.click(boxOf('reasoning-effort'))
   await save(first.main, first.bff)
-  expect(sentValues(first.bff)['reasoning-effort'], 'default removes it').toBe(
+  expect(sentValues(first.bff)['reasoning-effort'], 'ticked removes it').toBe(
     null,
   )
   cleanup()
   const second = await form(without('reasoning-effort'))
   expect(
-    selectOf(second.main, EFFORT).value,
-    'an absent key shows default',
-  ).toBe('default')
+    boxOf('reasoning-effort').checked,
+    'an absent key ticks the Default box',
+  ).toBe(true)
+  fireEvent.click(boxOf('reasoning-effort'))
   pick(second.main, EFFORT, 'xhigh')
   await save(second.main, second.bff)
   expect(sentValues(second.bff)['reasoning-effort'], 'the option value').toBe(
@@ -566,7 +568,6 @@ test('2h.171, 2h.133: reasoning-effort default sends null and another option sen
 const TRI_STATE = [
   { load: 'false', to: 'true', sends: 'true' },
   { load: 'true', to: 'false', sends: 'false' },
-  { load: 'true', to: 'default', sends: null },
 ]
 
 test.each(TRI_STATE)(
@@ -583,6 +584,18 @@ test.each(TRI_STATE)(
     )
   },
 )
+
+test('2h.171, 2h.133 (brief 108b): reasoning-preserve loaded true with its Default box ticked sends null', async () => {
+  const { bff, main } = await form({
+    ...AS_LOADED,
+    'reasoning-preserve': 'true',
+  })
+  fireEvent.click(boxOf('reasoning-preserve'))
+  await save(main, bff)
+  expect(sentValues(bff)['reasoning-preserve'], 'the tri-state sends').toBe(
+    null,
+  )
+})
 
 // ── 171, 133: the tri-state reading, at a card editable before 2h.6 ─────
 
@@ -747,25 +760,21 @@ function shownOption(el: HTMLSelectElement): string {
 }
 
 test.each(FLAGS)(
-  '2h.132, 2h.133: $key loaded true picks default: the select SHOWS default and the save removes the key',
+  '2h.132, 2h.133 (brief 108b): $key loaded true, ticking its Default box shows the empty option, marks the form unsaved and the save removes the key',
   async (c) => {
     const { bff, main } = await form(flags(c.key, 'true'))
     const el = selectOf(main, c.label)
     expect(el.disabled, `${c.key}: the select is enabled (130)`).toBe(false)
     expect(el.value, `${c.key}: a loaded true shows on`).toBe('true')
-    pick(main, c.label, 'default')
-    expect(el.value, `${c.key}: picking default shows default (132)`).toBe(
-      'default',
-    )
-    expect(shownOption(el), `${c.key}: the option the user reads`).toBe(
-      en('option-default'),
-    )
+    fireEvent.click(boxOf(c.key))
+    expect(el.disabled, `${c.key}: ticked, the select is disabled`).toBe(true)
+    expect(shownOption(el), `${c.key}: the option the user reads`).toBe('')
     expect(
       status(main).textContent,
-      `${c.key}: default from a loaded true is a change (132)`,
+      `${c.key}: ticking from a loaded true is a change (132)`,
     ).toBe(en('save-unsaved'))
     await save(main, bff)
-    expect(sentValues(bff)[c.key], `${c.key}: default removes the key`).toBe(
+    expect(sentValues(bff)[c.key], `${c.key}: ticked removes the key`).toBe(
       null,
     )
   },
@@ -801,30 +810,5 @@ test.each(FLAGS)(
       sentValues(second.bff)[c.key],
       `${c.key}: off sends "false", not the key's removal`,
     ).toBe('false')
-  },
-)
-
-test.each(FLAGS)(
-  '2h.133, 2h.132: $key with the file holding the word default: the select shows default (not on), the form is clean, an untouched Save sends nothing',
-  async (c) => {
-    const { bff, main } = await form(flags(c.key, 'default'))
-    const el = selectOf(main, c.label)
-    expect(
-      el.value,
-      `${c.key}: the word default is the row absent option, not on`,
-    ).toBe('default')
-    expect(shownOption(el), `${c.key}: the option the user reads`).toBe(
-      en('option-default'),
-    )
-    expect(
-      status(main).textContent,
-      `${c.key}: loaded as read, so the form is clean`,
-    ).toBe('')
-    expectInert(main, `${c.key} untouched`)
-    fireEvent.click(saveButton(main))
-    expect(
-      bff.to('PUT', PUT),
-      `${c.key}: an untouched form sends nothing`,
-    ).toHaveLength(0)
   },
 )

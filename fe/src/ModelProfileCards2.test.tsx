@@ -62,7 +62,8 @@ const SET: Record<string, string> = {
 }
 
 /** The shared option texts of section 1.3. */
-const TRISTATE = [en('option-default'), en('option-on'), en('option-off')]
+// Brief 108b: no `default` option; a key the file lacks ticks the Default box.
+const TRISTATE = [en('option-on'), en('option-off')]
 const OFF_ON = [en('option-off'), en('option-on')]
 
 /** The cache types of criterion 96 (MP 95-96): `default` is a string, the ten
@@ -257,7 +258,7 @@ const FIELDS_IP5_ALL: Row[] = [
     hint: 'model-profile-backend-sampling-hint',
     kind: 'select',
     options: TRISTATE,
-    absentOption: en('option-default'),
+    absentOption: '',
     set: 'false',
     shown: en('option-off'),
   },
@@ -307,7 +308,12 @@ const EDITABLE_CARDS = [
 
 /** The controls 96, 97 and 98 put in the three cards: a box and an input per
  * number, one control per select and per text. */
-const CONTROLS = FIELDS.reduce((n, f) => n + (f.kind === 'number' ? 2 : 1), 0)
+// Brief 108b: a select that had a `default` option has a Default box before it.
+const BOXED_SELECTS = ['backend-sampling']
+const CONTROLS = FIELDS.reduce(
+  (n, f) => n + (f.kind === 'number' || BOXED_SELECTS.includes(f.key) ? 2 : 1),
+  0,
+)
 
 beforeEach(() => startAt(HASH))
 

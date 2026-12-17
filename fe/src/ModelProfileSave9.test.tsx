@@ -305,8 +305,11 @@ test('2h.164: on a read that holds none of the card keys, the six boxes are tick
     expect(box(main, label).value, `${key}: the input is empty`).toBe('')
   }
   const select = selectOf(main, BACKEND)
-  expect(select.disabled, 'backend sampling enabled (164)').toBe(false)
-  expect(select.value, 'an absent key shows default').toBe('default')
+  // Brief 108b: an absent key ticks the Default box over a disabled, empty select.
+  expect(select.disabled, 'backend sampling disabled by its ticked box').toBe(
+    true,
+  )
+  expect(select.value, 'an absent key shows the empty option').toBe('')
 })
 
 // ── 165: the decimal check accepts, and what it sends ───────────────────

@@ -90,6 +90,13 @@ function text(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
+/** The Default box of the Pooling select (brief 108b). */
+function poolingBox(): HTMLInputElement {
+  return document.getElementById(
+    'model-profile-pooling-box',
+  ) as HTMLInputElement
+}
+
 function selectOf(main: HTMLElement, label: string): HTMLSelectElement {
   return within(main).getByRole('combobox', {
     name: label,
@@ -500,7 +507,7 @@ test("2h.138: a 200 makes the sent values and the reply's revision the loaded on
   })
   await waitFor(() => expect(line.textContent).toBe(en('save-saved')))
   // A key sent as null is gone from the loaded values: default shows, clean.
-  pick(main, POOLING, 'default')
+  fireEvent.click(poolingBox())
   await save(main, bff, 3)
   expect(sentBody(bff, 3), 'null removes the key').toEqual({
     revision: 'r3',
@@ -508,9 +515,9 @@ test("2h.138: a 200 makes the sent values and the reply's revision the loaded on
   })
   await waitFor(() => expect(line.textContent).toBe(en('save-saved')))
   expect(
-    selectOf(main, POOLING).value,
-    'the removed key reads as default',
-  ).toBe('default')
+    poolingBox().checked,
+    'the removed key reads as a ticked Default box',
+  ).toBe(true)
   // A save never restarts the server and never reads the file again.
   expect(
     bff.calls.filter((c) => c.method === 'POST'),
@@ -946,7 +953,7 @@ test("2h.141: the brief's script: Written as 1, off hiding it and sending null, 
     values: { pooling: 'rank' },
   })
   await waitFor(() => expect(line.textContent).toBe(en('save-saved-restart')))
-  pick(main, POOLING, 'default')
+  fireEvent.click(poolingBox())
   await save(main, bff, 2)
   expect(sentBody(bff, 2), "the 200's revision is held and sent").toEqual({
     revision: 'r2',
@@ -962,8 +969,8 @@ test("2h.141: the brief's script: Written as 1, off hiding it and sending null, 
   // Discard restores the values the last 200 saved.
   fireEvent.click(discardButton(main))
   expect(selectOf(main, MODE).value, 'Embedding mode back on').toBe('true')
-  expect(selectOf(main, POOLING).value, 'Pooling back to default').toBe(
-    'default',
+  expect(poolingBox().checked, 'Pooling back to its ticked Default box').toBe(
+    true,
   )
   expect(status(main).textContent, 'clean').toBe('')
 })

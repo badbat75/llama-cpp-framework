@@ -402,6 +402,12 @@ const BOXED_FIELDS: Record<string, string> = {
   'model-profile-dense-ffn-cpu-layers': 'n-cpu-ffn',
   'model-profile-fit-min-context': 'fit-ctx',
   'model-profile-draft-gpu-layers': 'n-gpu-layers-draft',
+  // Brief 108b: the four selects of the model profile page that had a `default`
+  // option take the box.
+  'model-profile-pooling': 'pooling',
+  'model-profile-reasoning-effort': 'reasoning-effort',
+  'model-profile-keep-past-thinking': 'reasoning-preserve',
+  'model-profile-backend-sampling': 'backend-sampling',
 }
 
 /** The editable fields whose control is a checkbox: the label's strings key

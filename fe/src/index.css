@@ -2855,8 +2855,8 @@ input[type='checkbox'] {
   display: inline-grid;
   place-content: center;
   flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   margin: 0;
   background: var(--field);
   border: var(--border-w) solid var(--control);
@@ -3164,7 +3164,7 @@ ul.check-list {
    at 320 px. */
 .check-list.devices-rows > li > p {
   flex-basis: 100%;
-  margin-inline-start: calc(1.25rem + var(--space-2));
+  margin-inline-start: calc(1.5rem + var(--space-2));
 }
 
 /* CM7c (brief 48, 48.24 to 48.33): the delete's file fieldset on the two
@@ -3269,7 +3269,7 @@ fieldset.delete-files label.check > span + span {
 
 .check-list.gpu-rows > li > .check input {
   font: inherit;
-  margin-top: calc((1lh - 1.25rem) / 2);
+  margin-top: calc((1lh - 1.5rem) / 2);
 }
 
 .gpu-label {
@@ -3280,8 +3280,8 @@ fieldset.delete-files label.check > span + span {
 /* The memory line of a GPU row starts under the label's words, not at the
    checkbox's edge (brief 69, DV.7): it describes the checkbox (it sits in the
    box's aria-describedby) and belongs to the label, so it hangs under the
-   words like the label's own second lines do. 1.25rem is the checkbox (20 px
-   at 16 px text, 40 px at 200 % text) and --space-2 the label's gap. Only the
+   words like the label's own second lines do. 1.5rem is the checkbox (24 px
+   at 16 px text, 48 px at 200 % text) and --space-2 the label's gap. Only the
    memory line moves: the Weight or Blocks group, the slider, the share and
    the Move buttons keep the row's left edge, the row's own controls. Measured
    by injection in Chromium, Firefox and WebKit at 1280 and 320 px, 100 % and
@@ -3289,7 +3289,7 @@ fieldset.delete-files label.check > span + span {
    No new class: the id prefix is the memory line's own (Reflow R1.8's class
    freeze). */
 .check-list.gpu-rows > li > p[id^='model-profile-gpu-memory-'] {
-  padding-inline-start: calc(1.25rem + var(--space-2));
+  padding-inline-start: calc(1.5rem + var(--space-2));
 }
 
 /* The layer slider of a number field (brief 19, 19 G.13, 19 G.14): an item of

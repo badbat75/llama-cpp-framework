@@ -3357,6 +3357,8 @@ const STATES = [
           'the intro of the Used by section, which says where the placement is set (93.2)',
       },
     ],
+    // Brief 108b (DB108b.1): the model profile page's selects take the Default box.
+    probe: 'default-box',
   },
   {
     // Brief 22, slice IP5 (IP5.6), as 22 L2.B2 keeps it: the page of a model
@@ -3523,7 +3525,20 @@ const STATES = [
         message: "the Save bar's Save changes of 26.11",
       },
     ],
-    probe: 'common-order',
+    // Brief 108b (DB108b.1): the Hardware config and KV cache cards are opened, then the
+    // probe `default-box` finds a `default` option or a ticked box over an enabled control.
+    // The card memory outlives a state's first theme, so a card may already be open:
+    // every folded card is opened by script, then the two are awaited open.
+    opens: [
+      {
+        script: () => {
+          for (const b of document.querySelectorAll('main h3 button[aria-expanded="false"]')) b.click()
+        },
+      },
+      { wait: `main button[aria-expanded="true"]:has(> span:text-is("${S['model-profile-hardware-config']}"))` },
+      { wait: `main button[aria-expanded="true"]:has(> span:text-is("${S['model-profile-kv-cache']}"))` },
+    ],
+    probe: ['common-order', 'default-box'],
   },
   {
     // Brief 86 (86.27, 86d): the entry's first model of the stub's `coder`
@@ -3573,6 +3588,11 @@ const STATES = [
       },
     ],
     opens: [
+      // 108b: the share is unset in the stub, so its Default box is ticked over a disabled input.
+      {
+        click: '#model-profile-moe-cache-cpu-share-box',
+        then: '#model-profile-moe-cache-cpu-share-control:enabled',
+      },
       {
         fill: '#model-profile-moe-cache-cpu-share-control',
         value: '2',

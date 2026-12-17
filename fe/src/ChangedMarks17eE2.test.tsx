@@ -341,13 +341,19 @@ test('17 U17e.14: Context size edited is marked on its field', async () => {
   expect(marks(main), 'one mark').toHaveLength(1)
 })
 
-test('17 U17e.14: a K-cache type (select) change is marked on its field', async () => {
+test('17 U17e.14 (amended by 108b): a K-cache type (select) change is marked on its field', async () => {
   await entryPage()
   const select = document.getElementById(
     'model-profile-cache-type-k-control',
   ) as HTMLSelectElement
   expect(select, 'the K-cache type select').toBeTruthy()
-  fireEvent.change(select, { target: { value: select.options[1]!.value } })
+  // 108b: an unset key ticks the Default box and disables the select.
+  const box = document.getElementById(
+    'model-profile-cache-type-k-box',
+  ) as HTMLInputElement
+  if (box.checked) fireEvent.click(box)
+  const other = [...select.options].find((o) => o.value !== select.value)!
+  fireEvent.change(select, { target: { value: other.value } })
   expect(
     fieldOf(select)?.classList.contains('changed'),
     'K-cache type is marked',

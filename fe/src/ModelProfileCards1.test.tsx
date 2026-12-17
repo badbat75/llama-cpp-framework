@@ -66,7 +66,6 @@ const TRISTATE = [en('option-default'), en('option-on'), en('option-off')]
 const OFF_ON = [en('option-off'), en('option-on')]
 /** Pooling's options, in the GUI's order (MP 763-764); `cls` is no string. */
 const POOLING = [
-  en('option-default'),
   en('option-none'),
   en('option-mean'),
   'cls',
@@ -163,8 +162,9 @@ const FIELDS_IP5_ALL: Row[] = [
     label: 'model-profile-pooling',
     kind: 'select',
     options: POOLING,
-    optionValues: ['default', 'none', 'mean', 'cls', 'last', 'rank'],
-    absentOption: en('option-default'),
+    optionValues: ['none', 'mean', 'cls', 'last', 'rank'],
+    // Brief 108b: an absent key ticks the Default box over an empty option.
+    absentOption: '',
     set: 'last',
     shown: en('option-last'),
   },
@@ -178,9 +178,11 @@ const FIELDS: Row[] = FIELDS_IP5_ALL.filter(
 )
 
 /** The controls 92 and 93 put in the two cards: a box and an input per number. */
+// Brief 108b: Pooling had a `default` option and has a Default box instead.
 const CONTROLS =
   FIELDS.filter((f) => f.kind === 'number').length * 2 +
-  FIELDS.filter((f) => f.kind === 'select').length
+  FIELDS.filter((f) => f.kind === 'select').length +
+  FIELDS.filter((f) => f.key === 'pooling').length
 
 /** The cards of 2e.1 that brief 22 IP5 leaves on the page: Resource / context
  * is every key of `PLACEMENT_KEYS`, so the card is gone and Embeddings stands

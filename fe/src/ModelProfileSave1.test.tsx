@@ -173,7 +173,14 @@ const WEIRD = 'weird-pool'
 
 /** The Pooling options the row lists (2e's Embeddings table), with no extra
  * option added: the list a select whose loaded value is in it keeps. */
-const POOL_LISTED = ['default', 'none', 'mean', 'cls', 'last', 'rank']
+const POOL_LISTED = ['none', 'mean', 'cls', 'last', 'rank']
+
+/** The Default box of the Pooling select (brief 108b). */
+function poolingBox(): HTMLInputElement {
+  return document.getElementById(
+    'model-profile-pooling-box',
+  ) as HTMLInputElement
+}
 
 /** The option values of `label`'s select, in the order the control lists them. */
 function optionValues(main: HTMLElement, label: string): string[] {
@@ -401,6 +408,9 @@ test('2h.133: Embedding mode on to off sends null, the GUI spelling of a switch 
 
 test('2h.133: Pooling default to an option sends the option value; an option back to default sends null', async () => {
   const first = await page({})
+  // Brief 108b: an absent key ticks the Default box; untick it to pick.
+  expect(poolingBox().checked, 'absent: the box is ticked').toBe(true)
+  fireEvent.click(poolingBox())
   pick(first.main, POOLING, 'rank')
   await save(first.main, first.bff)
   expect(sentValues(first.bff).pooling, 'the option value').toBe('rank')
@@ -409,9 +419,9 @@ test('2h.133: Pooling default to an option sends the option value; an option bac
   cleanup()
   vi.unstubAllGlobals()
   const second = await page({ pooling: 'last' })
-  pick(second.main, POOLING, 'default')
+  fireEvent.click(poolingBox())
   await save(second.main, second.bff)
-  expect(sentValues(second.bff).pooling, 'default removes the key').toBeNull()
+  expect(sentValues(second.bff).pooling, 'ticked removes the key').toBeNull()
 })
 
 test('2h.133: an unlisted Pooling value is the loaded state: picking the extra option again sends nothing, picking a listed option sends its value', async () => {

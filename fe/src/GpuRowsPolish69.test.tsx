@@ -236,8 +236,9 @@ test('69 DV.7: one top-level rule right after .gpu-label indents the memory line
   expect(at, 'the rule exists').toBeGreaterThanOrEqual(0)
   expect(rules[at]!.inAt, 'top level, not in an @media').toBe(false)
   expect(
+    // Amended by 108b DB108b.7: the checkbox is 1.5rem.
     declOf(rules[at]!.body, 'padding-inline-start')?.replace(/\s+/g, ' '),
-  ).toBe('calc(1.25rem + var(--space-2))')
+  ).toBe('calc(1.5rem + var(--space-2))')
   const label = rules.findIndex((r) => r.selector === '.gpu-label')
   expect(at, 'right after .gpu-label').toBe(label + 1)
   expect(declOf(rules[at]!.body, 'min-height')).toBeUndefined()

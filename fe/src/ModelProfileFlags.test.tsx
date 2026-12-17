@@ -35,8 +35,10 @@ const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
 
 /** The option texts and values of the shared selects of 1.3. */
-const TRISTATE = [en('option-default'), en('option-on'), en('option-off')]
-const TRISTATE_VALUES = ['default', 'true', 'false']
+// Brief 108b: no `default` option; a key the file lacks ticks the Default box
+// over an empty option.
+const TRISTATE = [en('option-on'), en('option-off')]
+const TRISTATE_VALUES = ['true', 'false']
 const OFF_ON = [en('option-off'), en('option-on')]
 const OFF_ON_VALUES = ['false', 'true']
 
@@ -96,7 +98,7 @@ const FLAGS: Flag[] = [
     kind: 'tristate',
     options: TRISTATE,
     optionValues: TRISTATE_VALUES,
-    absentOption: en('option-default'),
+    absentOption: '',
   },
   {
     key: 'embeddings',
@@ -202,7 +204,7 @@ const READINGS: Reading[] = [
   {
     key: 'reasoning-preserve',
     value: undefined,
-    shows: en('option-default'),
+    shows: '',
     written: undefined,
   },
   // `embeddings`, the off / on flag of 93.
@@ -341,15 +343,18 @@ function expectReading(main: HTMLElement, r: Reading): void {
     const listed = f.options ?? []
     const values = f.optionValues ?? []
     if (r.extra === undefined) {
-      // 125: a flag's select keeps the options of 1.3 and adds nothing.
+      // 125: a flag's select keeps the options of 1.3 and adds nothing. Brief
+      // 108b: an absent key ticks the Default box, and the select then leads
+      // with its empty option.
+      const lead = r.shows === '' ? [''] : []
       expect(
         optionTexts(select),
         `${f.key} ${shown}: the options of 1.3, no extra option`,
-      ).toEqual(listed)
+      ).toEqual([...lead, ...listed])
       expect(
         optionValues(select),
         `${f.key} ${shown}: no option carries the value`,
-      ).toEqual(values)
+      ).toEqual([...lead, ...values])
     } else {
       // 124a: the extra option's value and text are the value trimmed, as the
       // INI grammar trims it.

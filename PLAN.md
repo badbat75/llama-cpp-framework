@@ -654,6 +654,9 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
+- From the 108b review (designer, 2026-12-18), small web UI follow-ups: the server profile's Devices rows centre their
+  checkbox on the first line as the GPU rows do (`.check-list.devices-rows > li > .check input`, 1 to 2.3 px high today);
+  radios at 1.5rem like the checkboxes (one target size for every choice control, HearthTokens H1a.12 amended).
 - Order (user, 2026-12-17): close every open 13c item, follow-ups included. S10 (Windows) and S11 (archive
   strata-framework) moved out of 13c to step 38, at the end of the plan (user, 2026-12-17).
 - The Strata configuration's partial save (see the commit): left from its review, pins of a save retried after Changed (the merge reads the fresh text) and of a switched-off Shadow; a hand-edited key in another case (`KV`) survives a `kv: null` and the manager then refuses it; a key held twice by a hand edit is kept twice.

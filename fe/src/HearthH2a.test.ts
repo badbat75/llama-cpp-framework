@@ -465,11 +465,16 @@ test('H2a.2: the enabled field and the filter input are --control-h with a --bor
 
 test('H2a.3: the box is 1.25rem with a --border-w border and --radius-check, the tick is 0.6 by 0.32rem drawn by --on-accent borders, and the checked, disabled and aria-disabled looks keep their rules and their order', () => {
   const box = topBy(CHECKBOX, 'the checkbox rule')
-  expect(prop(box.body, 'width'), 'the 20 px box').toBe('1.25rem')
+  // Amended by 108b DB108b.7: the box is a 24 px target (1.5rem), no longer 20 px.
+  const rem = (v: string) => (v.endsWith('rem') ? parseFloat(v) : 0)
   expect(
-    prop(box.body, 'height'),
+    Math.max(rem(prop(box.body, 'width')), rem(prop(box.body, 'min-width'))),
+    'the 24 px box',
+  ).toBeGreaterThanOrEqual(1.5)
+  expect(
+    Math.max(rem(prop(box.body, 'height')), rem(prop(box.body, 'min-height'))),
     'a box without text, so a height is allowed',
-  ).toBe('1.25rem')
+  ).toBeGreaterThanOrEqual(1.5)
   expect(prop(box.body, 'border'), 'the 1.5 px --control edge').toBe(
     'var(--border-w) solid var(--control)',
   )

@@ -259,7 +259,7 @@ function WrittenValue({ id, text }: { id: string; text: string }) {
  * control is at that state; the control names it as its description. It is a
  * paragraph, so it takes no tab stop, and no live role, being a description and
  * not an announcement. */
-function UnsetNote({ id, text }: { id: string; text: string }) {
+export function UnsetNote({ id, text }: { id: string; text: string }) {
   return (
     <p id={id} className="field-hint">
       {text}
@@ -468,6 +468,7 @@ export function DefaultBoxField({
   ticked,
   text,
   numeric = false,
+  decimal = false,
   unit,
   range,
   disabled: disabledProp,
@@ -482,6 +483,8 @@ export function DefaultBoxField({
   ticked: boolean
   text: string
   numeric?: boolean
+  /** A decimal keyboard (a fraction). */
+  decimal?: boolean
   unit?: string
   /** Omitted: the field has no slider. */
   range?: FieldRange
@@ -538,7 +541,7 @@ export function DefaultBoxField({
         id={`${id}-control`}
         type="text"
         className={numeric ? 'number' : 'mono'}
-        inputMode={numeric ? 'numeric' : undefined}
+        inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
         aria-labelledby={`${id}-label`}
         value={text}
         disabled={disabled || ticked}
@@ -592,11 +595,15 @@ export function DefaultBoxSelect({
   hint,
   error,
   changed,
+  full,
+  written,
+  elsewhere,
   box,
   ticked,
   value,
   known,
   options,
+  note,
   disabled: disabledProp,
   onTick,
   onChange,
@@ -609,6 +616,8 @@ export function DefaultBoxSelect({
   /** The default the row shows while ticked: omitted, an empty option. */
   known?: string
   options: { value: string; text: string }[]
+  /** The words the unset state means, under the select while it is ticked. */
+  note?: { id: string; text: string }
   /** Omitted: the box is enabled and the select follows it. */
   disabled?: boolean
   onTick: (ticked: boolean) => void
@@ -616,13 +625,22 @@ export function DefaultBoxSelect({
 }) {
   const disabled = useFieldsOff(disabledProp)
   const shown = ticked ? (known ?? '') : value
+  const noteShown = ticked ? note : undefined
   return (
     <GroupField
       id={id}
       label={label}
       hint={hint}
       error={error}
+      full={full}
+      written={written}
       changed={changed}
+      elsewhere={elsewhere}
+      after={
+        noteShown === undefined ? undefined : (
+          <UnsetNote id={noteShown.id} text={noteShown.text} />
+        )
+      }
     >
       <Check
         id={`${id}-box`}
@@ -632,7 +650,7 @@ export function DefaultBoxSelect({
         onChange={onTick}
         aria={describes(id, {
           error: ticked && disabled !== true ? error : undefined,
-          changed: changedOf(id, changed, disabled),
+          changed: changedOf(id, changed, disabled, elsewhere?.id),
         })}
       />
       <select
@@ -643,7 +661,9 @@ export function DefaultBoxSelect({
         onChange={(e) => onChange(e.target.value)}
         {...describes(id, {
           error: !ticked || disabled === true ? error : undefined,
-          changed: changedOf(id, changed, disabled || ticked),
+          note: noteShown?.id,
+          written: written?.id,
+          changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
         })}
       >
         {ticked && known === undefined && <option value=""></option>}

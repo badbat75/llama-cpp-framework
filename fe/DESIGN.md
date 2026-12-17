@@ -609,9 +609,15 @@ Each is one React component, reused by every page.
     Over a boolean (Settings > Gateway's Keepalive, brief 77) the box sits before a checkbox with
     its own text ("On"); ticked, that checkbox is disabled and shows the state in use.
     Over a select (brief 108) the box sits before the select; ticked, the select is disabled and
-    shows the default the row knows (Strata's `kv`: fp16), else an empty option, its other options
-    kept so its width holds; unticked, the option held before, else the known default, else the
-    first option. Every field whose key can be left out so that the engine uses a value of its own
+    shows the default the row knows (Strata's `kv`: fp16, llama.cpp's cache types: f16), else an
+    empty option whose text is the default in words, its other options kept so its width holds;
+    unticked, the option held before, else the known default, else the first option. A ticked number
+    or text field shows the known default value, else the default in words (muted), else nothing
+    when the engine documents none; the words are display only, never sent (brief 108 DB108d.3,
+    DB108d.4). Every checkbox, the Default box included, is itself at least 24 x 24 px (brief 108
+    DB108b.7, [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)): a 20 px box failed
+    beside the sticky Save bar.
+    Every field whose key can be left out so that the engine uses a value of its own
     has the box, and its hint says that value ("default = ...", from a source, or that it is not
     documented). No box where the unset state is an option naming the behaviour that the save
     already turns into the key's removal (`split-mode` "layer", "off" of an off/on row, "(auto /

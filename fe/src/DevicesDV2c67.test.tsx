@@ -195,7 +195,8 @@ test('67 DC.5: the sheet holds the label rules: flex-start, nowrap, the box font
   has(row, 'align-items', 'flex-start')
   has(row, 'flex-wrap', 'nowrap')
   has(`${row} input`, 'font', 'inherit')
-  has(`${row} input`, 'margin-top', 'calc((1lh - 1.25rem) / 2)')
+  // Amended by 108b DB108b.7: the checkbox is 1.5rem.
+  has(`${row} input`, 'margin-top', 'calc((1lh - 1.5rem) / 2)')
   has('.gpu-label', 'flex', '1 1 0')
   has('.gpu-label', 'min-width', '0')
 })

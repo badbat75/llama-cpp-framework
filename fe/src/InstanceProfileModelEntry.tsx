@@ -45,14 +45,14 @@ import EntryCards, {
   deviceSend,
   deviceState,
   fieldPlace,
-  numberError,
-  numberSend,
+  boxedError,
+  boxedSend,
   numberStates,
   pageCheckboxRows,
   pageDeviceRows,
   entryFieldRows,
   pageEditableRows,
-  pageNumberRows,
+  pageBoxedRows,
   pageTextRows,
   ruleLocked,
   selectSend,
@@ -1760,13 +1760,19 @@ function Content({
       values[row.key] = deviceSend(state)
     }
     const was = numberStates(loaded.values)
-    for (const row of pageNumberRows()) {
-      const b = blankIsDefault(boxed[row.key])
+    for (const row of pageBoxedRows()) {
+      // A text left blank with its box unticked is a change from a key the file
+      // lacks (108b): it marks the field and sends the key's removal.
+      const b =
+        row.kind === 'text' ? boxed[row.key] : blankIsDefault(boxed[row.key])
       if (b === undefined) continue
       if (b.ticked) {
         if (loaded.values[row.key] !== undefined) values[row.key] = null
-      } else if (b.text !== was[row.key]?.text) {
-        values[row.key] = numberSend(row, b)
+      } else if (
+        b.text !== was[row.key]?.text ||
+        was[row.key]?.ticked === true
+      ) {
+        values[row.key] = boxedSend(row, b)
       }
     }
     for (const row of pageTextRows()) {
@@ -1805,11 +1811,11 @@ function Content({
         (row) =>
           [
             row,
-            row.kind === 'number'
-              ? numberError(row, blankIsDefault(boxed[row.key]))
-              : row.kind === 'text'
+            row.kind === 'checkbox'
+              ? checkboxError(row, draft)
+              : row.kind === 'text' && row.box !== true
                 ? textError(row, draft[row.key] ?? '')
-                : checkboxError(row, draft),
+                : boxedError(row, blankIsDefault(boxed[row.key])),
           ] as const,
       )
       .filter((one): one is [CheckedRow, string] => one[1] !== undefined)

@@ -122,13 +122,13 @@ import ModelProfileCards, {
   fieldId,
   fieldPlace,
   numberError,
-  numberSend,
+  boxedSend,
   numberStates,
   pageCards,
   pageCheckboxRows,
   pageDeviceRows,
   pageEditableRows,
-  pageNumberRows,
+  pageBoxedRows,
   pageTextRows,
   rowsOf,
   ruleLocked,
@@ -1919,13 +1919,13 @@ function Content({
       values[row.key] = deviceSend(state)
     }
     const was = numberStates(loaded.values)
-    for (const row of pageNumberRows()) {
+    for (const row of pageBoxedRows()) {
       const b = boxed[row.key]
       if (b === undefined) continue
       if (b.ticked) {
         if (loaded.values[row.key] !== undefined) values[row.key] = null
       } else if (b.text !== was[row.key]?.text) {
-        values[row.key] = numberSend(row, b)
+        values[row.key] = boxedSend(row, b)
       }
     }
     for (const row of pageTextRows()) {

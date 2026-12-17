@@ -62,7 +62,8 @@ const SET: Record<string, string> = {
 }
 
 /** The shared option texts of section 1.3. */
-const TRISTATE = [en('option-default'), en('option-on'), en('option-off')]
+// Brief 108b: no `default` option; a key the file lacks ticks the Default box.
+const TRISTATE = [en('option-on'), en('option-off')]
 
 /** The Reasoning select of 101: auto / on / off. */
 const REASONING = [en('option-auto'), en('option-on'), en('option-off')]
@@ -72,7 +73,6 @@ const REASONING_FORMAT = [en('option-auto'), en('option-none'), 'deepseek']
 
 /** The reasoning-effort options of 101 (MP 917-918). */
 const EFFORT = [
-  en('option-default'),
   en('option-minimal'),
   en('option-low'),
   en('option-medium'),
@@ -80,15 +80,7 @@ const EFFORT = [
   en('option-extra-high'),
   en('option-maximum'),
 ]
-const EFFORT_VALUES = [
-  'default',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-]
+const EFFORT_VALUES = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 /** The empty option of a device select (103). */
 const FOLLOW = en('model-profile-device-follows-model')
@@ -182,7 +174,7 @@ const FIELDS_IP5_ALL: Row[] = [
     kind: 'select',
     options: EFFORT,
     optionValues: EFFORT_VALUES,
-    absentOption: en('option-default'),
+    absentOption: '',
     set: 'xhigh',
     shown: en('option-extra-high'),
   },
@@ -193,7 +185,7 @@ const FIELDS_IP5_ALL: Row[] = [
     hint: 'model-profile-keep-past-thinking-hint',
     kind: 'select',
     options: TRISTATE,
-    absentOption: en('option-default'),
+    absentOption: '',
     set: 'false',
     shown: en('option-off'),
   },
@@ -353,7 +345,12 @@ const NEW_STRINGS = [
 
 /** The controls 101 and 102 put in the two cards: a box and an input per
  * number, one control per checkbox, select and text. */
-const CONTROLS = FIELDS.reduce((n, f) => n + (f.kind === 'number' ? 2 : 1), 0)
+// Brief 108b: a select that had a `default` option has a Default box before it.
+const BOXED_SELECTS = ['reasoning-effort', 'reasoning-preserve']
+const CONTROLS = FIELDS.reduce(
+  (n, f) => n + (f.kind === 'number' || BOXED_SELECTS.includes(f.key) ? 2 : 1),
+  0,
+)
 
 beforeEach(() => startAt(HASH))
 
@@ -988,13 +985,13 @@ test('2e.101, 2e.87: a value the mapping of Reasoning format does not list is on
   ).toBe('deepseekR1')
 })
 
-test('2e.101: Reasoning effort lists the seven reasoning-effort options of MP 917-918, in order and with the file values, and xhigh selects its own option', async () => {
+test('2e.101: Reasoning effort lists the six reasoning-effort options of MP 917-918 (brief 108b: no default), in order and with the file values, and xhigh selects its own option', async () => {
   const label = en('model-profile-reasoning-effort')
   const { main } = await loaded({
     modelProfile: () => reply(200, exactOf({ 'reasoning-effort': 'xhigh' })),
   })
   const select = selectOf(main, label)
-  expect(optionTexts(select), 'the seven effort texts of 105').toEqual(EFFORT)
+  expect(optionTexts(select), 'the six effort texts of 105').toEqual(EFFORT)
   expect(
     optionsOf(select).map((o) => o.value),
     'each option carries the value the file holds',
@@ -1021,7 +1018,7 @@ test.each([
   ['true', en('option-on')],
   ['false', en('option-off')],
 ] as [string, string][])(
-  '2e.101, 2e.1.3, 2e.122, 2e.125: Keep past thinking is the shared tri-state of 1.3: default, on, off; %s shows %s',
+  '2e.101, 2e.1.3, 2e.122, 2e.125: Keep past thinking is on / off (brief 108b: the Default box replaces the default option); %s shows %s',
   async (value, shown) => {
     const f = FIELDS.find((x) => x.key === 'reasoning-preserve')!
     const { main } = await loaded({
@@ -1052,7 +1049,7 @@ test('2e.101, 2e.1.3, 2e.122, 2e.125: Keep past thinking: a flag value the mappi
   )
 })
 
-test('2e.101, 2e.1.3, 2e.122, 2e.125: Keep past thinking absent shows default', async () => {
+test('2e.101, 2e.1.3, 2e.122, 2e.125: Keep past thinking absent ticks the Default box over the empty option', async () => {
   const f = FIELDS.find((x) => x.key === 'reasoning-preserve')!
   const { main: absent } = await loaded({
     modelProfile: () => reply(200, exactOf({})),
@@ -1309,7 +1306,9 @@ test("2e.91, 2h.170: Tab in main reaches the back link, the save bar of 22 D2.5,
   for (const cardKey of CARDS) {
     const fields = FIELDS.filter((f) => f.card === cardKey)
     const stops = fields
-      .map((f) => (f.kind === 'number' ? 2 : 1))
+      .map((f) =>
+        f.kind === 'number' || BOXED_SELECTS.includes(f.key) ? 2 : 1,
+      )
       .reduce((n, f) => n + f, 0)
     expect(
       mainTabbable(cardOf(main, cardKey)).length,

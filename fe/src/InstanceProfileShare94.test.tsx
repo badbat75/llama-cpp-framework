@@ -237,9 +237,13 @@ test('94.1: the entry shows a row labelled "MoE cache CPU share" directly after 
   ).toBe(true)
 })
 
-test('94.1: the share is an enabled text input, not disabled and not aria-disabled', async () => {
+test('94.1 (amended by 108b): the share is an enabled text input once its Default box is unticked, not aria-disabled', async () => {
   const { main } = await loaded()
   const input = share(main)
+  expect(input.disabled, 'unset: ticked box, disabled input').toBe(true)
+  fireEvent.click(
+    document.getElementById(`${fieldId(SHARE)}-box`) as HTMLInputElement,
+  )
   expect(input.tagName, 'a text input').toBe('INPUT')
   expect(input.disabled, 'not disabled').toBe(false)
   expect(input.getAttribute('aria-disabled'), 'not aria-disabled').not.toBe(

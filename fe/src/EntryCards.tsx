@@ -34,6 +34,8 @@ import { cardIdOfKey } from './formFocus.ts'
 import { t } from './strings.ts'
 
 export {
+  boxedError,
+  boxedSend,
   checkboxDirty,
   checkboxError,
   checkboxSend,
@@ -188,7 +190,8 @@ export function entryFieldRows(): FieldRow[] {
 /** The select rows the form edits, in the page's order. */
 export function pageEditableRows(): SelectRow[] {
   return entryFieldRows().filter(
-    (one): one is SelectRow => one.kind === 'select' && one.editable === true,
+    (one): one is SelectRow =>
+      one.kind === 'select' && one.editable === true && one.box !== true,
   )
 }
 
@@ -214,10 +217,23 @@ export function pageNumberRows(): NumberRow[] {
   )
 }
 
+/** The number rows and the select and text rows with a Default box (brief
+ * 108b), the rows the form keeps in `boxed`, in the page's order. */
+export function pageBoxedRows(): (NumberRow | SelectRow | TextRow)[] {
+  return entryFieldRows().filter(
+    (one): one is NumberRow | SelectRow | TextRow =>
+      (one.kind === 'number' && one.editable === true) ||
+      ((one.kind === 'select' || one.kind === 'text') &&
+        one.editable === true &&
+        one.box === true),
+  )
+}
+
 /** The text rows the form edits, in the page's order. */
 export function pageTextRows(): TextRow[] {
   return entryFieldRows().filter(
-    (one): one is TextRow => one.kind === 'text' && one.editable === true,
+    (one): one is TextRow =>
+      one.kind === 'text' && one.editable === true && one.box !== true,
   )
 }
 
@@ -234,7 +250,7 @@ export function checkRows(): (NumberRow | TextRow | CheckboxRow)[] {
 
 /** The box state of every number field the entry edits, as `values` leaves it. */
 export function numberStates(values: Record<string, string>) {
-  return numberStatesOf(values, pageNumberRows())
+  return numberStatesOf(values, pageBoxedRows())
 }
 
 /** What the entry page gives the card list: the model page's props, and the
