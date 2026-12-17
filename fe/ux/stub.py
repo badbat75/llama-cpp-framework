@@ -2442,12 +2442,14 @@ class Handler(SimpleHTTPRequestHandler):
                 files = [
                     {"role": "shard1", "name": "Qwen3-27B-Q8_0-00001-of-00002.gguf", "path": "/m/a.gguf", "bytes": 29_000_000_000},
                     {"role": "vision", "name": "mmproj-Qwen3-27B-F16-with-a-long-file-name.gguf", "path": "/m/b.gguf", "bytes": 1_200_000_000},
+                    {"role": "ple", "name": "Qwen3-27B-embedding-table-without-a-known-size.gguf", "path": "/m/c.gguf", "bytes": None},
                 ]
                 miss = [{"name": "Qwen3-27B-Q8_0-00002-of-00002.gguf", "role": "shard2", "bytes": 21_000_000_000}] if missing else []
                 return {"family": family, "model": "/m/qwen/Qwen3-27B-Q8_0.gguf", "title": title, "custom": False,
                         "canStart": not missing, "files": files, "missing": miss,
                         "optionalMissing": [{"name": "mtp.gguf", "role": "mtp", "bytes": 5_000_000_000}],
-                        "prepared": [{"what": "trunk view", "name": "qwen3-27b.native", "bytes": 24_000_000_000}]}
+                        "prepared": [{"what": "trunk view", "name": "qwen3-27b.native", "bytes": 24_000_000_000},
+                                     {"what": "draft view", "name": "qwen3-27b.draft", "bytes": 2_000_000_000}]}
             builds = [build("Qwen3 27B", "qwen3", mode == "missing")]
             if mode == "two":
                 builds.append(build("Qwen3 27B Instruct", "qwen3", False))

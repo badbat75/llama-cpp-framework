@@ -332,6 +332,7 @@ export default function StrataPrepare({
   const mtpHintId = `${uid}-mtp-hint`
   const visionHintId = `${uid}-vision-hint`
   const nameId = `${uid}-name`
+  const foundId = `${uid}-found`
   const nameHintId = `${uid}-name-hint`
   const nameErrorId = `${uid}-name-error`
   const [missingBefore, missingAfter] = t('prepare-missing-next').split(
@@ -410,7 +411,6 @@ export default function StrataPrepare({
 
   // The card's own refusal of the scan replaces the builds (99.12).
   const scanRefusal = scan.kind === 'refused' ? scan.words : null
-  const shownAlert = scanRefusal ?? alert
   const writes =
     known.length > 0 ? known.reduce((sum, bytes) => sum + bytes, 0) : null
 
@@ -452,21 +452,27 @@ export default function StrataPrepare({
           ))}
         </fieldset>
       )}
-      {build !== null && builds.length === 1 && <p>{build.title}</p>}
       {build !== null && build.custom && (
         <p className="muted">{t('prepare-custom')}</p>
       )}
       {build !== null && build.files.length > 0 && (
         <>
-          <p>{t('prepare-found')}</p>
-          <ul>
+          <p id={foundId} className="muted caption">
+            {t('prepare-found')}
+          </p>
+          <ul aria-labelledby={foundId}>
             {build.files.map((file) => (
               <li key={file.name}>
-                <span>{roleWords(file.role)}</span>{' '}
-                <span className="mono">{file.name}</span>{' '}
-                {file.bytes !== null && (
-                  <span className="muted">{fileSize(file.bytes)}</span>
-                )}
+                <span className="mono">{file.name}</span>
+                <span className="muted">
+                  {file.bytes === null
+                    ? roleWords(file.role)
+                    : t(
+                        'prepare-file-meta',
+                        roleWords(file.role),
+                        fileSize(file.bytes),
+                      )}
+                </span>
               </li>
             ))}
           </ul>
@@ -559,18 +565,16 @@ export default function StrataPrepare({
               </p>
             </div>
           </div>
-          {writes !== null && (
-            <p className="muted">{t('prepare-writes', fileSize(writes))}</p>
-          )}
-          {build.prepared.length > 0 && (
-            <ul>
-              {build.prepared.map((item) => (
-                <li key={item.name}>
-                  <span>{item.what}</span>{' '}
-                  <span className="muted mono">{item.name}</span>
-                </li>
-              ))}
-            </ul>
+          {(writes !== null || build.prepared.length > 0) && (
+            <p className="muted">
+              {writes !== null && t('prepare-writes', fileSize(writes))}
+              {writes !== null && build.prepared.length > 0 && ' '}
+              {build.prepared.length > 0 &&
+                t(
+                  'prepare-writes-what',
+                  build.prepared.map((item) => item.what).join(', '),
+                )}
+            </p>
           )}
           <div className="field">
             <div className="field-label">
@@ -619,6 +623,27 @@ export default function StrataPrepare({
           )}
         </>
       )}
+      {scanRefusal !== null && <p role="alert">{scanRefusal.text}</p>}
+      {scanRefusal?.retry && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            if (!starting) scanAgain()
+          }}
+        >
+          {t('prepare-scan-again')}
+        </button>
+      )}
+      {scanRefusal?.signIn && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => setAsking(true)}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
       <div className="save-actions">
         {build !== null && (
           <button
@@ -645,8 +670,8 @@ export default function StrataPrepare({
           {t('confirm-cancel')}
         </button>
       </div>
-      {shownAlert !== null && <p role="alert">{shownAlert.text}</p>}
-      {shownAlert?.retry && (
+      {alert !== null && <p role="alert">{alert.text}</p>}
+      {alert?.retry && (
         <button
           type="button"
           className="secondary"
@@ -657,7 +682,7 @@ export default function StrataPrepare({
           {t('prepare-scan-again')}
         </button>
       )}
-      {shownAlert?.signIn && (
+      {alert?.signIn && (
         <button
           type="button"
           className="secondary"

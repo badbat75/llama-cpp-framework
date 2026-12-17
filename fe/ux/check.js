@@ -345,6 +345,7 @@ const STRATA_STATES = [
   // llama.cpp model page with its button.
   {
     name: 'prepare-add-ready',
+    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=ready',
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: 'main' }],
@@ -355,6 +356,7 @@ const STRATA_STATES = [
   },
   {
     name: 'prepare-add-missing',
+    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=missing',
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: 'main' }],
@@ -365,6 +367,7 @@ const STRATA_STATES = [
   },
   {
     name: 'prepare-add-two',
+    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=two',
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: 'main' }],
@@ -375,6 +378,7 @@ const STRATA_STATES = [
   },
   {
     name: 'prepare-add-failed',
+    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=failed',
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: 'main' }],
@@ -385,6 +389,7 @@ const STRATA_STATES = [
   },
   {
     name: 'prepare-model-page',
+    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=ready',
     hash: '#/profiles/model/Qwen3-27B',
     expect: [{ selector: 'main button', text: S['prepare-open'] }],
@@ -9022,7 +9027,58 @@ async function pleField(page, width) {
   )
 }
 
+/** Brief 106.9: the prepare card's measured look: a 1 px border and 16 px padding, 12 px gaps between
+ *  its direct children (the Notice's too), the title said once, each found file's name above its muted
+ *  line and left-aligned, no sideways scroll at 320 px, and a scan refusal above Cancel. */
+async function prepareCardGeometry(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const card = document.querySelector('main .strata-prepare')
+    if (!card) return [`prepare card: missing at ${w} px (106.9)`]
+    const r = (n) => Math.round(n * 10) / 10
+    const cs = getComputedStyle(card)
+    if (cs.borderTopWidth !== '1px' || cs.borderTopStyle === 'none')
+      found.push(`prepare card: border ${cs.borderTopWidth} ${cs.borderTopStyle}, wanted 1px at ${w} px (106.1)`)
+    for (const side of ['Top', 'Right', 'Bottom', 'Left'])
+      if (cs['padding' + side] !== '16px') found.push(`prepare card: padding-${side.toLowerCase()} ${cs['padding' + side]}, wanted 16px at ${w} px (106.1)`)
+    if (cs.boxShadow !== 'none') found.push(`prepare card: has a shadow at ${w} px (106.1)`)
+    const kids = [...card.children].filter((k) => {
+      const b = k.getBoundingClientRect()
+      return b.height > 0 && getComputedStyle(k).position !== 'absolute'
+    })
+    for (let i = 1; i < kids.length; i++) {
+      const gap = kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom
+      if (Math.abs(gap - 12) > 1)
+        found.push(`prepare card: gap ${r(gap)} px above child ${i} (${kids[i].tagName.toLowerCase()}), wanted 12 at ${w} px (106.1, 106.6)`)
+    }
+    const title = card.querySelector('[role="status"]')?.textContent?.match(/^Strata found (.*) to prepare\.$/)?.[1]
+    if (title) {
+      const same = [...card.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim() === title)
+      if (same.length > 0) found.push(`prepare card: ${same.length} element(s) repeat the build title "${title}" at ${w} px (106.2)`)
+    }
+    const caption = [...card.querySelectorAll('p')].find((p) => p.nextElementSibling?.tagName === 'UL' && p.nextElementSibling.getAttribute('aria-labelledby') === p.id && p.id)
+    if (caption) {
+      for (const li of caption.nextElementSibling.querySelectorAll('li')) {
+        const [name, meta] = li.children
+        if (!name || !meta) { found.push(`prepare card: a found file has no name and meta lines at ${w} px (106.4)`); continue }
+        const a = name.getBoundingClientRect()
+        const b = meta.getBoundingClientRect()
+        if (!(a.bottom <= b.top + 1)) found.push(`prepare card: name bottom ${r(a.bottom)} px not above its line's top ${r(b.top)} px at ${w} px (106.4)`)
+        if (Math.abs(a.left - b.left) > 1) found.push(`prepare card: name left ${r(a.left)} px, line left ${r(b.left)} px at ${w} px (106.4)`)
+      }
+    }
+    const alert = card.querySelector(':scope > [role="alert"]')
+    const cancel = card.querySelector('.save-actions button.secondary')
+    if (alert && cancel && !(alert.getBoundingClientRect().top < cancel.getBoundingClientRect().top))
+      found.push(`prepare card: the scan refusal is not above Cancel at ${w} px (106.7)`)
+    if (w <= 320 && card.scrollWidth !== card.clientWidth)
+      found.push(`prepare card: scrollWidth ${card.scrollWidth} != clientWidth ${card.clientWidth} at ${w} px (106.9)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'prepare-card-geometry': prepareCardGeometry,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-switch': instanceProfileSwitch,
   'instance-profile-server-open': instanceProfileServerOpen,

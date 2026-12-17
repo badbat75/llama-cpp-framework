@@ -5574,3 +5574,61 @@ div.field > div > p.muted {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* The Strata prepare card (brief 106, 106.1 to 106.7): the Download panel's
+   box without a shadow, its direct children one step apart, a file as its name
+   with the muted role and size under it. */
+.strata-prepare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+[id$='-prepare-region'] > .strata-prepare {
+  margin-top: var(--space-4);
+}
+
+.strata-prepare > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.strata-prepare > button {
+  align-self: flex-start;
+}
+
+.strata-prepare .caption {
+  font-size: var(--fs-xs);
+}
+
+.strata-prepare ul[aria-labelledby] {
+  padding: 0;
+}
+
+.strata-prepare ul[aria-labelledby] li {
+  list-style: none;
+}
+
+.strata-prepare ul[aria-labelledby] li + li {
+  margin-top: var(--space-2);
+}
+
+.strata-prepare ul[aria-labelledby] li > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.strata-prepare .notice button {
+  margin-top: var(--space-2);
+}
+
+/* The empty status line (a refused scan) stays mounted for the screen reader
+   but takes no gap: out of the flex flow, not hidden. */
+.strata-prepare > p[role='status']:empty {
+  position: absolute;
+}

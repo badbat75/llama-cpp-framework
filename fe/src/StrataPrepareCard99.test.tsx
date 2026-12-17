@@ -271,11 +271,10 @@ test('99 99.8: with every size unknown the writes line is not drawn', async () =
   expect(within(main).queryByText(WRITES_TAIL, { exact: false })).toBeNull()
 })
 
-test('99 99.8: with known sizes the writes line is drawn, and the derived files are listed', async () => {
+test('99 99.8 (amended by 106.5: the derived files are no longer listed): with known sizes the writes line is drawn', async () => {
   const { main } = await addCard({ strataScan: () => scanBody([build()]) })
   await within(main).findByText(en('prepare-scanned', 'Qwen 3 27B'))
   expect(within(main).getByText(WRITES_TAIL, { exact: false })).toBeDefined()
-  expect(within(main).getByText('qwen-pack', { exact: false })).toBeDefined()
 })
 
 // ── 99.9: the name and the instance profile ─────────────────────────────
