@@ -6,8 +6,8 @@
 use crate::server_cfg::ServerConfig;
 use crate::strings;
 use pai_core::client::{
-    Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
-    ProfileName,
+    Affected, ClientError, DownloadJob, InstanceInfo, InstanceProfileInfo, InstanceState,
+    ManagerClient, ProfileName,
 };
 use pai_core::engine::instance_engine;
 use std::path::{Path, PathBuf};
@@ -537,6 +537,30 @@ impl Backend {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
             Backend::Manager(m) => m.client()?.create_model_profile_named(name, from, values),
+        }
+    }
+
+    /// `StartDownload` (DL1): starts the manager's download job for `file` of
+    /// `repo` with its `sidecars` words, creating the model profile `name`;
+    /// answers the job's id. Read the job through [`Backend::downloads`].
+    pub fn start_download(
+        &self,
+        repo: &str,
+        file: &str,
+        sidecars: &[String],
+        name: &str,
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.start_download(repo, file, sidecars, name),
+        }
+    }
+
+    /// The manager's download job rows (DL1, CM6m).
+    pub fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.downloads(),
         }
     }
 

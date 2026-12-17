@@ -9299,3 +9299,1049 @@ fn step36a_download_phase() {
         "the download must reach the fetch: nothing was asked for"
     );
 }
+
+// ── DL1: `model-profile download` under the manager starts the manager's
+// download job (`StartDownload`, then `Downloads`) and fetches no file itself.
+// The Hub is read through a loopback stand-in (`HF_ENDPOINT`): its refs and
+// tree answer, any other path (a `resolve`, the file itself) answers 404 and
+// is logged. Verdicts are read from the fake and the stand-in, after the
+// calls, and the isolated phases get HOME and XDG dirs of their own.
+
+/// A `StartDownload` the fake received: repo, file, sidecars, name.
+type Dl1Start = (String, String, Vec<String>, String);
+
+/// A manager that answers the download verbs with a scripted start and one
+/// row per poll (the last row repeats). Its files are the served
+/// `server@big.ini` and `models.ini`; the download verbs it is asked are counted.
+#[derive(Clone)]
+struct Dl1Manager {
+    files: Ip7aFiles,
+    models_dir: String,
+    start: Result<String, pai_core::client::ClientError>,
+    rows: Vec<pai_core::client::DownloadJob>,
+    /// The `add_instance_profile_shadow` calls: (instance profile, model profile).
+    shadows: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    /// When set, the add refuses with this error.
+    shadow_refusal: Option<pai_core::client::ClientError>,
+    starts: std::sync::Arc<std::sync::Mutex<Vec<Dl1Start>>>,
+    polls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    creates: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl pai_core::client::ManagerClient for Dl1Manager {
+    fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
+        Ok(self.models_dir.clone())
+    }
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Ok(vec!["default".into()])
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Ok(pai_core::client::InstanceState::Inactive)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn read_file(
+        &self,
+        name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Ok(self
+            .files
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(|text| pai_core::client::ManagerFile {
+                text: text.clone(),
+                withheld: false,
+            }))
+    }
+    fn write_file(
+        &self,
+        name: &str,
+        contents: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.files
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), contents.to_string());
+        Ok(())
+    }
+    fn profile_names(
+        &self,
+    ) -> Result<Vec<pai_core::client::ProfileName>, pai_core::client::ClientError> {
+        let files = self.files.lock().unwrap();
+        let text = files.get("models.ini").cloned().unwrap_or_default();
+        Ok(text
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'))
+            .map(|s| pai_core::client::ProfileName {
+                kind: "model".into(),
+                id: s.to_string(),
+                name: s.to_string(),
+            })
+            .collect())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn instances(
+        &self,
+    ) -> Result<Vec<pai_core::client::InstanceInfo>, pai_core::client::ClientError> {
+        Ok(vec![pai_core::client::InstanceInfo {
+            urls: Vec::new(),
+            bind: String::new(),
+            dynamic_port: false,
+            id: "default".into(),
+            engine: "llama.cpp".into(),
+            server_profile: Some("big".into()),
+            port: 0,
+            profile_tags: vec![],
+            instance_tags: vec![],
+            label: None,
+            converged: true,
+            reason: None,
+            pending_restart: false,
+            instance_profile: None,
+            hostname: None,
+            display: String::new(),
+        }])
+    }
+    fn create_model_profile(
+        &self,
+        _profile: &str,
+        _source: &pai_core::client::ModelProfileSource,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.creates
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn add_instance_profile_shadow(
+        &self,
+        profile: &str,
+        original: &str,
+        _name: &str,
+        _from_profile: &str,
+        _from_entry: &str,
+    ) -> Result<(String, pai_core::client::Affected), pai_core::client::ClientError> {
+        self.shadows
+            .lock()
+            .unwrap()
+            .push((profile.to_string(), original.to_string()));
+        match &self.shadow_refusal {
+            Some(e) => Err(e.clone()),
+            None => Ok(("shadow-1".into(), pai_core::client::Affected::default())),
+        }
+    }
+    fn start_download(
+        &self,
+        repo: &str,
+        file: &str,
+        sidecars: &[String],
+        name: &str,
+    ) -> Result<String, pai_core::client::ClientError> {
+        self.starts.lock().unwrap().push((
+            repo.to_string(),
+            file.to_string(),
+            sidecars.to_vec(),
+            name.to_string(),
+        ));
+        self.start.clone()
+    }
+    fn downloads(
+        &self,
+    ) -> Result<Vec<pai_core::client::DownloadJob>, pai_core::client::ClientError> {
+        let n = self.polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(vec![self.rows[n.min(self.rows.len() - 1)].clone()])
+    }
+}
+
+/// The Hub's refs and trees: `org/Dl1-GGUF` (a Q8_K_XL model, its mmproj and a
+/// drafter), `org/Dl1-NoMtp-GGUF` (no drafter), `org/Dl1Odd-GGUF` (a file
+/// name with a space and parentheses).
+const DL1_REFS: &str =
+    r#"{"branches":[{"name":"main","targetCommit":"0123456789abcdef0123456789abcdef01234567"}]}"#;
+const DL1_TREE: &str = r#"[{"type":"file","path":"Dl1-Q8_K_XL.gguf","size":1000,"oid":"aa"},{"type":"file","path":"mmproj-F16.gguf","size":10,"oid":"bb"},{"type":"file","path":"mtp-Dl1-Q8_K_XL.gguf","size":20,"oid":"cc"}]"#;
+const DL1_TREE_NO_MTP: &str = r#"[{"type":"file","path":"Dl1-Q8_K_XL.gguf","size":1000,"oid":"aa"},{"type":"file","path":"mmproj-F16.gguf","size":10,"oid":"bb"}]"#;
+const DL1_TREE_ODD: &str =
+    r#"[{"type":"file","path":"Dl1 Odd (v2)-Q8_K_XL.gguf","size":1000,"oid":"aa"}]"#;
+
+/// The tree a request to `target` reads.
+fn dl1_tree_for(target: &str) -> &'static str {
+    if target.contains("NoMtp") {
+        DL1_TREE_NO_MTP
+    } else if target.contains("Odd") {
+        DL1_TREE_ODD
+    } else {
+        DL1_TREE
+    }
+}
+
+/// The loopback Hub stand-in; every request line is logged. Returns its port.
+fn dl1_hub(log: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                }
+                if raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let head = String::from_utf8_lossy(&raw).to_string();
+            let line = head.lines().next().unwrap_or("").to_string();
+            let target = line.split(' ').nth(1).unwrap_or("").to_string();
+            log.lock().unwrap().push(line);
+            let body = if target.contains("/refs") {
+                Some(DL1_REFS)
+            } else if target.contains("/tree/") {
+                Some(dl1_tree_for(&target))
+            } else {
+                None
+            };
+            let reply = match body {
+                Some(b) => format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                    b.len()
+                ),
+                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string(),
+            };
+            let _ = s.write_all(reply.as_bytes());
+        }
+    });
+    port
+}
+
+/// The isolated phase's setup: the endpoints pointed at the stand-in, HOME and
+/// the XDG dirs under the test's temp dir (no real home, no HF token read), a
+/// models folder the instance's server file names.
+fn dl1_setup() -> (
+    tempfile::TempDir,
+    Ip7aFiles,
+    String,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    std::env::remove_var("MODEL_ENDPOINT");
+    std::env::remove_var("HF_TOKEN");
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let port = dl1_hub(log.clone());
+    std::env::set_var("HF_ENDPOINT", format!("http://127.0.0.1:{port}/"));
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).expect("home");
+    std::env::set_var("HOME", &home);
+    std::env::set_var("XDG_CONFIG_HOME", home.join("config"));
+    std::env::set_var("XDG_DATA_HOME", home.join("data"));
+    std::env::set_var("XDG_CACHE_HOME", home.join("cache"));
+    let models = dir.path().join("models");
+    std::fs::create_dir_all(&models).expect("models folder");
+    let files = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    files.lock().unwrap().insert(
+        "server@big.ini".to_string(),
+        format!("[Server]\nModelsDir = {}\n", models.display()),
+    );
+    (dir, files, models.display().to_string(), log)
+}
+
+/// How many requests the Hub stand-in got for a file (a `resolve`).
+fn dl1_fetches(log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> usize {
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.contains("/resolve/"))
+        .count()
+}
+
+/// A fake for one run: `start` answers `StartDownload`, `rows` the polls.
+fn dl1_fake(
+    files: Ip7aFiles,
+    models: String,
+    start: Result<String, pai_core::client::ClientError>,
+    rows: Vec<pai_core::client::DownloadJob>,
+) -> Dl1Manager {
+    Dl1Manager {
+        files,
+        models_dir: models,
+        start,
+        rows,
+        shadows: Default::default(),
+        shadow_refusal: None,
+        starts: Default::default(),
+        polls: Default::default(),
+        creates: Default::default(),
+    }
+}
+
+/// One download job's row: `state`, the bytes written, the error it carries
+/// and the profile it created.
+fn dl1_row(
+    state: pai_core::client::DownloadState,
+    done: u64,
+    error: Option<&str>,
+    profile: Option<&str>,
+) -> pai_core::client::DownloadJob {
+    pai_core::client::DownloadJob {
+        job: "dl1-job".into(),
+        name: "Dl1".into(),
+        repo: "org/Dl1-GGUF".into(),
+        state,
+        done,
+        total: 100,
+        profile: profile.map(str::to_string),
+        error: error.map(str::to_string),
+        engine: "llama.cpp".into(),
+        phase: None,
+        shadow: None,
+        source: None,
+    }
+}
+
+/// The job that finishes at once, creating profile `a1b2c3d4`.
+fn dl1_done() -> Vec<pai_core::client::DownloadJob> {
+    vec![dl1_row(
+        pai_core::client::DownloadState::Done,
+        100,
+        None,
+        Some("a1b2c3d4"),
+    )]
+}
+
+/// `pai <args>` on `fake`, on this thread's manager backend.
+fn dl1_run(fake: Dl1Manager, args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        Ok(Box::new(fake.clone()) as Client)
+    })));
+    crate::server_control::fake::scoped(b, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        let cli = Cli::try_parse_from(argv).expect("parses");
+        crate::cli::run(cli)
+    })
+}
+
+/// The download words of the spec `org/Dl1-GGUF` at `--quant Q8_K_XL`.
+const DL1_ARGS: [&str; 5] = [
+    "model-profile",
+    "download",
+    "org/Dl1-GGUF",
+    "--quant",
+    "Q8_K_XL",
+];
+
+/// The marker of a child that prints its output for its parent to read.
+const DL1_PRINT_CHILD: &str = "DL1_PRINT_CHILD";
+
+/// Runs the test `name` of this binary in a child process, whose stdout the
+/// parent reads: the CLI's own printed lines cannot be captured in-process.
+fn dl1_child_output(name: &str) -> std::process::Output {
+    std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args([
+            format!("cli::tests::{name}").as_str(),
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(DL1_PRINT_CHILD, "1")
+        .output()
+        .expect("spawn the child")
+}
+
+/// DL1 f1: a refused `StartDownload` (no right to configure) ends the command
+/// with the manager's own words, and nothing is polled.
+#[test]
+fn dl1_f1_a_refused_start_ends_with_the_managers_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f1_a_refused_start_ends_with_the_managers_text",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(
+                files,
+                models,
+                Err(pai_core::client::ClientError::NotAuthorized),
+                dl1_done(),
+            );
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(
+                probe.starts.lock().unwrap().len(),
+                1,
+                "the start is asked once"
+            );
+            assert_eq!(probe.polls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(dl1_fetches(&log), 0);
+            let e = r.expect_err("a refused start must end the download");
+            assert!(
+                format!("{e:#}").contains(&pai_core::client::ClientError::NotAuthorized.text()),
+                "the error must carry the manager's refusal: {e:#}"
+            );
+        },
+    );
+}
+
+/// DL1 f2: `download-busy` (a second job while one runs) ends the command
+/// with the manager's text, and no job is polled.
+#[test]
+fn dl1_f2_download_busy_ends_with_the_managers_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f2_download_busy_ends_with_the_managers_text",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let busy = pai_core::client::ClientError::Invalid(pai_core::checks::Refusal {
+                key: "download-busy",
+                values: Vec::new(),
+            });
+            let fake = dl1_fake(files, models, Err(busy.clone()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(
+                probe.starts.lock().unwrap().len(),
+                1,
+                "the start is asked once"
+            );
+            assert_eq!(probe.polls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(dl1_fetches(&log), 0);
+            let e = r.expect_err("a busy node must end the download");
+            assert!(
+                format!("{e:#}").contains(&busy.text()),
+                "the error must carry the manager's text: {e:#}"
+            );
+        },
+    );
+}
+
+/// DL1 f3: a job that fails ends the command with the error its row carries.
+#[test]
+fn dl1_f3_a_failed_job_ends_with_its_error() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f3_a_failed_job_ends_with_its_error",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let rows = vec![dl1_row(
+                pai_core::client::DownloadState::Failed,
+                40,
+                Some("disk full on the node"),
+                None,
+            )];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(
+                probe.starts.lock().unwrap().len(),
+                1,
+                "the start is asked once"
+            );
+            assert!(probe.polls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+            assert_eq!(dl1_fetches(&log), 0);
+            let e = r.expect_err("a failed job must end the download");
+            assert!(
+                format!("{e:#}").contains("disk full on the node"),
+                "the error must be the row's: {e:#}"
+            );
+        },
+    );
+}
+
+/// DL1 f4: a start that cannot reach the manager ends the command and polls
+/// nothing: there is no job to follow.
+#[test]
+fn dl1_f4_an_unreachable_start_polls_nothing() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f4_an_unreachable_start_polls_nothing",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(
+                files,
+                models,
+                Err(pai_core::client::ClientError::Unavailable),
+                dl1_done(),
+            );
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(
+                probe.starts.lock().unwrap().len(),
+                1,
+                "the start is asked once"
+            );
+            assert_eq!(probe.polls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert_eq!(dl1_fetches(&log), 0);
+            assert!(r.is_err(), "an unreachable start ends the download");
+        },
+    );
+}
+
+/// DL1 f5: `--id` under the manager is refused with the text of
+/// `download-id-under-manager` (the verb carries only a display name), before
+/// any start or file fetch.
+#[test]
+fn dl1_f5_id_is_refused_under_the_manager_with_its_key_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f5_id_is_refused_under_the_manager_with_its_key_text",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let mut args = DL1_ARGS.to_vec();
+            args.extend_from_slice(&["--id", "qwen-dl1"]);
+            let r = dl1_run(fake, &args);
+            assert!(probe.starts.lock().unwrap().is_empty(), "no start");
+            assert_eq!(dl1_fetches(&log), 0, "no file fetch");
+            let key = "download-id-under-manager";
+            let text = pai_core::strings::t(key);
+            assert_ne!(text, key, "the key has a text in cli.toml");
+            let e = r.expect_err("--id must be refused under the manager");
+            assert_eq!(format!("{e:#}"), text);
+        },
+    );
+}
+
+/// DL1 f6: a `--quant` no GGUF of the repository matches ends the command
+/// with the listing's keyed text (`hf-no-match`), and starts nothing.
+#[test]
+fn dl1_f6_an_unknown_quant_ends_with_the_listings_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_f6_an_unknown_quant_ends_with_the_listings_text",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(
+                fake,
+                &[
+                    "model-profile",
+                    "download",
+                    "org/Dl1-GGUF",
+                    "--quant",
+                    "Q9_NOPE",
+                ],
+            );
+            assert!(probe.starts.lock().unwrap().is_empty(), "no start");
+            assert_eq!(dl1_fetches(&log), 0, "no file fetch");
+            let e = r.expect_err("an unknown quant must end the download");
+            assert_eq!(
+                format!("{e:#}"),
+                "org/Dl1-GGUF has no GGUF matching the tag Q9_NOPE"
+            );
+        },
+    );
+}
+
+/// DL1 1: one `StartDownload` for the candidate the spec resolves: its first
+/// file, its mmproj as the sidecar, a display name for the profile it creates.
+#[test]
+fn dl1_1_one_start_for_the_candidate_file_and_its_mmproj() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_1_one_start_for_the_candidate_file_and_its_mmproj",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            let starts = probe.starts.lock().unwrap().clone();
+            assert_eq!(starts.len(), 1, "one start: {starts:?}");
+            let (repo, file, sidecars, name) = &starts[0];
+            assert_eq!(repo, "org/Dl1-GGUF");
+            assert_eq!(file, "Dl1-Q8_K_XL.gguf");
+            assert_eq!(sidecars, &vec!["mmproj".to_string()]);
+            assert!(
+                !name.trim().is_empty(),
+                "the job names the profile it creates"
+            );
+            assert_eq!(dl1_fetches(&log), 0, "the manager fetches, not the CLI");
+            r.expect("a done job ends the download");
+        },
+    );
+}
+
+/// DL1 2: the CLI fetches no file itself: the start is the download, and the
+/// Hub stand-in gets no `resolve` request.
+#[test]
+fn dl1_2_the_cli_reads_the_hub_and_fetches_no_file() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_2_the_cli_reads_the_hub_and_fetches_no_file",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(probe.starts.lock().unwrap().len(), 1, "the start is asked");
+            assert_eq!(
+                dl1_fetches(&log),
+                0,
+                "no resolve request: {:?}",
+                log.lock().unwrap()
+            );
+            r.expect("a done job ends the download");
+        },
+    );
+}
+
+/// DL1 3: a running job is followed until it is done: three polls for three
+/// rows, then the command ends ok.
+#[test]
+fn dl1_3_a_running_job_is_polled_until_done() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_3_a_running_job_is_polled_until_done",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let rows = vec![
+                dl1_row(pai_core::client::DownloadState::Running, 10, None, None),
+                dl1_row(pai_core::client::DownloadState::Running, 60, None, None),
+                dl1_row(
+                    pai_core::client::DownloadState::Done,
+                    100,
+                    None,
+                    Some("a1b2c3d4"),
+                ),
+            ];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(probe.starts.lock().unwrap().len(), 1, "the start is asked");
+            assert_eq!(
+                probe.polls.load(std::sync::atomic::Ordering::SeqCst),
+                3,
+                "polled until the row is done, no more"
+            );
+            assert_eq!(dl1_fetches(&log), 0);
+            r.expect("the done job ends the download ok");
+        },
+    );
+}
+
+/// DL1 4: the job creates the profile; the CLI writes no second one.
+#[test]
+fn dl1_4_a_done_job_creates_no_second_profile() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_4_a_done_job_creates_no_second_profile",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(probe.starts.lock().unwrap().len(), 1, "the start is asked");
+            assert_eq!(
+                probe.creates.load(std::sync::atomic::Ordering::SeqCst),
+                0,
+                "the manager's job created the profile"
+            );
+            r.expect("a done job ends the download ok");
+        },
+    );
+}
+
+/// DL1 5: `--no-mmproj` asks for no sidecar.
+#[test]
+fn dl1_5_no_mmproj_asks_for_no_sidecar() {
+    pai_core::isolated::isolated("cli::tests::dl1_5_no_mmproj_asks_for_no_sidecar", || {
+        let (_dir, files, models, _log) = dl1_setup();
+        let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+        let probe = fake.clone();
+        let mut args = DL1_ARGS.to_vec();
+        args.push("--no-mmproj");
+        let r = dl1_run(fake, &args);
+        let starts = probe.starts.lock().unwrap().clone();
+        assert_eq!(starts.len(), 1, "one start: {starts:?}");
+        assert!(starts[0].2.is_empty(), "no sidecar: {:?}", starts[0].2);
+        r.expect("a done job ends the download ok");
+    });
+}
+
+/// DL1 6: `--draft mtp` names the drafter as a sidecar beside the mmproj.
+#[test]
+fn dl1_6_draft_names_its_drafter_as_a_sidecar() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_6_draft_names_its_drafter_as_a_sidecar",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let mut args = DL1_ARGS.to_vec();
+            args.extend_from_slice(&["--draft", "mtp"]);
+            let r = dl1_run(fake, &args);
+            let starts = probe.starts.lock().unwrap().clone();
+            assert_eq!(starts.len(), 1, "one start: {starts:?}");
+            let mut sidecars = starts[0].2.clone();
+            sidecars.sort();
+            assert_eq!(sidecars, vec!["mmproj".to_string(), "mtp".to_string()]);
+            r.expect("a done job ends the download ok");
+        },
+    );
+}
+
+/// DL1 r1: the name the job gets is a valid profile name whatever the file's
+/// stem holds (a space, parentheses).
+#[test]
+fn dl1_r1_the_job_name_is_a_valid_profile_name() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r1_the_job_name_is_a_valid_profile_name",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(
+                fake,
+                &[
+                    "model-profile",
+                    "download",
+                    "org/Dl1Odd-GGUF",
+                    "--quant",
+                    "Q8_K_XL",
+                ],
+            );
+            let starts = probe.starts.lock().unwrap().clone();
+            assert_eq!(starts.len(), 1, "one start: {starts:?}");
+            let name = &starts[0].3;
+            assert!(
+                pai_core::profile_ids::check_name(pai_core::profile_ids::Kind::Model, name).is_ok(),
+                "the name {name:?} is not a valid profile name"
+            );
+            r.expect("a done job ends the download ok");
+        },
+    );
+}
+
+/// DL1 r2: a name another model profile holds is not sent again: the second
+/// download's name differs from the first's and from every pool section.
+#[test]
+fn dl1_r2_a_taken_name_is_not_sent_again() {
+    pai_core::isolated::isolated("cli::tests::dl1_r2_a_taken_name_is_not_sent_again", || {
+        let (_dir, files, models, _log) = dl1_setup();
+        let first = dl1_fake(
+            files.clone(),
+            models.clone(),
+            Ok("dl1-job".into()),
+            dl1_done(),
+        );
+        let probe1 = first.clone();
+        dl1_run(first, &DL1_ARGS).expect("a done job ends the download ok");
+        let n1 = probe1.starts.lock().unwrap()[0].3.clone();
+        files.lock().unwrap().insert(
+            "models.ini".to_string(),
+            format!("[{n1}]\nmodel = x.gguf\n"),
+        );
+        let second = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+        let probe2 = second.clone();
+        dl1_run(second, &DL1_ARGS).expect("a done job ends the download ok");
+        let n2 = probe2.starts.lock().unwrap()[0].3.clone();
+        assert_ne!(n2, n1, "a name the pool holds is sent again");
+        assert!(
+            pai_core::profile_ids::check_name(pai_core::profile_ids::Kind::Model, &n2).is_ok(),
+            "the name {n2:?} is not a valid profile name"
+        );
+    });
+}
+
+/// DL1 r3: a `--draft mtp` on a repository with no mtp drafter is refused
+/// with the local path's text before any start, and nothing is fetched.
+#[test]
+fn dl1_r3_a_draft_without_its_drafter_is_refused_before_any_start() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r3_a_draft_without_its_drafter_is_refused_before_any_start",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(
+                fake,
+                &[
+                    "model-profile",
+                    "download",
+                    "org/Dl1-NoMtp-GGUF",
+                    "--quant",
+                    "Q8_K_XL",
+                    "--draft",
+                    "mtp",
+                ],
+            );
+            assert!(probe.starts.lock().unwrap().is_empty(), "no start");
+            assert_eq!(dl1_fetches(&log), 0, "no file fetch");
+            let e = r.expect_err("a missing drafter must end the download");
+            assert_eq!(format!("{e:#}"), "this quantization has no MTP file");
+        },
+    );
+}
+
+/// DL1 r4: a manager that answers `not-on-this-os` (Windows) hands the
+/// download to the local path: the start is asked once, nothing is polled,
+/// and the refusal's own text is not what the command ends with.
+#[test]
+fn dl1_r4_not_on_this_os_takes_the_local_path() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r4_not_on_this_os_takes_the_local_path",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let not_here = pai_core::client::ClientError::Invalid(pai_core::checks::Refusal {
+                key: "not-on-this-os",
+                values: Vec::new(),
+            });
+            let fake = dl1_fake(files, models, Err(not_here), dl1_done());
+            let probe = fake.clone();
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(
+                probe.starts.lock().unwrap().len(),
+                1,
+                "the start is asked once"
+            );
+            assert_eq!(probe.polls.load(std::sync::atomic::Ordering::SeqCst), 0);
+            if let Err(e) = r {
+                assert!(
+                    !format!("{e:#}")
+                        .contains("this action is not available on this operating system"),
+                    "the local path, not the refusal's text: {e:#}"
+                );
+            }
+        },
+    );
+}
+
+/// DL1 r5: a cancelled job ends the command with `download-cancelled`.
+#[test]
+fn dl1_r5_a_cancelled_job_ends_with_its_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r5_a_cancelled_job_ends_with_its_text",
+        || {
+            let (_dir, files, models, log) = dl1_setup();
+            let rows = vec![dl1_row(
+                pai_core::client::DownloadState::Cancelled,
+                20,
+                None,
+                None,
+            )];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let r = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(dl1_fetches(&log), 0);
+            let e = r.expect_err("a cancelled job must end the download");
+            assert_eq!(format!("{e:#}"), "download cancelled");
+        },
+    );
+}
+
+/// DL1 r6: a job whose row has vanished ends the command with `download-unknown`.
+#[test]
+fn dl1_r6_a_vanished_job_ends_with_its_text() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r6_a_vanished_job_ends_with_its_text",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let mut row = dl1_row(pai_core::client::DownloadState::Running, 5, None, None);
+            row.job = "gone".into();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), vec![row]);
+            let r = dl1_run(fake, &DL1_ARGS);
+            let e = r.expect_err("a vanished job must end the download");
+            assert_eq!(
+                format!("{e:#}"),
+                "no download job named dl1-job: it was dropped or the manager was restarted"
+            );
+        },
+    );
+}
+
+/// DL1 r7: a failed job with no error still ends with `download-failed`.
+#[test]
+fn dl1_r7_a_failed_job_with_no_error_ends_with_download_failed() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r7_a_failed_job_with_no_error_ends_with_download_failed",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let rows = vec![dl1_row(
+                pai_core::client::DownloadState::Failed,
+                0,
+                None,
+                None,
+            )];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let r = dl1_run(fake, &DL1_ARGS);
+            let e = r.expect_err("a failed job must end the download");
+            assert!(
+                format!("{e:#}").starts_with("download failed"),
+                "the failure text: {e:#}"
+            );
+        },
+    );
+}
+
+/// DL1 r8 (prints): a done job that names no profile prints no profile line.
+/// Child process: the CLI's lines are read from its stdout.
+#[test]
+fn dl1_r8_a_done_job_without_a_profile_prints_no_profile_line() {
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output("dl1_r8_a_done_job_without_a_profile_prints_no_profile_line");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "the child failed:\n{stdout}");
+        assert!(
+            !stdout.contains("Created model profile []"),
+            "a profile line with no profile: {stdout}"
+        );
+        return;
+    }
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r8_a_done_job_without_a_profile_prints_no_profile_line",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let rows = vec![dl1_row(
+                pai_core::client::DownloadState::Done,
+                100,
+                None,
+                None,
+            )];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let probe = fake.clone();
+            let _ = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(probe.starts.lock().unwrap().len(), 1, "the start is asked");
+        },
+    );
+}
+
+/// DL1 r9 (prints): a started job says that Ctrl+C stops only this command.
+/// Child process: the line is read from its stdout.
+#[test]
+fn dl1_r9_a_started_job_says_ctrl_c_stops_only_the_command() {
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output("dl1_r9_a_started_job_says_ctrl_c_stops_only_the_command");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "the child failed:\n{stdout}");
+        assert!(
+            stdout.contains("Ctrl+C stops only this command"),
+            "the detached line is not printed: {stdout}"
+        );
+        return;
+    }
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r9_a_started_job_says_ctrl_c_stops_only_the_command",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let _ = dl1_run(fake, &DL1_ARGS);
+            assert_eq!(probe.starts.lock().unwrap().len(), 1, "the start is asked");
+        },
+    );
+}
+
+/// DL1 r10: `--instance-profile` after a done job adds the job's model profile
+/// to that instance profile's pool.
+#[test]
+fn dl1_r10_instance_profile_adds_the_entry_after_done() {
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r10_instance_profile_adds_the_entry_after_done",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            let probe = fake.clone();
+            let mut args = DL1_ARGS.to_vec();
+            args.extend_from_slice(&["--instance-profile", "pi1"]);
+            let r = dl1_run(fake, &args);
+            assert_eq!(
+                probe.shadows.lock().unwrap().clone(),
+                vec![("pi1".to_string(), "a1b2c3d4".to_string())],
+                "the entry is added for the created profile"
+            );
+            r.expect("a done job ends the download ok");
+        },
+    );
+}
+
+/// DL1 r11 (prints): a refused entry prints the manager's text for it.
+/// Child process: the line is read from its stdout.
+#[test]
+fn dl1_r11_a_refused_entry_prints_the_managers_text() {
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output("dl1_r11_a_refused_entry_prints_the_managers_text");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "the child failed:\n{stdout}");
+        let text = pai_core::client::ClientError::NoInstanceProfile("pi1".into()).text();
+        assert!(
+            stdout.contains(&text),
+            "the refusal is not printed: {stdout}"
+        );
+        return;
+    }
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r11_a_refused_entry_prints_the_managers_text",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let mut fake = dl1_fake(files, models, Ok("dl1-job".into()), dl1_done());
+            fake.shadow_refusal = Some(pai_core::client::ClientError::NoInstanceProfile(
+                "pi1".into(),
+            ));
+            let probe = fake.clone();
+            let mut args = DL1_ARGS.to_vec();
+            args.extend_from_slice(&["--instance-profile", "pi1"]);
+            let _ = dl1_run(fake, &args);
+            assert_eq!(probe.shadows.lock().unwrap().len(), 1, "the add is asked");
+        },
+    );
+}
+
+/// DL1 r12 (prints): a done job that names no profile with `--instance-profile`
+/// prints `download-job-no-entry` for that instance profile and adds nothing.
+/// Child process: the line is read from its stdout.
+#[test]
+fn dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change() {
+    if std::env::var_os(DL1_PRINT_CHILD).is_none() {
+        let out = dl1_child_output(
+            "dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change",
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "the child failed:\n{stdout}");
+        assert!(
+            stdout.contains(
+                "The download finished but the manager named no model profile, so pi1 was not changed."
+            ),
+            "the no-entry line is not printed: {stdout}"
+        );
+        return;
+    }
+    pai_core::isolated::isolated(
+        "cli::tests::dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change",
+        || {
+            let (_dir, files, models, _log) = dl1_setup();
+            let rows = vec![dl1_row(
+                pai_core::client::DownloadState::Done,
+                100,
+                None,
+                None,
+            )];
+            let fake = dl1_fake(files, models, Ok("dl1-job".into()), rows);
+            let probe = fake.clone();
+            let mut args = DL1_ARGS.to_vec();
+            args.extend_from_slice(&["--instance-profile", "pi1"]);
+            let _ = dl1_run(fake, &args);
+            assert!(probe.shadows.lock().unwrap().is_empty(), "no add call");
+        },
+    );
+}

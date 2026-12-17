@@ -2428,12 +2428,131 @@ fn check_download_id(id: &str, existing: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// How often the manager's download row is read while its job runs.
+const DOWNLOAD_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// DL1: the download under the manager. The manager's job fetches the
+/// candidate the spec resolved (its first file, the sidecars the flags name)
+/// and creates a model profile named as the local download would name it
+/// (`model_profiles::new_model_profile_id`, unused against `existing`); this
+/// follows the job's row until it ends, then places the new profile in the
+/// `--instance-profile` entry. Answers `false` when the manager has no
+/// download verb on this OS (a Windows manager answers `not-on-this-os`), so
+/// the local path runs.
+fn run_manager_download(
+    listing: &crate::hf::Listing,
+    a: &ModelProfileDownload,
+    sidecar: Option<crate::hf::Sidecar>,
+    models_dir: &std::path::Path,
+    existing: &[String],
+) -> Result<bool> {
+    let candidate = &listing.candidates[listing.default];
+    let file = candidate.primary();
+    if let Some(kind) = sidecar {
+        if candidate.sidecar(kind).is_none() {
+            bail!(
+                "{}",
+                crate::hf::HfError::SidecarMissing { what: kind.label() }
+            );
+        }
+    }
+    let mut sidecars = Vec::new();
+    if !a.no_mmproj && candidate.mmproj.is_some() {
+        sidecars.push("mmproj".to_string());
+    }
+    if let Some(kind) = sidecar {
+        sidecars.push(kind.label().to_ascii_lowercase());
+    }
+    let name = model_profiles::new_model_profile_id(&file.path, existing);
+    let job =
+        match server_control::backend().start_download(&listing.repo, &file.path, &sidecars, &name)
+        {
+            Ok(job) => job,
+            Err(pai_core::client::ClientError::Invalid(r)) if r.key == "not-on-this-os" => {
+                return Ok(false)
+            }
+            Err(e) => return Err(refused(e)),
+        };
+    println!("{}", strings::t("download-job-detached"));
+    let row = follow_download(&job)?;
+    println!(
+        "{}",
+        strings::fill("download-job-done", &[&models_dir.display()])
+    );
+    if let Some(profile) = row.profile {
+        println!("{}", strings::fill("download-job-created", &[&profile]));
+        if let Some(entry) = a.instance_profile.as_deref() {
+            match server_control::backend().add_instance_profile_model(entry, &profile) {
+                Ok(_) => println!(
+                    "{}",
+                    strings::fill("download-job-entry-added", &[&entry, &profile])
+                ),
+                Err(e) => println!(
+                    "{}",
+                    strings::fill("download-entry-refused", &[&entry, &profile, &e.text()])
+                ),
+            }
+        }
+    } else if let Some(entry) = a.instance_profile.as_deref() {
+        println!("{}", strings::fill("download-job-no-entry", &[&entry]));
+    }
+    Ok(true)
+}
+
+/// Follows the download job `job` until its row ends, one read per interval,
+/// the progress on stderr. A failed or cancelled job ends the command with
+/// its error; the row of a done job is returned. There is no bound on the
+/// total wait: a large download takes hours, so the loop runs until the row
+/// ends (a manager restart ends it with `download-unknown`).
+fn follow_download(job: &str) -> Result<pai_core::client::DownloadJob> {
+    use pai_core::client::DownloadState;
+    loop {
+        let rows = server_control::backend().downloads().map_err(refused)?;
+        let Some(row) = rows.into_iter().find(|r| r.job == job) else {
+            bail!(strings::fill("download-unknown", &[&job]));
+        };
+        match row.state {
+            DownloadState::Running => {
+                eprint!(
+                    "{}",
+                    strings::fill(
+                        "download-job-progress",
+                        &[
+                            &crate::hf::format_size(row.done),
+                            &crate::hf::format_size(row.total)
+                        ],
+                    )
+                );
+                std::thread::sleep(DOWNLOAD_POLL);
+            }
+            DownloadState::Done => {
+                eprintln!();
+                return Ok(row);
+            }
+            DownloadState::Failed => {
+                eprintln!();
+                bail!(strings::fill(
+                    "download-failed",
+                    &[&row.error.unwrap_or_default()]
+                ));
+            }
+            DownloadState::Cancelled => {
+                eprintln!();
+                bail!(strings::t("download-cancelled"));
+            }
+        }
+    }
+}
+
 /// `model-profile download`: words are a search (`search_report`, then exit);
 /// a repository is listed, picked, downloaded (progress on stderr, one line
 /// rewritten in place), derive the model profile, save it. Ctrl+C ends this process;
 /// the child, which has no console of its own (`CREATE_NO_WINDOW`), then reads
 /// EOF on its stdin pipe and exits, leaving its partial in the staging tree,
-/// so the next run of the same download resumes it.
+/// so the next run of the same download resumes it. Under the manager the
+/// manager's job downloads and creates the profile (`run_manager_download`):
+/// Ctrl+C then stops only this command, the download goes on in the manager,
+/// and `--instance-profile` is not applied.
 fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     use crate::hf;
     let token = hf::token_from_env();
@@ -2474,6 +2593,11 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     let existing = taken_ids_and_names();
     if let Some(id) = &a.id {
         check_download_id(id, &existing)?;
+        // The manager's job names the profile from its file (DL1): a Windows
+        // manager has no such verb and keeps the local path, where --id holds.
+        if server_control::backend().kind() == server_control::Kind::Manager && !cfg!(windows) {
+            bail!(strings::t("download-id-under-manager"));
+        }
     }
     // `--quant` overrides the spec's own tag or file.
     if let Some(q) = &a.quant {
@@ -2573,6 +2697,11 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     }
     for line in list_report(&listing, None) {
         println!("{line}");
+    }
+    if server_control::backend().kind() == server_control::Kind::Manager
+        && run_manager_download(&listing, &a, sidecar, &models_dir, &existing)?
+    {
+        return Ok(());
     }
 
     let job = hf::DownloadJob::new(
