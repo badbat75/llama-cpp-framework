@@ -1430,3 +1430,7 @@ Open now:
     `PUT /api/instances/{id}/profiles/model` was `{"all": "inherit" | "none"}` (422
     `model-profile-bad-value`, `field` `all`, for any other word). Nothing answers `all` now: the
     models an instance renders are its instance profile's entries.
+
+### `GET /api/profiles/model/{id}/model-info`: `info.mtpHeads` (brief 100, proposed)
+
+`info` gains `mtpHeads`: a whole number of 0 or more, the GGUF's `<arch>.nextn_predict_layers` (0 when the key is absent). Additive: the fe reads an absent or malformed value as 0. The page offers "The model's own MTP head" as a draft only when it is above 0. The manager's `ModelInfoAs` answers it (`pai-app` `gguf.rs` already reads the key; the bff links `pai-core` only).
