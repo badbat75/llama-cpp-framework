@@ -19,9 +19,9 @@
 //! (V1bc, 204), and a create by name is `POST /api/profiles/server` with `name`
 //! and no `id`, answering the id the manager drew ([`create_named`]).
 //!
-//! The engine is the node's one engine ([`crate::ENGINE_LLAMA_CPP`]): a
-//! profile's file lives in that engine's directory, so the routes name it, and
-//! the id of the path is the profile's own name.
+//! A profile's file lives in its engine's directory, llama.cpp's
+//! ([`crate::ENGINE_LLAMA_CPP`]) or Strata's, so the write routes name the
+//! engine, and the id of the path is the profile's own name.
 //!
 //! The document and the save are today's Server form (`server.rs`) keyed by the
 //! profile: `instance` names the instance whose record names the profile, and
@@ -75,7 +75,16 @@ pub(crate) fn routes(
 ) -> axum::Router {
     let list = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
-        move |headers: HeaderMap| list(connect.clone(), timeout, sessions.clone(), headers)
+        let versions_dir = versions_dir.clone();
+        move |headers: HeaderMap| {
+            list(
+                connect.clone(),
+                timeout,
+                sessions.clone(),
+                versions_dir.clone(),
+                headers,
+            )
+        }
     };
     let create = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
@@ -187,7 +196,9 @@ async fn rename(
 }
 
 /// `GET /api/profiles/server`: the pool, the manager's rows in its order, each
-/// `{id, engine, port, tags, instance, usedBy}`, `instance` the id of the
+/// `{id, engine, engineAvailable, port, tags, instance, usedBy}`
+/// (`engineAvailable` false on a Strata row of a node with no Strata installed,
+/// 98.10), `instance` the id of the
 /// instance using the profile, `null` when none does, and `usedBy` the instance
 /// profiles naming it ([`used_by`]). The two reads are one connect, asked as
 /// the session's user: the server pool answers to any caller, the instance
@@ -196,24 +207,21 @@ async fn list(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
+    versions_dir: Vec<std::path::PathBuf>,
     headers: HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
     let user = identity.user;
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     let read = names::with_names(
         connect,
         timeout,
         user,
-        |client| {
-            // S7m2: until the Strata pages exist (S7w), the list shows llama.cpp's rows only.
-            let rows: Vec<ServerProfileInfo> = client
-                .server_profiles()?
-                .into_iter()
-                .filter(|row| row.engine == ENGINE_LLAMA_CPP)
-                .collect();
-            rows_json(client, &rows)
+        move |client| {
+            let rows = client.server_profiles()?;
+            rows_json(client, &rows, strata_on)
         },
         |_| true,
     );
@@ -229,19 +237,27 @@ async fn list(
 /// The pool's rows as the web UI's list, `usedBy` read from the instance
 /// profile pool on the same connect. A pool that refuses the user is the read's
 /// own failure ([`instance_pool`]).
-fn rows_json(client: &dyn ManagerClient, rows: &[ServerProfileInfo]) -> Result<Value, ClientError> {
+fn rows_json(
+    client: &dyn ManagerClient,
+    rows: &[ServerProfileInfo],
+    strata_on: bool,
+) -> Result<Value, ClientError> {
     let pool = instance_pool(client)?;
     Ok(rows
         .iter()
         .map(|row| {
-            json!({
+            let mut json = json!({
                 "id": row.id,
                 "engine": row.engine,
                 "port": row.port,
                 "tags": row.tags,
                 "instance": row.instance,
                 "usedBy": used_by(&pool, &row.id),
-            })
+            });
+            if row.engine == ENGINE_STRATA {
+                json["engineAvailable"] = json!(strata_on);
+            }
+            json
         })
         .collect())
 }
@@ -546,11 +562,7 @@ async fn document(
         timeout,
         user,
         move |client| {
-            let engine = if available {
-                engine_of(client, &id)?
-            } else {
-                ENGINE_LLAMA_CPP.to_string()
-            };
+            let engine = engine_of(client, &id)?;
             let file = if engine == ENGINE_STRATA {
                 read_profile_file(client, &id, &strata_profiles::server_file(&id))?
             } else {

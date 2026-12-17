@@ -1221,7 +1221,11 @@ async fn a_read_of_no_such_section_asks_the_pool_nothing() {
     assert_eq!(args, vec![json!("zeta")]);
     assert_eq!(
         app.calls(),
-        [format!("read {ON}"), format!("read {OFF}")],
+        [
+            format!("read {ON}"),
+            format!("read {OFF}"),
+            "read strata/models.ini".to_string()
+        ],
         "the 404 answers from the section list, the pool never read"
     );
     assert_eq!(
@@ -1414,9 +1418,17 @@ async fn the_global_section_is_not_a_model_profile() {
     // The files are read as they are for any other id: the answer comes from
     // the section list, which carries no `*`. One connect and two reads each,
     // and nothing else: no write, no status, no instance list.
-    let pair = [format!("read {ON}"), format!("read {OFF}")];
-    let asked: Vec<String> = pair.iter().cloned().cycle().take(6).collect();
-    assert_eq!(app.calls(), asked, "the two preset files, three times");
+    let pair = [
+        format!("read {ON}"),
+        format!("read {OFF}"),
+        "read strata/models.ini".to_string(),
+    ];
+    let asked: Vec<String> = pair.iter().cloned().cycle().take(9).collect();
+    assert_eq!(
+        app.calls(),
+        asked,
+        "the two preset files and Strata's pool, three times"
+    );
     assert_eq!(app.connects.load(Ordering::SeqCst), 3, "one each");
 }
 
@@ -1462,7 +1474,11 @@ async fn an_unknown_id_is_not_found() {
     reply.assert_no_manager_detail();
     assert_eq!(
         app.calls(),
-        [format!("read {ON}"), format!("read {OFF}")],
+        [
+            format!("read {ON}"),
+            format!("read {OFF}"),
+            "read strata/models.ini".to_string()
+        ],
         "both files were read"
     );
 }

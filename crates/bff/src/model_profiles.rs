@@ -19,13 +19,14 @@
 //! file it would stop applying to every model, with no row left in the list to
 //! bring it back.
 //!
-//! Every row carries the six fields the web UI reads: `{"id", "engine",
+//! Every row carries the fields the web UI reads: `{"id", "engine",
 //! "engineAvailable", "enabled", "model", "usedBy"}`. `id` is the section as the file
 //! spells it, `model` the section's `model` key as the file holds it (the
 //! inline comment ended by the file's parser, `""` when the section has no
 //! such key), `engine` the engine whose model profile file holds the section and
-//! `engineAvailable` literal true: llama.cpp is the only engine there is, and
-//! the engine list that would decide it (`GET /api/engines`) is not served.
+//! `engineAvailable` literal true on a llama.cpp row. Strata's pool rows follow, `engine`
+//! strata, every one enabled, `engineAvailable` false when Strata is not
+//! installed (98.10, `strata_rows`).
 //! `usedBy` is the ids of the instance profiles whose entries list that model,
 //! in the pool's order (the design's IP4, "Model profiles"): the Models page's
 //! Used by cell and its delete minus read it. The instances are read with the
@@ -93,6 +94,7 @@ pub(crate) const MODEL_TAGS: &str = "model-tags.ini";
 pub(crate) async fn list(
     connect: Connect,
     timeout: Duration,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     headers: HeaderMap,
 ) -> Response {
@@ -100,11 +102,12 @@ pub(crate) async fn list(
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
     let user = identity.user;
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     let read = names::with_names(
         connect,
         timeout,
         user,
-        |client| {
+        move |client| {
             let on = client.read_file(MODELS)?;
             let off = client.read_file(MODELS_DISABLED)?;
             // The record of the tags: a record that cannot be read fails the list
@@ -114,7 +117,9 @@ pub(crate) async fn list(
             // profile's entries: a read of them that fails fails the list, so no row
             // answers an empty `usedBy` on a machine whose records are unreachable.
             client.instances()?;
-            Ok(Value::Array(rows(client, &on, &off, &record)?))
+            let mut listed = rows(client, &on, &off, &record)?;
+            listed.extend(strata_rows(client, &record, strata_on)?);
+            Ok(Value::Array(listed))
         },
         |_| true,
     );
@@ -249,6 +254,38 @@ fn rows(
                 "model": row.model,
                 "usedBy": shadow_owners(&instance_pool, &row.id),
                 "tags": tags_in(record, &row.id),
+            }))
+        })
+        .collect()
+}
+
+/// The rows of Strata's model pool (98.10), after llama.cpp's: every section is
+/// enabled, as the Strata document says, `engineAvailable` whether Strata is
+/// installed, `usedBy` as the Strata document computes it. A pool that cannot be
+/// read (an older manager, no file) leaves the Strata rows out; the
+/// manager's refusal of the user is still the list's failure.
+fn strata_rows(
+    client: &dyn ManagerClient,
+    record: &Option<ManagerFile>,
+    strata_on: bool,
+) -> Result<Vec<Value>, ClientError> {
+    let pool = match strata_pool(client) {
+        Ok(Some(pool)) => pool,
+        Err(ClientError::NotAuthorized) => return Err(ClientError::NotAuthorized),
+        _ => return Ok(Vec::new()),
+    };
+    ini::parse_sections(&pool.text)
+        .into_iter()
+        .filter(|section| !is_global(&section.id))
+        .map(|section| {
+            Ok(json!({
+                "id": section.id,
+                "engine": strata_profiles::ENGINE_STRATA,
+                "engineAvailable": strata_on,
+                "enabled": true,
+                "model": model_of(&section),
+                "usedBy": client.used_by(&section.id)?,
+                "tags": tags_in(record, &section.id),
             }))
         })
         .collect()
@@ -1053,27 +1090,39 @@ pub(crate) async fn read(
         timeout,
         user,
         move |client| {
-            // A profile Strata's pool holds is Strata's document (98c.B1), read only on a
-            // node with Strata installed.
-            let pool = if available {
-                strata_pool(client)?
-            } else {
-                None
-            };
-            if let Some(pool) = pool.filter(|f| strata_profiles::holds(&f.text, &name)) {
-                let revision = section_revision(strata_profiles::MODELS, &pool.text, &name);
-                let mut document =
-                    strata_profiles::model_document(&pool.text, &name, &revision, available);
-                document["usedBy"] = json!(client.used_by(&name)?);
-                document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
-                return Ok(Some(document));
+            // A profile Strata's pool holds is Strata's document (98c.B1), whether or not
+            // Strata is installed (98.10); `engineAvailable` says which. With Strata
+            // installed its pool is read first; without it, only after llama.cpp's
+            // files hold no such section.
+            let strata_document =
+                |client: &dyn ManagerClient| -> Result<Option<Value>, ClientError> {
+                    let Some(pool) =
+                        strata_pool(client)?.filter(|f| strata_profiles::holds(&f.text, &name))
+                    else {
+                        return Ok(None);
+                    };
+                    let revision = section_revision(strata_profiles::MODELS, &pool.text, &name);
+                    let mut document =
+                        strata_profiles::model_document(&pool.text, &name, &revision, available);
+                    document["usedBy"] = json!(client.used_by(&name)?);
+                    document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
+                    Ok(Some(document))
+                };
+            if available {
+                if let Some(document) = strata_document(client)? {
+                    return Ok(Some(document));
+                }
             }
             let on = client.read_file(MODELS)?;
             let off = client.read_file(MODELS_DISABLED)?;
             let Some(mut document) = document(&on, &off, &name) else {
                 // No section: the answer comes from the 404, and the pool is never
                 // read for it.
-                return Ok(None);
+                return if available {
+                    Ok(None)
+                } else {
+                    strata_document(client)
+                };
             };
             document["usedBy"] = json!(client.used_by(&name)?);
             // Only a model with Shadows says so: the answer of a model none of

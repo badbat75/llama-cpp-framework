@@ -1170,10 +1170,9 @@ async fn any_other_failure_is_failed_without_the_detail() {
 
 // ── The list ─────────────────────────────────────────────────────────────
 
-/// S7m2 (red): until the Strata pages exist (S7w), the server profile list shows only llama.cpp's
-/// rows: a Strata row the manager answers is not in the list.
+/// 98.10: the server profile list carries a Strata row beside llama.cpp's, in the manager's order.
 #[tokio::test]
-async fn s7m2_the_list_leaves_out_a_strata_row_until_the_strata_pages_exist() {
+async fn s7m2_the_list_carries_a_strata_row_beside_llama_cpp_s() {
     let fixture = Fixture {
         profiles: Ok(vec![
             profile("big", ENGINE, 8123, &[], None),
@@ -1193,8 +1192,8 @@ async fn s7m2_the_list_leaves_out_a_strata_row_until_the_strata_pages_exist() {
         .collect();
     assert_eq!(
         ids,
-        vec!["big".to_string()],
-        "S7m2: the Strata row is not in the list until S7w: {}",
+        vec!["big".to_string(), "srv".to_string()],
+        "{}",
         reply.body
     );
 }

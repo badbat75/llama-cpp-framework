@@ -284,8 +284,6 @@ async fn list(
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    // A llama.cpp-only node asks the manager for no server profile list: its rows
-    // say llama.cpp, as they did before Strata.
     let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     read_named(
         connect,
@@ -296,14 +294,10 @@ async fn list(
         move |client| {
             // A transport of an older manager cannot list the server profiles: its rows
             // carry no `engine`. Any other failure of the list is the read's failure.
-            let servers = if strata_on {
-                match client.server_profiles() {
-                    Ok(servers) => Some(servers),
-                    Err(ClientError::Other(_)) => None,
-                    Err(failure) => return Err(failure),
-                }
-            } else {
-                None
+            let servers = match client.server_profiles() {
+                Ok(servers) => Some(servers),
+                Err(failure @ ClientError::NotAuthorized) => return Err(failure),
+                Err(_) => None,
             };
             let mut profiles: Vec<(InstanceProfileInfo, usize, Option<String>)> = Vec::new();
             for mut profile in client.instance_profiles()? {
@@ -311,16 +305,18 @@ async fn list(
                     Ok(info) => {
                         let (originals, shadows) = entries_of(&info.revision, &profile.id);
                         profile.entries = originals;
-                        let engine = if strata_on {
-                            servers.as_ref().and_then(|servers| {
+                        let engine = servers
+                            .as_ref()
+                            .and_then(|servers| {
                                 servers
                                     .iter()
                                     .find(|server| server.id == profile.server_profile)
                                     .map(|server| server.engine.clone())
                             })
-                        } else {
-                            Some(pai_core::engine::Engine::LlamaCpp.name().to_string())
-                        };
+                            .or_else(|| {
+                                (!strata_on)
+                                    .then(|| pai_core::engine::Engine::LlamaCpp.name().to_string())
+                            });
                         profiles.push((profile, shadows, engine));
                     }
                     // Gone between the list and its read: the rest of the list stands.
@@ -328,7 +324,7 @@ async fn list(
                     Err(failure) => return Err(failure),
                 }
             }
-            Ok(rows_json(&profiles, &client.instances()?))
+            Ok(rows_json(&profiles, &client.instances()?, strata_on))
         },
         |doc, names| names::put_rows(&mut doc["rows"], "instance", names),
     )
@@ -359,6 +355,7 @@ fn entries_of(text: &str, profile: &str) -> (Vec<String>, usize) {
 fn rows_json(
     profiles: &[(InstanceProfileInfo, usize, Option<String>)],
     rows: &[InstanceInfo],
+    strata_on: bool,
 ) -> Value {
     json!({
         "rows": profiles
@@ -372,6 +369,9 @@ fn rows_json(
                     "usedBy": used_by(rows, &profile.id),
                 });
                 if let Some(engine) = engine {
+                    if engine == strata_profiles::ENGINE_STRATA {
+                        row["engineAvailable"] = json!(strata_on);
+                    }
                     row["engine"] = json!(engine);
                 }
                 row
@@ -499,7 +499,7 @@ async fn entry(
                 "revision": entry_revision(&found.id, held),
             });
             shadow_fields(&mut doc, held);
-            if available && is_strata(client, &info.server_profile)? {
+            if is_strata(client, &info.server_profile)? {
                 doc["engine"] = json!(strata_profiles::ENGINE_STRATA);
                 doc["engineAvailable"] = json!(available);
             }

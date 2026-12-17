@@ -536,9 +536,16 @@ fn router_with_policy(
         }
     };
     let model_profiles = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |headers: axum::http::HeaderMap| {
-            model_profiles::list(connect.clone(), timeout, sessions.clone(), headers)
+            model_profiles::list(
+                connect.clone(),
+                timeout,
+                versions_dir.clone(),
+                sessions.clone(),
+                headers,
+            )
         }
     };
     let read_model_info = {

@@ -157,7 +157,6 @@ impl FakeClock {
 
 struct App {
     router: Router,
-    log: Log,
     /// Keeps the versions directory alive while the app lives.
     _versions: tempfile::TempDir,
 }
@@ -188,7 +187,6 @@ fn app_with(files: &[(&str, &str)], servers_fail: bool) -> App {
     );
     App {
         router,
-        log,
         _versions: dir,
     }
 }
@@ -283,18 +281,6 @@ async fn b3_a_llama_cpp_row_says_llama_cpp() {
 async fn b3_a_row_of_a_strata_server_profile_says_strata() {
     let rows = app().rows().await;
     assert_eq!(row(&rows, "p2")["engine"], json!("strata"), "{rows:?}");
-}
-
-#[tokio::test]
-async fn b3_a_llama_only_node_asks_the_manager_no_server_profile_list() {
-    let app = app_with(&[("llama.cpp", "b5000")], false);
-    let rows = app.rows().await;
-    assert_eq!(row(&rows, "p1")["engine"], json!("llama.cpp"), "{rows:?}");
-    let calls = app.log.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    assert!(
-        !calls.iter().any(|c| c == "server-profiles"),
-        "a llama.cpp-only node asked the server profile list: {calls:?}"
-    );
 }
 
 #[tokio::test]
