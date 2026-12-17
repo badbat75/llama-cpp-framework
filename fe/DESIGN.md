@@ -608,6 +608,14 @@ Each is one React component, reused by every page.
     nothing **(preference)**. The key is then written; ticked, it is left unset.
     Over a boolean (Settings > Gateway's Keepalive, brief 77) the box sits before a checkbox with
     its own text ("On"); ticked, that checkbox is disabled and shows the state in use.
+    Over a select (brief 108) the box sits before the select; ticked, the select is disabled and
+    shows the default the row knows (Strata's `kv`: fp16), else an empty option, its other options
+    kept so its width holds; unticked, the option held before, else the known default, else the
+    first option. Every field whose key can be left out so that the engine uses a value of its own
+    has the box, and its hint says that value ("default = ...", from a source, or that it is not
+    documented). No box where the unset state is an option naming the behaviour that the save
+    already turns into the key's removal (`split-mode` "layer", "off" of an off/on row, "(auto /
+    same as model)"), nor on a text whose absence means none (a file, a message).
   - **Hint** (the GUI's hint tooltip): hidden behind a toggle button after the label, visible text
     "About", accessible name "About `<label>`" (the label in a visually hidden span), `aria-expanded`,
     `aria-controls` the hint. It stays in the label row on every field, so in the Tab order it comes
@@ -715,7 +723,8 @@ Each is one React component, reused by every page.
   would erase the secret (brief 01, 27d; the "withheld" view for a non-administrator was removed on
   2026-11-15). Never a mask string standing in for a value the page does not have (a mask would read
   as the secret's length).
-- **Select**: a native `<select>`. A value from a file that the select does not list is shown as
+- **Select**: a native `<select>`. No option reads `default`: an unset key is the Default box
+  (brief 108). A value from a file that the select does not list is shown as
   one extra, last option whose value and text are the value as written, selected, never silently
   read as the default (as the "(not available)" engine of section 2.2). In the instance profile's
   add form the listed options say so in their text: the name plus one space plus
