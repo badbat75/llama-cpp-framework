@@ -277,7 +277,8 @@ impl Gateway {
             let shared = self.shared.clone();
             let bound = self.probe_bound;
             probes.spawn(async move {
-                let outcome = probe::probe_once(address, bound).await;
+                let strata = name.starts_with(pai_core::gateway_cfg::STRATA_ROW_PREFIX);
+                let outcome = probe::probe_once(address, bound, strata).await;
                 shared.finish_probe(&name, address, generation, outcome);
             });
         }

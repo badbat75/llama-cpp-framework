@@ -327,6 +327,29 @@ async fn gw3_a_row_with_no_source_is_not_listed() {
 }
 
 #[tokio::test]
+async fn gw3_a_strata_row_with_no_source_is_listed() {
+    let key = drawn("0000000a", 0xa1);
+    let reply = Reply::Json(json!({
+        "object": "list",
+        "data": [{"id": "alpha", "status": {"value": "loaded"}}],
+    }));
+    let (addr, _) = backend_on_loopback(reply).await;
+    let (gw, _log) = new_gateway();
+    let answer = config(
+        &[&key],
+        vec![backend(
+            "strata-00000001",
+            addr,
+            "running",
+            &[("alpha", "p1")],
+        )],
+    );
+    gw.pull(&FakeSource::answering(answer));
+    gw.probe_round().await;
+    assert_eq!(listed(&gw, &key).await, vec!["alpha".to_string()]);
+}
+
+#[tokio::test]
 async fn gw3_an_address_change_resets_the_health_at_once() {
     let key = drawn("0000000a", 0xa1);
     let (old, _) = backend_on_loopback(listing(&["alpha"])).await;

@@ -3798,7 +3798,7 @@ alone. `CreatedBy` is the caller's account name, or the principal of an `As` cal
 the same command on its machine.
 
 **The table and health.** Each backend's `GET /v1/models` every 10 s, 2 s bound, 1 MiB, for liveness and the load state: a row counts when the source's answer names it for that backend **and** the
-backend lists it (`source` `preset`), so a renamed or not yet reloaded model is not routed to. Up at the first answer, down at 2 failed probes or at once on a refused connection; one log line per change.
+backend lists it with `source` `preset`, or with no `source` key when the backend is a Strata instance (its `/v1/models` has none and serves one model; the flag is the manager-made row name prefix `strata-`, `STRATA_ROW_PREFIX`); any other or null `source` is dropped, so a renamed or not yet reloaded model is not routed to. Up at the first answer, down at 2 failed probes or at once on a refused connection; one log line per change.
 - Only the state `running` is probed and routed to (`starting`, `stopping`, `stopped` and `failed` are not): a row that leaves it loses its health at once. A stopped one's names come from its render alone.
 - Health is keyed by the backend's name and holds the address it was measured at: an answer with another address, or a row gone or no longer `running`, resets it to unknown (not routed to), and a probe in flight for
   the old address is discarded. A row new or reset is probed at once, not at the next 10 s.
@@ -6689,7 +6689,7 @@ strata-framework builds none).
   carries it to the gateway's account so the relay authenticates upstream (Strata compares plain keys, so a hash cannot do).
   It costs a secret file, its read verb under `configure`, and a key crossing the bus to the gateway. Decided: no key (user,
   2026-12-16).
-- **The gateway** lists a Strata instance's one model under its `model_name` and relays to it as to any backend; Strata's
+- **The gateway** lists a Strata instance's one model under its `model_name` and relays to it as to any backend (its `/v1/models` row has no `source` key and counts by the `strata-` row name prefix: "The table and health"); Strata's
   OpenAI routes are the same paths. Switching engines in an exclusive group (GW6, GW7) works per instance, so a Strata and a
   llama.cpp instance can share a group (the user's "one engine stops, the other starts" on shared GPUs) with no new rule.
 - **The bff and the web UI**: `GET /api/engines` (the installed engines and backends, from the version files) lands with the

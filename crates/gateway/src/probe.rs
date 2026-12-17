@@ -1,7 +1,10 @@
 //! The health of the backends (ARCHITECTURE.md, "The table and health"): each
 //! running backend's `GET /v1/models`, bounded in time and in size. A backend is
 //! up at its first good answer, down at two failed probes or at once on a refused
-//! connection. Its names are the rows its answer lists with source `preset`.
+//! connection. Its names are the rows its answer lists: those with source `preset`
+//! (llama.cpp's router), and, for a Strata backend only (its row name starts with
+//! `pai_core::gateway_cfg::STRATA_ROW_PREFIX`), those with no `source` key; a row
+//! whose source is present and not `preset` is never listed.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -152,26 +155,36 @@ impl Health {
     }
 }
 
-/// One probe of the backend at `address`, given `bound` in all.
-pub async fn probe_once(address: SocketAddr, bound: Duration) -> Outcome {
+/// One probe of the backend at `address`, given `bound` in all; `strata` says
+/// whether the backend is a Strata one.
+pub async fn probe_once(address: SocketAddr, bound: Duration, strata: bool) -> Outcome {
     match tokio::time::timeout(bound, client::get(address, LISTING_PATH, MAX_PROBE_BYTES)).await {
         Err(_) => Outcome::Failed,
         Ok(Err(client::Error::ConnectRefused)) => Outcome::Refused,
         Ok(Err(_)) => Outcome::Failed,
-        Ok(Ok((200, body))) => listing(&body).map_or(Outcome::Failed, Outcome::Listed),
+        Ok(Ok((200, body))) => listing(&body, strata).map_or(Outcome::Failed, Outcome::Listed),
         Ok(Ok(_)) => Outcome::Failed,
     }
 }
 
-/// The names of a listing's rows whose source is `preset`: a row with another
-/// source, or none, is not listed. `None` when the body is no listing.
-fn listing(body: &[u8]) -> Option<BTreeMap<String, Rank>> {
+/// The names of a listing's rows: a row whose source is `preset` is listed, a row
+/// with no source only for a Strata backend (`strata`), and a row whose source is
+/// present and not `preset` (null included) never. `None` when the body is no
+/// listing.
+fn listing(body: &[u8], strata: bool) -> Option<BTreeMap<String, Rank>> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let rows = value.get("data")?.as_array()?;
     Some(
         rows.iter()
-            .filter(|row| row["source"] == "preset")
+            .filter(|row| match row.get("source") {
+                None => strata,
+                Some(source) => source == "preset",
+            })
             .filter_map(|row| Some((row["id"].as_str()?.to_string(), Rank::of_row(row))))
             .collect(),
     )
 }
+
+#[cfg(test)]
+#[path = "probe_tests.rs"]
+mod tests;

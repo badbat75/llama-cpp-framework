@@ -15,15 +15,13 @@ use pai_core::client::{
     GatewayKey, GatewayModel, GATEWAY_ANSWER_MAX_BYTES,
 };
 use pai_core::engine::Engine;
+use pai_core::gateway_cfg::STRATA_ROW_PREFIX;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// The name a row answers under: `llama.cpp-<id>`. The label is not in it: the
 /// id never changes and a label does (ARCHITECTURE.md).
 const ROW_PREFIX: &str = "llama.cpp-";
-
-/// The name a Strata instance's row answers under: `strata-<id>` (S7a).
-const STRATA_ROW_PREFIX: &str = "strata-";
 
 /// The placeholder revision the bound is measured with: a hash's length, so the
 /// hash put in its place keeps the answer's size.
