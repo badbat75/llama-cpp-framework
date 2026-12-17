@@ -1034,6 +1034,10 @@ export const EN: Record<string, string> = {
     "Letters, digits, '.', '-' and '_'. This names the model profile in lists. Clients select the name of a configuration of it, asked when one is added.",
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
+  // Brief 100 (M36b), section 1: the picker's third radio and its hint.
+  'model-source-mtp': "The model's own MTP head",
+  'draft-mtp-hint':
+    'Uses the draft layers built into the model file, so no separate drafter file is needed. It is not always faster than no drafter: compare the speed with and without it.',
   // 38 F.1 (38F review): the projector picker's file radio.
   'model-source-mmproj-file': 'A projector file',
   'model-source-copy': 'A copy of another model profile',
@@ -1304,6 +1308,10 @@ export const EN: Record<string, string> = {
     'Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.',
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
+  // Brief 100, section 3: the read-only `ple` row and the intro that names it.
+  'model-profile-ple': 'Per-layer n-gram table',
+  'model-profile-assets-read-only-ple':
+    'The Project URL and the Per-layer n-gram table cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   'model-profile-assets-read-only':
     'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   'api-model-profile-projector-off':
@@ -2935,6 +2943,9 @@ export type ModelFile = {
   tensors?: unknown
   /** 21 T.14: true when the manager cut the list; absent reads as false. */
   tensorsTruncated?: unknown
+  /** Brief 100 (100.1): the file's embedded MTP heads, `<arch>.nextn_predict_layers`;
+   *  `unknown` so a test can name a shape of its own. */
+  mtpHeads?: unknown
 }
 
 /**

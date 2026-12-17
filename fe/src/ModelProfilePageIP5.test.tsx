@@ -318,13 +318,9 @@ test('IP5.5: every key that stays keeps its control', async () => {
   ).toContain(en('model-profile-kv-cache-reuse-intro'))
 })
 
-test('IP5.5: the page reads no model file facts and no GPU list: they belong to the cards that moved', async () => {
+test('IP5.5: the page reads no GPU list: the probe belongs to the cards that moved', async () => {
   const { bff } = await page()
   const read = bff.calls.map((c) => c.path)
-  expect(
-    read.filter((p) => p.endsWith('/model-info')),
-    'IP5.5: the page shows no layer facts and no over-memory reading, so it asks for none',
-  ).toEqual([])
   expect(
     read.filter((p) => p === '/api/node/devices'),
     'IP5.5: the page shows no GPU list, so it never runs the probe',

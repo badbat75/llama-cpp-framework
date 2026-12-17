@@ -298,11 +298,18 @@ test('2d.70, 2d.80 (H11b.1): the Engine row is text: opening the card sends noth
     'nothing to write in 2d',
   ).toEqual([])
   expect(
-    // 19 G.1: the profile read once. Brief 22 IP5.5 retires the model-info
-    // read: the page no longer asks for the layer facts and the tensor list,
-    // so this is the only read the page sends, beside the list read it does
-    // not send (80).
-    [...new Set(seen.filter((c) => c.startsWith('GET /api/profiles/model')))],
+    // 19 G.1: the profile read once. Brief 100.2 adds one model-info read
+    // beside it (the MTP head count), checked where the model-info pins are;
+    // the list read is not sent (80).
+    [
+      ...new Set(
+        seen.filter(
+          (c) =>
+            c.startsWith('GET /api/profiles/model') &&
+            !c.endsWith('/model-info'),
+        ),
+      ),
+    ],
     'the model profile read once, the list not read (80)',
   ).toEqual(['GET /api/profiles/model/Qwen3-27B'])
   // Brief 99.2 (superseded 2d.70/2d.80): the page reads the engine list, to draw

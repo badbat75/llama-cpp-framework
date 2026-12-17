@@ -26,8 +26,9 @@ import { t } from './strings.ts'
 
 export type OptionalKind = 'mmproj' | 'draft'
 
-/** The picker's source: a file or none (brief 49, 49.2). */
-type Source = 'file' | null
+/** The picker's source: a file, the model's own MTP head (the draft picker
+ * only, brief 100), or none (brief 49, 49.2). */
+type Source = 'file' | 'mtp' | null
 
 type Slot = { model?: string; hf?: string; quants?: string; list?: string }
 
@@ -89,12 +90,16 @@ export function useOptionalPicker(a: {
   projector?: ProjectorSide
   /** The draft's own side (the draft picker only). */
   list?: DraftSide
+  /** Whether the model file embeds MTP heads, so the MTP radio is offered
+   *  (the draft picker only, brief 100, 100.3). */
+  offerMtp?: boolean
   /** Whether the card is open: the file choice then wants the folder. */
   open: boolean
   onSession: (to: 'folder' | 'quants') => void
   openSignIn: () => void
 }) {
   const { kind, parent, savedFile, savedRepo, projector, list } = a
+  const offerMtp = kind === 'draft' && a.offerMtp === true
   const keys = KEYS[kind]
   const baseId = useId()
   const ids = {
@@ -107,7 +112,13 @@ export function useOptionalPicker(a: {
   // 49.2: the source is a file or none; a held download key (mmproj-url,
   // hf-repo-draft) checks None, its line under the radios says so (49.6,
   // 49.7), and every save sends the key null (49.8).
-  const savedKind: Source = savedFile !== '' ? 'file' : null
+  // 100.4: a spec-type naming the model's own head, with no drafter file and
+  // no repo, is the saved MTP source, once the model is known to have heads.
+  const savedMtp =
+    offerMtp &&
+    savedRepo === '' &&
+    specEntries(list?.held ?? '').includes('draft-mtp')
+  const savedKind: Source = savedFile !== '' ? 'file' : savedMtp ? 'mtp' : null
   const [source, setSource] = useState<Source>(savedKind)
   // A picker the visitor has not changed follows the saved source, so a switch
   // of the saved values re-derives it with no changed mark (40 F.4).
@@ -193,7 +204,7 @@ export function useOptionalPicker(a: {
       if (savedFile !== '') out[keys.file] = null
     }
     if (!dirty) return out
-    if (source === null) {
+    if (source !== 'file') {
       if (savedFile !== '') out[keys.file] = null
     } else if (source === 'file' && ctl.picked !== '') {
       out[keys.file] = ctl.picked
@@ -212,6 +223,13 @@ export function useOptionalPicker(a: {
    * it whether or not the picker is dirty. */
   function specEdited(): string | null | undefined {
     if (list === undefined) return undefined
+    // 100.8: the MTP head writes draft-mtp first; the held drafter file and
+    // repo leave with it (their keys are nulled by changes()).
+    if (source === 'mtp') {
+      if (savedKind === 'mtp') return undefined
+      const spec = specWith(list.held, 'draft-mtp')
+      return spec === list.held ? undefined : spec
+    }
     // A folder drafter the visitor picked runs as draft-<kind> (46.6): only an
     // edit composes it, a held file the page did not touch stays as it is.
     if (source === 'file' && touched.file && ctl.picked !== '') {
@@ -256,6 +274,7 @@ export function useOptionalPicker(a: {
     ids,
     ctl,
     source,
+    offerMtp,
     /** The muted line under the radios (49.6, 49.7), null when none holds. */
     downloadDropped,
     savedKind,
@@ -344,6 +363,7 @@ export function OptionalPickerView({
         aria-describedby={
           [
             picker.dirty ? `${ids.file}-changed` : undefined,
+            picker.offerMtp ? `${ids.file}-mtp-hint` : undefined,
             elsewhere?.id,
             picker.downloadDropped !== null ? `${ids.file}-dropped` : undefined,
           ]
@@ -364,6 +384,12 @@ export function OptionalPickerView({
               ? t('model-source-mmproj-file')
               : t('model-source-file'),
           )}
+          {picker.offerMtp && radio('mtp', t('model-source-mtp'))}
+          {picker.offerMtp && (
+            <p id={`${ids.file}-mtp-hint`} className="muted after-radios">
+              {t('draft-mtp-hint')}
+            </p>
+          )}
           {picker.downloadDropped !== null && (
             <p id={`${ids.file}-dropped`} className="muted after-radios">
               {picker.downloadDropped}
@@ -381,7 +407,7 @@ export function OptionalPickerView({
       </fieldset>
       <ModelSourceFields
         ctl={ctl}
-        source={source}
+        source={source === 'file' ? 'file' : null}
         errors={picker.errors}
         fileNote={
           picker.plainDraftNote ??

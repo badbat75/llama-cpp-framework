@@ -125,9 +125,10 @@ function modelProfileTexts(bff: ReturnType<typeof fakeBff>): string[] {
     .sort()
 }
 
-/** The reads an arrival at `path` sends: the profile alone (22 IP5.5). */
+/** The reads an arrival at `path` sends: the profile and its model-info, the
+ * file's MTP head count (brief 100.2; IP5.5 had retired the read). */
 function arrivalReads(path: string): string[] {
-  return [`GET ${path}`]
+  return [`GET ${path}`, `GET ${path}/model-info`]
 }
 
 // List-page helpers (criteria 60, 62).

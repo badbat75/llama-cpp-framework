@@ -38,7 +38,13 @@ import {
   type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import {
+  apiError,
+  call,
+  isRecord,
+  readModelInfo,
+  sessionRevoked,
+} from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
@@ -310,12 +316,21 @@ function AssetItem(row: AssetRow) {
 function assetRows(doc: ModelProfileDoc): AssetRow[] {
   const values = doc.values
   const specType = values['spec-type'] ?? ''
-  return [
+  const rows = [
     { label: t('model-profile-engine'), value: engineOption(doc), path: false },
     pathRow(t('model-profile-project-url'), doc.projectUrl ?? ''),
     pathRow(t('model-profile-drafter'), specTypeDrafter(specType)),
     pathRow(t('model-profile-ngram-drafters'), specTypeNgrams(specType)),
   ]
+  // 100.12, 100.13: the read-only per-layer table, only when the file holds one.
+  const ple = pleOf(doc)
+  if (ple !== '') rows.push(pathRow(t('model-profile-ple'), ple))
+  return rows
+}
+
+/** The `ple` the profile holds, trimmed: '' when it holds none (brief 100). */
+function pleOf(doc: ModelProfileDoc): string {
+  return (doc.values['ple'] ?? '').trim()
 }
 
 /** The tags a document carries (31 A.4): a list of strings, else none. */
@@ -450,6 +465,10 @@ export default function ModelProfilePage({
   // The sign-in of a rename's 401 or of its restart offer (28 V2d.5, 17d review D1).
   const [renameAsking, setRenameAsking] = useState(false)
   const renameOffer = useRef('model-profile-name')
+  // Brief 100 (100.2): the MTP head count of the model file, read once per
+  // arrival beside the profile; kept with the id it answers for.
+  const [heads, setHeads] = useState<{ id: string; n: number } | null>(null)
+  const offerMtp = heads !== null && heads.id === id && heads.n > 0
 
   useEffect(() => {
     // `.` and `..` are sent to no read at all (59a): the page says there is no
@@ -471,6 +490,10 @@ export default function ModelProfilePage({
       // message its key gives (145).
       setAnswer(a)
       if (reload) document.getElementById('page-heading')?.focus()
+    })
+    readModelInfo(id).then((info) => {
+      if (live && info !== null && 'facts' in info)
+        setHeads({ id, n: info.facts.mtpHeads })
     })
     return () => {
       live = false
@@ -738,6 +761,7 @@ export default function ModelProfilePage({
       <Body
         key={signIns.rereads}
         id={id}
+        offerMtp={offerMtp}
         answer={answer}
         twoEngines={engines.ids.length >= 2}
         store={store}
@@ -767,6 +791,7 @@ export default function ModelProfilePage({
 /** The page's content: the loaded model profile, or the message. */
 function Body({
   id,
+  offerMtp,
   answer,
   twoEngines,
   store,
@@ -784,6 +809,8 @@ function Body({
   onInstances,
 }: {
   id: string
+  /** The model file embeds MTP heads, so the draft picker offers them (100.3). */
+  offerMtp: boolean
   answer: Answer | undefined
   /** The node runs two engines (98.11): the page offers the prepare for Strata. */
   twoEngines: boolean
@@ -835,6 +862,7 @@ function Body({
     return (
       <Content
         doc={answer.doc}
+        offerMtp={offerMtp}
         twoEngines={twoEngines}
         store={store}
         dropped={dropped}
@@ -1116,6 +1144,7 @@ async function sendModelProfileSave(
  * (criteria 130 to 141, 155 to 157, 164). */
 function Content({
   doc,
+  offerMtp,
   twoEngines,
   store,
   dropped,
@@ -1132,6 +1161,8 @@ function Content({
   onInstances,
 }: {
   doc: ModelProfileDoc
+  /** The model file embeds MTP heads (100.3). */
+  offerMtp: boolean
   /** The node runs two engines (98.11): the prepare for Strata is offered. */
   twoEngines: boolean
   /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
@@ -1399,6 +1430,7 @@ function Content({
     savedFile: savedDraft,
     savedRepo: savedDraftRepo,
     list: draftList,
+    offerMtp,
     open: memory.isOpen('assets'),
     onSession: (to) => {
       signInTo.current = to
@@ -2201,11 +2233,15 @@ function Content({
             optional.setErrors({ [slot]: answer.text })
             optional.setStatus('')
           })
-          focusControl(
-            document.getElementById(
-              slot === 'hf' ? optional.ids.hf : optional.ids.file,
-            ),
-          )
+          // 100.7: the file field is hidden while the MTP radio is checked, so
+          // the focus goes to that radio.
+          const target =
+            slot === 'hf'
+              ? optional.ids.hf
+              : optional.source === 'mtp'
+                ? radioId(optional.ids, 'mtp')
+                : optional.ids.file
+          focusControl(document.getElementById(target))
           if (answer.key === 'model-profile-model-not-listed')
             void ctl.readFolder()
           return
@@ -2844,7 +2880,11 @@ function Content({
               </h3>
               {/* The read-only note of 195 stays outside the body: a closed card
               hides the rows, not the words that say why. */}
-              <p className="intro">{t('model-profile-assets-read-only')}</p>
+              <p className="intro">
+                {pleOf(doc) !== ''
+                  ? t('model-profile-assets-read-only-ple')
+                  : t('model-profile-assets-read-only')}
+              </p>
               <div
                 id="model-profile-assets-body"
                 hidden={!memory.isOpen('assets')}

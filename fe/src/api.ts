@@ -120,6 +120,9 @@ export type ModelFacts = {
   /** Whether the manager cut the list (21 T.14): absent, or not a boolean,
    *  reads false (21 T.14a). */
   tensorsTruncated: boolean
+  /** The file's embedded MTP heads (`<arch>.nextn_predict_layers`, brief 100,
+   *  100.1): absent or not a whole number reads as 0. */
+  mtpHeads: number
 }
 
 /** One model-info read: the file's facts, the reason there are none (the key of
@@ -176,6 +179,7 @@ function modelFacts(value: unknown): ModelFacts | null {
     expertUsed: count(value.expertUsed),
     tensors: modelTensors(value.tensors),
     tensorsTruncated: value.tensorsTruncated === true,
+    mtpHeads: count(value.mtpHeads),
   }
 }
 

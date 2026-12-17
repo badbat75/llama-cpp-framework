@@ -217,6 +217,11 @@ STATE = {
     # `draftput=<key>` answers a model profile save 422 with that key, field
     # `model-draft` (`hf-repo-draft` for draft-needs-file).
     "draft": "file",
+    # Brief 100 (M36b review): `draft=mtp` holds spec-type draft-mtp and no drafter
+    # file; `ple=1` holds a long per-layer table path.
+    "ple": "0",
+    # `mtp=1` makes model-info answer 4 embedded MTP heads (the radio is offered).
+    "mtp": "0",
     "draftput": "none",
     # Brief 43 (section 5, the UX check's states): `draftlist=none-drafters`
     # empties the repo's drafters (46.3, brief 46); `spec=unknown` lists an
@@ -1342,6 +1347,7 @@ MODEL_INFO = {
         "expertUsed": 8,
         "tensors": MODEL_TENSORS,
         "tensorsTruncated": False,
+        "mtpHeads": 0,
     },
     "reason": None,
 }
@@ -2483,7 +2489,8 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if p.split("/")[5] == "model-info":
                 if pid == MODEL_PROFILE_DOC["id"]:
-                    return self.json(200, MODEL_INFO)
+                    info = dict(MODEL_INFO["info"], mtpHeads=4 if STATE["mtp"] == "1" else 0)
+                    return self.json(200, dict(MODEL_INFO, info=info))
                 return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
@@ -2535,6 +2542,17 @@ class Handler(SimpleHTTPRequestHandler):
                     }
                     values["hf-repo"] = f"{HF_REPO}:Q4_K_M"
                     doc["values"] = values
+                if STATE["draft"] == "mtp":
+                    values = {
+                        k: v for k, v in doc["values"].items() if k != "model-draft"
+                    }
+                    values["spec-type"] = "draft-mtp"
+                    doc["values"] = values
+                if STATE["ple"] == "1":
+                    doc["values"] = dict(
+                        doc["values"],
+                        ple="/var/lib/private-ai/models/qwen/Qwen3-27B-per-layer-ngram-embeddings-extra-long-name-00001-of-00002.gguf",
+                    )
                 if STATE["main"] == "repo" and STATE["draft"] == "repo":
                     # Brief 49 (CM7e): a held draft download, hf-repo-draft alone.
                     values = {

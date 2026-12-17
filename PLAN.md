@@ -129,29 +129,25 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
   ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
   `can_start` false and nothing missing. The card says it cannot start; whether to tell why is the designer's call.
 
-### 36. The model's own MTP head as a drafter in the web UI (user, 2026-12-17)
-
-The Drafter picker offers only a separate drafter file (named mtp-, dflash-, dspark-, eagle3-) or a Hugging Face repo.
-A model whose GGUF embeds MTP heads (`<arch>.nextn_predict_layers` > 0, e.g. `ukisai/Swift-Qwen4-35B-A3B-GGUF`) needs
-`spec-type = draft-mtp` with no `model-draft`, and the page cannot write it: the user could not pick a drafter for
-Swift. The page should read the header (pai-core's GGUF reader, through the bff) and offer "the model's MTP head"
-beside file and repo; the Draft group then turns on. Designer brief first. Done when a profile of an MTP model saves
-`spec-type = draft-mtp` (n-gram entries kept) from the page, pinned by tests. Meanwhile Swift's was set by hand
-(coordinator, 2026-12-17, through WriteFileIf): `spec-type = draft-mtp,ngram-map-k4v`.
-Done so far: brief 100 (fe/briefs/100-model-mtp-head.md), DR1 (the configuration page reads spec-type),
-M36a (model-info answers `info.mtpHeads`, protocol 23) and PLE1 (the `ple` model file key, read-only on the web).
-Left: M36b, the page side of brief 100 (the MTP radio, its save, the read-only `ple` row), then the designer's review.
-
 ### 37. `ple` editable in the web UI (user, 2026-12-17)
 
 PLE1 made `ple` (llama.cpp's --ple / --shard, a comma list of GGUF shards) a model file key, read-only on the
 web. The user wants to set it from the page, since one engram (per-layer n-gram) table can serve several
 quantizations of the same model (e.g. `ukisai/Swift-Qwen4-35B-A3B-GGUF`'s `engram/` IQ4_NL, Q5_1, Q8_0 tables
-beside the quant files, whose second split bundles one). Designer brief first: pick one or more table files
-from the node's models folder, with the files listing, delete-with-files and the shared-file rule PLE1 already
-has. Later, as its own slice: downloading an engram table through the manager's download job. Done when a
-profile saves and clears `ple` from the page, pinned by tests, and two profiles naming one table keep it on a
-delete with files.
+beside the quant files, whose second split bundles one). The user narrowed it (2026-12-17: "attiva solo ple e
+basta per ora"): one text field on the model profile page, no file picker, no shared-folder logic, no download;
+brief 101 (fe/briefs/101-ple-editable.md). Done when a profile saves and clears `ple` from the page, pinned by
+tests.
+
+### 38. The UX check's six standing failures (designer, 2026-12-17)
+
+The full UX check of M36b (fe/build/ux-review/m36b/check3.txt, 309 states, 99 failing lines) fails in six states
+no slice of the day touched: `server-profile-devices` (18 lines), `server-profile-devices-failed` (18),
+`server-profile-delete-disabled` (18), `ip-enabled-all-off` (18), `ip-enabled-table` (18) and
+`instance-profile-placement-long` (6), plus three one-off lines on instance profile pages that look like load
+timing (`instance-profile-entry-copy-gone` webkit 1280 dark, `instance-profile-entry-share` firefox 320 dark,
+`ip-enabled-offer` firefox 320 light 200 %), not rerun. The designer reads each, says whether the page or the
+state is wrong, and a slice fixes it. Done when a full check reports none of them.
 
 ### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
 

@@ -2851,6 +2851,37 @@ const STATES = [
     ],
   },
   {
+    // Brief 100 (M36b review): the model's own MTP head checked at arrival, the
+    // Draft group on, and a long `ple` row; a refused save focuses the radio.
+    name: 'model-profile-mtp-head',
+    set: 'session=admin&draft=mtp&mtp=1&ple=1&draftput=model-profile-bad-source',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main fieldset:has(> legend :text-is("Draft model")) input[type="radio"]:checked`,
+      },
+      { wait: `main p.after-radios:has-text("${(S['draft-mtp-hint'] ?? 'draft-mtp-hint').slice(0, 30)}")` },
+      { wait: `main dt:has-text("${S['model-profile-ple'] ?? 'model-profile-ple'}")` },
+    ],
+  },
+  {
+    // Brief 100: heads offered, a drafter file saved: three radios, file checked.
+    name: 'model-profile-mtp-offered',
+    set: 'session=admin&mtp=1',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main p.after-radios:has-text("${(S['draft-mtp-hint'] ?? 'draft-mtp-hint').slice(0, 30)}")`,
+      },
+    ],
+  },
+  {
     // Brief 49 (CM7e, section 3): a profile holding downloads the page no longer
     // offers: the main model's hf-repo (stub.py `main=repo`), the projector's
     // mmproj-url (`projector=url`) and the draft's hf-repo-draft (`draft=repo`).
@@ -8880,7 +8911,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
