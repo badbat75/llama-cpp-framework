@@ -16828,6 +16828,32 @@ pub(crate) fn manager_gt5a_rocm_load_mode_e2e() {
         "GT5a 6: `Devices` unset with no rocm backend file renders no `load-mode`"
     );
 
+    // ── GT5a 6b: a Strata-only version dir is no llama.cpp rocm engine ─────
+    // The node's version dir holds `strata` and `strata-rocm` and no llama.cpp
+    // engine file: the rocm runtime is Strata's, so an unset `Devices` on a
+    // llama.cpp instance renders no `load-mode`.
+    for d in versions_dirs() {
+        std::fs::create_dir_all(&d).expect("versions dir");
+        let _ = std::fs::remove_file(d.join(ENGINE));
+        let _ = std::fs::remove_file(d.join("llama.cpp-rocm"));
+        std::fs::write(d.join("strata"), "0.7.0\n").expect("strata version file");
+        std::fs::write(d.join("strata-rocm"), "0.7.0\n").expect("strata rocm version file");
+    }
+    assert!(
+        m.render_failures().is_empty(),
+        "GT5a 6b: the re-render lands"
+    );
+    assert!(
+        !render_text("plain").contains("load-mode"),
+        "GT5a 6b: a Strata-only version dir with strata-rocm renders no `load-mode` \
+         for an unset `Devices` on a llama.cpp instance"
+    );
+    installed_backends(&["vulkan"]);
+    assert!(
+        m.render_failures().is_empty(),
+        "GT5a 6b: the re-render lands"
+    );
+
     // ── GT5a 7: the launch passes no `--load-mode` ──────────────────────────
     let exe = dir
         .path()

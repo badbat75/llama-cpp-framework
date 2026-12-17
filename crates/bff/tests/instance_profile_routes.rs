@@ -248,6 +248,8 @@ fn added_json(name: &str) -> Value {
     let mut answer = affected_json();
     answer["id"] = json!(SHADOW);
     answer["name"] = json!(name);
+    // Every add answers `enabled` (98d): llama.cpp's is always true.
+    answer["enabled"] = json!(true);
     answer
 }
 
@@ -1711,6 +1713,7 @@ async fn the_list_answers_rows_in_pool_order_with_used_by() {
                     "id": "alpha",
                     "name": "alpha",
                     "server": "default",
+                    "engine": "llama.cpp",
                     "models": ["alpha1", "alpha2"],
                     "shadowCount": 2,
                     "usedBy": ["default", "two"]
@@ -1719,6 +1722,7 @@ async fn the_list_answers_rows_in_pool_order_with_used_by() {
                     "id": "beta",
                     "name": "beta",
                     "server": "big",
+                    "engine": "llama.cpp",
                     "models": ["beta1"],
                     "shadowCount": 1,
                     "usedBy": ["four"]

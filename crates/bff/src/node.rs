@@ -293,6 +293,13 @@ pub(crate) fn routes(
     };
     axum::Router::new()
         .route(
+            "/api/engines",
+            axum::routing::get({
+                let (sessions, versions_dir) = (sessions.clone(), versions_dir.clone());
+                move |headers: HeaderMap| engines(sessions.clone(), versions_dir.clone(), headers)
+            }),
+        )
+        .route(
             "/api/node",
             axum::routing::get(move |headers: HeaderMap| {
                 let (connect, sessions, versions_dir) =
@@ -1283,6 +1290,63 @@ async fn read(
         }
         Ok(Ok(Err(_))) | Ok(Err(_)) => partial(&name, &engines, "client-other"),
     }
+}
+
+/// `GET /api/engines` (98.B1, `fe/briefs/98-strata-web-ui.md`): the engines the
+/// node installed, llama.cpp first, as [`engines_document`] shapes them. 401
+/// `session-required` with no live session, the manager not asked. The version
+/// files are read at each request, and the read is a poll: the idle deadline
+/// does not move.
+async fn engines(
+    sessions: Arc<Sessions>,
+    versions_dir: Option<PathBuf>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    if sessions.peeked(&headers).is_none() {
+        return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    }
+    axum::Json(engines_document(&installed_engines(versions_dir).await)).into_response()
+}
+
+/// The engines the node installed, read from the version files of `versions_dir`
+/// in a blocking task (`None`: the install ships none). The one reader of
+/// `GET /api/engines` and of the create's engine check (98.B2).
+pub(crate) async fn installed_engines(
+    versions_dir: Option<PathBuf>,
+) -> Vec<pai_core::versions::Engine> {
+    tokio::task::spawn_blocking(move || {
+        versions_dir
+            .as_deref()
+            .map(pai_core::versions::installed)
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// The answer of [`engines`]: `[{"id", "name", "version", "backends"}]`, one row
+/// per engine, `id` the package's name, `name` the engine's own display name,
+/// `backends` each `{"name", "version"}` (a runtime's package suffix). A version
+/// of nothing is `null`.
+pub fn engines_document(installed: &[pai_core::versions::Engine]) -> Value {
+    Value::Array(
+        installed
+            .iter()
+            .map(|engine| {
+                let name = engine.engine.as_str();
+                json!({
+                    "id": engine.engine,
+                    "name": name,
+                    "version": engine.version,
+                    "backends": engine
+                        .backends
+                        .iter()
+                        .map(|b| json!({ "name": b.name, "version": b.version }))
+                        .collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
 }
 
 /// The partial 200 of [`read`]: the bff's own fields, no host facts, and

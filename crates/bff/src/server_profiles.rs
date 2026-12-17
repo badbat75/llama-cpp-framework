@@ -45,6 +45,7 @@ use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{self, timeout_answer, BodyAnswer, Owner, WriteState};
 use crate::session::{error, json_body, Sessions};
+use crate::strata_profiles::{self, ENGINE_STRATA};
 use crate::{Connect, ENGINE_LLAMA_CPP};
 use axum::extract::rejection::BytesRejection;
 use axum::extract::Path;
@@ -70,6 +71,7 @@ pub(crate) fn routes(
     write_timeout: Duration,
     sessions: Arc<Sessions>,
     key: [u8; 16],
+    versions_dir: Option<std::path::PathBuf>,
 ) -> axum::Router {
     let list = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
@@ -88,19 +90,30 @@ pub(crate) fn routes(
         }
     };
     let read = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path(id): Path<String>, headers: HeaderMap| {
-            document(connect.clone(), timeout, sessions.clone(), id, headers, key)
+            document(
+                connect.clone(),
+                timeout,
+                sessions.clone(),
+                versions_dir.clone(),
+                id,
+                headers,
+                key,
+            )
         }
     };
     let save = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path(id): Path<String>,
               headers: HeaderMap,
               body: Result<axum::body::Bytes, BytesRejection>| {
             save(
                 connect.clone(),
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 headers,
@@ -511,6 +524,7 @@ async fn document(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
+    versions_dir: Option<std::path::PathBuf>,
     id: String,
     headers: HeaderMap,
     key: [u8; 16],
@@ -520,21 +534,45 @@ async fn document(
     };
     let user = identity.user;
     let shown = id.clone();
+    // Strata's backends and availability are the node's version files (98b.B1).
+    let listed = crate::node::installed_engines(versions_dir).await;
+    let strata = listed.iter().find(|engine| engine.engine == ENGINE_STRATA);
+    let backends: Vec<String> = strata
+        .map(|engine| engine.backends.iter().map(|b| b.name.clone()).collect())
+        .unwrap_or_default();
+    let available = strata.is_some();
     let read = names::with_names(
         connect,
         timeout,
         user,
         move |client| {
-            let file = profile_file(client, &id)?;
+            let engine = if available {
+                engine_of(client, &id)?
+            } else {
+                ENGINE_LLAMA_CPP.to_string()
+            };
+            let file = if engine == ENGINE_STRATA {
+                read_profile_file(client, &id, &strata_profiles::server_file(&id))?
+            } else {
+                profile_file(client, &id)?
+            };
             let instance = user_of(client, &id)?;
             let owners = used_by(&instance_pool(client)?, &id);
-            Ok((file, instance, owners))
+            Ok((engine, file, instance, owners))
         },
         |_| true,
     );
     match read.await {
-        Ok(((file, instance, owners), names)) => {
-            let mut doc = server::document(&file, key, Owner::Profile(instance.as_deref()));
+        Ok(((engine, file, instance, owners), names)) => {
+            let mut doc = if engine == ENGINE_STRATA {
+                let revision = server::revision(&file.text, &key);
+                let mut doc =
+                    strata_profiles::server_document(&file.text, &revision, &backends, available);
+                doc["instance"] = json!(instance);
+                doc
+            } else {
+                server::document(&file, key, Owner::Profile(instance.as_deref()))
+            };
             doc["usedBy"] = json!(owners);
             names::put_name(&mut doc, "server", &shown, &names);
             axum::Json(doc).into_response()
@@ -553,13 +591,37 @@ fn file_name(id: &str) -> String {
 /// naming the id: the same 404 the route answers for a profile that is not
 /// there.
 fn profile_file(client: &dyn ManagerClient, id: &str) -> Result<ManagerFile, ClientError> {
+    read_profile_file(client, id, &file_name(id))
+}
+
+/// The file `name` of the profile `id` (its own file, or Strata's), as
+/// [`profile_file`] reads it.
+fn read_profile_file(
+    client: &dyn ManagerClient,
+    id: &str,
+    name: &str,
+) -> Result<ManagerFile, ClientError> {
     client
-        .read_file(&file_name(id))
+        .read_file(name)
         .map(|file| file.ok_or(not_there(id)))
         .unwrap_or_else(|failure| match failure {
             ClientError::BadFileName | ClientError::InvalidId => Err(not_there(id)),
             other => Err(other),
         })
+}
+
+/// The engine of the server profile `id` as the manager lists the profiles;
+/// llama.cpp when the transport cannot list them (an older manager's) or does
+/// not name it.
+fn engine_of(client: &dyn ManagerClient, id: &str) -> Result<String, ClientError> {
+    match client.server_profiles() {
+        Ok(rows) => Ok(rows
+            .into_iter()
+            .find(|row| row.id == id)
+            .map_or_else(|| ENGINE_LLAMA_CPP.to_string(), |row| row.engine)),
+        Err(ClientError::Other(_)) => Ok(ENGINE_LLAMA_CPP.to_string()),
+        Err(failure) => Err(failure),
+    }
 }
 
 /// 404's failure: the profile `id` is not there.
@@ -592,9 +654,11 @@ fn user_of(client: &dyn ManagerClient, id: &str) -> Result<Option<String>, Clien
 /// its outcome is unknown and the answer is 504 `client-timeout`. A limit that
 /// ran out once the write landed is the save's own 200 with the two lists empty,
 /// the manager's answer never having arrived.
+#[allow(clippy::too_many_arguments)]
 async fn save(
     connect: Connect,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -614,6 +678,27 @@ async fn save(
     let Some(sent) = body.get("revision").and_then(Value::as_str) else {
         return error(StatusCode::BAD_REQUEST, "server-malformed", &[]);
     };
+    // A Strata profile is saved to Strata's own file (98b.B1); any other is the
+    // llama.cpp save below.
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
+    if strata_on {
+        let strata = save_strata(
+            connect.clone(),
+            write_timeout,
+            sessions.clone(),
+            session.clone(),
+            SaveOf {
+                id: id.clone(),
+                user: identity.user.clone(),
+                sent: sent.to_string(),
+                key,
+            },
+            body.clone(),
+        );
+        if let Some(answer) = strata.await {
+            return answer;
+        }
+    }
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let prepared = server::body_to_file(&body, cpus);
     let user = identity.user;
@@ -671,6 +756,89 @@ async fn save(
         ),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
     }
+}
+
+/// What a save of a Strata server profile names: the profile, the signed-in user,
+/// the revision the page read and the key the revision is keyed by.
+struct SaveOf {
+    id: String,
+    user: String,
+    sent: String,
+    key: [u8; 16],
+}
+
+/// What the Strata save's task found: not a Strata profile, a body it cannot
+/// read, or the write's answer.
+enum StrataSave {
+    NotStrata,
+    Malformed,
+    Saved(Affected),
+}
+
+/// The save of a Strata server profile (98b.B1): its file `strata/server@<id>.ini`
+/// is read, checked against the revision the page sent, its keys and values
+/// judged before anything is written, and written compare-and-swap. `None` when
+/// the profile is not Strata's, the llama.cpp save runs.
+async fn save_strata(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    session: String,
+    of: SaveOf,
+    body: Value,
+) -> Option<Response> {
+    let SaveOf {
+        id,
+        user,
+        sent,
+        key,
+    } = of;
+    let answered = Arc::new(Mutex::new(String::new()));
+    let landed_as = answered.clone();
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<StrataSave, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if engine_of(&*client, &id)? != ENGINE_STRATA {
+            return Ok(StrataSave::NotStrata);
+        }
+        let Some(values) = strata_profiles::body_values(&body) else {
+            return Ok(StrataSave::Malformed);
+        };
+        let file = strata_profiles::server_file(&id);
+        let current = read_profile_file(&*client, &id, &file)?.text;
+        if server::revision(&current, &key) != sent {
+            return Err(ClientError::Changed);
+        }
+        let text = strata_profiles::server_text(&current, &values).map_err(ClientError::Invalid)?;
+        // Idle -> Asked is the only way to the write, as the llama.cpp save's.
+        if !mine.may_write() {
+            return Ok(StrataSave::Saved(Affected::default()));
+        }
+        *landed_as.lock().unwrap_or_else(|e| e.into_inner()) = server::revision(&text, &key);
+        let touched = client.write_file_if(&file, &text, &current)?;
+        mine.landed();
+        Ok(StrataSave::Saved(touched))
+    });
+    let answer = match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(StrataSave::NotStrata))) => return None,
+        Ok(Ok(Ok(StrataSave::Malformed))) => {
+            error(StatusCode::BAD_REQUEST, "server-malformed", &[])
+        }
+        Ok(Ok(Ok(StrataSave::Saved(touched)))) => {
+            json_response(save_answer(&names::answered(&answered), &touched))
+        }
+        Ok(Ok(Err(failure))) => save_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(
+            state.timed_out(),
+            json_response(save_answer(
+                &names::answered(&answered),
+                &Affected::default(),
+            )),
+        ),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    };
+    Some(answer)
 }
 
 /// What the save's task answers: the write landed, with the manager's answer of

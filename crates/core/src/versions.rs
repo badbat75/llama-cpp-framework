@@ -8,7 +8,7 @@
 //! binaries beside it.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The largest a version file is: a package's version is a line, and a file
 /// over this is not one of the package's files.
@@ -33,34 +33,57 @@ pub struct Engine {
     pub backends: Vec<Backend>,
 }
 
-/// The engines installed under `dir`: every regular file named `llama.cpp` or
-/// `llama.cpp-<a-z0-9>+`, at most 128 bytes, its first line trimmed and
-/// printable ASCII, else the entry is skipped; an empty file is no version.
-/// The engine is listed only when its own `llama.cpp` file is there, and its
-/// backends are the other files. No directory, no engine: a tree build, an
-/// older package, no engine installed. Read at each request, so an engine
-/// upgrade shows without a restart of the reader.
+/// The engines the packages name: llama.cpp's and Strata's (`ARCHITECTURE.md`,
+/// "Strata as the second engine", (1)).
+const LLAMA_CPP: &str = "llama.cpp";
+const STRATA: &str = "strata";
+
+/// The engines installed under `dir`: for each engine, every regular file
+/// named `<engine>` or `<engine>-<a-z0-9>+`, at most 128 bytes, its first line
+/// trimmed and printable ASCII, else the entry is skipped; an empty file is no
+/// version. The engine is listed only when its own file is there, and its
+/// backends are the other files. llama.cpp is listed with or without a
+/// backend; Strata only with at least one (its engine file alone serves
+/// nothing). No directory, no engine: a tree build, an older package, no engine
+/// installed. Read at each request, so an engine upgrade shows without a
+/// restart of the reader.
 pub fn installed(dir: &Path) -> Vec<Engine> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
+    let entries: Vec<(String, PathBuf)> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_type()
+                    .map(|kind| kind.is_file())
+                    .unwrap_or(false)
+            })
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                )
+            })
+            .collect(),
         Err(_) => return Vec::new(),
     };
+    [LLAMA_CPP, STRATA]
+        .into_iter()
+        .filter_map(|engine| engine_of(&entries, engine))
+        .filter(|engine| engine.engine == LLAMA_CPP || !engine.backends.is_empty())
+        .collect()
+}
+
+/// The engine `engine` names among the files of `entries`, `None` when its own
+/// file is not there or holds no entry.
+fn engine_of(entries: &[(String, PathBuf)], engine: &str) -> Option<Engine> {
     let mut version: Option<Option<String>> = None;
     let mut backends: Vec<Backend> = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let backend = match backend_of(&name) {
+    for (name, path) in entries {
+        let backend = match backend_of(name, engine) {
             Some(backend) => backend,
             None => continue,
         };
-        if !entry
-            .file_type()
-            .map(|kind| kind.is_file())
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let version_read = match read_version(&entry.path()) {
+        let version_read = match read_version(path) {
             Some(version) => version,
             None => continue,
         };
@@ -72,28 +95,22 @@ pub fn installed(dir: &Path) -> Vec<Engine> {
             }),
         }
     }
-    let version = match version {
-        Some(version) => version,
-        None => return Vec::new(),
-    };
+    let version = version?;
     backends.sort_by(|a, b| a.name.cmp(&b.name));
-    vec![Engine {
-        engine: ENGINE.to_string(),
+    Some(Engine {
+        engine: engine.to_string(),
         version,
         backends,
-    }]
+    })
 }
-
-/// The engine's package name, the one the files are named after.
-const ENGINE: &str = "llama.cpp";
 
 /// `Some(None)` is the engine's own file, `Some(Some(name))` the runtime
 /// `name` of the engine, `None` a file that is not a package of the engine.
-fn backend_of(name: &str) -> Option<Option<&str>> {
-    if name == ENGINE {
+fn backend_of<'a>(name: &'a str, engine: &str) -> Option<Option<&'a str>> {
+    if name == engine {
         return Some(None);
     }
-    let rest = name.strip_prefix(ENGINE)?.strip_prefix('-')?;
+    let rest = name.strip_prefix(engine)?.strip_prefix('-')?;
     if rest.is_empty()
         || !rest
             .bytes()

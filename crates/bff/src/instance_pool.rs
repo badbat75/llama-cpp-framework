@@ -60,6 +60,7 @@ use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{sha256_hex, timeout_answer, TimedOut, WriteState};
 use crate::session::{error, json_body, Sessions};
+use crate::strata_profiles;
 use crate::Connect;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -70,6 +71,7 @@ use axum::Router;
 use pai_core::checks::Refusal;
 use pai_core::client::{Affected, ClientError, InstanceInfo, InstanceProfileInfo, ManagerClient};
 use pai_core::instance_profiles::{self, Entry, Profile};
+use pai_core::strata_cfg;
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -83,10 +85,20 @@ pub(crate) fn routes(
     timeout: Duration,
     write_timeout: Duration,
     sessions: Arc<Sessions>,
+    versions_dir: Option<std::path::PathBuf>,
 ) -> Router {
     let list = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
-        move |headers: HeaderMap| list(connect.clone(), timeout, sessions.clone(), headers)
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
+        move |headers: HeaderMap| {
+            list(
+                connect.clone(),
+                timeout,
+                sessions.clone(),
+                versions_dir.clone(),
+                headers,
+            )
+        }
     };
     let create = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
@@ -132,11 +144,13 @@ pub(crate) fn routes(
         }
     };
     let add_model = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path(id): Path<String>, headers: HeaderMap, body: Result<Bytes, BytesRejection>| {
             add_model(
                 connect.clone(),
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 headers,
@@ -145,11 +159,13 @@ pub(crate) fn routes(
         }
     };
     let entry = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path((id, model)): Path<(String, String)>, headers: HeaderMap| {
             entry(
                 connect.clone(),
                 timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 model,
@@ -158,13 +174,15 @@ pub(crate) fn routes(
         }
     };
     let save_entry = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path((id, model)): Path<(String, String)>,
               headers: HeaderMap,
               body: Result<Bytes, BytesRejection>| {
             save_entry(
                 connect.clone(),
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 model,
@@ -200,13 +218,15 @@ pub(crate) fn routes(
         }
     };
     let switch_entry = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path((id, model)): Path<(String, String)>,
               headers: HeaderMap,
               body: Result<Bytes, BytesRejection>| {
             switch_entry(
                 connect.clone(),
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 model,
@@ -258,25 +278,50 @@ async fn list(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
+    versions_dir: Option<std::path::PathBuf>,
     headers: HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
+    // A llama.cpp-only node asks the manager for no server profile list: its rows
+    // say llama.cpp, as they did before Strata.
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     read_named(
         connect,
         timeout,
         &sessions,
         &session,
         identity.user,
-        |client| {
-            let mut profiles: Vec<(InstanceProfileInfo, usize)> = Vec::new();
+        move |client| {
+            // A transport of an older manager cannot list the server profiles: its rows
+            // carry no `engine`. Any other failure of the list is the read's failure.
+            let servers = if strata_on {
+                match client.server_profiles() {
+                    Ok(servers) => Some(servers),
+                    Err(ClientError::Other(_)) => None,
+                    Err(failure) => return Err(failure),
+                }
+            } else {
+                None
+            };
+            let mut profiles: Vec<(InstanceProfileInfo, usize, Option<String>)> = Vec::new();
             for mut profile in client.instance_profiles()? {
                 match client.instance_profile(&profile.id) {
                     Ok(info) => {
                         let (originals, shadows) = entries_of(&info.revision, &profile.id);
                         profile.entries = originals;
-                        profiles.push((profile, shadows));
+                        let engine = if strata_on {
+                            servers.as_ref().and_then(|servers| {
+                                servers
+                                    .iter()
+                                    .find(|server| server.id == profile.server_profile)
+                                    .map(|server| server.engine.clone())
+                            })
+                        } else {
+                            Some(pai_core::engine::Engine::LlamaCpp.name().to_string())
+                        };
+                        profiles.push((profile, shadows, engine));
                     }
                     // Gone between the list and its read: the rest of the list stands.
                     Err(ClientError::NoInstanceProfile(_)) => {}
@@ -309,18 +354,28 @@ fn entries_of(text: &str, profile: &str) -> (Vec<String>, usize) {
     (originals, entries.len())
 }
 
-/// The pool's rows as the web UI's list, each profile with its entry count.
-fn rows_json(profiles: &[(InstanceProfileInfo, usize)], rows: &[InstanceInfo]) -> Value {
+/// The pool's rows as the web UI's list, each profile with its entry count and,
+/// when the manager says it, the engine of its server profile (98.B3).
+fn rows_json(
+    profiles: &[(InstanceProfileInfo, usize, Option<String>)],
+    rows: &[InstanceInfo],
+) -> Value {
     json!({
         "rows": profiles
             .iter()
-            .map(|(profile, shadows)| json!({
-                "id": profile.id,
-                "server": profile.server_profile,
-                "models": profile.entries,
-                "shadowCount": shadows,
-                "usedBy": used_by(rows, &profile.id),
-            }))
+            .map(|(profile, shadows, engine)| {
+                let mut row = json!({
+                    "id": profile.id,
+                    "server": profile.server_profile,
+                    "models": profile.entries,
+                    "shadowCount": shadows,
+                    "usedBy": used_by(rows, &profile.id),
+                });
+                if let Some(engine) = engine {
+                    row["engine"] = json!(engine);
+                }
+                row
+            })
             .collect::<Vec<_>>()
     })
 }
@@ -406,6 +461,7 @@ async fn page(
 async fn entry(
     connect: Connect,
     timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,
@@ -414,6 +470,11 @@ async fn entry(
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
+    // A Strata entry says so and whether its engine is installed (98d.B1).
+    let available = crate::node::installed_engines(versions_dir)
+        .await
+        .iter()
+        .any(|engine| engine.engine == strata_profiles::ENGINE_STRATA);
     read_named(
         connect,
         timeout,
@@ -438,6 +499,10 @@ async fn entry(
                 "revision": entry_revision(&found.id, held),
             });
             shadow_fields(&mut doc, held);
+            if available && is_strata(client, &info.server_profile)? {
+                doc["engine"] = json!(strata_profiles::ENGINE_STRATA);
+                doc["engineAvailable"] = json!(available);
+            }
             Ok(doc)
         },
         put_shadow_names,
@@ -787,6 +852,7 @@ async fn set_server(
 async fn add_model(
     connect: Connect,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -833,35 +899,92 @@ async fn add_model(
     let copy = source.is_some();
     let (from_profile, from_model) = source.unwrap_or_default();
     let target = id.clone();
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     write(
         connect,
         write_timeout,
         identity.user,
-        move |client| match given {
-            Some(name) => client
-                .add_instance_profile_shadow(&id, &model, &name, &from_profile, &from_model)
-                .map(|(shadow, affected)| (name, shadow, affected)),
-            None => {
-                let base = served_default(client, &model)?;
-                pai_core::client::add_shadow_first_free(
-                    client,
-                    &id,
-                    &model,
-                    &base,
-                    &from_profile,
-                    &from_model,
-                )
-            }
+        move |client| {
+            let (name, shadow, touched) = match given {
+                Some(name) => client
+                    .add_instance_profile_shadow(&id, &model, &name, &from_profile, &from_model)
+                    .map(|(shadow, affected)| (name, shadow, affected))?,
+                None => {
+                    let base = served_default(client, &model)?;
+                    pai_core::client::add_shadow_first_free(
+                        client,
+                        &id,
+                        &model,
+                        &base,
+                        &from_profile,
+                        &from_model,
+                    )?
+                }
+            };
+            let enabled = if strata_on {
+                added_enabled(client, &id, &shadow)?
+            } else {
+                true
+            };
+            Ok((name, shadow, touched, enabled))
         },
-        |(name, shadow, touched), _| {
+        |(name, shadow, touched, enabled), _| {
             let mut doc = affected_of(&touched);
             doc["id"] = json!(shadow);
             doc["name"] = json!(name);
+            doc["enabled"] = json!(enabled);
             (StatusCode::CREATED, axum::Json(doc)).into_response()
         },
         |failure, sent| add_failure(&sessions, &session, &target, copy, failure, sent),
     )
     .await
+}
+
+/// Whether the server profile `server` is Strata's, as the manager lists the
+/// profiles; false when the transport cannot list them (an older manager's).
+fn is_strata(client: &dyn ManagerClient, server: &str) -> Result<bool, ClientError> {
+    match client.server_profiles() {
+        Ok(rows) => Ok(rows
+            .iter()
+            .any(|row| row.id == server && row.engine == strata_profiles::ENGINE_STRATA)),
+        Err(ClientError::Other(_)) => Ok(false),
+        Err(failure) => Err(failure),
+    }
+}
+
+/// Whether the Shadow `shadow` the add of profile `profile` made is switched on,
+/// as the manager left it (98d.B1): a Strata profile's add writes a configuration
+/// off when another is on, and the pool text is read back for it. A llama.cpp
+/// entry is always on, and its pool is not read.
+fn added_enabled(
+    client: &dyn ManagerClient,
+    profile: &str,
+    shadow: &str,
+) -> Result<bool, ClientError> {
+    let server = client
+        .instance_profiles()?
+        .into_iter()
+        .find(|row| row.id == profile)
+        .map(|row| row.server_profile)
+        .unwrap_or_default();
+    if !is_strata(client, &server)? {
+        return Ok(true);
+    }
+    let info = client.instance_profile(profile)?;
+    let found = own_profile(&info.revision, profile);
+    // An entry the pool text does not hold is no entry the manager switched off, so
+    // it is on: only a read-back `enabled = false` writes a configuration off.
+    Ok(
+        match found.and_then(|found| {
+            found
+                .entries
+                .into_iter()
+                .find(|entry| entry.model == shadow)
+        }) {
+            Some(entry) => entry.enabled,
+            None => true,
+        },
+    )
 }
 
 /// The default name of a Shadow of `model` (STEP 31): the model profile's
@@ -943,9 +1066,11 @@ async fn delete_entry(
 /// and reaches no manager. The pool text is read on the connect of the write, the
 /// profile and the entry looked up in it (a missing one is the same 404, with no
 /// write asked).
+#[allow(clippy::too_many_arguments)]
 async fn switch_entry(
     connect: Connect,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,
@@ -964,18 +1089,23 @@ async fn switch_entry(
     let Some(enabled) = enabled else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     };
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     write(
         connect,
         write_timeout,
         identity.user,
         move |client| {
-            let text = client.instance_profile(&id)?.revision;
+            let info = client.instance_profile(&id)?;
+            let text = info.revision;
             let found = own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
             let entry_id = entry_id_of(&text, &id, &model)?;
+            // A Strata profile's entries are judged by the manager alone: its one-on rule
+            // is the refusal `strata-one-model` (98d.B1).
+            let strata = strata_on && is_strata(client, &info.server_profile)?;
             let shadow = found
                 .entries
                 .iter()
-                .find(|entry| entry.model == entry_id && entry.same_as.is_some())
+                .find(|entry| entry.model == entry_id && (strata || entry.same_as.is_some()))
                 .ok_or_else(|| no_entry(&id, &model))?;
             client.set_instance_profile_shadow_enabled(&id, &shadow.model, enabled)
         },
@@ -1002,9 +1132,11 @@ async fn switch_entry(
 /// revision of the entry in the text the write LEFT, read back off the manager:
 /// the manager rewrites the entry where it sits, and the page hashes that same
 /// text, so the page can save again without reading again.
+#[allow(clippy::too_many_arguments)]
 async fn save_entry(
     connect: Connect,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,
@@ -1037,6 +1169,7 @@ async fn save_entry(
     };
     let user = identity.user;
     let sent = sent.to_string();
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
     // The hash of the text the write left, carried out of the task so a limit
     // that runs out once the write landed answers the revision of that text.
     let answered = Arc::new(Mutex::new(String::new()));
@@ -1045,7 +1178,13 @@ async fn save_entry(
     let mine = state.clone();
     let task = tokio::task::spawn_blocking(move || -> Result<Value, ClientError> {
         let client = connect(Some(user.as_str()))?;
-        let mut text = client.instance_profile(&id)?.revision;
+        let info = client.instance_profile(&id)?;
+        let mut text = info.revision;
+        // A Strata entry's keys are judged here, before any write (98d.B1).
+        if strata_on && is_strata(&*client, &info.server_profile)? {
+            let map: std::collections::BTreeMap<String, String> = values.iter().cloned().collect();
+            strata_cfg::entry_values(&map).map_err(ClientError::Invalid)?;
+        }
         let mut retried = false;
         // The entry the argument names in the text, resolved as the GET does
         // (STEP 31): an entry id or a Shadow's name.
@@ -1426,6 +1565,9 @@ fn write_failure(
             &[profile.as_str()],
             Some("id"),
         ),
+        Invalid(refusal) if refusal.key == "strata-one-model" => {
+            error(StatusCode::CONFLICT, "strata-one-model", &[])
+        }
         InstanceProfileInUse(_profile, instance) => reply(
             StatusCode::CONFLICT,
             "instance-profile-in-use",
@@ -1582,6 +1724,7 @@ const KEY_IS_FIELD: &[&str] = &[
     "device-bad-name",
     "min-above-max",
     "model-profile-stay-key",
+    "model-profile-unknown-key",
     "not-a-number",
     "not-json-object",
     "not-one-of",

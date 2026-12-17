@@ -10977,6 +10977,7 @@ fn engine_has_rocm() -> bool {
         .unwrap_or_else(|| crate::paths::engine_config_dir().join("versions"));
     pai_core::versions::installed(&dir)
         .into_iter()
+        .filter(|engine| engine.engine == "llama.cpp")
         .flat_map(|engine| engine.backends)
         .any(|backend| backend.name == "rocm")
 }

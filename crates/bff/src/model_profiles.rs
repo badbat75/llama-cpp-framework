@@ -60,6 +60,7 @@ use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{sha256_hex, timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
+use crate::strata_profiles;
 use crate::{Client, Connect};
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -287,7 +288,7 @@ fn sections(file: &Option<ManagerFile>) -> Vec<ini::Section> {
 /// key for the same fact) and the session ends with the right that authorized
 /// it. The other answers are the bff's news, not a refusal of the user, so the
 /// session lives on.
-fn switch_failure(
+pub(crate) fn switch_failure(
     sessions: &Arc<Sessions>,
     session: &str,
     failure: ClientError,
@@ -398,6 +399,7 @@ fn not_found(id: &str) -> Response {
 pub(crate) async fn create(
     connect: Connect,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
@@ -412,8 +414,24 @@ pub(crate) async fn create(
     let Some(requested) = requested(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
     };
+    // An engine the node does not list (98.B2) is refused before the manager is asked.
+    if let Some(engine) = &requested.engine {
+        let listed = crate::node::installed_engines(versions_dir).await;
+        if !listed.iter().any(|installed| &installed.engine == engine) {
+            return refused(
+                "unknown-engine",
+                std::slice::from_ref(engine),
+                Some("engine"),
+            );
+        }
+    }
     let user = identity.user;
-    let Requested { id, name, source } = requested;
+    let Requested {
+        id,
+        name,
+        engine,
+        source,
+    } = requested;
     let named = id.is_none();
     // The answer's id: the body's for a create by id, which is set here; the
     // manager's draw for a create by name, which the task sets before it marks
@@ -436,7 +454,15 @@ pub(crate) async fn create(
             Some(id) => client.create_model_profile(&id, &source)?,
             None => {
                 let (from, values) = source.as_source();
-                let drawn = client.create_model_profile_named(&name, &from, &values)?;
+                let drawn = match engine.as_deref() {
+                    Some(strata_profiles::ENGINE_STRATA) => client.create_model_profile_in_engine(
+                        strata_profiles::ENGINE_STRATA,
+                        &name,
+                        &from,
+                        &values,
+                    )?,
+                    _ => client.create_model_profile_named(&name, &from, &values)?,
+                };
                 *picked.lock().unwrap_or_else(|e| e.into_inner()) = drawn;
             }
         }
@@ -784,12 +810,15 @@ fn origin_json(origin: Option<ModelOrigin>) -> Value {
     }
 }
 
-/// What a create asks for: the new model profile's name and the source the
-/// manager writes it from. `id` is the name of a create by id; a create by name
-/// (V1bc) has none, the manager draws its id.
+/// What a create asks for: the new model profile's name, the engine it is for
+/// when the body names one, and the source the manager writes it from. `id` is
+/// the name of a create by id; a create by name (V1bc) has none, the manager
+/// draws its id. A Strata create with neither `from` nor `values` has the empty
+/// source (`From` of no text), which the manager reads as no source.
 struct Requested {
     id: Option<String>,
     name: String,
+    engine: Option<String>,
     source: ModelProfileSource,
 }
 
@@ -807,21 +836,38 @@ fn requested(headers: &HeaderMap, body: &[u8]) -> Option<Requested> {
     let top = binding.as_object()?;
     let named = top.contains_key("name");
     let field = if named { "name" } else { "id" };
+    // An engine is named by a create by name only (98.B2): a create by id has none.
     if !top
         .keys()
-        .all(|key| key == field || key == "from" || key == "values")
+        .all(|key| key == field || key == "from" || key == "values" || (key == "engine" && named))
     {
         return None;
     }
     let name = text(top.get(field)?)?;
+    let engine = match top.get("engine") {
+        Some(engine) => Some(text(engine)?),
+        None => None,
+    };
+    // A Strata create is by name, takes a `from` or nothing, and never `values`.
+    let strata = engine.as_deref() == Some(strata_profiles::ENGINE_STRATA);
+    if strata && !named {
+        return None;
+    }
+    // An engine other than llama.cpp that names no source is the empty create; an
+    // unknown one is refused by the engine check, not by this shape.
+    let other_engine = engine
+        .as_deref()
+        .is_some_and(|engine| engine != "llama.cpp");
     let source = match (top.get("from"), top.get("values")) {
         (Some(from), None) => ModelProfileSource::From(text(from)?),
-        (None, Some(values)) => pick(values)?,
+        (None, Some(values)) if !strata => pick(values)?,
+        (None, None) if other_engine => ModelProfileSource::From(String::new()),
         _ => return None,
     };
     Some(Requested {
         id: (!named).then(|| name.clone()),
         name,
+        engine,
         source,
     })
 }
@@ -984,6 +1030,7 @@ fn create_field(key: &str, args: &[String]) -> String {
 pub(crate) async fn read(
     connect: Connect,
     timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -993,11 +1040,31 @@ pub(crate) async fn read(
     };
     let user = identity.user;
     let name = id.clone();
+    // Strata's availability is the node's version files (98c.B1).
+    let listed = crate::node::installed_engines(versions_dir).await;
+    let available = listed
+        .iter()
+        .any(|engine| engine.engine == strata_profiles::ENGINE_STRATA);
     let read = names::with_names(
         connect,
         timeout,
         user,
         move |client| {
+            // A profile Strata's pool holds is Strata's document (98c.B1), read only on a
+            // node with Strata installed.
+            let pool = if available {
+                strata_pool(client)?
+            } else {
+                None
+            };
+            if let Some(pool) = pool.filter(|f| strata_profiles::holds(&f.text, &name)) {
+                let revision = section_revision(strata_profiles::MODELS, &pool.text, &name);
+                let mut document =
+                    strata_profiles::model_document(&pool.text, &name, &revision, available);
+                document["usedBy"] = json!(client.used_by(&name)?);
+                document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
+                return Ok(Some(document));
+            }
             let on = client.read_file(MODELS)?;
             let off = client.read_file(MODELS_DISABLED)?;
             let Some(mut document) = document(&on, &off, &name) else {
@@ -1260,7 +1327,7 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
 /// they belong to no section: a file whose last section has no final break, the
 /// same file with that break added, and that file with a section appended below,
 /// all are the same model profile to the page.
-fn section_revision(file: &str, text: &str, id: &str) -> String {
+pub(crate) fn section_revision(file: &str, text: &str, id: &str) -> String {
     let section = ini::text::section_text(text, id).unwrap_or_default();
     let mut end = section.len();
     for line in section.split_inclusive('\n').rev() {
@@ -1457,6 +1524,7 @@ pub(crate) async fn save(
     connect: Connect,
     timeout: Duration,
     write_timeout: Duration,
+    versions_dir: Option<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -1472,6 +1540,24 @@ pub(crate) async fn save(
     let Some(body) = json_body(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
     };
+    // A profile Strata's pool holds is saved to Strata's file (98c.B1), on a node
+    // with Strata installed.
+    let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
+    if strata_on {
+        if let Some(answer) = save_strata(
+            connect.clone(),
+            write_timeout,
+            sessions.clone(),
+            session.clone(),
+            id.clone(),
+            identity.user.clone(),
+            body.clone(),
+        )
+        .await
+        {
+            return answer;
+        }
+    }
     let (sent, edits) = match parse_body(&body) {
         Ok(pair) => pair,
         Err(BodyError::Malformed) => {
@@ -1649,6 +1735,83 @@ fn saved(revision: &str, touched: &Affected) -> Response {
         axum::Json(crate::instance_pool::save_answer(revision, touched)),
     )
         .into_response()
+}
+
+/// The text of Strata's model pool, `None` when the manager has no such file (a
+/// node with no Strata). A name the manager refuses reads as no file too.
+fn strata_pool(client: &dyn ManagerClient) -> Result<Option<ManagerFile>, ClientError> {
+    match client.read_file(strata_profiles::MODELS) {
+        Err(ClientError::BadFileName) => Ok(None),
+        other => other,
+    }
+}
+
+/// The save of a profile Strata's pool holds (98c.B1): the section is read from
+/// `strata/models.ini`, checked against the revision the page sent, its keys
+/// judged by [`strata_profiles::model_text`] before anything is written, and
+/// written compare-and-swap. `None` when the pool does not hold the profile: the
+/// llama.cpp save runs.
+async fn save_strata(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    session: String,
+    id: String,
+    user: String,
+    body: Value,
+) -> Option<Response> {
+    let sent = body.get("revision").and_then(Value::as_str)?.to_string();
+    let answered = Arc::new(Mutex::new(String::new()));
+    let landed_as = answered.clone();
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<Option<Affected>, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        let Some(pool) = strata_pool(&*client)?.filter(|f| strata_profiles::holds(&f.text, &id))
+        else {
+            return Ok(None);
+        };
+        if section_revision(strata_profiles::MODELS, &pool.text, &id) != sent {
+            return Err(ClientError::Changed);
+        }
+        let Some(values) = strata_profiles::body_values(&body) else {
+            return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                key: "model-profiles-malformed",
+                values: Vec::new(),
+            }));
+        };
+        let text =
+            strata_profiles::model_text(&pool.text, &id, &values).map_err(ClientError::Invalid)?;
+        // A body that changes nothing has no write to ask, as llama.cpp's save (98c).
+        if text == pool.text {
+            *landed_as.lock().unwrap_or_else(|e| e.into_inner()) =
+                section_revision(strata_profiles::MODELS, &text, &id);
+            mine.nothing_to_write();
+            return Ok(Some(Affected::default()));
+        }
+        if !mine.may_write() {
+            return Ok(Some(Affected::default()));
+        }
+        *landed_as.lock().unwrap_or_else(|e| e.into_inner()) =
+            section_revision(strata_profiles::MODELS, &text, &id);
+        let touched = client.write_file_if(strata_profiles::MODELS, &text, &pool.text)?;
+        mine.landed();
+        Ok(Some(touched))
+    });
+    let answer = match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(None))) => return None,
+        Ok(Ok(Ok(Some(touched)))) => saved(&names::answered(&answered), &touched),
+        Ok(Ok(Err(ClientError::Invalid(refusal)))) if refusal.key == "model-profiles-malformed" => {
+            error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[])
+        }
+        Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(
+            state.timed_out(),
+            saved(&names::answered(&answered), &Affected::default()),
+        ),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    };
+    Some(answer)
 }
 
 /// Why [`parse_body`] refuses the body of `PUT /api/profiles/model/{id}`: the two

@@ -23,6 +23,7 @@ pub mod serve;
 mod server;
 mod server_profiles;
 pub mod session;
+mod strata_profiles;
 
 use pai_core::client::ClientError;
 
@@ -546,13 +547,22 @@ fn router_with_policy(
         }
     };
     let read_model_profile = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
-            model_profiles::read(connect.clone(), timeout, sessions.clone(), id, headers)
+            model_profiles::read(
+                connect.clone(),
+                timeout,
+                versions_dir.clone(),
+                sessions.clone(),
+                id,
+                headers,
+            )
         }
     };
     let save_model_profile = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |Path(id): Path<String>,
               headers: axum::http::HeaderMap,
               body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
@@ -560,6 +570,7 @@ fn router_with_policy(
                 connect.clone(),
                 timeout,
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 id,
                 headers,
@@ -568,12 +579,14 @@ fn router_with_policy(
         }
     };
     let create_model_profile = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
+        let (connect, sessions, versions_dir) =
+            (connect.clone(), sessions.clone(), versions_dir.clone());
         move |headers: axum::http::HeaderMap,
               body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
             model_profiles::create(
                 connect.clone(),
                 write_timeout,
+                versions_dir.clone(),
                 sessions.clone(),
                 headers,
                 body,
@@ -652,6 +665,7 @@ fn router_with_policy(
             write_timeout,
             sessions.clone(),
             key,
+            versions_dir.clone(),
         ))
         .route(
             "/api/profiles/model",
@@ -696,6 +710,7 @@ fn router_with_policy(
             timeout,
             write_timeout,
             sessions.clone(),
+            versions_dir.clone(),
         ))
         .merge(downloads::routes(
             connect.clone(),
