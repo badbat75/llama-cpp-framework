@@ -124,7 +124,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 24 carries the SD107 change of the `Downloads` rows: each row gains `shadow_name`, the name the
 /// Shadow a Strata prepare added took (the pipe's `shadow_name`, the bus's thirteenth string, `null`
 /// or empty for none); no verb changes.
-pub const PROTOCOL: u32 = 24;
+/// 25 carries the SG1 change of `ModelInfo` (ARCHITECTURE.md (11) Brief 109, decision 1): it also
+/// answers the facts of a Strata model profile, read from its absolute `native`; no reply changes
+/// its shape.
+pub const PROTOCOL: u32 = 25;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.

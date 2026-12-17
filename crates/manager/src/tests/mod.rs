@@ -417,6 +417,15 @@ fn manager_device_bound_check_e2e() {
 }
 
 #[test]
+fn sg1_strata_model_info_e2e() {
+    // SG1: the facts of a Strata model profile, from its `native`.
+    isolated(
+        "tests::sg1_strata_model_info_e2e",
+        crate::manager::service::sg1_strata_model_info_e2e,
+    );
+}
+
+#[test]
 fn manager_model_info_e2e() {
     // ── Manager core: the layer facts of a saved model profile (ModelInfo) ──
     // The memory checks pin `estimated_of`, whose resolution the read shares
@@ -7467,6 +7476,14 @@ fn s7m6_16_a_remove_names_the_running_instance() {
     isolated(
         "tests::s7m6_16_a_remove_names_the_running_instance",
         crate::tests::s7m6_strata_shadow_verbs::s7m6_16_a_remove_names_the_running_instance_phase,
+    );
+}
+
+#[test]
+fn s7m6_17b_an_entry_rename_names_the_running_instance() {
+    isolated(
+        "tests::s7m6_17b_an_entry_rename_names_the_running_instance",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_17b_an_entry_rename_names_the_running_instance_phase,
     );
 }
 

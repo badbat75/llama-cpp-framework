@@ -30674,3 +30674,237 @@ fn seam_pending_restart_reads_the_handed_pair() {
         "SEAM: the handed pair is read, and with no applied record it is pending"
     );
 }
+
+/// SG1 of ARCHITECTURE.md (11) Brief 109, decision 1: `ModelInfo` looks an id up in
+/// llama.cpp's `models.ini`, then its `models.ini.disabled`, then Strata's `models.ini`; a Strata
+/// profile's facts come from its `native` key, used only when absolute, read by the same GGUF
+/// reader. No `native` (absent or blank, the pool's `[*]` not consulted) answers
+/// `model-info-no-native` `[id]`; a relative `native` answers `model-info-unreadable` naming the
+/// value as written and opens no file; a missing file is `model-info-missing`, a directory or a
+/// refused header `model-info-unreadable`; an id in neither pool is `no-model-profile-named`; a
+/// caller outside `pai` is refused before any file is read.
+#[cfg(test)]
+pub(crate) fn sg1_strata_model_info_e2e() {
+    use fakes::{
+        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    use pai_core::checks::Refusal;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let llama = crate::paths::engine_config_dir();
+    let strata = crate::paths::engine_config_dir_of(Engine::Strata);
+    std::fs::create_dir_all(&llama).expect("llama dir");
+    std::fs::create_dir_all(&strata).expect("strata dir");
+    let cwd = crate::launch::instance_current_dir(
+        cfg!(windows),
+        &crate::paths::data_root(),
+        &crate::paths::instance_state_dir(),
+    );
+    let files = cwd.join("files");
+    std::fs::create_dir_all(&files).expect("files dir");
+
+    let good = files.join("trunk.gguf");
+    write_gguf_kv(
+        &good,
+        "qwen4exp",
+        &[("qwen4exp.block_count", 40), ("qwen4exp.expert_count", 256)],
+        &[
+            ("token_embd.weight", 1 << 20),
+            ("blk.0.ffn_gate_exps.weight", 1 << 20),
+            ("blk.39.ffn_down_exps.weight", 1 << 20),
+        ],
+    );
+    // The same name, resolved against the working directory, would be a good file: a
+    // relative `native` must not be resolved at all.
+    std::fs::write(cwd.join("rel.gguf"), std::fs::read(&good).unwrap()).expect("rel copy");
+    let other = files.join("other.gguf");
+    write_gguf_kv(
+        &other,
+        "llama",
+        &[("llama.block_count", 7)],
+        &[("blk.0.attn_q.weight", 1 << 20)],
+    );
+    let junk = files.join("junk.gguf");
+    std::fs::write(&junk, "GGUF-wannabe MARKER-5c1e-not-a-header\n").expect("junk");
+    let a_dir = files.join("a-dir.gguf");
+    std::fs::create_dir(&a_dir).expect("dir");
+    let absent = files.join("absent.gguf");
+
+    std::fs::write(
+        llama.join("models.ini"),
+        format!(
+            "[both]\nmodel = {}\n\n[llama-only]\nmodel = {}\n",
+            other.display(),
+            other.display()
+        ),
+    )
+    .expect("llama models.ini");
+    std::fs::write(
+        llama.join("models.ini.disabled"),
+        format!("[both-off]\nmodel = {}\n", other.display()),
+    )
+    .expect("llama disabled");
+    std::fs::write(
+        strata.join("models.ini"),
+        format!(
+            "[*]\nnative = {}\n\n\
+             [s-abs]\nnative = {}\n\n\
+             [s-rel]\nnative = rel.gguf\n\n\
+             [s-none]\nctx-size = 1024\n\n\
+             [s-blank]\nnative =   \n\n\
+             [s-model-only]\nmodel = {}\n\n\
+             [s-missing]\nnative = {}\n\n\
+             [s-dir]\nnative = {}\n\n\
+             [s-junk]\nnative = {}\n\n\
+             [both]\nnative = {}\n\n\
+             [both-off]\nnative = {}\n",
+            good.display(),
+            good.display(),
+            good.display(),
+            absent.display(),
+            a_dir.display(),
+            junk.display(),
+            good.display(),
+            good.display(),
+        ),
+    )
+    .expect("strata models.ini");
+
+    let bff = Caller(":1.9".into());
+    let member = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("alice".into())),
+    };
+    let outsider = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("bob".into())),
+    };
+    let core = || {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).quietly(true).bff(&bff),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_log(FakeActionLog::new())
+    };
+    let same_path = |got: &str, want: &std::path::Path| {
+        std::fs::canonicalize(got).ok() == std::fs::canonicalize(want).ok()
+    };
+    let m = core();
+
+    // A Strata profile: the facts of its `native`.
+    let got = m.model_info(&member, "s-abs").expect("a Strata profile");
+    let info = got
+        .info
+        .clone()
+        .unwrap_or_else(|| panic!("no facts: {got:?}"));
+    assert_eq!(got.reason, None, "{got:?}");
+    assert_eq!(
+        (
+            info.block_count,
+            info.moe,
+            info.expert_count,
+            info.mtp_heads
+        ),
+        (40, true, 256, 0),
+        "the header's counts: {got:?}"
+    );
+    assert_eq!(info.tensors.len(), 3, "the tensor list too: {got:?}");
+    assert!(
+        got.model.as_deref().is_some_and(|p| same_path(p, &good)),
+        "`model` is the native path: {got:?}"
+    );
+
+    // No `native`: absent, blank, only a `model`, and `[*]`'s native never stands in.
+    for id in ["s-none", "s-blank", "s-model-only"] {
+        let got = m.model_info(&member, id).expect("an answer");
+        assert_eq!(got.info, None, "`{id}`: {got:?}");
+        assert_eq!(got.model, None, "`{id}`: {got:?}");
+        assert_eq!(
+            got.reason,
+            Some(pai_core::client::Reason {
+                key: "model-info-no-native".into(),
+                args: vec![id.into()],
+            }),
+            "`{id}`"
+        );
+    }
+
+    // A relative `native`: unreadable naming the value, though the file exists in the cwd.
+    let got = m.model_info(&member, "s-rel").expect("an answer");
+    assert_eq!(got.info, None, "{got:?}");
+    assert_eq!(
+        got.reason,
+        Some(pai_core::client::Reason {
+            key: "model-info-unreadable".into(),
+            args: vec!["rel.gguf".into()],
+        }),
+        "a relative native is not resolved, no file opened"
+    );
+
+    // A missing file, a directory and a refused header.
+    let got = m.model_info(&member, "s-missing").expect("an answer");
+    let r = got.reason.clone().expect("a reason");
+    assert_eq!(r.key, "model-info-missing", "{got:?}");
+    assert!(r.args.iter().any(|a| same_path(a, &absent)), "{r:?}");
+    for (id, path) in [("s-dir", &a_dir), ("s-junk", &junk)] {
+        let got = m.model_info(&member, id).expect("an answer");
+        assert_eq!(got.info, None, "`{id}`: {got:?}");
+        let r = got.reason.clone().expect("a reason");
+        assert_eq!(r.key, "model-info-unreadable", "`{id}`: {got:?}");
+        assert!(r.args.iter().any(|a| same_path(a, path)), "`{id}`: {r:?}");
+        assert!(
+            !format!("{got:?}").contains("MARKER-5c1e"),
+            "no byte of a refused file travels: {got:?}"
+        );
+    }
+
+    // Lookup order: llama.cpp's enabled, then its disabled, then Strata's.
+    let got = m.model_info(&member, "both").expect("both");
+    assert_eq!(
+        got.info.as_ref().map(|i| i.block_count),
+        Some(7),
+        "llama.cpp's models.ini wins over Strata's: {got:?}"
+    );
+    let got = m.model_info(&member, "both-off").expect("both-off");
+    assert_eq!(
+        got.info.as_ref().map(|i| i.block_count),
+        Some(7),
+        "llama.cpp's models.ini.disabled wins over Strata's: {got:?}"
+    );
+    // llama.cpp ids unchanged.
+    let got = m.model_info(&member, "llama-only").expect("llama-only");
+    assert_eq!(got.info.as_ref().map(|i| i.block_count), Some(7));
+
+    // An id in neither pool, and `*`.
+    for id in ["nope", "*"] {
+        assert_eq!(
+            m.model_info(&member, id),
+            Err(ManagerError::Invalid(Refusal {
+                key: "no-model-profile-named",
+                values: vec![id.into()],
+            })),
+            "`{id}`"
+        );
+    }
+
+    // The gate comes before any file: an outsider is refused, even for a junk native.
+    for id in ["s-abs", "s-junk", "s-rel", "s-none"] {
+        assert_eq!(
+            m.model_info(&outsider, id),
+            Err(ManagerError::NotAuthorized),
+            "`{id}`"
+        );
+    }
+
+    // The new reason's text lives in the strings file.
+    let toml = include_str!("../../../core/strings/cli.toml");
+    assert!(
+        toml.lines()
+            .any(|l| l.starts_with("model-info-no-native = ")),
+        "cli.toml carries the text of `model-info-no-native`"
+    );
+}

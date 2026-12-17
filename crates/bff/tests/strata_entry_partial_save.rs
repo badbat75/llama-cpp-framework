@@ -56,6 +56,8 @@ struct FakeManager {
     server: &'static str,
     pool: &'static str,
     log: Log,
+    /// The instances the manager answers as running after an entry save.
+    running: Vec<String>,
 }
 
 impl FakeManager {
@@ -150,7 +152,10 @@ impl ManagerClient for FakeManager {
         let mut keys: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
         keys.sort();
         self.record(format!("set {profile} {model} {}", keys.join(";")));
-        Ok(Affected::default())
+        Ok(Affected {
+            running: self.running.clone(),
+            not_converged: Vec::new(),
+        })
     }
 }
 
@@ -171,6 +176,11 @@ struct App {
 }
 
 fn app(server: &'static str, pool: &'static str) -> App {
+    app_running(server, pool, &[])
+}
+
+fn app_running(server: &'static str, pool: &'static str, running: &[&str]) -> App {
+    let running: Vec<String> = running.iter().map(|id| id.to_string()).collect();
     let dir = tempfile::tempdir().expect("tempdir");
     for (name, text) in [
         ("llama.cpp", "b5000"),
@@ -186,6 +196,7 @@ fn app(server: &'static str, pool: &'static str) -> App {
             server,
             pool,
             log: l.clone(),
+            running: running.clone(),
         }) as Client)
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
@@ -343,4 +354,36 @@ async fn a_key_outside_the_shadow_set_is_422_and_calls_no_write() {
         "{:?}",
         app.calls()
     );
+}
+
+/// The JSON a Strata entry save answers when the manager names a running instance.
+async fn answer_of(values: Value) -> Value {
+    let app = app_running("beta", HELD, &["0f902a3d"]);
+    let (_, doc) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/instance/p/models/s1",
+            Some(json!({ "values": values, "revision": doc["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// Node defect 2026-12-17: a rename of a Strata entry offered no restart. The save's JSON
+/// carries the running instance in `running`, the field the page reads.
+#[tokio::test]
+async fn a_strata_entry_rename_answers_the_running_instance() {
+    let body = answer_of(json!({ "display-name": "Renamed" })).await;
+    assert_eq!(body["running"], json!(["0f902a3d"]), "{body}");
+}
+
+/// The same for a save that changes another key.
+#[tokio::test]
+async fn a_strata_entry_key_save_answers_the_running_instance() {
+    let body = answer_of(json!({ "gpu": "0,2" })).await;
+    assert_eq!(body["running"], json!(["0f902a3d"]), "{body}");
 }

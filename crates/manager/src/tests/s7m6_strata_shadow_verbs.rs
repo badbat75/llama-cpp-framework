@@ -414,6 +414,32 @@ pub(crate) fn s7m6_16_a_remove_names_the_running_instance_phase() {
     );
 }
 
+/// S7m6.17b: a rename (`display-name`) of a Shadow an active Strata instance runs names that
+/// instance as running, with the entry's other keys sent beside it (the node's defect 2026-12-17).
+pub(crate) fn s7m6_17b_an_entry_rename_names_the_running_instance_phase() {
+    let _root = fresh_root();
+    seed_strata(
+        "[sp]\nServerProfile = srv\nName = Swift\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Old\nkv = int8\n",
+    );
+    let before = read(strata_pool());
+    let values = vec![
+        ("display-name".to_string(), "Renamed".to_string()),
+        ("kv".to_string(), "int8".to_string()),
+    ];
+    let affected = mgr_active(DRAWS, &["aaaaaaaa"])
+        .set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before)
+        .expect("S7m6.17b: the rename lands");
+    assert!(
+        read(strata_pool()).contains("display-name = Renamed"),
+        "S7m6.17b: the rename was written"
+    );
+    assert!(
+        affected.running.contains(&"aaaaaaaa".to_string()),
+        "S7m6.17b: the active Strata instance is named as running, got {:?}",
+        affected.running
+    );
+}
+
 /// S7m6.17: an entry save on a Shadow an active Strata instance runs names that instance.
 pub(crate) fn s7m6_17_an_entry_save_names_the_running_instance_phase() {
     let _root = fresh_root();

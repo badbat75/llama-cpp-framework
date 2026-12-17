@@ -8157,7 +8157,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: &Requester,
         profile: &str,
     ) -> Result<pai_core::client::ModelInfoReply, ManagerError> {
-        use pai_core::client::{ModelFacts, ModelInfoReply, Reason, TensorRow};
+        use pai_core::client::{ModelInfoReply, Reason};
         self.authorize_quietly(who, Action::Control)?;
         let reason = |key: &str, args: Vec<String>| ModelInfoReply {
             model: None,
@@ -8176,10 +8176,32 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // switched-off one next.
         let enabled = named("models.ini");
         let disabled = named("models.ini.disabled");
-        let (sections, section) = match profile_section(&enabled, profile)
+        let llama_found = profile_section(&enabled, profile)
             .map(|s| (enabled.as_slice(), s))
-            .or_else(|| profile_section(&disabled, profile).map(|s| (disabled.as_slice(), s)))
-        {
+            .or_else(|| profile_section(&disabled, profile).map(|s| (disabled.as_slice(), s)));
+        // A Strata profile's file is its own `native`, used only when absolute;
+        // no `[*]` cascade and no fetch keys on that side.
+        if llama_found.is_none() {
+            let strata_sections: Vec<pai_core::ini::Section> =
+                std::fs::read_to_string(self.engine_dir(Engine::Strata).join("models.ini"))
+                    .map(|text| pai_core::ini::parse_sections(&text))
+                    .unwrap_or_default();
+            if let Some(section) = profile_section(&strata_sections, profile) {
+                let native = section
+                    .keys
+                    .get("native")
+                    .map(|v| v.trim())
+                    .filter(|v| !v.is_empty());
+                let Some(native) = native else {
+                    return Ok(reason("model-info-no-native", vec![profile.to_string()]));
+                };
+                if !std::path::Path::new(native).is_absolute() {
+                    return Ok(reason("model-info-unreadable", vec![native.to_string()]));
+                }
+                return read_model_facts(std::path::Path::new(native));
+            }
+        }
+        let (sections, section) = match llama_found {
             Some(found) => found,
             None => return Err(one_value_refusal("no-model-profile-named", profile)),
         };
@@ -8219,78 +8241,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &crate::paths::data_root(),
             &crate::paths::instance_state_dir(),
         );
-        let path = model_path(&model, &cwd);
-        // The shard set first, from the name alone: a split model declaring
-        // more shards than [`MAX_MODEL_SHARDS`] is `unreadable`, naming the
-        // model, and nothing past the first shard is opened. Then a shard that
-        // is not there answers `missing` naming that shard, and a path that
-        // names no regular file answers `unreadable`, before the reader turns
-        // either into its own text.
-        let shards = pai_core::gguf_shape::shard_set(&path);
-        if shards.len() > MAX_MODEL_SHARDS {
-            return Ok(reason(
-                "model-info-unreadable",
-                vec![path.to_string_lossy().into_owned()],
-            ));
-        }
-        for shard in shards {
-            let named = shard.to_string_lossy().into_owned();
-            match std::fs::metadata(&shard) {
-                Err(_) => return Ok(reason("model-info-missing", vec![named])),
-                Ok(meta) if !meta.is_file() => {
-                    return Ok(reason("model-info-unreadable", vec![named]))
-                }
-                Ok(_) => {}
-            }
-        }
-        match pai_core::gguf_shape::read_shards(&path) {
-            Ok(shards) => {
-                // The tensor list of 2j (J1): every tensor of every shard, each
-                // shard's tensors in data-offset order, shard after shard, cut
-                // at the first row past either bound, with the flag saying the
-                // list is not the whole model.
-                let (tensors, tensors_truncated) = match pai_core::gguf_shape::tensor_rows(&shards)
-                {
-                    Ok(rows) => rows,
-                    Err(_) => {
-                        return Ok(reason(
-                            "model-info-unreadable",
-                            vec![path.to_string_lossy().into_owned()],
-                        ))
-                    }
-                };
-                match pai_core::gguf_shape::shape_of(&shards) {
-                    Ok(shape) => Ok(ModelInfoReply {
-                        model: Some(path.to_string_lossy().into_owned()),
-                        info: Some(ModelFacts {
-                            mtp_heads: shape.mtp_heads,
-                            block_count: shape.block_count,
-                            moe: shape.moe,
-                            expert_count: shape.expert_count,
-                            expert_used: shape.expert_used_count,
-                            tensors: tensors
-                                .into_iter()
-                                .map(|(name, bytes)| TensorRow { name, bytes })
-                                .collect(),
-                            tensors_truncated,
-                        }),
-                        reason: None,
-                    }),
-                    // The reader's text is dropped: the reply names the path,
-                    // never what the file's bytes spelled.
-                    Err(_) => Ok(reason(
-                        "model-info-unreadable",
-                        vec![path.to_string_lossy().into_owned()],
-                    )),
-                }
-            }
-            // The reader's text is dropped: the reply names the path, never
-            // what the file's bytes spelled.
-            Err(_) => Ok(reason(
-                "model-info-unreadable",
-                vec![path.to_string_lossy().into_owned()],
-            )),
-        }
+        read_model_facts(&model_path(&model, &cwd))
     }
 
     /// The gate of a read that may prompt for nothing: the principal gate first,
@@ -12108,6 +12059,91 @@ fn model_path(model: &str, cwd: &std::path::Path) -> std::path::PathBuf {
 /// the model, with no shard opened. The bound is the design's, "Bounds and
 /// caching" in ARCHITECTURE.md.
 const MAX_MODEL_SHARDS: usize = 256;
+
+/// The facts of the model file at `path` (shards included), as `model_info`
+/// answers them: every outcome a success, with `info` null and a keyed
+/// `reason` when the file gives none.
+fn read_model_facts(
+    path: &std::path::Path,
+) -> Result<pai_core::client::ModelInfoReply, ManagerError> {
+    use pai_core::client::{ModelFacts, ModelInfoReply, Reason, TensorRow};
+    let reason = |key: &str, args: Vec<String>| ModelInfoReply {
+        model: None,
+        info: None,
+        reason: Some(Reason {
+            key: key.into(),
+            args,
+        }),
+    };
+    // The shard set first, from the name alone: a split model declaring
+    // more shards than [`MAX_MODEL_SHARDS`] is `unreadable`, naming the
+    // model, and nothing past the first shard is opened. Then a shard that
+    // is not there answers `missing` naming that shard, and a path that
+    // names no regular file answers `unreadable`, before the reader turns
+    // either into its own text.
+    let shards = pai_core::gguf_shape::shard_set(path);
+    if shards.len() > MAX_MODEL_SHARDS {
+        return Ok(reason(
+            "model-info-unreadable",
+            vec![path.to_string_lossy().into_owned()],
+        ));
+    }
+    for shard in shards {
+        let named = shard.to_string_lossy().into_owned();
+        match std::fs::metadata(&shard) {
+            Err(_) => return Ok(reason("model-info-missing", vec![named])),
+            Ok(meta) if !meta.is_file() => return Ok(reason("model-info-unreadable", vec![named])),
+            Ok(_) => {}
+        }
+    }
+    match pai_core::gguf_shape::read_shards(path) {
+        Ok(shards) => {
+            // The tensor list of 2j (J1): every tensor of every shard, each
+            // shard's tensors in data-offset order, shard after shard, cut
+            // at the first row past either bound, with the flag saying the
+            // list is not the whole model.
+            let (tensors, tensors_truncated) = match pai_core::gguf_shape::tensor_rows(&shards) {
+                Ok(rows) => rows,
+                Err(_) => {
+                    return Ok(reason(
+                        "model-info-unreadable",
+                        vec![path.to_string_lossy().into_owned()],
+                    ))
+                }
+            };
+            match pai_core::gguf_shape::shape_of(&shards) {
+                Ok(shape) => Ok(ModelInfoReply {
+                    model: Some(path.to_string_lossy().into_owned()),
+                    info: Some(ModelFacts {
+                        mtp_heads: shape.mtp_heads,
+                        block_count: shape.block_count,
+                        moe: shape.moe,
+                        expert_count: shape.expert_count,
+                        expert_used: shape.expert_used_count,
+                        tensors: tensors
+                            .into_iter()
+                            .map(|(name, bytes)| TensorRow { name, bytes })
+                            .collect(),
+                        tensors_truncated,
+                    }),
+                    reason: None,
+                }),
+                // The reader's text is dropped: the reply names the path,
+                // never what the file's bytes spelled.
+                Err(_) => Ok(reason(
+                    "model-info-unreadable",
+                    vec![path.to_string_lossy().into_owned()],
+                )),
+            }
+        }
+        // The reader's text is dropped: the reply names the path, never
+        // what the file's bytes spelled.
+        Err(_) => Ok(reason(
+            "model-info-unreadable",
+            vec![path.to_string_lossy().into_owned()],
+        )),
+    }
+}
 
 /// The pool's section of the model profile `profile`, None when the pool has
 /// none. `*` is the pool's global section, never a profile.

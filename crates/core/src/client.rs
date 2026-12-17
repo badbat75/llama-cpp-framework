@@ -470,6 +470,7 @@ impl Reason {
         match self.key.as_str() {
             "model-info-fetched" => strings::fill("model-info-fetched", &[&v(0)]),
             "model-profile-no-model" => strings::fill("model-profile-no-model", &[&v(0)]),
+            "model-info-no-native" => strings::fill("model-info-no-native", &[&v(0)]),
             "model-info-missing" => strings::fill("model-info-missing", &[&v(0)]),
             "model-info-unreadable" => strings::fill("model-info-unreadable", &[&v(0)]),
             other => strings::t(other),

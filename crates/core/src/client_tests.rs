@@ -1759,3 +1759,16 @@ fn ple1_role_word_ple_round_trips_through_the_wire_word() {
         "the ple role's word is ple"
     );
 }
+
+/// SG1 review: `Reason::text` fills the `{0}` of `model-info-no-native` with the profile id
+/// (a key with no arm renders its raw text, placeholder and all).
+#[test]
+fn sg1_the_no_native_reason_text_names_the_profile() {
+    let text = Reason {
+        key: "model-info-no-native".into(),
+        args: vec!["5e1a6831".into()],
+    }
+    .text();
+    assert!(text.contains("5e1a6831"), "the id is in the text: {text}");
+    assert!(!text.contains("{0}"), "no unfilled placeholder: {text}");
+}
