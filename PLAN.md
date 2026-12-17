@@ -244,7 +244,7 @@ today's `models.ini`.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18)
 
-Settings > Gateway shows a synopsis: each path the gateway offers (its routes, e.g. `/v1`), the models available
+Settings > Gateway shows a synopsis, near real-time (user, 2026-12-18): each path the gateway offers (its routes, e.g. `/v1`), the models available
 on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
 brief first; the architect only if the gateway exposes no read of its routing table the bff can use.
 
