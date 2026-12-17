@@ -142,6 +142,17 @@ Done so far: brief 100 (fe/briefs/100-model-mtp-head.md), DR1 (the configuration
 M36a (model-info answers `info.mtpHeads`, protocol 23) and PLE1 (the `ple` model file key, read-only on the web).
 Left: M36b, the page side of brief 100 (the MTP radio, its save, the read-only `ple` row), then the designer's review.
 
+### 37. `ple` editable in the web UI (user, 2026-12-17)
+
+PLE1 made `ple` (llama.cpp's --ple / --shard, a comma list of GGUF shards) a model file key, read-only on the
+web. The user wants to set it from the page, since one engram (per-layer n-gram) table can serve several
+quantizations of the same model (e.g. `ukisai/Swift-Qwen4-35B-A3B-GGUF`'s `engram/` IQ4_NL, Q5_1, Q8_0 tables
+beside the quant files, whose second split bundles one). Designer brief first: pick one or more table files
+from the node's models folder, with the files listing, delete-with-files and the shared-file rule PLE1 already
+has. Later, as its own slice: downloading an engram table through the manager's download job. Done when a
+profile saves and clears `ple` from the page, pinned by tests, and two profiles naming one table keep it on a
+delete with files.
+
 ### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
 
 The user kept CM9 as a planned step. Today the command deletes the linked files in the client, as the
