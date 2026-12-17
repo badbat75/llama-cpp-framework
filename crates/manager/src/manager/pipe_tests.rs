@@ -3728,3 +3728,59 @@ fn s35b_the_shadow_switch_refuses_a_string_enabled() {
 fn s7m2_protocol_is_18_for_the_strata_file_names() {
     assert_eq!(super::PROTOCOL, 18);
 }
+
+// ── S7m4: the model profile create in a named engine, on the stream ───────
+
+/// S7m4.11 (pipe): `CreateModelProfileInEngine` reaches the core, which judges the engine first:
+/// an engine this node does not serve is the core's `unknown-engine`, asked as `tune` for the
+/// connection's caller, with nothing done.
+#[test]
+fn s7m4_11_the_engine_create_reaches_the_core() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[
+            json!({"method": "CreateModelProfileInEngine", "engine": "vllm", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("unknown-engine", &["vllm"]))],
+        "the engine create is a request the core judges"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Tune)]);
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// S7m4.12 (pipe): the `As` form of the engine create acts for the principal: a member reaches
+/// the core's own check, and a principal outside `pai` is refused, with the membership asked.
+#[test]
+fn s7m4_12_the_engine_create_as_form_acts_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[
+            json!({"method": "CreateModelProfileInEngineAs", "principal": "alice", "engine": "vllm", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+            json!({"method": "CreateModelProfileInEngineAs", "principal": "bob", "engine": "vllm", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![
+            error("Invalid", &refusal("unknown-engine", &["vllm"])),
+            error("NotAuthorized", "NotAuthorized"),
+        ],
+        "a member reaches the core's own check, a principal outside `pai` is refused"
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        vec!["alice".to_string(), "bob".to_string()],
+        "the membership of each principal is asked"
+    );
+    assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
+    assert_eq!(calls(&c), vec![]);
+}

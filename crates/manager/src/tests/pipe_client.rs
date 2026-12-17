@@ -5377,3 +5377,58 @@ pub(crate) fn manager_pipe_client_s7m3_strata_write_e2e() {
     );
     hang_up(server, client);
 }
+
+/// pai-core's stream client, S7m4: the engine create on the frame. A plain caller's create of a
+/// Strata profile lands in Strata's pool; the bff acting for a member does the same through the
+/// `As` form; an engine this node does not serve is refused `unknown-engine`.
+pub(crate) fn manager_pipe_client_s7m4_engine_create_e2e() {
+    use crate::manager::service::fakes::{FakeGroup, FakePasswords};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("Strata's folder");
+    std::fs::write(strata.join("models.ini"), "[swift]\ndisplay-name = Swift\n").expect("pool");
+    let versions = pai_core::bff_cfg::versions_dir_of(pai_core::engine::Engine::Strata)
+        .expect("a version folder");
+    std::fs::create_dir_all(&versions).expect("version folder");
+    std::fs::write(versions.join("strata"), "0.2.31\n").expect("version file");
+    let pool = || std::fs::read_to_string(strata.join("models.ini")).expect("Strata's pool");
+
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+
+    let (server, client) = connect(&c, &Caller(N4_OTHER_SID.into()));
+    let plain = client
+        .create_model_profile_in_engine("strata", "Fast", "", &[])
+        .expect("S7m4: the Strata create lands");
+    assert!(
+        pool().contains(&format!("[{plain}]")),
+        "S7m4: the plain caller's profile is in Strata's pool"
+    );
+    let refused = client.create_model_profile_in_engine("vllm", "Fast", "", &[]);
+    assert!(
+        matches!(&refused, Err(ClientError::Invalid(r)) if r.key == "unknown-engine"),
+        "S7m4: an engine not served is refused, got {refused:?}"
+    );
+    hang_up(server, client);
+
+    let (bff_server, bff) = connect(&c, &Caller(BFF_SID.into()));
+    let bound = bff.acting_for("alice");
+    let desk = bound
+        .create_model_profile_in_engine("strata", "Desk", "", &[])
+        .expect("S7m4: the bff's create for alice lands");
+    assert!(
+        pool().contains(&format!("[{desk}]")) && desk != plain,
+        "S7m4: the acting create is a new Strata profile"
+    );
+    drop(bound);
+    hang_up(bff_server, bff);
+}

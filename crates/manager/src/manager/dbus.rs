@@ -2494,6 +2494,39 @@ where
             .await?)
     }
 
+    /// `CreateModelProfileInEngine`: writes a new model profile in the engine `engine` names,
+    /// whose id the manager draws, `(sssa(ss))`: the engine, the name, the profile to copy (`""`
+    /// for none) and the keys of the file pick. Its reply is the drawn id (S7m4).
+    async fn create_model_profile_in_engine(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        engine: String,
+        name: String,
+        from: String,
+        values: Vec<(String, String)>,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.create_model_profile_in_engine(&who, &engine, &name, &from, &values))
+            .await?)
+    }
+
+    /// `CreateModelProfileInEngine` for `principal`, the principal first (`ssssa(ss)`).
+    async fn create_model_profile_in_engine_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        engine: String,
+        name: String,
+        from: String,
+        values: Vec<(String, String)>,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.create_model_profile_in_engine(&who, &engine, &name, &from, &values))
+            .await?)
+    }
+
     /// `DeleteModelProfile`: removes a switched-off, unassigned model profile,
     /// `(s)`, its id.
     async fn delete_model_profile(

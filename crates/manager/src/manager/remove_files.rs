@@ -127,6 +127,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// The body of [`Manager::linked_files`] off Windows.
     #[cfg(not(windows))]
     fn linked_rows(&self, profile: &str) -> Result<Vec<LinkedRow>, ManagerError> {
+        // A Strata profile's files are the prepare job's: no llama.cpp section links them (S7m4).
+        if pai_core::engine::model_profile_engine(profile)
+            .map_err(|e| ManagerError::Io(e.kind()))?
+            == pai_core::engine::Engine::Strata
+        {
+            return Ok(Vec::new());
+        }
         let dir = crate::paths::engine_config_dir();
         let sections = pai_core::ini::read_all(&dir.join("models.ini"));
         let Some(target) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(profile)) else {
@@ -195,6 +202,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         roles: &[Role],
         even_if_shared: bool,
     ) -> Result<Deleted, ManagerError> {
+        // A Strata profile's files are the prepare job's, shared by its profiles: they are not
+        // removed with one (ARCHITECTURE.md, "Strata as the second engine", (8) decision 5).
+        if pai_core::engine::model_profile_engine(profile)
+            .map_err(|e| ManagerError::Io(e.kind()))?
+            == pai_core::engine::Engine::Strata
+        {
+            return Err(ManagerError::Invalid(Refusal {
+                key: "strata-delete-files",
+                values: vec![profile.to_string()],
+            }));
+        }
         let dir = crate::paths::engine_config_dir();
         // The pool's text is what every refusal judges, so it is read first:
         // one that cannot be read (a directory in its place) fails the delete

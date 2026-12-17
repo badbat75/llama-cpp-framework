@@ -1232,6 +1232,27 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         ))?;
         drawn_id(&v)
     }
+    fn create_model_profile_in_engine(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let v = self.call(self.guarded(
+            "CreateModelProfileInEngine",
+            &[
+                ("engine", json!(engine)),
+                ("name", json!(name)),
+                ("from", json!(from)),
+                (
+                    "values",
+                    Value::Object(values.iter().map(|(k, v)| (k.clone(), json!(v))).collect()),
+                ),
+            ],
+        ))?;
+        drawn_id(&v)
+    }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         let v = self.call(self.guarded("Devices", &[]))?;
         // The moment first: a reply without it is not a device list, whatever

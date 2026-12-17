@@ -1145,6 +1145,22 @@ impl ManagerClient for DbusClient {
         }?;
         drawn_id(reply)
     }
+    fn create_model_profile_in_engine(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "CreateModelProfileInEngineAs",
+                &(principal, engine, name, from, values),
+            ),
+            None => self.call("CreateModelProfileInEngine", &(engine, name, from, values)),
+        }?;
+        drawn_id(reply)
+    }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         // `(t probed_at, a(ssstt) devices, t ram_mib, u cpu_threads)`: the
         // list with the host's inventory beside it (R1), the RAM `t` like the

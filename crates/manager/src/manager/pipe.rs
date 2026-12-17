@@ -162,6 +162,15 @@ enum Request {
     /// `name`, `from`, `values`: writes a new model profile whose id the
     /// manager draws (N5t). Answers the drawn id.
     CreateModelProfileNamed(String, String, Vec<(String, String)>, Option<Principal>),
+    /// `engine`, `name`, `from`, `values`: writes a new model profile in the named engine
+    /// whose id the manager draws (S7m4). Answers the drawn id.
+    CreateModelProfileInEngine(
+        String,
+        String,
+        String,
+        Vec<(String, String)>,
+        Option<Principal>,
+    ),
     /// `engine`, `profile`, `port`: writes a new server profile (`0` leaves
     /// the file no `Port` key).
     CreateServerProfile(String, String, u16, Option<Principal>),
@@ -717,6 +726,20 @@ impl Request {
                 values()?,
                 principal().map(Some)?,
             ),
+            "CreateModelProfileInEngine" => Request::CreateModelProfileInEngine(
+                arg("engine")?,
+                arg("name")?,
+                from()?,
+                values()?,
+                None,
+            ),
+            "CreateModelProfileInEngineAs" => Request::CreateModelProfileInEngine(
+                arg("engine")?,
+                arg("name")?,
+                from()?,
+                values()?,
+                principal().map(Some)?,
+            ),
             // Its removal.
             "DeleteModelProfile" => Request::DeleteModelProfile(arg("profile")?, None),
             "DeleteModelProfileAs" => {
@@ -1138,6 +1161,13 @@ where
         Request::CreateModelProfileNamed(name, from, values, principal) => {
             requester(caller, principal)
                 .and_then(|who| manager.create_model_profile_named(&who, &name, &from, &values))
+                .map(Value::String)
+        }
+        Request::CreateModelProfileInEngine(engine, name, from, values, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.create_model_profile_in_engine(&who, &engine, &name, &from, &values)
+                })
                 .map(Value::String)
         }
         // Its removal. The delete re-renders, so it answers the apply's rows

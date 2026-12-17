@@ -3467,14 +3467,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // The tags (`ARCHITECTURE.md`, "Tags on model profiles", (8)): a clone
         // takes its source's, a new profile none, and the prune follows the
         // write in the same call.
-        let record = read_model_tags()?;
+        let record = read_model_tags(Engine::LlamaCpp)?;
         let tags = if from.is_empty() {
             Vec::new()
         } else {
             pai_core::model_tags::tags_of(&record, from)
         };
         let tagged = self
-            .write_model_tags(&record, &pai_core::model_tags::set(&record, profile, &tags))
+            .write_model_tags(
+                Engine::LlamaCpp,
+                &record,
+                &pai_core::model_tags::set(&record, profile, &tags),
+            )
             .map_err(&io);
         let pruned = self.prune_model_tags(&after).map_err(&io);
         tagged.and(pruned)
@@ -3546,7 +3550,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let dir = crate::paths::engine_config_dir();
+            let engine = model_engine(profile)?;
+            let dir = crate::paths::engine_config_dir_of(engine);
             let on_disk = |name: &str| -> Result<String, ManagerError> {
                 match std::fs::read_to_string(dir.join(name)) {
                     Ok(text) => Ok(text),
@@ -3565,7 +3570,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The entries are the ground of the refusal, so they are read before
             // the pool: their file unreadable is the read's own kind, never the
             // "unused" of an empty list.
-            let profiles = self.pool_text()?;
+            let profiles = if engine == Engine::Strata {
+                strata_pool_text()?
+            } else {
+                self.pool_text()?
+            };
             let text = on_disk("models.ini")?;
             if pai_core::ini::text::section_text(&text, profile).is_none() {
                 return Err(one_value_refusal("no-model-profile-named", profile));
@@ -3577,9 +3586,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     values: vec![model_label(&text, profile), holders.join(", ")],
                 }));
             }
+            let before = text.clone();
             let mut after = text;
             while let Some(text) = pai_core::ini::text::delete_section(&after, profile) {
                 after = text;
+            }
+            if engine == Engine::Strata {
+                self.write_strata_pool(&after)?;
+                return Ok(Affected {
+                    running: self.strata_running_touched(&ConfigFile::Models, &before, &after)?,
+                    not_converged: Vec::new(),
+                });
             }
             self.check_and_write(
                 &ConfigFile::Models,
@@ -3669,7 +3686,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             {
                 return Err(one_value_refusal("no-model-profile-named", profile));
             }
-            let pool = read_models_pool()?;
+            let engine = model_engine(profile)?;
+            let pool = read_models_pool_of(engine)?;
             let Some(spelled) = pai_core::ini::parse_sections(&pool)
                 .into_iter()
                 .map(|section| section.id)
@@ -3677,9 +3695,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             else {
                 return Err(one_value_refusal("no-model-profile-named", profile));
             };
-            let record = read_model_tags()?;
+            let record = read_model_tags(engine)?;
             let next = pai_core::model_tags::set(&record, &spelled, tags);
-            self.write_model_tags(&record, &next)
+            self.write_model_tags(engine, &record, &next)
                 .map_err(|e| ManagerError::Io(e.kind()))
         };
         let answer = run();
@@ -3691,11 +3709,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// record as it stands (a record that is not there is empty). The file is
     /// written as the other served records are ([`write_served_file`]). The
     /// caller holds the `writing` lock.
-    fn write_model_tags(&self, before: &str, text: &str) -> std::io::Result<()> {
+    fn write_model_tags(&self, engine: Engine, before: &str, text: &str) -> std::io::Result<()> {
         if text == before {
             return Ok(());
         }
-        let dir = crate::paths::engine_config_dir();
+        let dir = crate::paths::engine_config_dir_of(engine);
         std::fs::create_dir_all(&dir)?;
         write_served_file(
             &dir.join(MODEL_TAGS_FILE),
@@ -3711,7 +3729,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// record with no orphan is not written. The caller holds the `writing` lock.
     fn prune_model_tags(&self, pool: &str) -> std::io::Result<()> {
         let record = read_record(&crate::paths::engine_config_dir().join(MODEL_TAGS_FILE))?;
-        self.write_model_tags(&record, &pai_core::model_tags::prune(&record, pool))
+        self.write_model_tags(
+            Engine::LlamaCpp,
+            &record,
+            &pai_core::model_tags::prune(&record, pool),
+        )
     }
 
     /// Replaces the `Label` key of the instance's own section of the record:
@@ -3861,13 +3883,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let path = crate::paths::engine_config_dir().join("models.ini");
             // The id is judged before the file, as the delete judges it: no
             // `*` and no empty id, so the refusal names the model and no more.
             let valid = !model.is_empty() && model != "*";
             if !valid || !pai_core::checks::valid_model_profile_id(model) {
                 return Err(one_value_refusal("no-model-profile-named", model));
             }
+            let engine = model_engine(model)?;
+            let path = crate::paths::engine_config_dir_of(engine).join("models.ini");
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -3888,6 +3911,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .filter(|other| other.id != section)
                 .map(|other| (other.id, other.keys.into_iter().collect()))
                 .collect();
+            let before = text.clone();
             let text = with_profile_name(
                 &text,
                 &section,
@@ -3898,6 +3922,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The name is a save that re-renders: the render moves only the
             // header of this model in the instances listing it, and the answer
             // is the apply's, as every save answers it.
+            // The name verb is the one write that changes a display name: the save's keep of the
+            // held names would undo it, so the pool is written here after the save's own checks.
+            if engine == Engine::Strata {
+                pai_core::strata_cfg::models_file(&text, &before).map_err(ManagerError::Invalid)?;
+                self.write_strata_pool(&text)?;
+                return Ok(Affected {
+                    running: self.strata_running_touched(&ConfigFile::Models, &before, &text)?,
+                    not_converged: Vec::new(),
+                });
+            }
             self.write_served("models.ini", &text)
                 .and_then(|pass| Ok(self.affected_of(&pass, self.running_listing(model)?)))
         };
@@ -4411,6 +4445,172 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         })
     }
 
+    /// The create of a model profile in the engine `engine` names (S7m4, `ARCHITECTURE.md`,
+    /// "Strata as the second engine", (8) decision 5). `llama.cpp` writes what
+    /// [`Self::create_model_profile_named`] writes; `strata` writes `[<id>]` with the name into
+    /// Strata's pool ([`Self::write_strata_model_profile`]); an engine this node does not serve,
+    /// Strata without its version file included, is `unknown-engine`, judged before an id is drawn.
+    /// Guarded as the llama.cpp create is: `tune` first, the `As` form for the bff's account, one
+    /// action record per call. The answer is the drawn id.
+    pub fn create_model_profile_in_engine<W: AsRequester>(
+        &self,
+        who: &W,
+        engine: &str,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ManagerError> {
+        let who = who.as_requester();
+        let mut drawn = String::new();
+        let mut run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Tune)?;
+            known_engine(engine)?;
+            // The name arrives as `name`, once: judged as create_model_profile_named judges it.
+            let name_key = pai_core::profile_ids::name_key(pai_core::profile_ids::Kind::Model);
+            if let Some((key, _)) = values
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name_key))
+            {
+                return Err(one_value_refusal("model-profile-name-key", key));
+            }
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            match Engine::from_name(engine) {
+                // A refused create draws no id: the values are judged before the draw.
+                Some(Engine::Strata) => {
+                    let all = self.judge_strata_model_profile(name, values)?;
+                    drawn = self.draw_model_profile_id()?;
+                    self.write_strata_model_profile(&drawn, from, &all)
+                }
+                _ => {
+                    drawn = self.draw_model_profile_id()?;
+                    self.write_model_profile(&drawn, Some(name), from, values)
+                }
+            }
+        };
+        let answer = run().map(|()| drawn.clone());
+        self.record_action("create_model_profile", &drawn, Some(&who), &answer);
+        answer
+    }
+
+    /// The judge of a Strata model profile create (S7m4, decision 5), under the `writing` lock its
+    /// caller holds and before an id is drawn. Every value is judged by S5's model checks
+    /// (`check_model_key`, `check_model_value`) after the text rules llama.cpp's create runs. The
+    /// name takes llama.cpp's model profile name rule and is unique among Strata's display names. Returns the values with the name among them.
+    fn judge_strata_model_profile(
+        &self,
+        name: &str,
+        values: &[(String, String)],
+    ) -> Result<Vec<(String, String)>, ManagerError> {
+        use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
+        let mut all = values.to_vec();
+        all.push((
+            pai_core::profile_ids::name_key(Kind::Model).to_string(),
+            name.to_string(),
+        ));
+        for (key, value) in &all {
+            create_key_text(key).map_err(ManagerError::Invalid)?;
+            pai_core::checks::model_value_text(key, value).map_err(ManagerError::Invalid)?;
+            pai_core::strata_cfg::check_model_key(key).map_err(ManagerError::Invalid)?;
+            pai_core::strata_cfg::check_model_value(key, value).map_err(ManagerError::Invalid)?;
+        }
+        check_name(Kind::Model, name).map_err(ManagerError::Invalid)?;
+        let pool = read_models_pool_of(Engine::Strata)?;
+        let others: Vec<String> = pai_core::ini::parse_sections(&pool)
+            .into_iter()
+            .map(|section| {
+                display_name(
+                    &pai_core::ini::section_keys(&pool, &section.id),
+                    Kind::Model,
+                    &section.id,
+                )
+            })
+            .collect();
+        check_names_unique(name, others).map_err(ManagerError::Invalid)?;
+        Ok(all)
+    }
+
+    /// The write of a Strata model profile create (S7m4, decision 5), after [`Self::judge_strata_model_profile`]
+    /// and the id draw, under the `writing` lock its caller holds: the id must be a model profile id
+    /// that Strata's pool does not hold, and a clone's source must be a Strata profile
+    /// (`no-model-profile-named`, nothing written). The section goes at the end of the pool, a clone
+    /// takes its source's tags as llama.cpp's clone does, and the prune runs with the pool write.
+    fn write_strata_model_profile(
+        &self,
+        profile: &str,
+        from: &str,
+        all: &[(String, String)],
+    ) -> Result<(), ManagerError> {
+        use pai_core::profile_ids::{drop_name_key, Kind};
+        pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
+        let pool = read_models_pool_of(Engine::Strata)?;
+        if pai_core::ini::text::section_text(&pool, profile).is_some() {
+            return Err(one_value_refusal(
+                "model-profile-name-taken",
+                &model_label(&pool, profile),
+            ));
+        }
+        let eol = pai_core::ini::detect_eol(&pool);
+        let mut section = String::new();
+        if from.is_empty() {
+            section.push_str(&format!("[{profile}]{eol}"));
+        } else {
+            let source = pai_core::ini::text::section_text(&pool, from)
+                .ok_or_else(|| one_value_refusal("no-model-profile-named", from))?;
+            let mut clone = drop_name_key(&cloned_section(&source, profile), Kind::Model);
+            // The call's keys replace the source's lines: a key is written once in the section.
+            for (key, _) in all {
+                clone = pai_core::ini::text::remove_key(&clone, profile, key);
+            }
+            section.push_str(&clone);
+        }
+        let mut keys: Vec<&(String, String)> = all.iter().collect();
+        keys.sort_by(|a, b| a.0.cmp(&b.0));
+        for (key, value) in keys {
+            section.push_str(&format!("{key} = {value}{eol}"));
+        }
+        let mut after = pool;
+        if !after.is_empty() && !after.ends_with('\n') {
+            after.push_str(eol);
+        }
+        after.push_str(&section);
+        // A pool a later save would refuse is never written: the same parse the save runs.
+        if let Err(e) = pai_core::ini::strict_sections(&after) {
+            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "strata-pool-line",
+                values: vec![e.section.to_string(), e.key.to_string()],
+            }));
+        }
+        self.write_strata_pool(&after)?;
+        let record = read_model_tags(Engine::Strata)?;
+        let tags = if from.is_empty() {
+            Vec::new()
+        } else {
+            pai_core::model_tags::tags_of(&record, from)
+        };
+        self.write_model_tags(
+            Engine::Strata,
+            &record,
+            &pai_core::model_tags::set(&record, profile, &tags),
+        )
+        .map_err(|e| ManagerError::Io(e.kind()))
+    }
+
+    /// Writes Strata's `models.ini` as `text` and drops the tags of the profiles it no longer holds
+    /// ([`Self::prune_strata_tags`]). The caller holds the `writing` lock.
+    fn write_strata_pool(&self, text: &str) -> Result<(), ManagerError> {
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let dir = crate::paths::engine_config_dir_of(Engine::Strata);
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        write_served_file(
+            &dir.join("models.ini"),
+            &ConfigFile::Models,
+            text,
+            &*self.group,
+        )
+        .map_err(io)?;
+        self.prune_strata_tags(text).map_err(io)
+    }
+
     /// The create of a model profile whose id the manager draws (N5): the id is
     /// drawn by [`Self::draw_model_profile_id`] under the `writing` lock, and the
     /// profile is written with the display name `name`, judged as
@@ -4425,26 +4625,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         from: &str,
         values: &[(String, String)],
     ) -> Result<String, ManagerError> {
-        let who = who.as_requester();
-        let mut drawn = String::new();
-        let mut run = || -> Result<(), ManagerError> {
-            self.authorize_as(&who, Action::Tune)?;
-            // The name arrives as `name`, once: a `display-name` among the values
-            // would name the profile twice. Refused before an id is drawn.
-            let name_key = pai_core::profile_ids::name_key(pai_core::profile_ids::Kind::Model);
-            if let Some((key, _)) = values
-                .iter()
-                .find(|(key, _)| key.eq_ignore_ascii_case(name_key))
-            {
-                return Err(one_value_refusal("model-profile-name-key", key));
-            }
-            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            drawn = self.draw_model_profile_id()?;
-            self.write_model_profile(&drawn, Some(name), from, values)
-        };
-        let answer = run().map(|()| drawn.clone());
-        self.record_action("create_model_profile", &drawn, Some(&who), &answer);
-        answer
+        self.create_model_profile_in_engine(who, "llama.cpp", name, from, values)
     }
 
     /// Removes the server profile `profile` of the engine `engine`, when no
@@ -8848,9 +9029,9 @@ fn profile_holder(name: &str) -> Option<String> {
         .find(|id| crate::paths::instance_server_profile(id).as_deref() == Some(name))
 }
 
-/// `model-tags.ini` as it stands, empty when there is none.
-fn read_model_tags() -> Result<String, ManagerError> {
-    read_record(&crate::paths::engine_config_dir().join(MODEL_TAGS_FILE))
+/// `model-tags.ini` of `engine` as it stands, empty when there is none.
+fn read_model_tags(engine: Engine) -> Result<String, ManagerError> {
+    read_record(&crate::paths::engine_config_dir_of(engine).join(MODEL_TAGS_FILE))
         .map_err(|e| ManagerError::Io(e.kind()))
 }
 
@@ -9119,6 +9300,11 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
 /// hold reads as llama.cpp's, whose verbs refuse it as they always did.
 fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
     pai_core::engine::instance_engine(id).map_err(|e| ManagerError::Io(e.kind()))
+}
+
+/// The engine the model profile `id` belongs to (S7m4, `pai_core::engine::model_profile_engine`).
+fn model_engine(id: &str) -> Result<Engine, ManagerError> {
+    pai_core::engine::model_profile_engine(id).map_err(|e| ManagerError::Io(e.kind()))
 }
 
 /// The engine of the instance `id` a verb names, after the id rule: llama.cpp's instance is one

@@ -101,6 +101,9 @@ mod s7m2_strata_reads;
 // S7m3 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the manager's
 // writes of Strata's folder. One isolated phase per test in `s7m3_strata_writes.rs`.
 mod s7m3_strata_writes;
+// S7m4 of the Strata engine: the model profile verbs over Strata's pool. One isolated phase per
+// test in `s7m4_strata_model_profiles.rs`.
+mod s7m4_strata_model_profiles;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -6169,5 +6172,149 @@ fn s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it() {
     isolated(
         "tests::s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it",
         crate::tests::s7m3_strata_writes::s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it_phase,
+    );
+}
+
+// S7m4 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the model profile
+// verbs over Strata's pool. One isolated phase per test in `s7m4_strata_model_profiles.rs`.
+#[test]
+fn s7m4_1_a_strata_create_writes_its_section_in_strata_pool() {
+    isolated(
+        "tests::s7m4_1_a_strata_create_writes_its_section_in_strata_pool",
+        crate::tests::s7m4_strata_model_profiles::s7m4_1_a_strata_create_writes_its_section_in_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m4_2_a_strata_create_cloning_a_llama_profile_is_refused() {
+    isolated(
+        "tests::s7m4_2_a_strata_create_cloning_a_llama_profile_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_2_a_strata_create_cloning_a_llama_profile_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m4_3_a_create_for_an_engine_not_served_is_unknown_engine() {
+    isolated(
+        "tests::s7m4_3_a_create_for_an_engine_not_served_is_unknown_engine",
+        crate::tests::s7m4_strata_model_profiles::s7m4_3_a_create_for_an_engine_not_served_is_unknown_engine_phase,
+    );
+}
+
+#[test]
+fn s7m4_4_a_strata_create_judges_its_values() {
+    isolated(
+        "tests::s7m4_4_a_strata_create_judges_its_values",
+        crate::tests::s7m4_strata_model_profiles::s7m4_4_a_strata_create_judges_its_values_phase,
+    );
+}
+
+#[test]
+fn s7m4_5_a_rename_of_a_strata_profile_lands_in_strata_pool() {
+    isolated(
+        "tests::s7m4_5_a_rename_of_a_strata_profile_lands_in_strata_pool",
+        crate::tests::s7m4_strata_model_profiles::s7m4_5_a_rename_of_a_strata_profile_lands_in_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m4_6_a_tag_set_on_a_strata_profile_lands_in_strata_record() {
+    isolated(
+        "tests::s7m4_6_a_tag_set_on_a_strata_profile_lands_in_strata_record",
+        crate::tests::s7m4_strata_model_profiles::s7m4_6_a_tag_set_on_a_strata_profile_lands_in_strata_record_phase,
+    );
+}
+
+#[test]
+fn s7m4_7_a_delete_of_an_assigned_strata_profile_is_refused() {
+    isolated(
+        "tests::s7m4_7_a_delete_of_an_assigned_strata_profile_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_7_a_delete_of_an_assigned_strata_profile_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m4_8_a_delete_of_an_unassigned_strata_profile_prunes_its_tags() {
+    isolated(
+        "tests::s7m4_8_a_delete_of_an_unassigned_strata_profile_prunes_its_tags",
+        crate::tests::s7m4_strata_model_profiles::s7m4_8_a_delete_of_an_unassigned_strata_profile_prunes_its_tags_phase,
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn s7m4_9_a_delete_with_files_of_a_strata_profile_is_refused() {
+    isolated(
+        "tests::s7m4_9_a_delete_with_files_of_a_strata_profile_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_9_a_delete_with_files_of_a_strata_profile_is_refused_phase,
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn s7m4_10_linked_files_of_a_strata_profile_answer_no_rows() {
+    isolated(
+        "tests::s7m4_10_linked_files_of_a_strata_profile_answer_no_rows",
+        crate::tests::s7m4_strata_model_profiles::s7m4_10_linked_files_of_a_strata_profile_answer_no_rows_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_dbus_client_s7m4_engine_create_e2e() {
+    // ── pai-core's D-Bus client: the engine create of S7m4 ───────────────
+    isolated(
+        "tests::manager_dbus_client_s7m4_engine_create_e2e",
+        dbus_client::manager_dbus_client_s7m4_engine_create_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn manager_pipe_client_s7m4_engine_create_e2e() {
+    // ── pai-core's stream client: the engine create of S7m4 ──────────────
+    isolated(
+        "tests::manager_pipe_client_s7m4_engine_create_e2e",
+        pipe_client::manager_pipe_client_s7m4_engine_create_e2e,
+    );
+}
+
+#[test]
+fn s7m4_13_a_strata_name_outside_the_id_rule_is_refused() {
+    isolated(
+        "tests::s7m4_13_a_strata_name_outside_the_id_rule_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_13_a_strata_name_outside_the_id_rule_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m4_14_a_strata_clone_with_an_override_writes_the_key_once() {
+    isolated(
+        "tests::s7m4_14_a_strata_clone_with_an_override_writes_the_key_once",
+        crate::tests::s7m4_strata_model_profiles::s7m4_14_a_strata_clone_with_an_override_writes_the_key_once_phase,
+    );
+}
+
+#[test]
+fn s7m4_15_a_strata_clone_copies_keys_and_tags_not_the_name() {
+    isolated(
+        "tests::s7m4_15_a_strata_clone_copies_keys_and_tags_not_the_name",
+        crate::tests::s7m4_strata_model_profiles::s7m4_15_a_strata_clone_copies_keys_and_tags_not_the_name_phase,
+    );
+}
+
+#[test]
+fn s7m4_16_a_strata_create_with_a_taken_display_name_is_refused() {
+    isolated(
+        "tests::s7m4_16_a_strata_create_with_a_taken_display_name_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_16_a_strata_create_with_a_taken_display_name_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m4_17_a_strata_create_with_a_display_name_value_is_refused() {
+    isolated(
+        "tests::s7m4_17_a_strata_create_with_a_display_name_value_is_refused",
+        crate::tests::s7m4_strata_model_profiles::s7m4_17_a_strata_create_with_a_display_name_value_is_refused_phase,
     );
 }

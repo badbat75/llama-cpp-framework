@@ -1460,6 +1460,21 @@ pub trait ManagerClient {
             "this transport of the manager has no CreateModelProfileNamed".into(),
         ))
     }
+    /// Creates a model profile in the engine `engine` names (`llama.cpp` or `strata`), from its
+    /// `values` (or a copy of the model profile `from` when it is not empty). Answers the drawn
+    /// id. The default answers [`ClientError::Other`].
+    fn create_model_profile_in_engine(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let _ = (engine, name, from, values);
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateModelProfileInEngine".into(),
+        ))
+    }
     /// The node's compute devices, from the engine's own probe, with the
     /// moment of that probe: the list a model profile distributes a model
     /// over, the CPU pseudo-device left out. The reply carries the host's
