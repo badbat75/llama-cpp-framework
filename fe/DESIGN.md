@@ -164,6 +164,13 @@ Decided with the user on 2026-11-14.
   configuration have their own field tables (briefs 98b, 98c, 98d); a Strata instance profile holds one configuration
   on at a time (the others' switches are disabled with a tip, an added one arrives off). A profile of an engine that is
   no longer installed shows one Notice and its fields disabled, without a Save bar.
+- **Preparing a model for Strata** (brief 99, S8d6): started where a model is assigned: the Add form of a Strata
+  instance profile lists the llama.cpp model profiles as a second `optgroup`, and a llama.cpp model profile page has
+  "Prepare for Strata". Both open one in-place card that scans the file and shows what Strata found, what is missing
+  (Prepare disabled, with the reason as text), two switches (draft layer on, picture reader), what will be written and
+  the new profile's name. The job is a row of the Download panel (phase, cancel, discard), mounted also on those two
+  pages. The draft vocabulary is never shown. The delete of the llama.cpp copy (S8d8) has its place after the done
+  row's links.
 
 ### 2.3 Navigation
 
