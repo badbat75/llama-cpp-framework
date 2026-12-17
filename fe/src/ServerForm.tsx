@@ -63,7 +63,10 @@ export type ServerDoc = {
   values: Keys
   defaults: Keys
   limits?: unknown
-  interfaces: { value: string; label: string }[]
+  /** The node's interfaces: absent on a Strata profile (brief 98b). */
+  interfaces?: { value: string; label: string }[]
+  /** The Strata builds installed, in the order hip, cuda (brief 98b). */
+  backends?: unknown
   /** The keys the bff did not send to this session (2.8). */
   withheld?: unknown
   /** The profile's engine, absent for llama.cpp (brief 98.7). */
@@ -492,7 +495,7 @@ const REFUSALS: RefusalTable = {
 }
 
 /** The keys of this page beside the shared ones of `saveAnswer`. */
-function serverKey(key: string): SaveAnswer | undefined {
+export function serverKey(key: string): SaveAnswer | undefined {
   switch (key) {
     case 'server-changed-elsewhere':
       return { kind: 'changed-elsewhere' }
@@ -1583,7 +1586,7 @@ export default function ServerForm({
 
 /** The Delete of a profile whose engine is not installed (98.10): the bar's
  * Save is not drawn, the Delete and its confirm are. */
-function FrozenDelete({ pageDelete }: { pageDelete?: PageDelete }) {
+export function FrozenDelete({ pageDelete }: { pageDelete?: PageDelete }) {
   if (pageDelete === undefined) return null
   return (
     <div className="save-actions">

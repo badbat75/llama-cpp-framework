@@ -759,6 +759,25 @@ def strata_profile():
     }
 
 
+# Brief 98b.8 (the Strata server profile state of check.js): the document of
+# `strata-edge` as GET /api/profiles/server/<id> answers it: the Strata keys the
+# file holds, the defaults the page names, the one installed build.
+def strata_doc():
+    return {
+        "id": "strata-edge",
+        "name": "Edge",
+        "engine": "strata",
+        "engineAvailable": engine_available(),
+        "values": {"Parallel": "4"},
+        "defaults": {"ShutdownTimeout": "30", "AnswerRoom": "on", "ReasoningCloseRetry": "off"},
+        "backends": ["hip"],
+        "tags": [],
+        "revision": "r-strata-1",
+        "usedBy": ["strata-ip"],
+        "instance": None,
+    }
+
+
 def instance_profiles():
     return INSTANCE_PROFILES + ([strata_profile()] if strata_on() else [])
 
@@ -2135,7 +2154,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith("/api/profiles/server/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
             if pid == "strata-edge" and strata_on():
-                return self.json(200, dict(SERVER_DOC, engine="strata", engineAvailable=engine_available()))
+                return self.json(200, strata_doc())
             if pid == "default":
                 doc = dict(SERVER_DOC)
                 if STATE["devices"] == "pick":

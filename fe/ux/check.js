@@ -286,6 +286,17 @@ const STRATA_STATES = [
     expect: [{ selector: 'main', text: S['entry-engine-unavailable'].replace('{0}', 'Strata') }],
   },
   {
+    // Brief 98b.8 (S7wb): the Strata server profile page, one profile in the stub
+    // (`strata-edge`, its Strata document): the engine line and the Backend row.
+    name: 'server-profile-strata',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/server/strata-edge',
+    expect: [
+      { selector: 'main', text: S['server-profile-engine'].replace('{0}', S['engine-name-strata']) },
+      { selector: 'main fieldset', text: S['strata-server-backend'] },
+    ],
+  },
+  {
     name: 'instance-strata-note',
     set: 'session=admin&engines=two&instengine=strata',
     hash: '#/instances/default',

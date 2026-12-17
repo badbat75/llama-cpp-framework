@@ -32,7 +32,7 @@ removes the key, a key absent from `values` is untouched), answers 200 `{"revisi
   value checked by `strata_cfg::server_from_ini` (the manager is the writer); a key outside the 8 is 422
   `server-unknown-key` (the fe never sends one).
 
-## 2. The fields (one card, **Server**, open; the only card)
+## 2. The fields (one card with no title of its own, open; the only card)
 
 | Key | Label key | Control | Absent value | Hint key | Refusals shown under the field |
 | --- | --- | --- | --- | --- | --- |
@@ -47,6 +47,12 @@ removes the key, a key absent from `values` is untouched), answers 200 `{"revisi
   **Server** with the six rows in the table's order, the Tags card, "used by", Delete and the Save bar; it draws none of
   the llama.cpp cards or rows (a test finds none of `server-network`, `server-resources`, `server-advanced`,
   `server-snapshots`, `server-sdk`).
+- **98b.9** (review of S7wb, 2026-12-17) The Strata page keeps the section heading "Server" (`server-title`) and draws
+  its one card WITHOUT a card title (the heading already names it; no second "Server"). Its intro paragraph is the new
+  key `server-profile-intro-strata`, not `server-profile-intro` (which names llama-server and per-model settings): a test
+  finds the first and not the second on a Strata page. The rows are `GroupField` (a fieldset with a legend and the About
+  toggle), not `LabelField`; 98b.7 reads so. The text box of a ticked default box is disabled, so typing into it is not a
+  path; `text` unticking the box stays as a safeguard.
 - **98b.2** Read: each row shows the file's value; an absent key shows the control's default state (box ticked, or
   "default"); a `Backend` absent with one backend installed reads "default". Save sends only the rows changed from the
   read, `null` for a row put back to its default; an unedited form sends no `values`. Changing a row marks it
@@ -86,6 +92,7 @@ removes the key, a key absent from `values` is untouched), answers 200 `{"revisi
 "strata-server-answer-room-hint": "When a model thinks before it answers and the client caps the reply, the engine closes the thinking early enough to leave the answer a share of the cap.\ndefault and on = keep the room. off = the thinking may use the whole cap, and the answer may be cut off.\nKey: AnswerRoom",
 "strata-server-close-retry": "Close an unfinished thinking",
 "strata-server-close-retry-hint": "When a reply stops while the model is still thinking, so the client would get no answer, the engine closes the thinking once and lets the model answer.\ndefault and off = do not. on = do.\nKey: ReasoningCloseRetry",
+"server-profile-intro-strata": "Settings of the Strata instance that runs this server profile, applied to every instance that uses it. The model's own settings belong to the model profile and the configuration.",
 "option-choose": "choose",
 "api-not-one-of": "{0} = `{1}` is not one of: {2}",
 "api-strata-backend-unset": "Two Strata builds are installed ({0} and {1}): choose the Backend.",
@@ -102,3 +109,10 @@ run).
 
 A Backend change on a running profile warns nothing beyond the restart offer; no check that the backend fits the
 model's shape (the manager refuses at start, `strata-shape-engine`).
+
+## 5. Follow-up (UX check, not this slice's tests)
+
+1. The stub answers `PUT /api/profiles/server/strata-edge` with 200 (`revision`, `running`, `notConverged`) and, on a
+   `__set` switch, a 422 with `field`, so the check can drive 98b.4 and 98b.5.
+2. A state with `engines=two` and two installed backends (the stub's document `backends` `["hip","cuda"]`, `Backend`
+   absent) that edits another row, presses Save and shows `field-error-choose` on the Backend row (98b.3).

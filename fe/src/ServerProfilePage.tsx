@@ -42,6 +42,7 @@ import ServerForm, {
   withholdsKey,
 } from './ServerForm.tsx'
 import { CardBox, Line, Loading, LoadingText } from './Skeleton.tsx'
+import StrataServerForm from './StrataServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 
@@ -64,6 +65,8 @@ type Answer =
 function isServerDoc(value: unknown): value is ServerDoc {
   if (!isRecord(value)) return false
   const { values, defaults, interfaces } = value
+  // A Strata profile has no node interfaces: its address is the instance's (98b).
+  if (value.engine === 'strata') return isRecord(values) && isRecord(defaults)
   return (
     isRecord(values) &&
     isRecord(defaults) &&
@@ -724,7 +727,11 @@ export default function ServerProfilePage({
           )}
           <section>
             <h2>{t('server-title')}</h2>
-            <p className="intro">{t('server-profile-intro')}</p>
+            <p className="intro">
+              {read?.doc.engine === 'strata'
+                ? t('server-profile-intro-strata')
+                : t('server-profile-intro')}
+            </p>
             {signIns.dropped && (
               <p role="alert" className="alert">
                 {t('server-edits-dropped')}
@@ -951,25 +958,40 @@ function Body({
             )}
           </p>
         )}
-        <ServerForm
-          id={id}
-          doc={answer.doc}
-          renewals={renewals}
-          renames={renames}
-          runs={NO_RUNS}
-          pageDelete={pageDelete}
-          onDirty={onDirty}
-          onReload={onReload}
-          onRenewed={onRenewed}
-          nameOf={nameOf}
-          onInstances={onInstances}
-          devices={devices}
-          devicesReading={devicesReading}
-          onReadDevices={onReadDevices}
-          ifaces={ifaces}
-          ifacesReading={ifacesReading}
-          onReadIfaces={onReadIfaces}
-        />
+        {answer.doc.engine === 'strata' ? (
+          <StrataServerForm
+            id={id}
+            doc={answer.doc}
+            renewals={renewals}
+            renames={renames}
+            pageDelete={pageDelete}
+            onDirty={onDirty}
+            onReload={onReload}
+            onRenewed={onRenewed}
+            nameOf={nameOf}
+            onInstances={onInstances}
+          />
+        ) : (
+          <ServerForm
+            id={id}
+            doc={answer.doc}
+            renewals={renewals}
+            renames={renames}
+            runs={NO_RUNS}
+            pageDelete={pageDelete}
+            onDirty={onDirty}
+            onReload={onReload}
+            onRenewed={onRenewed}
+            nameOf={nameOf}
+            onInstances={onInstances}
+            devices={devices}
+            devicesReading={devicesReading}
+            onReadDevices={onReadDevices}
+            ifaces={ifaces}
+            ifacesReading={ifacesReading}
+            onReadIfaces={onReadIfaces}
+          />
+        )}
       </>
     )
   }
