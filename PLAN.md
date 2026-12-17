@@ -642,6 +642,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - Order (user, 2026-12-17): close every open 13c item, follow-ups included; S10 (Windows) and S11 (archive
   strata-framework, with the owner's open choices it carries) go last.
+- Pending restart on a stopped instance (seen 2026-12-17: GeneralLLM, stopped since 15:05, lists "(needs a
+  restart)"): ARCHITECTURE.md ~3216 says `pendingRestart` means running and drifted, ~2475 accepts it on a stopped
+  instance; `Manager::pending_restart` and SD2's Strata read have no running gate. The architect decides one rule
+  for both engines (pai, the web UI and the gateway read it), then a slice.
 - Brief 105 follow-up (designer, 2026-12-17, optional): at 320 px the Discard sentence sits under the model page's
   summary, above the panel whose button the user pressed, so it may be off screen; move it beside the panel only if it
   stays mounted there.
