@@ -1320,6 +1320,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   next button, else the previous; after the last, the sentence is empty and one plain paragraph
   (`tabindex="-1"`, no live role) says who is restarting and takes the focus, until the next edit or
   write. A failed restart keeps its button and the sentence (brief 56).
+  A save that leaves clients unable to reach a model until the restart (a configuration's rename, brief
+  110) asks first instead: a Confirm in place under the Save bar's buttons naming the running instances,
+  verb "Save and restart" (`.primary`); its OK is the go-ahead, so the page sends the save and then each
+  asked restart, one after another, with no button for them; a restart that fails gets its offer button,
+  and an instance the answer names but the question did not gets the plain offer.
   The instance page has no offer: its sections' "restart it to apply" lines go empty, silently and with
   no focus move, when a Start, Stop or Restart of its head is sent (2xx) after them (brief 56 RO.13 to
   RO.16).
