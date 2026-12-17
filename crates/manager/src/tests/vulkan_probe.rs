@@ -260,7 +260,7 @@ fn a_child_that_oversleeps_the_bound_is_failed_within_the_bound_plus_one() {
     std::fs::write(
         &exe,
         format!(
-            "#!/bin/sh\necho \"run $*\" >> '{}'\necho $$ > '{}'\nsleep 120\n",
+            "#!/bin/sh\necho \"run $*\" >> '{}'\necho $$ > '{}'\nexec sleep 120\n",
             box_.counter().display(),
             pidfile.display()
         ),

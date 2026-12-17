@@ -150,11 +150,13 @@ const styled = (
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-/** Lets jsdom's timers settle a few tasks (the app's own effects). */
-async function flushTasks(n = 2) {
+/** Waits, with a bound, until the app has stopped sending reads, after one
+ * flush of its own effects. */
+async function flushTasks(bff: ReturnType<typeof fakeBff>) {
   await act(async () => {
-    for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
   })
+  await quiet(bff)
 }
 
 /** The app at the list page; returns the fake bff and main. */
@@ -682,7 +684,7 @@ test('26.3: every row has a trash can named instance-profiles-delete-row with it
     en('instance-profiles-delete-in-use'),
   )
   press(busy)
-  await flushTasks()
+  await flushTasks(bff)
   expect(
     bff.calls.filter((c) => c.method === 'DELETE'),
     'a press of the inactive can sends nothing',
@@ -716,7 +718,7 @@ test('26.3: the can of a free row opens a confirm row right after its row, a gro
   const cancel = confirmIn(group, 'confirm-cancel')
   expect(document.activeElement, 'the focus is on Cancel').toBe(cancel)
   press(cancel)
-  await flushTasks()
+  await flushTasks(bff)
   expect(confirmRow(main), 'Cancel closes it').toBeNull()
   expect(document.activeElement, 'and the focus is back on the can').toBe(can)
   expect(can.getAttribute('aria-expanded'), 'closed').toBe('false')
@@ -761,7 +763,7 @@ test('26.3: a 409 instance-profile-in-use keeps the row, reads the list again, p
   const group = await confirmGroup(main, 'solo')
   press(confirmIn(group, 'confirm-delete'))
   const kept = await within(main).findByText(refusal)
-  await flushTasks()
+  await flushTasks(bff)
   expect(listReads(bff).length, 'the list was read again').toBe(2)
   expect(confirmRow(main), 'the confirm row is gone').toBeNull()
   expect(kept.getAttribute('role'), 'the region alert').toBe('alert')
@@ -840,7 +842,7 @@ test('26.4: the + after the table opens a form in place named by its h2, with th
   type(name, 'solo2')
   fireEvent.change(select, { target: { value: 'svc' } })
   press(buttonIn(form, 'create-cancel'))
-  await flushTasks()
+  await flushTasks(bff)
   expect(within(main).queryByRole('form'), 'the form is gone').toBeNull()
   expect(opener.getAttribute('aria-expanded'), 'the + is closed').toBe('false')
   expect(document.activeElement, 'the focus is on the +').toBe(opener)
@@ -869,7 +871,7 @@ test('26.4: the checks answer in the brief order, each in the form status with t
     type(name, value)
     const at = watchFocus(field, form, wanted)
     press(buttonIn(form, 'create-button'))
-    await flushTasks()
+    await flushTasks(bff)
     expect(
       text(status),
       'the status line does not repeat the check',
@@ -905,7 +907,7 @@ test('26.4: Create says create-creating while it runs, a 201 sends one POST of t
     target: { value: 'svc' },
   })
   press(buttonIn(form, 'create-button'))
-  await flushTasks()
+  await flushTasks(bff)
   expect(text(formStatus(form)), 'the form says it is creating').toContain(
     en('create-creating'),
   )
@@ -997,7 +999,7 @@ test('26.4 (the IP6a review CP.3 order): with an empty server profile pool the s
   const name = boxIn(form, en('instance-profile-name'))
   const at = watchFocus(name, form, en('field-error-required'))
   press(buttonIn(form, 'create-button'))
-  await flushTasks()
+  await flushTasks(bff)
   expect(
     text(formStatus(form)),
     'the status line does not repeat the check',
@@ -1023,7 +1025,7 @@ test('26.4 (the IP6a review CP.3 order): with the pool empty and a Name that is 
   })
   const at = watchFocus(link, form, en('field-error-choose'))
   press(buttonIn(form, 'create-button'))
-  await flushTasks()
+  await flushTasks(bff)
   expect(
     text(formStatus(form)),
     'the status line does not repeat the check',

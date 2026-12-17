@@ -25,6 +25,7 @@ import {
   fakeBff,
   isHidden,
   modelProfileDoc,
+  quiet,
   reply,
   serverProfileDoc,
   startAt,
@@ -239,7 +240,7 @@ test('28 V2b.4: Delete is aria-disabled for a profile whose name cannot be read,
 
 test('28 V2b.1: a late answer of the page of another profile is not shown on the page now open', async () => {
   const slow = deferred()
-  const { main } = open(SERVER_HASH, {
+  const { bff, main } = open(SERVER_HASH, {
     serverProfile: (id) =>
       id === SERVER_ID
         ? slow.promise
@@ -258,6 +259,7 @@ test('28 V2b.1: a late answer of the page of another profile is not shown on the
     slow.resolve(reply(200, serverDoc()))
     await new Promise((r) => setTimeout(r, 0))
   })
+  await quiet(bff)
   expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe(
     OTHER_SERVER_NAME,
   )
@@ -784,7 +786,7 @@ test('28 V2b.2 (round 3 R1): Read again on the server page with an unsaved edit 
 
 test('28 V2b.2 (round 3 R1): a failed Read again on the server page keeps the edit and the focus on the button', async () => {
   let reads = 0
-  const { main } = open(SERVER_HASH, {
+  const { bff, main } = open(SERVER_HASH, {
     serverProfile: () => {
       reads += 1
       return reads === 1
@@ -804,6 +806,7 @@ test('28 V2b.2 (round 3 R1): a failed Read again on the server page keeps the ed
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0))
   })
+  await quiet(bff)
   expect(batch.value, 'the edit is kept').toBe('17')
   expect(document.activeElement).toBe(again)
 })

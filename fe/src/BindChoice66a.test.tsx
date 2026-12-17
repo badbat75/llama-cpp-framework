@@ -11,7 +11,6 @@
 // (section 6); the reworded intro is the one literal here, since EN keeps the
 // text the 36 and 62 suites read until the coder moves it.
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -29,6 +28,7 @@ import {
   gatewayRow,
   INTERFACES,
   navigate,
+  quiet,
   reply,
   settingsWith,
   startAt,
@@ -520,9 +520,7 @@ test('66a BC.9: a 204 whose read-back fails reads the row again, so the next sav
   // The section's reread (the third GET) must land before the next save reads
   // its base; the flush lets its answer reach the section's state.
   await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
+  await quiet(bff)
   changePort('23602')
   clickSave()
   await waitFor(() => expect(puts(bff)).toHaveLength(2))

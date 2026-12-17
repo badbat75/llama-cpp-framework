@@ -407,10 +407,19 @@ test('LG.5: div.logs-tools, then p.logs-status (role status) and p.logs-alert (r
 // ── LG.6 Loading ────────────────────────────────────────────────────────
 
 test('LG.6: while the tail is pending a role="status" says logs-loading; no box; a skeleton only after 300 ms', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
+  // The clock is fully fake: a real-time advance could pass the 300 ms of
+  // the skeleton before the "not yet" check on a loaded machine.
+  vi.useFakeTimers()
   const h = held()
-  await open('#/logs/manager', h.answer)
-  const status = await screen.findByText(en('logs-loading'))
+  startAt('#/logs/manager')
+  withLogs(h.answer, {})
+  render(<App />)
+  for (let i = 0; i < 30; i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+  }
+  const status = screen.getByText(en('logs-loading'))
   expect(status.closest('[role="status"]')).not.toBeNull()
   expect(box()).toBeNull()
   expect(document.querySelector('.logs-skeleton'), 'not yet').toBeNull()
@@ -424,7 +433,12 @@ test('LG.6: while the tail is pending a role="status" says logs-loading; no box;
   await act(async () => {
     h.resolve(reply(200, tail(LINES)))
   })
-  await waitFor(() => expect(box()).not.toBeNull())
+  for (let i = 0; i < 30 && box() === null; i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+  }
+  expect(box()).not.toBeNull()
   expect(document.querySelector('.logs-skeleton')).toBeNull()
 })
 

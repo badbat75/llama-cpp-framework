@@ -23,6 +23,7 @@ import {
   fakeBff,
   isHidden,
   navigate,
+  quiet,
   reply,
   rowName,
   startAt,
@@ -224,15 +225,15 @@ test('2b.33: while loading the filter is not shown; it appears with the table', 
 test('2b.22: typing reads nothing: the model profiles are read once and nothing else is asked', async () => {
   const { bff, main } = open({ modelProfiles: EXAMPLE })
   const input = await field(main)
+  // The page's own reads have landed before the count starts.
+  await quiet(bff)
   const start = bff.calls.length
   for (const value of ['q', 'qw', 'qwen', 'xyz', '']) type(input, value)
   fireEvent.keyDown(input, { key: 'Enter' })
   type(input, 'coder')
   fireEvent.keyDown(input, { key: 'Escape' })
-  // Let any read the page might start land.
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0))
-  })
+  // Any read the typing started would land inside the idle window.
+  await quiet(bff)
   expect(bff.calls.slice(start)).toEqual([])
   expect(bff.to('GET', '/api/profiles/model')).toHaveLength(1)
 })
