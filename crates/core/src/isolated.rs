@@ -95,6 +95,13 @@ pub fn isolated(test_path: &str, body: impl FnOnce()) {
     // its guard drops when this call returns, so the tree is gone after a
     // passing, a failing or a killed child alike.
     let base = tempfile::tempdir().expect("the child's base dir");
+    // `tempfile` makes it with the process umask (002 here): 0775. A scan refuses a parent with
+    // a group- or world-writable component, so the base is private before the child runs in it.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(base.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("the child's base dir at 0700");
+    }
     let run = run_child(test_path, base.path(), bound);
     let stdout = String::from_utf8_lossy(&run.stdout);
     let stderr = String::from_utf8_lossy(&run.stderr);

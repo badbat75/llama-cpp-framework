@@ -56,8 +56,10 @@ blocking = "1.7"
 # manager/remove_files.rs) takes it on every unix. The `fs` feature is the
 # models-dir probe's `O_NOFOLLOW` flag (manager/models_dir_probe.rs). The
 # `socket` feature is the observer's `SO_PEERCRED` (observer/runtime.rs, LV2).
+# The `process` and `signal` features are the Strata scan's own session and group
+# (manager/strata_scan.rs: `setsid`, `waitid`, `killpg`).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["user", "fs", "socket"] }
+nix = { version = "0.31", features = ["user", "fs", "socket", "process", "signal"] }
 
 # The Windows services (manager/windows/scm.rs, manager/windows/serve.rs):
 # the SCM's dispatcher, control handler and service configuration, and the

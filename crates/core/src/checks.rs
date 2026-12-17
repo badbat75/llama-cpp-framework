@@ -139,6 +139,10 @@ pub const KEYS: &[&str] = &[
     "strata-delete-files",
     "strata-pool-line",
     "strata-scan-failed",
+    "strata-scan-nothing",
+    "strata-backend-ambiguous",
+    "strata-profile-no-model",
+    "strata-model-path-bad",
     "strata-line-over-cap",
     "strata-run-config-bad",
     "strata-placed-path-refused",
@@ -356,7 +360,13 @@ impl Refusal {
             "strata-pool-sections" => strings::t("strata-pool-sections"),
             "strata-delete-files" => strings::fill("strata-delete-files", &[&v(0)]),
             "strata-pool-line" => strings::fill("strata-pool-line", &[&v(0), &v(1)]),
-            "strata-scan-failed" => strings::t("strata-scan-failed"),
+            "strata-scan-failed" => {
+                strings::fill("strata-scan-failed", &[&scan_reason(&self.values)])
+            }
+            "strata-scan-nothing" => strings::fill("strata-scan-nothing", &[&v(0)]),
+            "strata-backend-ambiguous" => strings::fill("strata-backend-ambiguous", &[&v(0)]),
+            "strata-profile-no-model" => strings::fill("strata-profile-no-model", &[&v(0)]),
+            "strata-model-path-bad" => strings::fill("strata-model-path-bad", &[&v(0)]),
             "strata-line-over-cap" => strings::t("strata-line-over-cap"),
             "strata-run-config-bad" => strings::t("strata-run-config-bad"),
             "strata-placed-path-refused" => strings::fill("strata-placed-path-refused", &[&v(0)]),
@@ -2011,3 +2021,18 @@ pub fn node_models_dir(value: &str) -> Result<std::path::PathBuf, Refusal> {
 #[cfg(test)]
 #[path = "checks_tests.rs"]
 mod tests;
+
+/// The reason a `strata-scan-failed` names. Its first value is a `strata-scan-why-*` key; the exit
+/// code's key takes the code as its second value. The text is rendered here, never carried.
+fn scan_reason(values: &[String]) -> String {
+    let code = values.get(1).map_or("", String::as_str);
+    match values.first().map_or("", String::as_str) {
+        "strata-scan-why-exit" => strings::fill("strata-scan-why-exit", &[&code]),
+        "strata-scan-why-cap" => strings::t("strata-scan-why-cap"),
+        "strata-scan-why-bound" => strings::t("strata-scan-why-bound"),
+        "strata-scan-why-signal" => strings::t("strata-scan-why-signal"),
+        "strata-scan-why-start" => strings::t("strata-scan-why-start"),
+        "strata-scan-why-unsafe" => strings::t("strata-scan-why-unsafe"),
+        _ => strings::t("strata-scan-why-answer"),
+    }
+}

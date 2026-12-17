@@ -190,6 +190,16 @@ pub fn system_log_dir() -> PathBuf {
     }
 }
 
+/// The root-owned folder the Strata model scan makes each job's folder in (S8d2): `/run` on Linux,
+/// cleared at boot, root 0755 so the account can reach its own 0700 folder. Under the test override
+/// it is `<override>/strata-scan-parent`.
+pub fn strata_scan_parent() -> PathBuf {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return p.join("strata-scan-parent");
+    }
+    PathBuf::from("/run/private-ai-strata-scan")
+}
+
 /// The machine-wide directories on Windows under the `%ProgramData%` root
 /// `program_data`: the framework's own config (`bff.ini`) and the engine's
 /// instances' config, logs and default models and state.

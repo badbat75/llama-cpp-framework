@@ -105,7 +105,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `instances.ini`, `model-tags.ini` and `server@<id>.ini`, and `ServerProfiles`,
 /// `InstanceProfiles`, `GetInstanceProfile` and `ProfileNames` list Strata's rows beside
 /// llama.cpp's; the id draws skip Strata's files. No reply changes its shape.
-pub const PROTOCOL: u32 = 18;
+/// 19 carries the S8d2 verb `StrataScanAs` (ARCHITECTURE.md "Strata as the second engine", (7)
+/// S8d2): the scan of a Strata model profile's file, answered as the JSON text of Strata's scan,
+/// checked by the manager. No other reply changes its shape.
+pub const PROTOCOL: u32 = 19;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -254,6 +257,9 @@ enum Request {
     /// `profile`: the origin row of the profile's model file (CM6m 4), None
     /// when the file has no row.
     ModelOrigin(String, Option<Principal>),
+    /// `profile`: the scan of a Strata model profile's model file (S8d2), answered as the JSON
+    /// text of Strata's scan.
+    StrataScan(String, Option<Principal>),
     /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
     /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
     /// verb"), answering the drawn id beside the port. The frame's `port` is a
@@ -787,6 +793,7 @@ impl Request {
             // forms.
             "ModelOrigin" => Request::ModelOrigin(arg("profile")?, None),
             "ModelOriginAs" => Request::ModelOrigin(arg("profile")?, principal().map(Some)?),
+            "StrataScanAs" => Request::StrataScan(arg("profile")?, principal().map(Some)?),
             // The create of an instance. The UL1b verb (`ARCHITECTURE.md`,
             // "Amendment: generated ids", "The verb") names the engine, the
             // INSTANCE profile, the label, the host and the port, and no id:
@@ -1287,6 +1294,11 @@ where
                     })
                     .unwrap_or(Value::Null)
             }),
+        // The scan of a Strata model profile's file (S8d2): Strata's answer, as the manager
+        // checked it.
+        Request::StrataScan(profile, principal) => requester(caller, principal)
+            .and_then(|who| manager.strata_scan(&who, &profile))
+            .map(Value::String),
         // A new instance whose id the manager drew (UL1b). The reply is the
         // drawn id beside the port, the pair the caller of the web reads: it
         // never named the id and cannot list it. The frame's `port` of 0 names

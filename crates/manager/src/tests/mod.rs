@@ -110,6 +110,10 @@ mod s7m5_strata_instance_profiles;
 // S7m6 of the Strata engine: the Shadow verbs follow the engine of their profile. One isolated
 // phase per test in `s7m6_strata_shadow_verbs.rs`.
 mod s7m6_strata_shadow_verbs;
+// S8d2 of the Strata engine: `StrataScanAs` runs a fake `bin/strata scan` and answers its builds
+// over both transports. One isolated phase per test in `s8d2_strata_scan.rs`.
+#[cfg(unix)]
+mod s8d2_strata_scan;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -3691,6 +3695,278 @@ fn cm6m_wire_dbus_name_repo_and_origin() {
     isolated(
         "tests::cm6m_wire_dbus_name_repo_and_origin",
         cm3_wire::cm6m_wire_dbus_name_repo_and_origin,
+    );
+}
+
+// ── S8d2: `StrataScanAs` over both transports (s8d2_strata_scan.rs) ──
+
+#[cfg(unix)]
+#[test]
+fn s8d2_1_pipe_scan_answers_its_builds() {
+    isolated(
+        "tests::s8d2_1_pipe_scan_answers_its_builds",
+        s8d2_strata_scan::s8d2_1_pipe_scan_answers_its_builds,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_2_pipe_exit_5_is_strata_scan_nothing() {
+    isolated(
+        "tests::s8d2_2_pipe_exit_5_is_strata_scan_nothing",
+        s8d2_strata_scan::s8d2_2_pipe_exit_5_is_strata_scan_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_3_pipe_garbage_is_strata_scan_failed() {
+    isolated(
+        "tests::s8d2_3_pipe_garbage_is_strata_scan_failed",
+        s8d2_strata_scan::s8d2_3_pipe_garbage_is_strata_scan_failed,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_4_pipe_exit_2_is_strata_scan_failed() {
+    isolated(
+        "tests::s8d2_4_pipe_exit_2_is_strata_scan_failed",
+        s8d2_strata_scan::s8d2_4_pipe_exit_2_is_strata_scan_failed,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_5_pipe_an_over_cap_answer_is_refused() {
+    isolated(
+        "tests::s8d2_5_pipe_an_over_cap_answer_is_refused",
+        s8d2_strata_scan::s8d2_5_pipe_an_over_cap_answer_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_6_pipe_the_job_sees_only_its_environment() {
+    isolated(
+        "tests::s8d2_6_pipe_the_job_sees_only_its_environment",
+        s8d2_strata_scan::s8d2_6_pipe_the_job_sees_only_its_environment,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_7_pipe_the_scan_argv_is_fixed() {
+    isolated(
+        "tests::s8d2_7_pipe_the_scan_argv_is_fixed",
+        s8d2_strata_scan::s8d2_7_pipe_the_scan_argv_is_fixed,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_8_pipe_no_strata_is_unknown_engine() {
+    isolated(
+        "tests::s8d2_8_pipe_no_strata_is_unknown_engine",
+        s8d2_strata_scan::s8d2_8_pipe_no_strata_is_unknown_engine,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_9_pipe_an_unknown_profile_is_refused() {
+    isolated(
+        "tests::s8d2_9_pipe_an_unknown_profile_is_refused",
+        s8d2_strata_scan::s8d2_9_pipe_an_unknown_profile_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_10_pipe_a_non_member_is_not_authorized() {
+    isolated(
+        "tests::s8d2_10_pipe_a_non_member_is_not_authorized",
+        s8d2_strata_scan::s8d2_10_pipe_a_non_member_is_not_authorized,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_11_pipe_a_stranger_vouching_is_not_authorized() {
+    isolated(
+        "tests::s8d2_11_pipe_a_stranger_vouching_is_not_authorized",
+        s8d2_strata_scan::s8d2_11_pipe_a_stranger_vouching_is_not_authorized,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_15_pipe_no_child_without_the_switch() {
+    isolated(
+        "tests::s8d2_15_pipe_no_child_without_the_switch",
+        s8d2_strata_scan::s8d2_15_pipe_no_child_without_the_switch,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_16_pipe_the_job_folder_is_removed_after_a_success() {
+    isolated(
+        "tests::s8d2_16_pipe_the_job_folder_is_removed_after_a_success",
+        s8d2_strata_scan::s8d2_16_pipe_the_job_folder_is_removed_after_a_success,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_17_pipe_the_job_folder_is_removed_after_a_failure() {
+    isolated(
+        "tests::s8d2_17_pipe_the_job_folder_is_removed_after_a_failure",
+        s8d2_strata_scan::s8d2_17_pipe_the_job_folder_is_removed_after_a_failure,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_18_pipe_the_job_folder_is_created_0700() {
+    isolated(
+        "tests::s8d2_18_pipe_the_job_folder_is_created_0700",
+        s8d2_strata_scan::s8d2_18_pipe_the_job_folder_is_created_0700,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_19_pipe_two_scans_at_once_each_get_a_folder() {
+    isolated(
+        "tests::s8d2_19_pipe_two_scans_at_once_each_get_a_folder",
+        s8d2_strata_scan::s8d2_19_pipe_two_scans_at_once_each_get_a_folder,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_20_pipe_a_planted_symlink_parent_fails_closed() {
+    isolated(
+        "tests::s8d2_20_pipe_a_planted_symlink_parent_fails_closed",
+        s8d2_strata_scan::s8d2_20_pipe_a_planted_symlink_parent_fails_closed,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_21_pipe_nothing_carries_the_problems() {
+    isolated(
+        "tests::s8d2_21_pipe_nothing_carries_the_problems",
+        s8d2_strata_scan::s8d2_21_pipe_nothing_carries_the_problems,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_22_pipe_an_exit_code_is_the_reason() {
+    isolated(
+        "tests::s8d2_22_pipe_an_exit_code_is_the_reason",
+        s8d2_strata_scan::s8d2_22_pipe_an_exit_code_is_the_reason,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_23_pipe_garbage_is_the_reason() {
+    isolated(
+        "tests::s8d2_23_pipe_garbage_is_the_reason",
+        s8d2_strata_scan::s8d2_23_pipe_garbage_is_the_reason,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_24_pipe_a_relative_model_path_is_refused() {
+    isolated(
+        "tests::s8d2_24_pipe_a_relative_model_path_is_refused",
+        s8d2_strata_scan::s8d2_24_pipe_a_relative_model_path_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_25_pipe_a_dash_model_path_is_refused() {
+    isolated(
+        "tests::s8d2_25_pipe_a_dash_model_path_is_refused",
+        s8d2_strata_scan::s8d2_25_pipe_a_dash_model_path_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_26_pipe_two_backends_are_ambiguous() {
+    isolated(
+        "tests::s8d2_26_pipe_two_backends_are_ambiguous",
+        s8d2_strata_scan::s8d2_26_pipe_two_backends_are_ambiguous,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_27_pipe_a_profile_without_a_model_is_refused() {
+    isolated(
+        "tests::s8d2_27_pipe_a_profile_without_a_model_is_refused",
+        s8d2_strata_scan::s8d2_27_pipe_a_profile_without_a_model_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_28_pipe_exit_0_with_no_builds_is_nothing() {
+    isolated(
+        "tests::s8d2_28_pipe_exit_0_with_no_builds_is_nothing",
+        s8d2_strata_scan::s8d2_28_pipe_exit_0_with_no_builds_is_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_29_pipe_a_grandchild_is_killed_within_the_bound() {
+    isolated(
+        "tests::s8d2_29_pipe_a_grandchild_is_killed_within_the_bound",
+        s8d2_strata_scan::s8d2_29_pipe_a_grandchild_is_killed_within_the_bound,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_30_pipe_an_over_cap_answer_gives_the_cap_reason() {
+    isolated(
+        "tests::s8d2_30_pipe_an_over_cap_answer_gives_the_cap_reason",
+        s8d2_strata_scan::s8d2_30_pipe_an_over_cap_answer_gives_the_cap_reason,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason() {
+    isolated(
+        "tests::s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason",
+        s8d2_strata_scan::s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d2_12_dbus_scan_answers_its_builds() {
+    isolated(
+        "tests::s8d2_12_dbus_scan_answers_its_builds",
+        s8d2_strata_scan::s8d2_12_dbus_scan_answers_its_builds,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d2_13_dbus_a_non_member_is_not_authorized() {
+    isolated(
+        "tests::s8d2_13_dbus_a_non_member_is_not_authorized",
+        s8d2_strata_scan::s8d2_13_dbus_a_non_member_is_not_authorized,
     );
 }
 

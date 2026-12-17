@@ -956,8 +956,8 @@ strata-pool-sections = "A save of Strata's model profile pool cannot add or remo
 strata-pool-line = "A line of Strata's model profile pool cannot be read: section [{0}], key `{1}`; each key is written once, as `key = value`, inside a section"
 # A delete of a Strata model profile with its files: {0} is the profile. Its files are not removed.
 strata-delete-files = "The files of the Strata model profile {0} are not deleted with it: the prepare made them and other profiles may name them; delete the profile without its files"
-# Strata's scan (`strata scan --output json`) did not answer in the form the node reads: no build is listed.
-strata-scan-failed = "Strata's scan did not answer in the JSON form this node reads, so no model is listed: run the scan again, or update Strata"
+# Strata's scan (`strata scan --output json`) gave no usable answer, so no build is listed: {0} is the reason, rendered from its `strata-scan-why-*` key (checks.rs `scan_reason`).
+strata-scan-failed = "Strata's scan gave no usable answer, because {0}: no model is listed; run the scan again, or update Strata"
 # A line of Strata's install output over 1 MiB: the install is refused.
 strata-line-over-cap = "A line of Strata's install output is over 1 MiB: the install is refused"
 # A run config that is not a JSON object, or is over 1 MiB: the prepare is refused.
@@ -966,3 +966,27 @@ strata-run-config-bad = "Strata's run config is not a JSON object, or is over 1 
 strata-placed-path-refused = "The Strata run config names {0}, which is not a file or folder under the node's Strata folder or one of the files the prepare placed: no model profile was created"
 # A known event of Strata's install output (done, error, step, progress) without a field the job reads: the install is refused.
 strata-line-bad = "A line of Strata's install output lacks a field the job reads: the install is refused"
+# Strata's scan (`strata scan --output json`) found no build to list in the model file: exit 5, or an answer with none. {0} is Strata's own problems, sanitized (at most three), or `strata-scan-nothing-reason`.
+strata-scan-nothing = "Strata's scan found no model to list in this file: {0}"
+# The reason a scan gave no usable answer, as the argument of `strata-scan-failed`: a child that exited with a code ({0}).
+strata-scan-why-exit = "it exited with code {0}"
+# The same, for a child ended by a signal.
+strata-scan-why-signal = "it was ended by a signal"
+# The same, for an answer that is not the JSON form the node reads.
+strata-scan-why-answer = "its answer is not the JSON form this node reads"
+# The same, for an answer over 1 MiB.
+strata-scan-why-cap = "its answer is over 1 MiB"
+# The same, for a child that did not finish within the bound.
+strata-scan-why-bound = "it did not finish in time"
+# The same, for a child that could not be started.
+strata-scan-why-start = "it could not be started"
+# The argument of `strata-scan-nothing` when Strata named no problem.
+strata-scan-nothing-reason = "Strata gave no reason"
+# More than one Strata backend is installed, so a scan names none of them: {0} lists them.
+strata-backend-ambiguous = "More than one Strata backend is installed ({0}), so the scan cannot choose one"
+# A Strata model profile names no model file.
+strata-profile-no-model = "The Strata model profile {0} names no model file"
+# A Strata model profile's model file is not an absolute path: {0} is the path as written.
+strata-model-path-bad = "The Strata model file `{0}` is not an absolute path"
+# The reason of a scan whose folder would be written through a link, or under a folder the account owns (`strata-scan-failed`'s reason).
+strata-scan-why-unsafe = "its job folder would be made where a link or a folder of another owner sits"

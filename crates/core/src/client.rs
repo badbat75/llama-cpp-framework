@@ -1571,6 +1571,14 @@ pub trait ManagerClient {
             "this transport of the manager has no StartDownload".into(),
         ))
     }
+    /// `StrataScanAs` (S8d2): the builds Strata's scan finds in the model file of the Strata model
+    /// profile `profile` ([`crate::strata_prepare::ScanAnswer`]); a refusal is keyed.
+    fn strata_scan(&self, profile: &str) -> Result<crate::strata_prepare::ScanAnswer, ClientError> {
+        let _ = profile;
+        Err(ClientError::Other(
+            "this transport of the manager has no StrataScanAs".into(),
+        ))
+    }
     /// `DownloadsAs` (CM3): the node's download jobs, in start order
     /// ([`DownloadJob`]), with the bytes each has written and the profile a
     /// done job created. Guarded as `configure` is: a caller with no right is

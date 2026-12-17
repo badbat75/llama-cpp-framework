@@ -86,6 +86,7 @@
 //! {"method":"DownloadsAs","principal":"alice"}
 //! {"method":"CancelDownloadAs","principal":"alice","job":"dl00000001"}
 //! {"method":"DiscardDownloadAs","principal":"alice","job":"dl00000001"}
+//! {"method":"StrataScanAs","principal":"alice","profile":"swift"}
 //! {"method":"ModelOriginAs","principal":"alice","profile":"qwen3"}
 //! ```
 //!
@@ -1569,6 +1570,23 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
     }
     fn discard_download(&self, job: &str) -> Result<(), ClientError> {
         self.call_unit(self.guarded("DiscardDownload", &[("job", json!(job))]))
+    }
+    fn strata_scan(&self, profile: &str) -> Result<crate::strata_prepare::ScanAnswer, ClientError> {
+        // The As form only: the answer is Strata's JSON text, read by the same parse a file is.
+        let Some(principal) = &self.principal else {
+            return Err(ClientError::Other(
+                "StrataScanAs needs the principal it acts for".into(),
+            ));
+        };
+        let v = self.call(json!({
+            "method": "StrataScanAs",
+            "principal": principal,
+            "profile": profile,
+        }))?;
+        let text = v
+            .as_str()
+            .ok_or_else(|| ClientError::Other(v.to_string()))?;
+        crate::strata_prepare::parse_scan(text).map_err(ClientError::Invalid)
     }
     fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
         let v = self.call(self.guarded("ModelOrigin", &[("profile", json!(profile))]))?;

@@ -954,6 +954,77 @@ fn node_hf_token() -> Option<String> {
         .cloned()
 }
 
+/// The account a child runs as (DW2): its uid, its primary group and the groups the probe
+/// grants, resolved before the spawn so that [`drop_privileges`]'s `pre_exec` makes system calls
+/// only.
+#[cfg(target_os = "linux")]
+pub(super) struct AccountDrop {
+    pub(super) uid: nix::unistd::Uid,
+    pub(super) gid: nix::unistd::Gid,
+    groups: Vec<nix::unistd::Gid>,
+}
+
+/// The drop to `account` (DW2), `None` when the account is unknown, a root account, or its name
+/// or group list cannot be read. A root account is never run (DW2 review S1): the job must not
+/// write into the models folder as root, or a planted link turns its rename into a write anywhere.
+#[cfg(target_os = "linux")]
+pub(super) fn account_drop(account: &str) -> Option<AccountDrop> {
+    use nix::unistd::{getgrouplist, Gid, Group, User};
+    use std::ffi::CString;
+
+    let user = User::from_name(account)
+        .ok()
+        .flatten()
+        .filter(|user| user.uid.as_raw() != 0)?;
+    let name = CString::new(account).ok()?;
+    let account_groups: Vec<u32> = getgrouplist(&name, user.gid)
+        .ok()?
+        .into_iter()
+        .map(|gid| gid.as_raw())
+        .collect();
+    let group_of = |group: &str| {
+        Group::from_name(group)
+            .ok()
+            .flatten()
+            .map(|g| g.gid.as_raw())
+    };
+    let groups: Vec<Gid> = super::write_probe::probe_group_list(
+        user.gid.as_raw(),
+        &account_groups,
+        group_of("render"),
+        group_of("video"),
+    )
+    .into_iter()
+    .map(Gid::from_raw)
+    .collect();
+    Some(AccountDrop {
+        uid: user.uid,
+        gid: user.gid,
+        groups,
+    })
+}
+
+/// Makes `cmd` run as the account `drop` names: the groups, then the gid, then the uid, in
+/// `pre_exec`, so the child never keeps a right the switch takes away.
+#[cfg(target_os = "linux")]
+pub(super) fn drop_privileges(cmd: &mut std::process::Command, drop: AccountDrop) {
+    use nix::unistd::{setgid, setgroups, setuid};
+    use std::os::unix::process::CommandExt;
+
+    let AccountDrop { uid, gid, groups } = drop;
+    // SAFETY: the closure runs in the forked child before exec and makes
+    // only setgroups, setgid and setuid on values prepared above, each
+    // checked; it allocates nothing. The groups go first: setuid would
+    // drop the right to set them.
+    unsafe {
+        cmd.pre_exec(move || {
+            setgroups(&groups).map_err(std::io::Error::from)?;
+            setgid(gid).map_err(std::io::Error::from)?;
+            setuid(uid).map_err(std::io::Error::from)
+        });
+    }
+}
+
 /// The production child: `exe download-job <repo> <file> <sidecars>
 /// <models_dir>` run as the instance account with DW2's privilege drop, the
 /// environment cleared plus `HF_TOKEN` when the node has one. Progress and the
@@ -985,43 +1056,13 @@ impl DownloadChild for DownloadSpawner {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(&Progress),
     ) -> Result<ChildResult, HfError> {
-        use nix::unistd::{getgrouplist, setgid, setgroups, setuid, Gid, Group, User};
-        use std::ffi::CString;
-        use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
 
         // Everything the child needs is resolved here, before the spawn: the
-        // closure below makes system calls only. A root account is never run
-        // (DW2 review S1): the job must not write into the models folder as
-        // root, or a planted link turns its rename into a write anywhere.
+        // closure in `drop_privileges` makes system calls only. A root account
+        // is never run (`account_drop`).
         let unusable = || HfError::Io(crate::strings::t("download-account-unusable"));
-        let user = User::from_name(&self.account)
-            .ok()
-            .flatten()
-            .filter(|user| user.uid.as_raw() != 0)
-            .ok_or_else(unusable)?;
-        let name = CString::new(self.account.as_str()).map_err(|_| unusable())?;
-        let account_groups: Vec<u32> = getgrouplist(&name, user.gid)
-            .map_err(|_| unusable())?
-            .into_iter()
-            .map(|gid| gid.as_raw())
-            .collect();
-        let group_of = |group: &str| {
-            Group::from_name(group)
-                .ok()
-                .flatten()
-                .map(|g| g.gid.as_raw())
-        };
-        let groups: Vec<Gid> = super::write_probe::probe_group_list(
-            user.gid.as_raw(),
-            &account_groups,
-            group_of("render"),
-            group_of("video"),
-        )
-        .into_iter()
-        .map(Gid::from_raw)
-        .collect();
-        let (uid, gid) = (user.uid, user.gid);
+        let identity = account_drop(&self.account).ok_or_else(unusable)?;
 
         let mut cmd = Command::new(&self.exe);
         cmd.arg("download-job")
@@ -1037,17 +1078,7 @@ impl DownloadChild for DownloadSpawner {
         if let Some(token) = node_hf_token() {
             cmd.env("HF_TOKEN", token);
         }
-        // SAFETY: the closure runs in the forked child before exec and makes
-        // only setgroups, setgid and setuid on values prepared above, each
-        // checked; it allocates nothing. The groups go first: setuid would
-        // drop the right to set them.
-        unsafe {
-            cmd.pre_exec(move || {
-                setgroups(&groups).map_err(std::io::Error::from)?;
-                setgid(gid).map_err(std::io::Error::from)?;
-                setuid(uid).map_err(std::io::Error::from)
-            });
-        }
+        drop_privileges(&mut cmd, identity);
         let mut child = cmd.spawn().map_err(|e| {
             HfError::MissingTool(crate::strings::fill(
                 "download-job-not-started",

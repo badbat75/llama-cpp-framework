@@ -927,6 +927,19 @@ where
         ))
     }
 
+    /// `StrataScanAs` (S8d2): the scan of the Strata model profile `profile`'s model file, asked as
+    /// `principal` the caller vouches for; the answer is Strata's JSON text, checked by the manager.
+    /// Guarded as `configure` is.
+    async fn strata_scan_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.strata_scan(&who, &profile)).await?)
+    }
+
     /// `NodeInfo`: the node's own info, `(s name, s version, s kernel,
     /// s vulkan, a(sssssbss) gpus)` (AN3, ARCHITECTURE.md "About and node
     /// info"): the three OS texts, the word the node's Vulkan read answered,

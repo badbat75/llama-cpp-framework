@@ -1459,6 +1459,13 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// a job's state is derived, a file would add a second truth.
     #[cfg(not(windows))]
     pub(super) download_child: Option<std::sync::Arc<dyn super::download::DownloadChild>>,
+    /// S8d2, tests only: the scan of a Strata model profile runs as the test process, with no
+    /// privilege drop (`Manager::with_scan_as_self`); a daemon never sets it.
+    #[cfg(test)]
+    pub(super) scan_as_self: bool,
+    /// S8d2, tests only: the bound of a scan in place of decision 8's 60 s.
+    #[cfg(test)]
+    pub(super) scan_bound: Option<std::time::Duration>,
     /// CM3: the download jobs, in the order they started, each with its state,
     /// its progress in bytes, the profile a done job created and the error of
     /// a failed one. Memory only, like [`Self::warnings`]: one job at a time
@@ -1529,6 +1536,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
             #[cfg(not(windows))]
             download_child: None,
+            #[cfg(test)]
+            scan_as_self: false,
+            #[cfg(test)]
+            scan_bound: None,
             #[cfg(not(windows))]
             download_jobs: std::sync::Mutex::new(Vec::new()),
             #[cfg(not(windows))]

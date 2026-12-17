@@ -68,6 +68,7 @@
 //! CancelDownloadAs(s principal, s job)
 //! DiscardDownload(s job)
 //! DiscardDownloadAs(s principal, s job)
+//! StrataScanAs(s principal, s profile)  (the JSON text of Strata's scan)
 //! ModelOrigin(s profile) -> (b found, s repo, s tag, s commit, as sidecars)
 //!   (found false: the profile's model file has no origin row)
 //! ModelOriginAs(s principal, s profile)   (the same reply)
@@ -1346,6 +1347,16 @@ impl ManagerClient for DbusClient {
             None => self.call("DiscardDownload", &(job,)),
         }
         .map(|_| ())
+    }
+    fn strata_scan(&self, profile: &str) -> Result<crate::strata_prepare::ScanAnswer, ClientError> {
+        // The As form only; the answer is Strata's JSON text, read by the same parse a file is.
+        let Some(principal) = self.acting() else {
+            return Err(ClientError::Other(
+                "StrataScanAs needs the principal it acts for".into(),
+            ));
+        };
+        let text: String = body(self.call("StrataScanAs", &(principal, profile))?)?;
+        crate::strata_prepare::parse_scan(&text).map_err(ClientError::Invalid)
     }
     fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
         // `(b found, s repo, s tag, s commit, as sidecars)`: `found` false is
