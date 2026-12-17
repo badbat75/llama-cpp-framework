@@ -62,7 +62,11 @@ export default function PrepareDone({
         <p>
           {lead}
           <a href={instanceProfileModelHref(shadow.profile, shadow.model)}>
-            {names.nameOf('model', shadow.model) ?? shadow.model}
+            {row.shadowName !== undefined &&
+            row.shadowName !== null &&
+            row.shadowName !== ''
+              ? row.shadowName
+              : (names.nameOf('model', shadow.model) ?? shadow.model)}
           </a>
           {tail}
         </p>
@@ -145,6 +149,7 @@ function CopyOffer({
   const names = useNames()
   const reasonId = useId()
   const questionId = useId()
+  const undoneId = useId()
   const [again, setAgain] = useState(0)
   // The last answer of the reads stays on screen while a re-read runs, so the
   // button that had the focus keeps it (99b.8).
@@ -342,13 +347,16 @@ function CopyOffer({
           <div
             role="group"
             className="confirm-group"
-            aria-labelledby={questionId}
+            aria-labelledby={`${questionId} ${undoneId}`}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && !busy) close()
             }}
           >
             <p id={questionId}>
               {t('prepare-copy-question', name, fileSize(copy.file.size))}
+            </p>
+            <p id={undoneId}>
+              <strong>{t('prepare-copy-undone')}</strong>
             </p>
             {copy.also.length > 0 && (
               <p className="muted">

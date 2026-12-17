@@ -49,6 +49,8 @@ import {
 const NAME = 'qwen-pack'
 const NEW_PROFILE = 'ab12cd34'
 const GIB2 = 2147483648
+/** The confirm group's name since 107.7: the question, then the warning (both ids of its aria-labelledby). */
+const COPY_GROUP = `${en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2))} ${en('prepare-copy-undone')}`
 const MODEL_PATH = '/var/lib/private-ai/models/qwen.gguf'
 
 let serial = 0
@@ -421,7 +423,7 @@ test('106 106.14, 106.15: after a 401 on Delete and a sign-in the alert goes at 
   await within(panel).findByRole('button', { name: en('prepare-copy-delete') })
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
   press(within(group).getByRole('button', { name: en('confirm-delete') }))
   const alert = await within(panel).findByRole('alert')
@@ -454,7 +456,7 @@ test('106 106.16: the confirm question names the profile and the size, up to', a
   await within(panel).findByRole('button', { name: en('prepare-copy-delete') })
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
   expect(group.textContent).toContain(`up to ${fileSize(GIB2)}`)
 })
@@ -465,7 +467,7 @@ test('106 106.17: while the confirm is open the offer sentence is not drawn; Can
   expect(offerParagraphs(panel), 'drawn before').toHaveLength(1)
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
   expect(offerParagraphs(panel), 'removed while open').toHaveLength(0)
   press(within(group).getByRole('button', { name: en('confirm-cancel') }))
@@ -481,7 +483,7 @@ test('106 106.17: a refusal that closes the confirm draws the offer sentence aga
   await within(panel).findByRole('button', { name: en('prepare-copy-delete') })
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
   press(within(group).getByRole('button', { name: en('confirm-delete') }))
   await within(panel).findByRole('alert')

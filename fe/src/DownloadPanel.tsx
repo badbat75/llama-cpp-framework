@@ -50,6 +50,8 @@ export type Job = {
   shadow: string | null
   /** The llama.cpp model profile a Strata prepare was made from (99b, S8d8a); null otherwise. */
   source: string | null
+  /** The name of the configuration `shadow` names, when the bff reports it (107.13). */
+  shadowName?: string | null
 }
 
 function jobOf(value: unknown): Job | null {
@@ -81,6 +83,7 @@ function jobOf(value: unknown): Job | null {
     phase: typeof value.phase === 'string' ? value.phase : null,
     shadow: typeof value.shadow === 'string' ? value.shadow : null,
     source: typeof value.source === 'string' ? value.source : null,
+    shadowName: typeof value.shadowName === 'string' ? value.shadowName : null,
   }
 }
 
@@ -620,6 +623,21 @@ export default function DownloadPanel({
     refused.current?.focus()
   }
 
+  /** The last control of a done row (107.9, 107.10): the panel goes until a
+   *  later start, nothing is sent, and the focus goes to the heading. */
+  const dismissButton = (
+    <button
+      type="button"
+      className="secondary"
+      onClick={() => {
+        setDismissedAt(signal.count)
+        focusHeading()
+      }}
+    >
+      {t('download-dismiss')}
+    </button>
+  )
+
   /** A sign-in in the dialog: the refused action's button takes the focus back,
    *  and a stopped poll starts again (48.19, 48.20). */
   function signedIn(session: Session) {
@@ -781,6 +799,7 @@ export default function DownloadPanel({
             onSignIn={() => setAsking(true)}
           />
           <StaleLine since={stale} />
+          {dismissButton}
         </>
       )}
       {shown.kind === 'done' && !strata && (
@@ -791,6 +810,7 @@ export default function DownloadPanel({
             </a>
           </p>
           <StaleLine since={stale} />
+          {dismissButton}
         </>
       )}
       {shown.kind === 'gone' && <StaleLine since={stale} />}

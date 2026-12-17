@@ -5665,3 +5665,8 @@ div.field > div > p.muted {
 .strata-prepare fieldset input[type='radio'] {
   margin: 0;
 }
+
+/* The done row's configuration name wraps anywhere (107.14, 1.4.10). */
+.download-panel a {
+  overflow-wrap: anywhere;
+}

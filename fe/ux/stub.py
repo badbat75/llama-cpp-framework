@@ -2342,7 +2342,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "error": None,
             }
             jobs = []
-            sj = dict(job, name="Qwen3-27B", repo="", engine="strata", phase=None, shadow=None)
+            sj = dict(job, name="Qwen3-27B", repo="", engine="strata", phase=None, shadow=None, shadowName=None)
             if d == "sprun":
                 jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer")]
             elif d == "sprun0":
@@ -2356,15 +2356,15 @@ class Handler(SimpleHTTPRequestHandler):
                 if DOWNLOAD_READS["n"] == 1:
                     jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer")]
                 else:
-                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
+                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4", shadowName="Qwen 27B")]
             elif d == "copyfinish":
                 DOWNLOAD_READS["n"] += 1
                 if DOWNLOAD_READS["n"] == 1:
                     jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer", source=COPY_SOURCE)]
                 else:
-                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4", source=COPY_SOURCE)]
+                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4", shadowName="Qwen 27B", source=COPY_SOURCE)]
             elif d == "spdone":
-                jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
+                jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4", shadowName="Qwen 27B")]
             if d == "running":
                 jobs = [dict(job, state="running", done=13207024435, total=52613349376)]
             elif d == "starting":

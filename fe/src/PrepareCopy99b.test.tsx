@@ -46,6 +46,8 @@ const NAME = 'qwen-pack'
 /** The new Strata model profile's id (the done row's profile). */
 const PROFILE_NEW = 'ab12cd34'
 const GIB2 = 2147483648
+/** The confirm group's name since 107.7: the question, then the warning (both ids of its aria-labelledby). */
+const COPY_GROUP = `${en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2))} ${en('prepare-copy-undone')}`
 const MODEL_PATH = '/var/lib/private-ai/models/qwen.gguf'
 const MMPROJ_PATH = '/var/lib/private-ai/models/mmproj.gguf'
 const SHARED_PATH = '/var/lib/private-ai/models/shared.gguf'
@@ -213,7 +215,7 @@ function deletesOf(bff: ReturnType<typeof fakeBff>): string[] {
 async function openConfirm(main: HTMLElement, panel: HTMLElement) {
   press(offerButton(panel))
   return within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
 }
 
@@ -301,7 +303,7 @@ test('99b.8: a 409 model-profile-assigned on Delete (raced) shows the alert, and
   })
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+    name: COPY_GROUP,
   })
   press(within(group).getByRole('button', { name: en('confirm-delete') }))
   const alert = await within(panel).findByRole('alert')
@@ -351,7 +353,7 @@ test('99b.8: a 5xx on Delete shows the generic alert, closes the confirm and lea
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+        name: COPY_GROUP,
       }),
     ).toBeNull(),
   )
@@ -445,7 +447,7 @@ test('99b.6: Cancel closes the confirm and returns focus to the offer button', a
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+        name: COPY_GROUP,
       }),
     ).toBeNull(),
   )
@@ -464,7 +466,7 @@ test('99b.6: Escape closes the confirm and returns focus to the offer button', a
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
+        name: COPY_GROUP,
       }),
     ).toBeNull(),
   )

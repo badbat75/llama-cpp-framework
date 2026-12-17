@@ -442,12 +442,16 @@ test('99.18: a done row reads the names and the model profiles again, and the fo
 
 // ── 99.19: the place kept for S8d8 is not drawn yet ─────────────────────
 
-test('99.19: a done row draws no button beside its links', async () => {
+test('99.19 (107.9): a done row draws no button beside its links but Dismiss', async () => {
   const { panel } = await finished({ profile: PROFILE_NEW })
   expect(statusOf(panel).textContent, 'the row shows').toBe(
     en('prepare-done', NAME),
   )
-  expect(within(panel).queryAllByRole('button')).toHaveLength(0)
+  expect(
+    within(panel)
+      .queryAllByRole('button')
+      .map((b) => b.textContent),
+  ).toEqual([en('download-dismiss')])
 })
 
 // ── 99.20: gone ─────────────────────────────────────────────────────────

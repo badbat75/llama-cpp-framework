@@ -492,6 +492,41 @@ const STRATA_STATES = [
       { selector: 'main section.download-panel a[href="#/profiles/model/strata-a"]', message: 'link to the profile' },
     ],
   },
+  // Brief 107b (107.9 to 107.12): Dismiss on the done row. The stub's done row names the configuration
+  // (shadowName, 107.13); the click takes the panel away and puts the focus on the page heading, and a
+  // round trip to the Instance profiles list does not draw the row again.
+  {
+    name: 'prepare-row-done-dismiss',
+    set: 'session=admin&engines=two&downloads=spdone',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel a[href="#/profiles/instance/strata-ip/models/a1b2c3d4"]', text: 'Qwen 27B' },
+      { selector: `main section.download-panel button.secondary:text-is("${S['download-dismiss'] ?? 'MISSING download-dismiss'}")` },
+    ],
+    opens: [
+      { click: `main section.download-panel button:text-is("${S['download-dismiss'] ?? 'MISSING download-dismiss'}")`, then: 'main h1:focus' },
+      { gone: 'main section.download-panel' },
+      { script: "location.hash = '#/profiles/instance'" },
+      { gone: 'main section.download-panel' },
+      { script: "location.hash = '#/profiles/model'" },
+      { click: 'main h1', then: 'main table' },
+      { gone: 'main section.download-panel' },
+    ],
+  },
+  {
+    name: 'prepare-row-done-dismiss-instance',
+    set: 'session=admin&engines=two&downloads=spdone',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: `main section.download-panel button.secondary:text-is("${S['download-dismiss'] ?? 'MISSING download-dismiss'}")` },
+    ],
+    opens: [
+      { click: `main section.download-panel button:text-is("${S['download-dismiss'] ?? 'MISSING download-dismiss'}")`, then: 'main h1:focus' },
+      { gone: 'main section.download-panel' },
+    ],
+  },
   // Brief 106b (106.10, 106.19): a Discard says its sentence in the instance page's status; a prepare
   // started from the Add form takes it away (the paragraph stays mounted, empty).
   {
@@ -2597,6 +2632,8 @@ const STATES = [
       // 106.16, 106.17: the question (up to its {0}) is in the group, and the offer sentence is gone.
       { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: `main section.download-panel div[role="group"] p:has-text("${S['prepare-copy-question']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-question'}")` },
       { gone: `main section.download-panel p:has-text("${S['prepare-copy-offer']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-offer'}")` },
+      // 107.7: the warning is its own strong line in the group.
+      { wait: `main section.download-panel div[role="group"] p > strong:text-is("${S['prepare-copy-undone'] ?? 'MISSING prepare-copy-undone'}")` },
     ],
   },
   {

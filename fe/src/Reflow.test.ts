@@ -331,6 +331,8 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.field-control > textarea = anywhere',
       // Brief 107a (107.2): a switch's hint in the prepare card breaks anywhere, so a long size text does not scroll at 320 px.
       '.strata-prepare .field-control > p = anywhere',
+      // Brief 107b (107.14): the configuration's name in the done row wraps anywhere.
+      '.download-panel a = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))
