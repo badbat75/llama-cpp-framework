@@ -143,7 +143,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ## Pitfalls
 - A test-only slice still needs `cargo clippy -p <crate> --all-targets -- -D warnings` in its report (an unused test binding broke pai-core's clippy on main, 0a8d4d81, fixed in c228bd42): ask the tester for it when no coder runs.
-- pai-core's `redirect_lint` scans every crate's tests (a `TempDir::keep` in pai-manager turned pai-core red, 66be66c5): a slice that touches temp dirs or the data-root redirect in any crate gets `cargo test -p pai-core redirect_lint` in its rerun.
+- pai-core's `redirect_lint` scans every crate's tests (a `TempDir::keep` in pai-manager turned pai-core red twice: 66be66c5, and 2b82ad9d's seam helper): EVERY Rust test slice, in any crate, ends with `cargo test -p pai-core` whole in the tester's rerun, named in the brief; a filtered pai-core run does not count.
 - A deploy is installed only when `xtask install` says `installed (reinstall)` and `/usr/libexec/private-ai/pai-manager` has the new time: a llama-server outside the services makes it stop with `ERROR: stop them first`, while the chained command still ends with the services active (2026-12-17).
 
 - A key added to a `checks.rs` key list (PLACEMENT_KEYS, the web lists) is also read by `pai-app`'s `ModelProfile` and `render_section`: brief the tester and coder for `pai-app` too, or the full suite reds after the commit (brief 94, 49f6f740).

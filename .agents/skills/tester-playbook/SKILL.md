@@ -113,6 +113,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
 
 ## Pitfalls
+- `TempDir::keep()` anywhere in any crate's tests turns pai-core's `redirect_lint` red: hand paths that exist nowhere (`fakes::handed`) or hold the TempDir; after any Rust test edit run `cargo test -p pai-core` whole.
 - A bare `setTimeout(0)` flush before an absence or "answer landed" assertion flakes under load: wait with `quiet(bff)` (real time only: never under `vi.useFakeTimers()`, and it times out on a page that polls; there use a bounded `advanceTimersByTimeAsync` loop).
 - A shell-script fake that must leave no process behind `exec`s its long command (`exec sleep 120`): killing the `sh` leaves its child running.
 - A long rerun: one background script that runs every command in turn and writes one done marker, waited on with ONE bounded wait; a monitor or a wait per command left about 50 task entries in the coordinator's list (2026-12-08). Kill by PID, never `pkill -f` (it matches the calling shell).
