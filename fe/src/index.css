@@ -2327,6 +2327,13 @@ fieldset.field > .notice + .section-save {
   margin-top: calc(-1 * var(--space-1));
 }
 
+/* The Strata note under the Engine radios (107.17): it takes the whole control row. */
+.field-control > .field-hint {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 @media (min-width: 45em) {
   .field {
     grid-template-columns: minmax(0, min(15.5rem, 45%)) minmax(0, 1fr);

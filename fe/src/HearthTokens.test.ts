@@ -838,6 +838,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.confirm-group > .notice:has(> code) > span: min-width: 0',
     '.field-control a: min-width: 0',
     '.full-value: min-width: 0',
+    // Brief 107 (107.17): the Strata note is a flex item of the Engine control row and shrinks below its content.
+    '.field-control > .field-hint: min-width: 0',
     '.field-label: min-height: var(--control-h)',
     // H11a.9 (brief 08-hearth-h10-h11), generalised to every card by 23 K.2:
     // the toggle's touch-target floor, a floor and not a box.

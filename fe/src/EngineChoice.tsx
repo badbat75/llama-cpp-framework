@@ -12,6 +12,7 @@ export function EngineRadios({
   ids,
   engine,
   onEngine,
+  note,
 }: {
   /** The form's id: the radios share one name, and the ids hang off it. */
   id: string
@@ -19,9 +20,17 @@ export function EngineRadios({
   ids: string[]
   engine: string
   onEngine: (engine: string) => void
+  /** A hint drawn after the radios, naming the fieldset's description (107.17). */
+  note?: string | undefined
 }) {
   return (
-    <fieldset className="field" aria-labelledby={`${id}-engine-label`}>
+    <fieldset
+      className="field"
+      aria-labelledby={`${id}-engine-label`}
+      {...(note === undefined
+        ? {}
+        : { 'aria-describedby': `${id}-engine-note` })}
+    >
       <legend>
         <span className="field-label" id={`${id}-engine-label`}>
           {t('create-engine')}
@@ -40,6 +49,11 @@ export function EngineRadios({
             {engineName(one)}
           </label>
         ))}
+        {note !== undefined && (
+          <p className="field-hint" id={`${id}-engine-note`}>
+            {note}
+          </p>
+        )}
       </div>
     </fieldset>
   )

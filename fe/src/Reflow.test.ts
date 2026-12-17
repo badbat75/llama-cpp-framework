@@ -248,6 +248,8 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.full-value = anywhere',
       '.hf-code strong = anywhere',
       '.hf-quants .field-control > p = anywhere',
+      // Brief 107 (107.17): the Strata note in the Engine control column wraps anywhere.
+      '.field-control > .field-hint = anywhere',
       '.assets dd = anywhere',
       // Amended by 60 CU.9: the client base URL's span breaks anywhere in the
       // Address row's dd at 320 px and at 200 % text.

@@ -659,6 +659,7 @@ function NewProfileForm({
             ids={engines.ids}
             engine={engine}
             onEngine={chooseEngine}
+            note={strata ? t('model-profile-strata-note') : undefined}
           />
         )}
         {/* One radio asks no question: Strata with nothing to copy has no
@@ -708,7 +709,6 @@ function NewProfileForm({
             </div>
           </fieldset>
         )}
-        {strata && <p className="note">{t('model-profile-strata-note')}</p>}
         {!strata && (
           <ModelSourceFields
             ctl={ctl}

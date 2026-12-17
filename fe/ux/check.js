@@ -136,6 +136,8 @@ const FAILURE_CODE = S['instance-failure']?.replace(
 // `default`), and the entry page's route: the page the placement cards moved to
 // (brief 26, 26.10, the states `instance-profile-entry`,
 // `model-profile-blocks` and `model-profile-placement` of this check).
+// The Strata note's first words (107.19), the marker and the probe's text.
+const NEW_ENGINE_NOTE = S['model-profile-strata-note']?.slice(0, 20)
 const ENTRY_PROFILE = 'default'
 const ENTRY_SERVER = 'default'
 const ENTRY = `#/profiles/instance/${ENTRY_PROFILE}/models/${MODEL_PROFILE_ID}`
@@ -223,12 +225,14 @@ const STRATA_STATES = [
   },
   {
     name: 'model-profiles-new-engine',
+    probe: 'strata-note-geometry',
     set: 'session=admin&engines=two',
     hash: '#/profiles/model',
     expect: [{ selector: '#page-heading' }],
     opens: [
       { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
-      { click: 'main form label:text-is("Strata") input', then: 'main form label:text-is("Strata") input:checked' },
+      // 107.19: the note's marker is the `then` of the click that draws it (an expect runs before the opens).
+      { click: 'main form label:text-is("Strata") input', then: `main form fieldset:has(> legend :text-is("Engine")) .field-hint:has-text("${NEW_ENGINE_NOTE}")` },
       // 106.21, 106.23: the stub's default model list has no Strata row, so no Start from.
       { gone: 'main form fieldset:has(> legend :text-is("Start from"))' },
     ],
@@ -9199,7 +9203,33 @@ async function prepareCardGeometry(page, width) {
   }, width)
 }
 
+/** Brief 107.19: the Strata note sits in the Engine fieldset's control column: its left equals the
+ *  radios' left at 1280 px (1 px), its top is below the last radio's bottom, it is not a direct child of the
+ *  form (`form > p.note` count 0), and no sideways scroll at 320 px. */
+async function strataNoteGeometry(page, width) {
+  return page.evaluate(([w, words]) => {
+    const found = []
+    const form = document.querySelector('main form')
+    const fs = [...document.querySelectorAll('main form fieldset')].find((f) => f.querySelector(':scope > legend')?.textContent.trim() === 'Engine')
+    const note = fs && [...fs.querySelectorAll('.field-hint')].find((p) => p.textContent.includes(words))
+    if (!form || !note) return [`strata note: not inside the Engine fieldset as .field-hint at ${w} px (107.17)`]
+    if ([...form.querySelectorAll(':scope > p.note')].some((p) => p.textContent.includes(words))) found.push(`strata note: a form > p.note holds the note at ${w} px (107.17)`)
+    if (note.parentElement === form) found.push(`strata note: a direct child of the form at ${w} px (107.17)`)
+    const radios = [...fs.querySelectorAll('input[type=radio]')]
+    const last = radios[radios.length - 1].closest('label').getBoundingClientRect()
+    const first = radios[0].closest('label').getBoundingClientRect()
+    const n = note.getBoundingClientRect()
+    const r = (x) => Math.round(x * 10) / 10
+    if (n.top < last.bottom - 1) found.push(`strata note: top ${r(n.top)} px is above the last radio bottom ${r(last.bottom)} px at ${w} px (107.19)`)
+    if (w >= 1280 && Math.abs(n.left - first.left) > 1) found.push(`strata note: left ${r(n.left)} px, radios left ${r(first.left)} px at ${w} px (107.17)`)
+    if (w <= 320 && document.documentElement.scrollWidth !== document.documentElement.clientWidth)
+      found.push(`strata note: sideways scroll at ${w} px (107.17)`)
+    return found
+  }, [width, NEW_ENGINE_NOTE])
+}
+
 const PROBES = {
+  'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-switch': instanceProfileSwitch,

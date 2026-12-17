@@ -170,8 +170,7 @@ the user just made, so it belongs under that choice, in the control column.
   the Start from fieldset is absent: the note is still under the Engine radios and the Create button follows.
 - **107.19 The UX check (107c).** `model-profiles-new-engine` (Strata checked) additionally asserts: the note's left
   equals the Engine radios' left at 1280 px (within 1 px), the note's top is below the last radio's bottom, and the note
-  is not a direct child of the form (`form > p.note` count 0, `fieldset:has(> legend :text-is("Engine")) .field-hint`
-  with the note's words, via `S['model-profile-strata-note']?.slice(0, 20)`). 1280 and 320 px, light and dark, three
+  is not a direct child of the form (no `form > p.note` holds the Strata note's words: the form's own intro `model-profiles-new-note` is a direct `p.note` and stays, so a bare count of 0 would fail on correct code; `fieldset:has(> legend :text-is("Engine")) .field-hint` holds the note's words, via `S['model-profile-strata-note']?.slice(0, 20)`). 1280 and 320 px, light and dark, three
   browsers, axe clean. Unit: with llama.cpp checked the note is absent; after switching to Strata and back it comes and
   goes; the focus stays on the engine radio (106.21).
 
