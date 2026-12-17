@@ -158,6 +158,12 @@ the record of `instances.ini` carries, as the manager spells it, `null` when the
 names none. It comes from the same `Instances` call as the port and the tags, so a row the manager
 does not answer is listed with `null` and never fails the list.
 
+**102 (`fe/briefs/102-strata-instances.md`, 102.B1).** The list holds every `Instances` row, llama.cpp's first
+and then Strata's, and **`engine`** is each row's own value: `"llama.cpp"` or `"strata"` (llama.cpp's when the
+manager answers no row for the id). A Strata row's id is accepted by the instance write routes and the run verbs;
+`GET` and `PUT /api/instances/{id}/server` answer 404 `client-no-instance` for it (its profile is not llama.cpp's
+`server@<profile>.ini`, ARCHITECTURE.md "S6d decisions" 5).
+
 **16 (bff slice 16, served at e262708).** Each item gains **`removable`**: `true` for every instance,
 `false` for `default`, the id the removal refuses. It is the bff's own rule on the id (`removable` in
 `crates/bff/src/instances.rs`), not a manager read, so every row carries a boolean, whatever its

@@ -1085,9 +1085,11 @@ async fn version(
 /// `GET /api/instances`: `[{"id", "label", "engine", "serverProfile", "state",
 /// "port", "tags", "instanceTags", "boot", "removable", "instanceProfile",
 /// "hostname", "bind", "dynamicPort", "urls", "converged", "reason",
-/// "pendingRestart", "failure"}]` in the manager's order, to a
-/// signed-in reader, or
-/// `{"key": <strings key>, "args": []}`, never the manager's detail. The
+/// "pendingRestart", "failure"}]` in the manager's order (llama.cpp's ids
+/// first, the rows of the other engines after), to a signed-in reader, or
+/// `{"key": <strings key>, "args": []}`, never the manager's detail. `engine`
+/// is the row's own engine, `"llama.cpp"` or `"strata"`, and llama.cpp's when
+/// the manager answers no row for the id. The
 /// manager's row of the instance carries the server profile it runs, named as
 /// the manager names it (`serverProfile`, `null` when the row names none: the
 /// page shows which `server@<profile>.ini` the instance reads), its `label`
@@ -1148,8 +1150,15 @@ async fn instances(
     let ask = tokio::task::spawn_blocking(
         move || -> Result<(Vec<serde_json::Value>, Vec<String>), ClientError> {
             let client = list_connect(None)?;
-            let ids = client.list_instances()?;
+            let mut ids = client.list_instances()?;
             let rows = client.instances().unwrap_or_default();
+            // The bus names llama.cpp's ids only (ARCHITECTURE.md "S6d decisions" 2): the
+            // rows of every other engine follow them, in the rows' order.
+            for row in &rows {
+                if !ids.contains(&row.id) {
+                    ids.push(row.id.clone());
+                }
+            }
             let mut list = Vec::new();
             // BLs4: the ids whose state is `failed`, collected for the reason
             // reads; their rows carry `failure: null` until the reads answer.
@@ -1164,7 +1173,7 @@ async fn instances(
                         list.push(serde_json::json!({
                         "id": id,
                         "label": row.and_then(|row| row.label.clone()),
-                        "engine": ENGINE_LLAMA_CPP,
+                        "engine": row.map_or_else(|| ENGINE_LLAMA_CPP.to_string(), |row| row.engine.clone()),
                         "serverProfile": row.and_then(|row| row.server_profile.clone()),
                         "state": state.name(),
                         "port": row.map_or(0, |row| row.port),

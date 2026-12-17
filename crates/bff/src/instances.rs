@@ -427,8 +427,17 @@ async fn write_affected(
         // The record's spelling of the id, not the path's: the manager's verbs
         // read `instances.ini` by the name it wrote, and a call carrying the
         // path's spelling acts on no instance.
-        let Some(known) = client
-            .list_instances()?
+        // The bus's list names llama.cpp's ids only (S6d decision 2): the rows
+        // of every engine are the full record, read after it.
+        let mut known_ids = client.list_instances()?;
+        known_ids.extend(
+            client
+                .instances()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| row.id),
+        );
+        let Some(known) = known_ids
             .into_iter()
             .find(|known| known.eq_ignore_ascii_case(&id))
         else {

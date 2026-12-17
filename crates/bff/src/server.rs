@@ -6,7 +6,7 @@
 
 use crate::origin::body_refusal;
 use crate::session::{error, json_body, Sessions};
-use crate::Connect;
+use crate::{Connect, ENGINE_LLAMA_CPP};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::{ClientError, InstanceState, ManagerClient, ManagerFile};
@@ -74,14 +74,16 @@ pub(crate) async fn read(
 /// The manager's name of the instance `id`'s server file: the server profile
 /// the record names for it, `server@<server_profile>.ini`. `Instances()` is
 /// the only source of the name: the file named after the id is no file the
-/// instance reads, so it is never opened. An id the record does not list, and
-/// a section naming no profile, are [`ClientError::NoInstance`]; a record that
-/// cannot be read is the manager's own news, its error as it is.
+/// instance reads, so it is never opened. An id the record does not list, a
+/// row of another engine (its profile is not llama.cpp's file, ARCHITECTURE.md
+/// "S6d decisions" 5), and a section naming no profile, are
+/// [`ClientError::NoInstance`]; a record that cannot be read is the manager's
+/// own news, its error as it is.
 fn profile_file(client: &dyn ManagerClient, id: &str) -> Result<String, ClientError> {
     let profile = client
         .instances()?
         .into_iter()
-        .find(|row| row.id == id)
+        .find(|row| row.id == id && row.engine == ENGINE_LLAMA_CPP)
         .and_then(|row| row.server_profile)
         .ok_or(ClientError::NoInstance)?;
     Ok(format!("server@{profile}.ini"))
