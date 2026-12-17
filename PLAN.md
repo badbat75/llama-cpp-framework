@@ -114,6 +114,21 @@ proposal is a "(listed)" suffix on the listed options of the add form's select, 
 staying selectable, reusing the UI's own "listed" word. Advice 2 became step 25 (the user's
 screenshot of the live dead end, 2026-12-15); advice 1 still waits.
 
+### 35. Download defects the user met on 2026-12-17
+
+- `pai model-profile download` runs llama.cpp's downloader as the calling user, while the web UI's download runs as
+  `private-ai` through the manager; both stage in `<ModelsDir>/.hf-staging`. On this node that folder (and its `.locks`)
+  was `root:root` 755 from 2026-11-30, so the CLI failed: the downloader cannot write `refs/main`, still logs "download
+  completed successfully", and `pai` reports a missing file. Fixed by hand (coordinator, 2026-12-17: `private-ai:pai`,
+  `g+ws`). To do: decide whether the CLI download goes through the manager (CM9's pattern) or the staging folder is
+  made group-writable by the manager at start; and say "the staging folder is not writable" instead of the misleading
+  answer. Done when a CLI download and a web UI download both succeed on a fresh models folder, pinned by a test.
+- The quantization list's fit estimate counts five GPUs on this node: the Ryzen iGPU (Vulkan0, first) and the two
+  R9700s twice (Vulkan1-2 and ROCm0-1). It should count each card once and leave out an integrated GPU, or say why not.
+- Strata prepares only the builds of its own catalog (Unsloth UD-*, ISTA-DASLab, SC117 and UkisAI GSQ-RCO): the
+  ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
+  `can_start` false and nothing missing. The card says it cannot start; whether to tell why is the designer's call.
+
 ### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
 
 The user kept CM9 as a planned step. Today the command deletes the linked files in the client, as the
