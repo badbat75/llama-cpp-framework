@@ -30,6 +30,7 @@ pub mod settings;
 pub mod sha256;
 pub mod slot_state;
 pub mod startup;
+pub mod strata_import;
 pub mod tensor_override;
 
 #[cfg(test)]

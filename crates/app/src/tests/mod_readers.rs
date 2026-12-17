@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// Every `pub mod` of `pai-app` that has a reader: what GR2 leaves in `lib.rs`.
 /// A module added to `lib.rs` must be added here, and a module whose reader
 /// goes goes out of both.
-const KEPT: [&str; 22] = [
+const KEPT: [&str; 23] = [
     "bench",
     "devices",
     "gguf",
@@ -41,6 +41,7 @@ const KEPT: [&str; 22] = [
     "sha256",
     "slot_state",
     "startup",
+    "strata_import",
     "tensor_override",
 ];
 

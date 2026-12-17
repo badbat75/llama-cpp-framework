@@ -1009,8 +1009,8 @@ strata-files-missing = "Strata lists a file of this build as missing: download i
 strata-discard-unsafe = "The Strata partials of this download are not removed: their folder is a link or nested too deep to walk safely, so the row stays listed"
 # A model profile that names `expert-profile-save` cannot also have the Shadow learn the expert profile (`expert-profile-learn = on`): one writer of the learnt file. Remove one of the two.
 strata-expert-profile-save-twice = "The model profile sets expert-profile-save, and this Shadow learns the expert profile too: only one may write it, so remove expert-profile-save from the model profile or set expert-profile-learn to off"
-# The conf or the run config of `pai strata import` cannot be read by this account: {0} is its path.
-strata-import-read = "The file {0} cannot be read by this account: nothing was imported"
+# The conf or the run config of `pai strata import` cannot be read by this account, or the conf is over its 64 KiB cap: {0} is its path.
+strata-import-read = "The file {0} cannot be read by this account, or is over its size cap: nothing was imported"
 # The conf's PROFILE is not an absolute path to a regular file: {0} is the path as written.
 strata-import-profile = "The PROFILE {0} is not an absolute path to a regular file: nothing was imported"
 # The conf names no PROFILE: the import takes only a conf that runs a run config.
@@ -1027,3 +1027,28 @@ strata-import-exe = "The run config's `{0}` is neither `.../shapes/<shape>/engin
 strata-import-twice = "{0} is set twice (by two flags, or by an environment variable and its flag): only one may set it, so nothing was imported"
 # The conf's BACKEND and the run config's backend name two different backends.
 strata-import-backend = "The conf's BACKEND and the run config's backend differ: name one backend, so nothing was imported"
+# `pai strata import`'s report: the kind of each object made, {0} of `strata-import-made`.
+strata-import-kind-server = "server profile"
+strata-import-kind-model = "model profile"
+strata-import-kind-profile = "instance profile"
+# An object the import made: {0} its kind, {1} the served name, {2} the id the manager drew.
+strata-import-made = "{0} {1} made, id {2}"
+# The instance the import made: {0} its id, {1} the port the manager drew for it.
+strata-import-instance = "instance {0} made on port {1}, not started"
+# A key of the conf or the run config that is not carried: {0} is its name, one text per reason.
+strata-import-dropped-api-key = "{0} is not carried: the gateway holds the keys"
+strata-import-dropped-address = "{0} is not carried: the instance listens on localhost, on a port the manager draws"
+strata-import-dropped-log = "{0} is not carried: the instance writes its own engine log"
+strata-import-dropped-derived = "{0} is not carried: the render derives it from the install and the profile"
+strata-import-dropped-learnt-state = "{0} is not carried: the Shadow learns into the instance's own folder"
+# A file the profile names outside the node's models folder: {0} is its path, which stays where it is.
+strata-import-outside = "{0} is outside the node's models folder: it stays where it is, and the profile names it"
+# The undo after a failure removed every object made before it.
+strata-import-undone = "the objects made before the failure were removed"
+# The server file the manager made for the import came back with its API key withheld: {0} is its name. Nothing is written to it.
+strata-import-withheld = "The server file {0} came back with its API key withheld, so nothing is written to it: nothing was imported"
+strata-import-undo-failed = "an undo failed, so the objects still made stay: {0}"
+# An object the undo could not remove: {0} is its kind, {1} its id.
+strata-import-left = "{0} {1} is left in the manager: delete it by hand"
+# A conf switch (ANSWER_ROOM, REASONING_CLOSE_RETRY) that is neither on nor off: {0} is the key's name, never its value.
+strata-import-switch = "{0} takes on or off: nothing was imported"

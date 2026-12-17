@@ -843,6 +843,94 @@ impl Backend {
         }
     }
 
+    /// The node's models folder the manager names (`ModelsDir()`): `""` when none is set.
+    pub fn models_dir(&self) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.models_dir(),
+        }
+    }
+
+    /// The file `name` the manager holds, as it answers it (`None` when it holds none).
+    pub fn read_file(
+        &self,
+        name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.read_file(name),
+        }
+    }
+
+    /// Writes `contents` to the file `name` when the manager still holds `expected` there.
+    pub fn write_file_if(
+        &self,
+        name: &str,
+        contents: &str,
+        expected: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.write_file_if(name, contents, expected),
+        }
+    }
+
+    /// Creates the server profile `name` of `engine`, or a copy of `from`; answers the id the manager drew.
+    pub fn create_server_profile_named(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.create_server_profile_named(engine, name, from),
+        }
+    }
+
+    /// Removes the server profile `profile` of `engine`.
+    pub fn delete_server_profile(&self, engine: &str, profile: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.delete_server_profile(engine, profile),
+        }
+    }
+
+    /// Creates the model profile `name` of `engine` with `values`, or a copy of `from`; answers its id.
+    pub fn create_model_profile_in_engine(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m
+                .client()?
+                .create_model_profile_in_engine(engine, name, from, values),
+        }
+    }
+
+    /// Creates the instance of `instance_profile` labelled `label` on `hostname` and `port` (0 draws
+    /// one); answers its id and the port it listens on.
+    pub fn create_instance(
+        &self,
+        engine: &str,
+        instance_profile: &str,
+        label: &str,
+        hostname: &str,
+        port: u16,
+    ) -> Result<(String, u16), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => {
+                m.client()?
+                    .create_instance(engine, instance_profile, label, hostname, port)
+            }
+        }
+    }
+
     /// The instances of the manager's record, each with its label, the instance
     /// profile it runs, its address and its convergence states (IP7e). `Direct`
     /// has no record: its one instance is the per-user server profile.

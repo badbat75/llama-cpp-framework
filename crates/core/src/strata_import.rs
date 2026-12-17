@@ -2,7 +2,7 @@
 //! and its `PROFILE` run config become a server profile, a model profile and a Shadow. Pure: the two
 //! texts in, the key lists out.
 
-use crate::checks::{self, Refusal};
+use crate::checks::Refusal;
 use crate::strata_cfg::{self, FLAGS, FLAGS_AFTER, FLAGS_LAST, SAMPLING};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -165,11 +165,14 @@ fn switch_word(text: &str) -> String {
     }
 }
 
-/// A conf switch: `on` or `off` in any letter case, written lower-case. Anything else is S5's
-/// `not-one-of`, naming the key (the switch holds no secret).
+/// A conf switch: `on` or `off` in any letter case, written lower-case. Anything else is refused by
+/// its key alone: the value is not echoed, since a mistyped switch may be a secret.
 fn conf_switch(key: &str, text: &str) -> Result<String, Refusal> {
     let lower = text.to_ascii_lowercase();
-    checks::one_of(key, &lower, &["on", "off"]).map(|()| lower)
+    match lower.as_str() {
+        "on" | "off" => Ok(lower),
+        _ => Err(refusal("strata-import-switch", &[&key])),
+    }
 }
 
 /// A switch of the run config: a boolean or a string.
@@ -224,8 +227,9 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
         if let Some(name) = key.strip_prefix("ENV_") {
             conf_env.insert(name.to_string(), value);
         } else if CONF_KEYS.contains(&key.as_str()) {
-            // An empty value is unset, as in strata-start's `if conf.get(KEY)`.
+            // An empty value is unset, as in strata-start's `if conf.get(KEY)`: it clears an earlier line too.
             if value.is_empty() {
+                conf_map.remove(&key);
                 continue;
             }
             match key.as_str() {
@@ -506,6 +510,21 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
     out.model = model;
     out.shadow = shadow;
     Ok(out)
+}
+
+/// The `PROFILE` the conf names, the last one it holds as `import` reads it: the path of the run
+/// config. `strata-import-no-profile` when the conf names none, or an empty one.
+pub fn profile_of(conf: &str) -> Result<String, Refusal> {
+    let mut profile = None;
+    for (key, value) in conf_pairs(conf, &mut Vec::new())? {
+        if key == "PROFILE" {
+            profile = Some(value);
+        }
+    }
+    match profile {
+        Some(path) if !path.is_empty() => Ok(path),
+        _ => Err(refusal("strata-import-no-profile", &[])),
+    }
 }
 
 #[cfg(test)]

@@ -10346,3 +10346,21 @@ fn dl1_r12_a_done_job_without_a_profile_names_the_entry_it_did_not_change() {
         },
     );
 }
+
+// ── pai strata import (S8c) ─────────────────────────────────────────
+// The command reads one conf path; the parse is pinned on the words, the types come with the wiring.
+
+/// `pai strata import <conf>` parses, with the conf path it was given; the command takes no
+/// other argument, so a bare `import` is a usage error.
+#[test]
+fn strata_import_parses_its_conf_path() {
+    let cli = Cli::try_parse_from(["pai", "strata", "import", "/srv/strata/strata.conf"])
+        .expect("pai strata import <conf> parses");
+    let shown = format!("{:?}", cli.command);
+    assert!(shown.contains("Strata"), "{shown}");
+    assert!(shown.contains("/srv/strata/strata.conf"), "{shown}");
+    assert!(
+        Cli::try_parse_from(["pai", "strata", "import"]).is_err(),
+        "a conf path is required"
+    );
+}

@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 
 use crate::server_control::{self, ConfigFile};
-use crate::{bench, model_profiles, server_cfg, strings};
+use crate::{bench, model_profiles, server_cfg, strata_import, strings};
 
 // ── Command definitions (clap) ───────────────────────────────────────────
 
@@ -57,6 +57,9 @@ pub enum Command {
         /// `on` or `off`.
         on_off: Option<String>,
     },
+    /// Strata's own configuration, brought into the manager's profiles (Linux).
+    #[command(subcommand)]
+    Strata(StrataCmd),
     /// The framework's own settings of this node: shown and written.
     #[command(subcommand)]
     Node(NodeCmd),
@@ -71,6 +74,17 @@ pub enum KeyCmd {
     List,
     /// Delete the key of `id`.
     Delete { id: String },
+}
+
+/// Strata's own commands: its hand-made conf brought into the manager's profiles.
+#[derive(Subcommand, Debug)]
+pub enum StrataCmd {
+    /// Import a strata.conf and the run config its PROFILE names: makes a server profile, a model
+    /// profile, an instance profile with its Shadow, and an instance that is not started.
+    Import {
+        /// The conf to import, such as /opt/strata-hip/bin/strata.conf.
+        conf: String,
+    },
 }
 
 /// The framework's own settings (NS4b): the manager reads and writes them, the
@@ -1055,6 +1069,7 @@ fn run_command(command: Command) -> Result<()> {
         Command::Key(c) => run_key(c),
         Command::Gateway { on_off } => run_gateway(on_off),
         Command::Node(c) => run_node(c),
+        Command::Strata(c) => run_strata(c),
         Command::Web => crate::web::run_web(),
     }
 }
@@ -3455,6 +3470,31 @@ fn address_text(host: Option<&str>, port: u16) -> String {
     match host {
         Some(h) if !h.is_empty() => format!("{h}:{port}"),
         _ => port.to_string(),
+    }
+}
+
+/// `pai strata`: the import prints what it made and dropped, or refuses with what it undid.
+fn run_strata(c: StrataCmd) -> Result<()> {
+    match c {
+        StrataCmd::Import { conf } => {
+            if !cfg!(target_os = "linux") {
+                return Err(refused(pai_core::client::ClientError::Invalid(
+                    pai_core::checks::Refusal {
+                        key: "not-on-this-os",
+                        values: Vec::new(),
+                    },
+                )));
+            }
+            match strata_import::import(std::path::Path::new(&conf)) {
+                Ok(lines) => {
+                    for line in lines {
+                        println!("{line}");
+                    }
+                    Ok(())
+                }
+                Err(lines) => bail!("{}", lines.join("\n")),
+            }
+        }
     }
 }
 

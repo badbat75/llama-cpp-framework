@@ -794,3 +794,35 @@ fn strata_import_39_an_unknown_run_config_value_is_not_in_the_refusal() {
     let refusal = refused(&conf_text(), &run);
     assert_refusal(&refusal, "strata-import-key", "mystery_option", &[SENTINEL]);
 }
+
+/// S8c carried from the S8b review: a conf switch that is neither on nor off is refused without
+/// its value (a sentinel): the refusal names the key, and no field of it holds the value.
+#[test]
+fn strata_import_40_a_conf_switch_value_is_not_echoed_in_the_refusal() {
+    const SWITCH_SENTINEL: &str = "SWITCH-SENTINEL-7731";
+    let refusal = refused(&conf_set("ANSWER_ROOM", SWITCH_SENTINEL), &run_config());
+    assert!(
+        refusal.values.iter().any(|v| v.contains("ANSWER_ROOM")),
+        "the refusal names ANSWER_ROOM: {refusal:?}"
+    );
+    assert_eq!(refusal.key, "strata-import-switch", "{refusal:?}");
+    let shown = format!("{refusal:?}").to_ascii_lowercase();
+    assert!(
+        !shown.contains(&SWITCH_SENTINEL.to_ascii_lowercase()),
+        "the refusal echoes the switch's value: {refusal:?}"
+    );
+}
+
+/// S8c carried from the S8b review: `ANSWER_ROOM=on` followed later by an empty `ANSWER_ROOM=`
+/// leaves the key unset, so the run config's switch (`off`) applies, as strata-start's dict does.
+#[test]
+fn strata_import_41_an_empty_line_after_a_value_unsets_it() {
+    let conf = format!("{}ANSWER_ROOM=\n", conf_set("ANSWER_ROOM", "on"));
+    let imported = import_ok(&conf, &run_config());
+    assert_eq!(
+        imported.server.get("AnswerRoom").map(String::as_str),
+        Some("off"),
+        "the earlier `on` must not survive the empty line: {:?}",
+        imported.server
+    );
+}

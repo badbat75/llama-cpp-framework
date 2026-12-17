@@ -335,14 +335,10 @@ pub fn check_write_path(key: &str, value: &str, folders: &[&Path]) -> Result<(),
     }
 }
 
-/// The `[Server]` section of a Strata server profile, checked: its keys, its values, and the
-/// backend it runs. `installed` names the backend packages on the node.
-pub fn server_from_ini(text: &str, installed: &[&str]) -> Result<StrataServer, Refusal> {
-    let keys = ini::parse_sections(text)
-        .into_iter()
-        .find(|section| section.id == "Server")
-        .map(|section| section.keys)
-        .unwrap_or_default();
+/// The `[Server]` values of a Strata server profile, each judged: its keys and their values, not its
+/// backend (`server_from_ini` resolves that against the installed packages).
+pub fn server_values(text: &str) -> Result<StrataServer, Refusal> {
+    let keys = server_keys(text);
     let mut server = StrataServer::default();
     for (key, value) in &keys {
         check_server_key(key)?;
@@ -370,6 +366,14 @@ pub fn server_from_ini(text: &str, installed: &[&str]) -> Result<StrataServer, R
             _ => {}
         }
     }
+    Ok(server)
+}
+
+/// The `[Server]` section of a Strata server profile, checked: its keys, its values, and the
+/// backend it runs. `installed` names the backend packages on the node.
+pub fn server_from_ini(text: &str, installed: &[&str]) -> Result<StrataServer, Refusal> {
+    let keys = server_keys(text);
+    let mut server = server_values(text)?;
     server.backend = match keys.get("Backend") {
         Some(named) if installed.contains(&named.as_str()) => named.clone(),
         Some(named) => return Err(refusal("strata-backend-not-installed", &[&named])),
@@ -384,6 +388,15 @@ pub fn server_from_ini(text: &str, installed: &[&str]) -> Result<StrataServer, R
         },
     };
     Ok(server)
+}
+
+/// The keys of the `[Server]` section of a server profile text.
+fn server_keys(text: &str) -> std::collections::BTreeMap<String, String> {
+    ini::parse_sections(text)
+        .into_iter()
+        .find(|section| section.id == "Server")
+        .map(|section| section.keys)
+        .unwrap_or_default()
 }
 
 /// At most one Shadow is switched on in a Strata instance profile.

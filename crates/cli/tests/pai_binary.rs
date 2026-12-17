@@ -84,6 +84,7 @@ fn help_lists_the_commands_and_no_gui() {
             "config",
             "key",
             "gateway",
+            "strata",
             "node",
             "help"
         ],
@@ -230,5 +231,22 @@ fn pai_moves_the_old_tree_at_start() {
     assert!(
         !old.exists(),
         "the old tree is removed once the new one is complete"
+    );
+}
+
+/// `pai strata import` with a conf that does not exist fails before it reaches the manager, and says
+/// which path it could not read.
+#[test]
+fn strata_import_of_a_missing_conf_fails_and_names_the_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let missing = dir.path().join("absent-strata.conf");
+    let path = missing.display().to_string();
+    let r = pai(dir.path(), &["strata", "import", &path]);
+    assert_ne!(r.code, Some(0), "stdout: {} stderr: {}", r.stdout, r.stderr);
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains(&path),
+        "stdout: {} stderr: {}",
+        r.stdout,
+        r.stderr
     );
 }

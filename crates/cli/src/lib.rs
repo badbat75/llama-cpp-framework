@@ -5,7 +5,7 @@
 // (`crate::paths`, `crate::model_profiles`, ...).
 use pai_app::{
     bench, devices, hf, hf_fit, linked_files, model_profiles, runstate, server_cfg, server_control,
-    settings, slot_state,
+    settings, slot_state, strata_import,
 };
 pub use pai_app::{migration, strings};
 use pai_core::paths;

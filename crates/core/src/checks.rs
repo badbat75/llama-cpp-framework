@@ -161,6 +161,8 @@ pub const KEYS: &[&str] = &[
     "strata-import-exe",
     "strata-import-twice",
     "strata-import-backend",
+    "strata-import-switch",
+    "strata-import-withheld",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -401,6 +403,8 @@ impl Refusal {
             "strata-import-exe" => strings::fill("strata-import-exe", &[&v(0)]),
             "strata-import-twice" => strings::fill("strata-import-twice", &[&v(0)]),
             "strata-import-backend" => strings::t("strata-import-backend"),
+            "strata-import-switch" => strings::fill("strata-import-switch", &[&v(0)]),
+            "strata-import-withheld" => strings::fill("strata-import-withheld", &[&v(0)]),
             other => other.to_string(),
         }
     }
