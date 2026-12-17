@@ -1492,6 +1492,11 @@ struct Ip7aServerRefused {
     /// The reads of `server@*` so far, counted on every one, refused or not.
     server_reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     refuse_after: Option<usize>,
+    /// The delete verbs asked, in order: `delete_model_profile:<id>` and
+    /// `delete_model_profile_with_files:<id>:<roles>:<even_if_shared>`.
+    calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// What the manager refuses a delete with, both verbs (`None`: it deletes).
+    refuse_delete: Option<pai_core::client::ClientError>,
 }
 
 impl Ip7aServerRefused {
@@ -1502,6 +1507,8 @@ impl Ip7aServerRefused {
             models_dir: Ok(String::new()),
             server_reads: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             refuse_after: None,
+            calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            refuse_delete: None,
         }
     }
 }
@@ -1555,6 +1562,13 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
         &self,
         profile: &str,
     ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete_model_profile:{profile}"));
+        if let Some(refusal) = &self.refuse_delete {
+            return Err(refusal.clone());
+        }
         // The section goes out of the served `models.ini`, as the manager removes it.
         let mut files = self.files.lock().unwrap();
         let text = files.get("models.ini").cloned().unwrap_or_default();
@@ -1562,6 +1576,37 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
             files.insert("models.ini".to_string(), rest);
         }
         Ok(pai_core::client::Affected::default())
+    }
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[pai_core::linked_files::Role],
+        even_if_shared: bool,
+    ) -> Result<pai_core::client::DeletedFiles, pai_core::client::ClientError> {
+        let words: Vec<&str> = roles
+            .iter()
+            .map(|r| pai_core::client::role_word(*r))
+            .collect();
+        self.calls.lock().unwrap().push(format!(
+            "delete_model_profile_with_files:{profile}:{}:{even_if_shared}",
+            words.join(",")
+        ));
+        if let Some(refusal) = &self.refuse_delete {
+            return Err(refusal.clone());
+        }
+        // The manager removes the section, then the files it was asked for; this
+        // fake removes the section only and reports no file, as a manager with
+        // nothing to delete would.
+        let mut files = self.files.lock().unwrap();
+        let text = files.get("models.ini").cloned().unwrap_or_default();
+        if let Some(rest) = pai_core::ini::text::delete_section(&text, profile) {
+            files.insert("models.ini".to_string(), rest);
+        }
+        Ok(pai_core::client::DeletedFiles {
+            outcome: pai_core::linked_files::Outcome::default(),
+            outside: Vec::new(),
+            kept: Vec::new(),
+        })
     }
     fn write_file(
         &self,
@@ -1876,21 +1921,29 @@ fn ip7a2_c_delete_phase() {
         format!("[ip7a]\nmodel = {}\n", model.display()),
     );
     let reads = std::sync::Arc::new(AtomicUsize::new(0));
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let client = Ip7aServerRefused {
         files,
         server_reads: reads.clone(),
         refuse_after: Some(1),
         models_dir: Ok(String::new()),
+        calls: calls.clone(),
+        refuse_delete: None,
     };
     ip7a_run(
         client,
         &["model-profile", "delete", "ip7a", "--delete-files", "all"],
     )
     .expect("the delete needs no second read of the server profile");
-    assert!(!model.exists(), "the picked file is gone");
+    // PLAN 26: under the manager the files verb deletes the files and the folders
+    // it empties; the client removes nothing, so the folder pin moved to the manager.
     assert!(
-        !models.join("models").join("org").exists(),
-        "the folders pruned are the profile's ModelsDir's: {models:?}"
+        model.exists(),
+        "the client deletes no file: the manager's files verb does"
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:false".to_string()]
     );
     assert_eq!(
         reads.load(Ordering::SeqCst),
@@ -1926,6 +1979,8 @@ fn ip7a2_download_once_phase() {
         server_reads: reads.clone(),
         refuse_after: Some(1),
         models_dir: Ok(String::new()),
+        calls: Default::default(),
+        refuse_delete: None,
     };
     let r = ip7a_run(client, &["model-profile", "download", "org/Ip7a-GGUF"]);
     assert!(
@@ -1991,6 +2046,8 @@ fn f3a_client(
         server_reads: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         refuse_after: Some(1000),
         models_dir: answer,
+        calls: Default::default(),
+        refuse_delete: None,
     }
 }
 
@@ -2002,15 +2059,20 @@ fn f3a3_a_the_delete_prunes_under_the_managers_folder() {
     let (dir, files, model, _ini) = f3a_delete_fixture();
     let x = dir.path().join("x");
     let client = f3a_client(&files, Ok(x.display().to_string()));
+    let calls = client.calls.clone();
     ip7a_run(
         client,
         &["model-profile", "delete", "ip7a", "--delete-files", "all"],
     )
-    .expect("the delete runs on the manager's folder");
-    assert!(!model.exists(), "the picked file is gone");
+    .expect("the delete runs through the manager's files verb");
+    // PLAN 26: the manager prunes under its own ModelsDir; the client deletes nothing.
     assert!(
-        !x.join("models").join("org").exists(),
-        "the folders pruned are the manager's folder's: {x:?}"
+        model.exists(),
+        "the client deletes no file: the manager's files verb does"
+    );
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:false".to_string()]
     );
 }
 
@@ -2405,6 +2467,22 @@ impl pai_core::client::ManagerClient for Ip7dManager {
             return Err(e.clone());
         }
         Ok(self.affected.clone())
+    }
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        _roles: &[pai_core::linked_files::Role],
+        _even_if_shared: bool,
+    ) -> Result<pai_core::client::DeletedFiles, pai_core::client::ClientError> {
+        self.call(&format!("delete_model_profile_with_files {profile}"));
+        if let Some(e) = &self.fail_model_delete {
+            return Err(e.clone());
+        }
+        Ok(pai_core::client::DeletedFiles {
+            outcome: pai_core::linked_files::Outcome::default(),
+            outside: Vec::new(),
+            kept: Vec::new(),
+        })
     }
     fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
         Ok(false)
@@ -4881,11 +4959,16 @@ fn v4b_delete_by_name_prints_the_name_and_no_id() {
     assert!(!out.contains("abc12345"), "the id is printed:\n{out}");
 }
 
-/// V4b 15 (red): a delete refused for a shared file names the other profile by
-/// its name, not its id. The model is a real file in a tempdir, referenced by
-/// both profiles; the refusal leaves it on disk.
+/// V4b 15 (red): a delete refused for a shared file, under the manager, is the
+/// manager's refusal and never shows an id. The model is a real file in a tempdir,
+/// referenced by both profiles; the refusal leaves it on disk. The manager's words
+/// name the file, not the other profile (`model-profile-file-shared`).
 #[test]
 fn v4b_delete_refused_while_shared_names_the_other_profile() {
+    // PLAN 26: under the manager the manager judges sharing (its files verb answers
+    // `model-profile-file-shared` for the file another profile links); the client's
+    // own check runs only on Direct. The refusal reaches the user as the manager's
+    // words, names the shared file, and touches nothing.
     let dir = tempfile::tempdir().expect("tempdir");
     let shared = dir.path().join("shared.gguf");
     std::fs::write(&shared, b"gguf").expect("the shared file");
@@ -4893,26 +4976,35 @@ fn v4b_delete_refused_while_shared_names_the_other_profile() {
     let text = format!(
         "[abc12345]\ndisplay-name = Fast\nmodel = {file}\n\n[bbbbbbbb]\ndisplay-name = Other\nmodel = {file}\n"
     );
+    let refusal = pai_core::client::ClientError::Invalid(pai_core::checks::Refusal {
+        key: "model-profile-file-shared",
+        values: vec![file.to_string()],
+    });
     let c = Ip7dManager::new()
         .with_file("models.ini", &text)
-        .with_instances(vec![ip7e_row("default")]);
+        .with_instances(vec![ip7e_row("default")])
+        .refusing_model_delete(refusal.clone());
     let calls = c.calls.clone();
     let e = ip7d_run(
         c,
         &["model-profile", "delete", "Fast", "--delete-files", "all"],
     )
-    .expect_err("the file is shared");
+    .expect_err("the manager refuses the shared file");
     let t = format!("{e:#}");
-    assert!(t.contains("Other"), "{t}");
+    assert!(
+        t.contains(&refusal.text()),
+        "the manager's words reach the user: {t}"
+    );
     assert!(!t.contains("[bbbbbbbb]"), "the refusal prints the id: {t}");
     assert!(shared.exists(), "the refused delete removed the file");
     assert!(
-        !calls
+        calls
             .lock()
             .unwrap()
             .iter()
-            .any(|c| c.starts_with("delete_model_profile")),
-        "a shared file is refused before the manager is asked"
+            .any(|c| c == "delete_model_profile_with_files abc12345"),
+        "the manager's files verb is asked: {:?}",
+        calls.lock().unwrap()
     );
 }
 
@@ -9145,6 +9237,29 @@ impl pai_core::client::ManagerClient for Step36aInstances {
         }
         Ok(pai_core::client::Affected::default())
     }
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[pai_core::linked_files::Role],
+        _even_if_shared: bool,
+    ) -> Result<pai_core::client::DeletedFiles, pai_core::client::ClientError> {
+        // As the manager does it: the picked model file goes with the section.
+        let mut files = self.files.lock().unwrap();
+        let text = files.get("models.ini").cloned().unwrap_or_default();
+        if roles.contains(&pai_core::linked_files::Role::Model) {
+            if let Some(model) = text.lines().find_map(|l| l.strip_prefix("model = ")) {
+                let _ = std::fs::remove_file(model.trim());
+            }
+        }
+        if let Some(rest) = pai_core::ini::text::delete_section(&text, profile) {
+            files.insert("models.ini".to_string(), rest);
+        }
+        Ok(pai_core::client::DeletedFiles {
+            outcome: pai_core::linked_files::Outcome::default(),
+            outside: Vec::new(),
+            kept: Vec::new(),
+        })
+    }
     fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
         Err(pai_core::client::ClientError::Unavailable)
     }
@@ -10362,5 +10477,124 @@ fn strata_import_parses_its_conf_path() {
     assert!(
         Cli::try_parse_from(["pai", "strata", "import"]).is_err(),
         "a conf path is required"
+    );
+}
+
+// ── PLAN 26 (CM9): `model-profile delete --delete-files` under the manager asks the
+// manager's files verb and deletes no file in the client. `p26_client` is the fake
+// above with the server file readable (`refuse_after` never reached).
+
+/// A manager answering the model profile files, with the server file readable.
+fn p26_client(files: Ip7aFiles) -> Ip7aServerRefused {
+    let mut client = Ip7aServerRefused::new(files);
+    client.refuse_after = Some(usize::MAX);
+    client
+}
+
+/// `pai model-profile delete ip7a --delete-files model` on `client`.
+fn p26_run_delete(client: Ip7aServerRefused) -> anyhow::Result<()> {
+    ip7a_run(
+        client,
+        &["model-profile", "delete", "ip7a", "--delete-files", "model"],
+    )
+}
+
+/// 26 (1): under the manager, `model-profile delete --delete-files model` asks the
+/// manager's files verb for the model role, not shared, and deletes no file itself.
+#[test]
+fn p26_1_delete_files_under_the_manager_asks_the_manager_and_deletes_no_file() {
+    let (_dir, files, model, _ini) = ip7a_delete_fixture();
+    let client = p26_client(files);
+    let calls = client.calls.clone();
+    p26_run_delete(client).expect("the manager's delete answers");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:false".to_string()],
+        "one call: the files verb with the model role, and no plain delete before it"
+    );
+    assert!(
+        model.exists(),
+        "the client deletes no file itself: the manager does it"
+    );
+}
+
+/// 26 (2): while an instance profile lists the model, the manager refuses the delete
+/// (`model-profile-assigned`): the command ends with the refusal's text, and no file
+/// or section changes. The red is the call: the command must ask the files verb.
+#[test]
+fn p26_2_delete_files_refused_while_an_instance_profile_lists_the_model() {
+    let (_dir, files, model, ini) = ip7a_delete_fixture();
+    let mut client = p26_client(files.clone());
+    client.refuse_delete = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "model-profile-assigned",
+            values: vec!["ip7a".into(), "llama.cpp :8080".into()],
+        },
+    ));
+    let calls = client.calls.clone();
+    let err = p26_run_delete(client).expect_err("an assigned model profile is refused");
+    assert_eq!(
+        err.to_string(),
+        "`ip7a` is assigned to the instances `llama.cpp :8080`: unassign it before deleting it",
+    );
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == "delete_model_profile_with_files:ip7a:model:false"),
+        "the refusal comes from the files verb: {:?}",
+        calls.lock().unwrap()
+    );
+    assert!(model.exists(), "a refusal leaves the file on disk");
+    assert_eq!(
+        files.lock().unwrap().get("models.ini").map(String::as_str),
+        Some(ini.as_str()),
+        "a refusal leaves the section in models.ini"
+    );
+}
+
+/// 26 (4): `--even-if-shared` reaches the manager's files verb as `true`.
+#[test]
+fn p26_4_even_if_shared_is_forwarded_to_the_files_verb() {
+    let (_dir, files, _model, _ini) = ip7a_delete_fixture();
+    let client = p26_client(files);
+    let calls = client.calls.clone();
+    ip7a_run(
+        client,
+        &[
+            "model-profile",
+            "delete",
+            "ip7a",
+            "--delete-files",
+            "model",
+            "--even-if-shared",
+        ],
+    )
+    .expect("the manager's delete answers");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:true".to_string()]
+    );
+}
+
+/// 26 (5), red: under the manager the client's own shared check does not run. The
+/// client sees the model file as shared with `[other]`; the manager is the judge, and
+/// its files verb answers Ok, so the command succeeds and asks the verb.
+#[test]
+fn p26_5_under_the_manager_the_client_shared_view_does_not_refuse() {
+    let (_dir, files, model, _ini) = ip7a_delete_fixture();
+    let p = model.display().to_string();
+    files.lock().unwrap().insert(
+        "models.ini".to_string(),
+        format!("[ip7a]\nmodel = {p}\n\n[other]\nmodel = {p}\n"),
+    );
+    let client = p26_client(files);
+    let calls = client.calls.clone();
+    p26_run_delete(client).expect("the manager judges sharing, not the client");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec!["delete_model_profile_with_files:ip7a:model:false".to_string()],
+        "the files verb is asked: the client's shared check must not refuse first"
     );
 }

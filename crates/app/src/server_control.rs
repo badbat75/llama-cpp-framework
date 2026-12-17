@@ -531,6 +531,25 @@ impl Backend {
         }
     }
 
+    /// Remove the model profile `profile` and the files of the asked `roles`
+    /// the manager may delete, answering what it removed (PLAN 26). The
+    /// manager refuses one an instance profile lists, and a file another
+    /// profile still links unless `even_if_shared`.
+    pub fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[pai_core::linked_files::Role],
+        even_if_shared: bool,
+    ) -> Result<pai_core::client::DeletedFiles, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => {
+                m.client()?
+                    .delete_model_profile_with_files(profile, roles, even_if_shared)
+            }
+        }
+    }
+
     /// Create a model profile named `name` from its `values`, or a copy of
     /// `from` when it is not empty; answers the id the manager drew (V4b).
     pub fn create_model_profile_named(

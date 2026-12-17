@@ -73,6 +73,15 @@ pub(crate) fn model_profile_delete_files_e2e() {
     // F5: under the manager the folder the prune acts on is the node's, the
     // default under this redirect; a profile's own ModelsDir is not used.
     let models_dir = paths::default_models_dir();
+    // The Direct backend's folder is the per-user server.ini's ModelsDir (or the
+    // home default, not the redirect), so the pruning folder is named here.
+    let server = paths::server_ini();
+    std::fs::create_dir_all(server.parent().expect("config dir")).expect("config dir");
+    std::fs::write(
+        &server,
+        format!("[Server]\nModelsDir = {}\n", models_dir.display()),
+    )
+    .expect("server.ini");
 
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
     let touch = |p: &std::path::Path, n: usize| {
@@ -101,11 +110,18 @@ pub(crate) fn model_profile_delete_files_e2e() {
     })
     .expect("save cli-other");
 
+    // PLAN 26: under the manager the files verb deletes the files, and the
+    // DiskClient stand-in has no such verb (the trait default answers `Other`), so
+    // these steps run on `Backend::Direct`, where the client's own delete is the
+    // behaviour pinned here. The manager's path is pinned by `p26_1` and `p26_2`
+    // (cli_tests.rs).
     let pai = |args: &[&str]| {
         let argv: Vec<&str> = std::iter::once("pai").chain(args.iter().copied()).collect();
         let cli = crate::cli::Cli::try_parse_from(&argv)
             .unwrap_or_else(|e| panic!("pai {}: {e}", args.join(" ")));
-        crate::cli::run(cli)
+        crate::server_control::fake::scoped(crate::server_control::Backend::Direct, || {
+            crate::cli::run(cli)
+        })
     };
     let listed = |id: &str| {
         model_profiles::load_listed()
@@ -140,4 +156,48 @@ pub(crate) fn model_profile_delete_files_e2e() {
     // Without the flag, every file stays.
     pai(&["model-profile", "delete", "cli-other"]).expect("plain delete");
     assert!(!listed("cli-other") && other_model.exists());
+}
+
+/// 26 (3), a guard: without a manager (`Backend::Direct`, macOS) `model-profile delete
+/// --delete-files model` keeps the local delete: the section goes, and the picked file
+/// goes from the client, as before PLAN 26.
+pub(crate) fn p26_3_direct_delete_files_stays_local_e2e() {
+    use pai_app::model_profiles::{self, ModelProfile};
+    let dir = tempfile::tempdir().expect("tempdir");
+    paths::redirect_for_tests(dir.path());
+    let model = paths::default_models_dir()
+        .join("models")
+        .join("Guard-GGUF")
+        .join("guard.gguf");
+    std::fs::create_dir_all(model.parent().expect("folder")).expect("folder");
+    std::fs::write(&model, b"gguf").expect("file");
+    model_profiles::save(&ModelProfile {
+        id: "guard-del".into(),
+        model: model.to_string_lossy().into_owned(),
+        ..ModelProfile::default()
+    })
+    .expect("save guard-del");
+    let argv = [
+        "pai",
+        "model-profile",
+        "delete",
+        "guard-del",
+        "--delete-files",
+        "model",
+    ];
+    let cli = crate::cli::Cli::try_parse_from(argv).expect("parses");
+    crate::server_control::fake::scoped(crate::server_control::Backend::Direct, || {
+        crate::cli::run(cli)
+    })
+    .expect("the direct delete");
+    assert!(
+        !model_profiles::load_listed()
+            .iter()
+            .any(|l| l.model_profile.id == "guard-del"),
+        "the section is gone"
+    );
+    assert!(
+        !model.exists(),
+        "the direct backend deletes the picked file in the client"
+    );
 }

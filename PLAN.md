@@ -145,13 +145,13 @@ timing (`instance-profile-entry-copy-gone` webkit 1280 dark, `instance-profile-e
 `ip-enabled-offer` firefox 320 light 200 %), not rerun. The designer reads each, says whether the page or the
 state is wrong, and a slice fixes it. Done when a full check reports none of them.
 
-### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
+### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
-The user kept CM9 as a planned step. Today the command deletes the linked files in the client, as the
-desktop user; under the manager it calls `DeleteModelProfileWithFilesAs` instead, as the web UI does
-(design: ARCHITECTURE.md "An instance serves only its own model profiles", "Unattended clients" "Files
-on disk"). Done when: the command goes through the manager on Linux and Windows, refuses as the web route
-does while an instance profile lists the model, the tests pin it and the guides say so.
+CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
+and the manager alone judges a shared file. Open: (1) Windows: the manager answers `not-on-this-os`, so the command
+refuses there (with the Windows file delete, planned with the download job); (2) the manager's shared refusal names
+the file only (`model-profile-file-shared`), where the client's former check named the other profiles: name them, for
+the CLI and the web UI. Done when both are built and pinned.
 
 ### 27. The S25 designer's advice, waiting the user's ruling (designer, 2026-12-15)
 

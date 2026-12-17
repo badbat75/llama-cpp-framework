@@ -4838,12 +4838,15 @@ Who gets `tune`: a member of `pai-automation` (`YES`, checked first, so a member
 (`AUTH_SELF_KEEP`: a desktop member's model profile write prompts as before, for `tune` instead of `configure`), nobody else (`NO`).
 `control`: a member of `pai-automation` `YES`, everyone else the shipped defaults.
 
-**Files on disk.** `tune` deletes no file. `pai model-profile delete --delete-files` deletes the section through the manager and the
-linked files in the client itself, as the calling account with its own rights (`run_model_profile_delete` in `crates/cli/src/cli.rs`):
-the node's models folder is group `pai` writable, so a `pai` member can delete there with or without `tune`, and a member of
-`pai-automation` alone cannot. A manager verb deleting files for `tune` would be a root delete of a path a caller names, for a want no
-step has (the web's delete with files runs as the instance account, `configure`: "An instance serves only its own model profiles" (8)).
-An agent that must never delete model files needs an account outside `pai` (option B).
+**Files on disk.** `tune` deletes no file. Under the manager `pai model-profile delete --delete-files` deletes nothing in the client
+(CM9, `PLAN.md` step 26): it sends the roles it picked to `DeleteModelProfileWithFiles`, the web's verb, which asks `configure`, judges
+the shared files itself and removes the section and the files together in its child running as the instance account, pruning the folders
+it emptied ("An instance serves only its own model profiles" (8)); `run_model_profile_delete` in `crates/cli/src/cli.rs`. That is Linux:
+on Windows the verb answers `not-on-this-os` (rule 13 there), so `delete --delete-files` refuses and removes neither the section nor a
+file, while a delete without files works as before. On Linux a member of
+`pai-automation` alone cannot delete a model file, and a `pai` member can, with the `configure` prompt. No verb deletes a file for `tune`:
+that would be a delete of a path a caller names, for a want no step has. Direct (macOS) keeps the client's delete as the user. An agent
+that must never delete model files needs an account outside `pai` (option B).
 
 **The risk `tune` keeps** (weighed for the widened scope, 2026-12-06). A model profile is llama-server's argv: a `tune` caller can point
 `model` at any file the instance account reads, set any key the router accepts, and use every GPU; the device keys stay bounded by
@@ -4925,7 +4928,7 @@ What stays from it:
   in the instance's log, which LV (the log screen) shows to an administrator. Matching the journal's text against llama.cpp's wording was
   rejected (it breaks at each release that rewords a line).
 
-## An instance serves only its own model profiles (`PLAN.md` bugs, "every instance lists every cached model"): option G chosen by the user 2026-12-06, built (CM1 608ac301 to CM8b 00a033c0, 2026-12-06 to 2026-12-09); CM9 (optional) not built
+## An instance serves only its own model profiles (`PLAN.md` bugs, "every instance lists every cached model"): option G chosen by the user 2026-12-06, built (CM1 608ac301 to CM8b 00a033c0, 2026-12-06 to 2026-12-09; CM9, `PLAN.md` step 26, 2026-12-17)
 
 **The bug** (seen 2026-12-06). The embedder instance on :8581 listed its own model and also `ggml-org/Qwen4-35B-A3B-GGUF:Q8_0`, a
 repository another instance had downloaded into the shared `LLAMA_CACHE`; a request naming it would load 49 GB onto GPUs another instance
@@ -5022,9 +5025,11 @@ https://github.com/ggml-org/llama.cpp/issues/18609).
    SYSTEM write or delete into one anywhere; dropping to an instance's virtual account is not available outside its service. Decided
    (user, 2026-12-06): on Windows the three answer `not-on-this-os` until designed, the section delete working as before.
 
-Built: CM1 to CM8b (608ac301 to 00a033c0); the adoption ran on this node 2026-12-08. Open: **CM9 (optional)**, `pai model-profile
-delete --delete-files` under the manager calling `DeleteModelProfileWithFilesAs` instead of deleting as the desktop user (today it
-deletes in the client: "Unattended clients" "Files on disk"). The review leftovers are in `PLAN.md` "Bugs first".
+Built: CM1 to CM8b (608ac301 to 00a033c0); the adoption ran on this node 2026-12-08. CM9 built (`PLAN.md` step 26, 2026-12-17):
+under the manager `pai model-profile delete --delete-files` calls `DeleteModelProfileWithFiles` and deletes no file in the client, the
+manager the one judge of a shared file ("Unattended clients" "Files on disk"). Linux only: on Windows the verb answers
+`not-on-this-os` (rule 13), so the command refuses there and deletes nothing; Direct (macOS) deletes in the client as before. The review
+leftovers are in `PLAN.md` "Bugs first".
 
 ## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): built (LM1 b3d9378c to LM5 13f882a3, 2026-12-09); superseded by the observer (user, 2026-12-11: LV "Always running, and the node's metrics"), the node read's memory removed by M7 (1528e692)
 

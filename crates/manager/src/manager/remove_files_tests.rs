@@ -357,3 +357,31 @@ fn cm3b_removal_child_refuses_a_dot_dot_path_review_d2() {
         "CM3b review D2: the control below a subfolder is removed"
     );
 }
+
+// ── PLAN 26 (CM9): the manager's child prunes the folders a removal empties ──
+
+/// CM9 (PLAN 26, review): the child removes the file, then the repository folder it
+/// empties, and keeps the subfolder `models` itself; the report names the folder.
+#[test]
+#[cfg(target_os = "linux")]
+fn cm9_child_prunes_the_emptied_repo_folder_and_keeps_the_subfolder() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let models = dir.path().join("models");
+    let file = control_file(&models);
+    let repo = models.join("models/org/repo");
+    let out = run_child_body(&models, &[file.clone()]);
+    assert!(!file.exists(), "CM9: the file is removed: {out:?}");
+    assert!(
+        !repo.exists(),
+        "CM9: the emptied repository folder is removed"
+    );
+    assert!(
+        models.join("models").is_dir(),
+        "CM9: the subfolder `models` is kept"
+    );
+    assert!(
+        out.dirs_removed.contains(&repo),
+        "CM9: the report names the removed folder: {:?}",
+        out.dirs_removed
+    );
+}

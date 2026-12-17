@@ -2349,7 +2349,9 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
             eprintln!("{}", strings::fill("no-file-of-kind", &[&word, &name]));
         }
     }
-    if !even_if_shared {
+    // Under the manager the manager judges sharing (its files verb refuses), so
+    // only the Direct branch checks the shared files here (PLAN 26).
+    if !even_if_shared && server_control::backend().kind() == server_control::Kind::Direct {
         if let Some(refusal) = shared_refusal(&chosen) {
             anyhow::bail!(refusal);
         }
@@ -2378,12 +2380,27 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
         )
     };
     let b = server_control::backend();
+    // Under the manager the picked files are the manager's to delete: its files
+    // verb removes the section and those files together, and answers what it did
+    // (PLAN 26). The client deletes nothing itself there.
+    let mut manager_files = None;
     if b.kind() == server_control::Kind::Direct {
         model_profiles::delete(&real_id)
             .with_context(|| strings::t("delete-model-profile-failed"))?;
-    } else {
+    } else if chosen.is_empty() {
         let a = b.delete_model_profile(&real_id).map_err(refused)?;
         print_affected(b, &a);
+    } else {
+        let mut roles: Vec<linked_files::Role> = Vec::new();
+        for f in &chosen {
+            if !roles.contains(&f.role) {
+                roles.push(f.role);
+            }
+        }
+        manager_files = Some(
+            b.delete_model_profile_with_files(&real_id, &roles, even_if_shared)
+                .map_err(refused)?,
+        );
     }
     let file = if l.enabled {
         config_path(ConfigFile::Models)
@@ -2401,11 +2418,22 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
             println!("{}", strings::fill("kept-files", &[&names.join(", ")]));
         }
     } else {
-        let out = linked_files::delete(
-            &chosen,
-            models_dir.as_deref().unwrap_or_default(),
-            even_if_shared,
-        );
+        let out = match manager_files {
+            Some(deleted) => {
+                for p in &deleted.outside {
+                    println!("{}", strings::fill("file-outside-kept", &[&p]));
+                }
+                for p in &deleted.kept {
+                    println!("{}", strings::fill("strata-file-kept", &[&p]));
+                }
+                deleted.outcome
+            }
+            None => linked_files::delete(
+                &chosen,
+                models_dir.as_deref().unwrap_or_default(),
+                even_if_shared,
+            ),
+        };
         for (f, size) in &out.removed {
             println!(
                 "{}",

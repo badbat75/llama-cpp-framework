@@ -1054,3 +1054,7 @@ strata-import-left = "{0} {1} is left in the manager: delete it by hand"
 strata-import-switch = "{0} takes on or off: nothing was imported"
 # The instance runs under Strata: its server profile is edited in the web UI, so this command reads and writes no file of it.
 instance-engine-strata = "This instance runs under Strata: its server profile is edited in the web UI, not by this command."
+# A picked file the manager leaves in place because it lies outside the node's models folder: {0} is its path.
+file-outside-kept = "{0} is outside the node's models folder: it is kept"
+# A file a Strata model profile names, kept on disk: {0} is its path.
+strata-file-kept = "{0} is named by a Strata model profile: it is kept"

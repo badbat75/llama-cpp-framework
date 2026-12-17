@@ -164,3 +164,12 @@ fn v3b_pool_commands_make_no_instances_call() {
         instance_flag::v3b_pool_commands_make_no_instances_call,
     );
 }
+
+#[test]
+fn p26_3_direct_delete_files_stays_local_e2e() {
+    // ── PLAN 26 guard: the direct backend keeps the local file delete (cli.rs)
+    isolated(
+        "tests::p26_3_direct_delete_files_stays_local_e2e",
+        model_profile::p26_3_direct_delete_files_stays_local_e2e,
+    );
+}
