@@ -1475,6 +1475,8 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
+                // `mtp_heads` is the newer key: a reply without it reads as no heads.
+                let mtp_heads = count("mtp_heads").unwrap_or(0);
                 match (
                     count("block_count"),
                     o.get("moe").and_then(Value::as_bool),
@@ -1489,6 +1491,7 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         Some(expert_used),
                         Some(tensors_truncated),
                     ) => Ok(ModelFacts {
+                        mtp_heads,
                         block_count,
                         moe,
                         expert_count,

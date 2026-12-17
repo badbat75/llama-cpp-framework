@@ -617,6 +617,8 @@ pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
     // The MoE keys: entry keys, edited on the configuration page.
     "moe-cache-mib",
     "moe-cache-cpu-share",
+    // The extra GGUF shards (llama.cpp `--ple`): read-only on the web for now.
+    "ple",
 ];
 
 /// The model profile keys that MOVE into the instance profile's entry
@@ -694,6 +696,8 @@ pub const MODEL_PROFILE_STAY_KEYS: &[&str] = &[
     "model-draft",
     // The draft model's repository: what is loaded, not where.
     "hf-repo-draft",
+    // The extra GGUF shards (`--ple`): what is loaded, not where.
+    "ple",
     // Sampling overrides card: the model's voice, the same in every instance.
     "temp",
     "top-k",
@@ -776,11 +780,12 @@ pub fn model_profile_int_range(key: &str) -> Option<RangeInclusive<i32>> {
 /// The model profile keys whose value is free text: a `;` or `#` in one would be cut
 /// off as an inline comment on reload, here and by llama-server alike. `hf-repo`
 /// and `hf-file` carry a repository and a file name, so they are here too.
-const MODEL_PROFILE_TEXT_KEYS: [&str; 11] = [
+const MODEL_PROFILE_TEXT_KEYS: [&str; 12] = [
     "model",
     "mmproj",
     "mmproj-url",
     "model-draft",
+    "ple",
     "chat-template-kwargs",
     "override-tensor",
     "reasoning-budget-message",

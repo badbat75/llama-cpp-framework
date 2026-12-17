@@ -83,6 +83,7 @@ fn moe_facts() -> ModelInfoReply {
     ModelInfoReply {
         model: Some("/var/lib/llama.cpp/models/Qwen3-27B-Q8_0.gguf".into()),
         info: Some(ModelFacts {
+            mtp_heads: 0,
             block_count: 64,
             moe: true,
             expert_count: 128,
@@ -114,6 +115,7 @@ fn moe_facts_document() -> Value {
             "moe": true,
             "expertCount": 128,
             "expertUsed": 8,
+            "mtpHeads": 0,
             "tensors": [
                 {"name": "token_embd.weight", "bytes": 1048576},
                 {"name": "blk.0.ffn_gate_exps.weight", "bytes": 2097152},
@@ -526,6 +528,7 @@ async fn a_dense_model_answers_moe_false_and_zero_experts_as_numbers() {
     app.fixture.set(Ok(ModelInfoReply {
         model: Some("/models/llama-8b.f16.gguf".into()),
         info: Some(ModelFacts {
+            mtp_heads: 0,
             block_count: 32,
             moe: false,
             expert_count: 0,
@@ -547,6 +550,7 @@ async fn a_dense_model_answers_moe_false_and_zero_experts_as_numbers() {
                 "moe": false,
                 "expertCount": 0,
                 "expertUsed": 0,
+                "mtpHeads": 0,
                 "tensors": [{"name": "token_embd.weight", "bytes": 4096}],
                 "tensorsTruncated": false,
             },
@@ -640,6 +644,7 @@ async fn the_reply_is_the_managers_fields_and_nothing_else() {
             "expertCount",
             "expertUsed",
             "moe",
+            "mtpHeads",
             "tensors",
             "tensorsTruncated"
         ],
@@ -658,6 +663,7 @@ async fn the_tensor_list_and_its_truncated_flag_are_relayed_inside_info() {
     app.fixture.set(Ok(ModelInfoReply {
         model: Some("/models/many.gguf".into()),
         info: Some(ModelFacts {
+            mtp_heads: 0,
             block_count: 64,
             moe: true,
             expert_count: 0,
@@ -841,5 +847,52 @@ async fn model_info_moves_the_sessions_idle_deadline() {
             "model_info alpha".to_string()
         ],
         "the ended session asks the manager nothing"
+    );
+}
+
+/// M36a 3: `info.mtpHeads` is the manager's `mtp_heads` relayed as a whole
+/// number, so a model whose header embeds one MTP head answers 1 and a model
+/// with none answers 0 (the key present, never left out).
+#[tokio::test]
+async fn m36a_3_the_route_answers_info_mtp_heads_as_a_number() {
+    let app = app(Fixture::facts());
+    app.fixture.set(Ok(ModelInfoReply {
+        model: Some("/models/mtp-model.gguf".into()),
+        info: Some(ModelFacts {
+            block_count: 40,
+            moe: false,
+            expert_count: 0,
+            expert_used: 0,
+            mtp_heads: 1,
+            tensors: vec![row("token_embd.weight", 4096)],
+            tensors_truncated: false,
+        }),
+        reason: None,
+    }));
+    let cookie = app.sign_in().await;
+    let rep = app.model_info("mtp-model", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        rep.json()["info"]["mtpHeads"],
+        json!(1),
+        "M36a 3: the header's nextn_predict_layers, as info.mtpHeads: {}",
+        rep.body
+    );
+}
+
+/// M36a 3 (failure path): a model with no MTP heads answers `mtpHeads` 0 as a
+/// number, not null and not left out, so the page reads "none" from the key.
+/// Red today: the route sends no `mtpHeads` key at all.
+#[tokio::test]
+async fn m36a_3b_a_model_without_heads_answers_mtp_heads_zero() {
+    let app = app(Fixture::facts());
+    let cookie = app.sign_in().await;
+    let rep = app.model_info("Qwen3-27B", Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        rep.json()["info"]["mtpHeads"],
+        json!(0),
+        "M36a 3: no heads is 0, never absent: {}",
+        rep.body
     );
 }

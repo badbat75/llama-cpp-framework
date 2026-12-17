@@ -8058,6 +8058,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     Ok(shape) => Ok(ModelInfoReply {
                         model: Some(path.to_string_lossy().into_owned()),
                         info: Some(ModelFacts {
+                            mtp_heads: shape.mtp_heads,
                             block_count: shape.block_count,
                             moe: shape.moe,
                             expert_count: shape.expert_count,

@@ -183,6 +183,8 @@ pub struct ModelProfile {
     // forced to the layer split even under an inherited `split-mode = tensor`.
     // Up to v0.4.0 the key had to be written for the pin to reach the draft.
     pub model_draft: String,
+    /// The extra GGUF shards (`--ple`, alias `--shard`): a comma list of paths.
+    pub ple: String,
     // The draft model's Hugging Face repository (--hf-repo-draft).
     pub hf_repo_draft: String,
     pub spec_type: String,
@@ -714,6 +716,7 @@ impl Default for ModelProfile {
             image_min_tokens: None,
             image_max_tokens: None,
             model_draft: String::new(),
+            ple: String::new(),
             hf_repo_draft: String::new(),
             spec_type: String::new(),
             spec_draft_n_max: None,
@@ -824,6 +827,7 @@ impl ModelProfile {
             image_min_tokens: k.get("image-min-tokens").and_then(|v| ini::parse_int(v)),
             image_max_tokens: k.get("image-max-tokens").and_then(|v| ini::parse_int(v)),
             model_draft: get("model-draft"),
+            ple: get("ple"),
             hf_repo_draft: get("hf-repo-draft"),
             spec_type: get("spec-type"),
             spec_draft_n_max: k.get("spec-draft-n-max").and_then(|v| ini::parse_int(v)),
@@ -1552,6 +1556,7 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
         ("mmproj", &model_profile.mmproj),
         ("mmproj-url", &model_profile.mmproj_url),
         ("model-draft", &model_profile.model_draft),
+        ("ple", &model_profile.ple),
         ("chat-template-kwargs", &model_profile.chat_template_kwargs),
         ("override-tensor", &model_profile.override_tensor),
         (
@@ -2063,6 +2068,7 @@ pub fn render_section(p: &ModelProfile) -> String {
     emit_i32(&mut out, "image-min-tokens", p.image_min_tokens);
     emit_i32(&mut out, "image-max-tokens", p.image_max_tokens);
     emit_str(&mut out, "model-draft", &p.model_draft);
+    emit_str(&mut out, "ple", &p.ple);
     emit_str(&mut out, "hf-repo-draft", &p.hf_repo_draft);
 
     out.push_str("\r\n; Speculative decoding / Multi-Token Prediction / DFlash\r\n");

@@ -612,6 +612,7 @@ fn list_report_adds_the_estimate_and_the_recommendation() {
             block_count: 4,
             expert_count: 0,
             expert_used_count: 0,
+            mtp_heads: 0,
         })
     };
     let b = Budget {

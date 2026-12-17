@@ -1239,3 +1239,38 @@ fn shape_of_saturates_a_header_declaring_more_than_a_u64_can_count() {
         "the estimate of a saturated shape saturates, it does not overflow"
     );
 }
+
+/// M36a 1: the MTP heads of a model are its header's `<arch>.nextn_predict_layers`.
+#[test]
+fn m36a_1_the_mtp_heads_are_the_archs_nextn_key() {
+    let (h, size) = gguf(
+        &[
+            ("general.architecture", W::Str("qwen35")),
+            ("qwen35.block_count", W::U32(40)),
+            ("qwen35.nextn_predict_layers", W::U32(1)),
+        ],
+        &[("token_embd.weight", MIB), ("blk.0.attn_q.weight", MIB)],
+    );
+    let s = shape_of(&[(parse_header(&h).unwrap(), size)]).unwrap();
+    assert_eq!(
+        s.mtp_heads, 1,
+        "the header's nextn_predict_layers is the count"
+    );
+}
+
+/// M36a 1 (failure path): a header with no `<arch>.nextn_predict_layers` answers 0,
+/// and a key under another architecture's name is not this model's heads.
+/// Day-one green guard: the stub answers 0 for every header.
+#[test]
+fn m36a_1b_no_nextn_key_or_another_archs_key_is_zero_heads() {
+    let (h, size) = gguf(
+        &[
+            ("general.architecture", W::Str("qwen35")),
+            ("qwen35.block_count", W::U32(40)),
+            ("llama.nextn_predict_layers", W::U32(3)),
+        ],
+        &[("token_embd.weight", MIB), ("blk.0.attn_q.weight", MIB)],
+    );
+    let s = shape_of(&[(parse_header(&h).unwrap(), size)]).unwrap();
+    assert_eq!(s.mtp_heads, 0, "no key under the model's arch: no heads");
+}

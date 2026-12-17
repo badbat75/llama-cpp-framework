@@ -315,6 +315,9 @@ pub struct Shape {
     pub expert_count: u64,
     /// `<arch>.expert_used_count`, 0 when the header has none.
     pub expert_used_count: u64,
+    /// `<arch>.nextn_predict_layers`, 0 when the header has none: the model's
+    /// own MTP heads.
+    pub mtp_heads: u64,
 }
 
 /// `blk.N.` → N.
@@ -372,6 +375,7 @@ pub fn shape_of(shards: &[(Header, u64)]) -> Result<Shape, String> {
         _ => return Err(strings::t("gguf-arch-not-string")),
     };
     let mut s = Shape {
+        mtp_heads: 0,
         arch: arch.clone(),
         moe: false,
         total: 0,
@@ -419,6 +423,7 @@ pub fn shape_of(shards: &[(Header, u64)]) -> Result<Shape, String> {
     s.block_count = int("block_count").unwrap_or_else(|| named_block_count(shards));
     s.expert_count = int("expert_count").unwrap_or(0);
     s.expert_used_count = int("expert_used_count").unwrap_or(0);
+    s.mtp_heads = int("nextn_predict_layers").unwrap_or(0);
     s.ctx = int("context_length")
         .filter(|&c| c > 0)
         .map_or(REF_CTX, |c| c.min(REF_CTX));

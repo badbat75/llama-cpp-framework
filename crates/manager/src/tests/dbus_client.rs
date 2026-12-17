@@ -1286,7 +1286,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 22,
+            protocol: 23,
         })),
         "the version this manager answers"
     );
@@ -1822,7 +1822,28 @@ pub(crate) fn manager_dbus_client_principal_e2e() {
             ),
         )
         .expect("models.ini");
+        // M36a 2: a model whose header embeds MTP heads, its section read as
+        // any other: the heads ride the reply beside the counts.
+        {
+            let mtp = models.join("mtp.gguf");
+            write_gguf_kv(
+                &mtp,
+                "qwen35",
+                &[
+                    ("qwen35.block_count", 40),
+                    ("qwen35.nextn_predict_layers", 1),
+                ],
+                &[
+                    ("token_embd.weight", 1 << 20),
+                    ("blk.0.attn_q.weight", 1 << 20),
+                ],
+            );
+            let mut text = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+            text.push_str(&format!("\n[mtp]\nmodel = {}\n", mtp.display()));
+            std::fs::write(sys.join("models.ini"), text).expect("models.ini");
+        }
         let facts = ModelFacts {
+            mtp_heads: 0,
             block_count: 40,
             moe: true,
             expert_count: 128,
@@ -1866,6 +1887,13 @@ pub(crate) fn manager_dbus_client_principal_e2e() {
             *c.authority().asked.lock().unwrap(),
             Vec::<(Caller, Action)>::new(),
             "never asked with a prompt"
+        );
+        let mtp = on("model_info mtp", &client, |c| c.model_info("mtp"))
+            .expect("the bus read of an MTP model");
+        assert_eq!(
+            mtp.info.map(|f| f.mtp_heads),
+            Some(1),
+            "M36a 2: the bus carries the header's nextn_predict_layers as mtp_heads"
         );
         let member = Arc::new(client.acting_for("alice"));
         assert_eq!(

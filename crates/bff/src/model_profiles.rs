@@ -690,7 +690,7 @@ pub(crate) async fn remove_files(
 }
 
 /// The roles of a `files` query: exactly one parameter, `files`, of one or more
-/// different words, each `model`, `mmproj` or `draft`. Anything else is `None`.
+/// different words, each `model`, `mmproj`, `draft` or `ple`. Anything else is `None`.
 fn files_query(query: &str) -> Option<Vec<Role>> {
     let words = query.strip_prefix("files=")?;
     if words.contains('&') {
@@ -786,6 +786,7 @@ fn linked_files_json(mut rows: Vec<LinkedFileRow>) -> Value {
         Role::Model => 0,
         Role::Mmproj => 1,
         Role::Draft => 2,
+        Role::Ple => 3,
     });
     let files: Vec<Value> = rows
         .iter()
@@ -1266,6 +1267,7 @@ fn model_info_document(reply: &ModelInfoReply) -> Value {
                     "moe": facts.moe,
                     "expertCount": facts.expert_count,
                     "expertUsed": facts.expert_used,
+                    "mtpHeads": facts.mtp_heads,
                     "tensors": facts
                         .tensors
                         .iter()

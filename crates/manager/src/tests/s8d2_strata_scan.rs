@@ -888,5 +888,5 @@ pub(crate) fn s8d2_13_dbus_a_non_member_is_not_authorized() {
 /// S8d2.14: the protocol is nineteen, the number the scan verb adds (PROTOCOL 18 is S7m2's).
 #[test]
 fn s8d2_14_protocol_is_19_for_the_scan_verb() {
-    assert_eq!(crate::manager::pipe::PROTOCOL, 22);
+    assert_eq!(crate::manager::pipe::PROTOCOL, 23);
 }

@@ -6,8 +6,9 @@
 //! of presentation (a row's label and detail, the delete confirmation) and the adapter
 //! that maps a `ModelProfile` onto a section.
 //!
-//! A model profile names up to three files: `model` (every shard of a split model),
-//! `mmproj` and `model-draft` (an MTP head, a DFlash or a DSpark drafter).
+//! A model profile names its files: `model` (every shard of a split model),
+//! `mmproj`, `model-draft` (an MTP head, a DFlash or a DSpark drafter) and `ple`
+//! (a comma list of shards, each listed as its own row).
 //! Deleting the model profile can take them too (`model-profile delete
 //! --delete-files`, `cli.rs`). Deleting gigabytes is not undoable, so the rules are:
 //!
@@ -55,10 +56,12 @@ pub enum Role {
     Model,
     Mmproj,
     Draft,
+    /// One shard of a comma list (`ple`, llama.cpp's `--ple`): each path its own row.
+    Ple,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::Model, Role::Mmproj, Role::Draft];
+    pub const ALL: [Role; 4] = [Role::Model, Role::Mmproj, Role::Draft, Role::Ple];
 
     /// The model profile key this role reads its path from.
     fn key(self) -> &'static str {
@@ -66,6 +69,7 @@ impl Role {
             Role::Model => "model",
             Role::Mmproj => "mmproj",
             Role::Draft => "model-draft",
+            Role::Ple => "ple",
         }
     }
 }
@@ -129,14 +133,28 @@ fn same_path(a: &Path, b: &Path) -> bool {
     paths_eq(&a.to_string_lossy(), &b.to_string_lossy())
 }
 
+/// The paths one key of a model profile names: a `ple` value is a comma list of
+/// shards, every other key one path. Empty items are dropped.
+fn paths_of(role: Role, raw: &str) -> Vec<&str> {
+    let raw = raw.trim();
+    if role == Role::Ple {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else if raw.is_empty() {
+        Vec::new()
+    } else {
+        vec![raw]
+    }
+}
+
 /// Every path a model profile section references, split models expanded to all their shards.
 fn referenced(p: &Section) -> Vec<PathBuf> {
     Role::ALL
         .iter()
-        .filter_map(|r| p.keys.get(r.key()))
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter_map(|r| p.keys.get(r.key()).map(|v| (*r, v.as_str())))
+        .flat_map(|(r, v)| paths_of(r, v))
         .flat_map(|s| gguf_shape::shard_set(Path::new(s)))
         .collect()
 }
@@ -179,10 +197,6 @@ pub fn linked_files(target: &Section, all: &[Section]) -> Vec<LinkedFile> {
             .get(role.key())
             .map(String::as_str)
             .unwrap_or("");
-        let raw = raw.trim();
-        if raw.is_empty() {
-            continue;
-        }
         // A repo draft's file is the engine's download, not a node file (ARCHITECTURE.md (11)(e)).
         if role == Role::Draft
             && target
@@ -192,29 +206,31 @@ pub fn linked_files(target: &Section, all: &[Section]) -> Vec<LinkedFile> {
         {
             continue;
         }
-        let path = PathBuf::from(raw);
-        let set = shard_set(&path);
-        if set.iter().any(|s| seen.iter().any(|x| same_path(x, s))) {
-            continue;
+        for raw in paths_of(role, raw) {
+            let path = PathBuf::from(raw);
+            let set = shard_set(&path);
+            if set.iter().any(|s| seen.iter().any(|x| same_path(x, s))) {
+                continue;
+            }
+            seen.extend(set.iter().cloned());
+            let files: Vec<PathBuf> = set.into_iter().filter(|f| f.is_file()).collect();
+            if files.is_empty() {
+                continue;
+            }
+            let size = files
+                .iter()
+                .filter_map(|f| fs::metadata(f).ok())
+                .map(|m| m.len())
+                .sum();
+            let used_by = users(&files, &target.id, all);
+            out.push(LinkedFile {
+                role,
+                path,
+                files,
+                size,
+                used_by,
+            });
         }
-        seen.extend(set.iter().cloned());
-        let files: Vec<PathBuf> = set.into_iter().filter(|f| f.is_file()).collect();
-        if files.is_empty() {
-            continue;
-        }
-        let size = files
-            .iter()
-            .filter_map(|f| fs::metadata(f).ok())
-            .map(|m| m.len())
-            .sum();
-        let used_by = users(&files, &target.id, all);
-        out.push(LinkedFile {
-            role,
-            path,
-            files,
-            size,
-            used_by,
-        });
     }
     out
 }

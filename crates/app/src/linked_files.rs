@@ -65,6 +65,7 @@ fn role_label(role: Role) -> String {
         Role::Model => strings::t("role-model"),
         Role::Mmproj => "MMProj".to_string(),
         Role::Draft => strings::t("drafter"),
+        Role::Ple => "PLE".to_string(),
     }
 }
 

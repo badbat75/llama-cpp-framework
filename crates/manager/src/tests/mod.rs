@@ -61,6 +61,9 @@ mod cm3_download;
 // root, so each runs as an isolated test at the end of this file.
 mod cm3b_remove;
 
+// PLE1 phases (see ple1_files.rs).
+mod ple1_files;
+
 // S8d8 phases (see cm3b_remove.rs, "S8d8").
 
 #[test]
@@ -7576,5 +7579,79 @@ fn s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully() {
     isolated(
         "tests::s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully",
         s8d4_strata_cancel::s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully,
+    );
+}
+
+// PLE1 phases (see ple1_files.rs).
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_1_the_listing_answers_each_ple_file_of_the_comma_list() {
+    isolated(
+        "tests::ple1_1_the_listing_answers_each_ple_file_of_the_comma_list",
+        ple1_files::ple1_1_the_listing_answers_each_ple_file_of_the_comma_list,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_2_a_delete_with_the_ple_role_removes_every_ple_file() {
+    isolated(
+        "tests::ple1_2_a_delete_with_the_ple_role_removes_every_ple_file",
+        ple1_files::ple1_2_a_delete_with_the_ple_role_removes_every_ple_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_3_a_ple_file_another_profile_names_refuses_the_delete() {
+    isolated(
+        "tests::ple1_3_a_ple_file_another_profile_names_refuses_the_delete",
+        ple1_files::ple1_3_a_ple_file_another_profile_names_refuses_the_delete,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_4_the_write_path_takes_a_ple_list_and_refuses_a_comment_marker() {
+    isolated(
+        "tests::ple1_4_the_write_path_takes_a_ple_list_and_refuses_a_comment_marker",
+        ple1_files::ple1_4_the_write_path_takes_a_ple_list_and_refuses_a_comment_marker,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_6_spaces_around_the_comma_are_not_part_of_the_paths() {
+    isolated(
+        "tests::ple1_6_spaces_around_the_comma_are_not_part_of_the_paths",
+        ple1_files::ple1_6_spaces_around_the_comma_are_not_part_of_the_paths,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_7_a_trailing_or_empty_item_names_no_file() {
+    isolated(
+        "tests::ple1_7_a_trailing_or_empty_item_names_no_file",
+        ple1_files::ple1_7_a_trailing_or_empty_item_names_no_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_8_a_path_named_twice_is_listed_once() {
+    isolated(
+        "tests::ple1_8_a_path_named_twice_is_listed_once",
+        ple1_files::ple1_8_a_path_named_twice_is_listed_once,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ple1_5_a_ple_file_outside_the_models_folder_is_kept_and_named() {
+    isolated(
+        "tests::ple1_5_a_ple_file_outside_the_models_folder_is_kept_and_named",
+        ple1_files::ple1_5_a_ple_file_outside_the_models_folder_is_kept_and_named,
     );
 }

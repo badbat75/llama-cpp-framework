@@ -874,9 +874,9 @@ the manager not asked. The write's 15 s limit.
 
 ### `GET /api/profiles/model/{id}/files`
 
-**200** `{"files": [File…]}`, in role order `model`, `mmproj`, `draft`, only files that exist:
+**200** `{"files": [File…]}`, in role order `model`, `mmproj`, `draft`, `ple` (one row per path of a `ple` comma list), only files that exist:
 
-    {"role": "model" | "mmproj" | "draft", "path": "/abs/path/first-shard.gguf", "shards": 3,
+    {"role": "model" | "mmproj" | "draft" | "ple", "path": "/abs/path/first-shard.gguf", "shards": 3,
      "size": 52613349376, "usedBy": ["other-profile"], "deletable": true}
 
 `path` the first shard as the profile writes it; `shards` the count of files the delete removes; `size`
@@ -886,7 +886,7 @@ manager's key (`not-on-this-os`). The read's 5 s limit.
 
 ### `DELETE /api/profiles/model/{id}?files=<roles>`
 
-`files` a comma-separated list of `model`, `mmproj`, `draft`, each at most once; any other query
+`files` a comma-separated list of `model`, `mmproj`, `draft`, `ple`, each at most once; any other query
 (none, empty, repeated or unknown words) is 400 `model-profiles-malformed`, the manager not asked. The
 bff calls `DeleteModelProfileWithFilesAs` with `even_if_shared` **always false**. **200**
 

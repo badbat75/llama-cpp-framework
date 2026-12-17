@@ -439,6 +439,8 @@ pub struct ModelFacts {
     pub expert_used: u64,
     pub tensors: Vec<TensorRow>,
     pub tensors_truncated: bool,
+    /// `<arch>.nextn_predict_layers`: the MTP heads the file embeds, 0 for none.
+    pub mtp_heads: u64,
 }
 
 /// Why a model profile answers no facts, as the page shows it: a key of the
@@ -573,6 +575,7 @@ pub fn role_word(role: crate::linked_files::Role) -> &'static str {
         crate::linked_files::Role::Model => "model",
         crate::linked_files::Role::Mmproj => "mmproj",
         crate::linked_files::Role::Draft => "draft",
+        crate::linked_files::Role::Ple => "ple",
     }
 }
 
@@ -583,6 +586,7 @@ pub fn role_of_word(word: &str) -> Option<crate::linked_files::Role> {
         "model" => Some(crate::linked_files::Role::Model),
         "mmproj" => Some(crate::linked_files::Role::Mmproj),
         "draft" => Some(crate::linked_files::Role::Draft),
+        "ple" => Some(crate::linked_files::Role::Ple),
         _ => None,
     }
 }

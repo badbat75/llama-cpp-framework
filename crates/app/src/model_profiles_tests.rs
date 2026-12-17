@@ -861,6 +861,8 @@ fn full_model_profile() -> ModelProfile {
         image_min_tokens: Some(1024),
         image_max_tokens: Some(2048),
         model_draft: r"E:\dflashs\model-dflash.gguf".into(),
+        // PLE1: a comma list of two shards, the round-trip must read it back.
+        ple: r"E:\engram\ple-00001.gguf,E:\engram\ple-00002.gguf".into(),
         spec_type: "draft-dflash".into(),
         spec_draft_n_max: Some(15),
         spec_draft_p_min: Some(0.35),

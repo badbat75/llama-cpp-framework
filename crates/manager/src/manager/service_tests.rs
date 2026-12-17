@@ -12212,6 +12212,7 @@ pub(crate) fn manager_model_info_e2e() {
         ],
     );
     let moe_facts = pai_core::client::ModelFacts {
+        mtp_heads: 0,
         block_count: 40,
         moe: true,
         expert_count: 128,
@@ -12243,6 +12244,7 @@ pub(crate) fn manager_model_info_e2e() {
         ],
     );
     let plain_facts = pai_core::client::ModelFacts {
+        mtp_heads: 0,
         block_count: 5,
         moe: false,
         expert_count: 0,
@@ -12323,6 +12325,7 @@ pub(crate) fn manager_model_info_e2e() {
         );
     }
     let cap_facts = pai_core::client::ModelFacts {
+        mtp_heads: 0,
         block_count: 3,
         moe: false,
         expert_count: 0,

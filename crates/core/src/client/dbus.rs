@@ -40,7 +40,8 @@
 //! SetModelProfileTagsAs(s principal, s profile, as tags)
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
 //!                                    t expert_count, t expert_used,
-//!                                    a(st) tensors, b tensors_truncated),
+//!                                    t mtp_heads, a(st) tensors,
+//!                                    b tensors_truncated),
 //!                          (s key, as args))
 //! ModelInfoAs(s principal, s profile)    (the same reply)
 //! NodeInfo() -> (s name, s version, s kernel, s vulkan, a(sssssbss) gpus)
@@ -192,13 +193,13 @@ type DeviceRow = (String, String, String, u64, u64);
 
 /// The `ModelInfo` reply as the bus answers it:
 /// `(s model, (b has_info, t block_count, b moe, t expert_count,
-/// t expert_used), (s key, as args))`. The bus has no null, so the path is
-/// the empty string when the profile names none, `has_info` says the four
-/// counts are there, and a non-empty `key` is the keyed why. The half of the
+/// t expert_used, t mtp_heads), (s key, as args))`. The bus has no null, so
+/// the path is the empty string when the profile names none, `has_info` says
+/// the counts are there, and a non-empty `key` is the keyed why. The half of the
 /// reply that is not there carries zeros and the empty strings.
 type ModelInfoRow = (
     String,
-    (bool, u64, bool, u64, u64, Vec<(String, u64)>, bool),
+    (bool, u64, bool, u64, u64, u64, Vec<(String, u64)>, bool),
     (String, Vec<String>),
 );
 
@@ -1212,8 +1213,8 @@ impl ManagerClient for DbusClient {
     }
     fn model_info(&self, profile: &str) -> Result<ModelInfoReply, ClientError> {
         // `(s model, (b has_info, t block_count, b moe, t expert_count,
-        // t expert_used, a(st) tensors, b tensors_truncated),
-        // (s key, as args))`: the path the read opened, the four counts and the
+        // t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated),
+        // (s key, as args))`: the path the read opened, the counts and the
         // tensor list when there are facts, the keyed why when there are
         // none. The bus has no null and no shape to get wrong: the flags say
         // which half of the reply is there, the way the stream's nulls do,
@@ -1222,12 +1223,21 @@ impl ManagerClient for DbusClient {
             Some(principal) => body(self.call("ModelInfoAs", &(principal, profile))?)?,
             None => body(self.call("ModelInfo", &(profile,))?)?,
         };
-        let (has_info, block_count, moe, expert_count, expert_used, tensors, tensors_truncated) =
-            facts;
+        let (
+            has_info,
+            block_count,
+            moe,
+            expert_count,
+            expert_used,
+            mtp_heads,
+            tensors,
+            tensors_truncated,
+        ) = facts;
         let (key, args) = reason;
         Ok(ModelInfoReply {
             model: (!model.is_empty()).then_some(model),
             info: has_info.then_some(ModelFacts {
+                mtp_heads,
                 block_count,
                 moe,
                 expert_count,

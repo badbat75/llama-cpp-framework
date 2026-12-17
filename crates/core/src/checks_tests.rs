@@ -3848,3 +3848,46 @@ fn b94_5_the_share_out_of_range_text_names_the_key_and_the_value() {
         "the refusal text does not name the key and the value: {text:?}"
     );
 }
+
+// ── PLE1: the `ple` key (llama.cpp `--ple`, alias `--shard`) ─────────────────
+
+/// PLE1 1: `ple` is a file key that stays in the model profile, off the web
+/// (read-only there until a control enables it), and is not an entry key.
+#[test]
+fn ple1_1_ple_is_a_stay_file_key_off_the_web() {
+    assert!(
+        MODEL_PROFILE_STAY_KEYS.contains(&"ple"),
+        "ple is not a stay key"
+    );
+    assert!(
+        MODEL_PROFILE_KEYS_NOT_ON_WEB.contains(&"ple"),
+        "ple is not listed as off the web"
+    );
+    assert!(
+        !WEB_MODEL_PROFILE_KEYS.contains(&"ple"),
+        "ple is still a web key"
+    );
+    assert!(!PLACEMENT_KEYS.contains(&"ple"), "ple moved to the entry");
+}
+
+/// PLE1 2: a comment marker in `ple`, in one path or in one item of the comma
+/// list, is refused `comment-markers` as `model-draft` is. A clean list passes.
+#[test]
+fn ple1_2_a_ple_value_with_a_comment_marker_is_refused() {
+    for hostile in [
+        r"C:\m\a#1.gguf",
+        r"C:\m\a;b.gguf",
+        r"C:\m\a.gguf,C:\m\b#2.gguf",
+    ] {
+        assert_eq!(
+            model_profiles(&section("m", &format!("ple = {hostile}\n"))),
+            Err(refusal("comment-markers", &["ple"])),
+            "ple = {hostile:?}"
+        );
+    }
+    assert_eq!(
+        model_profiles(&section("m", "ple = C:\\m\\a.gguf,C:\\m\\b.gguf\n")),
+        Ok(()),
+        "a clean comma list is accepted (day-one guard)"
+    );
+}

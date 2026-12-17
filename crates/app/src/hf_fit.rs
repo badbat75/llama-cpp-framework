@@ -1789,6 +1789,7 @@ pub mod tests {
             block_count: 48,
             expert_count: 128,
             expert_used_count: 8,
+            mtp_heads: 0,
         }
     }
 
@@ -1815,6 +1816,7 @@ pub mod tests {
             block_count: 32,
             expert_count: 0,
             expert_used_count: 0,
+            mtp_heads: 0,
         }
     }
 
@@ -1927,6 +1929,7 @@ pub mod tests {
             block_count: 48,
             expert_count: 0,
             expert_used_count: 0,
+            mtp_heads: 0,
         };
         let e = estimate(&big, &pair(Some(64)));
         assert_eq!(
@@ -2210,6 +2213,7 @@ pub mod tests {
             block_count: 44,
             expert_count: 0,
             expert_used_count: 0,
+            mtp_heads: 0,
         }
     }
 
@@ -2516,6 +2520,7 @@ pub mod tests {
             block_count: 4,
             expert_count: 0,
             expert_used_count: 0,
+            mtp_heads: 0,
         };
         let b = budget_of(12, Some(32));
         let x = Extras {

@@ -462,6 +462,63 @@ async fn the_linked_files_answer_in_role_order_with_their_fields() {
     assert_eq!(app.calls(), vec![format!("linked {ID}")]);
 }
 
+/// PLE1 3: a `ple` file the manager lists answers with the role word `ple`, after
+/// the model, with its path, shards, bytes, users and deletable flag.
+#[tokio::test]
+async fn ple1_3_a_ple_file_answers_with_the_role_word_ple_after_the_model() {
+    let fixture = Fixture {
+        linked: Ok(vec![
+            LinkedFileRow {
+                file: linked(Role::Ple, "/m/engram/ple-00001.gguf", 1, 7, &[]),
+                deletable: true,
+            },
+            LinkedFileRow {
+                file: linked(Role::Model, "/m/model.gguf", 1, 300, &[]),
+                deletable: true,
+            },
+        ]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.send(Method::GET, &files_uri(), Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "files": [
+            {
+                "role": "model", "path": "/m/model.gguf", "shards": 1,
+                "size": 300, "usedBy": [], "deletable": true
+            },
+            {
+                "role": "ple", "path": "/m/engram/ple-00001.gguf", "shards": 1,
+                "size": 7, "usedBy": [], "deletable": true
+            }
+        ] }),
+        "PLE1 3: {}",
+        reply.body
+    );
+}
+
+/// PLE1 (a): the delete with files takes the role word `ple`, alone and beside
+/// `model`, and asks the manager for exactly those roles.
+#[tokio::test]
+async fn ple1_4_the_delete_with_files_accepts_the_ple_role_word() {
+    for (query, roles) in [("files=ple", "ple"), ("files=model,ple", "model,ple")] {
+        let app = app_for(Fixture::default());
+        let cookie = app.sign_in().await;
+        let reply = app
+            .send(Method::DELETE, &delete_uri(query), Some(&cookie))
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.body);
+        assert_eq!(
+            app.calls(),
+            vec![format!("delete-files {ID} roles={roles} even=false")],
+            "PLE1 4: {query}"
+        );
+    }
+}
+
 /// An unknown profile is 404 `no-model-profile-named` with the id as its arg.
 #[tokio::test]
 async fn an_unknown_profile_is_404_on_its_files() {

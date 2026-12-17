@@ -882,6 +882,7 @@ fn model_info_is_a_verb_of_the_manager() {
     let facts = ModelInfoReply {
         model: Some("/var/lib/llama.cpp/models/m.gguf".into()),
         info: Some(ModelFacts {
+            mtp_heads: 0,
             block_count: 64,
             moe: true,
             expert_count: 128,
@@ -1741,5 +1742,20 @@ fn s31_r4_every_candidate_taken_answers_profile_name_taken() {
         fake.asked.borrow().len(),
         100,
         "the base and _cp01 to _cp99"
+    );
+}
+
+/// PLE1 (b): the wire word `ple` is the role `Ple`, both ways.
+#[test]
+fn ple1_role_word_ple_round_trips_through_the_wire_word() {
+    assert_eq!(
+        role_of_word("ple"),
+        Some(crate::linked_files::Role::Ple),
+        "the word ple names the ple role"
+    );
+    assert_eq!(
+        role_word(crate::linked_files::Role::Ple),
+        "ple",
+        "the ple role's word is ple"
     );
 }

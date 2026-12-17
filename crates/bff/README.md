@@ -190,8 +190,8 @@ runtime (axum).
 | `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id": "<model profile id>", "name": "<text>", "engine": "llama.cpp", "engineAvailable": true, "enabled": <bool>, "model": "<model file>", "usedBy": [<instance profile id>, ...], "tags": [<text>, ...]}]` ([below](#the-model-profile-routes)); a `model-tags.ini` that cannot be read fails the list as the other records do (MT2, 65bae318) |
 | `POST /api/profiles/model` | `{"id", "from"}` or `{"id", "values"}` in: a new model profile, 201 `{"id"}`, for a signed-in user, under the write's 15 s; `name` in place of `id` is a create by name, 201 `{"id"}` the manager drew ([below](#the-create-and-the-delete)) An optional `engine` (a create by `name` only): `strata` writes the profile to Strata's pool, `{"name", "from"?}` or `{"name"}` with no source and no `values` (98.B2); an engine the node does not list is 422 `unknown-engine` with `field` `engine`, before the manager is asked. |
 | `DELETE /api/profiles/model/{id}` | 204 with no body once the manager removed a model profile no instance profile lists, for a signed-in user, under the write's 15 s; a listed one is 409 `model-profile-assigned` `[id, "<a>, <b>"]` ([below](#the-create-and-the-delete)) |
-| `DELETE /api/profiles/model/{id}?files=<roles>` | `files` a list of `model`, `mmproj`, `draft`, each once: 200 `{"running", "notConverged", "removed", "kept", "failed", "outside", "strataKept"}` the profile removed with the files of the asked roles, for a signed-in user; a file another profile still links is 409 `model-profile-file-shared` `[path]` and nothing is removed ([below](#the-delete-with-its-files)) |
-| `GET /api/profiles/model/{id}/files` | `{"files": [{"role", "path", "shards", "size", "usedBy", "deletable"}]}`: the files the model profile links that exist, in the order `model`, `mmproj`, `draft`, for a signed-in user; 404 `no-model-profile-named` for an unknown id ([below](#the-delete-with-its-files)) |
+| `DELETE /api/profiles/model/{id}?files=<roles>` | `files` a list of `model`, `mmproj`, `draft`, `ple`, each once: 200 `{"running", "notConverged", "removed", "kept", "failed", "outside", "strataKept"}` the profile removed with the files of the asked roles, for a signed-in user; a file another profile still links is 409 `model-profile-file-shared` `[path]` and nothing is removed ([below](#the-delete-with-its-files)) |
+| `GET /api/profiles/model/{id}/files` | `{"files": [{"role", "path", "shards", "size", "usedBy", "deletable"}]}`: the files the model profile links that exist, in the order `model`, `mmproj`, `draft`, `ple`, for a signed-in user; 404 `no-model-profile-named` for an unknown id ([below](#the-delete-with-its-files)) |
 | `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "name", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows` (STEP 31: `[{"profile", "profileName", "id", "name", "enabled"}]`, `enabled` as the Shadow's row has it, one per Shadow of the model in each instance profile, present only when there is one, so the page can say why the delete is refused) ([below](#the-model-profile-page)); `tags` is the profile's list in `model-tags.ini` (MT2); `origin` is `{"repo", "tag", "commit"}` of the profile's `model` in `model-origins.ini` (CM6; `tag` may be `""`), `null` when there is no row, and also when the origin cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb): the read still answers 200 |
 | `PUT /api/profiles/model/{id}/tags` | `{"tags": [<text>, ...]}` in: 204 with no body once the manager wrote the profile's list in `model-tags.ini` (MT2, 65bae318; no revision, the file is not `models.ini`), for a signed-in user, under the write's limit as the delete's. 400 `tags-malformed` for a body that is not that object of strings, 422 with `field` `tags` for a list the manager refused, 404 `no-model-profile-named` for a profile the manager does not hold, 401 `session-required` with no session |
 | `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user, the section rewritten in place in `models.ini` ([below](#the-save)) For a Strata profile (98c.B1): a value that is not text, or a line break in one, is 400 `model-profiles-malformed`, as llama.cpp's save answers it; an unchanged text writes nothing; a `revision` that is stale is 409 `model-profile-changed-elsewhere`. |
@@ -1098,14 +1098,14 @@ Tests:
 under the write's 15 s. The session rules are the create's ([above](#the-create-and-the-delete)): 401
 `session-required` with no session, 403 `session-not-administrator` ending it, 503, 504 and 502 as the pool's.
 
-**The list** answers `{"files"}` in the role order `model`, `mmproj`, `draft`, only the files that exist. Each
+**The list** answers `{"files"}` in the role order `model`, `mmproj`, `draft`, `ple`, only the files that exist (a `ple` comma list gives one row per path). Each
 row has its `role`, its `path` (the first shard, as the profile writes it), its `shards` (how many files the
 delete removes), its `size` (their bytes together), its `usedBy` (the other profiles linking any of them, `[]`
 when none) and `deletable`, false for a file outside the models folder's four subfolders, which the delete
 keeps. An unknown id is 404 `no-model-profile-named` `[id]`; any other keyed refusal of the manager is 422 with
 its key (`not-on-this-os` on Windows).
 
-**The delete** takes `files` as a comma-separated list of `model`, `mmproj` and `draft`, each at most once. Any
+**The delete** takes `files` as a comma-separated list of `model`, `mmproj`, `draft` and `ple`, each at most once. Any
 other query (none, an empty, repeated or unknown word, a second parameter) is 400 `model-profiles-malformed`,
 the manager not asked. `even_if_shared` is always false: a file another profile still links stops the delete
 with 409 `model-profile-file-shared` `[path]`, nothing removed. A listed profile is 409 `model-profile-assigned`
@@ -1323,11 +1323,11 @@ always one shape, each part `null` where the
 manager answered none:
 
     {"model": "<the resolved path>",
-     "info": {"blockCount", "moe", "expertCount", "expertUsed",
+     "info": {"blockCount", "moe", "expertCount", "expertUsed", "mtpHeads",
               "tensors": [{"name", "bytes"}], "tensorsTruncated"} | null,
      "reason": {"key", "args"} | null}
 
-`reason` is the why of a read that found no facts (`model-info-fetched`, `model-profile-no-model`,
+`mtpHeads` is the file's `<arch>.nextn_predict_layers` as a number, 0 for none (M36a, the manager's `mtp_heads`). `reason` is the why of a read that found no facts (`model-info-fetched`, `model-profile-no-model`,
 `model-info-missing`, `model-info-unreadable`). `tensors` is every tensor of every shard, each shard's
 in data-offset order, shard after shard, `bytes` the span from its data offset to the next one's; the
 manager cuts the list at the first row past 20 000 rows or 917 504 bytes of the rows' JSON

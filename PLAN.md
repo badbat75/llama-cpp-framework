@@ -138,6 +138,9 @@ Swift. The page should read the header (pai-core's GGUF reader, through the bff)
 beside file and repo; the Draft group then turns on. Designer brief first. Done when a profile of an MTP model saves
 `spec-type = draft-mtp` (n-gram entries kept) from the page, pinned by tests. Meanwhile Swift's was set by hand
 (coordinator, 2026-12-17, through WriteFileIf): `spec-type = draft-mtp,ngram-map-k4v`.
+Done so far: brief 100 (fe/briefs/100-model-mtp-head.md), DR1 (the configuration page reads spec-type),
+M36a (model-info answers `info.mtpHeads`, protocol 23) and PLE1 (the `ple` model file key, read-only on the web).
+Left: M36b, the page side of brief 100 (the MTP radio, its save, the read-only `ple` row), then the designer's review.
 
 ### 26. `pai model-profile delete --delete-files` under the manager (CM9, user, 2026-12-15)
 

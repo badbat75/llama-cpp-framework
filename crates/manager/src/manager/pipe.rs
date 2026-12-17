@@ -118,7 +118,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 22 carries the S8d8a change of the `Downloads` rows (ARCHITECTURE.md "Strata as the second
 /// engine", (8)): each row gains `source`, the llama.cpp model profile a Strata prepare started
 /// from (the pipe's `source`, the bus's twelfth string, `null` or empty for none); no verb changes.
-pub const PROTOCOL: u32 = 22;
+/// 23 carries the M36a change of `ModelInfo`: `info` gains
+/// `mtp_heads`, the file's `<arch>.nextn_predict_layers` (0 for none), the bus's row gains the
+/// same count after `expert_used`; no verb changes.
+pub const PROTOCOL: u32 = 23;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1601,6 +1604,7 @@ where
                         "moe": f.moe,
                         "expert_count": f.expert_count,
                         "expert_used": f.expert_used,
+                        "mtp_heads": f.mtp_heads,
                         "tensors": f
                             .tensors
                             .iter()
