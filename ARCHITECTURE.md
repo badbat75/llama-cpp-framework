@@ -6736,7 +6736,7 @@ strata-framework builds none).
     README pointing here) waits for the switch (S9): until then the live `strata-framework-hip` is upgraded only by that
     repo's 03 and 04 scripts, the one path that keeps the running service's `strata-start`.
 
-### (7) Strata's model files: scan, prepare, download (S8d; user 2026-12-16, designed 2026-12-16, not built)
+### (7) Strata's model files: scan, prepare, download (S8d; user 2026-12-16, designed 2026-12-16; S8d1 and S8d2 built, 2949daf8; S8d3 to S8d8 not built)
 
 The user's ask (2026-12-16): the framework fetches and prepares what a Strata model needs, before the :8580 switch (S9),
 with progress in the web UI like llama.cpp's downloads; and, the same day, "maybe these steps should run when you assign a
@@ -6799,17 +6799,41 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    (the last `step` title Strata sent, its own words, shown as data), additive fields the web UI's guards ignore until
    its slice. A new verb starts it, `StartStrataPrepareAs` (configure, as the signed-in user), and a new read previews
    it, `StrataScanAs`: new method names, not new fields of `StartDownloadAs`, since the pipe ignores unknown JSON fields
-   and an older manager would run a llama.cpp download with them. PROTOCOL bumps once, with the first of them.
-3. **Under which identity: `private-ai`, by the existing spawner.** The child runs as `private-ai` with its groups plus
-   `render` and `video` (`DownloadSpawner`'s drop: setup.py probes the GPU), never root, never a `pai` member. The program
-   is the installed backend's `/opt/strata/<backend>/bin/strata` through `paths::strata_install_dir` (the server
-   profile's `Backend` rule: the only one installed, else the request names it), never a path from a client. Environment
-   cleared, then only: `PATH=/usr/bin:/bin`, `HOME`, `XDG_STATE_HOME` and `STRATA_INSTALL_DIR` all set to the job's own
-   folder `<data root>/strata-jobs/<job>/` (0700 `private-ai`, under the 0750 data root; created by the child, removed at
-   the job's end), and `STRATA_CONTROL_INSTALL=1`; no `HF_TOKEN` (every file Strata pins is in a public repository), no
-   proxy variable (below). So Strata's per-user state (settings, the scan cache, the provenance ledger, its logs, the run
-   config it writes) lives and dies with the job and never in `private-ai`'s home. The process starts in its own session
-   (`setsid` in `pre_exec`) so a cancel reaches its children (the downloader, the packer).
+   and an older manager would run a llama.cpp download with them. PROTOCOL bumps with each verb, since each lands in its
+   own slice: 19 carries `StrataScanAs` (S8d2, built: `manager/pipe.rs` `PROTOCOL`), and `StartStrataPrepareAs` bumps it
+   to 20 (S8d3).
+3. **Under which identity: `private-ai`, by the existing spawner; in a job folder of its own.** The child runs as
+   `private-ai` with its groups plus `render` and `video` (`download::account_drop(INSTANCE_GROUP)` and
+   `drop_privileges`, the download spawner's drop, factored out in S8d2 and unchanged for downloads: setup.py probes the
+   GPU), never root, never a `pai` member; no account means `strata-scan-failed` (reason `strata-scan-why-start`), never
+   a child run as root. The program is the installed backend under `paths::strata_install_dir` (`/opt/strata`), never a
+   path from a client; the backend is the only one installed: none is `unknown-engine` (`strata`), more than one is
+   `strata-backend-ambiguous` (the backends as its arg; no request names one in this first form). Environment cleared,
+   then only `PATH=/usr/bin:/bin`, `HOME=<job>/home`, `XDG_STATE_HOME=<job>/state`, `STRATA_CONTROL_INSTALL=1` and
+   `STRATA_INSTALL_DIR` (the scan: `<install>/<backend>`, root-owned, so Strata's discovery reads the package and writes
+   nothing there; the prepare: the job folder, decision 5); no `HF_TOKEN` (every file Strata pins is in a public
+   repository), no proxy variable (decision 10); stdin and stderr null, cwd the job folder. So Strata's per-user state
+   (settings, the scan cache, the provenance ledger, its logs, the run config it writes) lives and dies with the job and
+   never in `private-ai`'s home.
+
+   **The job folder** (built in S8d2, `strata_scan.rs` `JobFolder` and `ensure_parent`; the prepare uses the same two):
+   one per job, `<parent>/<kind>-<32 hex digits from getrandom>` with `home/` and `state/` inside, each created by the
+   manager (root) alone with mode 0700 (an existing name, a link included, is an error), then handed to `private-ai` by
+   `fchown` on a descriptor opened `O_DIRECTORY | O_NOFOLLOW` (a link there is `strata-scan-why-unsafe`). The parent is
+   **`/run/private-ai-strata-scan`** (`paths::strata_scan_parent`; under `PRIVATE_AI_DATA_ROOT` in tests), root-owned
+   0755 on tmpfs, made by the manager on first use one component at a time. It is deliberately NOT under the data root
+   `/var/lib/private-ai/.local/share/private-ai` (the first form of this decision): `private-ai` owns that folder and
+   could rename a planted link into the path between the manager's create and its chown (S8d2 review). The walk to the
+   parent refuses, with `strata-scan-why-unsafe`: a component that is a link or not a directory; one not owned by root
+   (production only; tests run as their own user); and one writable by group or others unless its sticky bit is set
+   (`/tmp`-like folders keep each entry to its owner). The folder is removed (`remove_dir_all`, which does not follow
+   links) only after the child's whole group has been killed and reaped, on every path, by drop order. A reboot empties
+   `/run`, so a manager crash leaves at most one folder until then.
+
+   **The run.** The child starts in its own session and process group (`setsid` in `pre_exec`, one system call). The
+   leader is waited with `WNOWAIT` so its pid cannot be reused as a group id; at the bound, past the cap, and after the
+   leader has ended, the whole group gets `SIGKILL` (`killpg`), so a grandchild (the downloader, the packer) never
+   outlives the job; the reader thread is never joined, so a grandchild holding the pipe cannot hold the manager.
 4. **Where the files land: `<ModelsDir>/strata/`.** The job passes `--data-dir <ModelsDir>/strata` and `--models-dir
    <ModelsDir>/strata/models`, both from the node setting read under the jobs lock at the start (NS6a, as the llama.cpp
    job), and Strata lays out inside it (`models/<family>/prepared/<quant>/` for the trunk, the profile and the MTP runtime
@@ -6827,14 +6851,34 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    choices, decided 2026-12-16: `--draft-vocab cjk`, Strata's own default, so the shared MTP folder does not depend on the
    service's locale (the user); `--source huggingface`, one host to allow (the coordinator; Strata's `auto` measures
    ModelScope too, every file SHA-256 pinned either way).
+
+   **How it is started (amended 2026-12-17, from Strata's source, before S8d3).** `strata install` cannot be the program
+   when `STRATA_INSTALL_DIR` names the job folder: its launcher looks for the installer at `$STRATA_INSTALL_DIR/setup.py`
+   and fails "this folder has no installer" when it is not there (`strata_cli/cli.py` `_install`, 2241-2264, the
+   Terminal 0.1.80 the package installs at `/opt/strata/<backend>/terminal/current`); left unset, it picks Strata's own
+   discovered install folder, outside the job (`launch/catalog.py` `install_root`). What `_install` then does is one
+   call: the Terminal's own Python on `setup.py --setup <options>`, cwd the Terminal folder, with
+   `STRATA_CONTROL_INSTALL=1`, and setup.py writes everything it writes to `STRATA_INSTALL_DIR` in that mode (setup.py
+   104-114, `home()`). Options: (a) **the job runs that call itself**: `<install>/<backend>/terminal/current/python/bin/python3
+   <install>/<backend>/terminal/current/setup.py --setup <the options above>`, cwd that Terminal folder, the environment
+   of decision 3 with `STRATA_INSTALL_DIR=<job folder>` and `PYTHONNOUSERSITE=1` (what Strata's own launchers add:
+   `launch/runner.py` 2107); both paths are fixed under the root-owned package, never a client's; costs: two paths of
+   Strata's layout in the framework (the `terminal/current` link and `python/bin/python3`), checked to be regular files
+   under the install before the spawn, a missing one `strata-scan-failed` with `strata-scan-why-start`; (b) a link
+   `setup.py` in the job folder so `strata install` finds it: relies on Python resolving the link for `ROOT`, a trick
+   that breaks silently with a Strata change; rejected; (c) `strata install` with `STRATA_INSTALL_DIR` unset: Strata's
+   state and run config land in a discovered folder the job does not own; rejected. **Recommended (a)**; S8d7 confirms it
+   on the node, with option B of this section still the fallback.
 6. **Progress, cancel, discard.** `progress` lines set the row's `done` and `total` (the current label's; a new label
    restarts them, as each file of a llama.cpp job does), `step` sets `phase`, `error` the failure text, `done` ends it.
    Lines are capped as the llama.cpp child's (`REPORT_CAP`, 1 MiB a line). Cancel: SIGTERM to the child's process group,
    then SIGKILL after the job bound (`JOB_EXIT_BOUND`, 30 s); the row ends `Cancelled`; Strata's partials
-   (`<file>.part`, `<file>.part.chunks`) stay, and a retry resumes them (setup.py's downloader). Discard (no job running,
-   as today): removes the job's folder and every `*.part` and `*.part.chunks` regular file under `<ModelsDir>/strata/`
-   (never a whole file, never a link followed); a half-made prepared file is left, since Strata's stamps make the next
-   run make it again (`prepared_files.py`).
+   (`<file>.part`, `<file>.part.chunks`) stay, and a retry resumes them (setup.py's downloader). The job folder never
+   outlives its job (decision 3: removed once the group is reaped and the run config read), so a failed or cancelled
+   job keeps nothing there. Discard (no job running, as today): removes every `*.part` and `*.part.chunks` regular file
+   under `<ModelsDir>/strata/` (never a whole file, never a link followed), and any `prepare-*` folder left under the
+   parent by a manager that died mid-job; a half-made prepared file is left, since Strata's stamps make the next run
+   make it again (`prepared_files.py`).
 7. **The end: the model profile, from Strata's run config.** On `done` with exit 0, the manager reads the run config the
    `done` line names, which must be inside the job's folder (canonical path), at most 1 MiB, JSON. From it, and nothing
    else: `pack`, `native`, `native-dense-gguf`, `ple-gguf`, `expert-profile` (the values after the flags `--pack`,
@@ -6857,15 +6901,30 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    is added there by the add's own rule (section (8), decision 7, changed 2026-12-16 from "always off"): on when the
    profile has none on, else switched off, so the one-model rule leaves the choice of which Shadow is on to the user. The profile and the Shadow are set on the row only once both are written, so a done row always names them.
    `expert-profile-save` is never set by the job: learning is a choice per instance (below).
-8. **The preview: `StrataScanAs(profile)`** (configure). The manager runs `bin/strata scan <the profile's model file>
-   --output json --verify size` through the same spawner (bounded 60 s, output capped at 1 MiB), and answers the builds:
-   title, family, model, `custom`, `can_start`, the found files by role, `missing`, `optional_missing` (the picture
-   reader, the draft layer), `prepared` with their sizes, and the free space of `<ModelsDir>`. Strata's `problems`
-   sentences travel as data (an arg), like a llama.cpp job's error text. Refusals: `no-model-profile-named` (the profile),
-   `unknown-engine` (`strata`: no Strata package installed, as S4), `strata-scan-failed` (exit not 0 or 5, or
-   output that is not the JSON shape; the text as its arg), `strata-scan-nothing` (exit 5, or no build: Strata's
-   `problems` as args).
-9. **Refusals at the start of a prepare**, all before a job is registered: `strata-scan-nothing`; `strata-build-unknown`
+8. **The preview: `StrataScanAs(profile)`** (configure; built S8d2, `manager/strata_scan.rs`, D-Bus
+   `StrataScanAs(s principal, s profile)` and the pipe's `StrataScanAs`, PROTOCOL 19; the `As` form only). The manager
+   runs `<install>/<backend>/bin/strata scan <model> --output json --verify size` (each one argv entry) under decision
+   3, bounded at 60 s (`SCAN_BOUND`) and capped at 1 MiB of stdout (`SCAN_CAP`), and answers Strata's JSON text as it
+   came once S8d1's `parse_scan` accepts it; the clients parse it into `ScanAnswer` (builds: title, family, model,
+   `custom`, `can_start`, found files by role, `missing`, `optional_missing`, `prepared`, `problems`). The free space of
+   `<ModelsDir>` is NOT in the answer (the first form of this decision said it was): S8d5 decides where the web UI gets
+   it. `<model>` is the **llama.cpp** model profile's `model` file (decision 1: a prepare starts from a llama.cpp model
+   profile, and S8d6 lists those); a Strata model profile has no `model` key (`strata_cfg.rs` `MODEL_KEYS`).
+   **Not met in 2949daf8**: the built verb looks the profile up in Strata's pool (`/etc/strata/models.ini`,
+   `engine_config_dir_of(Engine::Strata)`), where no profile written through the manager can hold `model`, and its tests
+   plant one by hand (`tests/s8d2_strata_scan.rs` 122); the fix (S8d2b, before S8d3) reads llama.cpp's pool, and the
+   test pool goes to `/etc/llama.cpp/models.ini`. Refusals, every one keyed (`checks.rs`, texts in `cli.toml`):
+   `no-model-profile-named` (the profile); `strata-profile-no-model` (it names no model file); `strata-model-path-bad`
+   (the file is not an absolute path; no child runs, so a value starting with `-` cannot become an option);
+   `unknown-engine` (`strata`: no Strata package installed, as S4); `strata-backend-ambiguous` (decision 3);
+   `strata-scan-nothing` (exit 5, or an answer with no build: Strata's `problems`, control characters dropped, each at
+   most 200 characters, at most three, joined, else `strata-scan-nothing-reason`); `strata-scan-failed` with a reason
+   KEY as its first value, rendered by the client (`checks.rs` `scan_reason`), never Strata's text:
+   `strata-scan-why-exit` (any other exit, its code as the second value), `-signal`, `-answer` (not UTF-8 or not the
+   JSON form), `-cap`, `-bound`, `-start` (no account, no randomness, a folder or spawn that failed) and `-unsafe`
+   (decision 3's folder rule).
+9. **Refusals at the start of a prepare**, all before a job is registered: every refusal of decision 8 (the start runs
+   the same scan, so the same keys and the same `strata-scan-failed` reasons); `strata-scan-nothing`; `strata-build-unknown`
    (the build index the client chose is not in the fresh scan); `strata-files-missing` (the chosen build's required
    `missing` files, by name: in this first form the GGUF files come from the llama.cpp download, so a missing shard is
    fetched there first; Strata itself still downloads the MTP tensors it builds from); `strata-instance-profile-unknown`
@@ -6907,8 +6966,8 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
 
 **What it keeps, moves, removes.** Keeps the llama.cpp download, its routes, its page and `model-origins.ini` untouched
 (the delete of decision 12 changes only which files it removes);
-keeps the one-job rule and the jobs list, now holding two kinds; adds two verbs, one child command line, the `strata/`
-subtree of the models folder, the job folder, and the Strata model profile and Shadow written by the job. Removes
+keeps the one-job rule and the jobs list, now holding two kinds; adds two verbs, two child command lines, the `strata/`
+subtree of the models folder, the root-owned job folder parent `/run/private-ai-strata-scan`, and the Strata model profile and Shadow written by the job. Removes
 nothing. Strata's own `strata downloads` queue is never used, so no Strata download outlives a manager job.
 
 **Trust boundaries of S8d.**
@@ -6916,7 +6975,7 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
 | Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
 | --- | --- | --- | --- |
 | The bff to the manager (`StrataScanAs`, `StartStrataPrepareAs`) | `As` with `configure` (a `pai` member) | choose a model profile (whose `model` may name any path the instance account can read, as today), a build of its scan, a name, an instance profile, two switches | family and model from the manager's own scan; every path the child gets is the profile's file or the node's folder; texts judged before any job |
-| The manager (root) to the child | the manager drops to `private-ai` before exec, env cleared | the child runs Strata's Python from the root-owned package, reading the GGUF headers a `pai` member placed (bounded readers, in Python, as `private-ai`) | a child that answers nothing, too much, or a path outside the folder fails the job; nothing is written from it but the checked keys |
+| The manager (root) to the child | the manager drops to `private-ai` before exec, env cleared | the child runs Strata's Python from the root-owned package, reading the GGUF headers a `pai` member placed (bounded readers, in Python, as `private-ai`); `private-ai` could try to plant a link where the manager (root) makes or removes the job folder | a child that answers nothing, too much, or a path outside the folder fails the job; nothing is written from it but the checked keys; the job folder's parent is root-owned and walked without following links, the folder is created exclusively and chowned through an `O_NOFOLLOW` descriptor, removed without following links; the whole process group is killed at the bound and before the folder goes |
 | The child to the network | TLS to the hosts Strata pins, every file checked by SHA-256 | a hostile network can stall or corrupt a transfer | a hash mismatch stops the file (setup.py), the job fails |
 | The run config back to the manager | none: it is `private-ai`'s output | `private-ai` (or a compromised engine running as it) could write any path into it | canonical path under `<ModelsDir>/strata/` or one of the given files, `writable_result_text`, S5's checks; else nothing written |
 
@@ -6928,20 +6987,31 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
   and a given-files list; the install argv (decision 5) as one function. Done when: unit tests pin a scan of a Unsloth
   build with a missing optional reader, a `custom` build, the argv order with and without `--custom-label`, a run config
   shaped like the live Swift one (key left out) giving the eight keys, and a path outside the root refused.
-- **S8d2 `StrataScanAs`.** The spawn (the job's identity and environment, a bounded run, a capped answer), the refusals
-  of decision 8, the client trait and both transports, PROTOCOL. Done when: a fake `strata` that prints a scan answers
-  its builds through D-Bus and the pipe; exit 5 is `strata-scan-nothing`; garbage is `strata-scan-failed`; the fake sees
-  `HOME`, `XDG_STATE_HOME`, `STRATA_INSTALL_DIR` in the job folder and no other variable but `PATH` and
-  `STRATA_CONTROL_INSTALL`.
+- **S8d2 `StrataScanAs`** (built, 2949daf8). The spawn (the job's identity and environment, a bounded run, a capped
+  answer), the job folder and its parent rule (decision 3), the refusals of decision 8, the client trait and both
+  transports, PROTOCOL 19. Met: a fake `strata` answers its builds through D-Bus and the pipe; exit 5 is
+  `strata-scan-nothing`; garbage is `strata-scan-failed`; the fake sees `HOME` and `XDG_STATE_HOME` in its job folder,
+  `STRATA_INSTALL_DIR` the backend's folder (decision 3; the first form said the job folder) and no other variable but
+  `PATH` and `STRATA_CONTROL_INSTALL`; two scans at once get two folders; a grandchild dies with the group; the folder is
+  gone after every path. Tests run the child as themselves through a `cfg(test)`-only switch (`with_scan_as_self`);
+  production always drops. Open: the sticky exemption has no pin in production mode (a root-owned 1777 component
+  accepted, a foreign-owned one refused: needs a root-owned sticky folder the test user reaches, `/tmp`).
+- **S8d2b the scan reads llama.cpp's pool** (decision 8, not met in S8d2; before S8d3). Done when: a scan of a llama.cpp
+  model profile id whose `model` names the fake's file answers its builds; a Strata model profile id is
+  `no-model-profile-named`.
 - **S8d3 `StartStrataPrepareAs` and the job.** The second job kind in the shared list (`engine`, `phase` on the row), the
   refusals of decision 9, progress, the end of decision 7 writing the Strata model profile and the Shadow by the add's
-  rule. Depends on S7m4 and S7m6 (section (8)). Done when: a fake that prints steps, progress and `done` with a run config leaves a done row naming the new
+  rule, PROTOCOL 20. The child is decision 5's direct call of setup.py (not `strata install`), in a `prepare-<random>`
+  folder made by S8d2's `JobFolder` and `ensure_parent` under the same parent `/run/private-ai-strata-scan`, with
+  `STRATA_INSTALL_DIR` the job folder itself; the run config is read only through a canonical path inside that folder
+  and a bounded reader (1 MiB), and a `done` with exit 0 that names no run config, or one outside the folder, fails the
+  job with nothing written. Depends on S7m4 and S7m6 (section (8)). Done when: a fake that prints steps, progress and `done` with a run config leaves a done row naming the new
   profile and Shadow; a run config naming `/etc/passwd` fails the job and writes nothing; a second start while either
   kind runs is `download-busy`.
 - **S8d4 cancel and discard of a Strata job.** The process group stop with its bound; the discard of decision 6. Done
-  when: a fake that sleeps and spawns a child is gone with its child within the bound and the row is `Cancelled`; a
-  discard removes the `.part` and `.part.chunks` files under `strata/` and the job folder, and keeps a whole file and a
-  link's target.
+  when: a fake that sleeps and spawns a child is gone with its child within the bound and the row is `Cancelled`, and
+  its job folder is gone; a discard removes the `.part` and `.part.chunks` files under `strata/` and a leftover
+  `prepare-*` folder, and keeps a whole file and a link's target.
 - **S8d5 the bff.** `GET /api/strata/scan?profile=<id>` and `POST /api/strata/prepare` (`{"profile", "build", "name",
   "mtp", "vision", "instanceProfile"?}`), the list's two new fields; the contract in `fe/briefs/api-contract.md`. Done
   when: the routes' tests show the refusals as keyed 4xx and a signed-out caller 401 without the manager asked.
@@ -6955,7 +7025,9 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
   installed. It confirms what this design reads but has not run: that setup.py's CONTROL mode runs as `private-ai` with a
   job-private `HOME` and the packaged Terminal (no per-user engine component), that `--gguf-file` takes a file outside
   `--gguf-dir` (the picture reader in `mmprojs/`), and that the pack's tokenizer comes from the GGUF with no tokenizer
-  download. Done when: the Strata model profile it writes renders (S5) a run config whose file arguments equal the live
+  download; and that nothing large lands in the job folder (`HOME` and `STRATA_INSTALL_DIR` sit on `/run`, a tmpfs:
+  `tools/mtp_fetch.py` names no home or cache folder, read 2026-12-17, but setup.py's other steps are unchecked).
+  Done when: the Strata model profile it writes renders (S5) a run config whose file arguments equal the live
   one's for the same build. A failure there sends the job to option B.
 - **S8d8 the delete of the llama.cpp copy** (decision 12; after S8d3, before or with S8d6). Manager: the Strata-named rule
   in `DeleteModelProfileWithFilesAs` and the `kept` list, the shard-by-shard judgment; bff: `kept` in the delete's answer;
