@@ -217,7 +217,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         check_name(Kind::Model, &request.name).map_err(ManagerError::Invalid)?;
         // The name is judged against Strata's pool: a taken name costs no scan and no job.
-        let models = read_models_pool_of(Engine::Strata)?;
+        let models = read_models_pool_of(&self.dirs(), Engine::Strata)?;
         let taken = pai_core::ini::parse_sections(&models)
             .iter()
             .any(|section| {
@@ -232,7 +232,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             return Err(one_value_refusal("model-profile-name-taken", &request.name));
         }
         if let Some(ip) = &request.instance_profile {
-            let instances = strata_pool_text()?;
+            let instances = strata_pool_text(&self.dirs())?;
             if !profile_rows(&instances).iter().any(|row| row.id == *ip) {
                 return Err(one_value_refusal("strata-instance-profile-unknown", ip));
             }
@@ -593,7 +593,7 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     let _writing = this.writing.lock().unwrap_or_else(|e| e.into_inner());
     let all = this.judge_strata_model_profile(name, keys)?;
     let before = match instance_profile {
-        Some(_) => strata_pool_text()?,
+        Some(_) => strata_pool_text(&this.dirs())?,
         None => String::new(),
     };
     if let Some(ip) = instance_profile {
@@ -617,7 +617,7 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     // a Shadow naming a missing one. A write that fails puts Strata's models pool back to its text
     // before the job; a pool that cannot be put back fails the job as a rollback failure, its error
     // naming the rollback rather than the write.
-    let models_before = read_models_pool_of(Engine::Strata)?;
+    let models_before = read_models_pool_of(&this.dirs(), Engine::Strata)?;
     let rolled_back = |e: ManagerError| match this.write_strata_pool(&models_before) {
         Ok(()) => e,
         Err(_) => failed(&["strata-scan-why-rollback"]),

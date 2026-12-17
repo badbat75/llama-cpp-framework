@@ -647,7 +647,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // CM6m 2: a name another model profile already holds is refused before
         // the child runs, so a taken name costs no transfer: no job registered,
         // nothing fetched.
-        let pool = super::service::read_models_pool()?;
+        let pool = super::service::read_models_pool(&self.dirs())?;
         let taken = pai_core::ini::parse_sections(&pool).iter().any(|section| {
             let name = pai_core::profile_ids::display_name(
                 &pai_core::ini::section_keys(&pool, &section.id),

@@ -28492,6 +28492,105 @@ fn seam_status_reads_the_handed_strata_record_without_the_redirect() {
     );
 }
 
+/// SEAM (red), listing: `instances` answers the Strata rows of the handed folder. The id is fresh,
+/// so the real `/etc/strata/instances.ini` never holds it: a row found is a row read from the
+/// handed record. Reads only.
+#[test]
+fn seam_instances_lists_the_handed_strata_record() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    std::fs::write(
+        strata.path().join("instances.ini"),
+        "[7f7f7f7f]\nInstanceProfile = sp\nPort = 23631\nBind = localhost\nEngine = strata\n",
+    )
+    .expect("Strata record");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let rows = m.instances();
+    assert!(
+        rows.iter()
+            .any(|row| row.id == "7f7f7f7f" && row.engine == "strata"),
+        "SEAM: the listing names the handed Strata row, got {:?}",
+        rows.iter()
+            .map(|row| (&row.id, &row.engine))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// SEAM (red), write: `set_instance_label` on a fresh Strata id writes the label into the handed
+/// Strata record, and the production Strata record stays without the id. The verb refuses
+/// `NoInstance` while it reads `/etc/strata`, so today it writes nothing anywhere.
+#[test]
+fn seam_set_instance_label_writes_the_handed_strata_record() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    std::fs::write(
+        strata.path().join("instances.ini"),
+        "[7f7f7f7f]\nInstanceProfile = sp\nPort = 23631\nBind = localhost\nEngine = strata\n",
+    )
+    .expect("Strata record");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let desktop = Caller(":1.42".into());
+    assert_eq!(
+        m.set_instance_label(&desktop, "7f7f7f7f", "Strata box"),
+        Ok(()),
+        "SEAM: the label of a handed Strata instance is set"
+    );
+    let text = std::fs::read_to_string(strata.path().join("instances.ini")).expect("Strata record");
+    assert!(
+        text.contains("Strata box"),
+        "SEAM: the label lands in the handed Strata record, got {text:?}"
+    );
+    let production = std::fs::read_to_string(
+        crate::paths::engine_config_dir_of(Engine::Strata).join("instances.ini"),
+    )
+    .unwrap_or_default();
+    assert!(
+        !production.contains("7f7f7f7f"),
+        "SEAM: the production Strata record is not touched"
+    );
+}
+
+/// SEAM (red), model profile read: `profile_names` lists the model profiles of the handed Strata
+/// folder's `models.ini`. The profile name is fresh, so only the handed file holds it. Reads only.
+#[test]
+fn seam_profile_names_lists_the_handed_strata_model_profiles() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    std::fs::write(
+        strata.path().join("models.ini"),
+        "[seamqwen]\nmodel = /models/seam.gguf\n",
+    )
+    .expect("Strata models");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let desktop = Caller(":1.42".into());
+    let rows = m
+        .profile_names(&desktop.as_requester())
+        .expect("the profile names");
+    assert!(
+        rows.iter()
+            .any(|row| row.kind == "model" && row.id == "seamqwen"),
+        "SEAM: the handed Strata model profile is listed, got {:?}",
+        rows.iter()
+            .map(|row| (&row.kind, &row.id))
+            .collect::<Vec<_>>()
+    );
+}
+
 /// S6c.2: stop, status, boot read and boot set of a Strata instance reach its unit, with
 /// Strata's package gone (no version file): they need the record, not the package.
 #[cfg(test)]
