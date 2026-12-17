@@ -96,7 +96,7 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
-import { LLAMA, engineName, useEngines } from './engines.ts'
+import { LLAMA, STRATA, engineName, useEngines } from './engines.ts'
 import DownloadPanel from './DownloadPanel.tsx'
 import StrataPrepare, {
   offerPrepared,
@@ -1304,6 +1304,9 @@ function Content({
   // below its button, and the Download panel's signal for the prepare it starts.
   const [prepareOpen, setPrepareOpen] = useState(false)
   const [prepSignal, setPrepSignal] = useState({ count: 0, confirmed: 0 })
+  // The Discard's sentence (105.9), kept with the start count it was said at:
+  // a later start of a prepare empties it (105.10).
+  const [prepStatus, setPrepStatus] = useState({ text: '', count: 0 })
   const prepareButtonId = `${fid}-prepare`
   const prepareRegionId = `${fid}-prepare-region`
   const prepareOffered = twoEngines && doc.engine === LLAMA
@@ -1692,6 +1695,21 @@ function Content({
   // 22 E.7: the summary follows the saved values: the model's file name, or the
   // Hugging Face repo when there is no model.
   const summaryName = modelFileName(loaded.values) || savedRepo
+  // 105.4: a Strata profile has no model key: its model is a pack folder or a
+  // native file.
+  const engine = engineName(doc.engine)
+  const strataPack = modelFileName({ model: loaded.values['pack'] ?? '' })
+  const strataNative = modelFileName({ model: loaded.values['native'] ?? '' })
+  const summaryLine =
+    doc.engine === STRATA
+      ? strataPack !== ''
+        ? t('model-profile-summary-strata-pack', engine, strataPack)
+        : strataNative !== ''
+          ? t('model-profile-summary-strata-native', engine, strataNative)
+          : t('model-profile-summary-strata-none', engine)
+      : summaryName === ''
+        ? t('model-profile-summary-no-model', engine)
+        : t('model-profile-summary', engine, summaryName)
   useDirtyReport(dirty, formDirty)
   useWarnOnLeave(dirty)
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
@@ -2689,11 +2707,12 @@ function Content({
           of the read and the model file it points at, as plain text (a long
           file name wraps in the column). It says nothing on its own: it is
           none of the page's live regions. */}
-      <p className="model-profile-summary">
-        {summaryName === ''
-          ? t('model-profile-summary-no-model', engineName(doc.engine))
-          : t('model-profile-summary', engineName(doc.engine), summaryName)}
-      </p>
+      <p className="model-profile-summary">{summaryLine}</p>
+      {prepStatus.text !== '' && prepStatus.count === prepSignal.count && (
+        <p role="status" className="save-status" aria-live="polite">
+          {prepStatus.text}
+        </p>
+      )}
       {/* Brief 99 (S8d6a): the prepare for Strata, on a node that runs two
           engines (98.11), and the Download panel that shows its progress. */}
       {prepareOffered && (
@@ -2703,7 +2722,9 @@ function Content({
             signal={prepSignal}
             onRenewed={onRenewed}
             onReread={onReread}
-            onStatus={() => {}}
+            onStatus={(text) =>
+              setPrepStatus({ text, count: prepSignal.count })
+            }
             rereadRows={() => {}}
           />
           <button

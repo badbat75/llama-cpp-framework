@@ -256,6 +256,10 @@ STATE = {
     # `model-profile-delete-files` of check.js): `linked=` chooses the files
     # GET /api/profiles/model/<id>/files answers, see LINKED_FILES.
     "linked": "none",
+    # Brief 105 (105.14, the state `model-profile-shared-alert-105` of check.js): `sharedfile=six`
+    # refuses the model profile's delete with the manager's shared-file answer, the projector and six
+    # other profiles in one list (the list is shown whole).
+    "sharedfile": "none",
     # Brief 48, CM7d (the states `model-profile-origin` and
     # `model-profile-origin-long` of check.js): `origin=` chooses the origin
     # GET /api/profiles/model/<id> carries, see MODEL_ORIGIN.
@@ -799,9 +803,20 @@ STRATA_CFGS = [
 ]
 
 
+# Brief 105 (105.3, the state `instance-strata-placement-105` of check.js): `stratacfg=placement`
+# lists the same two configurations with their own values: Qwen-fast places a GPU list and a
+# context (`ctx 8192 · GPU 0, 1`), Qwen-slow has no key (Strata's choice).
+STRATA_CFGS_PLACEMENT = [
+    {"id": "a1b2c3d4", "profile": "strata-ip", "model": "strata-a", "name": "Qwen-fast", "values": {"gpu": "0,1", "max-context": "8192"}},
+    {"id": "b2c3d4e5", "profile": "strata-ip", "model": "strata-a", "name": "Qwen-slow", "values": {}},
+]
+
+
 def strata_cfgs(pid):
     if pid != "strata-ip" or STATE["stratacfg"] == "none" or not strata_on():
         return []
+    if STATE["stratacfg"] == "placement":
+        return STRATA_CFGS_PLACEMENT
     return STRATA_CFGS
 
 
@@ -941,7 +956,7 @@ def entry_enabled(pid, eid):
 
 
 def shadow_row(s):
-    values = entry_values_of(s["profile"], s["model"])
+    values = s["values"] if "values" in s else entry_values_of(s["profile"], s["model"])
     return {
         "id": s["id"],
         "name": s["name"],
@@ -3222,6 +3237,8 @@ class Handler(SimpleHTTPRequestHandler):
                 # Brief 99b: the llama.cpp copy's delete with files (`?files=model`).
                 strata_kept = [COPY_NEXT] if STATE["copy"] == "deletedkept" else []
                 return self.json(200, {"running": [], "notConverged": [], "removed": [{"path": COPY_MODEL, "size": 38000000000}], "kept": [], "failed": [], "outside": [], "strataKept": strata_kept})
+            if pid == MODEL_PROFILE_DOC["id"] and STATE["sharedfile"] == "six":
+                return self.json(409, {"key": "model-profile-file-shared", "args": ["/var/lib/llama.cpp/models/qwen4-35b/mmproj-Qwen4.gguf", "a-one, b-two, c-three, d-four, e-five, f-six"]})
             if pid == MODEL_PROFILE_DOC["id"]:
                 self.send_response(204)
                 self.end_headers()

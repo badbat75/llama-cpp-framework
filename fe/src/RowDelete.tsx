@@ -133,7 +133,14 @@ export async function deleteRow(
   if (key === 'model-profile-file-shared')
     return {
       kind: 'group',
-      text: t('api-model-profile-file-shared', baseName(args[0] ?? '')),
+      text:
+        args[1] !== undefined && args[1] !== ''
+          ? t(
+              'api-model-profile-file-shared-with',
+              baseName(args[0] ?? ''),
+              args[1],
+            )
+          : t('api-model-profile-file-shared', baseName(args[0] ?? '')),
       signIn: false,
       shared: true,
     }

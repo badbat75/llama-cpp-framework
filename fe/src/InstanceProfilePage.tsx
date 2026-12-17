@@ -339,6 +339,8 @@ function count(value: unknown): number {
 
 /** The keys the Placement cell shows by name (86.6); the others are counted. */
 const PLACED_KEYS = ['ctx-size', 'device', 'tensor-split']
+/** The same for a Strata entry (105.2). */
+const STRATA_PLACED_KEYS = ['max-context', 'gpu']
 
 /** An entry's values as the reply gives them (86.1); none when the reply has none. */
 function valuesOf(value: unknown): Record<string, string> | undefined {
@@ -352,15 +354,19 @@ function valuesOf(value: unknown): Record<string, string> | undefined {
 
 /** The Placement cell (brief 86.6 to 86.9): the context, the GPUs, then the count of the other keys,
  *  from the entry's values; the count in words when neither the context nor a GPU is set. */
-function placementCell(entry: Entry): ReactNode {
+function placementCell(entry: Entry, strata: boolean): ReactNode {
   if (entry.keys === 0) {
     return (
-      <span className="muted">{t('instance-profile-placement-default')}</span>
+      <span className="muted">
+        {strata
+          ? t('instance-profile-placement-default-strata')
+          : t('instance-profile-placement-default')}
+      </span>
     )
   }
   const values = entry.values
-  const ctx = values?.['ctx-size']?.trim() ?? ''
-  const devices = (values?.device ?? '')
+  const ctx = values?.[strata ? 'max-context' : 'ctx-size']?.trim() ?? ''
+  const devices = (values?.[strata ? 'gpu' : 'device'] ?? '')
     .split(',')
     .map((id) => id.trim())
     .filter((id) => id !== '')
@@ -370,11 +376,17 @@ function placementCell(entry: Entry): ReactNode {
       : t('instance-profile-placement-count', String(entry.keys))
   }
   const others = Object.keys(values).filter(
-    (key) => !PLACED_KEYS.includes(key),
+    (key) => !(strata ? STRATA_PLACED_KEYS : PLACED_KEYS).includes(key),
   ).length
   const parts = [
     ...(ctx === '' ? [] : [t('instance-profile-placement-ctx', ctx)]),
-    ...(devices.length === 0 ? [] : [devices.join(', ')]),
+    ...(devices.length === 0
+      ? []
+      : [
+          strata
+            ? t('instance-profile-placement-gpu', devices.join(', '))
+            : devices.join(', '),
+        ]),
     ...(others === 0
       ? []
       : [
@@ -2008,7 +2020,7 @@ function ModelSection({
                         <span className="visually-hidden">
                           {`${t('instance-profile-models-column-placement')}: `}
                         </span>
-                        {placementCell(entry)}
+                        {placementCell(entry, strata)}
                       </span>
                     </td>
                     <td>
@@ -2016,7 +2028,7 @@ function ModelSection({
                         {originalOf(entry).name}
                       </a>
                     </td>
-                    <td>{placementCell(entry)}</td>
+                    <td>{placementCell(entry, strata)}</td>
                     <td>
                       {strata ? (
                         <OneModelHint
@@ -2354,7 +2366,11 @@ function ModelSection({
               id={`${fieldId}-add-source`}
               source={source}
               onSource={setSource}
-              firstLabel={t('instance-profile-models-source-defaults')}
+              firstLabel={
+                strata
+                  ? t('instance-profile-models-source-defaults-strata')
+                  : t('instance-profile-models-source-defaults')
+              }
               copyLabel={t('instance-profile-models-source-copy')}
               showCopy
             />

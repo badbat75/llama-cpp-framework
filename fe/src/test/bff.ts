@@ -441,6 +441,16 @@ export const EN: Record<string, string> = {
   'instance-profile-placement-ctx': 'ctx {0}',
   'instance-profile-placement-more': '{0} more',
   'instance-profile-placement-more-one': '1 more',
+  // Brief 105 (fe/briefs/105-strata-follow-ups.md, 105.1 to 105.14): the new texts, as the brief gives them.
+  'instance-profile-placement-default-strata': "Strata's choice",
+  'instance-profile-placement-gpu': 'GPU {0}',
+  'instance-profile-models-source-defaults-strata': "Strata's defaults",
+  'model-profile-summary-strata-pack': 'Engine {0}, pack {1}',
+  'model-profile-summary-strata-native': 'Engine {0}, model file {1}',
+  'model-profile-summary-strata-none':
+    'Engine {0}: set a pack folder or a native model file to serve it',
+  'api-model-profile-file-shared-with':
+    '{0} is also used by {1}, so nothing was removed. Its box is now unavailable: delete again without it.',
   'instance-profile-models-empty':
     'This instance profile serves no model yet. An instance running it cannot start until it serves one.',
   'instance-profile-models-add': 'Add a model profile',

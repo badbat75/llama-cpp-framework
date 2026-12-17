@@ -39,10 +39,15 @@ export default function PrepareDone({
     row.shadow === null || at < 0
       ? null
       : { profile: row.shadow.slice(0, at), model: row.shadow.slice(at + 1) }
+  const names = useNames()
   const [lead, tail] =
     shadow === null
       ? ['', '']
-      : t('prepare-done-shadow', shadow.profile, LINK).split(LINK)
+      : t(
+          'prepare-done-shadow',
+          names.nameOf('instance', shadow.profile) ?? shadow.profile,
+          LINK,
+        ).split(LINK)
   return (
     <>
       <p>
@@ -54,7 +59,7 @@ export default function PrepareDone({
         <p>
           {lead}
           <a href={instanceProfileModelHref(shadow.profile, shadow.model)}>
-            {shadow.model}
+            {names.nameOf('model', shadow.model) ?? shadow.model}
           </a>
           {tail}
         </p>

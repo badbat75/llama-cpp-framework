@@ -411,9 +411,7 @@ test('99.18: a done row with a shadow names the configuration after the profile 
   // The model name is a link inside the sentence: the paragraph by its textContent.
   const shadow = within(panel).getByText(
     (_, el) =>
-      el?.tagName === 'P' &&
-      el.textContent ===
-        en('prepare-done-shadow', SHADOW_PROFILE, SHADOW_MODEL),
+      el?.tagName === 'P' && el.textContent === 'Added to Strata as strata-a.', // 105.7: the instance profile's name, the model's name
   )
   expect(
     within(shadow)

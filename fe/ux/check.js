@@ -473,6 +473,46 @@ const STRATA_STATES = [
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: `main p:text-is("${S['instance-profile-strata-one-model']}")`, text: S['instance-profile-strata-one-model'] }],
   },
+  // Brief 105 (105.3): the Placement cell of a Strata row. Two configurations of `strata-ip`:
+  // Qwen-fast places its GPUs and its context, Qwen-slow has no key, so it reads Strata's choice.
+  // A cell's parts are joined by a visually hidden ", " and a dot, so each part is pinned alone.
+  {
+    name: 'instance-strata-placement-105',
+    set: 'session=admin&engines=two&stratacfg=placement',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [
+      { selector: 'main table.instance-profile-models', text: S['instance-profile-placement-ctx'].replace('{0}', '8192') },
+      { selector: 'main table.instance-profile-models', text: S['instance-profile-placement-gpu'].replace('{0}', '0, 1') },
+      { selector: 'main table.instance-profile-models', text: S['instance-profile-placement-default-strata'] },
+    ],
+  },
+  // Brief 105 (105.11): the llama.cpp model page's Strata prepare row, its Discard (204): the
+  // sentence is the status paragraph under the summary line, and visible at 1280 and 320 px.
+  {
+    name: 'model-prepare-discard-105',
+    set: 'session=admin&engines=two&downloads=spdiscard&discard=ok',
+    hash: '#/profiles/model/Qwen3-27B',
+    expect: [{ selector: 'main section.download-panel h2', text: S['prepare-panel-title'] }],
+    opens: [
+      {
+        click: `main section.download-panel button:text-is("${S['prepare-discard']}")`,
+        then: `main p[role="status"]:text-is("${S['prepare-discarded'].replace('{0}', 'Qwen3-27B')}")`,
+      },
+    ],
+  },
+  // Brief 105 (105.12 to 105.14): the model page's delete, its confirm answered 409 by the manager's
+  // shared-file refusal with six other profiles in one list (stub `sharedfile=six`). The alert names
+  // them whole; at 320 px the same alert is measured by the two widths the state runs at.
+  {
+    name: 'model-profile-shared-alert-105',
+    set: 'session=admin&linked=mixed&sharedfile=six',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-delete', then: '.save-bar fieldset.delete-files' },
+      { click: '.save-bar #confirm-delete', then: '.save-bar [role="alert"]:text("a-one, b-two, c-three, d-four, e-five, f-six")' },
+    ],
+  },
 ]
 
 const STATES = [
@@ -9080,7 +9120,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
