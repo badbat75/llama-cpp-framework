@@ -6120,6 +6120,69 @@ fn sa1_5_removing_a_stopped_strata_instance_removes_its_applied() {
 
 #[cfg(unix)]
 #[test]
+fn sd2_a_strata_row_reads_pending_restart_when_its_inputs_moved() {
+    isolated(
+        "tests::sd2_a_strata_row_reads_pending_restart_when_its_inputs_moved",
+        strata_launch_e2e::sd2_a_strata_row_reads_pending_restart_when_its_inputs_moved_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_strata_row_with_no_applied_reads_pending_restart() {
+    isolated(
+        "tests::sd2_a_strata_row_with_no_applied_reads_pending_restart",
+        strata_launch_e2e::sd2_a_strata_row_with_no_applied_reads_pending_restart_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_learnt_expert_profile_appearing_after_the_launch_is_no_drift() {
+    isolated(
+        "tests::sd2_a_learnt_expert_profile_appearing_after_the_launch_is_no_drift",
+        strata_launch_e2e::sd2_a_learnt_expert_profile_appearing_after_the_launch_is_no_drift_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_strata_row_whose_backend_is_not_installed_reads_no_drift() {
+    isolated(
+        "tests::sd2_a_strata_row_whose_backend_is_not_installed_reads_no_drift",
+        strata_launch_e2e::sd2_a_strata_row_whose_backend_is_not_installed_reads_no_drift_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_symlinked_applied_reads_pending_restart() {
+    isolated(
+        "tests::sd2_a_symlinked_applied_reads_pending_restart",
+        strata_launch_e2e::sd2_a_symlinked_applied_reads_pending_restart_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_bind_all_instance_unchanged_reads_no_drift() {
+    isolated(
+        "tests::sd2_a_bind_all_instance_unchanged_reads_no_drift",
+        strata_launch_e2e::sd2_a_bind_all_instance_unchanged_reads_no_drift_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp() {
+    isolated(
+        "tests::sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp",
+        crate::tests::gw2d_gateway_config::sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder() {
     isolated(
         "tests::sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder",

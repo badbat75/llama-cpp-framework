@@ -2133,3 +2133,346 @@ fn s8a_11_learning_off_ignores_the_state_file() {
     );
     assert_eq!(value_after(&text, "--expert-profile-save"), None);
 }
+
+// SD1 (`ARCHITECTURE.md` (10), "The drift read of a Strata row"): `inputs_digest` of the gathered
+// inputs. Pure: it reads no file.
+
+#[allow(clippy::too_many_arguments)]
+fn digest_with(
+    server_text: &str,
+    host: &str,
+    port: u16,
+    original_id: &str,
+    profile: &BTreeMap<String, String>,
+    shadow: &BTreeMap<String, String>,
+    models: &Path,
+    state: &Path,
+) -> String {
+    let server = server_from_ini(server_text, &["hip", "cuda"]).expect("the fixture server");
+    inputs_digest(&RunInputs {
+        id: "swift",
+        server: &server,
+        host,
+        port,
+        original_id,
+        profile,
+        shadow,
+        models,
+        install: Path::new("/nonexistent/install"),
+        state,
+    })
+}
+
+fn base_digest() -> String {
+    digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &swift_profile(),
+        &swift_shadow(),
+        Path::new("/nonexistent/models"),
+        Path::new("/nonexistent/state"),
+    )
+}
+
+#[test]
+fn sd1_the_digest_is_a_sha256_hex_and_repeats() {
+    let d = base_digest();
+    assert_eq!(d.len(), 64, "SD1: a SHA-256 in hex: {d:?}");
+    assert!(d
+        .chars()
+        .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
+    assert_eq!(d, base_digest(), "SD1: the same inputs, the same digest");
+}
+
+#[test]
+fn sd1_a_moved_server_profile_model_profile_or_shadow_key_changes_the_digest() {
+    let base = base_digest();
+    let m = Path::new("/nonexistent/models");
+    let st = Path::new("/nonexistent/state");
+    let server = digest_with(
+        &SERVER.replace("Parallel = 2", "Parallel = 3"),
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &swift_profile(),
+        &swift_shadow(),
+        m,
+        st,
+    );
+    assert_ne!(server, base, "SD1: a server profile key moved");
+    let mut profile = swift_profile();
+    profile.insert("shape".into(), "other".into());
+    let p = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &profile,
+        &swift_shadow(),
+        m,
+        st,
+    );
+    assert_ne!(p, base, "SD1: a model profile key moved");
+    let mut shadow = swift_shadow();
+    shadow.insert("prefill".into(), "4097".into());
+    let s = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &swift_profile(),
+        &shadow,
+        m,
+        st,
+    );
+    assert_ne!(s, base, "SD1: a Shadow key moved");
+    let o = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "other-profile",
+        &swift_profile(),
+        &swift_shadow(),
+        m,
+        st,
+    );
+    assert_ne!(o, base, "SD1: the original model profile id moved");
+}
+
+#[test]
+fn sd1_a_moved_port_host_models_folder_or_backend_changes_the_digest() {
+    let base = base_digest();
+    let m = Path::new("/nonexistent/models");
+    let st = Path::new("/nonexistent/state");
+    let (pf, sh) = (swift_profile(), swift_shadow());
+    let port = digest_with(SERVER, "127.0.0.1", 8582, "swift-profile", &pf, &sh, m, st);
+    assert_ne!(port, base, "SD1: the port moved");
+    let host = digest_with(SERVER, "0.0.0.0", 8581, "swift-profile", &pf, &sh, m, st);
+    assert_ne!(host, base, "SD1: the host moved");
+    let models = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &pf,
+        &sh,
+        Path::new("/nonexistent/other"),
+        st,
+    );
+    assert_ne!(models, base, "SD1: the models folder moved");
+    let backend = digest_with(
+        &SERVER.replace("Backend = hip", "Backend = cuda"),
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &pf,
+        &sh,
+        m,
+        st,
+    );
+    assert_ne!(backend, base, "SD1: the backend moved");
+}
+
+#[test]
+fn sd1_the_insertion_order_of_the_maps_does_not_matter() {
+    let forward: Vec<(String, String)> = swift_profile().into_iter().collect();
+    let mut profile = BTreeMap::new();
+    for (k, v) in forward.iter().rev() {
+        profile.insert(k.clone(), v.clone());
+    }
+    let d = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "swift-profile",
+        &profile,
+        &swift_shadow(),
+        Path::new("/nonexistent/models"),
+        Path::new("/nonexistent/state"),
+    );
+    assert_eq!(d, base_digest(), "SD1: same maps, another insertion order");
+}
+
+#[test]
+fn sd1_a_value_holding_a_newline_cannot_collide_with_two_keys() {
+    let m = Path::new("/nonexistent/models");
+    let st = Path::new("/nonexistent/state");
+    let one = map(&[("a", "x\nb=y")]);
+    let two = map(&[("a", "x"), ("b", "y")]);
+    let sh = swift_shadow();
+    let d1 = digest_with(SERVER, "127.0.0.1", 8581, "p", &one, &sh, m, st);
+    let d2 = digest_with(SERVER, "127.0.0.1", 8581, "p", &two, &sh, m, st);
+    assert_ne!(d1, d2, "SD1: a newline in a value is not a key separator");
+    // A key moved from the model profile to the Shadow is a different input.
+    let a = digest_with(SERVER, "127.0.0.1", 8581, "p", &two, &map(&[]), m, st);
+    let b = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "p",
+        &map(&[("a", "x")]),
+        &map(&[("b", "y")]),
+        m,
+        st,
+    );
+    assert_ne!(a, b, "SD1: the profile and the Shadow maps are kept apart");
+}
+
+#[test]
+fn sd1_the_digest_reads_no_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = dir.path().join("state");
+    let models = dir.path().join("models");
+    std::fs::create_dir_all(&state).expect("state");
+    let (pf, sh) = (swift_profile(), swift_shadow());
+    let before = digest_with(SERVER, "127.0.0.1", 8581, "p", &pf, &sh, &models, &state);
+    assert_eq!(before.len(), 64, "SD1 control: the digest answered a value");
+    std::fs::write(state.join("expert-profile.bin"), b"learnt").expect("learnt file");
+    let after = digest_with(SERVER, "127.0.0.1", 8581, "p", &pf, &sh, &models, &state);
+    assert_eq!(
+        before, after,
+        "SD1: the learnt file never enters the digest"
+    );
+    let elsewhere = dir.path().join("another-state");
+    let moved = digest_with(
+        SERVER,
+        "127.0.0.1",
+        8581,
+        "p",
+        &pf,
+        &sh,
+        &models,
+        &elsewhere,
+    );
+    assert_eq!(before, moved, "SD1: the state path is excluded");
+}
+
+fn server_digest(server: &StrataServer) -> String {
+    inputs_digest(&RunInputs {
+        id: "swift",
+        server,
+        host: "127.0.0.1",
+        port: 8581,
+        original_id: "p",
+        profile: &swift_profile(),
+        shadow: &swift_shadow(),
+        models: Path::new("/nonexistent/models"),
+        install: Path::new("/nonexistent/install"),
+        state: Path::new("/nonexistent/state"),
+    })
+}
+
+fn server_base() -> StrataServer {
+    StrataServer {
+        backend: "hip".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn sd1_every_server_field_enters_the_digest() {
+    let base = server_digest(&server_base());
+    let moved = [
+        (
+            "allowed_hosts",
+            StrataServer {
+                allowed_hosts: vec!["a.example".into()],
+                ..server_base()
+            },
+        ),
+        (
+            "allowed_hosts order or count",
+            StrataServer {
+                allowed_hosts: vec!["a.example".into(), "b.example".into()],
+                ..server_base()
+            },
+        ),
+        (
+            "answer_room",
+            StrataServer {
+                answer_room: Some(true),
+                ..server_base()
+            },
+        ),
+        (
+            "reasoning_close_retry",
+            StrataServer {
+                reasoning_close_retry: Some(true),
+                ..server_base()
+            },
+        ),
+        (
+            "shutdown_timeout",
+            StrataServer {
+                shutdown_timeout: Some(30),
+                ..server_base()
+            },
+        ),
+        (
+            "parallel",
+            StrataServer {
+                parallel: Some(2),
+                ..server_base()
+            },
+        ),
+    ];
+    for (name, server) in &moved {
+        assert_ne!(server_digest(server), base, "SD1: {name} enters the digest");
+    }
+    let swapped = StrataServer {
+        allowed_hosts: vec!["b.example".into(), "a.example".into()],
+        ..server_base()
+    };
+    let ordered = StrataServer {
+        allowed_hosts: vec!["a.example".into(), "b.example".into()],
+        ..server_base()
+    };
+    assert_ne!(
+        server_digest(&swapped),
+        server_digest(&ordered),
+        "SD1: the allowed hosts keep their order"
+    );
+}
+
+#[test]
+fn sd1_an_absent_server_value_differs_from_a_present_zero_or_off() {
+    let base = server_digest(&server_base());
+    for (name, server) in [
+        (
+            "shutdown_timeout 0",
+            StrataServer {
+                shutdown_timeout: Some(0),
+                ..server_base()
+            },
+        ),
+        (
+            "answer_room off",
+            StrataServer {
+                answer_room: Some(false),
+                ..server_base()
+            },
+        ),
+        (
+            "reasoning_close_retry off",
+            StrataServer {
+                reasoning_close_retry: Some(false),
+                ..server_base()
+            },
+        ),
+        (
+            "parallel 0",
+            StrataServer {
+                parallel: Some(0),
+                ..server_base()
+            },
+        ),
+    ] {
+        assert_ne!(
+            server_digest(&server),
+            base,
+            "SD1: {name} is not the same as unset"
+        );
+    }
+}

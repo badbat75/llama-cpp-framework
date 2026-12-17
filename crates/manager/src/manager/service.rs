@@ -6971,6 +6971,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 InstanceInfo {
                     profile_tags: strata_profile_tags(&self.dirs(), server_profile.as_deref()),
                     server_profile,
+                    pending_restart: strata_pending_restart(&section.id, &interfaces),
                     ..instance_row(section, &strata, &interfaces, Engine::Strata.name(), port)
                 }
             })
@@ -11686,6 +11687,45 @@ pub(super) fn read_applied(id: &str) -> Option<String> {
     }
 }
 
+/// Whether a start of Strata instance `id` would run other inputs than the running engine started
+/// with (`ARCHITECTURE.md` (10), "The drift read of a Strata row"): the digest on line 1 of
+/// `applied` against `inputs_digest` of the inputs gathered now, by the launch's own gather and
+/// host resolution over `interfaces`, with no wait. No `applied` reads true; a gather that
+/// misses (no install folder, a file that does not read, a backend not installed, a `Bind`
+/// resolving to no address) reads false.
+fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
+    use pai_core::{bind, strata_cfg};
+    let Ok(gathered) = super::strata_gather(id) else {
+        return false;
+    };
+    let Ok(choice) = bind::parse(&gathered.bind_text) else {
+        return false;
+    };
+    if strata_cfg::check_one_address(&gathered.bind_text, interfaces).is_err() {
+        return false;
+    }
+    let Some(host) = bind::resolve(&choice, interfaces)
+        .first()
+        .map(ToString::to_string)
+    else {
+        return false;
+    };
+    let state = crate::paths::instance_state_dir().join(id);
+    let digest = strata_cfg::inputs_digest(&strata_cfg::RunInputs {
+        id,
+        server: &gathered.server,
+        host: &host,
+        port: gathered.port,
+        original_id: &gathered.original,
+        profile: &gathered.profile,
+        shadow: &gathered.shadow_keys,
+        models: &gathered.models,
+        install: &gathered.install,
+        state: &state,
+    });
+    applied_digest(id).is_none_or(|applied| applied != digest)
+}
+
 /// The digest of the pair instance `id` applies: the bytes of `models@<id>.ini`
 /// followed by those of `launch@<id>.ini`, SHA-256 in lowercase hex. The shape
 /// IP3d's reconcile digest keeps. None when either file cannot be read.
@@ -11703,7 +11743,7 @@ pub fn pair_digest(id: &str) -> Option<String> {
 /// part of the digest, so a one-line file of an earlier install reads the
 /// same. None when there is no record.
 pub fn applied_digest(id: &str) -> Option<String> {
-    let text = std::fs::read_to_string(applied_file(id)?).ok()?;
+    let text = read_applied(id)?;
     let hex = text.lines().next()?.trim().to_ascii_lowercase();
     (!hex.is_empty()).then_some(hex)
 }
@@ -11762,13 +11802,13 @@ pub fn write_applied(id: &str) -> std::io::Result<()> {
 }
 
 /// Records what the launch of Strata instance `id` starts with, in `applied` under the instance's
-/// state folder: the SHA-256 of the render's bytes, the host and the port the launch passes to
-/// the engine, as [`write_applied`] writes them for llama.cpp. The caller logs a failure and
-/// starts the engine anyway.
-pub fn write_strata_applied(id: &str, render: &[u8], host: &str, port: u16) -> std::io::Result<()> {
+/// state folder: the digest of the launch's inputs (`strata_cfg::inputs_digest`), the host and the
+/// port the launch passes to the engine, as [`write_applied`] writes them for llama.cpp. The caller
+/// logs a failure and starts the engine anyway.
+pub fn write_strata_applied(id: &str, digest: &str, host: &str, port: u16) -> std::io::Result<()> {
     let file =
         applied_file(id).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
-    let text = applied_text(&hex(&Sha256::digest(render)), host, &port.to_string());
+    let text = applied_text(digest, host, &port.to_string());
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }

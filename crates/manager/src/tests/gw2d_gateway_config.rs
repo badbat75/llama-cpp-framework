@@ -1216,6 +1216,31 @@ pub(crate) fn gw2d_pending_restart_a_symlinked_applied_answers_the_record_addres
     );
 }
 
+/// SD2 hardening (both engines read `applied` without following a link): llama.cpp's
+/// `pending_restart` of an instance whose `applied` is a symbolic link to a file holding the pair's
+/// digest reads true, as no record.
+#[cfg(unix)]
+pub(crate) fn sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp_phase() {
+    let root = fresh_root();
+    seed_instances();
+    let digest = crate::manager::service::pair_digest(RUNNING).expect("the pair on disk");
+    seed_applied(&digest, "127.0.0.1", "8580");
+    let m = mgr(FakeAuthority::new(true));
+    assert!(
+        !m.pending_restart(RUNNING),
+        "SD2 control: a regular applied holding the pair digest reads no drift"
+    );
+    let file = crate::manager::service::applied_file(RUNNING).expect("the applied file");
+    let target = root.path().join("elsewhere");
+    std::fs::copy(&file, &target).expect("the digest, elsewhere");
+    std::fs::remove_file(&file).expect("remove applied");
+    std::os::unix::fs::symlink(&target, &file).expect("applied as a link");
+    assert!(
+        m.pending_restart(RUNNING),
+        "SD2: a symlinked applied is not read, so the instance reads pending restart"
+    );
+}
+
 /// 13f no drift: an instance NOT pending restart (its `applied` record holds the
 /// pair on disk's own digest) answers the record's NEW address however the
 /// `applied` record's address lines read (they name the launched address, which

@@ -912,7 +912,7 @@ pub fn strata_instance_launch(
         .ok_or_else(|| strings::t("strata-one-address"))?;
 
     let state = crate::paths::instance_state_dir().join(id);
-    let render = strata_cfg::render_run(&strata_cfg::RunInputs {
+    let inputs = strata_cfg::RunInputs {
         id,
         server: &server,
         host: &host,
@@ -923,8 +923,8 @@ pub fn strata_instance_launch(
         models: &models,
         install: &install,
         state: &state,
-    })
-    .map_err(|r| r.text())?;
+    };
+    let render = strata_cfg::render_run(&inputs).map_err(|r| r.text())?;
 
     // The runtime folder and the render (owner-only), then the previous log moved aside.
     let exe = install.join(&server.backend).join("bin").join("strata");
@@ -949,7 +949,8 @@ pub fn strata_instance_launch(
     }
     // What this launch starts with, for the gateway's row of the instance; a failure is one line
     // in the unit's journal, never a reason to refuse the launch.
-    if let Err(e) = service::write_strata_applied(id, render.as_bytes(), &host, port) {
+    let digest = strata_cfg::inputs_digest(&inputs);
+    if let Err(e) = service::write_strata_applied(id, &digest, &host, port) {
         eprintln!(
             "{}",
             strings::fill("manager-strata-applied-failed", &[&id, &e.to_string()])

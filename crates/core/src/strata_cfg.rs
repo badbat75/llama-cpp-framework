@@ -170,6 +170,62 @@ pub struct RunInputs<'a> {
     pub state: &'a Path,
 }
 
+/// The digest of what a launch starts with (`ARCHITECTURE.md` (10), "The drift read of a Strata
+/// row"): SHA-256 in lowercase hex over a length-prefixed encoding, in a fixed order, of the server
+/// profile, the model profile's and the Shadow's keys, the original profile id, the host, the
+/// port, the models folder and the backend. It reads no file and leaves out the state folder, so
+/// the learnt expert profile never moves it.
+pub fn inputs_digest(inputs: &RunInputs) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+
+    fn field(h: &mut Sha256, text: &str) {
+        h.update((text.len() as u64).to_le_bytes());
+        h.update(text.as_bytes());
+    }
+    fn count(h: &mut Sha256, n: usize) {
+        h.update((n as u64).to_le_bytes());
+    }
+    fn opt(h: &mut Sha256, text: Option<String>) {
+        match text {
+            Some(t) => {
+                h.update([1]);
+                field(h, &t);
+            }
+            None => h.update([0]),
+        }
+    }
+    fn map(h: &mut Sha256, m: &BTreeMap<String, String>) {
+        count(h, m.len());
+        for (k, v) in m {
+            field(h, k);
+            field(h, v);
+        }
+    }
+
+    let s = inputs.server;
+    let mut h = Sha256::new();
+    field(&mut h, &s.backend);
+    opt(&mut h, s.parallel.map(|v| v.to_string()));
+    opt(&mut h, s.shutdown_timeout.map(|v| v.to_string()));
+    count(&mut h, s.allowed_hosts.len());
+    for host in &s.allowed_hosts {
+        field(&mut h, host);
+    }
+    opt(&mut h, s.answer_room.map(|v| v.to_string()));
+    opt(&mut h, s.reasoning_close_retry.map(|v| v.to_string()));
+    field(&mut h, inputs.original_id);
+    map(&mut h, inputs.profile);
+    map(&mut h, inputs.shadow);
+    field(&mut h, inputs.host);
+    field(&mut h, &inputs.port.to_string());
+    field(&mut h, &inputs.models.to_string_lossy());
+    h.finalize().iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
 /// A refusal of `key` with its values, in the order the text takes them.
 fn refusal(key: &'static str, values: &[&dyn Display]) -> Refusal {
     Refusal {

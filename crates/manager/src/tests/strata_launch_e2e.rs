@@ -154,9 +154,20 @@ pub(crate) fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes_phas
         "SA1.1: applied holds three lines: {lines:?}"
     );
     assert_eq!(
+        lines[0].len(),
+        64,
+        "SD1: line 1 is a SHA-256 in hex: {lines:?}"
+    );
+    assert!(
+        lines[0]
+            .chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+        "SD1: line 1 is lowercase hex: {lines:?}"
+    );
+    assert_ne!(
         lines[0],
         sha256_hex(&crate::paths::strata_run_config("default")),
-        "SA1.1: line 1 is the SHA-256 of the render's bytes"
+        "SD1: line 1 is the digest of the inputs, no longer the SHA-256 of the render (SA1.1 superseded)"
     );
     assert_eq!(
         lines[1],
@@ -480,5 +491,150 @@ pub(crate) fn sx1_8_a_running_instances_state_folder_is_kept_phase() {
     assert!(
         state.join("slot0.llamastate").is_file(),
         "SX1.8: its state folder is kept"
+    );
+}
+
+/// SD2 (the Strata row reads the drift; `ARCHITECTURE.md`, "Strata as the second engine", (10) and decision 3 of the S6d list: a
+/// drift read for Strata compares the digest `applied` holds on line 1 with its inputs): after a
+/// launch, the Strata row of `instances()` reads `pending_restart` false while the inputs are the
+/// ones the launch rendered, and true once a Shadow key the render carries has moved.
+pub(crate) fn sd2_a_strata_row_reads_pending_restart_when_its_inputs_moved_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23640), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+
+    let mgr = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    );
+    let pending = |mgr: &Manager<FakeService, FakeAuthority, FakeResolver>| {
+        mgr.instances()
+            .into_iter()
+            .find(|row| row.id == "default" && row.engine == "strata")
+            .map(|row| row.pending_restart)
+            .expect("SD1: the Strata row is listed")
+    };
+    assert!(
+        !pending(&mgr),
+        "SD1 control: the inputs are the launched ones, so no restart is pending"
+    );
+
+    let moved = PROFILES.replace("prefill = 2048", "prefill = 4096");
+    assert_ne!(moved, PROFILES, "SD1: the fixture moved a render key");
+    std::fs::write(
+        dir.path()
+            .join("strata-config")
+            .join("instance-profiles.ini"),
+        moved,
+    )
+    .expect("the moved profile");
+    assert!(
+        pending(&mgr),
+        "SD1: a Shadow key the render carries moved after the launch, so the row reads pending restart"
+    );
+}
+
+/// Whether the Strata row of instance `default` reads `pending_restart`.
+fn strata_row_pending() -> bool {
+    let mgr = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    );
+    mgr.instances()
+        .into_iter()
+        .find(|row| row.id == "default" && row.engine == "strata")
+        .map(|row| row.pending_restart)
+        .expect("SD2: the Strata row is listed")
+}
+
+/// SD2: an instance that never launched has no `applied`; its row reads pending restart, as
+/// llama.cpp's rule does for a readable pair with no record.
+pub(crate) fn sd2_a_strata_row_with_no_applied_reads_pending_restart_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23641), PROFILES);
+    assert!(
+        !applied_file("default").expect("a valid id").exists(),
+        "SD2 control: the instance never launched, so it has no applied"
+    );
+    assert!(
+        strata_row_pending(),
+        "SD2: no applied reads pending restart"
+    );
+}
+
+/// SD2: the engine writes `expert-profile.bin` after the launch; that is no input, so no drift.
+pub(crate) fn sd2_a_learnt_expert_profile_appearing_after_the_launch_is_no_drift_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23642), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    assert!(!strata_row_pending(), "SD2 control: nothing moved yet");
+    let state = crate::paths::instance_state_dir().join("default");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(state.join("expert-profile.bin"), b"learnt").expect("learnt file");
+    assert!(
+        !strata_row_pending(),
+        "SD2: a learnt expert-profile.bin is not drift"
+    );
+}
+
+/// SD2: a gather miss (the backend is no longer installed) answers no drift, not pending.
+pub(crate) fn sd2_a_strata_row_whose_backend_is_not_installed_reads_no_drift_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23643), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    assert!(
+        !strata_row_pending(),
+        "SD2 control: the backend is installed"
+    );
+    std::fs::remove_dir_all(dir.path().join("opt-strata").join("hip")).expect("uninstall");
+    assert!(
+        !strata_row_pending(),
+        "SD2: a backend that is not installed is a gather miss, so no drift"
+    );
+}
+
+/// SD2 hardening (both engines read `applied` without following a link): a Strata `applied` that
+/// is a symbolic link to a file holding the right digest is not read, so the row reads pending.
+pub(crate) fn sd2_a_symlinked_applied_reads_pending_restart_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23644), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    assert!(
+        !strata_row_pending(),
+        "SD2 control: the launched file reads no drift"
+    );
+    let file = applied_file("default").expect("a valid id");
+    let target = dir.path().join("elsewhere");
+    std::fs::copy(&file, &target).expect("the right digest, elsewhere");
+    std::fs::remove_file(&file).expect("remove applied");
+    std::os::unix::fs::symlink(&target, &file).expect("applied as a link");
+    assert!(
+        strata_row_pending(),
+        "SD2: a symlinked applied is not read, so it reads as no record: pending"
+    );
+}
+
+/// SD2: `Bind = all` launched and unchanged reads no drift (the read resolves the host as the
+/// launch does).
+pub(crate) fn sd2_a_bind_all_instance_unchanged_reads_no_drift_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("all", 23645), PROFILES);
+    let (_exe, cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let host: std::net::IpAddr = argv_value(&cmd, "--host").parse().expect("an address");
+    assert!(
+        host.is_unspecified(),
+        "SD2 control: the launch passed the wildcard: {host}"
+    );
+    assert!(
+        !strata_row_pending(),
+        "SD2: Bind = all, launched and unchanged, reads no drift"
     );
 }

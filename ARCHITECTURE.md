@@ -7546,8 +7546,8 @@ and the web UI need no change for it.
    `applied` in the instance's state folder, `paths::instance_state_dir()/<id>/applied`
    (`/var/lib/private-ai/.local/share/private-ai/state/<id>/applied`): the folder the launch already creates for
    `strata.log`, the same account and root as a llama.cpp instance's `applied` (ids are node-wide, S4, so the two
-   engines never share a folder). Same three lines as 13f: line 1 the SHA-256 of the render's bytes as built in SA1
-   (lowercase hex), to become the digest of the launch's inputs with SD1 (the drift read below),
+   engines never share a folder). Same three lines as 13f: line 1 the digest of the launch's inputs (lowercase hex,
+   `strata_cfg::inputs_digest`, SD1; SA1 first wrote the render's SHA-256, the drift read below says why it changed),
    line 2 the `host` the launch passes as `--host` (`bind::resolve`'s first address of the choice, the wildcard for
    `all`), line 3 the `port` it passes as `--port` (the record's `Port`). A Dynamic port needs nothing more: the manager
    draws it at the save into the record's `Port` (`set_instance_bind`, `dynamic_draw`), and the launch passes that port,
@@ -7580,13 +7580,15 @@ and the web UI need no change for it.
 folder and read by the manager (root) for that instance's gateway row only, exactly as 13f's. A tampered file can
 misroute only that row, to an address `private-ai` could already serve. Hardening, for both engines (built with SA2,
 `read_applied`): the manager opens `applied` with `O_NOFOLLOW`, so a link planted by `private-ai` cannot make root read
-a file that account cannot; the port line is parsed before any resolve.
+a file that account cannot; the port line is parsed before any resolve. Since SD1 the digest read (`applied_digest`)
+goes through `read_applied` too, for both engines: a linked `applied` reads as no record, so `pending_restart` answers
+true for it (llama.cpp's rule for a missing record) and `pair_moved` false.
 
 Accepted limits (reviewer, 2026-12-17): a failed write leaves the previous launch's `applied` in place, so the gateway
 may route the old address until the next launch that writes; `O_NOFOLLOW` guards the last path component only (the
 folders above it are the 0750 state root of the same account).
 
-#### The drift read of a Strata row (SD; designed 2026-12-17, not built)
+#### The drift read of a Strata row (SD; designed 2026-12-17, built in SD1 and SD2; SD3 not built)
 
 The ask: a Strata row reads `pendingRestart` true when what a start would run is not what the running engine started
 with (the tester's red pin `sd1_a_strata_row_reads_pending_restart_when_its_inputs_moved`, a Shadow `prefill` moved
@@ -7614,8 +7616,9 @@ after the launch). Today `pending_restart` false is set on every Strata row (sec
 3. **No `applied`, or SA1's one-line or render-digest file: pending true, as llama.cpp's rule.** llama.cpp's
    `pending_restart` answers true for a readable pair with no record (`(None, Some)`), so a never-started instance and
    one started by an older install read pending until their next start. Strata follows it for one rule across the
-   page. The deploy of SD1 makes every Strata instance started under SA1 read pending once, until its restart; none is
-   managed on this node yet (S9 not run).
+   page. The deploy of SD1 makes every Strata instance started under SA1 read pending once, until its restart. On this
+   node, after SD2 deploys, `strata@0f902a3d` (the gateway's :8580 backend, started 2026-12-17 before SA1 was deployed,
+   so it has no `applied`) reads pending restart until its next start.
 4. **Where it is exposed: the Strata rows of `Manager::instances()` only**, through `strata_pending_restart(id)`.
    `Manager::pending_restart(id)` stays llama.cpp's: its callers (the gateway's llama.cpp loop, `drift_running`, the
    llama.cpp rows) are llama.cpp paths, and an engine lookup there would add a record read per call for nothing.
@@ -7630,7 +7633,7 @@ after the launch). Today `pending_restart` false is set on every Strata row (sec
 6. **Cost.** Per Strata row and `instances()` call: the files `strata_gather` reads (Strata's record, its instance
    profile pool, its model pool, one `server@<id>.ini`, `manager.ini`, the install folder's listing) and one SHA-256 of
    a few KiB; no process, no service manager, no network (an interface name resolves over the list the call already
-   read). A node runs a few Strata instances, and the bff polls the list every few seconds: no bound or cache is needed.
+   read). A node runs a few Strata instances and the page polls the list (`crates/bff/src/lib.rs` `instances`): no bound or cache is needed.
    If rows grow, the call reads Strata's record and pools once and passes them in.
 
 Slices (each test first): **SD1** `inputs_digest` (pure, pai-core: a moved Shadow key, a moved port, a reordered map

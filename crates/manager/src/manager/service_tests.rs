@@ -29692,7 +29692,11 @@ Label = Swift Lab\nTags = fast,lab\nDynamicPort = true\n",
     );
     assert!(row.converged, "S6d1.a: Strata's apply state is converged");
     assert!(row.reason.is_none(), "S6d1.a: no reason");
-    assert!(!row.pending_restart, "S6d1.a: no pending restart");
+    // SD1 item 3: a launchable tree with no `applied` reads pending, as llama.cpp's rule does.
+    assert!(
+        row.pending_restart,
+        "S6d1.a: no applied record reads pending restart"
+    );
 }
 
 /// S6d1.b: an id both records hold is llama.cpp's row only; a Strata-only id still lists.
