@@ -645,6 +645,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - The instance list's unit reads (PR1, decision PR): each bff poll now reads every unit's state three times
   (`Instances` and `InstanceStates` each run `instances()`, then the bff's own `status` per row); fine today, a short
   cache or a lighter `InstanceStates` if the polling ever shows on the node.
+- Brief 106c advice (designer, 2026-12-17, optional): the Strata note under New model profile spans the full width
+  while the fields use a label and a control column: put it under the Engine radio, in the control column.
+- Test hygiene: LogScreen71a LG.6 failed again under a whole-suite load (2026-12-17, after its fake-timer fix in
+  0a8d4d81); green alone 60/60: find what it still waits on in real time.
 - Brief 106b advice (designer, 2026-12-17): the copy delete question's "This cannot be undone." on its own line, in
   strong; the done row's "Added to <profile> as a1b2c3d4" shows a bare id: show the configuration's name or label when
   the bff has one; the done row on the Models list stays for the whole visit and pushes the table down: a Dismiss

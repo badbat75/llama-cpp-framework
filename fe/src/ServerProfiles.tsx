@@ -789,18 +789,22 @@ function CreateForm({
             onEngine={chooseEngine}
           />
         )}
-        <StartFromRadios
-          id={nameId}
-          source={source}
-          onSource={setSource}
-          firstLabel={
-            engine === STRATA
-              ? t('model-source-defaults')
-              : t('server-source-defaults')
-          }
-          copyLabel={t('server-source-copy')}
-          showCopy={offered.length > 0}
-        />
+        {/* One radio asks no question: Strata with nothing to copy has no
+            Start from (106.22). */}
+        {(engine !== STRATA || offered.length > 0) && (
+          <StartFromRadios
+            id={nameId}
+            source={source}
+            onSource={setSource}
+            firstLabel={
+              engine === STRATA
+                ? t('model-source-defaults')
+                : t('server-source-defaults')
+            }
+            copyLabel={t('server-source-copy')}
+            showCopy={offered.length > 0}
+          />
+        )}
         {offered.length > 0 && (
           <CopyField
             id={`${nameId}-copy`}

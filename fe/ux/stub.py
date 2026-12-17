@@ -296,6 +296,8 @@ STATE = {
     # `usedby=long` lists each model by the widest instance profile ids the pool
     # takes, so the check reads the Used by cell where an id has to break.
     "usedby": "short",
+    # Brief 106c (106.23): `stratamodels=one` adds one Strata row (`strata-a`) to GET /api/profiles/model.
+    "stratamodels": "none",
     # Brief 16 slice 17c (17c.6a, the state `instance-remove` of check.js):
     # `removable=1` says the instance's record can be removed, where the page
     # offers the remove verb.
@@ -2462,6 +2464,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if STATE["usedby"] == "long"
                 else MODEL_PROFILES
             )
+            if STATE["stratamodels"] == "one":
+                rows = rows + [{"id": "strata-a", "engine": "strata", "engineAvailable": True, "usedBy": [], "model": ""}]
             return self.json(
                 200, [dict(row, tags=model_tags(row["id"])) for row in rows]
             )

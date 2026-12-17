@@ -661,49 +661,53 @@ function NewProfileForm({
             onEngine={chooseEngine}
           />
         )}
-        <fieldset className="field" aria-labelledby={`${uid}-start-from`}>
-          <legend>
-            <span className="field-label" id={`${uid}-start-from`}>
-              {t('model-profile-start-from')}
-            </span>
-          </legend>
-          <div className="field-control radio-list">
-            <label htmlFor={fileRadioId}>
-              <input
-                id={fileRadioId}
-                type="radio"
-                name={`${uid}-source`}
-                checked={source === first}
-                onChange={() => chooseSource(first)}
-              />
-              {strata ? t('model-source-defaults') : t('model-source-file')}
-            </label>
-            {!strata && (
-              <label htmlFor={hfRadioId}>
+        {/* One radio asks no question: Strata with nothing to copy has no
+            Start from (106.21). */}
+        {(!strata || copyRows.length > 0) && (
+          <fieldset className="field" aria-labelledby={`${uid}-start-from`}>
+            <legend>
+              <span className="field-label" id={`${uid}-start-from`}>
+                {t('model-profile-start-from')}
+              </span>
+            </legend>
+            <div className="field-control radio-list">
+              <label htmlFor={fileRadioId}>
                 <input
-                  id={hfRadioId}
+                  id={fileRadioId}
                   type="radio"
                   name={`${uid}-source`}
-                  checked={source === 'hf'}
-                  onChange={() => chooseSource('hf')}
+                  checked={source === first}
+                  onChange={() => chooseSource(first)}
                 />
-                {t('model-source-hf')}
+                {strata ? t('model-source-defaults') : t('model-source-file')}
               </label>
-            )}
-            {copyRows.length > 0 && (
-              <label htmlFor={copyRadioId}>
-                <input
-                  id={copyRadioId}
-                  type="radio"
-                  name={`${uid}-source`}
-                  checked={source === 'copy'}
-                  onChange={() => chooseSource('copy')}
-                />
-                {t('model-source-copy')}
-              </label>
-            )}
-          </div>
-        </fieldset>
+              {!strata && (
+                <label htmlFor={hfRadioId}>
+                  <input
+                    id={hfRadioId}
+                    type="radio"
+                    name={`${uid}-source`}
+                    checked={source === 'hf'}
+                    onChange={() => chooseSource('hf')}
+                  />
+                  {t('model-source-hf')}
+                </label>
+              )}
+              {copyRows.length > 0 && (
+                <label htmlFor={copyRadioId}>
+                  <input
+                    id={copyRadioId}
+                    type="radio"
+                    name={`${uid}-source`}
+                    checked={source === 'copy'}
+                    onChange={() => chooseSource('copy')}
+                  />
+                  {t('model-source-copy')}
+                </label>
+              )}
+            </div>
+          </fieldset>
+        )}
         {strata && <p className="note">{t('model-profile-strata-note')}</p>}
         {!strata && (
           <ModelSourceFields

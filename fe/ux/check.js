@@ -229,6 +229,21 @@ const STRATA_STATES = [
     opens: [
       { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
       { click: 'main form label:text-is("Strata") input', then: 'main form label:text-is("Strata") input:checked' },
+      // 106.21, 106.23: the stub's default model list has no Strata row, so no Start from.
+      { gone: 'main form fieldset:has(> legend :text-is("Start from"))' },
+    ],
+  },
+  // Brief 106c (106.23): the same form with one Strata model profile in the list (stub
+  // `stratamodels=one`): the Start from fieldset is drawn with its two radios.
+  {
+    name: 'model-profiles-new-engine-copy',
+    set: 'session=admin&engines=two&stratamodels=one',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
+      { click: 'main form label:text-is("Strata") input', then: 'main form fieldset:has(> legend :text-is("Start from"))' },
+      { click: 'main form fieldset:has(> legend :text-is("Start from")) label:has-text("empty profile") input', then: 'main form fieldset:has(> legend :text-is("Start from")) label:has-text("copy of another") input' },
     ],
   },
   {
@@ -9226,7 +9241,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
