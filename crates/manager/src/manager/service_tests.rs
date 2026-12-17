@@ -26,6 +26,10 @@ pub(crate) mod fakes {
         /// The units `status` answers active, whatever `state` is: the state of
         /// a unit is its own, and a remove refuses the running ones.
         pub running: Vec<String>,
+        /// The units `status` answers active, by engine and id (`Engine::unit`), whatever `state`
+        /// is. A Strata write asks `strata@<id>.service`: a fake that answered it by id alone would
+        /// green a status asked of llama.cpp's unit of the same id (S7m5.14, S7m5.15).
+        pub running_units: Vec<String>,
         pub failing: Vec<String>,
         pub failing_remove: Vec<String>,
         pub enabled: Mutex<std::collections::BTreeSet<String>>,
@@ -53,6 +57,7 @@ pub(crate) mod fakes {
                 calls: Mutex::new(Vec::new()),
                 state: UnitState::Active,
                 running: Vec::new(),
+                running_units: Vec::new(),
                 failing: Vec::new(),
                 failing_remove: Vec::new(),
                 enabled: Mutex::new(Default::default()),
@@ -136,11 +141,15 @@ pub(crate) mod fakes {
             id: &str,
         ) -> Result<UnitState, ServiceError> {
             self.record(Call::Status(id.into()), engine, id)?;
-            Ok(if self.running.iter().any(|name| name == id) {
-                UnitState::Active
-            } else {
-                self.state
-            })
+            let unit = engine.unit(id);
+            Ok(
+                if self.running.iter().any(|name| name == id) || self.running_units.contains(&unit)
+                {
+                    UnitState::Active
+                } else {
+                    self.state
+                },
+            )
         }
         fn boot_enabled(
             &self,
@@ -28381,6 +28390,105 @@ pub(crate) fn s6c_1_start_of_a_strata_instance_reaches_its_unit_e2e() {
         m.service.units(),
         vec![s6c_strata_unit("aaaaaaaa")],
         "S6c.1: the start asks the Strata unit only"
+    );
+}
+
+/// HYG.1: under the redirect, a status of an id that only the redirected Strata record holds asks
+/// `strata@<id>.service`. The id is absent from the real `/etc/strata` (never read here), so a
+/// lookup that fell through to the real folder would answer llama.cpp's unit and fail.
+#[cfg(test)]
+pub(crate) fn hyg_1_status_reads_the_redirected_strata_record_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[5e5e5e5e]\nInstanceProfile = sp\nPort = 23621\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.status("5e5e5e5e"),
+        Ok(UnitState::Inactive),
+        "HYG.1: the status is answered"
+    );
+    assert_eq!(
+        m.service.units(),
+        vec![s6c_strata_unit("5e5e5e5e")],
+        "HYG.1: the status asks the Strata unit, read from the redirected record"
+    );
+}
+
+/// HYG.2: a Strata write (a switch of a Strata instance to another Strata profile) asks the
+/// Strata unit of the instance for its `running` answer, and never llama.cpp's unit of the same
+/// id. The fake's `running` answers by id whatever the engine, so the unit list is the pin.
+#[cfg(test)]
+pub(crate) fn hyg_2_a_strata_write_asks_the_strata_unit_for_running_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let pool = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+        .join("instance-profiles.ini");
+    let mut text = std::fs::read_to_string(&pool).expect("pool");
+    text.push_str("\n[sp2]\nServerProfile = srv\n\n[sp2/swift-27b]\nsame-as = swift\n");
+    std::fs::write(&pool, &text).expect("pool with sp2");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let mut service = fakes::FakeService::new();
+    service.state = UnitState::Inactive;
+    service.running = vec!["aaaaaaaa".into()];
+    let m = Manager::new(
+        service,
+        fakes::FakeAuthority::new(true).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new());
+    let affected = m
+        .set_instance_profile(&who, "aaaaaaaa", "sp2", &text)
+        .expect("HYG.2: the switch lands");
+    assert!(
+        affected.running.contains(&"aaaaaaaa".to_string()),
+        "HYG.2: the active Strata instance is named, got {:?}",
+        affected.running
+    );
+    let units = m.service.units();
+    assert!(
+        units.contains(&s6c_strata_unit("aaaaaaaa")),
+        "HYG.2: the running answer asks the Strata unit, asked {units:?}"
+    );
+    assert!(
+        !units.contains(&"llama.cpp@aaaaaaaa.service".to_string()),
+        "HYG.2: llama.cpp's unit of the Strata id is never asked, asked {units:?}"
+    );
+}
+
+/// SEAM (red): a Manager built without the data-root redirect, as `pipe_tests` and `dbus_tests`
+/// build theirs, reads an instance's engine from the folders it is handed (`with_engine_dirs`),
+/// never from the real `/etc/llama.cpp` and `/etc/strata`. The id is fresh, so the real Strata
+/// record never holds it: a lookup that fell through to `/etc` would ask llama.cpp's unit.
+#[test]
+fn seam_status_reads_the_handed_strata_record_without_the_redirect() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    std::fs::write(
+        strata.path().join("instances.ini"),
+        "[7e7e7e7e]\nInstanceProfile = sp\nPort = 23630\nBind = localhost\nEngine = strata\n",
+    )
+    .expect("Strata record");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    assert_eq!(
+        m.status("7e7e7e7e"),
+        Ok(UnitState::Active),
+        "SEAM: the status is answered"
+    );
+    assert_eq!(
+        m.service.units(),
+        vec!["strata@7e7e7e7e.service".to_string()],
+        "SEAM: the status asks the Strata unit named by the handed record"
     );
 }
 

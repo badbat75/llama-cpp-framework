@@ -726,3 +726,30 @@ mod m4;
 #[cfg(unix)]
 #[path = "lv2f_tests.rs"]
 mod lv2f;
+
+#[test]
+fn hyg_3_tail_of_an_id_in_the_redirected_strata_record_reads_strata_unit() {
+    pai_core::isolated::isolated(
+        "observer::tests::hyg_3_tail_of_an_id_in_the_redirected_strata_record_reads_strata_unit",
+        hyg_3_tail_of_an_id_in_the_redirected_strata_record_reads_strata_unit_phase,
+    );
+}
+
+/// HYG.3: the observer's unit comes from the redirected Strata record, not the real `/etc/strata`
+/// (which does not hold this id): a Strata id's tail asks `strata@<id>.service`.
+fn hyg_3_tail_of_an_id_in_the_redirected_strata_record_reads_strata_unit_phase() {
+    let root = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(root.path());
+    let dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&dir).expect("Strata folder");
+    std::fs::write(
+        dir.join("instances.ini"),
+        "[5e5e5e5e]\nPort = 23621\nEngine = strata\n",
+    )
+    .expect("Strata record");
+    assert_eq!(
+        tail_argv(&Log::Instance("5e5e5e5e".into()), 10),
+        Ok(argv("strata@5e5e5e5e.service", &["-n", "10"])),
+        "HYG.3: the Strata unit, from the redirected record"
+    );
+}

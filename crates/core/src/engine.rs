@@ -41,13 +41,21 @@ impl Engine {
 /// first on a clash as [`pool_engine`] decides it, llama.cpp otherwise. A record that cannot be
 /// read is an error, never llama.cpp's.
 pub fn instance_engine(id: &str) -> std::io::Result<Engine> {
-    pool_engine("instances.ini", id)
+    instance_engine_in(&crate::paths::engine_config_dir_of, id)
+}
+
+/// As [`instance_engine`], reading both records from the folders `dir_of` names.
+pub fn instance_engine_in(
+    dir_of: &dyn Fn(Engine) -> std::path::PathBuf,
+    id: &str,
+) -> std::io::Result<Engine> {
+    pool_engine("instances.ini", id, dir_of)
 }
 
 /// The text of `file` in `engine`'s config folder: empty when the file is missing, an error for
 /// any other read failure.
-fn pool_text(engine: Engine, file: &str) -> std::io::Result<String> {
-    match std::fs::read_to_string(crate::paths::engine_config_dir_of(engine).join(file)) {
+fn pool_text(dir: &std::path::Path, file: &str) -> std::io::Result<String> {
+    match std::fs::read_to_string(dir.join(file)) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(e),
@@ -55,8 +63,8 @@ fn pool_text(engine: Engine, file: &str) -> std::io::Result<String> {
 }
 
 /// Whether `engine`'s pool `file` holds a section of `id`, in any letter case.
-fn pool_holds(engine: Engine, file: &str, id: &str) -> std::io::Result<bool> {
-    let text = pool_text(engine, file)?;
+fn pool_holds(dir: &std::path::Path, file: &str, id: &str) -> std::io::Result<bool> {
+    let text = pool_text(dir, file)?;
     Ok(crate::ini::parse_sections(&text)
         .iter()
         .any(|section| section.id.eq_ignore_ascii_case(id)))
@@ -64,11 +72,15 @@ fn pool_holds(engine: Engine, file: &str, id: &str) -> std::io::Result<bool> {
 
 /// The engine whose pool `file` holds `id`: llama.cpp's when its own pool holds it (a clash
 /// goes to llama.cpp), else Strata's when that holds it, else llama.cpp's.
-fn pool_engine(file: &str, id: &str) -> std::io::Result<Engine> {
-    if pool_holds(Engine::LlamaCpp, file, id)? {
+fn pool_engine(
+    file: &str,
+    id: &str,
+    dir_of: &dyn Fn(Engine) -> std::path::PathBuf,
+) -> std::io::Result<Engine> {
+    if pool_holds(&dir_of(Engine::LlamaCpp), file, id)? {
         return Ok(Engine::LlamaCpp);
     }
-    Ok(if pool_holds(Engine::Strata, file, id)? {
+    Ok(if pool_holds(&dir_of(Engine::Strata), file, id)? {
         Engine::Strata
     } else {
         Engine::LlamaCpp
@@ -77,13 +89,25 @@ fn pool_engine(file: &str, id: &str) -> std::io::Result<Engine> {
 
 /// The engine model profile `id` belongs to (S7m1): read from the two `models.ini` pools.
 pub fn model_profile_engine(id: &str) -> std::io::Result<Engine> {
-    pool_engine("models.ini", id)
+    model_profile_engine_in(&crate::paths::engine_config_dir_of, id)
+}
+
+/// As [`model_profile_engine`], reading both pools from the folders `dir_of` names.
+pub fn model_profile_engine_in(
+    dir_of: &dyn Fn(Engine) -> std::path::PathBuf,
+    id: &str,
+) -> std::io::Result<Engine> {
+    pool_engine("models.ini", id, dir_of)
 }
 
 /// The engine instance profile `id` belongs to (S7m1): read from the two `instance-profiles.ini`
 /// pools.
 pub fn instance_profile_engine(id: &str) -> std::io::Result<Engine> {
-    pool_engine("instance-profiles.ini", id)
+    pool_engine(
+        "instance-profiles.ini",
+        id,
+        &crate::paths::engine_config_dir_of,
+    )
 }
 
 #[cfg(test)]

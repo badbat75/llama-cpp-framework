@@ -6063,6 +6063,23 @@ fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
     );
 }
 
+// ── HYG: test hygiene, the Strata records come from the redirect (service_tests.rs) ──
+#[test]
+fn hyg_1_status_reads_the_redirected_strata_record() {
+    isolated(
+        "tests::hyg_1_status_reads_the_redirected_strata_record",
+        crate::manager::service::hyg_1_status_reads_the_redirected_strata_record_e2e,
+    );
+}
+
+#[test]
+fn hyg_2_a_strata_write_asks_the_strata_unit_for_running() {
+    isolated(
+        "tests::hyg_2_a_strata_write_asks_the_strata_unit_for_running",
+        crate::manager::service::hyg_2_a_strata_write_asks_the_strata_unit_for_running_e2e,
+    );
+}
+
 // ── S6c: the Strata verbs (service_tests.rs) ──
 #[test]
 fn s6c_1_start_of_a_strata_instance_reaches_its_unit() {

@@ -9,7 +9,7 @@
 use crate::manager::service::fakes::{
     FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
 };
-use crate::manager::service::{Caller, Manager, ManagerError, Principal, Requester};
+use crate::manager::service::{Caller, Manager, ManagerError, Principal, Requester, UnitState};
 use pai_core::engine::Engine;
 
 type Mgr = Manager<FakeService, FakeAuthority, FakeResolver>;
@@ -75,11 +75,13 @@ fn seed_strata() {
     install_strata();
 }
 
-/// The manager with the bff's account and a random source that hands out `draws`, and the units
-/// `running` answer active (the service seam's status).
+/// The manager with the bff's account and a random source that hands out `draws`, and the Strata
+/// units of `running` answer active (the service seam's status). llama.cpp's units answer
+/// inactive, so a status asked of the wrong unit reads as stopped (S7m5.14, S7m5.15).
 fn mgr_active(draws: &'static [[u8; 4]], running: &[&str]) -> Mgr {
     let mut service = FakeService::new();
-    service.running = running.iter().map(|id| id.to_string()).collect();
+    service.state = UnitState::Inactive;
+    service.running_units = running.iter().map(|id| Engine::Strata.unit(id)).collect();
     Manager::new(
         service,
         FakeAuthority::new(true).bff(&Caller(BFF.into())),

@@ -1410,6 +1410,10 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// answers `truncated` ([`MODELS_WALK_MAX_ENTRIES`], lowered by
     /// [`Self::with_walk_max_entries`]).
     walk_max_entries: usize,
+    /// The llama.cpp and Strata config folders the engine resolver ([`Self::instance_engine`],
+    /// [`Self::model_engine`]) reads, handed by [`Self::with_engine_dirs`]; `None` reads the
+    /// production folders. The record and pool reads do not use them yet.
+    engine_dirs: Option<(std::path::PathBuf, std::path::PathBuf)>,
     /// The 4 random bytes of one id draw (UL1b, "Amendment: generated ids,
     /// instances named by label or engine:port"): `None` is the source running
     /// out, which refuses the create with no byte written. The default is the
@@ -1531,6 +1535,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             )),
             notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
+            engine_dirs: None,
             // The id source of `CreateInstance`: the OS source, so a
             // built manager draws ids. A test injects a scripted one with
             // [`Self::with_id_random`].
@@ -1950,6 +1955,56 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         self
     }
 
+    /// This manager resolving an instance's or a model profile's engine from the llama.cpp and
+    /// Strata config folders `llama` and `strata`, in place of the production folders
+    /// ([`crate::paths::engine_config_dir_of`]). Only the engine resolver is switched; the record
+    /// and pool reads still take the production folders.
+    pub fn with_engine_dirs(
+        mut self,
+        llama: std::path::PathBuf,
+        strata: std::path::PathBuf,
+    ) -> Self {
+        self.engine_dirs = Some((llama, strata));
+        self
+    }
+
+    /// The config folder of `engine`: the folders [`Self::with_engine_dirs`] handed, else the
+    /// production ones.
+    fn engine_dir(&self, engine: Engine) -> std::path::PathBuf {
+        match (&self.engine_dirs, engine) {
+            (Some((llama, _)), Engine::LlamaCpp) => llama.clone(),
+            (Some((_, strata)), Engine::Strata) => strata.clone(),
+            (None, _) => crate::paths::engine_config_dir_of(engine),
+        }
+    }
+
+    /// The engine the instance `id` runs (S6c, `ARCHITECTURE.md`, "S6 decisions" 7): Strata when
+    /// Strata's record holds a section of that id, llama.cpp otherwise, so an id the record does not
+    /// hold reads as llama.cpp's, whose verbs refuse it as they always did.
+    fn instance_engine(&self, id: &str) -> Result<Engine, ManagerError> {
+        pai_core::engine::instance_engine_in(&|engine| self.engine_dir(engine), id)
+            .map_err(|e| ManagerError::Io(e.kind()))
+    }
+
+    /// The engine model profile `id` belongs to (S7m4, `pai_core::engine::model_profile_engine`),
+    /// read from the folders [`Self::with_engine_dirs`] handed.
+    fn model_engine(&self, id: &str) -> Result<Engine, ManagerError> {
+        pai_core::engine::model_profile_engine_in(&|engine| self.engine_dir(engine), id)
+            .map_err(|e| ManagerError::Io(e.kind()))
+    }
+
+    /// The engine of the instance `id` a verb names, after the id rule: llama.cpp's instance is
+    /// one of its record ([`existing_id`]); a Strata instance is one of Strata's record, found by
+    /// [`Self::instance_engine`] alone.
+    fn instance_known(&self, id: &str) -> Result<Engine, ManagerError> {
+        valid_id(id)?;
+        let engine = self.instance_engine(id)?;
+        if engine == Engine::LlamaCpp {
+            existing_id(id)?;
+        }
+        Ok(engine)
+    }
+
     /// This manager stopping its models-folder listing after `entries` entries
     /// visited, in place of [`MODELS_WALK_MAX_ENTRIES`].
     pub fn with_walk_max_entries(mut self, entries: usize) -> Self {
@@ -2016,7 +2071,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     pub fn status(&self, id: &str) -> Result<UnitState, ManagerError> {
         valid_id(id)?;
         self.service
-            .status(instance_engine(id)?, id)
+            .status(self.instance_engine(id)?, id)
             .map_err(ManagerError::Service)
     }
 
@@ -2035,7 +2090,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // SCM's start (no wait for the service to run), not a stop's wait.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            let engine = instance_engine(id)?;
+            let engine = self.instance_engine(id)?;
             match engine {
                 Engine::LlamaCpp => {
                     existing_id(id)?;
@@ -2060,7 +2115,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
             valid_id(id)?;
-            let engine = instance_engine(id)?;
+            let engine = self.instance_engine(id)?;
             self.service.stop(engine, id).map_err(ManagerError::Service)
         };
         let answer = run();
@@ -2083,7 +2138,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // SCM's start (no wait for the service to run), not a stop's wait.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            let engine = instance_engine(id)?;
+            let engine = self.instance_engine(id)?;
             match engine {
                 Engine::LlamaCpp => {
                     existing_id(id)?;
@@ -2528,7 +2583,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// like `status`; a valid id that is not a section of the record
     /// (`instances.ini`) is NoInstance.
     pub fn boot_enabled(&self, id: &str) -> Result<bool, ManagerError> {
-        let engine = instance_known(id)?;
+        let engine = self.instance_known(id)?;
         self.service
             .boot_enabled(engine, id)
             .map_err(ManagerError::Service)
@@ -3298,7 +3353,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(id)?;
-            let engine = instance_known(id)?;
+            let engine = self.instance_known(id)?;
             self.service
                 .set_boot_enabled(engine, id, enabled)
                 .map_err(ManagerError::Service)
@@ -3573,7 +3628,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let engine = model_engine(profile)?;
+            let engine = self.model_engine(profile)?;
             let dir = crate::paths::engine_config_dir_of(engine);
             let on_disk = |name: &str| -> Result<String, ManagerError> {
                 match std::fs::read_to_string(dir.join(name)) {
@@ -3659,7 +3714,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             valid_id(instance)?;
             pai_core::checks::tags_rule(tags).map_err(ManagerError::Invalid)?;
-            let dir = crate::paths::engine_config_dir_of(instance_engine(instance)?);
+            let dir = crate::paths::engine_config_dir_of(self.instance_engine(instance)?);
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             if !pai_core::ini::parse_sections(&record)
@@ -3709,7 +3764,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             {
                 return Err(one_value_refusal("no-model-profile-named", profile));
             }
-            let engine = model_engine(profile)?;
+            let engine = self.model_engine(profile)?;
             let pool = read_models_pool_of(engine)?;
             let Some(spelled) = pai_core::ini::parse_sections(&pool)
                 .into_iter()
@@ -3790,7 +3845,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             valid_id(instance)?;
             pai_core::checks::instance_label(label).map_err(ManagerError::Invalid)?;
             let label = label.trim_matches([' ', '\t']);
-            let dir = crate::paths::engine_config_dir_of(instance_engine(instance)?);
+            let dir = crate::paths::engine_config_dir_of(self.instance_engine(instance)?);
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             let sections = pai_core::ini::parse_sections(&record);
@@ -3923,7 +3978,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if !valid || !pai_core::checks::valid_model_profile_id(model) {
                 return Err(one_value_refusal("no-model-profile-named", model));
             }
-            let engine = model_engine(model)?;
+            let engine = self.model_engine(model)?;
             let path = crate::paths::engine_config_dir_of(engine).join("models.ini");
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
@@ -5527,7 +5582,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             // The instance's own engine decides: its record, and the pool it must name a profile of (S7m5).
-            let engine = instance_engine(instance)?;
+            let engine = self.instance_engine(instance)?;
             let record = record_of(engine)?;
             if let Some(refused) = rekeying_refusal(&record, instance) {
                 return Err(refused);
@@ -5635,7 +5690,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(instance)?;
-            let engine = instance_engine(instance)?;
+            let engine = self.instance_engine(instance)?;
             let (llama, strata) = self.node_records_locked()?;
             let record = match engine {
                 Engine::LlamaCpp => llama.clone(),
@@ -5755,7 +5810,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(instance)?;
-            let engine = instance_engine(instance)?;
+            let engine = self.instance_engine(instance)?;
             let (llama, strata) = self.node_records_locked()?;
             let record = match engine {
                 Engine::LlamaCpp => llama.clone(),
@@ -6633,7 +6688,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             valid_id(id)?;
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let engine = instance_engine(id)?;
+            let engine = self.instance_engine(id)?;
             let dir = crate::paths::engine_config_dir_of(engine);
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             if let Some(refused) = rekeying_refusal(&record, id) {
@@ -6705,7 +6760,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
-        let engine = instance_engine(id)?;
+        let engine = self.instance_engine(id)?;
         match self
             .service
             .status(engine, id)
@@ -6732,7 +6787,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Control)?;
         valid_id(id)?;
-        let engine = instance_engine(id)?;
+        let engine = self.instance_engine(id)?;
         match self
             .service
             .status(engine, id)
@@ -9669,13 +9724,6 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
     }
 }
 
-/// The engine the instance `id` runs (S6c, `ARCHITECTURE.md`, "S6 decisions" 7): Strata when
-/// Strata's record holds a section of that id, llama.cpp otherwise, so an id the record does not
-/// hold reads as llama.cpp's, whose verbs refuse it as they always did.
-fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
-    pai_core::engine::instance_engine(id).map_err(|e| ManagerError::Io(e.kind()))
-}
-
 /// The values of a Shadow entry judged by its engine's rules (S7m6, decision 7): llama.cpp's
 /// [`check_entry_values`]; Strata's `strata_cfg::entry_values`, one pair at a time so a repeated
 /// key has each of its values judged.
@@ -9746,23 +9794,6 @@ fn profile_engine(profile: &str) -> Result<Engine, ManagerError> {
 fn record_of(engine: Engine) -> Result<String, ManagerError> {
     read_record(&crate::paths::engine_config_dir_of(engine).join(INSTANCES_FILE))
         .map_err(|e| ManagerError::Io(e.kind()))
-}
-
-/// The engine the model profile `id` belongs to (S7m4, `pai_core::engine::model_profile_engine`).
-fn model_engine(id: &str) -> Result<Engine, ManagerError> {
-    pai_core::engine::model_profile_engine(id).map_err(|e| ManagerError::Io(e.kind()))
-}
-
-/// The engine of the instance `id` a verb names, after the id rule: llama.cpp's instance is one
-/// of its record ([`existing_id`]); a Strata instance is one of Strata's record, found by
-/// [`instance_engine`] alone.
-fn instance_known(id: &str) -> Result<Engine, ManagerError> {
-    valid_id(id)?;
-    let engine = instance_engine(id)?;
-    if engine == Engine::LlamaCpp {
-        existing_id(id)?;
-    }
-    Ok(engine)
 }
 
 /// S6c: the start of a Strata instance judges its launch inputs before the service manager is
