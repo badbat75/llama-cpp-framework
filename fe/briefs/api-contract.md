@@ -818,14 +818,49 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
     {"job": "dl00000001", "state": "running" | "done" | "failed" | "cancelled",
      "name": "qwen4-35b", "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
      "done": 13207024435, "total": 52613349376,
-     "profile": "1ffa699d" | null, "error": {"key": string, "args": [string]} | null}
+     "profile": "1ffa699d" | null, "error": {"key": string, "args": [string]} | null,
+     "engine": "llama.cpp" | "strata", "phase": string | null, "shadow": string | null}
 
 - `done` and `total` are the whole job's bytes; `total` is 0 until the size is known.
+- `engine` the engine the job prepares for. A llama.cpp row carries `phase` and `shadow` null. A Strata
+  row's `phase` is the last step title the job reported, as the manager's own words, and its `shadow` the
+  Shadow the job adds (`<instance profile>/<model id>`), each null until it is known (S8d5).
 - `profile` the id of the profile a `done` job created, else `null`.
 - `error` for a `failed` job, else `null`: a refusal the manager encoded is decoded to its key and
   args; any other text becomes `{"key": "download-failed", "args": [<the text>]}`.
 - On Windows the bff answers 200 `{"jobs": []}`, so the Models list reads the same on every OS.
 - Reads the session without moving its idle deadline (a poll). The read's 5 s limit.
+
+### `GET /api/strata/scan?profile=<id>`
+
+The manager's scan of the llama.cpp model profile `<id>` (8 lowercase hex digits), as the signed-in user
+(S8d5). **200** `{"builds": [Build…], "problems": [string]}`, the manager's answer as core's `ScanAnswer`
+names its fields (camelCase for the multi-word ones), where each Build is
+
+    {"family", "model", "title", "custom": bool, "canStart": bool,
+     "files": [{"role", "name", "path", "bytes"}], "missing": [Missing…], "optionalMissing": [Missing…],
+     "prepared": [{"what", "name", "bytes"}]}
+
+and each Missing is `{"name", "role", "bytes": <n> | null}`. Errors, each `{"key", "args"}`: with no session 401 `session-required`, checked before the query is read;
+then 400 `model-profiles-malformed` for a missing or malformed `profile` (the manager not asked); 422
+`no-model-profile-named` for a profile the pool does not hold, and 422 with the manager's keyed refusal, its key
+kept and `args` as the manager gave them (`strata-profile-no-model`, `strata-backend-ambiguous`); 503
+`client-unavailable`; 403 `session-not-administrator` (the session ends); 502 `client-other`. The read's 5 s limit.
+
+### `POST /api/strata/prepare`
+
+Body: `{"profile": "<id>", "build": <n>, "name": string, "mtp": bool, "vision": bool, "instanceProfile"?: string}`,
+no other key; `profile` a generated id, `build` the index of a build of the scan of `profile`, `name` non-empty
+text without control characters, `instanceProfile` (optional) the Strata instance profile whose Shadow the
+finished model gets. **202** `{"job": "<id>"}`: the prepare started as a download job, its row read through
+`GET /api/downloads` (`engine` `strata`). Errors, each `{"key", "args"}`: 400 `downloads-malformed` for a body
+that is not that shape (the manager not asked); 413 `payload-too-large`; 409 `download-busy`; 422 with the
+manager's keyed refusal kept; 403 `session-not-administrator` (the session ends); 503 `client-unavailable`;
+504 `client-timeout`; 502 `client-other`, without the manager's detail. The write's 15 s limit.
+The manager's refusals of the prepare: 409 `model-profile-name-taken` `[name]` with `"field": "name"`; 422
+`strata-build-unknown` for a `build` the scan of `profile` does not hold; 422 `strata-instance-profile-unknown`
+for an `instanceProfile` the pool does not hold; 422 `invalid-model-profile-id` `[name]` with `"field": "name"`
+for a blank name.
 
 ### `DELETE /api/downloads/{job}`
 

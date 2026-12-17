@@ -23,6 +23,7 @@ pub mod serve;
 mod server;
 mod server_profiles;
 pub mod session;
+mod strata_prepare;
 mod strata_profiles;
 
 use pai_core::client::ClientError;
@@ -713,6 +714,12 @@ fn router_with_policy(
             versions_dir.clone(),
         ))
         .merge(downloads::routes(
+            connect.clone(),
+            timeout,
+            write_timeout,
+            sessions.clone(),
+        ))
+        .merge(strata_prepare::routes(
             connect.clone(),
             timeout,
             write_timeout,

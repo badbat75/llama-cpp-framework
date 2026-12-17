@@ -162,7 +162,9 @@ runtime (axum).
 | `GET /api/node/metrics` | `{"readAt", "gpus", "ram", "ramReason", "cpu", "cpuReason"}`: the observer's newest sample, polled, bound 2 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `GET /api/node/metrics/history?range=<r>` | `{"range", "step", "series": [{"name", "points"}]}`, `range` one of `1h`, `4h`, `24h`, `7d`, `30d`, bound 10 s; 503 `metrics-unavailable` on Windows ([below](#the-logs-and-the-nodes-metrics)) |
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
-| `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
+| `GET /api/strata/scan?profile=<id>` | The manager's scan of a llama.cpp model profile's GGUF files as `{"builds", "problems"}` (core's `ScanAnswer`, its multi-word fields in camelCase: `canStart`, `optionalMissing`), for a signed-in user, as that user; 401 `session-required` with no session (before the query is read); 400 `model-profiles-malformed` for a missing or malformed `profile`; 422 `no-model-profile-named` and the keyed refusals with their key (S8d5, [below](#strata-prepare)) |
+| `POST /api/strata/prepare` | `{"profile", "build", "name", "mtp", "vision", "instanceProfile"?}` in: 202 `{"job"}` once the manager started the Strata prepare as a download job, for a signed-in user, under the write's 15 s; 400 `downloads-malformed` for a body of another shape ([below](#strata-prepare)) |
+| `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error", "engine", "phase", "shadow"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
 | `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}`, on Windows the `node.models-dir` row also `"readOnly": true` (the manager refuses that save there, `not-on-this-os`; absent elsewhere, NS6b2 1a89e9b9), and, on `web.listen` and `gateway.listen`, `bind`, `port`, `legacy`, `revision` and `urls` (BL5s, [below](#the-node)), the `gateway` row of another shape (present while the gateway is installed, GQ2c): each of `inFlight`, `queueLength`, `queueWait`, `bodySize`, `affinityTtl` (GW5c), `keepalive` (GQ7b, booleans where the figures are numbers), `keepaliveIdle`, `keepaliveInterval` and `keepaliveCount` a `{value, effective}` (`value` null when the file holds no line or no boolean, `effective` the figure or switch in use), beside `revision` (the section's) and a keyed `reason`, null when every line passes (the `default` of the four rows, the text of the value the node uses when its file says nothing, is added by the bff from the `pai-core` constants, 144a1f00; the `gateway` row has none), and the gateway unit `{installed, enabled, state, open}`, `open` the manager's `no`, `loopback` or `network`: whether the gateway answers without a key and to whom, NK2 a0f0fe91, [crates/README.md](../README.md#through-the-manager-linux-windows)), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
 | `PUT /api/settings/{setting}` | `{"value", "expected"}` in, `expected` a string, the file's line the page read (`""` for none) or for a listen setting the row's `revision`, `value` a string (an empty one removing the line) or for a listen setting the bind choice `{"bind", "port"}` (BL5): 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s, except a `web.listen` write that moves the address: 200 `{"url"}` (NS4b, 144a1f00, NS5c 08c6bf8e; `web.listen`, `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
@@ -1579,7 +1581,25 @@ partial; `?discard=1` drops the partials. Both answer 204 with no body. Any othe
 not hold; 409 `download-running` for a discard of a running job; 422 `not-on-this-os` on Windows. The write
 runs under its 15 s.
 
-Tests: `crates/bff/tests/downloads.rs`.
+Tests: `crates/bff/tests/downloads.rs`. Each row also carries `engine` (`llama.cpp` or `strata`), and `phase` and `shadow`
+(S8d5), null for a llama.cpp row and for a Strata row until the job reports them.
+
+## Strata prepare
+
+`GET /api/strata/scan?profile=<id>` and `POST /api/strata/prepare` (`crates/bff/src/strata_prepare.rs`, S8d5,
+ARCHITECTURE.md "Strata as the second engine" (7)) scan a llama.cpp model profile's GGUF files for Strata and start
+the prepare of one build as a download job. Both act as the signed-in user through the manager's `StrataScanAs` and
+`StartStrataPrepareAs`, and the failures are the downloads' ([above](#downloads)).
+
+**The scan** answers the manager's `ScanAnswer` with its field names, the multi-word ones in camelCase (`canStart`,
+`optionalMissing`). With no session it is 401 `session-required`, checked before the query is read; a missing or
+malformed `profile` is then 400 `model-profiles-malformed`, the manager not asked.
+
+**The prepare** takes `{"profile", "build", "name", "mtp", "vision"}` and, optionally, `"instanceProfile"`; any other
+key or shape is 400 `downloads-malformed`, the manager not asked. The answer is 202 `{"job"}`, the job's row read
+through the list with `engine` `strata`. A job already running is 409 `download-busy`. The manager's refusals of the
+prepare keep their keys: 409 `model-profile-name-taken` `[name]` with `field` `name`; 422 `strata-build-unknown`;
+422 `strata-instance-profile-unknown`.
 
 ## The instance profile pool
 

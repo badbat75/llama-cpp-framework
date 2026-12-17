@@ -254,7 +254,8 @@ fn start_request(body: &Value) -> Option<StartRequest> {
 
 /// One job of the list: `state` as the contract's word, `profile` the model
 /// profile a done job created, `error` the refusal its failure carries or the
-/// manager's text as `download-failed`.
+/// manager's text as `download-failed`, `engine` the engine the job prepares for,
+/// `phase` and `shadow` a Strata job's step and Shadow (S8d5), null for llama.cpp.
 fn job_json(job: &DownloadJob) -> Value {
     json!({
         "job": job.job,
@@ -265,6 +266,9 @@ fn job_json(job: &DownloadJob) -> Value {
         "total": job.total,
         "profile": job.profile,
         "error": job.error.as_deref().map(error_json),
+        "engine": job.engine,
+        "phase": job.phase,
+        "shadow": job.shadow,
     })
 }
 
@@ -288,7 +292,7 @@ fn error_json(text: &str) -> Value {
 
 /// The answer of a write that failed: a refusal keeps its key, the refusal of
 /// the signed-in user ends the session, the rest is [`crate::manager_errors`]'s.
-fn write_failure(
+pub(crate) fn write_failure(
     sessions: &Arc<Sessions>,
     session: &str,
     failure: ClientError,
@@ -303,7 +307,7 @@ fn write_failure(
 
 /// The manager's keyed refusal: its status, its key and args, and `field` for
 /// the start's name, the one form field a download refusal is about.
-fn refused(refusal: &Refusal) -> Response {
+pub(crate) fn refused(refusal: &Refusal) -> Response {
     let status = match refusal.key {
         "download-unknown" => StatusCode::NOT_FOUND,
         "model-profile-name-taken" | "download-busy" | "download-running" => StatusCode::CONFLICT,

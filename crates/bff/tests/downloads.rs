@@ -746,11 +746,13 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
             {
                 "job": "dl00000001", "state": "running", "name": "qwen4-35b",
                 "repo": "ggml-org/Qwen4-35B-A3B-GGUF", "done": 13_207_024_435u64,
-                "total": 52_613_349_376u64, "profile": null, "error": null
+                "total": 52_613_349_376u64, "profile": null, "error": null,
+                "engine": "llama.cpp", "phase": null, "shadow": null
             },
             {
                 "job": "dl00000002", "state": "done", "name": "tiny", "repo": "r/tiny",
-                "done": 10, "total": 10, "profile": "1ffa699d", "error": null
+                "done": 10, "total": 10, "profile": "1ffa699d", "error": null,
+                "engine": "llama.cpp", "phase": null, "shadow": null
             }
         ] }),
         "{}",
