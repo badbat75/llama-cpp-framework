@@ -169,9 +169,13 @@ impl Gpu {
 /// A GPU whose memory is system RAM: an APU's integrated graphics. By name,
 /// since `--list-devices` does not say (AMD reports `AMD Radeon(TM)
 /// Graphics`, or a `780M`/`890M`/`8060S` style model; Intel its UHD, Iris and
-/// bare "Arc Graphics" iGPUs).
+/// bare "Arc Graphics" iGPUs). An APU's Vulkan device takes the name of its
+/// CPU instead (a `Ryzen` or a `Processor`), so a name naming a CPU is one too.
 pub fn is_integrated(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
+    if n.contains("ryzen") || n.contains("processor") {
+        return true;
+    }
     if n.contains("radeon") {
         // `680M` / `780M` / `890M`, and Strix Halo's `8060S` / `8050S` /
         // `8040S`; a laptop dGPU's `RX 6600M` has four digits and an RX.
@@ -193,11 +197,24 @@ pub fn is_integrated(name: &str) -> bool {
             || n.ends_with("arc graphics"))
 }
 
+/// The key two backends' names of one card meet on: the name lowercased, with
+/// a trailing driver parenthetical (Vulkan's ` (RADV GFX1201)`) dropped. The
+/// parenthetical must follow a space, so a vendor tag glued to a word
+/// (`Arc(TM)`) stays part of the name.
+fn group_key(name: &str) -> String {
+    let t = name.trim();
+    let base = t
+        .strip_suffix(')')
+        .and_then(|s| s.rfind(" (").map(|i| &s[..i]))
+        .unwrap_or(t);
+    base.trim().to_ascii_lowercase()
+}
+
 /// The physical discrete GPUs of a device probe: CPU entries and unsized
-/// devices dropped, one card counted once across backends, integrated GPUs
-/// dropped when a discrete one exists. Each card keeps the id and size of the
-/// backend that sees the most cards of its name, a non-Vulkan one on a tie
-/// (CUDA0, not Vulkan1). Probe order.
+/// devices dropped, one card counted once across backends (names grouped by
+/// `group_key`), integrated GPUs dropped when a discrete one exists. Each card
+/// keeps the id and size of the backend that sees the most cards of its name,
+/// a non-Vulkan one on a tie (CUDA0, not Vulkan1). Probe order.
 pub fn gpu_pool(devs: &[DeviceOption]) -> Vec<Gpu> {
     // name -> backends in probe order, each with its devices of that name
     type Seen<'a> = Vec<(String, Vec<&'a DeviceOption>)>;
@@ -208,8 +225,8 @@ pub fn gpu_pool(devs: &[DeviceOption]) -> Vec<Gpu> {
         } else {
             d.name.trim().to_string()
         };
-        let key = name.to_ascii_lowercase();
-        let entry = match by_name.iter().position(|e| e.0.to_ascii_lowercase() == key) {
+        let key = group_key(&name);
+        let entry = match by_name.iter().position(|e| group_key(&e.0) == key) {
             Some(i) => &mut by_name[i],
             None => {
                 by_name.push((name, Vec::new()));

@@ -123,8 +123,6 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
   completed successfully" when the downloader cannot write its staging folder: say "the staging folder is not
   writable" instead. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
-- The quantization list's fit estimate counts five GPUs on this node: the Ryzen iGPU (Vulkan0, first) and the two
-  R9700s twice (Vulkan1-2 and ROCm0-1). It should count each card once and leave out an integrated GPU, or say why not.
 - Strata prepares only the builds of its own catalog (Unsloth UD-*, ISTA-DASLab, SC117 and UkisAI GSQ-RCO): the
   ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
   `can_start` false and nothing missing. The card says it cannot start; whether to tell why is the designer's call.
