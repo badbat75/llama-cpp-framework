@@ -218,6 +218,8 @@ STATE = {
     # 202 made before the first read answers (model-profiles-create-started).
     "dlpost": "accept",
     "dlread": "none",
+    # Brief 99 (S8d6b): `discard=unsafe` answers a discard 422 strata-discard-unsafe.
+    "discard": "ok",
     # Brief 48, CM7c (the states `model-profiles-delete-files` and
     # `model-profile-delete-files` of check.js): `linked=` chooses the files
     # GET /api/profiles/model/<id>/files answers, see LINKED_FILES.
@@ -2270,7 +2272,7 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["dlread"] == "held":
                 time.sleep(HOLD_S)
             d = STATE["downloads"]
-            if d != "finish":
+            if d not in ("finish", "spfinish"):
                 DOWNLOAD_READS["n"] = 0
             job = {
                 "job": "dl00000001",
@@ -2280,6 +2282,23 @@ class Handler(SimpleHTTPRequestHandler):
                 "error": None,
             }
             jobs = []
+            sj = dict(job, name="Qwen3-27B", repo="", engine="strata", phase=None, shadow=None)
+            if d == "sprun":
+                jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer")]
+            elif d == "sprun0":
+                jobs = [dict(sj, state="running", done=0, total=0)]
+            elif d in ("spcancelled", "spdiscard"):
+                jobs = [dict(sj, state="cancelled", done=3_200_000_000, total=5_000_000_000, phase="Fetching the draft layer")]
+            elif d == "spfailed":
+                jobs = [dict(sj, state="failed", done=0, total=0, error={"key": "download-failed", "args": ["the draft layer's weights could not be fetched from huggingface.co: connection reset by peer, after 3 retries"]})]
+            elif d == "spfinish":
+                DOWNLOAD_READS["n"] += 1
+                if DOWNLOAD_READS["n"] == 1:
+                    jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer")]
+                else:
+                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
+            elif d == "spdone":
+                jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
             if d == "running":
                 jobs = [dict(job, state="running", done=13207024435, total=52613349376)]
             elif d == "starting":
@@ -3053,6 +3072,8 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 48, CM7b: a cancel (no query) and a discard (`?discard=1`) of a
         # job answer 204 here.
         if p.startswith("/api/downloads/") and p.count("/") == 3:
+            if STATE["discard"] == "unsafe" and "discard=1" in self.path:
+                return self.json(422, {"key": "strata-discard-unsafe", "args": []})
             self.send_response(204)
             self.end_headers()
             return

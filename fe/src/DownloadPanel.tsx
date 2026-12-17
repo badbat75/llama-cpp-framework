@@ -23,6 +23,7 @@ import {
 } from './api.ts'
 import Dialog from './Dialog.tsx'
 import { LLAMA, STRATA } from './engines.ts'
+import PrepareDone from './PrepareDone.tsx'
 import { fileSize } from './ModelSource.tsx'
 import { focusHeading } from './ReadAgain.tsx'
 import { modelProfileHref } from './route.ts'
@@ -32,7 +33,7 @@ import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 
 /** One job of GET /api/downloads, as the bff answers it (api-contract.md). */
-type Job = {
+export type Job = {
   job: string
   state: string
   name: string
@@ -43,6 +44,10 @@ type Job = {
   error: ApiError | null
   /** The engine the job prepares for (`strata` for a Strata prepare, 99.13). */
   engine: string
+  /** The step a Strata prepare is in, the manager's own words (99.13). */
+  phase: string | null
+  /** The Strata configuration the done prepare was added to, `<profile>/<model>` (99.18). */
+  shadow: string | null
 }
 
 function jobOf(value: unknown): Job | null {
@@ -71,6 +76,8 @@ function jobOf(value: unknown): Job | null {
     profile: typeof value.profile === 'string' ? value.profile : null,
     error,
     engine: typeof value.engine === 'string' ? value.engine : LLAMA,
+    phase: typeof value.phase === 'string' ? value.phase : null,
+    shadow: typeof value.shadow === 'string' ? value.shadow : null,
   }
 }
 
@@ -96,7 +103,7 @@ type Watch =
     }
   | { kind: 'job'; job: Job }
   | { kind: 'done'; job: Job }
-  | { kind: 'gone'; name: string }
+  | { kind: 'gone'; name: string; engine: string }
 
 /** The start a 202 answered (brief 50, 50.1): the job, the trimmed name and
  *  the repo the create form sent. The signal itself (the list page's) carries
@@ -112,8 +119,11 @@ export function offerStart(start: Start) {
   offered = start
 }
 
-/** What the reads keep: the jobs seen running (id to name) and the watch. */
-type Pool = { seen: Record<string, string>; watch: Watch }
+/** What the reads keep: the jobs seen running (id to name and engine) and the watch. */
+type Pool = {
+  seen: Record<string, { name: string; engine: string }>
+  watch: Watch
+}
 
 /** The panel's state: the pool the reads keep and the in-flight action, if
  *  any. One state, so a read's answer clears a Cancelling busy in the same
@@ -127,7 +137,8 @@ const ACTIVE = new Set(['running', 'failed', 'cancelled'])
 /** The next pool after a read: pure, so one read answers it in one setState. */
 function nextPool(prev: Pool, jobs: Job[]): Pool {
   const seen = { ...prev.seen }
-  for (const j of jobs) if (j.state === 'running') seen[j.job] = j.name
+  for (const j of jobs)
+    if (j.state === 'running') seen[j.job] = { name: j.name, engine: j.engine }
   const watch = prev.watch
   if (watch.kind === 'done' || watch.kind === 'gone') {
     const running = jobs.find(
@@ -146,7 +157,14 @@ function nextPool(prev: Pool, jobs: Job[]): Pool {
     return { seen, watch: { kind: 'done', job: last } }
   for (const id of Object.keys(seen))
     if (!jobs.some((j) => j.job === id))
-      return { seen, watch: { kind: 'gone', name: seen[id] ?? '' } }
+      return {
+        seen,
+        watch: {
+          kind: 'gone',
+          name: seen[id]?.name ?? '',
+          engine: seen[id]?.engine ?? LLAMA,
+        },
+      }
   return { seen, watch: { kind: 'none' } }
 }
 
@@ -158,60 +176,86 @@ function movedWatch(prev: Watch, next: Watch): boolean {
   return prev.job.job !== next.job.job || prev.job.state !== next.job.state
 }
 
-/** The status sentence of a failed job: the reason by the job's error key
- *  (48.15); any other key, or no error at all, the unknown sentence. */
-function failedText(job: Job): string {
-  const error = job.error
-  if (error === null) return t('download-failed-unknown', job.name)
+/** The reason a failed job's error key names (48.15, 99.17); none for a key
+ *  the page does not map, or no error at all. */
+function reasonOf(error: ApiError | null): string | null {
+  if (error === null) return null
   switch (error.key) {
     case 'download-failed':
-      return t('download-failed', job.name, error.args[0] ?? '')
+      return error.args[0] ?? ''
     case 'models-dir-not-writable':
-      return t('download-failed', job.name, t('download-error-not-writable'))
+      return t('download-error-not-writable')
     case 'download-placed-path-refused':
-      return t(
-        'download-failed',
-        job.name,
-        t('download-error-placed', error.args[0] ?? ''),
-      )
+      return t('download-error-placed', error.args[0] ?? '')
     case 'download-account-unusable':
-      return t('download-failed', job.name, t('download-error-account'))
+      return t('download-error-account')
     case 'model-profile-name-taken':
     case 'profile-name-taken':
-      return t(
-        'download-failed',
-        job.name,
-        t('download-error-name-taken', error.args[0] ?? ''),
-      )
+      return t('download-error-name-taken', error.args[0] ?? '')
     default:
-      return t('download-failed-unknown', job.name)
+      return null
   }
+}
+
+/** The status sentence of a failed job: the reason by the job's error key;
+ *  none, the unknown sentence (48.15; a Strata prepare 99.17). */
+function failedText(job: Job): string {
+  const reason = reasonOf(job.error)
+  if (isPrepare(job)) {
+    // A key the page does not map shows the manager's own text (99.17).
+    const text = reason ?? job.error?.args[0] ?? ''
+    return text === ''
+      ? t('prepare-failed-unknown', job.name)
+      : t('prepare-failed', job.name, text)
+  }
+  return reason === null
+    ? t('download-failed-unknown', job.name)
+    : t('download-failed', job.name, reason)
 }
 
 /** The engine of the job a watch shows (none for a watch with no job). */
 function shownEngine(watch: Watch): string | undefined {
   if (watch.kind === 'starting') return watch.engine
   if (watch.kind === 'job' || watch.kind === 'done') return watch.job.engine
+  if (watch.kind === 'gone') return watch.engine
   return undefined
+}
+
+/** True when the job is a Strata prepare, which has its own words (brief 99). */
+function isPrepare(job: Job): boolean {
+  return job.engine === STRATA
 }
 
 /** The one status sentence of the panel (designer review D6): the words of the
  *  state shown, switched in a single line that stays mounted across the states. */
 function statusTextOf(watch: Watch, pollStopped: boolean): string {
+  const strata = shownEngine(watch) === STRATA
   if (watch.kind === 'starting')
-    return t('download-running', watch.name, watch.repo)
+    return strata
+      ? t('prepare-running', watch.name)
+      : t('download-running', watch.name, watch.repo)
   if (watch.kind === 'job') {
-    if (watch.job.state === 'running')
-      return pollStopped
-        ? t('download-poll-stopped')
+    if (watch.job.state === 'running') {
+      if (pollStopped) return t('download-poll-stopped')
+      return strata
+        ? t('prepare-running', watch.job.name)
         : t('download-running', watch.job.name, watch.job.repo)
+    }
     if (watch.job.state === 'cancelled')
-      return t('download-cancelled', watch.job.name)
+      return strata
+        ? t('prepare-cancelled', watch.job.name)
+        : t('download-cancelled', watch.job.name)
     if (watch.job.state === 'failed') return failedText(watch.job)
     return ''
   }
-  if (watch.kind === 'done') return t('download-done', watch.job.name)
-  if (watch.kind === 'gone') return t('download-gone', watch.name)
+  if (watch.kind === 'done')
+    return strata
+      ? t('prepare-done', watch.job.name)
+      : t('download-done', watch.job.name)
+  if (watch.kind === 'gone')
+    return strata
+      ? t('prepare-gone', watch.name)
+      : t('download-gone', watch.name)
   return ''
 }
 
@@ -460,6 +504,16 @@ export default function DownloadPanel({
       void read()
       return
     }
+    // A Strata prepare whose partial files are not safe to remove (99.16): the
+    // row stays and Discard stays active, so no read follows.
+    if (
+      reply.status === 422 &&
+      isRecord(reply.body) &&
+      reply.body.key === 'strata-discard-unsafe'
+    ) {
+      setAlert({ text: t('api-strata-discard-unsafe'), signIn: false })
+      return
+    }
     if (reply.status === 409) {
       setAlert({ text: t('api-download-running'), signIn: false })
       void read()
@@ -522,7 +576,11 @@ export default function DownloadPanel({
       setBusyState(null)
       setDismissedAt(signal.count)
       setAlert(null)
-      onStatus(t('download-discarded', job.name))
+      onStatus(
+        isPrepare(job)
+          ? t('prepare-discarded', job.name)
+          : t('download-discarded', job.name),
+      )
       focusHeading()
       return
     }
@@ -554,6 +612,26 @@ export default function DownloadPanel({
   if (!visible) return null
   const running =
     shown.kind === 'job' && shown.job.state === 'running' && !pollStopped
+  const strata = shownEngine(shown) === STRATA
+  const cancelLabel =
+    busy === 'cancel'
+      ? strata
+        ? t('prepare-cancelling')
+        : t('download-cancelling')
+      : strata
+        ? t('prepare-cancel')
+        : t('download-cancel')
+  const discardLabel =
+    busy === 'discard'
+      ? strata
+        ? t('prepare-discarding')
+        : t('download-discarding')
+      : strata
+        ? t('prepare-discard')
+        : t('download-discard')
+  const startingLine = strata
+    ? t('prepare-starting-line')
+    : t('download-progress-starting')
   return (
     <section className="download-panel" aria-labelledby={headingId}>
       <h2 id={headingId} ref={heading} tabIndex={-1}>
@@ -571,7 +649,7 @@ export default function DownloadPanel({
       {shown.kind === 'starting' && (
         <>
           <progress aria-labelledby={statusId} />
-          <p>{t('download-progress-starting')}</p>
+          <p>{startingLine}</p>
           <StaleLine since={stale} />
           <button
             type="button"
@@ -579,14 +657,15 @@ export default function DownloadPanel({
             aria-disabled={busy === 'cancel' || undefined}
             onClick={(e) => void cancel(e.currentTarget)}
           >
-            {busy === 'cancel'
-              ? t('download-cancelling')
-              : t('download-cancel')}
+            {cancelLabel}
           </button>
         </>
       )}
       {running && (
         <>
+          {strata && shown.kind === 'job' && shown.job.phase !== null && (
+            <p className="muted">{t('prepare-phase', shown.job.phase)}</p>
+          )}
           <progress
             max={shown.job.total}
             aria-labelledby={statusId}
@@ -602,7 +681,7 @@ export default function DownloadPanel({
               )}
             </p>
           ) : (
-            <p>{t('download-progress-starting')}</p>
+            <p>{startingLine}</p>
           )}
           <StaleLine since={stale} />
           <button
@@ -611,9 +690,7 @@ export default function DownloadPanel({
             aria-disabled={busy === 'cancel' || undefined}
             onClick={(e) => void cancel(e.currentTarget)}
           >
-            {busy === 'cancel'
-              ? t('download-cancelling')
-              : t('download-cancel')}
+            {cancelLabel}
           </button>
         </>
       )}
@@ -649,7 +726,11 @@ export default function DownloadPanel({
       {shown.kind === 'job' &&
         (shown.job.state === 'cancelled' || shown.job.state === 'failed') && (
           <>
-            {shown.job.state === 'failed' && <p>{t('download-failed-next')}</p>}
+            {shown.job.state === 'failed' && (
+              <p>
+                {strata ? t('prepare-failed-next') : t('download-failed-next')}
+              </p>
+            )}
             <StaleLine since={stale} />
             <button
               type="button"
@@ -658,13 +739,17 @@ export default function DownloadPanel({
               aria-disabled={busy === 'discard' || undefined}
               onClick={(e) => void discardJob(e.currentTarget)}
             >
-              {busy === 'discard'
-                ? t('download-discarding')
-                : t('download-discard')}
+              {discardLabel}
             </button>
           </>
         )}
-      {shown.kind === 'done' && (
+      {shown.kind === 'done' && strata && (
+        <>
+          <PrepareDone row={shown.job} />
+          <StaleLine since={stale} />
+        </>
+      )}
+      {shown.kind === 'done' && !strata && (
         <>
           <p>
             <a href={modelProfileHref(shown.job.profile ?? '')}>

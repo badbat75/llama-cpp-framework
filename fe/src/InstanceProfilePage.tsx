@@ -611,6 +611,15 @@ export default function InstanceProfilePage({
     return true
   }, [id, onSignedOut])
 
+  // The Download panel's Strata discard says so on the page's status line (99.16),
+  // and a done Strata prepare re-reads the Configurations table and the names (99.18).
+  const [panelStatus, setPanelStatus] = useState('')
+  const namesRead = names.read
+  const rereadRows = useCallback(() => {
+    void reread()
+    void namesRead()
+  }, [reread, namesRead])
+
   /** The file read again after an accepted rename (28 V2d N1, N3): a record or
    *  the gone state replaces the answer (the gone state takes the focus on the
    *  h1); any other failure keeps the record and shows the name the write sent. */
@@ -717,8 +726,8 @@ export default function InstanceProfilePage({
           signal={prepSignal}
           onRenewed={onRenewed}
           onReread={quietly}
-          onStatus={quietly}
-          rereadRows={quietly}
+          onStatus={setPanelStatus}
+          rereadRows={rereadRows}
         />
       )}
       {engine !== undefined && engines.showEngine(engine) && (
@@ -730,7 +739,7 @@ export default function InstanceProfilePage({
       <p role="status">
         {readFailed
           ? t('instance-profiles-failed')
-          : statusWithNames('', namesUnread, names.reading)}
+          : statusWithNames(panelStatus, namesUnread, names.reading)}
       </p>
       {namesUnread && (
         <button

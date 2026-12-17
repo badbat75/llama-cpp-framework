@@ -2475,6 +2475,29 @@ export const EN: Record<string, string> = {
   'strata-scan-why-rollback':
     "a write failed and the model list could not be restored: check Strata's model profiles",
   'prepare-panel-title': 'Preparing for Strata',
+  // Brief 99 (S8d6b, fe/briefs/99-strata-prepare.md section B): the progress row,
+  // cancel, discard, failed, done and gone of a Strata prepare, the brief's English.
+  'prepare-running': 'Preparing {0} for Strata.',
+  'prepare-phase': 'Now: {0}',
+  'prepare-starting-line': 'Strata is starting…',
+  'prepare-cancel': 'Cancel preparing',
+  'prepare-cancelling': 'Cancelling…',
+  'prepare-cancelled':
+    'Preparing {0} was cancelled. The files already fetched are kept: prepare it again to resume, or discard them.',
+  'prepare-discard': 'Discard partial files',
+  'prepare-discarding': 'Discarding…',
+  'prepare-discarded': 'The partial files of {0} were discarded.',
+  'prepare-failed': 'Preparing {0} failed: {1}',
+  'prepare-failed-unknown': 'Preparing {0} failed.',
+  'prepare-failed-next':
+    'The files already fetched are kept: prepare it again to resume them, or discard them.',
+  'prepare-done': '{0} is prepared for Strata.',
+  'prepare-open-profile': 'Open {0}',
+  'prepare-done-shadow': 'Added to {0} as {1}.',
+  'prepare-gone':
+    'The node no longer reports preparing {0}: its manager may have restarted. Prepare it again to resume.',
+  'api-strata-discard-unsafe':
+    'The partial files are not removed: their folder is a link or nested too deep to remove safely. The row stays listed.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */

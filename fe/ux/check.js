@@ -384,6 +384,68 @@ const STRATA_STATES = [
     expect: [{ selector: 'main button', text: S['prepare-open'] }],
     opens: [{ click: `main button:text-is("${S['prepare-open']}")`, then: `main :text("${S['prepare-found']}")` }],
   },
+  // Brief 99 (S8d6b): the Strata prepare row of the Download panel.
+  {
+    name: 'prepare-row-running',
+    set: 'session=admin&engines=two&downloads=sprun',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel', text: S['prepare-running'].replace('{0}', 'Qwen3-27B') },
+      { selector: 'main section.download-panel', text: S['prepare-phase'].replace('{0}', 'Building the draft layer') },
+      { selector: 'main progress', message: 'the bar' },
+    ],
+  },
+  {
+    name: 'prepare-row-starting',
+    set: 'session=admin&engines=two&downloads=sprun0',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel', text: S['prepare-starting-line'] },
+      { selector: 'main progress:not([value])', message: 'indeterminate' },
+    ],
+  },
+  {
+    name: 'prepare-row-cancelled',
+    set: 'session=admin&engines=two&downloads=spcancelled',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel', text: S['prepare-cancelled'].replace('{0}', 'Qwen3-27B') },
+      { selector: 'main section.download-panel button', text: S['prepare-discard'] },
+    ],
+  },
+  {
+    name: 'prepare-row-failed',
+    set: 'session=admin&engines=two&downloads=spfailed',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel', text: 'connection reset by peer' },
+      { selector: 'main section.download-panel button', text: S['prepare-discard'] },
+    ],
+  },
+  {
+    name: 'prepare-row-done',
+    set: 'session=admin&engines=two&downloads=spfinish',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel a[href="#/profiles/model/strata-a"]', message: 'link to the profile' },
+      { selector: 'main section.download-panel a[href="#/profiles/instance/strata-ip/models/a1b2c3d4"]', message: 'link to the configuration' },
+    ],
+  },
+  {
+    name: 'prepare-row-discard-unsafe',
+    set: 'session=admin&engines=two&downloads=spdiscard&discard=unsafe',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel button', text: S['prepare-discard'] },
+    ],
+    opens: [{ click: `main section.download-panel button:text-is("${S['prepare-discard']}")`, then: `main section.download-panel :text("${S['api-strata-discard-unsafe'].slice(0, 30)}")` }],
+  },
   // Brief 98d (S7wd): the configuration page of a Strata entry (`stratacfg=one`
   // answers the entry `a1b2c3d4`, `Qwen-fast`, on), and the Configurations table
   // of the profile with one on and one off (the one-model rule, 98d.4).
@@ -8772,7 +8834,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
