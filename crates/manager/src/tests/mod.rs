@@ -2843,6 +2843,15 @@ fn gw2d_pending_restart_answers_the_launched_address() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn gw2d_pending_restart_a_symlinked_applied_answers_the_record_address() {
+    isolated(
+        "tests::gw2d_pending_restart_a_symlinked_applied_answers_the_record_address",
+        crate::tests::gw2d_gateway_config::gw2d_pending_restart_a_symlinked_applied_answers_the_record_address_phase,
+    );
+}
+
 #[test]
 fn gw2d_not_pending_restart_answers_the_record_address() {
     isolated(
@@ -6063,6 +6072,52 @@ fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
     );
 }
 
+// SA1 (ARCHITECTURE.md, "Strata as the second engine", (10)): the launch's `applied` record.
+#[cfg(unix)]
+#[test]
+fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes() {
+    isolated(
+        "tests::sa1_1_the_launch_records_its_digest_and_the_address_it_passes",
+        strata_launch_e2e::sa1_1_the_launch_records_its_digest_and_the_address_it_passes_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sa1_2_a_bind_all_record_writes_the_wildcard() {
+    isolated(
+        "tests::sa1_2_a_bind_all_record_writes_the_wildcard",
+        strata_launch_e2e::sa1_2_a_bind_all_record_writes_the_wildcard_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sa1_3_an_unwritable_applied_still_returns_the_command() {
+    isolated(
+        "tests::sa1_3_an_unwritable_applied_still_returns_the_command",
+        strata_launch_e2e::sa1_3_an_unwritable_applied_still_returns_the_command_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sa1_4_a_refused_launch_writes_no_applied() {
+    isolated(
+        "tests::sa1_4_a_refused_launch_writes_no_applied",
+        strata_launch_e2e::sa1_4_a_refused_launch_writes_no_applied_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sa1_5_removing_a_stopped_strata_instance_removes_its_applied() {
+    isolated(
+        "tests::sa1_5_removing_a_stopped_strata_instance_removes_its_applied",
+        strata_launch_e2e::sa1_5_removing_a_stopped_strata_instance_removes_its_applied_phase,
+    );
+}
+
 // ── HYG: test hygiene, the Strata records come from the redirect (service_tests.rs) ──
 #[test]
 fn hyg_1_status_reads_the_redirected_strata_record() {
@@ -6420,6 +6475,64 @@ fn s7a_19_the_served_name_does_not_depend_on_the_install_folder() {
     isolated(
         "tests::s7a_19_the_served_name_does_not_depend_on_the_install_folder",
         crate::tests::s7a_gateway_strata::s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase,
+    );
+}
+
+// SA2 (ARCHITECTURE.md, "Strata as the second engine", (10)): the gateway reads a Strata `applied`.
+#[test]
+fn sa2_1_an_active_row_answers_the_port_its_applied_record_names() {
+    isolated(
+        "tests::sa2_1_an_active_row_answers_the_port_its_applied_record_names",
+        crate::tests::s7a_gateway_strata::sa2_1_an_active_row_answers_the_port_its_applied_record_names_phase,
+    );
+}
+
+#[test]
+fn sa2_2_a_wildcard_applied_host_answers_the_loopback() {
+    isolated(
+        "tests::sa2_2_a_wildcard_applied_host_answers_the_loopback",
+        crate::tests::s7a_gateway_strata::sa2_2_a_wildcard_applied_host_answers_the_loopback_phase,
+    );
+}
+
+#[test]
+fn sa2_3_a_stopped_row_answers_the_record_address() {
+    isolated(
+        "tests::sa2_3_a_stopped_row_answers_the_record_address",
+        crate::tests::s7a_gateway_strata::sa2_3_a_stopped_row_answers_the_record_address_phase,
+    );
+}
+
+#[test]
+fn sa2_4_an_active_row_with_no_applied_answers_the_record_address() {
+    isolated(
+        "tests::sa2_4_an_active_row_with_no_applied_answers_the_record_address",
+        crate::tests::s7a_gateway_strata::sa2_4_an_active_row_with_no_applied_answers_the_record_address_phase,
+    );
+}
+
+#[test]
+fn sa2_5_an_active_row_with_a_one_line_applied_answers_the_record_address() {
+    isolated(
+        "tests::sa2_5_an_active_row_with_a_one_line_applied_answers_the_record_address",
+        crate::tests::s7a_gateway_strata::sa2_5_an_active_row_with_a_one_line_applied_answers_the_record_address_phase,
+    );
+}
+
+#[test]
+fn sa2_6_an_active_row_with_a_bad_applied_port_answers_the_record_address() {
+    isolated(
+        "tests::sa2_6_an_active_row_with_a_bad_applied_port_answers_the_record_address",
+        crate::tests::s7a_gateway_strata::sa2_6_an_active_row_with_a_bad_applied_port_answers_the_record_address_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sa2_7_a_symlinked_applied_answers_the_record_address() {
+    isolated(
+        "tests::sa2_7_a_symlinked_applied_answers_the_record_address",
+        crate::tests::s7a_gateway_strata::sa2_7_a_symlinked_applied_answers_the_record_address_phase,
     );
 }
 

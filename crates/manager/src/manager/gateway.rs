@@ -6,7 +6,7 @@
 
 use super::api_keys::{read_records, record_path};
 use super::service::{
-    applied_file, bind_interfaces, instance_cfg, read_record, record_key, AsRequester, Authority,
+    bind_interfaces, instance_cfg, read_applied, read_record, record_key, AsRequester, Authority,
     Manager, ManagerError, Resolver, ServiceControl, UnitState,
 };
 use pai_core::api_keys::hash;
@@ -187,9 +187,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// state its service unit gives. Its one model is the served name `strata_serving` gives;
     /// a section whose files do not gather keeps its row with no models. A section with no
     /// usable `Bind` or `Port` has no address and is left out, as an address that does not
-    /// resolve is. Strata rows do not use the 13f applied-address rule yet (Strata's launch
-    /// writes no applied record). A record that cannot be read is logged once and leaves out
-    /// Strata's rows only; llama.cpp's rows are not affected.
+    /// resolve is. An Active row answers the address its launch recorded in `applied` when
+    /// there is one ([`Self::launched_address`]), the record's otherwise. A record that cannot
+    /// be read is logged once and leaves out Strata's rows only; llama.cpp's rows are not
+    /// affected.
     fn strata_backends(&self) -> Vec<GatewayBackend> {
         let config = crate::paths::engine_config_dir_of(Engine::Strata);
         let file = config.join("instances.ini");
@@ -222,9 +223,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let Ok(state) = self.service.status(Engine::Strata, &id) else {
                 continue;
             };
+            let address = if state == UnitState::Active {
+                self.launched_address(&id)
+                    .unwrap_or(SocketAddr::new(ip, port))
+            } else {
+                SocketAddr::new(ip, port)
+            };
             rows.push(GatewayBackend {
                 name: format!("{STRATA_ROW_PREFIX}{id}"),
-                address: SocketAddr::new(ip, port).to_string(),
+                address: address.to_string(),
                 state: state_name(state).to_string(),
                 group: None,
                 startable: false,
@@ -269,7 +276,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// lines, an unparsable port, a name that resolves to nothing; the row
     /// answers the record's address.
     fn launched_address(&self, id: &str) -> Option<SocketAddr> {
-        let text = std::fs::read_to_string(applied_file(id)?).ok()?;
+        let text = read_applied(id)?;
         let mut lines = text.lines().map(str::trim);
         let _digest = lines.next()?;
         let host = lines.next()?;

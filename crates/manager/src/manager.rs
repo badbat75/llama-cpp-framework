@@ -947,6 +947,14 @@ pub fn strata_instance_launch(
             .text()
         })?;
     }
+    // What this launch starts with, for the gateway's row of the instance; a failure is one line
+    // in the unit's journal, never a reason to refuse the launch.
+    if let Err(e) = service::write_strata_applied(id, render.as_bytes(), &host, port) {
+        eprintln!(
+            "{}",
+            strings::fill("manager-strata-applied-failed", &[&id, &e.to_string()])
+        );
+    }
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(strata_cfg::serve_args(&run, &host, port, &server));

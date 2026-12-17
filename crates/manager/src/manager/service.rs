@@ -6749,14 +6749,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.service
                 .remove(engine, id)
                 .map_err(ManagerError::Service)?;
-            // The whole pair, and the record of the pair the last launch applied
-            // (IP3c). A file of the three missing is the removal already done. A Strata
-            // instance has no llama.cpp pair: its render is the unit's, in the runtime folder.
+            // The record of what the last launch applied (IP3c), and for llama.cpp the whole
+            // pair. A file missing is the removal already done. A Strata instance has no
+            // llama.cpp pair: its render is the unit's, in the runtime folder.
             let mut pair = Vec::new();
+            pair.extend(applied_file(id));
             if engine == Engine::LlamaCpp {
                 pair.push(crate::paths::instance_models(id).ok_or(ManagerError::InvalidId)?);
                 pair.push(crate::launch::instance_launch_ini(id).ok_or(ManagerError::InvalidId)?);
-                pair.extend(applied_file(id));
             }
             for path in pair {
                 match std::fs::remove_file(&path) {
@@ -11638,6 +11638,37 @@ pub fn applied_file(id: &str) -> Option<std::path::PathBuf> {
     })
 }
 
+/// The text of an `applied` record: the digest on line 1, the host the engine is passed on line 2
+/// and the port on line 3 (13f), the shape both engines' launches write.
+pub(crate) fn applied_text(digest: &str, host: &str, port: &str) -> String {
+    format!("{digest}\n{host}\n{port}\n")
+}
+
+/// The text of `applied` of instance `id`, opened without following a link: the file belongs to
+/// the instance's own account, and the manager reads it as root. `None` on any miss.
+pub(super) fn read_applied(id: &str) -> Option<String> {
+    let path = applied_file(id)?;
+    #[cfg(unix)]
+    {
+        use nix::fcntl::{open, OFlag};
+        use nix::sys::stat::Mode;
+        use std::io::Read as _;
+        let fd = open(
+            &path,
+            OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )
+        .ok()?;
+        let mut text = String::new();
+        std::fs::File::from(fd).read_to_string(&mut text).ok()?;
+        Some(text)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::read_to_string(path).ok()
+    }
+}
+
 /// The digest of the pair instance `id` applies: the bytes of `models@<id>.ini`
 /// followed by those of `launch@<id>.ini`, SHA-256 in lowercase hex. The shape
 /// IP3d's reconcile digest keeps. None when either file cannot be read.
@@ -11701,12 +11732,26 @@ pub fn write_applied(id: &str) -> std::io::Result<()> {
         .zip(pair_digest(id))
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
     let text = match launched_address(id) {
-        Some((host, port)) => format!("{digest}\n{host}\n{port}\n"),
+        Some((host, port)) => applied_text(&digest, &host, &port),
         None => {
             eprintln!("{}", super::applied_no_address_note(id));
             digest
         }
     };
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&file, text)
+}
+
+/// Records what the launch of Strata instance `id` starts with, in `applied` under the instance's
+/// state folder: the SHA-256 of the render's bytes, the host and the port the launch passes to
+/// the engine, as [`write_applied`] writes them for llama.cpp. The caller logs a failure and
+/// starts the engine anyway.
+pub fn write_strata_applied(id: &str, render: &[u8], host: &str, port: u16) -> std::io::Result<()> {
+    let file =
+        applied_file(id).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let text = applied_text(&hex(&Sha256::digest(render)), host, &port.to_string());
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }

@@ -521,3 +521,121 @@ pub(crate) fn s7a_19_the_served_name_does_not_depend_on_the_install_folder_phase
         "S7a.19: the model keeps its served name with no backend installed"
     );
 }
+
+/// Writes Strata instance `STRATA`'s `applied` record with `text`, the state folder made.
+/// Hand-written here, so the phases pin the gateway's reader, not the launch's writer.
+fn seed_applied_strata(text: &str) {
+    let file = crate::manager::service::applied_file(STRATA).expect("the applied file");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the state folder");
+    std::fs::write(file, text).expect("the applied record");
+}
+
+/// The address of the Strata row of the answer, or a message that the row is missing.
+fn strata_address(cfg: &GatewayConfig) -> String {
+    strata_row(cfg)
+        .unwrap_or_else(|| panic!("the instance has a row: {cfg:?}"))
+        .address
+        .clone()
+}
+
+// ── SA2 (ARCHITECTURE.md, "Strata as the second engine", (10)): the gateway reads `applied` ──
+
+/// SA2.1: an Active Strata row answers the address its `applied` record names (line 2 and
+/// line 3), not the record's, which names another port: the launch passed that one.
+pub(crate) fn sa2_1_an_active_row_answers_the_port_its_applied_record_names_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_applied_strata("0123abcd\n127.0.0.1\n23700\n");
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        "127.0.0.1:23700",
+        "SA2.1: an active row answers the launched address"
+    );
+}
+
+/// SA2.2: an unspecified host in `applied` answers the loopback of its family on the recorded port.
+pub(crate) fn sa2_2_a_wildcard_applied_host_answers_the_loopback_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_applied_strata("0123abcd\n0.0.0.0\n23701\n");
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        "127.0.0.1:23701",
+        "SA2.2: a wildcard host answers the loopback on the recorded port"
+    );
+}
+
+/// SA2.3: the same row stopped answers the record's address: it listens nowhere, so the
+/// address its last launch passed is not an answer. The control of SA2.1 (the active row).
+pub(crate) fn sa2_3_a_stopped_row_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_applied_strata("0123abcd\n127.0.0.1\n23702\n");
+    let cfg = answer(&mgr(&[]));
+    assert_eq!(
+        strata_address(&cfg),
+        format!("127.0.0.1:{STRATA_PORT}"),
+        "SA2.3: a stopped row answers the record's address"
+    );
+}
+
+/// SA2.4 (failure): an active row with no `applied` file answers the record's address.
+pub(crate) fn sa2_4_an_active_row_with_no_applied_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        format!("127.0.0.1:{STRATA_PORT}"),
+        "SA2.4: no applied record answers the record's address"
+    );
+}
+
+/// SA2.5 (failure): an active row whose `applied` has one line (no address lines) answers the
+/// record's address.
+pub(crate) fn sa2_5_an_active_row_with_a_one_line_applied_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_applied_strata("0123abcd\n");
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        format!("127.0.0.1:{STRATA_PORT}"),
+        "SA2.5: a one-line applied record answers the record's address"
+    );
+}
+
+/// SA2.6 (failure): an active row whose `applied` port line is not a port answers the record's
+/// address.
+pub(crate) fn sa2_6_an_active_row_with_a_bad_applied_port_answers_the_record_address_phase() {
+    let _root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    seed_applied_strata("0123abcd\n127.0.0.1\nnot-a-port\n");
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        format!("127.0.0.1:{STRATA_PORT}"),
+        "SA2.6: a non-numeric applied port answers the record's address"
+    );
+}
+
+/// SA2.7 (failure): an `applied` that is a symbolic link is not followed: the active row answers
+/// the record's address, whatever the link's target names (the `O_NOFOLLOW` read).
+#[cfg(unix)]
+pub(crate) fn sa2_7_a_symlinked_applied_answers_the_record_address_phase() {
+    let root = fresh_root();
+    seed_strata(&shadow(""), POOL, true);
+    let target = root.path().join("elsewhere");
+    std::fs::write(&target, "0123abcd\n127.0.0.1\n23703\n").expect("the link's target");
+    let file = crate::manager::service::applied_file(STRATA).expect("the applied file");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the state folder");
+    std::os::unix::fs::symlink(&target, &file).expect("applied as a symbolic link");
+    let cfg = answer(&mgr(&[STRATA]));
+    assert_eq!(
+        strata_address(&cfg),
+        format!("127.0.0.1:{STRATA_PORT}"),
+        "SA2.7: a symbolic link named applied is not read: the record's address"
+    );
+}

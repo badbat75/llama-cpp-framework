@@ -3864,7 +3864,8 @@ addresses. The `applied` file is written by the instance's account, as its diges
 misroute only that instance's own row, to an address its own account could already serve. Every miss fails soft to the
 record's address. Edges: a Dynamic port reads as pending like any port move; an instance launched before the change has
 a one-line `applied` and answers the record's address until its next start (no migration); on Windows the launcher
-writes `applied` in the engine's state dir the same way.
+writes `applied` in the engine's state dir the same way. A Strata instance gets the same record and rule from its own
+launch: "Strata as the second engine" section (10).
 
 ### Balancing
 
@@ -6630,8 +6631,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
      `InstanceProfile` (a new `paths::instance_server_profile_of(engine, id)`, llama.cpp's being today's function);
      `profile_tags` that file's `[Server] Tags` (read as `strata_server_rows` reads them). The apply states are neutral,
      set on the row, never asked of llama.cpp's helpers: `converged` true, `reason` none, `pending_restart` false. Strata
-     has no render pass and no applied record (decision 2 above); a drift read for Strata waits for the digest of its
-     inputs. `Instances` and `InstanceStates` (`dbus.rs`), and the pipe's `ListInstances` and `Instances` (`pipe.rs`,
+     has no render pass (decision 2 above); its launch writes an `applied` record for the address only (section (10)),
+     which no drift read compares: a drift read for Strata waits for the digest of its inputs. `Instances` and `InstanceStates` (`dbus.rs`), and the pipe's `ListInstances` and `Instances` (`pipe.rs`,
      moot until S10: Windows has no Strata record) map this list, so they change with it, no signature changes and no PROTOCOL bump (additive rows of an existing engine field).
   2. **The bus's `ListInstances` stays llama.cpp's ids** (`paths::instance_ids`) in S6d1: the bff's `GET /api/instances` and its
      instance write routes key off it and write `"engine": "llama.cpp"` on every row (`crates/bff/src/lib.rs`), so the
@@ -7483,6 +7484,86 @@ module `pai_core::strata_import`, two Shadow keys with one render rule, ten refu
 - On the node (after S8c, the user's go-ahead: it writes `/etc/strata` through the manager): `pai strata import
   /opt/strata-hip/bin/strata.conf`, then the configuration page shows the instance stopped on a port of 23620 to 23699.
   S9 starts it.
+
+### (10) The launched address of a Strata instance (13c follow-up, brief 105.15; designed 2026-12-17, built in slices SA1 and SA2)
+
+**The gap.** `strata_backends` (`crates/manager/src/manager/gateway.rs`) answers a Strata row's address from Strata's
+`instances.ini` alone: a `Bind` or `Port` save on a running Strata instance moves the record at once, so the gateway
+routes the instance's model to an address no engine listens on yet, the probe marks the row down and requests get 503
+`model_unavailable` until the restart: the 13f bug, on the second engine. Strata's launch (`strata_instance_launch`,
+`crates/manager/src/manager.rs`) writes no `applied` record, so the 13f rule has nothing to read.
+
+**What the web UI does today (read 2026-12-17), for both engines.** The 13f rule lives in the gateway's read only.
+`GET /api/instances` and the instance page answer the record's address for every row (`urls` and `port` from
+`Manager::instances()` over the section, `instance_row`), llama.cpp's included; the fe reads no `pendingRestart` and
+has no "pending address" words. What keeps the page honest is the save path: a Bind or Port save on a running instance
+asks "Save and restart" (`instance-bind-restart-question`, `fe/src/InstanceAddress.tsx`), and a Strata save answers the
+instance `running` when its address moved and its unit is Active (`affected_of_record`), so the page restarts it as it
+restarts a llama.cpp one. The page shows the new address before the restart only where the restart was not sent (a head
+action in flight: `instance-bind-saved-restart`), the same for both engines. So 105.15 needs the manager only; the bff
+and the web UI need no change for it.
+
+**The decision: Strata's launch writes the same `applied` file, and the gateway's Strata rows read it.**
+
+1. **Who writes, where, when.** `strata_instance_launch`, run by `strata@<id>.service` as `private-ai` (`run-instance
+   strata <id>`), after the render `run@<id>.json` is written and before the `Command` is returned for the exec, writes
+   `applied` in the instance's state folder, `paths::instance_state_dir()/<id>/applied`
+   (`/var/lib/private-ai/.local/share/private-ai/state/<id>/applied`): the folder the launch already creates for
+   `strata.log`, the same account and root as a llama.cpp instance's `applied` (ids are node-wide, S4, so the two
+   engines never share a folder). Same three lines as 13f: line 1 the SHA-256 of the render's bytes (lowercase hex;
+   a preference: it keeps the file's shape and is what a later Strata drift read would compare; nothing reads it now),
+   line 2 the `host` the launch passes as `--host` (`bind::resolve`'s first address of the choice, the wildcard for
+   `all`), line 3 the `port` it passes as `--port` (the record's `Port`). A Dynamic port needs nothing more: the manager
+   draws it at the save into the record's `Port` (`set_instance_bind`, `dynamic_draw`), and the launch passes that port,
+   so line 3 is the drawn one.
+2. **Fail-soft.** A write that fails is one stderr line in the unit's journal, a new key
+   `manager-strata-applied-failed` (`cannot write the record of the address Strata instance {0} listens on: {1}`;
+   llama.cpp's `manager-applied-failed` speaks of "the pair", which Strata has not), and the launch goes on: a node where
+   `private-ai` cannot write its own state folder has nothing the gateway can route better, which is no reason to refuse
+   the start. The write never precedes a refused launch: a refused render writes no record.
+3. **The gateway's read.** `strata_backends`, per row: when the unit's state is `Active` and
+   `Manager::launched_address(id)` (`gateway.rs`, 13f's reader: lines 2 and 3, the port parsed before the host is resolved, an
+   unspecified host the loopback of its family) answers, the row's address is that one; otherwise the record's, as
+   today. A stopped, starting or failed row keeps the record's address (it listens nowhere). The gate is the unit state
+   alone, not 13f's `pending_restart`: Strata has no pair drift (`pending_restart` is false on its rows), and while the
+   unit is Active the launched address is the one the engine bound, equal to the record's when nothing moved.
+   Options for the gate: (a) **Active alone (chosen)**: one condition, no new drift rule; (b) a Strata "address moved"
+   compare (record resolved against `applied`): the same answer with one more read and one more rule; (c) a Strata
+   `pending_restart` from the address lines: would also light the row's `pendingRestart`, which the web UI does not read,
+   and would claim a drift Strata's profile edits do not feed (`strata_running_touched` is their signal): later, with
+   a Strata drift read.
+4. **The removal.** `remove_instance` deletes `applied_file(id)` for a Strata instance too (today only in the llama.cpp
+   branch, `service.rs` "The whole pair"), so no stale record outlives its instance.
+5. **What does not change.** The bff, the web UI, `pai`, the observer (it reads the unit's journal, not the address),
+   the record, the units, the packages (the launch is `pai-manager`'s, in `-core`: it lands at the framework's deploy
+   and takes effect at each Strata instance's next start; one started before has no `applied` and keeps the record's
+   address, as today, until its restart), no PROTOCOL bump (no verb, no wire field). The live hand-made Strata on :8580
+   is outside the manager and has no row; after S9 the gateway reaches the imported instance on its drawn port.
+
+**Trust and failure.** No boundary moves: the file is written by the instance's own account in its own 0750 state
+folder and read by the manager (root) for that instance's gateway row only, exactly as 13f's. A tampered file can
+misroute only that row, to an address `private-ai` could already serve. Hardening, for both engines (built with SA2,
+`read_applied`): the manager opens `applied` with `O_NOFOLLOW`, so a link planted by `private-ai` cannot make root read
+a file that account cannot; the port line is parsed before any resolve.
+
+Accepted limits (reviewer, 2026-12-17): a failed write leaves the previous launch's `applied` in place, so the gateway
+may route the old address until the next launch that writes; `O_NOFOLLOW` guards the last path component only (the
+folders above it are the 0750 state root of the same account).
+
+#### Slices (each test first, under the isolated data root)
+
+- **SA1, the launch writes the record** (`strata_instance_launch`; a writer beside `service::write_applied`, the two
+  sharing the three-line format). Done when: `strata_launch_e2e`'s launch leaves `state/<id>/applied` with three
+  lines, line 1 the SHA-256 of `run@<id>.json`'s bytes, lines 2 and 3 equal to the argv's `--host` and `--port`; a
+  `Bind = all` record writes the wildcard on line 2; an `applied` that cannot be written (a directory in its place) still
+  returns the launch `Command`; a refused launch (e.g. `strata-one-address`) writes no `applied`; removing a stopped
+  Strata instance removes its `applied`.
+- **SA2, the gateway reads it** (`strata_backends`; may run beside SA1, its tests seed `applied` by hand). Done when, in
+  `s7a_gateway_strata.rs`: an Active Strata row whose `applied` names another port answers that address; a wildcard host
+  answers the loopback on it; the same row stopped answers the record's address; an Active row with no `applied`, a
+  one-line one, or a non-numeric port line answers the record's address; the doc sentence "Strata rows do not use the
+  13f applied-address rule yet" goes. With it, optionally, the `O_NOFOLLOW` read for both engines: an `applied` that is
+  a symbolic link answers the record's address.
 
 ### Trust boundaries and what fails closed
 

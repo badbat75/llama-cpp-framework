@@ -1186,6 +1186,36 @@ pub(crate) fn gw2d_pending_restart_answers_the_launched_address_phase() {
     );
 }
 
+/// 13f hardening (user go-ahead, `ARCHITECTURE.md`, "Strata as the second engine", (10), for both
+/// engines): an instance pending restart whose `applied` is a symbolic link is not followed, so it
+/// answers the record's NEW address, not the address the link's target names.
+#[cfg(unix)]
+pub(crate) fn gw2d_pending_restart_a_symlinked_applied_answers_the_record_address_phase() {
+    let root = fresh_root();
+    seed_instances();
+    seed_launch_render_moved();
+    let target = root.path().join("elsewhere");
+    std::fs::write(
+        &target,
+        format!("{}\n127.0.0.1\n8580\n", moved_pair_digest(RUNNING)),
+    )
+    .expect("the link's target");
+    let file = crate::manager::service::applied_file(RUNNING).expect("the applied file");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the state folder");
+    std::os::unix::fs::symlink(&target, &file).expect("applied as a symbolic link");
+    seed_record_moved();
+    let m = mgr(FakeAuthority::new(true).gateway(&gateway()));
+    let cfg = m
+        .gateway_config(&requester(GATEWAY))
+        .expect("the gateway is answered");
+    let running = backend(&cfg, RUNNING).expect("the running row");
+    assert_eq!(
+        running.address.parse::<SocketAddr>(),
+        Ok("127.0.0.2:8599".parse().unwrap()),
+        "13f hardening: a symlinked applied is not read, the row answers the record's address: {running:?}"
+    );
+}
+
 /// 13f no drift: an instance NOT pending restart (its `applied` record holds the
 /// pair on disk's own digest) answers the record's NEW address however the
 /// `applied` record's address lines read (they name the launched address, which

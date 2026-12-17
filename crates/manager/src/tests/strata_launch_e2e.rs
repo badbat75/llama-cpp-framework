@@ -2,8 +2,15 @@
 //! the fake `bin/strata`, and the server it names answers `GET /health` with `loaded: true`, read
 //! `Ready` by `strata_health_of`. The data root is redirected, so this runs as an isolated phase.
 //! The binary-level pins (argv, run config, log move, refusals) are in `crates/manager/tests/`.
+//!
+//! SA1 (`ARCHITECTURE.md`, "Strata as the second engine", (10)): the launch records in `applied`
+//! the digest of its render and the address it passes (`--host`, `--port`), beside it in the
+//! instance's state folder; a refused launch writes none; removing the stopped instance removes it.
 
+use crate::manager::service::fakes::{FakeAuthority, FakeResolver, FakeService};
+use crate::manager::service::{applied_file, Caller, Manager, UnitState};
 use crate::manager::{strata_health_of, strata_instance_launch, Health};
+use sha2::{Digest as _, Sha256};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
@@ -16,39 +23,23 @@ static EXEC_LOCK: Mutex<()> = Mutex::new(());
 const READY: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 32\r\n\
 Connection: close\r\n\r\n{\"status\": \"ok\", \"loaded\": true}";
 
-/// S6b.8: the launch's command runs the server and the server reads `Ready`.
-pub(crate) fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
-    let _lock = EXEC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = tempfile::tempdir().expect("tempdir");
-    crate::paths::redirect_for_tests(dir.path());
-    let root = dir.path();
+/// The Strata profiles of the fixture: instance profile `sp` with one Shadow `swift-27b`.
+const PROFILES: &str =
+    "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Swift 27B\n\
+gpu = 0,1\nlayer-split = 22\nprefill = 2048\nmax-context = 262144\nkv = int8\n";
 
-    // The server's port: a loopback listener of this test answers the one request.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-    let port = listener.local_addr().expect("address").port();
-    let server = std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let mut buf = [0u8; 1024];
-            let _ = stream.read(&mut buf);
-            let _ = stream.write_all(READY.as_bytes());
-        }
-    });
+/// The record of instance `default` bound to `bind` on `port`.
+fn record(bind: &str, port: u16) -> String {
+    format!("[default]\nInstanceProfile = sp\nPort = {port}\nBind = {bind}\n")
+}
 
-    // The fixture: the record bound to the listener's port, the profiles, the server profile, the
-    // pool, the model files and the installed backend with its fake `bin/strata`.
+/// The fixture under `root`: the record `record_text`, the profiles `profiles`, the server
+/// profile, the pool, the model files and the installed backend with its fake `bin/strata`.
+fn seed(root: &std::path::Path, record_text: &str, profiles: &str) {
     let config = root.join("strata-config");
     std::fs::create_dir_all(&config).expect("config folder");
-    std::fs::write(
-        config.join("instances.ini"),
-        format!("[default]\nInstanceProfile = sp\nPort = {port}\nBind = localhost\n"),
-    )
-    .expect("record");
-    std::fs::write(
-        config.join("instance-profiles.ini"),
-        "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\ndisplay-name = Swift 27B\n\
-gpu = 0,1\nlayer-split = 22\nprefill = 2048\nmax-context = 262144\nkv = int8\n",
-    )
-    .expect("profiles");
+    std::fs::write(config.join("instances.ini"), record_text).expect("record");
+    std::fs::write(config.join("instance-profiles.ini"), profiles).expect("profiles");
     std::fs::write(
         config.join("server@srv.ini"),
         "[Server]\nName = Swift\nBackend = hip\nParallel = 2\n",
@@ -73,6 +64,8 @@ arch = qwen4exp_q4_lite\nshape = default\n",
     std::fs::create_dir_all(hip.join("engine")).expect("engine folder");
     std::fs::write(hip.join("engine").join("strata"), "").expect("engine");
     std::fs::create_dir_all(hip.join("terminal").join("0.1.80")).expect("terminal");
+    // A second seed under the same root (SA1.4) finds the link of the first.
+    let _ = std::fs::remove_file(hip.join("terminal").join("current"));
     std::os::unix::fs::symlink("0.1.80", hip.join("terminal").join("current")).expect("current");
     std::fs::create_dir_all(
         hip.join("shapes")
@@ -81,6 +74,62 @@ arch = qwen4exp_q4_lite\nshape = default\n",
             .join("0.1.80-linux-x86_64-hip-framework"),
     )
     .expect("shape engine folder");
+}
+
+/// The value of `flag` on the launch's argv (`--host`, `--port`).
+fn argv_value(cmd: &std::process::Command, flag: &str) -> String {
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let at = args
+        .iter()
+        .position(|a| a == flag)
+        .unwrap_or_else(|| panic!("{flag} is on the argv: {args:?}"));
+    args.get(at + 1)
+        .cloned()
+        .unwrap_or_else(|| panic!("{flag} has a value: {args:?}"))
+}
+
+/// The lines of instance `default`'s `applied` file, trimmed.
+fn applied_lines() -> Vec<String> {
+    let file = applied_file("default").expect("a valid id");
+    std::fs::read_to_string(&file)
+        .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+/// The lowercase hex SHA-256 of the file at `path`.
+fn sha256_hex(path: &std::path::Path) -> String {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// S6b.8: the launch's command runs the server and the server reads `Ready`.
+pub(crate) fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
+    let _lock = EXEC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let root = dir.path();
+
+    // The server's port: a loopback listener of this test answers the one request.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
+    let port = listener.local_addr().expect("address").port();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(READY.as_bytes());
+        }
+    });
+
+    // The record is bound to the listener's port.
+    seed(root, &record("localhost", port), PROFILES);
 
     let (_exe, mut cmd) = strata_instance_launch("default").expect("the Strata launch");
     let status = cmd.status().expect("the launch command runs");
@@ -88,4 +137,136 @@ arch = qwen4exp_q4_lite\nshape = default\n",
     let read = strata_health_of("127.0.0.1", port, Duration::from_secs(5));
     assert!(matches!(read, Health::Ready), "the server reads ready");
     server.join().expect("listener thread");
+}
+
+/// SA1.1: the launch leaves `applied` with three lines: the SHA-256 of `run@default.json`, then
+/// the `--host` and the `--port` its argv passes.
+pub(crate) fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23630), PROFILES);
+
+    let (_exe, cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let lines = applied_lines();
+    assert_eq!(
+        lines.len(),
+        3,
+        "SA1.1: applied holds three lines: {lines:?}"
+    );
+    assert_eq!(
+        lines[0],
+        sha256_hex(&crate::paths::strata_run_config("default")),
+        "SA1.1: line 1 is the SHA-256 of the render's bytes"
+    );
+    assert_eq!(
+        lines[1],
+        argv_value(&cmd, "--host"),
+        "SA1.1: line 2 is the host the argv passes"
+    );
+    assert_eq!(
+        lines[2],
+        argv_value(&cmd, "--port"),
+        "SA1.1: line 3 is the port the argv passes"
+    );
+    assert_eq!(lines[2], "23630", "SA1.1: the port is the record's");
+}
+
+/// SA1.2: `Bind = all` writes the wildcard on line 2, the host the argv passes.
+pub(crate) fn sa1_2_a_bind_all_record_writes_the_wildcard_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("all", 23631), PROFILES);
+
+    let (_exe, cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let lines = applied_lines();
+    assert_eq!(
+        lines.len(),
+        3,
+        "SA1.2: applied holds three lines: {lines:?}"
+    );
+    assert_eq!(
+        lines[1],
+        argv_value(&cmd, "--host"),
+        "SA1.2: line 2 is the host the argv passes"
+    );
+    let host: std::net::IpAddr = lines[1]
+        .parse()
+        .unwrap_or_else(|e| panic!("SA1.2: line 2 is an address: {e}"));
+    assert!(
+        host.is_unspecified(),
+        "SA1.2: Bind = all writes the wildcard on line 2: {host}"
+    );
+}
+
+/// SA1.3 (failure): an `applied` that cannot be written (a directory in its place) does not stop
+/// the launch: it still returns the `Command`. A day-one green guard: nothing is written today.
+pub(crate) fn sa1_3_an_unwritable_applied_still_returns_the_command_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23632), PROFILES);
+    let file = applied_file("default").expect("a valid id");
+    std::fs::create_dir_all(&file).expect("a directory in applied's place");
+
+    let launched = strata_instance_launch("default");
+    assert!(
+        launched.is_ok(),
+        "SA1.3: an applied that cannot be written does not refuse the launch: {:?}",
+        launched.err()
+    );
+    assert!(
+        file.is_dir(),
+        "SA1.3: the directory in applied's place is left as it was"
+    );
+}
+
+/// SA1.4 (failure): a refused launch writes no `applied`. The control of the same phase: once the
+/// second Shadow is taken away the launch succeeds and writes it, so the refusal is the cause.
+pub(crate) fn sa1_4_a_refused_launch_writes_no_applied_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let two_shadows = format!("{PROFILES}\n[sp/other]\nsame-as = swift\n");
+    seed(dir.path(), &record("localhost", 23633), &two_shadows);
+
+    let refused = strata_instance_launch("default");
+    assert!(
+        refused.is_err(),
+        "SA1.4: two switched-on Shadows refuse the launch"
+    );
+    let file = applied_file("default").expect("a valid id");
+    assert!(
+        !file.exists(),
+        "SA1.4: a refused launch writes no applied record"
+    );
+
+    seed(dir.path(), &record("localhost", 23633), PROFILES);
+    let launched = strata_instance_launch("default");
+    assert!(
+        launched.is_ok(),
+        "SA1.4 control: one Shadow launches: {:?}",
+        launched.err()
+    );
+    assert!(
+        file.is_file(),
+        "SA1.4 control: the launch that goes on writes applied"
+    );
+}
+
+/// SA1.5: removing a stopped Strata instance removes its `applied` with the record's section.
+pub(crate) fn sa1_5_removing_a_stopped_strata_instance_removes_its_applied_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23634), PROFILES);
+    let file = applied_file("default").expect("a valid id");
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the state folder");
+    std::fs::write(&file, "0123abcd\n127.0.0.1\n23634\n").expect("applied");
+
+    let mut service = FakeService::new();
+    service.state = UnitState::Inactive;
+    let mgr = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan());
+    mgr.remove_instance(&Caller(":1.42".into()), "default")
+        .expect("the stopped instance is removed");
+    assert!(
+        !file.exists(),
+        "SA1.5: removing the instance removes its applied record"
+    );
 }
