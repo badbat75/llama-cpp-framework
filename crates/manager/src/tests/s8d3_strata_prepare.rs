@@ -1021,6 +1021,77 @@ pub(crate) fn s8d3_32_a_failed_shadow_write_leaves_no_model_profile() {
     );
 }
 
+/// S8d3.32b: a Shadow write that fails after the model profile landed, with the pool then not
+/// restorable, fails the job with the rollback reason `strata-scan-why-rollback`, never the
+/// write's own. The profile write must succeed and the restore must fail, so the test steps in
+/// between: `model-tags.ini` is a FIFO, which the pool write reads right after `models.ini`
+/// landed; a thread serving it sees the new section there and puts a folder where the restore's
+/// temp file goes (`models.ini.tmp`). The Shadow's own temp is blocked from the start.
+#[cfg(unix)]
+pub(crate) fn s8d3_32b_a_failed_shadow_write_and_a_failed_restore_fail_as_a_rollback() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let strata = fx.strata_dir();
+    std::fs::create_dir_all(strata.join("instance-profiles.ini.tmp").join("blocker"))
+        .expect("a folder where the Shadow's temp file goes");
+    let tags = strata.join("model-tags.ini");
+    nix::unistd::mkfifo(&tags, nix::sys::stat::Mode::S_IRWXU).expect("a FIFO for the tags");
+    let stop = Arc::new(AtomicBool::new(false));
+    let hooked = Arc::new(AtomicBool::new(false));
+    let server = {
+        let (stop, hooked, strata) = (stop.clone(), hooked.clone(), strata.clone());
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            while !stop.load(Ordering::SeqCst) && started.elapsed() < BOUND {
+                // ENXIO while no reader waits: look again.
+                let Ok(writer) = std::fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(nix::libc::O_NONBLOCK)
+                    .open(&tags)
+                else {
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                };
+                let pool = std::fs::read_to_string(strata.join("models.ini")).unwrap_or_default();
+                let sections = pool.lines().filter(|l| l.starts_with('[')).count();
+                if sections >= 2 && !hooked.load(Ordering::SeqCst) {
+                    std::fs::create_dir_all(strata.join("models.ini.tmp").join("blocker"))
+                        .expect("a folder where the restore's temp file goes");
+                    hooked.store(true, Ordering::SeqCst);
+                }
+                drop(writer);
+            }
+        })
+    };
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    stop.store(true, Ordering::SeqCst);
+    server.join().expect("the FIFO thread");
+    assert!(
+        hooked.load(Ordering::SeqCst),
+        "the model profile was written before the restore was blocked"
+    );
+    assert_eq!(row.state, JobState::Failed, "the job fails");
+    let error = row.error.as_deref().unwrap_or("");
+    assert!(
+        error.contains("strata-scan-failed") && error.contains("strata-scan-why-rollback"),
+        "the row names the rollback, not the write: {:?}",
+        row.error
+    );
+    let pool = std::fs::read_to_string(strata.join("models.ini")).expect("Strata's pool");
+    assert_eq!(
+        pool.lines().filter(|l| l.starts_with('[')).count(),
+        2,
+        "the restore failed, so the new profile is still there: {pool:?}"
+    );
+}
+
 /// S8d3.33: a non-member is refused NotAuthorized before the profile, the build or the name is
 /// judged: the refusal does not depend on what the request names.
 #[cfg(unix)]
@@ -1115,6 +1186,37 @@ pub(crate) fn s8d3_16_an_unknown_instance_profile_is_refused_before_any_job() {
         .downloads(&Caller(BFF.into()))
         .expect("the list")
         .is_empty());
+}
+
+/// S8d3.16b (S8d3 open item): the id `*` is no profile id. llama.cpp's `[*]` defaults section,
+/// even with a `model` key of its own, is never prepared from: `no-model-profile-named`, no job,
+/// no child. The control: `swift`, with the same arguments, starts.
+#[cfg(unix)]
+pub(crate) fn s8d3_16b_the_star_section_is_no_profile_to_prepare() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let pool = crate::paths::engine_config_dir().join("models.ini");
+    let text = std::fs::read_to_string(&pool).expect("llama.cpp's model pool");
+    let swift = fx.models().join("swift").join("swift.gguf");
+    std::fs::write(&pool, format!("[*]\nmodel = {}\n{text}", swift.display()))
+        .expect("a `[*]` with a model");
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let alice = bff.acting_for("alice");
+    let refused = alice.start_strata_prepare("*", 0, NAME, Some(IP), true, true);
+    assert_eq!(
+        key_of(refused),
+        "no-model-profile-named",
+        "`*` is no profile id"
+    );
+    assert!(core
+        .downloads(&Caller(BFF.into()))
+        .expect("the list")
+        .is_empty());
+    assert!(runs(&fx).is_empty(), "no child is started");
+    alice
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("control: the same request for swift starts");
 }
 
 /// S8d3.17: a name Strata's pool already holds is refused before any job.

@@ -28640,6 +28640,35 @@ fn seam_profile_names_lists_the_handed_strata_model_profiles() {
     );
 }
 
+/// S7m5 (13c follow-up): the bff's delete names the engine llama.cpp whatever the profile is, so
+/// a Strata server profile id sent as llama.cpp's is refused `NoServerProfile` naming it, and
+/// Strata's file stays. The folders are handed; nothing outside the temp dirs is read.
+#[test]
+fn s7m5_delete_of_a_strata_profile_id_under_llama_cpp_refuses_and_removes_nothing() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    let kept = strata.path().join("server@s7m5lab.ini");
+    let text = "[Server]\nName = Strata Lab\n";
+    std::fs::write(&kept, text).expect("Strata server profile");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let desktop = Caller(":1.42".into());
+    assert_eq!(
+        m.delete_server_profile(&desktop, "llama.cpp", "s7m5lab"),
+        Err(ManagerError::NoServerProfile("s7m5lab".into())),
+        "a Strata id asked under llama.cpp is no llama.cpp profile"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&kept).expect("Strata's file"),
+        text,
+        "Strata's file is not removed"
+    );
+}
+
 /// S6c.2: stop, status, boot read and boot set of a Strata instance reach its unit, with
 /// Strata's package gone (no version file): they need the record, not the package.
 #[cfg(test)]

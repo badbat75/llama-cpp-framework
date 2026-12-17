@@ -400,3 +400,23 @@ async fn b98b1_a_stale_revision_on_a_strata_save_is_409_and_writes_nothing() {
     assert_eq!(body["key"], json!("server-changed-elsewhere"), "{body}");
     assert!(app.writes().is_empty(), "{:?}", app.writes());
 }
+
+#[tokio::test]
+async fn s7m5_a_stale_revision_on_a_strata_model_save_is_409_and_writes_nothing() {
+    let app = app();
+    let stale = "0".repeat(64);
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/model/gamma",
+            Some(json!({ "values": { "arch": "inkling2" }, "revision": stale })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["key"],
+        json!("model-profile-changed-elsewhere"),
+        "{body}"
+    );
+    assert!(app.writes().is_empty(), "{:?}", app.writes());
+}

@@ -3980,6 +3980,15 @@ fn s8d2_8_pipe_no_strata_is_unknown_engine() {
 
 #[cfg(unix)]
 #[test]
+fn s8d2_9b_pipe_the_star_section_is_no_profile_to_scan() {
+    isolated(
+        "tests::s8d2_9b_pipe_the_star_section_is_no_profile_to_scan",
+        s8d2_strata_scan::s8d2_9b_pipe_the_star_section_is_no_profile_to_scan,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn s8d2_9_pipe_an_unknown_profile_is_refused() {
     isolated(
         "tests::s8d2_9_pipe_an_unknown_profile_is_refused",
@@ -7699,6 +7708,24 @@ fn s8d3_32_a_failed_shadow_write_leaves_no_model_profile() {
     isolated(
         "tests::s8d3_32_a_failed_shadow_write_leaves_no_model_profile",
         s8d3_strata_prepare::s8d3_32_a_failed_shadow_write_leaves_no_model_profile,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_16b_the_star_section_is_no_profile_to_prepare() {
+    isolated(
+        "tests::s8d3_16b_the_star_section_is_no_profile_to_prepare",
+        s8d3_strata_prepare::s8d3_16b_the_star_section_is_no_profile_to_prepare,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_32b_a_failed_shadow_write_and_a_failed_restore_fail_as_a_rollback() {
+    isolated(
+        "tests::s8d3_32b_a_failed_shadow_write_and_a_failed_restore_fail_as_a_rollback",
+        s8d3_strata_prepare::s8d3_32b_a_failed_shadow_write_and_a_failed_restore_fail_as_a_rollback,
     );
 }
 

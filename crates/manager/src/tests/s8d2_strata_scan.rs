@@ -449,6 +449,28 @@ pub(crate) fn s8d2_9_pipe_an_unknown_profile_is_refused() {
     );
 }
 
+/// S8d2.9b (failure, S8d3 open item): the id `*` is no profile id. llama.cpp's `[*]` defaults
+/// section of the pool, even with a `model` key of its own, is never scanned as a profile: the
+/// refusal is `no-model-profile-named` and no child runs. The control: `swift` scans.
+#[cfg(unix)]
+pub(crate) fn s8d2_9b_pipe_the_star_section_is_no_profile_to_scan() {
+    let fx = setup(Some(Fake::new(ANSWER, 0)));
+    let pool = crate::paths::engine_config_dir().join("models.ini");
+    let text = std::fs::read_to_string(&pool).expect("llama.cpp's model pool");
+    let model = MODEL_ROOT.replace("{ROOT}", &fx.root().display().to_string());
+    std::fs::write(&pool, format!("[*]\nmodel = {model}\n{text}")).expect("a `[*]` with a model");
+    let (_server, bff) = serve_pipe(&core(), BFF);
+    let alice = bff.acting_for("alice");
+    assert_answered(&alice.strata_scan("swift").expect("control: swift scans"));
+    let before = runs(&fx).len();
+    assert_eq!(
+        refusal_of(alice.strata_scan("*")).0,
+        "no-model-profile-named",
+        "`*` is no profile id"
+    );
+    assert_eq!(runs(&fx).len(), before, "no child ran for `*`");
+}
+
 /// S8d2.10 (failure): `StrataScanAs` needs `configure`: a non-member is refused and no child runs.
 #[cfg(unix)]
 pub(crate) fn s8d2_10_pipe_a_non_member_is_not_authorized() {

@@ -223,6 +223,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<(String, String), ManagerError> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Configure)?;
+        // The id is judged before the pool is read: `*` is llama.cpp's defaults section, and an
+        // id the id rule refuses names no model profile.
+        if profile.is_empty()
+            || profile == "*"
+            || !pai_core::checks::valid_model_profile_id(profile)
+        {
+            return Err(one_value_refusal("no-model-profile-named", profile));
+        }
         // S8d2b: the profile is a llama.cpp model profile (its `model` names the file); a Strata
         // model profile holds no `model` key.
         let pool = crate::paths::engine_config_dir().join("models.ini");
