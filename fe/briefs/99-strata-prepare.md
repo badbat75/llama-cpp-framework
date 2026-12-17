@@ -213,6 +213,7 @@ shows only on the Models list as today (their pages have no use for it).
   needs two things that are **not in the API yet**, which S8d8 adds (bff and contract), so the coder keeps the done row
   a component of its own (`PrepareDone`, one file) taking the row: the source llama.cpp profile id on the row (the
   design says the done row knows it; today's job row has no such field) and the `kept` list of the delete's answer.
+  S8d8's criteria are in `99b-strata-delete-copy.md`.
 - **99.20 Gone.** A Strata row this visit saw running that the list no longer carries reads `prepare-gone` ("The node
   no longer reports preparing {0}: its manager may have restarted. Prepare it again to resume.") and no button, as
   48.18.
