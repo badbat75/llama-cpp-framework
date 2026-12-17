@@ -136,6 +136,7 @@ pub const KEYS: &[&str] = &[
     "strata-bind-interface-absent",
     "strata-log-move-failed",
     "strata-pool-sections",
+    "strata-spec-needs-prefill",
     "strata-delete-files",
     "strata-pool-line",
     "strata-scan-failed",
@@ -376,6 +377,7 @@ impl Refusal {
             }
             "strata-log-move-failed" => strings::fill("strata-log-move-failed", &[&v(0), &v(1)]),
             "strata-pool-sections" => strings::t("strata-pool-sections"),
+            "strata-spec-needs-prefill" => strings::t("strata-spec-needs-prefill"),
             "strata-delete-files" => strings::fill("strata-delete-files", &[&v(0)]),
             "strata-pool-line" => strings::fill("strata-pool-line", &[&v(0), &v(1)]),
             "strata-scan-failed" => {

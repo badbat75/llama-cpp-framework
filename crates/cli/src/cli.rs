@@ -3713,11 +3713,20 @@ fn run_control(c: ControlCmd) -> Result<()> {
 /// `run_control` on `server`, the backend that runs llama-server.
 fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> Result<()> {
     use crate::runstate;
+    // The lines name the engine the chosen instance runs (`Direct` runs llama.cpp).
+    let strata = server.instances().is_ok_and(|rows| {
+        let id = server.instance_id();
+        rows.iter()
+            .any(|i| i.id == id && i.engine == pai_core::engine::Engine::Strata.name())
+    });
+    let line = |plain: &'static str, strata_key: &'static str| {
+        strings::t(if strata { strata_key } else { plain })
+    };
     match c {
         ControlCmd::Start => {
             match server.start() {
                 Ok(Some(cfg)) => {
-                    println!("{}", strings::t("server-started"));
+                    println!("{}", line("server-started", "server-started-strata"));
                     snapshot_after_start(&cfg, server);
                 }
                 Ok(None) => println!("{}", strings::t("server-already-running")),
@@ -3733,7 +3742,7 @@ fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> R
                     &[&runstate::STOP_GRACE.as_secs()]
                 ));
             }
-            println!("{}", strings::t("server-stopped"));
+            println!("{}", line("server-stopped", "server-stopped-strata"));
             Ok(())
         }
         ControlCmd::Restart => {
@@ -3745,7 +3754,7 @@ fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> R
             snapshot_before_stop(server);
             match server.restart() {
                 Ok(Some(cfg)) => {
-                    println!("{}", strings::t("server-restarted"));
+                    println!("{}", line("server-restarted", "server-restarted-strata"));
                     snapshot_after_start(&cfg, server);
                 }
                 Ok(None) => println!("{}", strings::t("server-already-running")),

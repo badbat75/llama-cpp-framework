@@ -1059,3 +1059,9 @@ instance-engine-strata = "This instance runs under Strata: its server profile is
 file-outside-kept = "{0} is outside the node's models folder: it is kept"
 # A file a Strata model profile names, kept on disk: {0} is its path.
 strata-file-kept = "{0} is named by a Strata model profile: it is kept"
+# A Strata configuration whose model profile sets speculative decoding (spec) has no prefill chunk: the engine would exit at start.
+strata-spec-needs-prefill = "A configuration needs a prefill chunk when its model profile sets speculative decoding"
+# The lines `pai control` prints for an instance that runs under Strata.
+server-started-strata = "Strata started."
+server-stopped-strata = "Strata stopped."
+server-restarted-strata = "Strata restarted."

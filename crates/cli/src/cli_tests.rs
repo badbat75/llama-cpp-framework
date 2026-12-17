@@ -10599,3 +10599,120 @@ fn p26_5_under_the_manager_the_client_shared_view_does_not_refuse() {
         "the files verb is asked: the client's shared check must not refuse first"
     );
 }
+
+/// A manager whose only instance, `default`, is of `engine`, stopped (so a
+/// start starts it, and a stop and a restart find nothing left to wait for).
+fn control_client(engine: &str) -> crate::server_control::fake::FakeClient {
+    use crate::server_control::fake::{self, FakeClient};
+    let mut c = FakeClient::new(&fake::log(), pai_core::client::InstanceState::Inactive)
+        .with_instance("default", "default", 8080);
+    c.instances[0].engine = engine.into();
+    c
+}
+
+/// The line `pai control <verb>` prints for an instance of `engine`, `None`
+/// in the child (see `ip7d_out`).
+fn control_line(test_path: &str, engine: &'static str, verb: &str) -> Option<String> {
+    f3b_out(
+        test_path,
+        move || control_client(engine),
+        &["control", verb],
+    )
+}
+
+/// CT1 (red): start, stop and restart of a Strata instance name Strata, not
+/// llama-server. The keys are the proposal; the wording is pinned literally.
+const CT_STRATA_KEYS: [(&str, &str); 3] = [
+    ("server-started-strata", "Strata"),
+    ("server-stopped-strata", "Strata"),
+    ("server-restarted-strata", "Strata"),
+];
+
+#[test]
+fn ct1_the_control_texts_for_strata_name_strata() {
+    for (key, word) in CT_STRATA_KEYS {
+        let text = strings::t(key);
+        assert!(text != key, "cli.toml has no {key}");
+        assert!(text.contains(word), "{key}: {text:?} must name {word}");
+        assert!(!text.contains("llama-server"), "{key}: {text:?}");
+    }
+}
+
+#[test]
+fn ct2_control_start_of_a_strata_instance_prints_the_strata_wording() {
+    let Some(out) = control_line(
+        "cli::tests::ct2_control_start_of_a_strata_instance_prints_the_strata_wording",
+        "strata",
+        "start",
+    ) else {
+        return;
+    };
+    assert!(
+        out.lines()
+            .any(|l| l == strings::t("server-started-strata")),
+        "{out}"
+    );
+    assert!(!out.contains("llama-server started."), "{out}");
+}
+
+#[test]
+fn ct3_control_stop_of_a_strata_instance_prints_the_strata_wording() {
+    let Some(out) = control_line(
+        "cli::tests::ct3_control_stop_of_a_strata_instance_prints_the_strata_wording",
+        "strata",
+        "stop",
+    ) else {
+        return;
+    };
+    assert!(
+        out.lines()
+            .any(|l| l == strings::t("server-stopped-strata")),
+        "{out}"
+    );
+    assert!(!out.contains("llama-server stopped."), "{out}");
+}
+
+#[test]
+fn ct4_control_restart_of_a_strata_instance_prints_the_strata_wording() {
+    let Some(out) = control_line(
+        "cli::tests::ct4_control_restart_of_a_strata_instance_prints_the_strata_wording",
+        "strata",
+        "restart",
+    ) else {
+        return;
+    };
+    assert!(
+        out.lines()
+            .any(|l| l == strings::t("server-restarted-strata")),
+        "{out}"
+    );
+    assert!(!out.contains("llama-server restarted."), "{out}");
+}
+
+/// CT5 (guard, green today): a llama.cpp instance keeps the old lines.
+#[test]
+fn ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording() {
+    for (verb, line) in [
+        ("start", "llama-server started."),
+        ("stop", "llama-server stopped."),
+        ("restart", "llama-server restarted."),
+    ] {
+        // One child per verb: the test path is the same, the verb travels in the env.
+        let path = "cli::tests::ct5_control_of_a_llama_cpp_instance_keeps_the_llama_server_wording";
+        const VERB: &str = "PAI_CT5_VERB";
+        if std::env::var("PAI_F3B_CHILD").is_ok_and(|m| m == path) {
+            let v = std::env::var(VERB).expect("verb");
+            f3b_run(control_client("llama.cpp"), &["control", &v]).expect("child runs");
+            return;
+        }
+        let run = std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args(["--exact", path, "--nocapture"])
+            .env("PAI_F3B_CHILD", path)
+            .env(VERB, verb)
+            .output()
+            .expect("spawn");
+        let out = String::from_utf8_lossy(&run.stdout).to_string();
+        assert!(run.status.success(), "{verb}: {out}");
+        assert!(out.lines().any(|l| l == line), "{verb}: {out}");
+    }
+}

@@ -5306,6 +5306,30 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// A Strata entry save's merged keys (its original model profile's, then the sent ones) must
+    /// be ones `strata serve` can start (`strata_cfg::check_serveable`).
+    fn check_strata_serveable(
+        &self,
+        text: &str,
+        profile: &str,
+        model: &str,
+        values: &[(String, String)],
+    ) -> Result<(), ManagerError> {
+        let original = pai_core::ini::section_keys(text, &format!("{profile}/{model}"))
+            .into_iter()
+            .find(|(key, _)| key == pai_core::instance_profiles::SAME_AS)
+            .map_or_else(|| model.to_string(), |(_, value)| value);
+        let pool = read_models_pool_of(&self.dirs(), Engine::Strata)?;
+        let keys = |pairs: Vec<(String, String)>| {
+            pairs
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let model_keys = keys(pai_core::ini::section_keys(&pool, &original));
+        pai_core::strata_cfg::check_serveable(&model_keys, &keys(values.to_vec()))
+            .map_err(ManagerError::Invalid)
+    }
+
     /// Writes the keys of the entry `[profile/model]` of `instance-profiles.ini`
     /// as `values` sent them, and answers the running instances that use
     /// `profile`: the form checks of the moved keys ride this write
@@ -5392,6 +5416,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .map(|(_, pair)| pair.clone())
                 .collect();
             check_shadow_values(engine, &values).map_err(ManagerError::Invalid)?;
+            if engine == Engine::Strata {
+                self.check_strata_serveable(&text, profile, model, &values)?;
+            }
             // DV1b: a NEW `device` outside the instance profile's server
             // profile's `Devices` refuses here, before a byte is written
             // (ARCHITECTURE.md "DV", decision 3).

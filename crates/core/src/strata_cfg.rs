@@ -576,6 +576,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         check_shadow_key(key)?;
         check_shadow_value(key, value)?;
     }
+    check_serveable(profile, shadow)?;
     let get = |key: &str| {
         shadow
             .get(key)
@@ -804,6 +805,19 @@ pub fn models_file(new: &str, old: &str) -> Result<(), Refusal> {
             check_model_value(key, value)?;
             checks::model_value_text(key, value)?;
         }
+    }
+    Ok(())
+}
+
+/// Whether the model profile `profile` merged with the configuration `shadow` is one
+/// `strata serve` can start: speculative decoding (`spec`) needs a `prefill` chunk.
+pub fn check_serveable(
+    profile: &BTreeMap<String, String>,
+    shadow: &BTreeMap<String, String>,
+) -> Result<(), Refusal> {
+    let has = |key: &str| shadow.contains_key(key) || profile.contains_key(key);
+    if has("spec") && !has("prefill") {
+        return Err(refusal("strata-spec-needs-prefill", &[]));
     }
     Ok(())
 }

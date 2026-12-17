@@ -570,6 +570,8 @@ fn s5_34_the_flags_go_into_args_in_the_engine_order() {
 }
 
 /// S5.35: the extra flags follow the FLAGS, in the live config's order; mmap-experts is a bare flag.
+/// Amended by the spec/prefill check: `spec` needs a `prefill`, so the Shadow sets one (it sits
+/// between `--expert-profile` and `--spec`).
 #[test]
 fn s5_35_the_extra_flags_follow_in_their_order() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -588,6 +590,7 @@ fn s5_35_the_extra_flags_follow_in_their_order() {
         ("vram-reserve-mib", "700"),
         ("conversation-cache-mib", "12288"),
         ("conversation-cache-slots", "4"),
+        ("prefill", "2048"),
         ("mmap-experts", "true"),
         ("adapt-every", "8"),
         ("adapt-swaps", "2"),
@@ -613,6 +616,8 @@ fn s5_35_the_extra_flags_follow_in_their_order() {
             "/models/swift/ple.gguf",
             "--expert-profile",
             "/models/swift/experts.json",
+            "--prefill",
+            "2048",
             "--spec",
             "4",
             "--spec-min-p",
@@ -2475,4 +2480,67 @@ fn sd1_an_absent_server_value_differs_from_a_present_zero_or_off() {
             "SD1: {name} is not the same as unset"
         );
     }
+}
+
+// ── SP: a configuration `strata serve` cannot start is refused at save ─────────────────────────
+// The rule, read from the engine (`/opt/strata/hip/engine/strata`, its strings, since the engine is
+// a binary): "strata serve: needs --spec T and --prefill CHUNK (and a fillable --expert-cache; the
+// graphed hit path additionally needs --expert-profile P)". Only the first half is a rule this
+// layer can state from the keys: `spec` set needs a `prefill`. The cache and the profile parts are
+// not confirmed from a source, so they are not pinned.
+
+fn with(base: BTreeMap<String, String>, pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    let mut out = base;
+    out.extend(map(pairs));
+    out
+}
+
+/// SP1 (red): `spec` in the model profile, no `prefill` in the configuration.
+#[test]
+fn sp1_spec_without_prefill_is_refused() {
+    let profile = with(swift_profile(), &[("spec", "3")]);
+    let mut shadow = swift_shadow();
+    shadow.remove("prefill");
+    let err = check_serveable(&profile, &shadow).expect_err("SP1: spec needs a prefill");
+    assert_eq!(err.key, "strata-spec-needs-prefill");
+    assert!(err.values.is_empty(), "SP1: no args, got {:?}", err.values);
+}
+
+/// SP2 (guard): `spec` with a `prefill` in the configuration passes.
+#[test]
+fn sp2_spec_with_prefill_passes() {
+    let profile = with(swift_profile(), &[("spec", "3")]);
+    assert!(
+        swift_shadow().contains_key("prefill"),
+        "SP2: control: the fixture sets prefill"
+    );
+    assert_eq!(check_serveable(&profile, &swift_shadow()), Ok(()));
+}
+
+/// SP3 (guard): no `spec` and no `prefill` passes: the rule is about `spec` alone.
+#[test]
+fn sp3_no_spec_needs_no_prefill() {
+    let mut shadow = swift_shadow();
+    shadow.remove("prefill");
+    assert_eq!(check_serveable(&swift_profile(), &shadow), Ok(()));
+}
+
+/// SP4 (red): the render refuses the same pair before writing anything.
+#[test]
+fn sp4_the_render_refuses_spec_without_prefill() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let mut shadow = swift_shadow();
+    shadow.remove("prefill");
+    let err = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &with(swift_profile(), &[("spec", "3")]),
+        &shadow,
+        "swift-profile",
+    )
+    .expect_err("SP4: the render refuses");
+    assert_eq!(err.key, "strata-spec-needs-prefill");
 }

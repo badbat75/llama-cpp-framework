@@ -505,3 +505,41 @@ pub(crate) fn s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold_phase() {
         "S7m6.11b: an id llama.cpp's instance profiles hold is drawn again"
     );
 }
+
+/// SP1 (red): an entry save of a Strata Shadow whose original model profile sets `spec` and whose
+/// saved values name no `prefill` is refused `strata-spec-needs-prefill`, nothing written (the
+/// engine would exit at start).
+pub(crate) fn sp1_an_entry_save_with_spec_and_no_prefill_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    std::fs::write(
+        strata_dir().join("models.ini"),
+        "[swift]\ndisplay-name = Swift\nspec = 3\n",
+    )
+    .expect("a model profile with spec");
+    let before = read(strata_pool());
+    let values = vec![("kv".to_string(), "int8".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "strata-spec-needs-prefill" && r.values.is_empty()),
+        "SP1: spec without prefill is strata-spec-needs-prefill, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), before, "SP1: nothing is written");
+}
+
+/// SP1b (positive control, green today): the same save with a `prefill` lands.
+pub(crate) fn sp1b_an_entry_save_with_spec_and_prefill_lands_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    std::fs::write(
+        strata_dir().join("models.ini"),
+        "[swift]\ndisplay-name = Swift\nspec = 3\n",
+    )
+    .expect("a model profile with spec");
+    let before = read(strata_pool());
+    let values = vec![("prefill".to_string(), "2048".to_string())];
+    mgr(DRAWS)
+        .set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before)
+        .expect("SP1b: the save lands");
+}

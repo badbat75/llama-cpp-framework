@@ -7343,6 +7343,22 @@ fn s7m6_7_an_entry_save_with_kv_int8_lands() {
 }
 
 #[test]
+fn sp1_an_entry_save_with_spec_and_no_prefill_is_refused() {
+    isolated(
+        "tests::sp1_an_entry_save_with_spec_and_no_prefill_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::sp1_an_entry_save_with_spec_and_no_prefill_is_refused_phase,
+    );
+}
+
+#[test]
+fn sp1b_an_entry_save_with_spec_and_prefill_lands() {
+    isolated(
+        "tests::sp1b_an_entry_save_with_spec_and_prefill_lands",
+        crate::tests::s7m6_strata_shadow_verbs::sp1b_an_entry_save_with_spec_and_prefill_lands_phase,
+    );
+}
+
+#[test]
 fn s7m6_8_a_remove_of_a_strata_shadow_lands() {
     isolated(
         "tests::s7m6_8_a_remove_of_a_strata_shadow_lands",
