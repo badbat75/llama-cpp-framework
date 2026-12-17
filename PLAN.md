@@ -645,6 +645,11 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - The instance list's unit reads (PR1, decision PR): each bff poll now reads every unit's state three times
   (`Instances` and `InstanceStates` each run `instances()`, then the bff's own `status` per row); fine today, a short
   cache or a lighter `InstanceStates` if the polling ever shows on the node.
+- Brief 106a advice (designer, 2026-12-17): inside the prepare card the two switch fields sit in the `.field` label
+  column (280 px from the left at 1280 px) while the sentences start at the card's edge: make them single-column so
+  the card has one left edge; the writes sentence lists the `what` words bare ("Strata writes trunk view, draft
+  view"): join the last pair with "and" or fold it into the first sentence, after checking the bff's real words;
+  optional: Scan again in the `.save-actions` row beside Cancel.
 - Brief 105 follow-up (designer, 2026-12-17, optional): at 320 px the Discard sentence sits under the model page's
   summary, above the panel whose button the user pressed, so it may be off screen; move it beside the panel only if it
   stays mounted there.
