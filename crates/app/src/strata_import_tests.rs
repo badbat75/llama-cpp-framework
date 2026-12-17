@@ -150,6 +150,13 @@ impl ManagerClient for Strata {
             "create_model_profile_in_engine",
             &[engine, name, from, &joined(values)],
         )?;
+        // The manager refuses the name as a value (`model-profile-name-key`, service.rs).
+        if let Some((key, _)) = values.iter().find(|(key, _)| key == "display-name") {
+            return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                key: "model-profile-name-key",
+                values: vec![key.clone()],
+            }));
+        }
         Ok(MODEL_ID.to_string())
     }
     fn delete_model_profile(&self, profile: &str) -> Result<Affected, ClientError> {
@@ -416,7 +423,15 @@ fn s8c_2_the_happy_path_sends_the_designed_arguments() {
         .iter()
         .find(|l| l.starts_with("create_model_profile_in_engine|"))
         .expect("the model profile is made");
-    assert!(model.contains("display-name=swift-test-model"), "{model}");
+    let parts: Vec<&str> = model.split('|').collect();
+    assert_eq!(
+        parts[2], NAME,
+        "the served name is the create's name: {model}"
+    );
+    assert!(
+        !parts[4].contains("display-name"),
+        "the name is no value: {model}"
+    );
     assert!(model.contains("top-k=20"), "{model}");
 }
 

@@ -283,7 +283,6 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
     let mut model: BTreeMap<String, String> = BTreeMap::new();
     let mut shadow: BTreeMap<String, String> = BTreeMap::new();
     server.insert("Name".to_string(), name.clone());
-    model.insert("display-name".to_string(), name.clone());
 
     let run_backend = text_at(&run, "backend")?;
     if let (Some(conf_backend), Some(run_backend)) = (conf_map.get("BACKEND"), &run_backend) {

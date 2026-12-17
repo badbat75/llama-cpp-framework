@@ -187,7 +187,6 @@ fn strata_import_1_the_live_shaped_fixture_maps_to_the_key_lists() {
     assert_eq!(
         imported.model,
         map(&[
-            ("display-name", MODEL),
             ("shape", "default"),
             ("arch", "qwen4exp_q4_lite"),
             ("pack", PACK),
@@ -521,9 +520,10 @@ fn strata_import_17_an_empty_model_name_keeps_the_run_model_name() {
         imported.server.get("Name").map(String::as_str),
         Some("run-model-name")
     );
-    assert_eq!(
-        imported.model.get("display-name").map(String::as_str),
-        Some("run-model-name")
+    assert!(
+        !imported.model.contains_key("display-name"),
+        "the served name is the create's `name`, never a value: {:?}",
+        imported.model
     );
 }
 
@@ -550,9 +550,10 @@ fn strata_import_19_no_model_name_anywhere_is_strata() {
         imported.server.get("Name").map(String::as_str),
         Some("strata")
     );
-    assert_eq!(
-        imported.model.get("display-name").map(String::as_str),
-        Some("strata")
+    assert!(
+        !imported.model.contains_key("display-name"),
+        "the served name is the create's `name`, never a value: {:?}",
+        imported.model
     );
 }
 
