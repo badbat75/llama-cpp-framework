@@ -640,8 +640,8 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
-- Order (user, 2026-12-17): close every open 13c item, follow-ups included; S10 (Windows) and S11 (archive
-  strata-framework, with the owner's open choices it carries) go last.
+- Order (user, 2026-12-17): close every open 13c item, follow-ups included. S10 (Windows) and S11 (archive
+  strata-framework) moved out of 13c to step 38, at the end of the plan (user, 2026-12-17).
 - The Strata configuration's partial save (see the commit): left from its review, pins of a save retried after Changed (the merge reads the fresh text) and of a switched-off Shadow; a hand-edited key in another case (`KV`) survives a `kv: null` and the manager then refuses it; a key held twice by a hand edit is kept twice.
 - `pai control start` on a Strata instance prints "llama-server started." (seen 2026-12-17 on 0f902a3d): the text must name the engine. The Strata configuration on the node lost its imported keys to the partial-save defect (bf116463); restored by hand from the last good start and strata-framework docs/findings.md 1495 (gpu 0,1, max-context 262144, vision gpu, prefill 2048, expert-cache auto, vram-reserve-mib 256; kv left at default by the user); then, at the user's request, every key read back from the old run config's args (secrets filtered): conversation cache slots 7 and mib 16384, mmap-experts, expert-profile-learn, adapt-every 8, adapt-swaps 64, ple-io direct; kv int8 there, default by the user's choice. `conversation-cache-min-free-mib` (an older setup, findings.md 688) is not a key strata_cfg takes: add it to SHADOW_KEYS only if Strata 0.1.83 still has the flag. A Strata configuration whose keys Strata cannot serve (spec without prefill: `strata serve: needs --spec T and --prefill CHUNK`) is saved and only fails at start: a check at save, if strata_cfg can know it.
 - Brief 108 (fe/briefs/108-default-box.md, user 2026-12-17: every unsettable field has the Default box, no select offers `default`, every hint states the unset value; coordinator: the model profile pages too, for one look per field): 108a the two server profile pages, 108b the shared llama.cpp cards (model profile and configuration), 108c the Strata configuration (the user's int8: an absent `kv` shows the engine's real default, fp16 per Strata's usage text, to confirm from a start log), 108d the hints with their sourced defaults.
@@ -803,6 +803,15 @@ Slices:
 
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
+
+### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17: at the end of the plan)
+
+S10: the Strata instance on Windows (ARCHITECTURE.md "Strata as the second engine"; today `not-on-this-os` there,
+`strata_install_dir` None, no Windows Strata record). S11: archive the strata-framework repo once nothing is read
+there any more, with the owner's open choices and findings 13c lists under "Carried from strata-framework".
+
+- Done when: S10 as its design says, type-checked and run in CI on Windows; S11 the repo archived and nothing in
+  this repo points into it.
 
 ## Waiting for the user
 
