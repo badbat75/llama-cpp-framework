@@ -568,7 +568,12 @@ test('26.10: every card keeps a field of its own, and no card draws a field, a n
 test('26.10: the Vision card and the draft group read mmproj and model-draft from the model profile document, which this page does not save', async () => {
   // The model profile has neither: the Vision card says so and its controls are
   // switched off, and the draft group is off with its note.
-  const off = await loaded()
+  // No drafter named: the model profile's spec-type holds n-gram entries only.
+  // A `draft-` entry alone switches the group on (DR1), so the default doc
+  // would not be off.
+  const off = await loaded({
+    modelProfile: () => reply(200, modelDoc({ 'spec-type': 'ngram-mod' })),
+  })
   const vision = card(off.main, 'model-profile-vision')
   expect(
     text(vision.querySelector('.intro')),
@@ -1103,4 +1108,96 @@ test('R11: strings/en_US.json writes no key twice', () => {
     written.length,
     'the census sees every entry the import has (a file shape the census cannot read?)',
   ).toBe(Object.keys(strings as Record<string, string>).length)
+})
+
+// ── DR1: the Draft group follows the model profile's spec-type too ───────
+// The model profile page switches the Draft group on with a draft model file
+// or with a `draft-` entry in spec-type (ModelProfileCards.tsx `specGroupOn`).
+// The entry page reads only the model file's keys, so a model whose drafter is
+// its own MTP head (`spec-type = draft-mtp`, no `model-draft`) found the group
+// locked here. The rows of the group are the three the model profile's Draft
+// group draws; device-draft and n-gpu-layers-draft follow the draft model file
+// alone.
+
+/** The rows of the Draft group, the rule of `spec-type` and `model-draft`. */
+const DRAFT_ROWS = [
+  'spec-draft-n-ubatch',
+  'spec-draft-type-k',
+  'spec-draft-type-v',
+]
+
+/** The model profile of the pair with `spec-type` set to `specType`. */
+function modelWithSpec(specType: string, extra: Record<string, string> = {}) {
+  return {
+    modelProfile: () =>
+      reply(200, modelDoc({ 'spec-type': specType, ...extra })),
+  }
+}
+
+/** Whether a rule holds the row locked: its Default box when it has one (the
+ *  box is disabled by the rule alone), else its control. */
+function lockedByRule(key: string): boolean {
+  const box = document.getElementById(`${fieldId(key)}-box`)
+  if (box instanceof HTMLInputElement) return box.disabled
+  const control = controlOf(key)
+  expect(control, `#${fieldId(key)}-control`).not.toBeNull()
+  return (control as HTMLInputElement | HTMLSelectElement).disabled
+}
+
+test('DR1.0: a model profile that cannot be read leaves the Draft group locked, and its rows still drawn', async () => {
+  await loaded({
+    modelProfile: () => reply(503, { key: 'session-unavailable', args: [] }),
+  })
+  for (const key of DRAFT_ROWS) {
+    expect(controlOf(key), `${key}: the row is drawn`).not.toBeNull()
+    expect(lockedByRule(key), `${key}: no read, no drafter: locked`).toBe(true)
+  }
+})
+
+test('DR1.1: spec-type draft-mtp and no model-draft file: the Draft group rows are editable on the entry page', async () => {
+  await loaded(modelWithSpec('draft-mtp'))
+  for (const key of DRAFT_ROWS) {
+    expect(
+      lockedByRule(key),
+      `${key}: the MTP head is the drafter, not locked`,
+    ).toBe(false)
+  }
+})
+
+test('DR1.2: spec-type draft-mtp and no model-draft file: device-draft and n-gpu-layers-draft stay locked, they apply only to a draft model file', async () => {
+  await loaded(modelWithSpec('draft-mtp'))
+  expect(lockedByRule('device-draft'), 'device-draft: locked').toBe(true)
+  expect(lockedByRule('n-gpu-layers-draft'), 'n-gpu-layers-draft: locked').toBe(
+    true,
+  )
+})
+
+test('DR1.3: spec-type of n-gram entries only and no model-draft file: the Draft group rows stay locked', async () => {
+  await loaded(modelWithSpec('ngram-mod,ngram-map-k4v'))
+  for (const key of DRAFT_ROWS) {
+    expect(lockedByRule(key), `${key}: no draft entry, no file: locked`).toBe(
+      true,
+    )
+  }
+})
+
+test('DR1.4: a model-draft file: the Draft group rows, device-draft and n-gpu-layers-draft are all unlocked', async () => {
+  await loaded(
+    modelWithSpec('ngram-mod', { 'model-draft': '/m/Qwen3-27B-draft.gguf' }),
+  )
+  for (const key of [...DRAFT_ROWS, 'device-draft', 'n-gpu-layers-draft']) {
+    expect(lockedByRule(key), `${key}: a draft file unlocks it`).toBe(false)
+  }
+})
+
+test('DR1.5: spec-type is read and never sent: a save of an entry whose model profile lists draft-mtp sends no spec-type', async () => {
+  const { bff, main } = await loaded(modelWithSpec('draft-mtp'))
+  typeInto(boxOf('ctx-size'), '16384')
+  await save(main, bff)
+  const values = sentSave(bff).values as Record<string, unknown>
+  expect(values['ctx-size'], 'the edit is sent').toBe('16384')
+  expect(
+    Object.keys(values),
+    'spec-type is not a key the entry saves',
+  ).not.toContain('spec-type')
 })

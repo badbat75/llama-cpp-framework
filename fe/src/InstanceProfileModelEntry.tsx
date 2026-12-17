@@ -337,13 +337,16 @@ type Beside = {
 
 /** The keys of the model profile that the entry's rules follow: its model
  * file's companions. Read, shown to those rules and never sent. `hf-repo` and
- * `no-mmproj` decide whether llama.cpp loads the repo's own projector (40 F.7). */
+ * `no-mmproj` decide whether llama.cpp loads the repo's own projector (40 F.7).
+ * `spec-type` switches the Draft group on for a drafter of its own, the MTP
+ * head (DR1, ModelProfileCards.tsx `specGroupOn`). */
 const FROM_MODEL = [
   'mmproj',
   'model-draft',
   'hf-repo-draft',
   'hf-repo',
   'no-mmproj',
+  'spec-type',
 ]
 
 /** The two keys of the model profile document, `{}` when it cannot be read: the
