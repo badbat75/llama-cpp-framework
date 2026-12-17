@@ -48,6 +48,8 @@ export type Job = {
   phase: string | null
   /** The Strata configuration the done prepare was added to, `<profile>/<model>` (99.18). */
   shadow: string | null
+  /** The llama.cpp model profile a Strata prepare was made from (99b, S8d8a); null otherwise. */
+  source: string | null
 }
 
 function jobOf(value: unknown): Job | null {
@@ -78,6 +80,7 @@ function jobOf(value: unknown): Job | null {
     engine: typeof value.engine === 'string' ? value.engine : LLAMA,
     phase: typeof value.phase === 'string' ? value.phase : null,
     shadow: typeof value.shadow === 'string' ? value.shadow : null,
+    source: typeof value.source === 'string' ? value.source : null,
   }
 }
 
@@ -745,7 +748,11 @@ export default function DownloadPanel({
         )}
       {shown.kind === 'done' && strata && (
         <>
-          <PrepareDone row={shown.job} />
+          <PrepareDone
+            row={shown.job}
+            rereadRows={rereadRows}
+            onSignIn={() => setAsking(true)}
+          />
           <StaleLine since={stale} />
         </>
       )}

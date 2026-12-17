@@ -61,11 +61,12 @@ picture reader). The done row offers to free it, in one click plus one confirm, 
 - **99b.8 Refusals.** 409 `model-profile-assigned` (raced) and 409 `model-profile-file-shared`: a `p role="alert"`
   by the page's own mapping of the delete (`api-model-profile-assigned`, the shared-file key), the offer re-read
   (99b.2) so it turns blocked or kept; focus on the button. 404 `no-model-profile-named`: the offer becomes the
-  muted `p` `prepare-copy-gone`, no alert (another admin did it). 422 `not-on-this-os`, 5xx, a timeout (15 s): the
-  alert with the page's generic delete failure text, the confirm closed, the button usable again.
+  muted `p` `prepare-copy-gone`, no alert (another admin did it). 422 `not-on-this-os`, 5xx: the alert with the
+  page's generic delete failure text; a timeout (the client's 120 s, not the write's 15 s; a bff 504 client-timeout) reads `delete-unknown`, a client abort `request-failed`, and a 401 the existing session-ended-retry text WITH the sign-in control, as the Download panel's own 401s do (`deleteRow`'s `signIn` flag); a 401 on the reads signs out as everywhere; in each the confirm closed, the button
+  usable again, the reads repeated.
 - **99b.9 The llama.cpp model page.** Its delete with files shows what Strata kept: when the 200 has a non-empty
   `strataKept`, the result paragraph (`model-profile-deleted-with-files`) is followed by `p`
-  `model-profile-strata-kept` ("Kept, because a Strata model profile uses them: {0}.", as 99b.7). The page's
+  `model-profile-strata-kept` ("Kept, because a Strata model profile uses them: {0}.", as 99b.7, the names in `span.mono`). The page's
   confirm is unchanged: it cannot know beforehand (the files read has no Strata field; a later `strata: true` flag
   per file would let it warn, not asked for now). No other page changes.
 
@@ -82,6 +83,7 @@ picture reader). The done row offers to free it, in one click plus one confirm, 
 "prepare-copy-question": "Delete the llama.cpp model profile {0} and its model file? {0} will then run only on Strata. This cannot be undone.",
 "prepare-copy-deleted": "The llama.cpp copy of {0} was deleted. {1} freed.",
 "prepare-copy-strata-kept": "Kept, because Strata uses them: {0}.",
+"prepare-copy-also-kept": "Also kept on disk: {0}.",
 "prepare-copy-gone": "The llama.cpp copy of {0} is already gone.",
 "model-profile-strata-kept": "Kept, because a Strata model profile uses them: {0}."
 ```
@@ -107,6 +109,9 @@ picture reader). The done row offers to free it, in one click plus one confirm, 
   every deletable role ticked by default was turned down: it risks deleting a picture reader shared by hand.
 
 ## Design advice (not asked)
+
+0. Later (S8d8 review, 2026-12-17): while the confirm is open the offer sentence and the question both name the model;
+   fold the size into the question and hide the offer sentence while the confirm is open.
 
 1. The done row is the right place: the question comes when the user has just seen the model work, with the saving
    in the sentence, and the common path is two clicks (button, confirm).

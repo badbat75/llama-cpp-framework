@@ -37,13 +37,19 @@ export type DeletedFiles = {
   count: number
   bytes: number
   failed: string[]
+  /** The base names of the files Strata kept, a Strata profile using them (99b.7). */
+  strataKept: string[]
 }
 
 /** The 200's body of a delete that named files, read into `DeletedFiles`.
  *  Null when the body is not that shape: the plain delete answers 204. */
 export function removedFiles(body: unknown): DeletedFiles | null {
   if (typeof body !== 'object' || body === null) return null
-  const { removed, failed } = body as { removed?: unknown; failed?: unknown }
+  const { removed, failed, strataKept } = body as {
+    removed?: unknown
+    failed?: unknown
+    strataKept?: unknown
+  }
   if (!Array.isArray(removed)) return null
   let bytes = 0
   for (const row of removed) {
@@ -55,7 +61,10 @@ export function removedFiles(body: unknown): DeletedFiles | null {
         baseName(String((row as { path?: unknown } | null)?.path ?? '')),
       )
     : []
-  return { count: removed.length, bytes, failed: names }
+  const kept = Array.isArray(strataKept)
+    ? strataKept.map((path) => baseName(String(path)))
+    : []
+  return { count: removed.length, bytes, failed: names, strataKept: kept }
 }
 
 /** The read of one confirm's files: the state its answer lands in, tagged

@@ -2462,6 +2462,52 @@ const STATES = [
       },
     ],
   },
+  // Brief 99b (S8d8b, 99b.3 to 99b.7, 99b.4 and 99b.12): the offer on a done Strata
+  // row whose `source` is a llama.cpp profile. Every state also runs at 200 % text
+  // at 320 px (the header), so the 200 % state is each of these at that width.
+  {
+    name: 'prepare-copy-offer',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=offer',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, text: S['prepare-copy-delete'] },
+    ],
+  },
+  {
+    name: 'prepare-copy-confirm',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=offer',
+    hash: '#/profiles/model',
+    expect: [{ selector: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, text: S['prepare-copy-delete'] }],
+    opens: [
+      { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: 'main section.download-panel div[role="group"]' },
+    ],
+  },
+  {
+    name: 'prepare-copy-blocked',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=blocked',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: `main section.download-panel p:has-text("${S['prepare-copy-blocked'].slice(0, 30)}")`, text: S['prepare-copy-blocked'].slice(0, 30) },
+      { selector: `main section.download-panel button[aria-disabled="true"]:text-is("${S['prepare-copy-delete']}")`, message: 'the disabled button (99b.4)' },
+    ],
+  },
+  {
+    name: 'prepare-copy-kept',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=kept',
+    hash: '#/profiles/model',
+    expect: [{ selector: `main section.download-panel p:has-text("${S['prepare-copy-kept'].slice(0, 26)}")`, text: S['prepare-copy-kept'].slice(0, 26) }],
+  },
+  {
+    name: 'prepare-copy-deleted',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=deletedkept',
+    hash: '#/profiles/model',
+    expect: [{ selector: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, text: S['prepare-copy-delete'] }],
+    opens: [
+      { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: 'main section.download-panel div[role="group"]' },
+      { click: `main section.download-panel div[role="group"] button:text-is("${S['confirm-delete']}")`, then: `main section.download-panel p:has-text("${S['prepare-copy-strata-kept'].slice(0, 20)}")` },
+    ],
+  },
   {
     // Brief 48, CM7b (48.17): a job this visit saw running turns done; the
     // check waits for the second read, then looks for the link to its profile.
@@ -8834,7 +8880,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -2494,6 +2494,22 @@ export const EN: Record<string, string> = {
   'prepare-done': '{0} is prepared for Strata.',
   'prepare-open-profile': 'Open {0}',
   'prepare-done-shadow': 'Added to {0} as {1}.',
+  // Brief 99b (S8d8b, fe/briefs/99b-strata-delete-copy.md, 99b.10 and 99b.12).
+  'prepare-copy-reading': 'Checking the llama.cpp copy of {0}…',
+  'prepare-copy-offer':
+    'Strata no longer needs the llama.cpp model file of {0}. Deleting it frees up to {1}.',
+  'prepare-copy-delete': 'Delete the llama.cpp copy',
+  'prepare-copy-blocked':
+    'The llama.cpp copy cannot be deleted yet: {0} still lists {1}. Remove it from there first.',
+  'prepare-copy-kept': 'The llama.cpp copy stays: {0}',
+  'prepare-copy-question':
+    'Delete the llama.cpp model profile {0} and its model file? {0} will then run only on Strata. This cannot be undone.',
+  'prepare-copy-also-kept': 'Also kept on disk: {0}.',
+  'prepare-copy-deleted': 'The llama.cpp copy of {0} was deleted. {1} freed.',
+  'prepare-copy-strata-kept': 'Kept, because Strata uses them: {0}.',
+  'prepare-copy-gone': 'The llama.cpp copy of {0} is already gone.',
+  'model-profile-strata-kept':
+    'Kept, because a Strata model profile uses them: {0}.',
   'prepare-gone':
     'The node no longer reports preparing {0}: its manager may have restarted. Prepare it again to resume.',
   'api-strata-discard-unsafe':

@@ -50,6 +50,27 @@ CSP = (
 # and done (with the stub's own model profile) from the second on.
 DOWNLOAD_READS = {"n": 0}
 
+# Brief 99b (S8d8b): the llama.cpp copy the done Strata row names (its `source`),
+# its profile and files, and the delete's reply, per STATE `copy`.
+COPY_SOURCE = "qwen-llama"
+COPY_MODEL = "/var/lib/private-ai/models/llama.cpp/qwen4-35b-a3b-UD-Q8_K_XL-00001-of-00002.gguf"
+COPY_NEXT = "/var/lib/private-ai/models/llama.cpp/qwen4-35b-a3b-UD-Q8_K_XL-00002-of-00002.gguf"
+
+
+def copy_profile_doc():
+    usedBy = ["strata-ip"] if STATE["copy"] == "blocked" else []
+    return {"id": COPY_SOURCE, "engine": "llama.cpp", "engineAvailable": True, "enabled": True,
+            "values": {"model": COPY_MODEL}, "projectUrl": None, "revision": "r-copy",
+            "usedBy": usedBy, "tags": []}
+
+
+def copy_files():
+    model = {"role": "model", "path": COPY_MODEL, "shards": 2, "size": 38000000000,
+             "usedBy": ["other-profile"] if STATE["copy"] == "kept" else [], "deletable": True}
+    mmproj = {"role": "mmproj", "path": "/var/lib/private-ai/models/llama.cpp/mmproj-F16.gguf",
+              "shards": 1, "size": 899678208, "usedBy": [], "deletable": True}
+    return [model, mmproj]
+
 # Brief 48, CM7c (section 3 of fe/briefs/48-downloads-and-file-delete.md, the
 # delete's states of check.js): GET /api/profiles/model/<id>/files answers the
 # linked files of any profile. `linked=` chooses: `none` (no file, the default),
@@ -220,6 +241,11 @@ STATE = {
     "dlread": "none",
     # Brief 99 (S8d6b): `discard=unsafe` answers a discard 422 strata-discard-unsafe.
     "discard": "ok",
+    # Brief 99b (S8d8b, the offer of check.js): `copy=` chooses the llama.cpp copy
+    # a done Strata row names (`downloads=copyfinish`, COPY_SOURCE): `offer` (free),
+    # `blocked` (an instance profile lists it), `kept` (another profile names its
+    # file), `deletedkept` (the delete answers strataKept). `none` answers no copy.
+    "copy": "none",
     # Brief 48, CM7c (the states `model-profiles-delete-files` and
     # `model-profile-delete-files` of check.js): `linked=` chooses the files
     # GET /api/profiles/model/<id>/files answers, see LINKED_FILES.
@@ -1845,6 +1871,9 @@ class Handler(SimpleHTTPRequestHandler):
         p = url.path
         if p == "/__set":
             SHADOWS[:] = [dict(x) for x in SHADOW_PRISTINE]
+            # Brief 99b: a state's first read of GET /api/downloads is its first, whatever
+            # the state before it was (the copy states follow each other).
+            DOWNLOAD_READS["n"] = 0
             for k, v in parse_qs(url.query).items():
                 STATE[k] = v[0]
                 if k == "settingsput":
@@ -2272,7 +2301,7 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["dlread"] == "held":
                 time.sleep(HOLD_S)
             d = STATE["downloads"]
-            if d not in ("finish", "spfinish"):
+            if d not in ("finish", "spfinish", "copyfinish"):
                 DOWNLOAD_READS["n"] = 0
             job = {
                 "job": "dl00000001",
@@ -2297,6 +2326,12 @@ class Handler(SimpleHTTPRequestHandler):
                     jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer")]
                 else:
                     jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
+            elif d == "copyfinish":
+                DOWNLOAD_READS["n"] += 1
+                if DOWNLOAD_READS["n"] == 1:
+                    jobs = [dict(sj, state="running", done=3_200_000_000, total=5_000_000_000, phase="Building the draft layer", source=COPY_SOURCE)]
+                else:
+                    jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4", source=COPY_SOURCE)]
             elif d == "spdone":
                 jobs = [dict(sj, state="done", done=5_000_000_000, total=5_000_000_000, profile="strata-a", shadow="strata-ip/a1b2c3d4")]
             if d == "running":
@@ -2437,6 +2472,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(200, HF_FILES)
         # The linked files of a model profile (brief 48, CM7c): one list for any id.
         if p.startswith("/api/profiles/model/") and p.endswith("/files") and p.count("/") == 5:
+            if unquote(p.split("/")[4]) == COPY_SOURCE and STATE["copy"] != "none":
+                return self.json(200, {"files": copy_files()})
             if STATE["linked"] == "unread":
                 return self.json(503, {"key": "client-unavailable", "args": []})
             return self.json(200, {"files": LINKED_FILES[STATE["linked"]]})
@@ -2450,6 +2487,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
+            if pid == COPY_SOURCE and STATE["copy"] != "none":
+                return self.json(200, copy_profile_doc())
             if pid == "strata-a" and strata_on():
                 return self.json(200, strata_model_doc())
             if pid == MODEL_PROFILE_DOC["id"]:
@@ -3148,6 +3187,10 @@ class Handler(SimpleHTTPRequestHandler):
         # verb, so the profile stays.
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
+            if pid == COPY_SOURCE and STATE["copy"] != "none":
+                # Brief 99b: the llama.cpp copy's delete with files (`?files=model`).
+                strata_kept = [COPY_NEXT] if STATE["copy"] == "deletedkept" else []
+                return self.json(200, {"running": [], "notConverged": [], "removed": [{"path": COPY_MODEL, "size": 38000000000}], "kept": [], "failed": [], "outside": [], "strataKept": strata_kept})
             if pid == MODEL_PROFILE_DOC["id"]:
                 self.send_response(204)
                 self.end_headers()

@@ -663,6 +663,11 @@ export default function ModelProfilePage({
     // The model profile is gone: the page is the one paragraph that says so,
     // focused, and the link back to the list (22 D.3, as 16 17b.8). The form
     // went with it, so the page asks nothing about unsaved changes any more.
+    // The Strata kept line's sentence, split where its names go (99b.9).
+    const [strataKeptLead = '', strataKeptTail = ''] = t(
+      'model-profile-strata-kept',
+      '\u0001',
+    ).split('\u0001')
     return (
       <>
         <PageHeading text={shown} />
@@ -676,6 +681,18 @@ export default function ModelProfilePage({
               )
             : t('model-profile-deleted', shown)}
         </p>
+        {deletedFiles !== null && deletedFiles.strataKept.length > 0 && (
+          <p>
+            {strataKeptLead}
+            {deletedFiles.strataKept.map((file, n) => (
+              <Fragment key={file}>
+                {n > 0 && ', '}
+                <span className="mono">{file}</span>
+              </Fragment>
+            ))}
+            {strataKeptTail}
+          </p>
+        )}
         {deletedFiles !== null && deletedFiles.failed.length > 0 && (
           <p role="alert">
             {t('delete-files-failed', deletedFiles.failed.join(', '))}
