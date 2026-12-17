@@ -77,6 +77,7 @@ pub mod slot_restore;
 pub(crate) mod slot_fake;
 pub mod slot_state;
 pub mod strata_cfg;
+pub mod strata_prepare;
 pub mod strings;
 // One file per installed package, holding its version, read for the web UI.
 pub mod versions;

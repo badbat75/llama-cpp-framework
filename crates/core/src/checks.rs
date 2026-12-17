@@ -138,6 +138,11 @@ pub const KEYS: &[&str] = &[
     "strata-pool-sections",
     "strata-delete-files",
     "strata-pool-line",
+    "strata-scan-failed",
+    "strata-line-over-cap",
+    "strata-run-config-bad",
+    "strata-placed-path-refused",
+    "strata-line-bad",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -351,6 +356,11 @@ impl Refusal {
             "strata-pool-sections" => strings::t("strata-pool-sections"),
             "strata-delete-files" => strings::fill("strata-delete-files", &[&v(0)]),
             "strata-pool-line" => strings::fill("strata-pool-line", &[&v(0), &v(1)]),
+            "strata-scan-failed" => strings::t("strata-scan-failed"),
+            "strata-line-over-cap" => strings::t("strata-line-over-cap"),
+            "strata-run-config-bad" => strings::t("strata-run-config-bad"),
+            "strata-placed-path-refused" => strings::fill("strata-placed-path-refused", &[&v(0)]),
+            "strata-line-bad" => strings::t("strata-line-bad"),
             other => other.to_string(),
         }
     }

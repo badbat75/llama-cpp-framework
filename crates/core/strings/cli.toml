@@ -956,3 +956,13 @@ strata-pool-sections = "A save of Strata's model profile pool cannot add or remo
 strata-pool-line = "A line of Strata's model profile pool cannot be read: section [{0}], key `{1}`; each key is written once, as `key = value`, inside a section"
 # A delete of a Strata model profile with its files: {0} is the profile. Its files are not removed.
 strata-delete-files = "The files of the Strata model profile {0} are not deleted with it: the prepare made them and other profiles may name them; delete the profile without its files"
+# Strata's scan (`strata scan --output json`) did not answer in the form the node reads: no build is listed.
+strata-scan-failed = "Strata's scan did not answer in the JSON form this node reads, so no model is listed: run the scan again, or update Strata"
+# A line of Strata's install output over 1 MiB: the install is refused.
+strata-line-over-cap = "A line of Strata's install output is over 1 MiB: the install is refused"
+# A run config that is not a JSON object, or is over 1 MiB: the prepare is refused.
+strata-run-config-bad = "Strata's run config is not a JSON object, or is over 1 MiB: no model profile was created"
+# A path a Strata run config names that is not a regular file or folder under the node's Strata folder, nor one of the files the prepare placed: {0} is the path as written.
+strata-placed-path-refused = "The Strata run config names {0}, which is not a file or folder under the node's Strata folder or one of the files the prepare placed: no model profile was created"
+# A known event of Strata's install output (done, error, step, progress) without a field the job reads: the install is refused.
+strata-line-bad = "A line of Strata's install output lacks a field the job reads: the install is refused"

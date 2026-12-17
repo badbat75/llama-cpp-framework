@@ -6837,9 +6837,16 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    run make it again (`prepared_files.py`).
 7. **The end: the model profile, from Strata's run config.** On `done` with exit 0, the manager reads the run config the
    `done` line names, which must be inside the job's folder (canonical path), at most 1 MiB, JSON. From it, and nothing
-   else: `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `expert-profile`, `mtp` (the run config's MTP key or
-   `--mtp`), `mmproj` (the `vision` object's), `tokenizer`, `arch`, `shape` (the shape whose engine the `exe` names,
-   `component:strata-engine` or a `shapes/<shape>/` path; `default` otherwise). Every path value must be absolute, pass
+   else: `pack`, `native`, `native-dense-gguf`, `ple-gguf`, `expert-profile` (the values after the flags `--pack`,
+   `--native`, `--native-dense-gguf`, `--ple-gguf`, `--expert-profile` in the run config's `args` list:
+   `qwen4_family.py` 1987-1992 `gguf_engine_args`), `mtp` (the top-level key `qwen4_mtp`, the family's `MTP_CONFIG_KEY`,
+   never an `args` flag: setup.py 12759, `qwen4_family.py` 880), `mmproj` (the top-level `vision` object's `mmproj`:
+   setup.py 12750-12757), `tokenizer` and `arch` (top-level keys: setup.py 12723-12732), `shape` (from the top-level
+   `exe`, setup.py 8253-8268 `engine_exe`: `component:strata-<shape>`, optionally `/<program>` after it, names a shape's
+   engine and maps back by Strata's own rule, `strata-q4-lite` to `q4_lite`, `strata-inkling` to `inkling2`:
+   `strata_control/shape_engine.py` 92-96 `component_id`, 99-110 `shape_of_component`, 122-124 `reference`;
+   `component:strata-engine` and any other `exe` are `default`, as before; a path `exe` is written only for `--build`
+   or outside Strata's Control, which the job never runs). Every path value must be absolute, pass
    `writable_result_text` (no control character, no bracket), and resolve canonically to a regular file or folder under
    `<ModelsDir>/strata/` or be exactly one of the GGUF files the job was given: else the job fails
    `download-placed-path-refused` with the path, nothing written. No other key of the run config is carried (no `args`
