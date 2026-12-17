@@ -11500,7 +11500,11 @@ fn profiles_hold(text: &str, id: &str) -> bool {
 /// The names a new Shadow of the instance profile `profile` in `text` must not
 /// take: its entries' ids, their originals and the Shadows' display names. The
 /// entry `left_out` (a rename's own entry) is no name it must not take.
-fn profile_shadow_names(text: &str, profile: &str, left_out: Option<&str>) -> Vec<String> {
+pub(super) fn profile_shadow_names(
+    text: &str,
+    profile: &str,
+    left_out: Option<&str>,
+) -> Vec<String> {
     pai_core::instance_profiles::parse(text)
         .into_iter()
         .filter(|found| found.id == profile)

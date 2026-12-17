@@ -831,7 +831,7 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
      "done": 13207024435, "total": 52613349376,
      "profile": "1ffa699d" | null, "error": {"key": string, "args": [string]} | null,
      "engine": "llama.cpp" | "strata", "phase": string | null, "shadow": string | null,
-     "source": string | null}
+     "source": string | null, "shadowName": string | null}
 
 - `done` and `total` are the whole job's bytes; `total` is 0 until the size is known.
 - `engine` the engine the job prepares for. A llama.cpp row carries `phase` and `shadow` null. A Strata
@@ -839,6 +839,8 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
   Shadow the job adds (`<instance profile>/<model id>`), each null until it is known (S8d5).
 - `source` the llama.cpp model profile a Strata prepare started from, set when the prepare registers and
   kept through its end (`failed` and `done` included); `null` for a llama.cpp row and for a row with none (S8d8a).
+- `shadowName` the name the Shadow the job added took (its `display-name`, SD107), `null` when none was added
+  and for a llama.cpp row.
 - `profile` the id of the profile a `done` job created, else `null`.
 - `error` for a `failed` job, else `null`: a refusal the manager encoded is decoded to its key and
   args; any other text becomes `{"key": "download-failed", "args": [<the text>]}`.

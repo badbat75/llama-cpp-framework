@@ -13,7 +13,9 @@ use super::download::{failure_text, AccountDrop, Job, JobEndsRunning, JobState};
 use super::service::one_value_refusal;
 use super::service::Action;
 #[cfg(target_os = "linux")]
-use super::service::{profile_rows, read_models_pool_of, shadow_text, strata_pool_text};
+use super::service::{
+    profile_rows, profile_shadow_names, read_models_pool_of, shadow_text, strata_pool_text,
+};
 use super::service::{AsRequester, Authority, Manager, ManagerError, Resolver, ServiceControl};
 #[cfg(all(not(windows), not(target_os = "linux")))]
 use super::strata_scan::unknown_engine;
@@ -332,7 +334,7 @@ fn run_prepare<S: ServiceControl, A: Authority, R: Resolver>(
     job: &Job,
     plan: Plan,
     drop: Option<AccountDrop>,
-) -> Result<(String, Option<String>), String> {
+) -> Result<(String, Option<(String, String)>), String> {
     let folder = JobFolder::make(
         "prepare",
         &crate::paths::strata_scan_parent(),
@@ -377,7 +379,7 @@ pub(crate) fn finish_done<S: ServiceControl, A: Authority, R: Resolver>(
     name: &str,
     instance_profile: Option<&str>,
     keys: &[(String, String)],
-) -> Result<(String, Option<String>), String> {
+) -> Result<(String, Option<(String, String)>), String> {
     if job.is_cancelled() {
         return Err(no_result());
     }
@@ -587,7 +589,7 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     name: &str,
     instance_profile: Option<&str>,
     keys: &[(String, String)],
-) -> Result<(String, Option<String>), ManagerError> {
+) -> Result<(String, Option<(String, String)>), ManagerError> {
     use pai_core::ini::text::section_text;
     // A poisoned lock is taken over: it guards no data of its own.
     let _writing = this.writing.lock().unwrap_or_else(|e| e.into_inner());
@@ -605,12 +607,18 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
         instance_profile.is_some_and(|ip| section_text(&before, &format!("{ip}/{id}")).is_some())
     };
     let id = this.draw_model_profile_id_also(taken_shadow)?;
-    // The Shadow is named by the model's own id: its section is `<profile>/<id>` and its
-    // `same-as` the model (the id is a name no other Shadow of the profile holds).
+    // The Shadow's section is `<profile>/<id>` and its `same-as` the model. Its name is the job's
+    // `name`, else the first free `<name>_cp01` to `_cp99` among the profile's Shadow names (judged
+    // under this `writing` hold), else the drawn id: the job never fails on a name (SD107).
     let shadow = instance_profile.map(|ip| {
+        let taken = profile_shadow_names(&before, ip, None);
+        let shadow_name = pai_core::instance_profiles::shadow_name_candidates(name)
+            .find(|candidate| pai_core::profile_ids::check_names_unique(candidate, &taken).is_ok())
+            .unwrap_or_else(|| id.clone());
         (
             format!("{ip}/{id}"),
-            shadow_text(&before, ip, &id, &id, &id, Engine::Strata),
+            shadow_text(&before, ip, &id, &id, &shadow_name, Engine::Strata),
+            shadow_name,
         )
     });
     // The profile goes first, so a crash between the writes leaves at most an orphan profile, never
@@ -625,12 +633,15 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     if let Err(e) = this.write_strata_model_profile(&id, "", &all) {
         return Err(rolled_back(e));
     }
-    if let Some((_, next)) = &shadow {
+    if let Some((_, next, _)) = &shadow {
         if let Err(e) = this.write_pool_in(Engine::Strata, &before, next) {
             return Err(rolled_back(e));
         }
     }
-    Ok((id, shadow.map(|(section, _)| section)))
+    Ok((
+        id,
+        shadow.map(|(section, _, shadow_name)| (section, shadow_name)),
+    ))
 }
 
 /// The refusal of a build whose required file the scan does not find (`strata-files-missing`).

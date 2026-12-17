@@ -9742,6 +9742,7 @@ fn dl1_row(
         phase: None,
         shadow: None,
         source: None,
+        shadow_name: None,
     }
 }
 

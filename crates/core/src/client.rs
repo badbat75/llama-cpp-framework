@@ -532,6 +532,8 @@ pub struct DownloadJob {
     pub shadow: Option<String>,
     /// S8d8a: the llama.cpp model profile a Strata prepare started from; none for a llama.cpp download.
     pub source: Option<String>,
+    /// SD107: the name of the Shadow a Strata job added (its `display-name`); none before the job reports one.
+    pub shadow_name: Option<String>,
 }
 
 /// The state a wire word stands for (`running`, `done`, `failed`,

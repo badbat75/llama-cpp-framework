@@ -121,7 +121,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 23 carries the M36a change of `ModelInfo`: `info` gains
 /// `mtp_heads`, the file's `<arch>.nextn_predict_layers` (0 for none), the bus's row gains the
 /// same count after `expert_used`; no verb changes.
-pub const PROTOCOL: u32 = 23;
+/// 24 carries the SD107 change of the `Downloads` rows: each row gains `shadow_name`, the name the
+/// Shadow a Strata prepare added took (the pipe's `shadow_name`, the bus's thirteenth string, `null`
+/// or empty for none); no verb changes.
+pub const PROTOCOL: u32 = 24;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1333,6 +1336,7 @@ where
                         "phase": row.phase,
                         "shadow": row.shadow,
                         "source": row.source,
+                        "shadow_name": row.shadow_name,
                     }))
                     .collect::<Vec<_>>())
             }),

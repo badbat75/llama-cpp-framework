@@ -59,7 +59,7 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
 | Server profile | the file name, `server@<id>.ini` | `Name` in `[Server]` | `ServerProfile = <id>` in `instance-profiles.ini` |
 | Model profile | the section header in `models.ini`, `[<id>]` | `display-name` in that section (the template's label) | `same-as` of the Shadows; the sections of `model-tags.ini` |
 | Instance profile | the section header `[<id>]` in `instance-profiles.ini`, and the prefix of its entries `[<id>/<s>]` | `Name` in `[<id>]` | `InstanceProfile = <id>` in `instances.ini` |
-| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, renamed through the entry save (user, 2026-12-16; locked until then); its `same-as` never changes | an argument of the entry verbs and routes |
+| Shadow | the second half of its entry header, `[<p>/<s>]` | `display-name` in the entry: the name served and selected, set at creation, renamed through the entry save (user, 2026-12-16; locked until then); its `same-as` never changes. A Strata prepare's Shadow is named by the job's `name` (the new model profile's), else the first free `<name>_cpNN`, else its id (SD107, ARCHITECTURE.md "Strata as the second engine" section (7) decision 7); the job's row reports that name as `shadow_name` (in memory only, not re-read after a rename) | an argument of the entry verbs and routes |
 | Instance | the section header in `instances.ini` | `Label` | none |
 
 - **The id rule.** A generated id is 8 lowercase hex digits drawn from 4 random bytes

@@ -111,6 +111,8 @@ pub struct DownloadRow {
     pub shadow: Option<String>,
     /// S8d8a: the llama.cpp model profile a Strata prepare started from; none for a llama.cpp download.
     pub source: Option<String>,
+    /// SD107: the name of the Shadow a Strata job added.
+    pub shadow_name: Option<String>,
 }
 
 #[cfg(not(windows))]
@@ -136,6 +138,7 @@ struct JobInner {
     phase: Mutex<Option<String>>,
     /// S8d3: the Shadow a Strata job added.
     shadow: Mutex<Option<String>>,
+    shadow_name: Mutex<Option<String>>,
     /// S8d8a: the llama.cpp model profile a Strata prepare started from, set at its registration.
     source: Mutex<Option<String>>,
 }
@@ -182,6 +185,7 @@ impl Job {
                 error: Mutex::new(None),
                 phase: Mutex::new(None),
                 shadow: Mutex::new(None),
+                shadow_name: Mutex::new(None),
                 source: Mutex::new(None),
             }),
         }
@@ -213,9 +217,15 @@ impl Job {
     /// Ends the job done, naming its profile and, when it added one, its Shadow. Both are set
     /// before the state, so a done row always names them.
     #[cfg(target_os = "linux")]
-    pub(super) fn succeed(&self, profile: String, shadow: Option<String>) {
+    pub(super) fn succeed(&self, profile: String, shadow: Option<(String, String)>) {
         *self.inner.profile.lock().unwrap_or_else(|e| e.into_inner()) = Some(profile);
-        *self.inner.shadow.lock().unwrap_or_else(|e| e.into_inner()) = shadow;
+        let (section, name) = shadow.unzip();
+        *self.inner.shadow.lock().unwrap_or_else(|e| e.into_inner()) = section;
+        *self
+            .inner
+            .shadow_name
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = name;
         self.set_state(JobState::Done);
     }
 
@@ -267,6 +277,12 @@ impl Job {
             source: self
                 .inner
                 .source
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+            shadow_name: self
+                .inner
+                .shadow_name
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone(),

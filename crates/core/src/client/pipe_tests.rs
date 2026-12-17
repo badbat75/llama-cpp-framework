@@ -3403,3 +3403,34 @@ fn gq2c_an_older_pipe_reply_without_the_row_decodes_as_none() {
     let reply = client.node_settings().expect("GQ2c: decodes");
     assert_eq!(reply.gateway_row, None);
 }
+
+/// SD107: a `Downloads` row without the `shadow_name` key (an older manager) and one with it
+/// `null` read no Shadow name; a string reads as the name.
+#[test]
+fn sd107_a_downloads_row_reads_the_shadow_name_missing_or_null_as_none() {
+    let row = |extra: Value| {
+        let mut row = json!({
+            "job": "dl1", "state": "done", "name": "n", "repo": "r/x", "done": 1, "total": 1,
+            "profile": "9c0a11e2", "error": null, "engine": "strata", "phase": null,
+            "shadow": "ip/9c0a11e2", "source": null
+        });
+        if let (Some(obj), Some(more)) = (row.as_object_mut(), extra.as_object()) {
+            obj.extend(more.clone());
+        }
+        row
+    };
+    let read = |row: Value| downloads_of(json!([row])).expect("the row reads").remove(0);
+    assert_eq!(read(row(json!({}))).shadow_name, None, "the key missing");
+    assert_eq!(
+        read(row(json!({"shadow_name": null}))).shadow_name,
+        None,
+        "the key null"
+    );
+    assert_eq!(
+        read(row(json!({"shadow_name": "Qwen 27B"})))
+            .shadow_name
+            .as_deref(),
+        Some("Qwen 27B"),
+        "the key a string"
+    );
+}

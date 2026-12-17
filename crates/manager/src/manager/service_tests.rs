@@ -30585,7 +30585,8 @@ fn seam_writer(
     Manager<fakes::FakeService, fakes::FakeAuthority, FakeResolver>,
     Requester,
 ) {
-    let strata = tempfile::tempdir().expect("Strata folder");
+    // A Strata folder that does not exist, under the llama.cpp temp dir the test holds.
+    let strata = llama.path().join("no-strata");
     let bff = Caller(":1.9".into());
     let mut service = fakes::FakeService::new();
     service.state = UnitState::Inactive;
@@ -30596,7 +30597,7 @@ fn seam_writer(
     )
     .with_group(fakes::FakeGroup::new())
     .with_passwords(fakes::FakePasswords::new())
-    .with_engine_dirs(llama.path().to_path_buf(), strata.keep());
+    .with_engine_dirs(llama.path().to_path_buf(), strata);
     (m, ip3fix_member(&bff, "alice"))
 }
 

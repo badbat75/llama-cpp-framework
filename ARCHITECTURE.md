@@ -7035,7 +7035,14 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    written with S5's checks (`model-profile-unknown-key` and the rest), named by the request (`model-profile-name-taken`
    judged at the start, as the llama.cpp job does), and, when the request named a Strata instance profile, a Shadow of it
    is added there by the add's own rule (section (8), decision 7, changed 2026-12-16 from "always off"): on when the
-   profile has none on, else switched off, so the one-model rule leaves the choice of which Shadow is on to the user. The profile and the Shadow are set on the row only once both are written, so a done row always names them.
+   profile has none on, else switched off, so the one-model rule leaves the choice of which Shadow is on to the user. The
+   add's rule includes its name (SD107, 2026-12-17; the first build named the Shadow by its drawn id, a defect against
+   this rule, since a Strata Shadow's `display-name` is the `model_name` Strata serves, `strata_cfg.rs` `render_run`):
+   the Shadow's `display-name` is the job's `name` (already judged by `check_name(Kind::Model)`, the Shadow name
+   charset), else the first free `<name>_cp01` to `_cp99` (`instance_profiles::shadow_name_candidates`), judged with
+   `check_names_unique` against `profile_shadow_names` of the profile under the same `writing` hold; when all hundred are
+   taken, the drawn id, as before (the job never fails on a name). The profile and the Shadow are set on the row only once both are written, so a done row always names them;
+   the row also carries the name the Shadow took (`shadow_name`, SD107 below), the value written, not re-read.
    `expert-profile-save` is never set by the job: learning is a choice per instance (below).
 8. **The preview: `StrataScanAs(profile)`** (configure; built S8d2, `manager/strata_scan.rs`, D-Bus
    `StrataScanAs(s principal, s profile)` and the pipe's `StrataScanAs`, PROTOCOL 19; the `As` form only). The manager
@@ -7172,6 +7179,30 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
   the picture reader, the delete of the llama.cpp profile with role `model` removes shard 1 only and answers the other two
   in `kept`; with a llama.cpp instance profile listing it, `model-profile-assigned` and nothing removed; a llama.cpp-only
   delete (no Strata pool) behaves as today.
+- **SD107 the Shadow's name on the job row** (brief `fe/briefs/107-strata-web-polish.md` 107.13 to 107.16; ruled
+  2026-12-17). (a) The prepare's Shadow takes the job's `name` by decision 7's name rule above. Names are unique per kind
+  per engine for model profiles and per instance profile for Shadows (DATA-MODEL.md section 1), so the job's name, free
+  in Strata's model pool, can still be taken in the instance profile: hence the `_cpNN` order, the one the add uses. The
+  instance profile page lists a Shadow by its `name` row (the `display-name`), so before this a prepared Shadow showed
+  there, and was served to clients, as its 8-hex id; showing the name on the done row is the same fix seen from the
+  downloads list. (b) The row carries the name rather than the bff resolving it. Options: **A, one field on the job
+  record** (`DownloadJob.shadow_name: Option<String>`, set by `succeed` with the profile and `shadow`; D-Bus
+  `ListDownloads` row gains one trailing `s`, empty for none; the pipe row a `shadow_name` key, missing read as None;
+  PROTOCOL 23 to 24; bff row `shadowName`, null for none): one write site, no extra call, but the name is the one at the
+  job's end, so a rename afterwards leaves the row stale until the job list forgets it (rows live in memory only; the
+  link goes by id, so it still lands on the right entry). **B, the bff resolves** `shadow` through the instance profile
+  read it makes elsewhere: always the current name, but one more manager call per downloads poll while a done row is
+  listed, a second permission path on a poll, and a race with an entry removed meanwhile. **A taken**: the brief already
+  forbids the second read in the page for the same reasons, and a stale name on a transient row costs nothing. The D-Bus
+  signature change needs no compatibility shim: the packages pin bff and manager to one version (playbook), and the bump
+  is what a cross-version client asks first. (c) Existing Shadows named by their id: no start migration. The node's
+  Strata pool holds one Shadow today, `[0da7b698/ff9d9a4a]`, named `swift-qwen4-35b-a3b-Q8_K_XL` by the import, not by a
+  prepare (read 2026-12-17), so nothing on the node needs it; any other is renamed by the user through the entry save
+  (step 34a, 789b6612). A migration would also rename what clients select (`model_name`) without being asked. Done when:
+  a prepare with an instance profile writes the Shadow with `display-name` = the job's name and the row's `shadow_name`
+  equal to it (manager `sd107_1`), the same through the pipe and D-Bus clients (`sd107_3`, `sd107_4`), no instance
+  profile gives no name (`sd107_2`), a name already held in the profile gives `<name>_cp01` (one more manager test, the
+  tester's to add), and the bff passes `shadowName` and answers null without a Shadow (`crates/bff/tests/strata_scan_prepare.rs`).
 
 #### Decided (S8d, 2026-12-16)
 

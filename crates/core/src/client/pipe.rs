@@ -1972,6 +1972,10 @@ fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
                 None | Some(Value::Null) => None,
                 Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
             },
+            shadow_name: match row.get("shadow_name") {
+                None | Some(Value::Null) => None,
+                Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
+            },
         });
     }
     Ok(jobs)

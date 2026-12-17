@@ -504,8 +504,8 @@ fn download_state_word(state: super::download::JobState) -> &'static str {
 }
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source)`,
-/// the whole list one `a(ssttssssssss)`. `state` is the word of
+/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source, s shadow_name)`,
+/// the whole list one `a(ssttsssssssss)`. `state` is the word of
 /// `download_state_word`; the bus has no null, so a row with no profile, no
 /// error, no phase, no Shadow or no source carries the empty string, as every
 /// other row's absent text does. `name` and `repo` (CM6m 1) are the profile name
@@ -517,6 +517,7 @@ type DownloadBusRow = (
     String,
     u64,
     u64,
+    String,
     String,
     String,
     String,
@@ -543,6 +544,7 @@ fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow>
                 row.phase.unwrap_or_default(),
                 row.shadow.unwrap_or_default(),
                 row.source.unwrap_or_default(),
+                row.shadow_name.unwrap_or_default(),
             )
         })
         .collect()

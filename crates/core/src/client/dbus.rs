@@ -59,7 +59,7 @@
 //! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
 //! StartDownloadAs(s principal, s repo, s file, as sidecars, s name)
 //!                                   (the same reply)
-//! Downloads() -> a(ssttssssssss)  (job, state word, bytes done, bytes total,
+//! Downloads() -> a(ssttsssssssss)  (job, state word, bytes done, bytes total,
 //!                            the profile a done job created, the error of a
 //!                            failed one: each empty when unset, then the
 //!                            profile name and the repository the job asked
@@ -225,8 +225,8 @@ type DeletedFilesBusRow = (
 );
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source)`,
-/// the whole list one `a(ssttssssssss)`. `state` is the word
+/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow, s source, s shadow_name)`,
+/// the whole list one `a(ssttsssssssss)`. `state` is the word
 /// `download_state_of_word` reads back (`running`, `done`, `failed`,
 /// `cancelled`); the bus has no null, so a row with no profile, error, phase,
 /// Shadow or source carries the empty string, which the client reads as none.
@@ -239,6 +239,7 @@ type DownloadBusRow = (
     String,
     u64,
     u64,
+    String,
     String,
     String,
     String,
@@ -1339,7 +1340,7 @@ impl ManagerClient for DbusClient {
         Ok(id)
     }
     fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
-        // `a(ssttssssssss)`: the job, the state's word, the bytes done and the
+        // `a(ssttsssssssss)`: the job, the state's word, the bytes done and the
         // total, the profile a done job created and the error of a failed
         // one, the profile name and the repository the job asked for (CM6m 1),
         // the engine, the phase, the Shadow (S8d3) and the source (S8d8a).
@@ -1349,8 +1350,21 @@ impl ManagerClient for DbusClient {
             None => body(self.call("Downloads", &())?)?,
         };
         let mut jobs = Vec::with_capacity(rows.len());
-        for (job, state, done, total, profile, error, name, repo, engine, phase, shadow, source) in
-            rows
+        for (
+            job,
+            state,
+            done,
+            total,
+            profile,
+            error,
+            name,
+            repo,
+            engine,
+            phase,
+            shadow,
+            source,
+            shadow_name,
+        ) in rows
         {
             let Some(state) = download_state_of_word(&state) else {
                 return Err(ClientError::Other(format!(
@@ -1370,6 +1384,7 @@ impl ManagerClient for DbusClient {
                 phase: (!phase.is_empty()).then_some(phase),
                 shadow: (!shadow.is_empty()).then_some(shadow),
                 source: (!source.is_empty()).then_some(source),
+                shadow_name: (!shadow_name.is_empty()).then_some(shadow_name),
             });
         }
         Ok(jobs)

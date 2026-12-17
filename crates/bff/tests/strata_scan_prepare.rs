@@ -621,6 +621,7 @@ async fn a_strata_row_carries_its_engine_phase_and_shadow() {
             phase: Some("Writing the pack".to_string()),
             shadow: Some("strata-inst/qwen-strata".to_string()),
             source: Some("swift".to_string()),
+            shadow_name: None,
         }]),
         ..Fixture::default()
     };
@@ -651,6 +652,7 @@ async fn a_strata_row_names_the_llama_profile_it_started_from() {
             phase: None,
             shadow: None,
             source: Some("swift".to_string()),
+            shadow_name: None,
         }]),
         ..Fixture::default()
     };
@@ -679,6 +681,7 @@ async fn a_strata_row_without_a_source_answers_null() {
             phase: None,
             shadow: None,
             source: None,
+            shadow_name: None,
         }]),
         ..Fixture::default()
     };
@@ -688,6 +691,64 @@ async fn a_strata_row_without_a_source_answers_null() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let row = &reply.json()["jobs"][0];
     assert_eq!(row.get("source"), Some(&json!(null)), "{}", reply.body);
+}
+
+/// 107.16: a done Strata row carries the name of the Shadow the prepare added, as `shadowName`.
+#[tokio::test]
+async fn a_done_strata_row_carries_the_shadow_name() {
+    let fixture = Fixture {
+        downloads: Ok(vec![DownloadJob {
+            job: "dl00000006".to_string(),
+            name: "qwen-strata".to_string(),
+            repo: "unsloth/Qwen4".to_string(),
+            state: DownloadState::Done,
+            done: 10,
+            total: 10,
+            profile: Some("9c0a11e2".to_string()),
+            error: None,
+            engine: "strata".to_string(),
+            phase: None,
+            shadow: Some("strata-inst/9c0a11e2".to_string()),
+            source: None,
+            shadow_name: Some("Qwen 27B".to_string()),
+        }]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.send(Method::GET, DOWNLOADS, Some(&cookie), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let row = &reply.json()["jobs"][0];
+    assert_eq!(row["shadowName"], "Qwen 27B", "{}", reply.body);
+}
+
+/// 107.16: a Strata row with no Shadow reported yet answers `shadowName` null (the key is there).
+#[tokio::test]
+async fn a_strata_row_without_a_shadow_name_answers_null() {
+    let fixture = Fixture {
+        downloads: Ok(vec![DownloadJob {
+            job: "dl00000007".to_string(),
+            name: "qwen-strata".to_string(),
+            repo: "unsloth/Qwen4".to_string(),
+            state: DownloadState::Running,
+            done: 0,
+            total: 0,
+            profile: None,
+            error: None,
+            engine: "strata".to_string(),
+            phase: None,
+            shadow: None,
+            source: None,
+            shadow_name: None,
+        }]),
+        ..Fixture::default()
+    };
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.send(Method::GET, DOWNLOADS, Some(&cookie), None).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let row = &reply.json()["jobs"][0];
+    assert_eq!(row.get("shadowName"), Some(&json!(null)), "{}", reply.body);
 }
 
 // ── The contract's pins, beyond the first set ─────────────────────────────

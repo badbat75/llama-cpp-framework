@@ -1368,7 +1368,7 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
 pub(crate) fn s8d3_21_protocol_is_20() {
     assert_eq!(
         crate::manager::pipe::PROTOCOL,
-        23,
+        24,
         "StartStrataPrepareAs bumps the protocol"
     );
 }
@@ -1698,5 +1698,212 @@ pub(crate) fn s8d8a_6_a_source_in_another_case_is_stored_canonical() {
         row.source.as_deref(),
         Some(PROFILE),
         "the row stores the canonical id of the profile, not the case it was named in"
+    );
+}
+
+/// SD107.1 (brief 107.16): the Shadow a prepare adds carries the job's name as its `display-name`
+/// (the model profile's name), and the row names that Shadow's name in `shadow_name`, beside its
+/// `profile/id` `shadow`. Before, the Shadow's name was the drawn id and the row held no name.
+#[cfg(unix)]
+pub(crate) fn sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_name() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "the job is done");
+    let id = row.profile.clone().expect("a done row names its profile");
+    let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
+    let shadow = instances
+        .iter()
+        .find(|s| s.id == format!("{IP}/{id}"))
+        .expect("the Shadow of the instance profile");
+    assert_eq!(
+        shadow.keys.get("display-name").map(String::as_str),
+        Some(NAME),
+        "SD107: the Shadow is named by the job's name, not by the drawn id"
+    );
+    assert_eq!(
+        row.shadow_name.as_deref(),
+        Some(NAME),
+        "SD107: the row names the Shadow it added"
+    );
+}
+
+/// SD107.2: a prepare with no instance profile adds no Shadow, so its row has no `shadow_name`.
+#[cfg(unix)]
+pub(crate) fn sd107_2_a_row_with_no_shadow_has_no_shadow_name() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, None, true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "the job is done");
+    assert_eq!(row.shadow, None, "SD107 control: no Shadow");
+    assert_eq!(row.shadow_name, None, "SD107: no Shadow, no name");
+}
+
+/// SD107.3: over the pipe, the client reads the Shadow's name of a done Strata row.
+#[cfg(unix)]
+pub(crate) fn sd107_3_the_pipe_client_reads_the_shadow_name() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let alice = bff.acting_for("alice");
+    let job = alice
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    settle(&core, &job);
+    let rows = alice.downloads().expect("the pipe client's downloads");
+    let row = rows.into_iter().find(|r| r.job == job).expect("the row");
+    assert_eq!(
+        row.shadow_name.as_deref(),
+        Some(NAME),
+        "SD107: the pipe client carries the Shadow's name"
+    );
+}
+
+/// SD107.4: over D-Bus, the client reads the Shadow's name of a done Strata row.
+#[cfg(target_os = "linux")]
+pub(crate) fn sd107_4_the_dbus_client_reads_the_shadow_name() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_dbus(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("StartStrataPrepareAs as alice");
+    let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
+    assert_eq!(
+        row.shadow_name.as_deref(),
+        Some(NAME),
+        "SD107: the D-Bus client carries the Shadow's name"
+    );
+}
+
+/// Seeds Strata's pool and instance profile with Shadows of the model `old` named `names`, each
+/// a section `[<IP>/e<n>]`, then prepares `NAME` into `IP` and answers the written Shadow's
+/// `display-name` and the row's `shadow_name`.
+#[cfg(unix)]
+fn prepare_beside_shadows_named(names: &[String]) -> (Option<String>, Option<String>, String) {
+    let mut pool = format!("[{IP}]\n");
+    for (n, name) in names.iter().enumerate() {
+        pool.push_str(&format!(
+            "[{IP}/e{n:03}]\nsame-as = old\ndisplay-name = {name}\nenabled = false\n"
+        ));
+    }
+    prepare_over_instance_profiles(&pool)
+}
+
+/// [`prepare_beside_shadows_named`] over the instance profile pool text `pool` as it stands.
+#[cfg(unix)]
+fn prepare_over_instance_profiles(pool: &str) -> (Option<String>, Option<String>, String) {
+    let fx = setup();
+    std::fs::write(
+        fx.strata_dir().join("models.ini"),
+        "[old]\ndisplay-name = Old\n",
+    )
+    .expect("Strata's model pool");
+    std::fs::write(fx.strata_dir().join("instance-profiles.ini"), pool)
+        .expect("the instance profile with Shadows");
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "the job is done");
+    let id = row.profile.clone().expect("the profile");
+    let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
+    let written = instances
+        .iter()
+        .find(|s| s.id == format!("{IP}/{id}"))
+        .expect("the new Shadow")
+        .keys
+        .get("display-name")
+        .cloned();
+    (written, row.shadow_name, id)
+}
+
+/// SD107.5: an instance profile already holding a Shadow named like the job gets the first free
+/// `<name>_cp01` on the written Shadow and on the row.
+#[cfg(unix)]
+pub(crate) fn sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix() {
+    let (written, named, _) = prepare_beside_shadows_named(&[NAME.to_string()]);
+    let want = format!("{NAME}_cp01");
+    assert_eq!(
+        written.as_deref(),
+        Some(want.as_str()),
+        "SD107: the written name"
+    );
+    assert_eq!(
+        named.as_deref(),
+        Some(want.as_str()),
+        "SD107: the row's name"
+    );
+}
+
+/// SD107.6: when the name and all of `_cp01` to `_cp99` are taken, the Shadow falls back to the
+/// drawn id, and the row names it; the job does not fail.
+#[cfg(unix)]
+pub(crate) fn sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id() {
+    let names: Vec<String> = pai_core::instance_profiles::shadow_name_candidates(NAME).collect();
+    assert_eq!(names.len(), 100, "SD107 control: the hundred candidates");
+    let (written, named, id) = prepare_beside_shadows_named(&names);
+    assert_eq!(
+        written.as_deref(),
+        Some(id.as_str()),
+        "SD107: the drawn id is the name"
+    );
+    assert_eq!(named.as_deref(), Some(id.as_str()), "SD107: the row's name");
+}
+
+/// SD107.7: a taken name that differs only in letter case (`SWIFT-QWEN4` for the job `swift-qwen4`)
+/// counts as taken: the Shadow gets `<name>_cp01`, the compare ignoring case as the names are
+/// looked up.
+#[cfg(unix)]
+pub(crate) fn sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix() {
+    let (written, named, _) = prepare_beside_shadows_named(&[NAME.to_uppercase()]);
+    let want = format!("{NAME}_cp01");
+    assert_eq!(
+        written.as_deref(),
+        Some(want.as_str()),
+        "SD107: the written name"
+    );
+    assert_eq!(
+        named.as_deref(),
+        Some(want.as_str()),
+        "SD107: the row's name"
+    );
+}
+
+/// SD107.8: a name held as an entry id of the instance profile (not as any Shadow's display name)
+/// counts as taken too (`profile_shadow_names`: the entries' ids, their originals and the names).
+#[cfg(unix)]
+pub(crate) fn sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix() {
+    let pool = format!("[{IP}]\n[{IP}/{NAME}]\nsame-as = old\nenabled = false\n");
+    let (written, named, _) = prepare_over_instance_profiles(&pool);
+    let want = format!("{NAME}_cp01");
+    assert_eq!(
+        written.as_deref(),
+        Some(want.as_str()),
+        "SD107: the written name"
+    );
+    assert_eq!(
+        named.as_deref(),
+        Some(want.as_str()),
+        "SD107: the row's name"
     );
 }

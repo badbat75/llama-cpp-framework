@@ -7663,6 +7663,78 @@ fn s8d3_23_dbus_row_names_engine_and_phase() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_name() {
+    isolated(
+        "tests::sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_name",
+        s8d3_strata_prepare::sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_name,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix() {
+    isolated(
+        "tests::sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix",
+        s8d3_strata_prepare::sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id() {
+    isolated(
+        "tests::sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id",
+        s8d3_strata_prepare::sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix() {
+    isolated(
+        "tests::sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix",
+        s8d3_strata_prepare::sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix() {
+    isolated(
+        "tests::sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix",
+        s8d3_strata_prepare::sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_2_a_row_with_no_shadow_has_no_shadow_name() {
+    isolated(
+        "tests::sd107_2_a_row_with_no_shadow_has_no_shadow_name",
+        s8d3_strata_prepare::sd107_2_a_row_with_no_shadow_has_no_shadow_name,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd107_3_the_pipe_client_reads_the_shadow_name() {
+    isolated(
+        "tests::sd107_3_the_pipe_client_reads_the_shadow_name",
+        s8d3_strata_prepare::sd107_3_the_pipe_client_reads_the_shadow_name,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sd107_4_the_dbus_client_reads_the_shadow_name() {
+    isolated(
+        "tests::sd107_4_the_dbus_client_reads_the_shadow_name",
+        s8d3_strata_prepare::sd107_4_the_dbus_client_reads_the_shadow_name,
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn s8d3_24_dbus_row_names_the_shadow() {
