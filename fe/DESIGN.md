@@ -152,7 +152,7 @@ Decided with the user on 2026-11-14.
     fields of an engine the fe does not know are shown read-only as raw `key = value` lines, kept on
     save.
   - The model profile list's Engine column is always shown (each row has an engine), sorted with the list.
-- Engine names are data (`llama.cpp`, `Strata`): never in the strings file, never translated.
+- Engine display names are strings keyed by engine id (`engine-name-llama.cpp`, `engine-name-strata`; an unknown id shows itself): the bff's `name` equals the id and is not read.
 - **The second engine, Strata** (briefs 98 to 98d, user 2026-12-16). The engine is chosen once, where an object is born:
   the Engine radio on New server profile and New model profile, drawn only when `GET /api/engines` lists two engines
   (Strata is listed only with a backend installed). A new instance profile takes its server profile's engine, a new

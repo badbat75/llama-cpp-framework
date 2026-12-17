@@ -38,8 +38,9 @@ dynamic port behind the gateway.
    object's own engine, so the manager's cross-engine refusals are unreachable from the page.
 6. **The one-model rule is shown, not only refused** (98d): on a Strata instance profile the other configurations'
    switches are disabled with a tip while one is on, and an added configuration arrives switched off.
-7. Engine names are data (`llama.cpp`, `Strata`), never in the strings file: the fe shows `name` from
-   `GET /api/engines`, else the id.
+7. Engine display names are strings, keyed by engine id (the bff carries no display text: its `name` equals the id):
+   `engine-name-llama.cpp` "llama.cpp" and `engine-name-strata` "Strata" in `fe/src/strings/en_US.json`; an engine
+   the strings file does not know shows its id.
 
 ## 1. Routes the bff needs (name them for the tester and the coder; each mirrors an existing route)
 
@@ -75,7 +76,7 @@ key where the key names one (the rule of every other 422).
 
 - **98.1 The engines store.** `fe/src/engines.ts` (as `names.ts` is for names) reads `GET /api/engines` once when a
   signed-in page first needs it, keeps the answer for the session, reads again on a create that names an engine and on
-  Read again, and exposes `engines` (id, name), `engineName(id)` (the `name`, else the id) and `showEngine(id)` (the
+  Read again, and exposes `engines` (id, name), `engineName(id)` (the strings text `engine-name-<id>`, else the id; the API's `name` is not read) and `showEngine(id)` (the
   rule: `engines.length >= 2 || id !== 'llama.cpp'`). Tests drive it with two replies: `[llama.cpp]` and
   `[llama.cpp, Strata]`.
 - **98.2 Read failed.** When the read fails (any non-2xx, a malformed body), the creates behave as with one engine
@@ -84,7 +85,7 @@ key where the key names one (the rule of every other 422).
   succeeds removes the line and, with two engines, draws the radio, without moving the typed Name or the focus (3.2.1,
   4.1.3: the line is plain text, not a live region, as the page's other read-again lines).
 - **98.3 Engine choice on New server profile and New model profile**, only when the store holds two or more engines. A
-  fieldset with the legend `create-engine`, native radios, one per engine in the list's order, the engine's `name` as
+  fieldset with the legend `create-engine`, native radios, one per engine in the list's order, the engine's `engineName` as
   each label, the first (llama.cpp) checked at start; placed right after Name, before Start from. Keyboard and screen
   reader as the form's other radio fieldset (Start from): one Tab stop, arrows move the choice, the legend is read
   with the group (1.3.1, 3.3.2, 4.1.2). With one engine the fieldset is not in the DOM.
@@ -104,7 +105,7 @@ key where the key names one (the rule of every other 422).
   the picked row's engine (read from the list rows of 98.B3, not a literal); an instance profile is created with
   `server` as today.
 - **98.7 The engine line.** By the engine rule: under the `h1` of a server profile page `server-profile-engine`, of an
-  instance profile page `instance-profile-engine`, of a configuration page `entry-engine`: a muted `<p>` in the place
+  instance profile page `instance-profile-engine`, of a configuration page `entry-engine` (its engine is the `engine` of the entry document, `GET /api/profiles/instance/{id}/models/{model}`, absent meaning llama.cpp; not looked up in the instance profile list): a muted `<p>` in the place
   of the instance page's existing `engine` line (`instance-engine`, unchanged). On the server profiles list and the
   instance profiles list the engine is the name cell's second muted line (as `ModelProfiles` does at 782), by the same
   rule, on every width; no column is added. The model profile list and page are unchanged.
@@ -122,7 +123,7 @@ key where the key names one (the rule of every other 422).
 - **98.10 Engine not installed.** A Strata server profile, model profile or configuration page whose document has
   `engineAvailable: false` (Strata uninstalled after the objects were made) shows the page's Notice above its first
   card with `server-profile-engine-unavailable`, `model-profile-engine-unavailable` (existing, now with the engine's
-  name) or `entry-engine-unavailable`; every field of the form is drawn with the native `disabled` attribute (the
+  name) or `entry-engine-unavailable`; every field of the form is drawn with the native `disabled` attribute (the Tags card is not a field of the engine's file: it stays enabled, its own save) (the
   rule of `fe/DESIGN.md` 5.2, one Notice saying why, the real controls disabled), the Save bar is not drawn, and Delete
   and the name pencil stay (the objects may still be removed). The lists mark such a row `model-profiles-engine-not-available` as the model list does now, on the server profile and instance profile lists too. A Strata instance whose
   engine is gone is the instance page's existing "failed" state; nothing is added.
