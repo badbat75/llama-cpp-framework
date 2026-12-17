@@ -6242,6 +6242,14 @@ fn pr1_an_unreadable_unit_state_reads_no_pending_restart() {
     );
 }
 
+#[test]
+fn seam_remove_instance_removes_the_handed_pair_e2e() {
+    isolated(
+        "tests::seam_remove_instance_removes_the_handed_pair_e2e",
+        crate::manager::service::seam_remove_instance_removes_the_handed_pair_e2e,
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder() {

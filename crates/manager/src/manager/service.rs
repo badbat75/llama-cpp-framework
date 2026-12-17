@@ -6430,7 +6430,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     None,
                 );
                 write_served_file(
-                    &crate::paths::instance_models(&id).ok_or(ManagerError::InvalidId)?,
+                    &crate::paths::instance_models_in(&dir, &id).ok_or(ManagerError::InvalidId)?,
                     &ConfigFile::Models,
                     &render,
                     &*self.group,
@@ -6721,8 +6721,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let mut pair = Vec::new();
             pair.extend(applied_file(id));
             if engine == Engine::LlamaCpp {
-                pair.push(crate::paths::instance_models(id).ok_or(ManagerError::InvalidId)?);
-                pair.push(crate::launch::instance_launch_ini(id).ok_or(ManagerError::InvalidId)?);
+                let dir = self.engine_dir(Engine::LlamaCpp);
+                pair.push(
+                    crate::paths::instance_models_in(&dir, id).ok_or(ManagerError::InvalidId)?,
+                );
+                pair.push(
+                    crate::launch::instance_launch_ini_in(&dir, id)
+                        .ok_or(ManagerError::InvalidId)?,
+                );
             }
             for path in pair {
                 match std::fs::remove_file(&path) {
@@ -7369,7 +7375,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let origin = std::time::Instant::now();
         let now = || origin.elapsed();
         let sleep = |d: std::time::Duration| std::thread::sleep(d);
-        let render = |old: &str, new: &str| rekey_copy(&*self.group, old, new);
+        let render = |old: &str, new: &str| rekey_copy(&*self.group, &dir, old, new);
         let log = |line: &str| eprintln!("{line}");
         let env = Env {
             config_dir: &dir,
@@ -7813,7 +7819,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// gateway and the writes' answers gate themselves. The row of
     /// [`Self::instances`] shows it only while the unit is Active (PR1).
     pub fn pending_restart(&self, id: &str) -> bool {
-        match (applied_digest(id), pair_digest(id)) {
+        match (
+            applied_digest(id),
+            pair_digest_in(&self.engine_dir(Engine::LlamaCpp), id),
+        ) {
             (Some(applied), Some(pair)) => applied != pair,
             (None, Some(_)) => true,
             _ => false,
@@ -7826,7 +7835,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// state is worth no ask; the drift of [`Self::pending_restart`] is the
     /// wider reading of the same files, the row's (IP3c review 4).
     fn pair_moved(&self, id: &str) -> bool {
-        match (applied_digest(id), pair_digest(id)) {
+        match (
+            applied_digest(id),
+            pair_digest_in(&self.engine_dir(Engine::LlamaCpp), id),
+        ) {
             (Some(applied), Some(pair)) => applied != pair,
             _ => false,
         }
@@ -10528,7 +10540,14 @@ fn check_contents(
             // them (`pair_fit`): a node whose model folder loses a file while the
             // instance runs converges to the pair it has.
             if judge_model_files {
-                check_model_files(&assignments_all(&dir), &enabled, &disabled, &old, &off)?;
+                check_model_files(
+                    &dir,
+                    &assignments_all(&dir),
+                    &enabled,
+                    &disabled,
+                    &old,
+                    &off,
+                )?;
             }
             Ok(())
         }
@@ -10539,6 +10558,7 @@ fn check_contents(
             // The model files, as the model profile pool's save judges them.
             if judge_model_files {
                 check_model_files(
+                    &dir,
                     &assignments_all(&dir),
                     &enabled,
                     &disabled,
@@ -11296,6 +11316,7 @@ fn server_profile_names() -> Vec<String> {
 /// file answers the instance's section as it stands. The render of a ROCm
 /// instance carries the load rule of `ARCHITECTURE.md` "ROCm instances load
 /// models with `load-mode = none`" (GT5a), added by [`with_rocm_load_mode`].
+#[cfg(test)]
 fn render_of(id: &str, enabled: &str, disabled: &str) -> String {
     render_of_in(&crate::paths::engine_config_dir(), id, enabled, disabled)
 }
@@ -11572,11 +11593,16 @@ fn profile_sets_state_dir(id: &str) -> bool {
 /// not there is not copied; a new one already there is rewritten with the old
 /// bytes (a resumed run), the file written as [`write_served_file`] writes a
 /// served file. Run under `writing` by `rekey_all`, so it takes no lock.
-fn rekey_copy(group: &dyn FileGroup, old: &str, new: &str) -> std::io::Result<()> {
+fn rekey_copy(
+    group: &dyn FileGroup,
+    dir: &std::path::Path,
+    old: &str,
+    new: &str,
+) -> std::io::Result<()> {
     let pair = |id: &str| {
         let (Some(models), Some(launch)) = (
-            crate::paths::instance_models(id),
-            crate::launch::instance_launch_ini(id),
+            crate::paths::instance_models_in(dir, id),
+            crate::launch::instance_launch_ini_in(dir, id),
         ) else {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -11746,8 +11772,13 @@ fn strata_moved(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
 /// followed by those of `launch@<id>.ini`, SHA-256 in lowercase hex. The shape
 /// IP3d's reconcile digest keeps. None when either file cannot be read.
 pub fn pair_digest(id: &str) -> Option<String> {
-    let models = std::fs::read(crate::paths::instance_models(id)?).ok()?;
-    let launch = std::fs::read(crate::launch::instance_launch_ini(id)?).unwrap_or_default();
+    pair_digest_in(&crate::paths::engine_config_dir(), id)
+}
+
+/// [`pair_digest`] over the config folder `dir`.
+fn pair_digest_in(dir: &std::path::Path, id: &str) -> Option<String> {
+    let models = std::fs::read(crate::paths::instance_models_in(dir, id)?).ok()?;
+    let launch = std::fs::read(crate::launch::instance_launch_ini_in(dir, id)?).unwrap_or_default();
     let mut digest = Sha256::new();
     digest.update(&models);
     digest.update(&launch);
@@ -11772,8 +11803,8 @@ pub fn applied_digest(id: &str) -> Option<String> {
 /// a literal or a name. The port is the render's `Port`, the drawn one for a
 /// Dynamic port. `None` when the render cannot be read or holds no address:
 /// the record keeps the digest alone ([`write_applied`]).
-fn launched_address(id: &str) -> Option<(String, String)> {
-    let text = std::fs::read_to_string(crate::launch::instance_launch_ini(id)?).ok()?;
+fn launched_address(dir: &std::path::Path, id: &str) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(crate::launch::instance_launch_ini_in(dir, id)?).ok()?;
     let host = match record_key(&text, "Server", "Bind") {
         Some(bind) => {
             let bind = pai_core::bind::parse(&bind).ok()?;
@@ -11801,10 +11832,15 @@ fn launched_address(id: &str) -> Option<(String, String)> {
 /// no drift to report, which is no reason to refuse a launch (`ARCHITECTURE.md`
 /// "Convergence", IP3c).
 pub fn write_applied(id: &str) -> std::io::Result<()> {
+    write_applied_in(&crate::paths::engine_config_dir(), id)
+}
+
+/// [`write_applied`] reading the pair from the config folder `dir`.
+fn write_applied_in(dir: &std::path::Path, id: &str) -> std::io::Result<()> {
     let (file, digest) = applied_file(id)
-        .zip(pair_digest(id))
+        .zip(pair_digest_in(dir, id))
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
-    let text = match launched_address(id) {
+    let text = match launched_address(dir, id) {
         Some((host, port)) => applied_text(&digest, &host, &port),
         None => {
             eprintln!("{}", super::applied_no_address_note(id));
@@ -11993,6 +12029,7 @@ fn pair_cap(dir: &std::path::Path, pair: &(String, Option<String>), id: &str) ->
 /// `off` are the pool pair on disk, which with the record on disk (read by
 /// `render_of`) is the render today.
 fn check_model_files(
+    dir: &std::path::Path,
     assignments: &str,
     enabled: &str,
     disabled: &str,
@@ -12000,13 +12037,19 @@ fn check_model_files(
     off: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
     let names = format!("{enabled}\n{disabled}");
-    for id in crate::paths::instance_ids() {
+    let record = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
+    let ids: std::collections::BTreeSet<String> = pai_core::ini::parse_sections(&record)
+        .into_iter()
+        .map(|section| section.id)
+        .filter(|id| crate::paths::valid_instance_id(id))
+        .collect();
+    for id in ids {
         check_model_files_of(
             assignments,
             &id,
             enabled,
             disabled,
-            &render_of(&id, old, off),
+            &render_of_in(dir, &id, old, off),
             &names,
         )?;
     }

@@ -30575,3 +30575,101 @@ fn seam_set_instance_address_reads_the_handed_strata_server_profile() {
         "SEAM: the handed server profile's host is judged, got {answer:?}"
     );
 }
+
+/// The manager of the seam pins that write: the bff vouching for `alice`, a fake group, every unit
+/// stopped, over the handed `llama` folder and an empty Strata folder, and no data-root redirect.
+#[cfg(test)]
+fn seam_writer(
+    llama: &tempfile::TempDir,
+) -> (
+    Manager<fakes::FakeService, fakes::FakeAuthority, FakeResolver>,
+    Requester,
+) {
+    let strata = tempfile::tempdir().expect("Strata folder");
+    let bff = Caller(":1.9".into());
+    let mut service = fakes::FakeService::new();
+    service.state = UnitState::Inactive;
+    let m = Manager::new(
+        service,
+        fakes::FakeAuthority::new(true).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new())
+    .with_engine_dirs(llama.path().to_path_buf(), strata.keep());
+    (m, ip3fix_member(&bff, "alice"))
+}
+
+/// SEAM, the save check's model files: a save of the handed pool that moves the model of
+/// `seamqwen` to a file that is not on the node is refused `model-profile-model-missing`, for the
+/// instance `7c7c7c7c` of the handed record. `check_model_files` lists the ids with
+/// `paths::instance_ids` and renders each with the production folder, so it judges no handed
+/// instance.
+#[test]
+fn seam_a_save_judges_the_model_files_of_the_handed_instances() {
+    let llama = seam_render_folder();
+    let (m, who) = seam_writer(&llama);
+    let moved = "[seamqwen]\nmodel = /nonexistent/seam-moved.gguf\ndisplay-name = SeamQwen\n";
+    let answer = m.write_file(&who, "models.ini", moved, false);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-model-missing"),
+        "SEAM: the handed instance's model file is judged, got {answer:?}"
+    );
+}
+
+/// SEAM, remove: removing the handed instance deletes its `models@` and `launch@` pair from the
+/// handed folder (the removal resolves them with `paths::instance_models` and
+/// `launch::instance_launch_ini`, the production folder, so the files stay).
+#[cfg(test)]
+pub(crate) fn seam_remove_instance_removes_the_handed_pair_e2e() {
+    // The state root is the one thing a removal clears outside the engine folders; it is
+    // redirected into a temp dir (an isolated phase), the engine folders stay the handed ones.
+    let state_root = tempfile::tempdir().expect("state root");
+    crate::paths::redirect_for_tests(state_root.path());
+    let llama = seam_render_folder();
+    let _ = seam_render_pass(&llama);
+    let pair = ["models@7c7c7c7c.ini", "launch@7c7c7c7c.ini"].map(|n| llama.path().join(n));
+    assert!(
+        pair.iter().all(|p| p.is_file()),
+        "SEAM control: the pair is in the handed folder"
+    );
+    let (m, who) = seam_writer(&llama);
+    assert_eq!(
+        m.remove_instance(&who, "7c7c7c7c"),
+        Ok(()),
+        "SEAM: the removal lands"
+    );
+    assert!(
+        pair.iter().all(|p| !p.exists()),
+        "SEAM: the handed pair is removed"
+    );
+}
+
+/// SEAM, create: a created instance's model list is written beside the handed record
+/// (`models@<id>.ini` in the handed folder), not the production folder.
+#[test]
+fn seam_create_instance_writes_the_handed_render() {
+    let llama = seam_render_folder();
+    let (m, who) = seam_writer(&llama);
+    let answer = m.create_instance(&who, "llama.cpp", "newseam1", "seamp");
+    assert!(answer.is_ok(), "SEAM: the create lands (a model list written to the production folder is denied): {answer:?}");
+    assert!(
+        llama.path().join("models@newseam1.ini").is_file(),
+        "SEAM: the new instance's model list is in the handed folder"
+    );
+}
+
+/// SEAM, the drift read: an instance whose pair is in the handed folder and which recorded no
+/// `applied` reads pending restart (`pair_digest` reads `models@` and `launch@` beside the handed
+/// record). `pair_digest` resolves the production folder, finds no pair, and the read says no
+/// drift.
+#[test]
+fn seam_pending_restart_reads_the_handed_pair() {
+    let llama = seam_render_folder();
+    let _ = seam_render_pass(&llama);
+    let (m, _) = seam_writer(&llama);
+    assert!(
+        m.pending_restart("7c7c7c7c"),
+        "SEAM: the handed pair is read, and with no applied record it is pending"
+    );
+}
