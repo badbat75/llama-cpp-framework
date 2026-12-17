@@ -77,6 +77,9 @@ pub mod slot_restore;
 pub(crate) mod slot_fake;
 pub mod slot_state;
 pub mod strata_cfg;
+// The import of a `strata.conf` and its `PROFILE` run config into a Strata server profile, model
+// profile and Shadow (ARCHITECTURE.md, "Import of a `strata.conf`", (9), S8b).
+pub mod strata_import;
 pub mod strata_prepare;
 pub mod strings;
 // One file per installed package, holding its version, read for the web UI.

@@ -89,7 +89,7 @@ const SHADOW_KEYS: [&str; 19] = [
 ];
 
 /// The model keys that become engine flags, in strata-start's `FLAGS` order.
-const FLAGS: [(&str, &str); 11] = [
+pub(crate) const FLAGS: [(&str, &str); 11] = [
     ("pack", "--pack"),
     ("native", "--native"),
     ("ple-gguf", "--ple-gguf"),
@@ -104,7 +104,7 @@ const FLAGS: [(&str, &str); 11] = [
 ];
 
 /// The keys that become engine flags with a value, after `FLAGS`, in the live run config's order.
-const FLAGS_AFTER: [(&str, &str); 5] = [
+pub(crate) const FLAGS_AFTER: [(&str, &str); 5] = [
     ("native-dense-gguf", "--native-dense-gguf"),
     ("vram-reserve-mib", "--vram-reserve-mib"),
     ("conversation-cache-mib", "--conversation-cache-mib"),
@@ -113,14 +113,14 @@ const FLAGS_AFTER: [(&str, &str); 5] = [
 ];
 
 /// The keys that become engine flags with a value, last of the flags before `--vision`.
-const FLAGS_LAST: [(&str, &str); 3] = [
+pub(crate) const FLAGS_LAST: [(&str, &str); 3] = [
     ("expert-profile-save", "--expert-profile-save"),
     ("adapt-every", "--adapt-every"),
     ("adapt-swaps", "--adapt-swaps"),
 ];
 
 /// The sampling keys of a model profile and the names the run config's `sampling` object takes.
-const SAMPLING: [(&str, &str); 6] = [
+pub(crate) const SAMPLING: [(&str, &str); 6] = [
     ("temperature", "temperature"),
     ("top-p", "top_p"),
     ("top-k", "top_k"),

@@ -1009,3 +1009,21 @@ strata-files-missing = "Strata lists a file of this build as missing: download i
 strata-discard-unsafe = "The Strata partials of this download are not removed: their folder is a link or nested too deep to walk safely, so the row stays listed"
 # A model profile that names `expert-profile-save` cannot also have the Shadow learn the expert profile (`expert-profile-learn = on`): one writer of the learnt file. Remove one of the two.
 strata-expert-profile-save-twice = "The model profile sets expert-profile-save, and this Shadow learns the expert profile too: only one may write it, so remove expert-profile-save from the model profile or set expert-profile-learn to off"
+# The conf or the run config of `pai strata import` cannot be read by this account: {0} is its path.
+strata-import-read = "The file {0} cannot be read by this account: nothing was imported"
+# The conf's PROFILE is not an absolute path to a regular file: {0} is the path as written.
+strata-import-profile = "The PROFILE {0} is not an absolute path to a regular file: nothing was imported"
+# The conf names no PROFILE: the import takes only a conf that runs a run config.
+strata-import-no-profile = "The conf names no PROFILE: only a conf that runs a run config can be imported, so nothing was imported"
+# A conf or run config key the import does not map: {0} is its name (a conf line without `=` gives its line number).
+strata-import-key = "{0} is not a key this import maps: nothing was imported"
+# An engine flag the import does not map, or a flag with no value: {0} is the flag, or the argument's position.
+strata-import-flag = "{0} is not a flag this import maps, or it has no value: nothing was imported"
+# An environment variable the import does not map: {0} is its name.
+strata-import-env = "The environment variable {0} is not one this import maps: nothing was imported"
+# The run config's exe is neither a shapes/<shape>/engine/<package>/strata path nor an engine/strata path: {0} is the key's name.
+strata-import-exe = "The run config's `{0}` is neither `.../shapes/<shape>/engine/<package>/strata` nor `.../engine/strata`: nothing was imported"
+# A setting the import would take twice, by two flags or by an environment variable and its flag: {0} is the flag or the name.
+strata-import-twice = "{0} is set twice (by two flags, or by an environment variable and its flag): only one may set it, so nothing was imported"
+# The conf's BACKEND and the run config's backend name two different backends.
+strata-import-backend = "The conf's BACKEND and the run config's backend differ: name one backend, so nothing was imported"

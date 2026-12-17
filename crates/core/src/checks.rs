@@ -152,6 +152,15 @@ pub const KEYS: &[&str] = &[
     "strata-files-missing",
     "strata-discard-unsafe",
     "strata-expert-profile-save-twice",
+    "strata-import-read",
+    "strata-import-profile",
+    "strata-import-no-profile",
+    "strata-import-key",
+    "strata-import-flag",
+    "strata-import-env",
+    "strata-import-exe",
+    "strata-import-twice",
+    "strata-import-backend",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -383,6 +392,15 @@ impl Refusal {
                 strings::fill("strata-instance-profile-unknown", &[&v(0)])
             }
             "strata-expert-profile-save-twice" => strings::t("strata-expert-profile-save-twice"),
+            "strata-import-read" => strings::fill("strata-import-read", &[&v(0)]),
+            "strata-import-profile" => strings::fill("strata-import-profile", &[&v(0)]),
+            "strata-import-no-profile" => strings::t("strata-import-no-profile"),
+            "strata-import-key" => strings::fill("strata-import-key", &[&v(0)]),
+            "strata-import-flag" => strings::fill("strata-import-flag", &[&v(0)]),
+            "strata-import-env" => strings::fill("strata-import-env", &[&v(0)]),
+            "strata-import-exe" => strings::fill("strata-import-exe", &[&v(0)]),
+            "strata-import-twice" => strings::fill("strata-import-twice", &[&v(0)]),
+            "strata-import-backend" => strings::t("strata-import-backend"),
             other => other.to_string(),
         }
     }
