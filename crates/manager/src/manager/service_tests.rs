@@ -28946,3 +28946,406 @@ pub(crate) fn s6c_22_the_gate_refuses_strata_verbs_as_llama_e2e() {
     );
     assert!(m.service.units().is_empty(), "S6c.22: systemd is not asked");
 }
+
+/// S6c.23: a fresh Strata server profile is written in Strata's form. `CreateServerProfileNamed`
+/// with `strata` holds the Name key and only keys `strata_cfg::server_from_ini` knows, and no
+/// llama.cpp key (the llama.cpp template is what the create renders today).
+#[cfg(test)]
+pub(crate) fn s6c_23_a_fresh_strata_server_profile_holds_strata_keys_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let id = match m.create_server_profile_named(&who, "strata", "Lab", "") {
+        Ok(id) => id,
+        other => panic!("S6c.23: the create is answered, got {other:?}"),
+    };
+    let path = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+        .join(format!("server@{id}.ini"));
+    let text = std::fs::read_to_string(&path)
+        .expect("S6c.23: the Strata server profile is written in Strata's folder");
+    let strata_keys = [
+        "Name",
+        "Backend",
+        "Parallel",
+        "ShutdownTimeout",
+        "AllowedHosts",
+        "AnswerRoom",
+        "ReasoningCloseRetry",
+        "Tags",
+    ];
+    let keys: Vec<String> = pai_core::ini::read_all(&path)
+        .iter()
+        .find(|s| s.id == "Server")
+        .map(|s| s.keys.keys().cloned().collect())
+        .unwrap_or_default();
+    assert!(
+        keys.iter().any(|k| k == "Name"),
+        "S6c.23: the profile holds the Name key, got {keys:?}"
+    );
+    let foreign: Vec<&String> = keys
+        .iter()
+        .filter(|k| !strata_keys.contains(&k.as_str()))
+        .collect();
+    assert!(
+        foreign.is_empty(),
+        "S6c.23: a Strata server profile holds no llama.cpp key, got {foreign:?}"
+    );
+    if let Err(refusal) = pai_core::strata_cfg::server_from_ini(&text, &["hip"]) {
+        panic!(
+            "S6c.23: the file is one server_from_ini accepts, refused {}",
+            refusal.key
+        );
+    }
+}
+
+/// S6c.23b: a save of a fresh Strata server profile is accepted. `WriteFileIf` on
+/// `strata/server@<id>.ini` adding the Strata key Parallel succeeds; the manager's own next
+/// write of the file is not refused as a llama.cpp file.
+#[cfg(test)]
+pub(crate) fn s6c_23b_a_write_of_a_fresh_strata_server_profile_is_accepted_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let id = match m.create_server_profile_named(&who, "strata", "Lab", "") {
+        Ok(id) => id,
+        other => panic!("S6c.23b: the create is answered, got {other:?}"),
+    };
+    let path = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+        .join(format!("server@{id}.ini"));
+    let before = std::fs::read_to_string(&path).expect("S6c.23b: the created profile");
+    let after = pai_core::ini::text::set_key(&before, "Server", "Parallel", "2");
+    let name = format!("strata/server@{id}.ini");
+    match m.write_file_if(&who, &name, &after, &before) {
+        Ok(_) => {}
+        other => panic!("S6c.23b: the write of a Strata server profile is accepted, got {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("S6c.23b: the profile after the write"),
+        after,
+        "S6c.23b: the write landed in Strata's file"
+    );
+}
+
+/// S6c.24a: deleting a Strata server profile that does not exist answers `NoServerProfile` and
+/// touches llama.cpp's folder: a llama.cpp file of the same id stays (the failure path).
+#[cfg(test)]
+pub(crate) fn s6c_24a_delete_of_an_absent_strata_profile_leaves_llama_cpp_alone_e2e() {
+    let _tree = s6c_tree(true);
+    let llama = crate::paths::engine_config_dir().join("server@lab.ini");
+    let llama_text = "[Server]\nName = Llama Lab\n";
+    std::fs::write(&llama, llama_text).expect("llama.cpp server profile of the same id");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.delete_server_profile(&who, "strata", "lab") {
+        Err(ManagerError::NoServerProfile(name)) => assert_eq!(name, "lab"),
+        other => panic!("S6c.24a: no Strata profile is NoServerProfile, got {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(&llama).expect("S6c.24a: llama.cpp's file"),
+        llama_text,
+        "S6c.24a: llama.cpp's file is not deleted"
+    );
+}
+
+/// S6c.24b: deleting a Strata server profile removes its file in Strata's folder and leaves
+/// llama.cpp's folder alone, even where a llama.cpp file has the same id.
+#[cfg(test)]
+pub(crate) fn s6c_24b_delete_of_a_strata_profile_removes_its_file_in_strata_e2e() {
+    let _tree = s6c_tree(true);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@lab.ini");
+    std::fs::write(&strata, "[Server]\nName = Lab\nBackend = hip\n")
+        .expect("Strata server profile");
+    let llama = crate::paths::engine_config_dir().join("server@lab.ini");
+    let llama_text = "[Server]\nName = Llama Lab\n";
+    std::fs::write(&llama, llama_text).expect("llama.cpp server profile of the same id");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.delete_server_profile(&who, "strata", "lab") {
+        Ok(()) => {}
+        other => panic!("S6c.24b: the delete of a Strata profile is answered, got {other:?}"),
+    }
+    assert!(
+        std::fs::symlink_metadata(&strata).is_err(),
+        "S6c.24b: Strata's file is removed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&llama).expect("S6c.24b: llama.cpp's file"),
+        llama_text,
+        "S6c.24b: llama.cpp's file is left alone"
+    );
+}
+
+/// S6c.25c: the rename verb takes no engine, so an id held by a Strata server profile and by a
+/// llama.cpp one is ambiguous: the rename is refused `ServerProfileExists`, and neither file changes.
+#[cfg(test)]
+pub(crate) fn s6c_25c_rename_of_an_id_in_both_folders_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@dup.ini");
+    let strata_text = "[Server]\nName = Strata Dup\nBackend = hip\n";
+    std::fs::write(&strata, strata_text).expect("Strata server profile of the id");
+    let llama = crate::paths::engine_config_dir().join("server@dup.ini");
+    let llama_text = "[Server]\nName = Llama Dup\n";
+    std::fs::write(&llama, llama_text).expect("llama.cpp server profile of the same id");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.set_server_profile_name(&who, "dup", "Renamed") {
+        Err(ManagerError::ServerProfileExists(_)) => {}
+        other => {
+            panic!("S6c.25c: an id in both folders is refused ServerProfileExists, got {other:?}")
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(&strata).expect("S6c.25c: Strata's file"),
+        strata_text,
+        "S6c.25c: Strata's file is unchanged"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&llama).expect("S6c.25c: llama.cpp's file"),
+        llama_text,
+        "S6c.25c: llama.cpp's file is unchanged"
+    );
+}
+
+/// S6c.25b: renaming a Strata server profile sets the Name key of its file in Strata's folder,
+/// and no llama.cpp file is written. The id `srv` exists in Strata's folder only.
+#[cfg(test)]
+pub(crate) fn s6c_25b_rename_of_a_strata_profile_writes_strata_file_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.set_server_profile_name(&who, "srv", "Renamed") {
+        Ok(()) => {}
+        other => panic!("S6c.25b: the rename of a Strata profile is answered, got {other:?}"),
+    }
+    let path =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let name = pai_core::ini::read_all(&path)
+        .iter()
+        .find(|s| s.id == "Server")
+        .and_then(|s| s.keys.get("Name").cloned());
+    assert_eq!(
+        name.as_deref(),
+        Some("Renamed"),
+        "S6c.25b: Strata's file holds the new name"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("server@srv.ini")
+            .exists(),
+        "S6c.25b: llama.cpp's folder gets no file"
+    );
+}
+
+/// S6c.26: deleting a Strata server profile that a Strata instance uses is refused
+/// `ServerProfileInUse`. The use is in Strata's own record (`instances.ini` of Strata's folder,
+/// with its pool naming `srv`); llama.cpp's record is absent, and the file stays.
+#[cfg(test)]
+pub(crate) fn s6c_26_delete_of_a_strata_profile_in_use_by_a_strata_instance_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n",
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.delete_server_profile(&who, "strata", "srv") {
+        Err(ManagerError::ServerProfileInUse(_, _)) => {}
+        other => {
+            panic!("S6c.26: a profile a Strata instance uses is ServerProfileInUse, got {other:?}")
+        }
+    }
+    assert!(
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+            .join("server@srv.ini")
+            .exists(),
+        "S6c.26: the refused profile's file stays"
+    );
+}
+
+/// S6c.27a: a copy of a Strata server profile whose `ShutdownTimeout` is out of range is refused:
+/// the copy runs the save's check for Strata's keys, so nothing is written.
+#[cfg(test)]
+pub(crate) fn s6c_27a_copy_of_a_strata_profile_with_an_out_of_range_key_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::write(
+        config.join("server@lab.ini"),
+        "[Server]\nName = Lab\nBackend = hip\nShutdownTimeout = 999\n",
+    )
+    .expect("Strata server profile with an out-of-range key");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.copy_server_profile(&who, "strata", "lab", "lab2") {
+        Err(ManagerError::Invalid(_)) => {}
+        other => {
+            panic!("S6c.27a: the copy of an out-of-range Strata profile is refused, got {other:?}")
+        }
+    }
+    assert!(
+        std::fs::symlink_metadata(config.join("server@lab2.ini")).is_err(),
+        "S6c.27a: no copy is written"
+    );
+}
+
+/// S6c.27b: a copy of a Strata server profile whose `Backend` is not installed is refused, as the
+/// save refuses it through `server_from_ini`; nothing is written.
+#[cfg(test)]
+pub(crate) fn s6c_27b_copy_of_a_strata_profile_with_a_backend_not_installed_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::write(
+        config.join("server@lab.ini"),
+        "[Server]\nName = Lab\nBackend = vulkan\n",
+    )
+    .expect("Strata server profile naming a backend not installed");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.copy_server_profile(&who, "strata", "lab", "lab2") {
+        Err(ManagerError::Invalid(_)) => {}
+        other => panic!("S6c.27b: the copy of a Strata profile with no backend installed is refused, got {other:?}"),
+    }
+    assert!(
+        std::fs::symlink_metadata(config.join("server@lab2.ini")).is_err(),
+        "S6c.27b: no copy is written"
+    );
+}
+
+/// S6c.28a: a llama.cpp instance record naming `srv` does not block the delete of Strata's `srv`:
+/// the delete removes Strata's file and llama.cpp's file of the same id is left alone.
+#[cfg(test)]
+pub(crate) fn s6c_28a_a_llama_record_does_not_block_a_strata_delete_e2e() {
+    let _tree = s6c_tree(true);
+    let llama_dir = crate::paths::engine_config_dir();
+    std::fs::write(
+        llama_dir.join(INSTANCES_FILE),
+        "[aaaaaaaa]\nInstanceProfile = pp\nPort = 23620\n",
+    )
+    .expect("llama.cpp record naming srv");
+    std::fs::write(
+        llama_dir.join("instance-profiles.ini"),
+        "[pp]\nServerProfile = srv\n",
+    )
+    .expect("llama.cpp pool naming srv");
+    let llama = llama_dir.join("server@srv.ini");
+    let llama_text = "[Server]\nName = Llama Srv\n";
+    std::fs::write(&llama, llama_text).expect("llama.cpp server profile srv");
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.delete_server_profile(&who, "strata", "srv") {
+        Ok(()) => {}
+        other => {
+            panic!("S6c.28a: a llama.cpp record does not block a Strata delete, got {other:?}")
+        }
+    }
+    assert!(
+        std::fs::symlink_metadata(&strata).is_err(),
+        "S6c.28a: Strata's file is removed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&llama).expect("S6c.28a: llama.cpp's file"),
+        llama_text,
+        "S6c.28a: llama.cpp's file is left alone"
+    );
+}
+
+/// S6c.28b (guard, green today): a Strata instance record naming `lab` does not block the delete
+/// of llama.cpp's `lab`; the delete removes llama.cpp's file.
+#[cfg(test)]
+pub(crate) fn s6c_28b_a_strata_record_does_not_block_a_llama_delete_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    let pool = std::fs::read_to_string(config.join("instance-profiles.ini")).expect("pool");
+    std::fs::write(
+        config.join("instance-profiles.ini"),
+        format!("{pool}\n[sq]\nServerProfile = lab\n"),
+    )
+    .expect("Strata pool naming lab");
+    s6c_record(
+        "[bbbbbbbb]\nInstanceProfile = sq\nPort = 23621\nBind = localhost\nEngine = strata\n",
+    );
+    let llama = crate::paths::engine_config_dir().join("server@lab.ini");
+    std::fs::write(&llama, "[Server]\nName = Llama Lab\n").expect("llama.cpp server profile lab");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.delete_server_profile(&who, "llama.cpp", "lab") {
+        Ok(()) => {}
+        other => {
+            panic!("S6c.28b: a Strata record does not block a llama.cpp delete, got {other:?}")
+        }
+    }
+    assert!(
+        std::fs::symlink_metadata(&llama).is_err(),
+        "S6c.28b: llama.cpp's file is removed"
+    );
+}
+
+/// S6c.29: renaming a Strata server profile to a name another Strata profile holds is refused
+/// `Invalid`, and neither file changes: the uniqueness of display names covers Strata's folder.
+#[cfg(test)]
+pub(crate) fn s6c_29_rename_to_a_name_another_strata_profile_holds_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let config = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    let other = config.join("server@other.ini");
+    let other_text = "[Server]\nName = Lab\nBackend = hip\n";
+    std::fs::write(&other, other_text).expect("another Strata server profile named Lab");
+    let srv = config.join("server@srv.ini");
+    let srv_text = std::fs::read_to_string(&srv).expect("srv");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    match m.set_server_profile_name(&who, "srv", "Lab") {
+        Err(ManagerError::Invalid(_)) => {}
+        other => panic!("S6c.29: a name another Strata profile holds is refused, got {other:?}"),
+    }
+    assert_eq!(
+        std::fs::read_to_string(&srv).expect("srv"),
+        srv_text,
+        "S6c.29: srv unchanged"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&other).expect("other"),
+        other_text,
+        "S6c.29: other unchanged"
+    );
+}
+
+/// S6c.30: a fresh create of a Strata server profile on a node with two Strata backends installed
+/// succeeds. The template leaves `Backend` unset, so the create runs only the value check
+/// (`strata_cfg::server_values`); the full check, which needs `Backend`, runs on a copy and a save.
+#[cfg(test)]
+pub(crate) fn s6c_30_a_fresh_strata_create_with_two_backends_installed_is_accepted_e2e() {
+    let _tree = s6c_tree(true);
+    let install = crate::paths::strata_install_dir().expect("S6c.30: Strata's install folder");
+    let cuda = install.join("cuda");
+    std::fs::create_dir_all(cuda.join("bin")).expect("cuda bin folder");
+    std::fs::write(cuda.join("bin").join("strata"), "").expect("cuda bin/strata");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let id = match m.create_server_profile_named(&who, "strata", "Lab", "") {
+        Ok(id) => id,
+        other => {
+            panic!("S6c.30: a fresh Strata create with two backends is accepted, got {other:?}")
+        }
+    };
+    assert!(
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+            .join(format!("server@{id}.ini"))
+            .exists(),
+        "S6c.30: the profile is written in Strata's folder"
+    );
+}

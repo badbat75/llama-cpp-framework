@@ -2431,18 +2431,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let kept = keep_held_names(file, name, contents)?;
         let contents = kept.as_str();
         match file {
-            ConfigFile::ServerProfile(_) => {
-                let install = crate::paths::strata_install_dir().ok_or_else(|| {
-                    ManagerError::Invalid(pai_core::checks::Refusal {
-                        key: "not-on-this-os",
-                        values: Vec::new(),
-                    })
-                })?;
-                let backends = crate::manager::strata_installed_backends(&install);
-                let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
-                pai_core::strata_cfg::server_from_ini(contents, &installed)
-                    .map_err(ManagerError::Invalid)?;
-            }
+            ConfigFile::ServerProfile(_) => check_strata_server_text(contents)?,
             ConfigFile::Models => {
                 let old = read_models_pool_of(Engine::Strata)?;
                 pai_core::strata_cfg::models_file(contents, &old).map_err(ManagerError::Invalid)?;
@@ -3851,7 +3840,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// server profile file. Guarded as `set_instance_label` is: the principal
     /// and the `configure` gate, the `writing` lock, and one action record for
     /// the whole call, done or refused. A profile with no file is
-    /// [`ManagerError::NoServerProfile`]. Nothing is rendered: no instance
+    /// [`ManagerError::NoServerProfile`]. The file is the one of the folder
+    /// that holds the id ([`server_profile_home`]), and the name is judged
+    /// against that folder's profiles. Nothing is rendered: no instance
     /// reads the name, so no service is asked.
     pub fn set_server_profile_name<W: AsRequester>(
         &self,
@@ -3866,11 +3857,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let no_profile = || ManagerError::NoServerProfile(profile.to_string());
-            let path = crate::paths::instance_ini(profile).ok_or_else(no_profile)?;
+            let home = server_profile_home(profile)?.ok_or_else(no_profile)?;
+            let dir = crate::paths::engine_config_dir_of(home);
+            let path = server_profile_path(&dir, profile).ok_or_else(no_profile)?;
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
-            let others: Vec<_> = server_profile_keys(&crate::paths::engine_config_dir())?
+            let others: Vec<_> = server_profile_keys(&dir)?
                 .into_iter()
                 .filter(|(id, _)| id != profile)
                 .collect();
@@ -4146,6 +4139,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
             let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            // A Strata server profile has no Port key (its address is the instance's):
+            // a port given for one is refused, not dropped.
+            if kind == Engine::Strata && port.is_some() {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "server-unknown-key",
+                    values: vec!["Port".to_string()],
+                }));
+            }
             self.write_new_server_profile(profile, None, NewServer::Fresh(port), kind)
         };
         let answer = run();
@@ -4236,14 +4237,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .map(|(id, keys)| display_name(keys, Kind::Server, id));
             check_names_unique(name, taken).map_err(ManagerError::Invalid)?;
         }
+        let fresh = matches!(source, NewServer::Fresh(_));
         let text = match source {
             NewServer::Fresh(port) => {
-                std::fs::create_dir_all(&dir).map_err(io)?;
-                let cfg = crate::server_cfg::ServerConfig {
-                    port: port.map(i32::from),
-                    ..Default::default()
-                };
-                crate::server_cfg::render_for(&cfg, true)
+                // A Strata profile has no port of its own (S6c; `create_server_profile`
+                // refuses one): the llama.cpp render is for llama.cpp's files only.
+                if engine == Engine::Strata {
+                    STRATA_SERVER_TEMPLATE.to_string()
+                } else {
+                    let cfg = crate::server_cfg::ServerConfig {
+                        port: port.map(i32::from),
+                        ..Default::default()
+                    };
+                    crate::server_cfg::render_for(&cfg, true)
+                }
             }
             NewServer::Copy(from) => {
                 // A source name the rule refuses is a source with no file: the
@@ -4273,7 +4280,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // The content check a save runs on a server profile (the
         // `ConfigFile::ServerProfile` arm of [`check_contents`]): text a save
         // refuses is refused here too, and nothing is written.
-        pai_core::checks::server_file(&text, "").map_err(ManagerError::Invalid)?;
+        match engine {
+            // A fresh Strata profile names no Backend and the create cannot set one, so only
+            // its values are checked; the backend rule waits for a save that names one.
+            Engine::Strata if fresh => {
+                pai_core::strata_cfg::server_values(&text)
+                    .map(|_| ())
+                    .map_err(ManagerError::Invalid)?;
+            }
+            Engine::Strata => check_strata_server_text(&text)?,
+            Engine::LlamaCpp => {
+                pai_core::checks::server_file(&text, "").map_err(ManagerError::Invalid)?;
+            }
+        }
+        // The folder is made only once the text is accepted, so a refused create leaves none.
+        if fresh {
+            std::fs::create_dir_all(&dir).map_err(io)?;
+        }
         write_served_file(
             &path,
             &ConfigFile::ServerProfile(profile.to_string()),
@@ -4710,13 +4733,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             known_engine(engine)?;
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let no_profile = || ManagerError::NoServerProfile(profile.to_string());
-            let path = crate::paths::instance_ini(profile).ok_or_else(no_profile)?;
+            let kind = Engine::from_name(engine).unwrap_or(Engine::LlamaCpp);
+            let dir = crate::paths::engine_config_dir_of(kind);
+            let path = server_profile_path(&dir, profile).ok_or_else(no_profile)?;
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
-            let record =
-                read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE)).map_err(io)?;
-            if let Some(holder) = record_holder(&record, profile) {
+            let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
+            let pool = read_pool_of(kind).map_err(io)?;
+            if let Some(holder) = record_holder(&record, &pool, profile) {
                 return Err(ManagerError::ServerProfileInUse(
                     server_label_on_disk(profile),
                     holder,
@@ -6814,6 +6839,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         use pai_core::client::ServerProfileInfo;
         let dir = crate::paths::engine_config_dir();
         let record = read_record(&dir.join(INSTANCES_FILE)).unwrap_or_default();
+        let pool = read_pool_of(Engine::LlamaCpp).unwrap_or_default();
         let mut rows: Vec<ServerProfileInfo> = std::fs::read_dir(&dir)
             .map(|rd| {
                 rd.flatten()
@@ -6836,7 +6862,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                             ),
                             None => (0, Vec::new()),
                         };
-                        let instance = record_holder(&record, &id);
+                        let instance = record_holder(&record, &pool, &id);
                         // The port as the record of the instance running the
                         // profile holds it: the migration moves the address
                         // into the record and takes it out of the profile file,
@@ -10057,15 +10083,38 @@ fn blank_lines_before(text: &str, at: usize) -> usize {
 }
 
 /// The first section of the record text `text` that runs the server profile
-/// `profile`: the instance running it, `None` when no section does. From the
-/// model data model a section runs a profile one step behind, through its
-/// instance profile, so this is the same rule the launch reads
-/// ([`pai_core::paths::instance_server_profile`]).
-fn record_holder(text: &str, profile: &str) -> Option<String> {
+/// `profile`: the instance running it, `None` when no section does. `pool` is the
+/// instance profile pool of the same engine's folder. From the model data model a
+/// section runs a profile one step behind, through its instance profile, so this
+/// is the same rule the launch reads ([`section_server_profile`]).
+fn record_holder(text: &str, pool: &str, profile: &str) -> Option<String> {
+    let pool = pai_core::ini::parse_sections(pool);
     pai_core::ini::parse_sections(text)
         .into_iter()
+        .find(|section| section_server_profile(section, &pool).as_deref() == Some(profile))
         .map(|section| section.id)
-        .find(|id| crate::paths::instance_server_profile(id).as_deref() == Some(profile))
+}
+
+/// The server profile the record section `section` runs: the `ServerProfile` of its
+/// instance profile's section of `pool` when it names an instance profile (a pool with
+/// no such section names none), else its own `ServerProfile` key. The rule of
+/// `paths::instance_server_profile`, over the texts of the engine the caller reads.
+fn section_server_profile(
+    section: &pai_core::ini::Section,
+    pool: &[pai_core::ini::Section],
+) -> Option<String> {
+    let named = |keys: &std::collections::BTreeMap<String, String>, key: &str| {
+        keys.get(key)
+            .map(|s| s.trim().to_string())
+            .filter(|name| !name.is_empty() && crate::paths::valid_instance_id(name))
+    };
+    match named(&section.keys, "InstanceProfile") {
+        Some(profile) => {
+            let pool_section = pool.iter().find(|s| s.id == profile)?;
+            named(&pool_section.keys, "ServerProfile")
+        }
+        None => named(&section.keys, "ServerProfile"),
+    }
 }
 
 /// Whether the section of the instance `id` in the record text `text` carries an
@@ -10340,6 +10389,24 @@ pub(super) fn read_pool_of(engine: Engine) -> std::io::Result<String> {
     read_record(&crate::paths::engine_config_dir_of(engine).join(INSTANCE_PROFILES_FILE))
 }
 
+/// The engine whose folder holds the server profile `name`, for a verb that names no engine
+/// (S6c). Both folders are looked at. An id in both is refused, not guessed at:
+/// `ServerProfileExists` names the clash, since the id draw keeps ids unique across the two
+/// folders (ARCHITECTURE.md, "Strata as the second engine", (8) decision 2), so such a file is
+/// a manager-written state no verb should pick between. None when neither holds it.
+fn server_profile_home(name: &str) -> Result<Option<Engine>, ManagerError> {
+    let held = |engine: Engine| {
+        server_profile_path(&crate::paths::engine_config_dir_of(engine), name)
+            .is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+    };
+    match (held(Engine::LlamaCpp), held(Engine::Strata)) {
+        (true, true) => Err(ManagerError::ServerProfileExists(name.to_string())),
+        (true, false) => Ok(Some(Engine::LlamaCpp)),
+        (false, true) => Ok(Some(Engine::Strata)),
+        (false, false) => Ok(None),
+    }
+}
+
 /// The engine whose folder holds the server profile `name` (S6c: a profile in Strata's folder
 /// only is Strata's; llama.cpp's otherwise, as before).
 fn server_profile_engine(name: &str) -> Engine {
@@ -10475,6 +10542,36 @@ enum NewInstance<'a> {
         carry: Option<&'a [&'a str]>,
     },
 }
+
+/// The check a Strata server profile text meets on a save, a create and a copy alike:
+/// `strata_cfg::server_from_ini` with the backends installed on this node.
+fn check_strata_server_text(contents: &str) -> Result<(), ManagerError> {
+    let install = crate::paths::strata_install_dir().ok_or_else(|| {
+        ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "not-on-this-os",
+            values: Vec::new(),
+        })
+    })?;
+    let backends = crate::manager::strata_installed_backends(&install);
+    let installed: Vec<&str> = backends.iter().map(String::as_str).collect();
+    pai_core::strata_cfg::server_from_ini(contents, &installed)
+        .map(|_| ())
+        .map_err(ManagerError::Invalid)
+}
+
+/// A fresh Strata server profile (S6c): its `[Server]` section with every key of
+/// `strata_cfg` as a commented hint, no secret and no llama.cpp key, the form of
+/// the framework's own files. The name key is set by the caller when one is given.
+const STRATA_SERVER_TEMPLATE: &str = r#"[Server]
+; Name = <name>  ; the name a user sees, else the id
+; Backend = <hip or cuda>  ; the backend package to run
+; Parallel = <n>  ; requests served at once
+; ShutdownTimeout = <seconds>  ; the wait for a stop before the kill
+; AllowedHosts = <host,host>  ; the hosts allowed to call the server
+; AnswerRoom = <on or off>  ; room kept for the answer
+; ReasoningCloseRetry = <on or off>  ; retry a reasoning block left open
+; Tags = <tag,tag>  ; metadata for the web UI, never a flag
+"#;
 
 /// What a new server profile file is written from (N5): a fresh render with the
 /// port the create gives, or the bytes of the source profile with its name key
