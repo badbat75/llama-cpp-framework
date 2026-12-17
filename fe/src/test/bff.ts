@@ -2465,7 +2465,8 @@ export const EN: Record<string, string> = {
   'prepare-vision-none': 'No picture reader file was found next to this model.',
   'prepare-writes':
     "About {0} will be written to this node's models folder for Strata.",
-  'prepare-writes-what': 'Strata writes {0}.',
+  'prepare-writes-what': 'Strata makes these files from it: {0}.',
+  'prepare-writes-what-one': 'Strata makes this file from it: {0}.',
   'prepare-file-meta': '{0} \u00b7 {1}',
   'prepare-name': 'Name of the Strata model profile',
   'prepare-name-hint':

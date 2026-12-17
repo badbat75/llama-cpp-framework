@@ -747,6 +747,7 @@ test('LG.6: a stale answer is dropped: the manager read answers after the web on
     web: ok([{ time: null, text: 'web line only' }]),
   })
   await screen.findByText(en('logs-loading'))
+  await screen.findByRole('navigation', { name: en('logs-picker') })
   fireEvent.click(
     within(picker()).getByRole('link', { name: en('logs-name-web') }),
   )
@@ -773,6 +774,7 @@ test('LG.11: a Read again overtaken by a log change: its late answer does not sh
     await within(main()).findByRole('button', { name: en('read-again') }),
   )
   await screen.findByText(en('logs-loading'))
+  await screen.findByRole('navigation', { name: en('logs-picker') })
   fireEvent.click(
     within(picker()).getByRole('link', { name: en('logs-name-web') }),
   )

@@ -329,6 +329,8 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.node-history-table = normal',
       // Brief 103, slice PLE3 (103.2): the `ple` textarea breaks a long path anywhere, so its file name at the end shows.
       '.field-control > textarea = anywhere',
+      // Brief 107a (107.2): a switch's hint in the prepare card breaks anywhere, so a long size text does not scroll at 320 px.
+      '.strata-prepare .field-control > p = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))

@@ -969,6 +969,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // label wraps inside it), and the Figures summary is a 24 px target (MT.21).
     '.node-history-chart: min-width: 0',
     '.node-history-figures > summary: min-height: 24px',
+    // Brief 107a (107.2): the switch hint of the prepare card shrinks to its row.
+    '.strata-prepare .field-control > p: min-width: 0',
     // Brief 16, slice 17e (17e.4, the 17e check) reserved a line for the
     // section's status so the table under it would not jump; the 17e amendment
     // 17e.12 moved that status AFTER the table and took the `min-height` away,

@@ -213,11 +213,11 @@ test('106 106.5: the items list is gone; one muted paragraph holds the size sent
   expect(card(main).textContent).not.toContain('qwen-pack')
   expect(card(main).textContent).not.toContain('qwen.native')
   const p = [...card(main).querySelectorAll('p')].find((x) =>
-    x.textContent?.includes(en('prepare-writes-what', 'Pack, Trunk view')),
+    x.textContent?.includes(en('prepare-writes-what', 'Pack and Trunk view')),
   )
   expect(p, 'the paragraph with the whats').toBeDefined()
   expect(p!.textContent).toBe(
-    `${en('prepare-writes', fileSize(12000))} ${en('prepare-writes-what', 'Pack, Trunk view')}`,
+    `${en('prepare-writes', fileSize(12000))} ${en('prepare-writes-what', 'Pack and Trunk view')}`,
   )
   expect(p!.classList.contains('muted')).toBe(true)
   expect(p!.getAttribute('role')).toBeNull()
@@ -238,10 +238,10 @@ test('106 106.5: with no size known the paragraph holds the whats alone', async 
   })
   await within(main).findByText(SCANNED)
   const p = [...card(main).querySelectorAll('p')].find((x) =>
-    x.textContent?.includes(en('prepare-writes-what', 'Pack, Trunk view')),
+    x.textContent?.includes(en('prepare-writes-what', 'Pack and Trunk view')),
   )
   expect(p, 'the paragraph with the whats').toBeDefined()
-  expect(p!.textContent).toBe(en('prepare-writes-what', 'Pack, Trunk view'))
+  expect(p!.textContent).toBe(en('prepare-writes-what', 'Pack and Trunk view'))
 })
 
 test('106 106.5: nothing prepared and no size draws no writes paragraph', async () => {
@@ -251,7 +251,7 @@ test('106 106.5: nothing prepared and no size draws no writes paragraph', async 
   await within(main).findByText(SCANNED)
   // Control: the card is fully drawn (the name field is there).
   expect(within(main).getByLabelText(en('prepare-name'))).toBeDefined()
-  expect(card(main).textContent).not.toContain('Strata writes')
+  expect(card(main).textContent).not.toContain('Strata makes')
   expect(card(main).textContent).not.toContain(
     en('prepare-writes', 'X').split('X')[0]!,
   )
@@ -382,7 +382,9 @@ test('106 106.7: the same order on the model page', async () => {
 test('106 106.8: the two new keys are in the strings file with the brief words', () => {
   const file = strings as Record<string, string>
   expect(file['prepare-file-meta']).toBe('{0} \u00b7 {1}')
-  expect(file['prepare-writes-what']).toBe('Strata writes {0}.')
+  expect(file['prepare-writes-what']).toBe(
+    'Strata makes these files from it: {0}.',
+  )
   expect(EN['prepare-file-meta']).toBe('{0} \u00b7 {1}')
 })
 

@@ -366,7 +366,7 @@ const STRATA_STATES = [
     expect: [{ selector: 'main' }],
     opens: [
       { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
-      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-found'].slice(0, 20)}")` },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-writes-what']?.split('{0}')[0]}")` },
     ],
   },
   {
@@ -9136,6 +9136,26 @@ async function prepareCardGeometry(page, width) {
     const cancel = card.querySelector('.save-actions button.secondary')
     if (alert && cancel && !(alert.getBoundingClientRect().top < cancel.getBoundingClientRect().top))
       found.push(`prepare card: the scan refusal is not above Cancel at ${w} px (106.7)`)
+    // 107.1: one left edge: the first interactive or text box of each direct child starts at the card's content-box left.
+    const contentLeft = card.getBoundingClientRect().left + card.clientLeft + parseFloat(cs.paddingLeft)
+    for (const k of kids) {
+      const box = k.matches('.field')
+        ? (k.querySelector('input, label, select') ?? k)
+        : (k.querySelector('input[type="radio"]') ?? k)
+      const left = box.getBoundingClientRect().left
+      if (Math.abs(left - contentLeft) > 1)
+        found.push(`prepare card: a ${k.tagName.toLowerCase()} child starts at ${r(left)} px, the content box at ${r(contentLeft)} px at ${w} px (107.1)`)
+    }
+    // 107.2: in each switch field the hint is under the label, on its own line, at the label's left.
+    for (const sw of card.querySelectorAll('input[role="switch"]')) {
+      const label = sw.closest('label')
+      const hint = document.getElementById(sw.getAttribute('aria-describedby') ?? '')
+      if (!label || !hint) continue
+      const a = label.getBoundingClientRect()
+      const b = hint.getBoundingClientRect()
+      if (b.top < a.bottom - 1) found.push(`prepare card: a switch hint top ${r(b.top)} px is above its label bottom ${r(a.bottom)} px at ${w} px (107.2)`)
+      if (Math.abs(b.left - a.left) > 1) found.push(`prepare card: a switch hint left ${r(b.left)} px, label left ${r(a.left)} px at ${w} px (107.2)`)
+    }
     if (w <= 320 && card.scrollWidth !== card.clientWidth)
       found.push(`prepare card: scrollWidth ${card.scrollWidth} != clientWidth ${card.clientWidth} at ${w} px (106.9)`)
     return found

@@ -5632,3 +5632,36 @@ div.field > div > p.muted {
 .strata-prepare > p[role='status']:empty {
   position: absolute;
 }
+
+/* Brief 107 (107.1, 107.2): every field of the prepare card is one column, so
+   its children share one left edge at any width, and a switch's hint takes the
+   full row under its label. */
+.strata-prepare .field {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+
+.strata-prepare .field-control > p {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The card's buttons start at its left edge too (107.1): the bar's end
+   alignment is for the page's Save bar. */
+.strata-prepare .save-actions {
+  margin-left: 0;
+}
+
+/* The control sits in the one column too, where the 45em rule would open a
+   second one for it (107.1). */
+.strata-prepare .field > * {
+  grid-column: 1;
+}
+
+/* The build radios of a card with two builds are in a fieldset, not in a
+   .field-control: they take the same zero margin, so their edge is the
+   card's (107.1). */
+.strata-prepare fieldset input[type='radio'] {
+  margin: 0;
+}

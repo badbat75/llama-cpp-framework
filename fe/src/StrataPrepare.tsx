@@ -411,6 +411,9 @@ export default function StrataPrepare({
 
   // The card's own refusal of the scan replaces the builds (99.12).
   const scanRefusal = scan.kind === 'refused' ? scan.words : null
+  const whats = new Intl.ListFormat('en').format(
+    build?.prepared.map((item) => item.what) ?? [],
+  )
   const writes =
     known.length > 0 ? known.reduce((sum, bytes) => sum + bytes, 0) : null
 
@@ -570,10 +573,9 @@ export default function StrataPrepare({
               {writes !== null && t('prepare-writes', fileSize(writes))}
               {writes !== null && build.prepared.length > 0 && ' '}
               {build.prepared.length > 0 &&
-                t(
-                  'prepare-writes-what',
-                  build.prepared.map((item) => item.what).join(', '),
-                )}
+                (build.prepared.length === 1
+                  ? t('prepare-writes-what-one', whats)
+                  : t('prepare-writes-what', whats))}
             </p>
           )}
           <div className="field">
