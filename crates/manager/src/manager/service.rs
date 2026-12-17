@@ -4132,7 +4132,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if !crate::paths::valid_instance_id(profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
             }
-            let pool = self.pool_text()?;
+            // The pool is the profile's own engine's (S7m5).
+            let engine = profile_engine(profile)?;
+            let pool =
+                read_pool_of(&self.dirs(), engine).map_err(|e| ManagerError::Io(e.kind()))?;
             let sections = pai_core::ini::parse_sections(&pool);
             if !sections.iter().any(|section| section.id == profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
@@ -4149,7 +4152,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 name,
                 others,
             )?;
-            self.write_pool_quiet(Engine::LlamaCpp, &text)
+            self.write_pool_quiet(engine, &text)
         };
         let answer = run();
         self.record_action("set_instance_profile_name", profile, Some(&who), &answer);

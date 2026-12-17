@@ -537,3 +537,106 @@ pub(crate) fn s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections_
         "S7m5.17: llama.cpp's pool is byte-unchanged"
     );
 }
+
+// ── the name verb follows the engine of the profile (node defect 2026-12-17) ──
+
+/// Strata's pool for the name phases: two profiles, ids as the manager draws them.
+const STRATA_NAMED: &str =
+    "[0da7b698]\nServerProfile = srv\n\n[0da7b699]\nServerProfile = srv\nName = Taken\n";
+const NAME: &str = "swift-qwen4-35b-a3b-Q8_K_XL";
+
+fn seed_named() {
+    std::fs::write(strata_dir().join("instance-profiles.ini"), STRATA_NAMED)
+        .expect("Strata's instance profiles");
+    install_strata();
+}
+
+/// S7m5.18: a Strata instance profile is renamed in Strata's pool, llama.cpp's pool untouched.
+pub(crate) fn s7m5_18_a_rename_of_a_strata_profile_lands_in_strata_pool_phase() {
+    let _root = fresh_root();
+    seed_named();
+    let llama_before = read(llama_dir().join("instance-profiles.ini"));
+    let answer = mgr(DRAWS).set_instance_profile_name(&alice(), "0da7b698", NAME);
+    assert!(answer.is_ok(), "S7m5.18: the rename lands, got {answer:?}");
+    let strata = read(strata_dir().join("instance-profiles.ini"));
+    assert!(
+        section_body(&strata, "0da7b698").contains(&format!("Name = {NAME}")),
+        "S7m5.18: the Name line is in Strata's section, got {strata:?}"
+    );
+    assert_eq!(
+        section_body(&strata, "0da7b699"),
+        section_body(STRATA_NAMED, "0da7b699"),
+        "S7m5.18: the other Strata profile is unchanged"
+    );
+    assert_eq!(
+        read(llama_dir().join("instance-profiles.ini")),
+        llama_before,
+        "S7m5.18: llama.cpp's pool is unchanged"
+    );
+}
+
+/// S7m5.19 (failure): a name another Strata profile holds is refused (`profile-name-taken`,
+/// compared without letter case), nothing written. The rule is per pool, as the model profile
+/// name verb's is per `models.ini`.
+pub(crate) fn s7m5_19_a_strata_rename_to_a_taken_name_is_refused_phase() {
+    let _root = fresh_root();
+    seed_named();
+    let before = read(strata_dir().join("instance-profiles.ini"));
+    let answer = mgr(DRAWS).set_instance_profile_name(&alice(), "0da7b698", "taken");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "profile-name-taken"),
+        "S7m5.19: a taken name is profile-name-taken, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_dir().join("instance-profiles.ini")),
+        before,
+        "S7m5.19: nothing written"
+    );
+}
+
+/// S7m5.20: the name rule is judged per pool: a name a llama.cpp instance profile holds is free
+/// in Strata's pool (assumed from the model profile name verb, which judges its own engine's file).
+pub(crate) fn s7m5_20_a_strata_rename_may_repeat_a_llama_name_phase() {
+    let _root = fresh_root();
+    seed_named();
+    std::fs::write(
+        llama_dir().join("instance-profiles.ini"),
+        "[20000001]\nServerProfile = lab\nName = Shared\n",
+    )
+    .expect("llama.cpp's instance profiles");
+    let answer = mgr(DRAWS).set_instance_profile_name(&alice(), "0da7b698", "Shared");
+    assert!(
+        answer.is_ok(),
+        "S7m5.20: the name is free here, got {answer:?}"
+    );
+}
+
+/// S7m5.21 (guard): a llama.cpp profile's rename is unchanged and leaves Strata's pool alone.
+pub(crate) fn s7m5_21_a_rename_of_a_llama_profile_stays_in_llama_pool_phase() {
+    let _root = fresh_root();
+    seed_named();
+    let strata_before = read(strata_dir().join("instance-profiles.ini"));
+    let answer = mgr(DRAWS).set_instance_profile_name(&alice(), "20000001", NAME);
+    assert!(answer.is_ok(), "S7m5.21: the rename lands, got {answer:?}");
+    let llama = read(llama_dir().join("instance-profiles.ini"));
+    assert!(
+        section_body(&llama, "20000001").contains(&format!("Name = {NAME}")),
+        "S7m5.21: the Name line is in llama.cpp's section, got {llama:?}"
+    );
+    assert_eq!(
+        read(strata_dir().join("instance-profiles.ini")),
+        strata_before,
+        "S7m5.21: Strata's pool is unchanged"
+    );
+}
+
+/// S7m5.22 (guard): an id neither pool holds is `NoInstanceProfile` naming it.
+pub(crate) fn s7m5_22_a_rename_of_an_unknown_profile_is_refused_phase() {
+    let _root = fresh_root();
+    seed_named();
+    let answer = mgr(DRAWS).set_instance_profile_name(&alice(), "deadbeef", NAME);
+    assert!(
+        matches!(&answer, Err(ManagerError::NoInstanceProfile(id)) if id == "deadbeef"),
+        "S7m5.22: an unknown id is NoInstanceProfile, got {answer:?}"
+    );
+}

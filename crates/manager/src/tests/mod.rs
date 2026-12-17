@@ -7287,6 +7287,46 @@ fn s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections() {
 }
 
 #[test]
+fn s7m5_18_a_rename_of_a_strata_profile_lands_in_strata_pool() {
+    isolated(
+        "tests::s7m5_18_a_rename_of_a_strata_profile_lands_in_strata_pool",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_18_a_rename_of_a_strata_profile_lands_in_strata_pool_phase,
+    );
+}
+
+#[test]
+fn s7m5_19_a_strata_rename_to_a_taken_name_is_refused() {
+    isolated(
+        "tests::s7m5_19_a_strata_rename_to_a_taken_name_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_19_a_strata_rename_to_a_taken_name_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m5_20_a_strata_rename_may_repeat_a_llama_name() {
+    isolated(
+        "tests::s7m5_20_a_strata_rename_may_repeat_a_llama_name",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_20_a_strata_rename_may_repeat_a_llama_name_phase,
+    );
+}
+
+#[test]
+fn s7m5_21_a_rename_of_a_llama_profile_stays_in_llama_pool() {
+    isolated(
+        "tests::s7m5_21_a_rename_of_a_llama_profile_stays_in_llama_pool",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_21_a_rename_of_a_llama_profile_stays_in_llama_pool_phase,
+    );
+}
+
+#[test]
+fn s7m5_22_a_rename_of_an_unknown_profile_is_refused() {
+    isolated(
+        "tests::s7m5_22_a_rename_of_an_unknown_profile_is_refused",
+        crate::tests::s7m5_strata_instance_profiles::s7m5_22_a_rename_of_an_unknown_profile_is_refused_phase,
+    );
+}
+
+#[test]
 fn s7m6_1_a_second_shadow_switched_on_is_refused() {
     isolated(
         "tests::s7m6_1_a_second_shadow_switched_on_is_refused",
