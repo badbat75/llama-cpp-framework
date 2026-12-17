@@ -6388,6 +6388,24 @@ profile's create) take the engine, as `CreateServerProfile` already does. `Strat
 package is installed (its version file present), so a node without Strata refuses `strata` with `unknown-engine` as today.
 PROTOCOL bumps once, with the slice that makes `strata` known (an older client never sends it; an older manager refuses it).
 
+**Two readers of what Strata installed, kept on purpose** (13c follow-up, decided 2026-12-17). They answer two questions:
+
+| Reader | Reads | Answers | Used by |
+| --- | --- | --- | --- |
+| `pai_core::versions::installed` | the version files `/usr/share/private-ai/strata/versions/strata`, `strata-<backend>` | which packages are installed, at which version; Strata listed only with one backend file at least | the bff: `GET /api/engines` (the web UI's version line), the backends a Strata server profile offers, `strata_profiles::listed`, the early `unknown-engine` (`node::installed_engines`); the manager's `known_engine` (the `strata` file) |
+| `strata_installed_backends` (manager) | `/opt/strata/<backend>/bin/strata`, a regular file | which backend the manager can exec | the manager only: `strata-backend-not-installed` on a server profile's create, save and copy (`check_strata_server_text`), the launch's gather (`strata_gather`, so the drift read too), the scan's and prepare's one backend (`installed_backend`) |
+
+Why not one: the version files carry the version the web UI shows and the install tree has none; the manager guards what
+it execs, so it judges the binary, not a file that says a package once put it there. Joining on the version files would
+let a removed or broken backend through every save and fail only at launch; joining on the tree would need a manager call
+(or an `/opt` read) for a version line the bff serves without asking the manager. One package ships both (`strata-hip`
+holds `/opt/strata/hip/bin/strata` and the file `strata-hip`, section (4)'s table), so on a packaged install they agree.
+They differ only on a broken or hand-made install, and each difference fails closed: a version file without its binary
+is offered by the bff and refused by the manager (`strata-backend-not-installed`, relayed); a binary without its version
+file is refused by the bff (`unknown-engine`) before the manager is asked. A rule for later readers: what is shown or
+offered reads the version files; what the manager writes or launches reads the tree. Not on Windows yet (S10): both are
+`None` there today (`versions_dir_of`, `strata_install_dir`).
+
 **Rules that become node-wide** (each read in both folders under `writing`): an instance id, a server profile id and an
 instance profile id are drawn skipping both engines' (DATA-MODEL.md section 1's table gains the second folder); **a port
 belongs to one instance of the node whatever its engine** (invariant 4 today says "of an engine": two engines cannot bind one
