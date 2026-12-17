@@ -344,7 +344,9 @@ impl Refusal {
             "download-child-not-wired" => strings::t("download-child-not-wired"),
             "download-unknown" => strings::fill("download-unknown", &[&v(0)]),
             "not-on-this-os" => strings::t("not-on-this-os"),
-            "model-profile-file-shared" => strings::fill("model-profile-file-shared", &[&v(0)]),
+            "model-profile-file-shared" => {
+                strings::fill("model-profile-file-shared", &[&v(0), &v(1)])
+            }
             "remove-child-not-wired" => strings::t("remove-child-not-wired"),
             "remove-job-failed" => strings::fill("remove-job-failed", &[&v(0)]),
             "bind-invalid" => strings::t("bind-invalid"),

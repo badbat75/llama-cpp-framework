@@ -284,7 +284,11 @@ fn files_scenario(
                 r.key, "model-profile-file-shared",
                 "the shared model is refused"
             );
-            assert_eq!(r.values, vec![MODEL_NAME.to_string()], "by its file name");
+            assert_eq!(
+                r.values.first().map(String::as_str),
+                Some(MODEL_NAME),
+                "by its file name first"
+            );
         }
         other => panic!("a shared file must be refused decoded, got {other:?}"),
     }

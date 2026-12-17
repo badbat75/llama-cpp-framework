@@ -175,7 +175,7 @@ pub(crate) fn cm3b_4_a_shared_file_refuses_the_whole_delete() {
         matches!(
             &r,
             Err(ManagerError::Invalid(Refusal { key, values }))
-                if *key == "model-profile-file-shared" && values == &vec![MODEL_NAME.to_string()]
+                if *key == "model-profile-file-shared" && values.first() == Some(&MODEL_NAME.to_string())
         ),
         "CM3b 4: a shared file asked is refused model-profile-file-shared, naming the file: {r:?}"
     );
@@ -978,4 +978,113 @@ pub(crate) fn s8d8_9_a_llama_symlink_to_a_strata_named_file_keeps_it() {
         "S8d8.9: it is named in kept: {:?}",
         d.kept
     );
+}
+
+/// Writes the pool: `ALPHA` (unnamed) and each holder linking the model file, a
+/// holder named by its `display-name` when it has one.
+fn write_pool_with_holders(h: &Harness, holders: &[(&str, Option<&str>)]) {
+    let model = h.models.join(MODEL_REL);
+    let mmproj = h.models.join(MMPROJ_REL);
+    for file in [&model, &mmproj] {
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(file, "gguf").expect("place");
+    }
+    let mut text = format!(
+        "[{ALPHA}]\nmodel = {}\nmmproj = {}\n",
+        model.display(),
+        mmproj.display()
+    );
+    for (id, name) in holders {
+        text.push_str(&format!("\n[{id}]\n"));
+        if let Some(name) = name {
+            text.push_str(&format!("display-name = {name}\n"));
+        }
+        text.push_str(&format!("model = {}\n", model.display()));
+    }
+    std::fs::write(h.sys.join("models.ini"), text).expect("pool");
+    seed_origins(h);
+}
+
+/// The refusal of a delete of `ALPHA`'s model, which another profile still links:
+/// its key and values, or a panic naming what came back instead.
+fn shared_refusal(h: &Harness) -> Refusal {
+    match h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false)
+    {
+        Err(ManagerError::Invalid(refusal)) => refusal,
+        other => panic!("a shared model must be refused, got {other:?}"),
+    }
+}
+
+/// E2E phase: CM3b 16a. The shared-file refusal carries the file first and then the
+/// other profile's display name (not its id): the words name who still links it.
+pub(crate) fn cm3b_16a_the_shared_refusal_names_the_other_profile_by_its_name() {
+    let h = harness(None);
+    write_pool_with_holders(&h, &[(BETA, Some("Beta"))]);
+    let refusal = shared_refusal(&h);
+    assert_eq!(refusal.key, "model-profile-file-shared");
+    assert_eq!(
+        refusal.values.first().map(String::as_str),
+        Some(MODEL_NAME),
+        "CM3b 16a: the shared file is the first value: {refusal:?}"
+    );
+    let others: Vec<&str> = refusal
+        .values
+        .iter()
+        .skip(1)
+        .flat_map(|v| v.split(", "))
+        .collect();
+    assert_eq!(
+        others,
+        vec!["Beta"],
+        "CM3b 16a: the other profile is named by its display name, not its id: {refusal:?}"
+    );
+}
+
+/// E2E phase: CM3b 16b. Every other profile linking the file is named: two holders
+/// give both display names, and neither id.
+pub(crate) fn cm3b_16b_the_shared_refusal_names_every_other_profile() {
+    let h = harness(None);
+    // Gamma first in the pool: the names come back in the pool's order unless the
+    // refusal sorts them, so the raw value pins the order too.
+    write_pool_with_holders(&h, &[("c3d4e5f6", Some("Gamma")), (BETA, Some("Beta"))]);
+    let refusal = shared_refusal(&h);
+    assert_eq!(
+        refusal.values.get(1).map(String::as_str),
+        Some("Beta, Gamma"),
+        "CM3b 16b: both other profiles are named, by name, sorted: {refusal:?}"
+    );
+}
+
+/// E2E phase: CM3b 16c. A holder with no display name is named by its id, as a
+/// user sees it (`AGENTS.md` "Ids and names").
+pub(crate) fn cm3b_16c_the_shared_refusal_names_an_unnamed_profile_by_its_id() {
+    let h = harness(None);
+    write_pool_with_holders(&h, &[(BETA, None)]);
+    let refusal = shared_refusal(&h);
+    let others: Vec<&str> = refusal
+        .values
+        .iter()
+        .skip(1)
+        .flat_map(|v| v.split(", "))
+        .collect();
+    assert_eq!(
+        others,
+        vec![BETA],
+        "CM3b 16c: a profile with no name is named by its id: {refusal:?}"
+    );
+}
+
+/// E2E phase: CM3b 16d (day-one guard). A file no other profile links is not
+/// refused: the profile and its model go.
+pub(crate) fn cm3b_16d_an_unshared_file_still_deletes() {
+    let h = harness(None);
+    write_pool_with_holders(&h, &[]);
+    let model = h.models.join(MODEL_REL);
+    let r = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false);
+    assert!(r.is_ok(), "CM3b 16d: an unshared model is deleted: {r:?}");
+    assert!(!model.exists(), "CM3b 16d: the unshared model is removed");
 }

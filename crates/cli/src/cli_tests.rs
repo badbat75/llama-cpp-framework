@@ -4962,7 +4962,7 @@ fn v4b_delete_by_name_prints_the_name_and_no_id() {
 /// V4b 15 (red): a delete refused for a shared file, under the manager, is the
 /// manager's refusal and never shows an id. The model is a real file in a tempdir,
 /// referenced by both profiles; the refusal leaves it on disk. The manager's words
-/// name the file, not the other profile (`model-profile-file-shared`).
+/// name the file and the other profile that links it (`model-profile-file-shared`).
 #[test]
 fn v4b_delete_refused_while_shared_names_the_other_profile() {
     // PLAN 26: under the manager the manager judges sharing (its files verb answers

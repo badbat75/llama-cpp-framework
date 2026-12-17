@@ -252,7 +252,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if let Some(name) = shared_file(&linked, roles) {
                 return Err(ManagerError::Invalid(Refusal {
                     key: "model-profile-file-shared",
-                    values: vec![name],
+                    values: vec![name, shared_others(&linked, roles).join(", ")],
                 }));
             }
         }
@@ -371,6 +371,19 @@ fn shared_file(listed: &[files::LinkedFile], roles: &[Role]) -> Option<String> {
         .iter()
         .find(|lf| roles.contains(&lf.role) && lf.in_use())
         .map(files::LinkedFile::name)
+}
+
+/// The other profiles linking the file [`shared_file`] names, by their display
+/// names (`used_by`), sorted: the refusal's second value. Empty when none is shared.
+#[cfg_attr(windows, allow(dead_code))]
+fn shared_others(listed: &[files::LinkedFile], roles: &[Role]) -> Vec<String> {
+    let mut others = listed
+        .iter()
+        .find(|lf| roles.contains(&lf.role) && lf.in_use())
+        .map(|lf| lf.used_by.clone())
+        .unwrap_or_default();
+    others.sort_unstable();
+    others
 }
 
 /// What the delete takes of a section's files: every shard of an asked entry

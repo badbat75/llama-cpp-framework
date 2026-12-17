@@ -3891,3 +3891,23 @@ fn ple1_2_a_ple_value_with_a_comment_marker_is_refused() {
         "a clean comma list is accepted (day-one guard)"
     );
 }
+
+/// PLAN 26 (2): the shared-file refusal's text names the other profiles too, after
+/// the file, as the manager's refusal now carries them (`model-profile-assigned`
+/// joins its holders the same way).
+#[test]
+fn the_file_shared_refusal_text_names_the_other_profiles() {
+    let text = refusal(
+        "model-profile-file-shared",
+        &["Qwen4-35B-A3B-Q8_0.gguf", "Beta, Gamma"],
+    )
+    .text();
+    assert!(
+        text.starts_with("Qwen4-35B-A3B-Q8_0.gguf"),
+        "the file comes first: {text}"
+    );
+    assert!(
+        text.contains("Beta, Gamma"),
+        "the other profiles' names reach the text: {text}"
+    );
+}

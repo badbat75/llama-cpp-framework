@@ -369,7 +369,7 @@ fn cm9_child_prunes_the_emptied_repo_folder_and_keeps_the_subfolder() {
     let models = dir.path().join("models");
     let file = control_file(&models);
     let repo = models.join("models/org/repo");
-    let out = run_child_body(&models, &[file.clone()]);
+    let out = run_child_body(&models, std::slice::from_ref(&file));
     assert!(!file.exists(), "CM9: the file is removed: {out:?}");
     assert!(
         !repo.exists(),

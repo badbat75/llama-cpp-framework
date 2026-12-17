@@ -3623,6 +3623,42 @@ fn cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1() {
 }
 
 #[test]
+#[cfg(not(windows))]
+fn cm3b_16a_the_shared_refusal_names_the_other_profile_by_its_name() {
+    isolated(
+        "tests::cm3b_16a_the_shared_refusal_names_the_other_profile_by_its_name",
+        cm3b_remove::cm3b_16a_the_shared_refusal_names_the_other_profile_by_its_name,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_16b_the_shared_refusal_names_every_other_profile() {
+    isolated(
+        "tests::cm3b_16b_the_shared_refusal_names_every_other_profile",
+        cm3b_remove::cm3b_16b_the_shared_refusal_names_every_other_profile,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_16c_the_shared_refusal_names_an_unnamed_profile_by_its_id() {
+    isolated(
+        "tests::cm3b_16c_the_shared_refusal_names_an_unnamed_profile_by_its_id",
+        cm3b_remove::cm3b_16c_the_shared_refusal_names_an_unnamed_profile_by_its_id,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_16d_an_unshared_file_still_deletes() {
+    isolated(
+        "tests::cm3b_16d_an_unshared_file_still_deletes",
+        cm3b_remove::cm3b_16d_an_unshared_file_still_deletes,
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn cm5_1_start_adopts_the_cache() {
     isolated(

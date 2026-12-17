@@ -148,10 +148,13 @@ state is wrong, and a slice fixes it. Done when a full check reports none of the
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
-and the manager alone judges a shared file. Open: (1) Windows: the manager answers `not-on-this-os`, so the command
-refuses there (with the Windows file delete, planned with the download job); (2) the manager's shared refusal names
-the file only (`model-profile-file-shared`), where the client's former check named the other profiles: name them, for
-the CLI and the web UI. Done when both are built and pinned.
+and the manager alone judges a shared file; its refusal names the file and the other profiles (`[path, profiles]`).
+Open: (1) Windows: the manager answers `not-on-this-os`, so the command refuses there (with the Windows file delete,
+planned with the download job); (2) the web UI's delete alert (fe/src/RowDelete.tsx ~133) shows `args[0]` only: show
+the profiles too; (3) found in review, pre-existing: a profile name may contain ", " (only control characters are
+refused, `profile_ids::display_name`), so a joined list reads as more profiles; two profiles of the same name show as
+one holder (`linked_files::users` dedups by name); only the first shared asked file is named. Done when (1) and (2)
+are built and pinned and (3) is decided.
 
 ### 27. The S25 designer's advice, waiting the user's ruling (designer, 2026-12-15)
 

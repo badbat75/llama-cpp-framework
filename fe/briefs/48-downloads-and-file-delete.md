@@ -468,7 +468,7 @@ unknown words are 400 `model-profiles-malformed`. The bff calls `DeleteModelProf
      "outside": [string]}
 
 Without `files`, the route is today's (204). Errors: today's delete errors, plus 409
-`model-profile-file-shared` `[path]` (nothing removed) and 422 `not-on-this-os`.
+`model-profile-file-shared` `[path, profiles]` (nothing removed; `profiles` the other profiles' names joined with `, `) and 422 `not-on-this-os`.
 
 ### `GET /api/profiles/model/{id}`: `origin` (CM6, additive)
 

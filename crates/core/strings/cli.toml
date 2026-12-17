@@ -762,7 +762,7 @@ download-child-not-wired = "no download child is wired into this manager"
 # `not-on-this-os` on Windows until the deletion is designed there (decision
 # 13). The last three are the child's own failure messages, as the download
 # job's are.
-model-profile-file-shared = "{0} is linked by another model profile: nothing was removed"
+model-profile-file-shared = "{0} is linked by {1}: nothing was removed"
 remove-child-not-wired = "no file-removal child is wired into this manager"
 remove-job-failed = "the file removal failed: {0}"
 remove-account-unusable = "a file removal cannot run as the instance account: the account is missing or is root"
