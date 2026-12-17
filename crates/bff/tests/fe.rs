@@ -4,6 +4,7 @@
 //! the build embedded (`PAI_BFF_FE_DIR`, from `build.rs`) and checks the routes serve it, byte for byte, with
 //! the content type of each file.
 
+mod hermetic;
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -28,6 +29,7 @@ async fn send(method: Method, uri: &str) -> Reply {
         .uri(uri)
         .body(Body::empty())
         .expect("request");
+    hermetic::redirect();
     let response = pai_bff::router()
         .oneshot(request)
         .await

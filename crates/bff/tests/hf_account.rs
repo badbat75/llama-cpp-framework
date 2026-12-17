@@ -24,6 +24,7 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+mod hermetic;
 use pai_bff::hf_account::{Account, Post, Sleep, UnixClock};
 use pai_bff::session::{AuthError, Authenticator, Clock, Identity};
 use pai_bff::{Client, Connect};
@@ -865,7 +866,7 @@ fn app_timed(
     let fetch = FakeFetch::new(canned, Arc::clone(&faults));
     let post = FakePost::new(posts, log.clone(), Arc::clone(&faults));
     let (router, account) = pai_bff::router_with_hf_account(
-        connect,
+        hermetic::wrap(connect),
         timeout,
         write_timeout,
         Arc::new(FakeAuth),

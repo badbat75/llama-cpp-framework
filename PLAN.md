@@ -642,7 +642,7 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - Order (user, 2026-12-17): close every open 13c item, follow-ups included; S10 (Windows) and S11 (archive
   strata-framework, with the owner's open choices it carries) go last.
-- The bff's engines from each engine's versions folder (see the commit): left from its review, the hermetic test helper sets the data root more than once per binary (a set_var race with other test threads: set it once per binary at a fixed path under CARGO_TARGET_TMPDIR, wrap a pass-through), 24 bff test files building service routers still read the machine's /usr/share (origin.rs, router.rs, fe.rs, hf_*.rs, lv4, lv5, m5 and others), no pin of "first folder wins" or of a node with Strata and no llama.cpp (a unit test of merged_installed on two folders), and stale doc comments calling versions_dir an Option (lib.rs ~390, node.rs 183, 1306).
+- The hermetic bff test root (see the commit): redirect_lint matches only `redirect_for_tests(`, so a direct `set_var("PRIVATE_AI_DATA_ROOT"` elsewhere goes unseen: flag it, crates/bff/tests/hermetic/mod.rs the one allowed file; that folder is shared by concurrent runs of one binary, fine while no bff test writes under the data root; stale doc comments calling versions_dir an Option (lib.rs ~390, node.rs 183, 1306).
 - The instance list's unit reads (PR1, decision PR): each bff poll now reads every unit's state three times
   (`Instances` and `InstanceStates` each run `instances()`, then the bff's own `status` per row); fine today, a short
   cache or a lighter `InstanceStates` if the polling ever shows on the node.

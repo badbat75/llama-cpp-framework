@@ -36,6 +36,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+mod hermetic;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::checks::Refusal;
@@ -415,7 +416,7 @@ fn app(answers: Vec<(u16, String)>) -> App {
     let fetch = FakeFetch::new(answers);
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session_and_hf(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

@@ -30,6 +30,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+mod hermetic;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::pipe::{read_frame, write_frame};
@@ -258,7 +259,7 @@ fn app_with(obs: Observer, manager_refuses: bool) -> App {
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
     let router = pai_bff::router_with_observer(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

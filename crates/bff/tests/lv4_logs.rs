@@ -30,6 +30,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+mod hermetic;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::pipe::{read_frame, write_frame};
@@ -259,7 +260,7 @@ fn app_with(obs: Observer, manager_refuses: bool) -> App {
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
     let router = pai_bff::router_with_observer(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),
@@ -960,7 +961,7 @@ async fn lv4b_a_dripping_observer_is_503_within_about_twice_the_bound() {
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
     let router = pai_bff::router_with_observer(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),
@@ -1024,7 +1025,7 @@ fn app_with_bound(obs: Observer, bound: Duration) -> App {
     });
     let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
     let router = pai_bff::router_with_observer(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

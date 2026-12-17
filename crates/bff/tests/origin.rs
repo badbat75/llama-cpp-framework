@@ -121,6 +121,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
+mod hermetic;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::{ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile};
@@ -419,7 +420,7 @@ fn app_with_hosts(hosts: &[&str], listen: SocketAddr) -> App {
         calls: Arc::new(Mutex::new(Vec::new())),
     });
     let router = pai_bff::router_with_session_and_hosts(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         auth.clone(),
         clock.clock(),
@@ -2923,7 +2924,7 @@ fn app_with_source(fixed: Option<&[&str]>, listen: SocketAddr, source: &Source) 
         calls: Arc::new(Mutex::new(Vec::new())),
     });
     let router = pai_bff::router_with_session_and_host_source(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         auth.clone(),
         clock.clock(),

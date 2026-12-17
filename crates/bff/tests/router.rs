@@ -9,6 +9,7 @@
 //! type it is not. The Content-Security-Policy is pinned by
 //! `every_reply_carries_the_content_security_policy_once`.
 
+mod hermetic;
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -28,6 +29,7 @@ async fn send(method: Method, uri: &str) -> Reply {
         .uri(uri)
         .body(Body::empty())
         .expect("request");
+    hermetic::redirect();
     let response = pai_bff::router()
         .oneshot(request)
         .await
@@ -318,6 +320,7 @@ async fn a_cross_origin_get_of_an_unknown_path_is_the_keyed_404() {
         .header(header::ORIGIN, "https://elsewhere.example")
         .body(Body::empty())
         .expect("request");
+    hermetic::redirect();
     let response = pai_bff::router()
         .oneshot(request)
         .await
@@ -347,6 +350,7 @@ async fn a_cross_origin_post_of_an_unknown_path_is_the_guards_403() {
         .header(header::ORIGIN, "https://elsewhere.example")
         .body(Body::empty())
         .expect("request");
+    hermetic::redirect();
     let response = pai_bff::router()
         .oneshot(request)
         .await
@@ -389,6 +393,7 @@ async fn every_reply_carries_the_content_security_policy_once() {
         if let Some(origin) = origin {
             builder = builder.header(header::ORIGIN, origin);
         }
+        hermetic::redirect();
         let response = pai_bff::router()
             .oneshot(builder.body(Body::empty()).expect("request"))
             .await
