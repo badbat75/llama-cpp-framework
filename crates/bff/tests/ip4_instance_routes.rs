@@ -37,6 +37,7 @@
 //!   `serverProfile` key among those bodies: named at all, it is refused, never
 //!   read as an instance profile.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -662,7 +663,7 @@ fn app_connecting(
     let connect = connect_logging(&connects, move |p| make(p, &l));
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

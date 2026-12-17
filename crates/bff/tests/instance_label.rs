@@ -31,6 +31,7 @@
 //! `null` when the row carries none, as it is `null` for an instance the rows
 //! do not mention. The rows' other keys are `tests/instances.rs`.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -331,7 +332,7 @@ fn app_connecting(
         })
     };
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         Arc::new(std::time::Instant::now),

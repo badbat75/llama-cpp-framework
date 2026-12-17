@@ -26,6 +26,7 @@
 //! - the read never moves the session's idle deadline, so a page that only polls
 //!   this route signs itself out on time.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -223,7 +224,7 @@ fn app() -> App {
         }) as Client)
     });
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

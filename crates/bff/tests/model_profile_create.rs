@@ -53,6 +53,7 @@
 //! The two routes are routed and served, so every assertion below is a guard
 //! on the behaviour MP2 shipped, not a red waiting for it.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -366,7 +367,7 @@ fn app_for_write_timeout(fixture: Fixture, write_timeout: Duration) -> App {
     });
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

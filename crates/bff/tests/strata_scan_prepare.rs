@@ -13,6 +13,7 @@
 //!   the user is 403 and ends the session; any other failure is 502 without the
 //!   manager's detail.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -262,7 +263,7 @@ fn app_by(log: Log, make: impl Fn() -> Result<Client, ClientError> + Send + Sync
     });
     let now = Arc::new(Mutex::new(Instant::now()));
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         WRITE_TIMEOUT,
         Arc::new(FakeAuth),

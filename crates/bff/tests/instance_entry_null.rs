@@ -13,6 +13,7 @@
 //! `crates/manager/src/manager/service.rs`: the entry rewritten where it sits),
 //! not the bff's own writer's shape. Every request runs under a deadline.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -235,8 +236,13 @@ fn app() -> App {
         }) as Client)
     });
     let clock: pai_bff::session::Clock = Arc::new(Instant::now);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App {
         router,
         pool,

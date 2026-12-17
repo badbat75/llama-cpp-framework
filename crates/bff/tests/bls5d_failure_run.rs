@@ -14,6 +14,7 @@
 //! fake manager client and a fake authenticator, never the real bus, pipe or PAM.
 //! The fake is this file's own.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -170,8 +171,13 @@ fn router() -> (Router, Asks) {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     (router, asks)
 }
 
@@ -369,8 +375,13 @@ fn fallback_router(read: ReadAnswer) -> (Router, Asks) {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     (router, asks)
 }
 

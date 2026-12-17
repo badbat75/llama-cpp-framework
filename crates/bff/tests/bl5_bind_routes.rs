@@ -23,6 +23,7 @@
 //! bind choice against the manager's `NodeInterfaces` list, so the fake answers
 //! it; `port` is a JSON number.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -265,8 +266,13 @@ fn app() -> App {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App { router, shared }
 }
 

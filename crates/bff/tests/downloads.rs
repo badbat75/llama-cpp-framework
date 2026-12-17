@@ -29,6 +29,7 @@
 //! Every request runs under a deadline, so a bff that waits on the manager
 //! fails instead of hanging.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -246,7 +247,7 @@ fn app_by(
     });
     let now = Arc::new(Mutex::new(Instant::now()));
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

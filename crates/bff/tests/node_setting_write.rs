@@ -26,6 +26,7 @@
 //! - a body over `origin::MAX_BODY` is 413 `payload-too-large`, the manager not
 //!   asked.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -204,8 +205,13 @@ fn app() -> App {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App {
         router,
         log,

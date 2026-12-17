@@ -31,6 +31,7 @@
 //!   after a save that changes `model`, and a page opened late keeps the
 //!   sign-in alive.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -316,7 +317,7 @@ fn app(fixture: Fixture) -> App {
     });
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

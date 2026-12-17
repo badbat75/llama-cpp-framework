@@ -26,6 +26,7 @@
 //!   the session ends. No manager: 503 `client-unavailable`. Any other failure:
 //!   502 `client-other`, the session kept.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -286,7 +287,7 @@ fn app_timed(spec: Spec, timing: Timing) -> App {
         })
     };
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         WRITE_TIMEOUT,
         Arc::new(FakeAuth),
@@ -321,7 +322,7 @@ fn app_connecting(
         })
     };
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         Arc::new(Instant::now),

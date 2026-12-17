@@ -85,7 +85,7 @@ pub(crate) fn routes(
     timeout: Duration,
     write_timeout: Duration,
     sessions: Arc<Sessions>,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
 ) -> Router {
     let list = {
         let (connect, sessions, versions_dir) =
@@ -278,7 +278,7 @@ async fn list(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     headers: HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
@@ -461,7 +461,7 @@ async fn page(
 async fn entry(
     connect: Connect,
     timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,
@@ -852,7 +852,7 @@ async fn set_server(
 async fn add_model(
     connect: Connect,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -1070,7 +1070,7 @@ async fn delete_entry(
 async fn switch_entry(
     connect: Connect,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,
@@ -1136,7 +1136,7 @@ async fn switch_entry(
 async fn save_entry(
     connect: Connect,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     model: String,

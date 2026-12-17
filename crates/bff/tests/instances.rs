@@ -48,6 +48,7 @@
 //! choose who it acts for. Neither read moves the session's idle deadline, so
 //! a page that only polls them still ends its session.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -528,7 +529,7 @@ fn app_connecting(
     let connect = connect_logging(&connects, &principals, move || make(&l));
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

@@ -44,6 +44,7 @@
 //!   the route serves it to all of them and asks the manager as each one, who
 //!   re-checks their membership at every call.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -474,7 +475,7 @@ fn app_for(
     });
     let start = Instant::now();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         Arc::new(move || start),

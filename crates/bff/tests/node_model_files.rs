@@ -27,6 +27,7 @@
 //!   manager or it answers past the bound, 502 `client-other` for anything
 //!   else, the manager's words kept out of the body.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -284,7 +285,7 @@ fn app(fixture: Fixture) -> App {
     });
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

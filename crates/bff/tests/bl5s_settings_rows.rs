@@ -8,6 +8,7 @@
 //! Through `pai_bff::router_with_session` with a fake manager and a fake
 //! authenticator, never the bus, pipe or PAM. This file has its own fake.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -186,8 +187,13 @@ fn app(web: NodeSettingRow) -> App {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App { router, shared }
 }
 

@@ -41,6 +41,7 @@
 //!   401 `session-required`.
 //! - A session ends after 30 minutes without a request that uses it.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -237,7 +238,7 @@ fn app_with(auth: FakeAuth) -> App {
     // The session routes never ask the manager.
     let connect: pai_bff::Connect = Arc::new(|_| Err(ClientError::Unavailable));
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         Duration::from_millis(200),
         auth.clone(),
         clock.clock(),
@@ -1063,7 +1064,7 @@ async fn guesses_sent_at_once_do_not_overrun_the_lock() {
     });
     let connect: pai_bff::Connect = Arc::new(|_| Err(ClientError::Unavailable));
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         Duration::from_millis(200),
         auth.clone(),
         FakeClock::new().clock(),

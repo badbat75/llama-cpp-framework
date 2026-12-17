@@ -54,6 +54,7 @@
 //! `GET`/`PUT /api/instances/{id}/server` stay as they are (the web UI still
 //! calls them): the last test pins the old document beside the new one.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -763,7 +764,7 @@ fn app_connecting(
     let connect = connect_logging(&connects, &principals, move |p| make(p, &l, &a));
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

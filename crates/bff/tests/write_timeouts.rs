@@ -53,6 +53,7 @@
 //!   for the boot write). The boot READ is a
 //!   read: past the read limit it stays 503.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -508,7 +509,7 @@ fn app() -> App {
         })
     };
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         WRITE_TIMEOUT,
         Arc::new(FakeAuth),

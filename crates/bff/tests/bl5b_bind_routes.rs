@@ -26,6 +26,7 @@
 //! the one the fake's record holds after the write; the fake's record and the
 //! rows are built from the same state, as the manager's are.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -316,8 +317,13 @@ fn app() -> App {
     });
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App { router, shared }
 }
 

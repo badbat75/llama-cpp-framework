@@ -399,7 +399,7 @@ fn not_found(id: &str) -> Response {
 pub(crate) async fn create(
     connect: Connect,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
@@ -1033,7 +1033,7 @@ fn create_field(key: &str, args: &[String]) -> String {
 pub(crate) async fn read(
     connect: Connect,
     timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
@@ -1528,7 +1528,7 @@ pub(crate) async fn save(
     connect: Connect,
     timeout: Duration,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,

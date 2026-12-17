@@ -49,6 +49,7 @@
 //!   open tab must not keep a session alive. An action (a control verb, the
 //!   boot write) does move it.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -323,7 +324,7 @@ fn app_for(
     });
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

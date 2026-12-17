@@ -109,6 +109,7 @@
 //!   refusal, so the web UI needs no second read of `GET /api/session` to
 //!   tell the two apart.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -707,7 +708,7 @@ fn app_for(
     });
     let start = Instant::now();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         Arc::new(move || start),
@@ -805,7 +806,7 @@ fn app_writing_with_write_timeout(text: &str, write_timeout: Duration) -> App {
     });
     let start = Instant::now();
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

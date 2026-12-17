@@ -38,6 +38,7 @@
 //!   revision}` come from the pool text `GetInstanceProfile` answers, read with
 //!   `pai-core`'s INI reader: no file read, no new verb.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -1137,7 +1138,7 @@ fn app_connecting(
     let connect = connect_logging(&connects, move |p| make(p, &l));
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

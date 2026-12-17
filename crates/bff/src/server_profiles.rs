@@ -71,7 +71,7 @@ pub(crate) fn routes(
     write_timeout: Duration,
     sessions: Arc<Sessions>,
     key: [u8; 16],
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
 ) -> axum::Router {
     let list = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
@@ -524,7 +524,7 @@ async fn document(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     id: String,
     headers: HeaderMap,
     key: [u8; 16],
@@ -658,7 +658,7 @@ fn user_of(client: &dyn ManagerClient, id: &str) -> Result<Option<String>, Clien
 async fn save(
     connect: Connect,
     write_timeout: Duration,
-    versions_dir: Option<std::path::PathBuf>,
+    versions_dir: Vec<std::path::PathBuf>,
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,

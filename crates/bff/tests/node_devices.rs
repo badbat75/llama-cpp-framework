@@ -25,6 +25,7 @@
 //!   read's for the cold probe); anything else 502 `client-other`, without the
 //!   manager's detail.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -323,7 +324,7 @@ fn app(fixture: Fixture) -> App {
     });
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         clock.clock(),

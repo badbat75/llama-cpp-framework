@@ -58,6 +58,7 @@
 //!   name in the request never becomes the principal.
 //! - `POST` and `DELETE` on the section path are not served.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -731,7 +732,7 @@ fn app_for(
     });
     let start = Instant::now();
     let router = pai_bff::router_with_session(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         Arc::new(FakeAuth),
         Arc::new(move || start),

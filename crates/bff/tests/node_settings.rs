@@ -13,6 +13,7 @@
 //! - No manager (or past the bound) is 503 `client-unavailable`; any other
 //!   failure 502 `client-other`, without the manager's words.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -229,8 +230,13 @@ fn app() -> App {
     let n = now.clone();
     let clock: pai_bff::session::Clock =
         Arc::new(move || *n.lock().unwrap_or_else(|e| e.into_inner()));
-    let router =
-        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    let router = pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    );
     App {
         router,
         now,

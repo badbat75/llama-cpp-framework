@@ -22,6 +22,7 @@
 //!   that session; no manager is 503 `client-unavailable`; anything else is 502
 //!   `client-other` with no detail of the manager.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -256,7 +257,7 @@ fn app_by(log: Log, make: impl Fn() -> Result<Client, ClientError> + Send + Sync
     });
     let now = Arc::new(Mutex::new(Instant::now()));
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         WRITE_TIMEOUT,
         Arc::new(FakeAuth),

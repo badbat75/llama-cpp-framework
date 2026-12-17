@@ -84,6 +84,7 @@
 //! with no network, and the cache the picker warmed is the cache the save
 //! reads.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -1046,7 +1047,7 @@ fn app_for_full(
     );
     let clock = fixture_clock(&tick);
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         write_timeout,
         Arc::new(FakeAuth),

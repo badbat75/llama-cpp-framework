@@ -22,6 +22,7 @@
 //! - The in-use flag is client-side and never a wire field (the settled
 //!   choice): a flag-shaped body key changes nothing about the ride.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -300,7 +301,7 @@ fn app_for(fixture: Fixture) -> App {
     let clock = FakeClock::new();
     App {
         router: pai_bff::router_with_session_and_write_timeout(
-            connect,
+            hermetic::wrap(connect),
             TIMEOUT,
             TIMEOUT,
             Arc::new(FakeAuth),

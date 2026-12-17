@@ -8,6 +8,7 @@
 //! `null` when it has none; `tag` may be `""`. The origin is not part of
 //! `values`, and it is read through the manager as the signed-in user.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -167,7 +168,7 @@ fn app_for(fixture: Fixture) -> App {
     });
     let now = Arc::new(Mutex::new(Instant::now()));
     let router = pai_bff::router_with_session_and_write_timeout(
-        connect,
+        hermetic::wrap(connect),
         TIMEOUT,
         WRITE_TIMEOUT,
         Arc::new(FakeAuth),

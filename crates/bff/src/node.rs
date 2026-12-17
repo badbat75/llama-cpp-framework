@@ -195,7 +195,7 @@ pub(crate) fn routes(
     timeout: std::time::Duration,
     write_timeout: std::time::Duration,
     sessions: Arc<Sessions>,
-    versions_dir: Option<PathBuf>,
+    versions_dir: Vec<PathBuf>,
 ) -> axum::Router {
     let devices = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
@@ -1259,21 +1259,16 @@ fn gateway_key_refusal(refusal: Refusal) -> Response {
 async fn read(
     connect: Connect,
     sessions: Arc<Sessions>,
-    versions_dir: Option<PathBuf>,
+    versions_dir: Vec<PathBuf>,
     headers: HeaderMap,
 ) -> Response<Body> {
     use axum::response::IntoResponse;
     let Some((session, identity)) = sessions.peeked(&headers) else {
         return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    let engines = tokio::task::spawn_blocking(move || {
-        versions_dir
-            .as_deref()
-            .map(pai_core::versions::installed)
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
+    let engines = tokio::task::spawn_blocking(move || merged_installed(&versions_dir))
+        .await
+        .unwrap_or_default();
     let name = name(&crate::listen::hostname());
     let user = identity.user;
     let ask = tokio::task::spawn_blocking(move || -> Result<_, pai_core::client::ClientError> {
@@ -1299,7 +1294,7 @@ async fn read(
 /// does not move.
 async fn engines(
     sessions: Arc<Sessions>,
-    versions_dir: Option<PathBuf>,
+    versions_dir: Vec<PathBuf>,
     headers: HeaderMap,
 ) -> Response<Body> {
     if sessions.peeked(&headers).is_none() {
@@ -1312,16 +1307,39 @@ async fn engines(
 /// in a blocking task (`None`: the install ships none). The one reader of
 /// `GET /api/engines` and of the create's engine check (98.B2).
 pub(crate) async fn installed_engines(
-    versions_dir: Option<PathBuf>,
+    versions_dir: Vec<PathBuf>,
 ) -> Vec<pai_core::versions::Engine> {
-    tokio::task::spawn_blocking(move || {
-        versions_dir
-            .as_deref()
-            .map(pai_core::versions::installed)
-            .unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default()
+    tokio::task::spawn_blocking(move || merged_installed(&versions_dir))
+        .await
+        .unwrap_or_default()
+}
+
+/// The version folders of this install, llama.cpp's then Strata's, those the
+/// install ships ([`pai_core::bff_cfg::versions_dir_of`]).
+pub(crate) fn shipped_versions_dirs() -> Vec<PathBuf> {
+    [
+        pai_core::engine::Engine::LlamaCpp,
+        pai_core::engine::Engine::Strata,
+    ]
+    .into_iter()
+    .filter_map(pai_core::bff_cfg::versions_dir_of)
+    .collect()
+}
+
+/// The engines of every folder, one row per engine, the first folder naming
+/// an engine winning.
+fn merged_installed(dirs: &[PathBuf]) -> Vec<pai_core::versions::Engine> {
+    let mut all: Vec<pai_core::versions::Engine> = Vec::new();
+    for engine in dirs
+        .iter()
+        .flat_map(|dir| pai_core::versions::installed(dir))
+    {
+        if !all.iter().any(|seen| seen.engine == engine.engine) {
+            all.push(engine);
+        }
+    }
+    all.sort_by_key(|engine| engine.engine != "llama.cpp");
+    all
 }
 
 /// The answer of [`engines`]: `[{"id", "name", "version", "backends"}]`, one row

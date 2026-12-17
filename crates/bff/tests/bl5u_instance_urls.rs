@@ -7,6 +7,7 @@
 //! fake authenticator, never the real bus, pipe or PAM. The one request is
 //! handed to the router under a deadline. The fake is this file's own.
 
+mod hermetic;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
@@ -110,7 +111,13 @@ fn router() -> Router {
         Arc::new(move |_principal: Option<&str>| Ok(Box::new(FakeManager) as Client));
     let start = Instant::now();
     let clock: pai_bff::session::Clock = Arc::new(move || start);
-    pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY)
+    pai_bff::router_with_session(
+        hermetic::wrap(connect),
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock,
+        REVISION_KEY,
+    )
 }
 
 /// Signs in as the administrator and returns the session cookie.
