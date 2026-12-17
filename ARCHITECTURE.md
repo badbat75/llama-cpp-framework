@@ -6409,7 +6409,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
   `top-p`, `top-k`, `min-p`, `presence-penalty`, `repetition-penalty`), `reasoning-effort`. Keys are the engine flag's long
   name without `--` where one exists, as llama.cpp's preset keys are.
 - **Shadow** (placement and memory, in the entry `[<p>/<s>]`): `gpu`, `layer-split`, `max-context`, `kv`, `expert-cache`,
-  `prefill`, `vram-reserve-mib`, `conversation-cache-mib`, `conversation-cache-slots`, `mmap-experts`, `vision` (`off`,
+  `prefill`, `vram-reserve-mib`, `conversation-cache-mib`, `conversation-cache-slots`, `mmap-experts`, `ple-io` and
+  `expert-profile-learn` (designed, S8a: section (9)), `vision` (`off`,
   `cpu`, `gpu`), `split-engine` (`off` only in the first milestone: `auto` and `on` run Strata's own Python decision,
   `strata_control.split_engine.apply_run_config`, which the manager cannot run), `replicas`, `adapt-every`, `adapt-swaps`.
 - **Closed lists, both of them.** A key outside the lists is refused (`model-profile-unknown-key`, the key), as llama-server
@@ -6942,7 +6943,8 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
     model profile shares between every Shadow: two running instances of one build would then write one file. The live
     :8580 learns into its model folder (`--expert-profile-save` = `--expert-profile`); its import (S8) must point the save
     at the instance's state folder (`strata-write-path` already allows it), and the render should then read the saved file
-    when it exists: decided with S8.
+    when it exists: decided with S8 (2026-12-17, section (9) decision 6): a Shadow key `expert-profile-learn`, the render
+    saving to and reading from `state/<id>/expert-profile.bin`, no path typed.
 12. **After a prepare, the offer to delete the llama.cpp copy** (user, 2026-12-16: "offer to delete it"; the model then
     runs only on Strata). What Strata no longer needs is shard 1 alone: the trunk view replaces it as `--native`, while
     shard 2 (the PLE table, `ple-gguf`) and the picture reader (`mmproj`) stay named by the Strata model profile. Of the
@@ -7261,6 +7263,165 @@ binary (`/opt/strata/hip/engine/strata`, `BUILD.json` version 0.1.83, package `s
   (`serve/server.py:4190`). The brief's hint holds; add "0 turns it off." to the size and "default = 4." to the slots.
 - **`split-engine` left out of the form**: agreed (decision 7): one value, nothing to choose; the key stays in S5's list.
 
+### (9) Import of a `strata.conf` (S8; designed 2026-12-17, not built)
+
+The ask (slice 8): `pai strata import <conf>` turns the conf of the hand-made Strata and the `PROFILE` run config it names
+into a Strata server profile, model profile, instance profile with its one Shadow, and instance, so S9 (the switch, a
+separate go-ahead) only starts it. User decisions it follows (2026-12-16, 2026-12-17): the instance takes a dynamic port
+(the gateway routes the model names; nothing names 8580); no API key per Strata instance (the gateway holds keys); Strata's
+model profiles in their own pool `/etc/strata/models.ini`.
+
+**What exists** (read 2026-12-17). The live conf (`/opt/strata-hip/bin/strata.conf`, 0640 `pai`) holds, by key name
+only: `HOST`, `PORT`, `ALLOWED_HOSTS`, `MODEL_NAME`, `LOG`, `ANSWER_ROOM`, `REASONING_CLOSE_RETRY`, `PROFILE`, `API_KEY`,
+`ENV_STRATA_PLE_AUTO_RAM`. Its `PROFILE` run config holds the top-level keys of section (2)'s list plus `env`
+(`STRATA_PLE_AUTO_RAM`) and **`api_key`**, so its values were not read for this design; its `args` are those of S5's
+live-shaped fixture (`strata_cfg_tests.rs`, S5.35). How a conf becomes a run config: strata-framework
+`installer/strata-start` (`read_conf`: `KEY=value`, `#` comments, one pair of matching quotes stripped, `~` expanded;
+`from_profile`: the run config whole, a model key beside `PROFILE` refused; `service`: the conf's service keys over it,
+`ENV_<NAME>` merged over the config's `env`). The two older confs (`/mnt/data/strata.conf`, `/mnt/data/strata-linux.conf`)
+have no `PROFILE` and carry `EXTRA_ARGS` flags outside the lists (`--resident-budget-gib`, `--batch-mtp`, ...). The verbs
+the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`WriteFileIf` of `strata/server@<id>.ini`,
+`CreateModelProfileInEngine`, `CreateInstanceProfileNamed`, `AddInstanceProfileShadow`, `GetInstanceProfile`,
+`SetInstanceProfileModel`, `CreateInstance` (`engine` `strata`, no host and port 0: `Bind = localhost`, a port drawn from
+`EnginePorts`, 23620 to 23699, and `DynamicPort = true`, `service.rs` create), and their deletes.
+
+#### The decisions
+
+1. **Where it runs: `pai`, on the node, as the invoking user; the manager never reads the conf.** `pai` reads the conf and
+   the run config with the user's own rights (a file they cannot read is `strata-import-read`, the path), maps them with
+   one pure function, judges the result with S5's pure checks, and only then calls the manager's existing verbs, each
+   `configure` (polkit, a `pai` member, one password prompt kept by `auth_self_keep`). Options: (a) **this**; (b) a new
+   manager verb `ImportStrataConf(path)`: atomic under `writing`, but the manager (root) would open a path a client names,
+   a confused deputy (any root-readable file's lines echoed back in refusals), and a protocol bump; (c) a bff route: no
+   one-off migration needs a page. **(a)**: no new verb, no root read, no PROTOCOL change. Linux only; elsewhere
+   `not-on-this-os`. Read only on the source: both files opened read-only, never written, renamed or removed; caps 64 KiB
+   for the conf, `strata_prepare::RUN_CONFIG_CAP` (1 MiB) for the run config.
+2. **The API key is never carried, never kept, never shown.** The parse drops `API_KEY` (conf) and `api_key` (run config)
+   by name before anything else reads the line or the object, so no struct, refusal, output line or manager call can hold
+   the value; the output says the key was not carried and that the gateway holds the keys. Every import refusal names a
+   KEY or a FLAG, never a value of an unknown key (an unknown key may be a secret too); value refusals come only from
+   S5's checks on keys known to hold no secret.
+3. **Address: none carried.** `HOST`, `PORT`, `host`, `port` are dropped; the instance is created with no host and port 0,
+   so its record gets `Bind = localhost`, a drawn port and `DynamicPort = true` (the user's decision); 8580 is outside
+   `EnginePorts`, so no draw can take the live port. Clients reach the model through the gateway by its name.
+4. **Names, ids, a name already taken.** The served name is `MODEL_NAME`, else the run config's `model_name`, else
+   `strata` (strata-start's `service`), kept byte for byte so clients see the same model name through the gateway. It is
+   the model profile's `display-name` (S5 decision 2 serves it), and also the name of the server profile, the instance
+   profile and the instance's `Label`. Every id is drawn by the manager (node-wide, S7m decision 2). A name a kind already
+   holds in Strata's pools is refused by the manager's own rule (`*-name-taken`), and the import then undoes what it made
+   (decision 7): no merge into or reuse of an existing profile; a second run after deleting the first import's objects
+   works. Recommended over "update the existing profile": a one-off migration, and an update would need a diff of every key.
+5. **Paths stay where they are.** File keys may name any path the engine reads as `private-ai` (section (2) "Paths"); the
+   import copies, moves and links nothing, and checks nothing beyond S5 (absolute, no control character; existence is the
+   start's, `strata-model-key-missing` and the engine). It prints each file path outside the node's models folder, one
+   line each, so S11's removal of strata-framework's package and folders knows what the profile still names. No `~`
+   expansion: a `~` value fails S5's absolute rule (the service account's home is not the user's).
+6. **The expert profile's learning, per instance (closes section (7) decision 11).** Options: (L1) the import writes
+   `expert-profile-save = <state root>/<instance id>/...` into the model profile: needs the instance id before the model
+   profile, and the model profile is shared by every Shadow, so a second instance serving it writes the same file;
+   (L2) **a Shadow key `expert-profile-learn` (`on`, `off`; unset is off)**: the render, when on, passes
+   `--expert-profile-save <state>/expert-profile.bin` (`RunInputs.state`, the instance's own `state/<id>`) in
+   `expert-profile-save`'s place in `args`, and passes `<state>/expert-profile.bin` as `--expert-profile` when it is a
+   regular file (`symlink_metadata`, no link followed), else the model profile's `expert-profile` as the seed. Per instance
+   by construction, no path typed, `strata-write-path` not involved. **L2.** A model profile that also sets
+   `expert-profile-save` with learning on is refused at the render, `strata-expert-profile-save-twice`. The import maps
+   `--expert-profile-save` in the run config's `args` to `expert-profile-learn = on` and never writes
+   `expert-profile-save`; the live learnt file stays the model's `expert-profile`, read as the first seed, never written again.
+7. **Order of the calls, and undo.** After the pure parse and S5's checks pass: (1) `CreateServerProfileNamed(strata,
+   name)`, then `ReadFile` and `WriteFileIf` of `strata/server@<id>.ini` with the server keys; (2)
+   `CreateModelProfileInEngine(strata, name, "", model keys)`; (3) `CreateInstanceProfileNamed(name, server id)`;
+   (4) `AddInstanceProfileShadow(profile, model id)` (the first Shadow, so on: S7m decision 7); (5) `GetInstanceProfile`
+   for the revision, then `SetInstanceProfileModel` with the Shadow keys (only those: `same-as` and `enabled` never sent);
+   (6) `CreateInstance(strata, profile, name, "", 0)`. The instance is not started and starts disabled (a new instance
+   does). On a refusal or failure at step k, the import undoes steps k-1 to 1 in reverse (`RemoveInstance`,
+   `DeleteInstanceProfile`, `DeleteModelProfile`, `DeleteServerProfile(strata, id)`), as AGENTS.md asks of a command
+   ("must undo what it changed by itself"), prints the refusal and exits non-zero; an undo that fails prints the ids left.
+   Not atomic against a concurrent client: the rejected option (b) of decision 1 was the price of atomicity.
+8. **No conf without `PROFILE` in S8.** It is refused `strata-import-no-profile`; the live conf has one, and the older
+   confs need flags outside the lists anyway. A conf-only mode (strata-start's `build`, a table of its keys) waits until
+   the user asks for it.
+
+**The mapping** (strata-start's merge first: the conf's service keys over the run config, `ENV_*` over `env`). Destination
+`S` server profile `[Server]`, `M` model profile, `E` the Shadow; "dropped" keys are listed in the output with their reason.
+
+| Source key | Goes to | Rule |
+| --- | --- | --- |
+| conf `API_KEY`, run `api_key` | dropped | decision 2 |
+| conf `HOST`, `PORT`; run `host`, `port` | dropped | decision 3 |
+| conf `LOG`; run `log` | dropped | the render sets the instance's engine log (section (3)) |
+| conf `PROFILE` | read | absolute, a regular file, else `strata-import-profile` (the path) |
+| conf `MODEL_NAME`; run `model_name` | M `display-name`, and the names | decision 4 |
+| conf `ALLOWED_HOSTS`; run `allowed_hosts` | S `AllowedHosts` | comma list; the conf wins |
+| conf `ANSWER_ROOM`; run `answer_room` | S `AnswerRoom` | `on`/`off`; `false` is `off`, `true` `on` |
+| conf `REASONING_CLOSE_RETRY`; run `reasoning_close_retry` | S `ReasoningCloseRetry` | as above |
+| conf `BACKEND`; run `backend` | S `Backend` | both set and different: `strata-import-backend`; S5 judges it installed |
+| run `parallel` | S `Parallel` | |
+| `ENV_STRATA_PLE_AUTO_RAM`; run `env.STRATA_PLE_AUTO_RAM` | E `ple-io` | `0` gives `direct` (the engine: "STRATA_PLE_AUTO_RAM=0 keeps the direct reads, --ple-io direct forces them", the 0.1.83 engine's own message); `1` nothing (its default policy); else `strata-import-env` (the name) |
+| any other `ENV_*` or `env` member | refused | `strata-import-env` (the name): invariant 14, a needed variable becomes a typed key |
+| run `exe` | M `shape` | `component:...` by `strata_prepare` `shape_of_exe`; a path `.../shapes/<shape>/engine/<package>/strata` gives `<shape>`, `.../engine/strata` gives `default`; else `strata-import-exe`; the render then runs the PACKAGED shape engine |
+| run `cwd`, `lib_dirs`, `open_browser`, `gpus_asked` | dropped | the render derives them (S5 decision 4) |
+| run `tokenizer`, `arch` | M `tokenizer`, `arch` | |
+| run `gpu` (list) | E `gpu` | comma joined |
+| run `layer_split`, `replicas`, `split_engine` | E `layer-split`, `replicas`, `split-engine` | S5 keeps `split-engine` to `off` |
+| run `sampling.*`, `reasoning_effort` | M `temperature`, `top-p`, `top-k`, `min-p`, `presence-penalty`, `repetition-penalty`, `reasoning-effort` | S5 decision 3 reversed; another member: `strata-import-key` (`sampling.<name>`) |
+| run `vision` | E `vision` (`gpu` when `vision.gpu` is true, else `cpu`), M `mmproj` (`vision.mmproj`) | `vision.model` must equal the `--native` value, else `strata-import-key` (`vision.model`); `exe`, `cpu_exe`, `max_tokens`, `threads` dropped, the render derives them |
+| run `qwen4_mtp` | M `mtp` | as section (7) decision 7; with `--mtp` in `args` too: `strata-import-twice` (`mtp`) |
+| run `args`: a flag of S5's `FLAGS`, `FLAGS_AFTER`, `FLAGS_LAST` with its value | M or E by S5's lists (the key is the flag without `--`) | a flag twice (`--native-dense-gguf` per shard): `strata-import-twice` (the flag) |
+| `--mmap-experts` (bare) | E `mmap-experts = true` | |
+| `--expert-profile-save <p>` | E `expert-profile-learn = on` | decision 6; the value is not carried |
+| `--ple-io <v>` | E `ple-io` | with the env mapping too: `strata-import-twice` (`ple-io`) |
+| `--vision` (bare) | dropped | the render adds it from E `vision`; without a `vision` object: `strata-import-key` (`--vision`) |
+| any other flag, or a value with no flag | refused | `strata-import-flag` (the flag, or the position) |
+| a conf model key beside `PROFILE` (`PACK`, `GGUF`, `ENGINE`, `GPUS`, `EXTRA_ARGS`, ...) | refused | `strata-import-key` (the key), as strata-start |
+| any other conf or run config key (`CORS_ORIGINS`, `before_load`, `mcp_servers`, `split_fallback`, ...) | refused | `strata-import-key` (the key) |
+
+**S5's lists gain two Shadow keys** (S8a): `ple-io` (`direct`, `mmap`, `ram`, `not-one-of`; flag `--ple-io`, in
+`FLAGS_AFTER` after `--conversation-cache-slots`) and `expert-profile-learn` (`on`, `off`). New refusal keys, each in
+`checks::KEYS` and `cli.toml`: `strata-import-read`, `strata-import-profile`, `strata-import-no-profile`,
+`strata-import-key`, `strata-import-flag`, `strata-import-env`, `strata-import-exe`, `strata-import-twice`,
+`strata-import-backend`, `strata-expert-profile-save-twice`.
+
+**What it prints** (texts in `cli.toml`): one line per object made, with its name and id (server profile, model profile,
+configuration, instance with its port, "not started"); one line per dropped key with its reason word; the API key line;
+one line per file path outside the models folder; on failure the refusal, then what was undone or left.
+
+**What it keeps, moves, removes.** Keeps every verb, file, reply and PROTOCOL as they are; adds a `pai` command, a pure
+module `pai_core::strata_import`, two Shadow keys with one render rule, ten refusal keys, and the file
+`state/<id>/expert-profile.bin` (written by the engine as `private-ai`). Removes nothing; the source files and the live
+:8580 are untouched.
+
+**Trust boundaries.**
+
+| Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
+| --- | --- | --- | --- |
+| The files to `pai` | none: `pai` reads with the invoking user's rights | whoever can write the run config (`private-ai`, its owner) can put any key in it | closed lists, program-running keys refused by name, value checks of S5; nothing written before the whole map passes |
+| `pai` to the manager | polkit `configure` (a `pai` member), as every verb | send any of the same values by hand, as today | the manager judges every write again with S5's checks; no path is opened by root on a client's word |
+| The key | | read it from `pai`'s output or a manager file | it is dropped at the parse; no output, refusal or call carries it |
+
+#### Slices (each test first; pure parts under no data root, the e2e with a fake client)
+
+- **S8a the two Shadow keys (pai-core `strata_cfg`).** Done when: `ple-io = ram` renders `--ple-io ram` after
+  `--conversation-cache-slots`, `ple-io = fast` is `not-one-of`; `expert-profile-learn = on` renders
+  `--expert-profile-save <state>/expert-profile.bin` and keeps the model's `--expert-profile` while the state file is
+  missing, passes the state file as `--expert-profile` once it is a regular file, and a link there is not followed (the
+  seed stays); learning on with a model `expert-profile-save` is `strata-expert-profile-save-twice`; S5's golden test passes.
+- **S8b the map (pai-core `strata_import`, pure: conf text and run config text in, the three key lists, the name and the
+  dropped list out).** Done when: a fixture with the live conf's ten keys (`API_KEY` a sentinel) and a run config with the
+  live key names and S5.35's args (`api_key` the sentinel, `env.STRATA_PLE_AUTO_RAM = "0"`) maps to the expected keys,
+  `expert-profile-learn = on` and `ple-io = direct`, and the sentinel is in no field; S5's `render_run` of the result equals
+  the fixture run config with `api_key`, `env`, `host`, `port`, `log`, `exe`, `cwd`, `lib_dirs` set aside,
+  `--expert-profile-save`'s value aside, and `--ple-io direct` the one flag added (it replaces `env`); one test per refusal of the table (`CORS_ORIGINS`, `mcp_servers`,
+  `--resident-budget-gib`, a repeated flag, `ENV_STRATA_FOO`, `PACK` beside `PROFILE`, no `PROFILE`, a different
+  `BACKEND`, a path `exe` with no `shapes/` or `engine/`), each naming the key and never a value.
+- **S8c `pai strata import <conf>` (pai-app, pai-cli).** Done when: with a fake manager client, the calls come in decision
+  7's order with the expected arguments, `CreateInstance` with host `""` and port 0; no call argument and no output line
+  holds the sentinel; a refusal at step 4 deletes the model profile and the server profile, in that order, and exits
+  non-zero; the two source files' bytes and mtimes are unchanged; an unreadable conf is `strata-import-read`; the Windows
+  build type-checks with `not-on-this-os`.
+- On the node (after S8c, the user's go-ahead: it writes `/etc/strata` through the manager): `pai strata import
+  /opt/strata-hip/bin/strata.conf`, then the configuration page shows the instance stopped on a port of 23620 to 23699.
+  S9 starts it.
+
 ### Trust boundaries and what fails closed
 
 | Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
@@ -7332,7 +7493,7 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 8. **S8 import of a `strata.conf`.** `pai strata import <conf>` (configure): the conf and its `PROFILE` run config become a
    server profile, a model profile and a Shadow; read only on the source; a key outside the lists refused by name. Done when:
    the live conf's shape imports in a test with its key left out. The import must point an `expert-profile-save` at the
-   instance's state folder (section (7), decision 11).
+   instance's state folder (section (7), decision 11). Designed 2026-12-17 in section (9): slices S8a to S8c.
    - **S8d Strata's model files** (user, 2026-12-16: before S9): scan, prepare and download through Strata's own
      installer as a second kind of the manager's download job, slices S8d1 to S8d8 in section (7).
 9. **S9 the switch on this node** (the user's go-ahead, GPUs): above. Then `llama.cpp@.service` takes the oomd line with the
@@ -7346,7 +7507,7 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 
 1. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended, assumed until answered),
    `omit`, or also on the framework's services.
-2. The switch of :8580: when, and whether through the import (S8, recommended) or by a hand-made profile.
+2. The switch of :8580: when (S9). Through the import (S8, section (9)), decided by the user's 2026-12-17 brief.
 3. (S8d's four questions were answered on 2026-12-16: section (7), "Decided (S8d, 2026-12-16)".)
 4. Section (8), decided overnight 2026-12-16, for review: (a) a Strata configuration added while another is on arrives
    switched off, one added with none on arrives on, the prepare job included (recommended; the alternative refuses the
