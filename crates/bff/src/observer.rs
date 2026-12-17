@@ -24,12 +24,18 @@ const MAX_GATHER_BYTES: usize = 8 * 1024 * 1024;
 /// answers it as every manager refusal, 403 ending the session.
 const NOT_AUTHORIZED: &str = "not-authorized";
 
+/// The `not-ready` refusal word of a service that has no answer yet (the
+/// gateway's admin socket before its first answer from the source).
+const NOT_READY: &str = "not-ready";
+
 /// Why the observer's answer could not be used.
 pub(crate) enum ObserverError {
     /// The connect failed, or no `done` frame arrived within the bound.
     Unavailable,
     /// The `not-authorized` frame: the principal left `pai`.
     NotAuthorized,
+    /// The `not-ready` frame: the service has nothing to answer yet.
+    NotReady,
     /// Any other error frame, an unreadable frame, or a close before `done`.
     BadFrame,
 }
@@ -72,6 +78,8 @@ pub(crate) fn converse(
                 if let Some(key) = frame.get("error").and_then(Value::as_str) {
                     return Err(if key == NOT_AUTHORIZED {
                         ObserverError::NotAuthorized
+                    } else if key == NOT_READY {
+                        ObserverError::NotReady
                     } else {
                         ObserverError::BadFrame
                     });

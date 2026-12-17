@@ -4,6 +4,7 @@
 pub mod bff;
 mod control;
 mod downloads;
+mod gateway_routes;
 pub mod hf;
 pub mod hf_account;
 mod instance_pool;
@@ -81,6 +82,10 @@ pub const HF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 /// (`ARCHITECTURE.md` "LV: the log screen, read by a small observer service",
 /// "Where and how long"): a constant, never a `bff.ini` key.
 pub const OBSERVER_SOCKET: &str = "/run/private-ai-observer.sock";
+
+/// The gateway's admin socket (`ARCHITECTURE.md` "The routing synopsis for
+/// the web UI"): the unit's `RuntimeDirectory`, a constant, never a `bff.ini` key.
+pub const GATEWAY_SOCKET: &str = pai_core::gateway_cfg::ADMIN_SOCKET;
 
 /// How long one observer request is given, the connect to the `done` frame
 /// (`ARCHITECTURE.md`, LV "Where and how long"): the observer kills a tail
@@ -204,6 +209,7 @@ fn system_service(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     );
     Ok((router, account))
 }
@@ -348,6 +354,7 @@ pub fn router_with_hf_account(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     );
     (router, account)
 }
@@ -381,6 +388,7 @@ pub fn router_with_session_and_hf(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 
@@ -437,6 +445,7 @@ pub fn router_with_session_and_roots(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 
@@ -473,6 +482,7 @@ pub fn router_with_session_and_write_timeout(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 
@@ -497,6 +507,7 @@ fn router_with_policy(
     observer: std::path::PathBuf,
     observer_timeout: std::time::Duration,
     tuning: StreamTuning,
+    gateway: std::path::PathBuf,
 ) -> axum::Router {
     use axum::extract::{Path, RawQuery};
     let sessions = session::sessions(auth, clock.clone());
@@ -737,6 +748,12 @@ fn router_with_policy(
             observer.clone(),
             observer_timeout,
         ))
+        .merge(gateway_routes::routes(
+            connect.clone(),
+            timeout,
+            sessions.clone(),
+            gateway,
+        ))
         .merge(log_routes(
             connect.clone(),
             timeout,
@@ -846,6 +863,7 @@ pub fn router_with_session_and_hosts(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 
@@ -881,6 +899,7 @@ pub fn router_with_session_and_host_source(
         std::path::PathBuf::from(OBSERVER_SOCKET),
         OBSERVER_TIMEOUT,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 
@@ -914,6 +933,38 @@ pub fn router_with_observer(
         observer,
         observer_timeout,
         StreamTuning::production(),
+        std::path::PathBuf::from(GATEWAY_SOCKET),
+    )
+}
+
+/// The router with the gateway's routing synopsis read from the admin socket
+/// at `gateway` (`GET /api/gateway/routes`, GS111b1; `ARCHITECTURE.md` "The
+/// routing synopsis for the web UI"): `timeout` bounds the whole read.
+pub fn router_with_gateway(
+    connect: Connect,
+    timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    key: [u8; 16],
+    gateway: std::path::PathBuf,
+) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
+    router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        crate::node::shipped_versions_dirs(),
+        std::path::PathBuf::from("/"),
+        hf,
+        None,
+        std::path::PathBuf::from(OBSERVER_SOCKET),
+        OBSERVER_TIMEOUT,
+        StreamTuning::production(),
+        gateway,
     )
 }
 
@@ -969,6 +1020,7 @@ pub fn router_with_stream(
         observer,
         observer_timeout,
         tuning,
+        std::path::PathBuf::from(GATEWAY_SOCKET),
     )
 }
 

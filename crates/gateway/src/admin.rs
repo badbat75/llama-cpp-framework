@@ -15,7 +15,7 @@ use tokio::net::{UnixListener, UnixStream};
 use crate::Shared;
 
 /// Where the running service listens: the unit's `RuntimeDirectory`.
-pub(crate) const SOCKET_PATH: &str = "/run/private-ai-gateway/admin.sock";
+pub(crate) const SOCKET_PATH: &str = pai_core::gateway_cfg::ADMIN_SOCKET;
 
 /// The lookup of the bff's uid, asked at each accepted connection.
 pub(crate) type BffUid = Arc<dyn Fn() -> Option<u32> + Send + Sync>;

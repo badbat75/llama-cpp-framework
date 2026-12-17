@@ -22,6 +22,9 @@ pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::ne
 /// The gateway's service name: the one an address it holds is refused under.
 pub const SERVICE_NAME: &str = "private-ai-gateway";
 
+/// The gateway's admin socket, the unit's `RuntimeDirectory` (the bff reads it).
+pub const ADMIN_SOCKET: &str = "/run/private-ai-gateway/admin.sock";
+
 /// The name prefix of a Strata backend's row, `strata-<id>`: the manager names
 /// the row with it and the gateway's probe reads a Strata answer by it.
 pub const STRATA_ROW_PREFIX: &str = "strata-";
