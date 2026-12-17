@@ -51,7 +51,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - RAM is the other limit: one cargo build at a time, and one npm user in `fe/`, so pair a crate run with
   an `fe/` run or a docs run, not two crate builds. Never the designer's browsers (the UX check) and a
   Vitest run together.
-- Every commit that touches `fe/` waits for the FULL UX check, green apart from the failures PLAN records as pre-existing (user, 2026-12-17: not a filtered copy; ~55 min, 309 states in 3 browsers): start it in the background as soon as the coder is green and keep the next slice's tester, coder and reviewer going meanwhile (no Vitest run beside it).
+- Every commit that touches `fe/` waits for the FULL UX check, green apart from the failures PLAN records as pre-existing (user, 2026-12-17: not a filtered copy; ~55 min, 309 states in 3 browsers): start it in the background as soon as the coder is green and keep the next slice's tester, coder and reviewer going meanwhile (no Vitest run beside it). While a slice iterates, the designer checks only the states it touches (user, 2026-12-17).
 - Run up to three local agents at once: one Rust build, one `fe/` user, and a third that builds nothing
   (a review, docs, a brief).
 
