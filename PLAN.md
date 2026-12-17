@@ -242,6 +242,14 @@ today's `models.ini`.
 
 - Done when: the design is accepted and built, today's profiles migrate with an unchanged llama-server render.
 
+### 39. The gateway page's synopsis (user, 2026-12-18)
+
+Settings > Gateway shows a synopsis: each path the gateway offers (its routes, e.g. `/v1`), the models available
+on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
+brief first; the architect only if the gateway exposes no read of its routing table the bff can use.
+
+- Done when: the page shows the live table, the UX check passes, and a model whose instance is down shows as such.
+
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
