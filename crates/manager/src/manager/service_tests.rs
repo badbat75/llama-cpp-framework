@@ -4,20 +4,18 @@ pub(crate) mod fakes {
     use super::super::*;
     use std::sync::Mutex;
 
-    /// `manager` reading and writing the engine config folders from two fresh empty folders,
-    /// never the real `/etc/llama.cpp` and `/etc/strata`: for a unit test that builds a manager
-    /// without the data-root redirect. The folders live for the process.
+    /// `manager` reading the engine config folders from two paths that exist nowhere, never the
+    /// real `/etc/llama.cpp` and `/etc/strata`: for a unit test that builds a manager without the
+    /// data-root redirect and seeds nothing. A missing folder reads as an empty one, and nothing is
+    /// created, so no guard has to outlive a write. A test that seeds or writes the folders hands
+    /// its own `TempDir`s to `with_engine_dirs` instead.
     pub fn handed<S: ServiceControl, A: Authority, R: Resolver>(
         manager: Manager<S, A, R>,
     ) -> Manager<S, A, R> {
-        let folder = |name: &str| {
-            tempfile::Builder::new()
-                .prefix(name)
-                .tempdir()
-                .expect("engine config folder")
-                .keep()
-        };
-        manager.with_engine_dirs(folder("handed-llama-"), folder("handed-strata-"))
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!("handed-{}-{n}", std::process::id()));
+        manager.with_engine_dirs(base.join("llama.cpp"), base.join("strata"))
     }
 
     /// One recorded call to the service manager.
