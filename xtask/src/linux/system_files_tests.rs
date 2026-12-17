@@ -5271,3 +5271,45 @@ fn lv3d_the_observer_service_restarts_after_2_s_with_no_start_limit() {
         "{unit}"
     );
 }
+
+/// OOM1 (ARCHITECTURE.md, Strata design (3)): the instance unit asks
+/// systemd-oomd to avoid the engine, once, in `[Service]`.
+#[test]
+fn oom1_the_instance_unit_asks_oomd_to_avoid_the_engine() {
+    let unit = instance_unit();
+    let n = section(&unit, "[Service]")
+        .iter()
+        .filter(|l| **l == "ManagedOOMPreference=avoid")
+        .count();
+    assert_eq!(n, 1, "ManagedOOMPreference=avoid in [Service]:\n{unit}");
+}
+
+/// OOM1: the instance unit sets no other oomd knob (guard, green day one).
+#[test]
+fn oom1_the_instance_unit_sets_no_other_oomd_knob() {
+    let unit = instance_unit();
+    for l in unit.lines().map(str::trim) {
+        assert!(
+            !l.starts_with("ManagedOOMMemoryPressure")
+                && !l.starts_with("ManagedOOMSwap")
+                && l != "ManagedOOMPreference=omit",
+            "unexpected oomd line {l}:\n{unit}"
+        );
+    }
+}
+
+/// OOM1: no other unit of the framework carries an oomd setting (guard).
+#[test]
+fn oom1_the_framework_s_other_units_carry_no_oomd_setting() {
+    for (name, unit) in [
+        ("manager", manager_unit()),
+        ("bff", bff_unit()),
+        ("gateway", gateway_unit()),
+        ("observer", observer_unit()),
+    ] {
+        assert!(
+            !unit.lines().any(|l| l.trim().starts_with("ManagedOOM")),
+            "the {name} unit sets ManagedOOM*:\n{unit}"
+        );
+    }
+}

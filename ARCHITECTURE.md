@@ -6631,8 +6631,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
      `InstanceProfile` (a new `paths::instance_server_profile_of(engine, id)`, llama.cpp's being today's function);
      `profile_tags` that file's `[Server] Tags` (read as `strata_server_rows` reads them). The apply states are neutral,
      set on the row, never asked of llama.cpp's helpers: `converged` true, `reason` none, `pending_restart` false. Strata
-     has no render pass (decision 2 above); its launch writes an `applied` record for the address only (section (10)),
-     which no drift read compares: a drift read for Strata waits for the digest of its inputs. `Instances` and `InstanceStates` (`dbus.rs`), and the pipe's `ListInstances` and `Instances` (`pipe.rs`,
+     has no render pass (decision 2 above); its launch writes an `applied` record (section (10)), and the drift read
+     of its rows compares the digest of its inputs (section (10), "The drift read", SD1 to SD3). `Instances` and `InstanceStates` (`dbus.rs`), and the pipe's `ListInstances` and `Instances` (`pipe.rs`,
      moot until S10: Windows has no Strata record) map this list, so they change with it, no signature changes and no PROTOCOL bump (additive rows of an existing engine field).
   2. **The bus's `ListInstances` stays llama.cpp's ids** (`paths::instance_ids`) in S6d1: the bff's `GET /api/instances` and its
      instance write routes key off it and write `"engine": "llama.cpp"` on every row (`crates/bff/src/lib.rs`), so the
@@ -6674,18 +6674,54 @@ package ships no default instance: a Strata instance needs a model, which no pac
      holds is `ServerProfileExists`, llama.cpp's folder unchanged; (f) `pai-app`: `read_config(Server)` for a Strata row
      answers `instance-engine-strata` and calls no `read_file`. No bus test: both bus verbs map the list unchanged.
      S6d1 is one coder sitting (manager plus the one `pai-app` refusal); S6d2 follows a brief.
-- **systemd-oomd** (13c, user 2026-11-24). Facts ([systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html),
-  systemd 259 here): `auto` "will not actively use this cgroup's data ... However, if an ancestor cgroup has one of these
-  properties set to kill, a unit with auto can still be a candidate"; `avoid`: oomd "will only select this cgroup if there are
-  no other viable candidates"; `omit`: it "will ignore this cgroup as a candidate"; both need xattrs and are respected for a
-  root-owned cgroup, which a system unit's is. Measured here: `-.slice` carries `ManagedOOMSwap=auto`
-  (`/usr/lib/systemd/system/-.slice.d/10-oomd-root-slice-defaults.conf`) and `system.slice` nothing, so today no instance is a
-  candidate; another distribution may set `kill` on `-.slice`. **Recommendation: `ManagedOOMPreference=avoid` on both
-  engines' instance units**, `ManagedOOMMemoryPressure` not written (`auto` is the default, writing it changes nothing), and
-  nothing on `pai-manager`, `pai-bff`, the gateway and the observer (small processes, and `omit` or `avoid` everywhere would
-  only move the kill elsewhere). `omit` rejected: with the engines omitted, oomd's kill lands on whatever else is biggest (the
-  manager, a desktop, sshd), the case Strata's own `serve/oomd_pacer.py` header describes for a terminal. The llama.cpp unit
-  ships in the `llama.cpp` package, so its line deploys only with a llama.cpp install, which restarts the instances.
+- **systemd-oomd: decided (architect, 2026-12-17; 13c, user 2026-11-24): both engines' instance units ship
+  `ManagedOOMPreference=avoid` and no other `ManagedOOM*` key; the framework's four services ship none.**
+  - Facts ([systemd.resource-control(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html),
+    read in `man systemd.resource-control` of systemd 259 here): `auto` (the default) "will not actively use this cgroup's
+    data ... However, if an ancestor cgroup has one of these properties set to kill, a unit with auto can still be a
+    candidate"; `avoid`: oomd "will only select this cgroup if there are no other viable candidates"; `omit`: it "will
+    ignore this cgroup as a candidate"; both need xattr support, and oomd respects them "only ... if the unit's cgroup is
+    owned by root" (swap) or root-owned or owned by the monitored ancestor's owner (pressure); they are "not applied
+    recursively". [systemd-oomd.service(8)](https://www.freedesktop.org/software/systemd/man/latest/systemd-oomd.service.html):
+    only cgroups below a unit set to `kill` are candidates, and only leaf cgroups or ones with `memory.oom.group=1`.
+    [systemd.unit(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): an unknown option is a
+    logged warning, the unit still loads.
+  - Measured here (read only, 2026-12-17): systemd 259, `systemd-oomd` active; `-.slice` `ManagedOOMSwap=auto` (Ubuntu's
+    `/usr/lib/systemd/system/-.slice.d/10-oomd-root-slice-defaults.conf`), `system.slice` nothing, `user@.service`
+    `kill` at 50 % from Ubuntu's `10-oomd-user-service-defaults.conf`, put back to `auto` by the local
+    `/etc/systemd/system/user@.service.d/90-oomd-pressure-off.conf`; `oomctl` monitors no cgroup. The instance cgroups
+    (`/system.slice/system-llama.cpp.slice/llama.cpp@<id>.service`, `.../system-strata.slice/strata@<id>.service`) are
+    owned by root (no `Delegate=`, so `User=private-ai` does not chown them) and hold the engine's processes themselves
+    (leaves). `strata@0f902a3d` already reads `ManagedOOMPreference=avoid` (S3, `xtask/src/common/strata_package.rs`),
+    `llama.cpp@39740683` reads `none`. So on this node no instance is a candidate today; the key is insurance.
+  - Where it bites: Fedora (34 on) ships `ManagedOOMSwap=kill` on `-.slice` (`systemd-oomd-defaults`,
+    [Changes/EnableSystemdOomd](https://fedoraproject.org/wiki/Changes/EnableSystemdOomd)): once memory and swap are both
+    above `SwapUsedLimit=` (90 % default, [oomd.conf(5)](https://www.freedesktop.org/software/systemd/man/latest/oomd.conf.html)),
+    every leaf of `system.slice`, an instance first as the biggest, is a candidate; `avoid` makes it the last one. An
+    administrator's `kill` on `system.slice` or `-.slice` elsewhere is the same case. On a node where `systemd-oomd` does not
+    run (which distributions install it by default beyond Ubuntu and Fedora, RHEL among them, is not checked) systemd
+    still sets the xattr and nothing reads it: no effect, no error. A systemd older than 248 logs an unknown-key warning and
+    loads the unit (systemd.unit(5)); every distribution the packages target is newer (Ubuntu 22.04 ships 249: a guess
+    from memory, not checked).
+  - Options: (a) `avoid` on the instances (chosen); (b) `omit` on the instances: rejected, oomd then kills whatever is
+    next biggest (the manager, sshd, a desktop) even when an idle instance is the real cause, the case Strata's
+    `serve/oomd_pacer.py` header describes for a terminal, and a node whose only big process is the engine gets no
+    relief before the kernel's OOM killer, which ignores the xattr anyway; (c) `ManagedOOMMemoryPressure=auto` written
+    explicitly: rejected, it is the default and shields nothing (the quote above), and a drop-in overrides it either way;
+    (d) `avoid` also on `private-ai-manager`, `-bff`, `-gateway`, the observer: rejected, they are small (the observer is
+    capped at `MemoryMax=256M`), oomd ranks by pressure or swap use so they are picked only after anything bigger, and
+    marking every unit `avoid` cancels the preference (the man page: "use avoid and omit sparingly"). The kernel OOM
+    killer is out of scope: oomd's keys do not touch it (`OOMScoreAdjust=` would, not asked).
+  - **Slice OOM1** (test first; xtask only): `instance_unit()` in `xtask/src/linux/system_files.rs` gains, in
+    `[Service]` after `RestartSec=5` or beside it, a comment line and `ManagedOOMPreference=avoid`, the same words
+    `strata_package.rs` uses. The tester pins in `xtask/src/linux/system_files_tests.rs`: (1) the `[Service]` section of
+    `instance_unit()` has exactly one line `ManagedOOMPreference=avoid`; (2) no line of `instance_unit()` starts with
+    `ManagedOOMMemoryPressure`, `ManagedOOMSwap` or `ManagedOOMPreference=omit`; (3) `manager_unit()`, `bff_unit()`,
+    `gateway_unit()` and `observer_unit()` have no line starting with `ManagedOOM`. Strata's unit is pinned already
+    (`xtask/src/common/strata_package_tests.rs`). Done when: those tests pass, red first for (1). Deploy: the unit ships in
+    the `llama.cpp` package, so it reaches this node only with a llama.cpp install, which restarts the running instances
+    (the user's go-ahead, not the standing framework deploy); then `systemctl show -p ManagedOOMPreference
+    llama.cpp@<id>.service` reads `avoid`. No Windows counterpart: oomd is Linux only.
 
 ### (4) Build, packages, install paths
 
@@ -7510,8 +7546,8 @@ and the web UI need no change for it.
    `applied` in the instance's state folder, `paths::instance_state_dir()/<id>/applied`
    (`/var/lib/private-ai/.local/share/private-ai/state/<id>/applied`): the folder the launch already creates for
    `strata.log`, the same account and root as a llama.cpp instance's `applied` (ids are node-wide, S4, so the two
-   engines never share a folder). Same three lines as 13f: line 1 the SHA-256 of the render's bytes (lowercase hex;
-   a preference: it keeps the file's shape and is what a later Strata drift read would compare; nothing reads it now),
+   engines never share a folder). Same three lines as 13f: line 1 the SHA-256 of the render's bytes as built in SA1
+   (lowercase hex), to become the digest of the launch's inputs with SD1 (the drift read below),
    line 2 the `host` the launch passes as `--host` (`bind::resolve`'s first address of the choice, the wildcard for
    `all`), line 3 the `port` it passes as `--port` (the record's `Port`). A Dynamic port needs nothing more: the manager
    draws it at the save into the record's `Port` (`set_instance_bind`, `dynamic_draw`), and the launch passes that port,
@@ -7550,6 +7586,60 @@ Accepted limits (reviewer, 2026-12-17): a failed write leaves the previous launc
 may route the old address until the next launch that writes; `O_NOFOLLOW` guards the last path component only (the
 folders above it are the 0750 state root of the same account).
 
+#### The drift read of a Strata row (SD; designed 2026-12-17, not built)
+
+The ask: a Strata row reads `pendingRestart` true when what a start would run is not what the running engine started
+with (the tester's red pin `sd1_a_strata_row_reads_pending_restart_when_its_inputs_moved`, a Shadow `prefill` moved
+after the launch). Today `pending_restart` false is set on every Strata row (section (3) decision 1).
+
+1. **What is compared: a digest of the launch's inputs, not of the render.** `render_run` reads the file system: with
+   `expert-profile-learn = on` it seeds from `state/<id>/expert-profile.bin` once that is a regular file, and the engine
+   writes that file at quit and every 10 minutes between requests. A render digest would therefore move on its own the
+   first time the engine saves, and the row would read pending restart with nothing changed (and again if the file is
+   deleted). Options: (a) **a digest of the gathered inputs (chosen)**: a pure `pai_core::strata_cfg::inputs_digest(&RunInputs)`,
+   SHA-256 over a length-prefixed encoding of the server profile's keys, the model profile's and the Shadow's key maps
+   (`BTreeMap`, so key order is fixed; no JSON object, whose order differs per build), the original model profile id, the
+   resolved host, the port, the models folder and the backend; no file is read, so the learnt file never enters. An
+   engine upgrade is not drift, as for llama.cpp. (b) the render digest with the seed masked: a second render mode for
+   one key, and the next file-system read the render gains is a new false drift. (c) the render digest, the false
+   drift accepted: a "Pending restart" and a restart offer that lie once per learning instance. The launch writes
+   (a) as line 1 of `applied` (SA1's render digest replaced, lines 2 and 3 unchanged).
+2. **How the read gets it.** One function both paths call, so they cannot diverge: `strata_gather(id)` then the
+   host resolved once over the manager's `interfaces` (the launch resolves over `bind::machine_interfaces` after its
+   wait; the read never waits), then `inputs_digest`. Every gather miss answers **no drift** (false): `not-on-this-os`
+   (no install folder), a record section, instance profile, Shadow or server profile that does not read, a backend not
+   installed, a `Bind` that resolves to no address now. A row the manager cannot judge says nothing; the start's own
+   judge (`strata_judge_start`) and the failure read name the refusal. A value S5's checks would refuse is not judged by
+   the read: its digest differs, the row reads pending, and the restart then refuses with the check's text.
+3. **No `applied`, or SA1's one-line or render-digest file: pending true, as llama.cpp's rule.** llama.cpp's
+   `pending_restart` answers true for a readable pair with no record (`(None, Some)`), so a never-started instance and
+   one started by an older install read pending until their next start. Strata follows it for one rule across the
+   page. The deploy of SD1 makes every Strata instance started under SA1 read pending once, until its restart; none is
+   managed on this node yet (S9 not run).
+4. **Where it is exposed: the Strata rows of `Manager::instances()` only**, through `strata_pending_restart(id)`.
+   `Manager::pending_restart(id)` stays llama.cpp's: its callers (the gateway's llama.cpp loop, `drift_running`, the
+   llama.cpp rows) are llama.cpp paths, and an engine lookup there would add a record read per call for nothing.
+5. **`Affected.running` of a Strata write (SD3): the drift read with a record required, Active.** Today the address
+   write answers "moved and Active" and the pool and server profile writes `strata_running_touched` (a changed section
+   an enabled Shadow serves, or a changed server profile text). With SD1 the exact answer exists: an instance is
+   offered a restart when its unit is Active and its `applied` digest differs from the inputs' digest, a record
+   required (llama.cpp's `pair_moved` rule: an instance that never recorded applied nothing, so no write moved it). It
+   stops a restart offer for a write the engine never sees (a `Tags` or a comment) and gives one for a write
+   `strata_running_touched` misses. The gateway's address rule does not change: Active alone (item 3 above), since the
+   launched address is right whether or not the inputs moved.
+6. **Cost.** Per Strata row and `instances()` call: the files `strata_gather` reads (Strata's record, its instance
+   profile pool, its model pool, one `server@<id>.ini`, `manager.ini`, the install folder's listing) and one SHA-256 of
+   a few KiB; no process, no service manager, no network (an interface name resolves over the list the call already
+   read). A node runs a few Strata instances, and the bff polls the list every few seconds: no bound or cache is needed.
+   If rows grow, the call reads Strata's record and pools once and passes them in.
+
+Slices (each test first): **SD1** `inputs_digest` (pure, pai-core: a moved Shadow key, a moved port, a reordered map
+gives the same digest, a value with a newline cannot collide with two keys) and the launch writing it as line 1; **SD2**
+`strata_pending_restart` on the Strata rows (the red pin; no `applied` reads true; a learnt `expert-profile.bin`
+appearing after the launch reads false; a missing backend reads false); **SD3** `Affected.running` of Strata's writes
+from the drift read (a Tags-only pool save offers no restart; a Shadow `prefill` save of an Active instance does; a
+stopped one does not).
+
 #### Slices (each test first, under the isolated data root)
 
 - **SA1, the launch writes the record** (`strata_instance_launch`; a writer beside `service::write_applied`, the two
@@ -7584,8 +7674,8 @@ folders above it are the 0750 state root of the same account).
 4. The strata-framework repo is archived whole and its findings move into this repo (not the recommendation, which kept the
    repo for its findings): section (6), slices S0 and S11.
 
-Still open: systemd-oomd (this design assumes `ManagedOOMPreference=avoid` on both engines' instance units, the
-recommendation, until the user says otherwise) and the switch of :8580 (S9, the user decides when).
+systemd-oomd is decided (2026-12-17, section (3): `ManagedOOMPreference=avoid` on both engines' instance units, slice
+OOM1). Still open: the switch of :8580 (S9, the user decides when).
 
 ### Slices (each test first, each leaves a working install; S0 to S8 run nothing on the GPUs)
 
@@ -7648,8 +7738,8 @@ recommendation, until the user says otherwise) and the switch of :8580 (S9, the 
 
 ### Questions only the user can answer (still open)
 
-1. systemd-oomd: `ManagedOOMPreference=avoid` on both engines' instance units only (recommended, assumed until answered),
-   `omit`, or also on the framework's services.
+1. systemd-oomd: decided by the architect 2026-12-17 (section (3), slice OOM1): `avoid` on both engines' instance units
+   only. The user may still choose `omit` or the framework's services too.
 2. The switch of :8580: when (S9). Through the import (S8, section (9)), decided by the user's 2026-12-17 brief.
 3. (S8d's four questions were answered on 2026-12-16: section (7), "Decided (S8d, 2026-12-16)".)
 4. Section (8), decided overnight 2026-12-16, for review: (a) a Strata configuration added while another is on arrives

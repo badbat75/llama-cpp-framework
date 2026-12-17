@@ -251,6 +251,8 @@ pub fn instance_unit() -> String {
          # The launcher's data root; the home is the core's tmpfiles.d line.\n\
          StateDirectory=private-ai/.local/share/private-ai\n\
          StateDirectoryMode=0750\n\
+         # systemd-oomd picks an engine last: an instance holds the GPU memory the node is for.\n\
+         ManagedOOMPreference=avoid\n\
          ExecStart={MANAGER_EXE} run-instance %i\n\
          # The start job ends once the router answers: systemd counts the start\n\
          # done when this command exits and takes it into account for the\n\
