@@ -26,6 +26,8 @@ import {
   type Reply,
 } from './api.ts'
 import Dialog from './Dialog.tsx'
+import { EngineRadios, EnginesUnread } from './EngineChoice.tsx'
+import { engineName, LLAMA, STRATA, useEngines } from './engines.ts'
 import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { useNames } from './names.ts'
@@ -57,6 +59,10 @@ type ServerProfile = {
   id: string
   /** The row's own name, when the pool gives one (28 V2a.5); the store's otherwise. */
   name?: string
+  /** The engine the profile runs on (98.B3: llama.cpp when the reply names none). */
+  engine: string
+  /** False when the engine is no longer installed (98.10). */
+  engineAvailable: boolean
   tags: string[]
   /** The instance profiles that name it, in the pool's order (26.16). */
   usedBy: string[]
@@ -71,6 +77,8 @@ function rowOf(value: unknown): ServerProfile | null {
   return {
     id: item.id,
     name: typeof item.name === 'string' ? item.name : undefined,
+    engine: typeof item.engine === 'string' ? item.engine : LLAMA,
+    engineAvailable: item.engineAvailable !== false,
     tags: Array.isArray(item.tags)
       ? item.tags.filter((tag): tag is string => typeof tag === 'string')
       : [],
@@ -225,6 +233,7 @@ function Body({
   )
   // The sign-in the group's 401 asks for (22 D4.7): the dialog of the create form.
   const [asking, setAsking] = useState(false)
+  const engines = useEngines()
   // The rows a delete removed: a 204 takes the row out with no read (22 D4.6),
   // and the next read of the pool replaces the list.
   const [removed, setRemoved] = useState<string[]>([])
@@ -345,6 +354,17 @@ function Body({
                         <a href={serverProfileHref(p.id)}>
                           {name ?? t('name-unread')}
                         </a>
+                        {engines.showEngine(p.engine) && (
+                          // The engine as the name cell's second line (98.7).
+                          <div className="engine-line">
+                            {p.engineAvailable
+                              ? engineName(p.engine)
+                              : t(
+                                  'model-profiles-engine-not-available',
+                                  engineName(p.engine),
+                                )}
+                          </div>
+                        )}
                         {p.tags.length > 0 && (
                           <span className="muted">{p.tags.join(', ')}</span>
                         )}
@@ -419,6 +439,7 @@ function Body({
           rows.map((p) => ({
             id: p.id,
             name: p.name ?? names.nameOf('server', p.id),
+            engine: p.engine,
           })),
         )}
         onRenewed={onRenewed}
@@ -567,6 +588,9 @@ function CreateForm({
   const [name, setName] = useState('')
   const [source, setSource] = useState<Source>('first')
   const [from, setFrom] = useState('')
+  // The engine the profile is made for (98.3); llama.cpp until another is chosen.
+  const [engine, setEngine] = useState(LLAMA)
+  const engines = useEngines()
   const [errors, setErrors] = useState<{ id?: string; from?: string }>({})
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -584,6 +608,16 @@ function CreateForm({
     }
   }, [])
   const names = useNames()
+  // The copy choice lists the profiles of the chosen engine only (98.4).
+  const offered = options.filter((o) => (o.engine ?? LLAMA) === engine)
+
+  /** A new engine: the copy choice and its error go, the Name and the focus stay (98.4). */
+  function chooseEngine(next: string) {
+    setEngine(next)
+    setSource('first')
+    setFrom('')
+    setErrors((e) => (e.from === undefined ? e : { ...e, from: undefined }))
+  }
 
   // The focus moves to Name when the form opens (17b.1).
   useEffect(() => {
@@ -616,6 +650,9 @@ function CreateForm({
     setSent(true)
     setAlert(null)
     setStatus(t('create-creating'))
+    // A create that names another engine reads the engines again: the answer
+    // may say the list was stale (98.1).
+    if (engine !== LLAMA) void engines.read()
     let answer: Reply | undefined
     try {
       answer = await call('/api/profiles/server', {
@@ -623,8 +660,8 @@ function CreateForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           copyOf === null
-            ? { engine: 'llama.cpp', name: id }
-            : { engine: 'llama.cpp', name: id, from: copyOf },
+            ? { engine, name: id }
+            : { engine, name: id, from: copyOf },
         ),
       })
     } catch {
@@ -732,6 +769,7 @@ function CreateForm({
         }}
       >
         <h2 id={titleId}>{t('server-profiles-new-title')}</h2>
+        {engines.unread && <EnginesUnread onRead={engines.read} />}
         <CreateField
           id={nameId}
           label={t('server-profile-name')}
@@ -743,21 +781,33 @@ function CreateForm({
             setErrors((e) => (e.id === undefined ? e : { ...e, id: undefined }))
           }}
         />
+        {engines.ids.length >= 2 && (
+          <EngineRadios
+            id={nameId}
+            ids={engines.ids}
+            engine={engine}
+            onEngine={chooseEngine}
+          />
+        )}
         <StartFromRadios
           id={nameId}
           source={source}
           onSource={setSource}
-          firstLabel={t('server-source-defaults')}
+          firstLabel={
+            engine === STRATA
+              ? t('model-source-defaults')
+              : t('server-source-defaults')
+          }
           copyLabel={t('server-source-copy')}
-          showCopy={options.length > 0}
+          showCopy={offered.length > 0}
         />
-        {options.length > 0 && (
+        {offered.length > 0 && (
           <CopyField
             id={`${nameId}-copy`}
             label={t('server-profile-copy-from')}
             hint={t('server-profile-copy-hint')}
             choose={t('server-profile-copy-choose')}
-            options={options}
+            options={offered}
             value={from}
             error={errors.from}
             hidden={source !== 'copy'}

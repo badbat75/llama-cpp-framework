@@ -11,6 +11,32 @@ import { waitFor } from '@testing-library/react'
  * test does not depend on en_US.json holding the key yet.
  */
 export const EN: Record<string, string> = {
+  // Brief 98 (amended 089c6f2c): the engine names are strings, keyed by the engine id.
+  'engine-name-llama.cpp': 'llama.cpp',
+  'engine-name-strata': 'Strata',
+  // Brief 98 (S7wa, fe/briefs/98-strata-web-ui.md section 3): the engine choice,
+  // the engine line, the Strata instance note and the not-installed notices.
+  'engines-unread':
+    'The installed engines could not be read, so new items are made for llama.cpp.',
+  'create-engine': 'Engine',
+  'engine-suffix': '{0} ({1})',
+  'server-profile-engine': '{0} server profile',
+  'instance-profile-engine': '{0} instance profile',
+  'entry-engine': '{0} configuration',
+  'model-source-defaults': 'An empty profile',
+  'model-profile-strata-note':
+    'A Strata model profile starts empty. Name its pack and its model files on its page; Strata prepares them for the engine when the model is first added to an instance profile.',
+  'instance-strata-port-note':
+    "This instance's own port takes no API key. Clients should use the gateway, which holds the node's keys.",
+  'instance-strata-gateway-link': 'Gateway',
+  'server-profile-engine-unavailable':
+    '{0} is not installed on this node, so no instance can run this server profile until it is installed again.',
+  'entry-engine-unavailable':
+    '{0} is not installed on this node, so this configuration cannot be served until it is installed again.',
+  'api-strata-one-address':
+    'A Strata instance listens on one address: choose one interface address, or all addresses.',
+  'api-strata-bind-interface-absent':
+    'The interface {0} has no address on this machine. Choose an interface that is up, or all addresses.',
   'app-name': 'Private AI Framework',
   'page-title': '{0} | Private AI Framework',
   'skip-to-content': 'Skip to content',
@@ -454,8 +480,7 @@ export const EN: Record<string, string> = {
   'api-client-no-server-profile': 'There is no server profile of that name.',
   'api-server-profile-bad-id':
     "invalid server profile id `{0}`: use lowercase letters, digits and '-', starting with a letter or digit, up to 32 characters",
-  'api-unknown-engine':
-    'unknown engine `{0}`: this manager serves the engine llama.cpp',
+  'api-unknown-engine': 'The engine {0} is not installed on this node.',
   // Brief 16 slice 17c (as its 17c check of 2026-11-25 amends it): the create
   // form of the Overview, and the Remove of the instance page. `1a strings` in
   // App.test.tsx pins these against strings/en_US.json, so the sheet gains
@@ -2704,8 +2729,39 @@ export const MODEL_PROFILES: ModelProfile[] = [
  * (fe/briefs/api-contract.md, the proposed section). Only `id` and `tags` are
  * named: the tags are all the tag suggestion reads (brief 15 C2).
  */
+/** One row of GET /api/engines (brief 98.B1; the display name is the fe's). */
+export type EngineRow = {
+  id: string
+  name: string
+  version: string
+  backends: Array<{ name: string; version: string }>
+}
+
+export const ENGINE_LLAMA: EngineRow = {
+  id: 'llama.cpp',
+  name: 'llama.cpp',
+  version: '2.99.0',
+  backends: [{ name: 'vulkan', version: '1.4' }],
+}
+
+export const ENGINE_STRATA: EngineRow = {
+  id: 'strata',
+  // The API's name is not what the page shows (the strings file is): a different value.
+  name: 'strata',
+  version: '0.9.0',
+  backends: [{ name: 'hip', version: '6.4' }],
+}
+
+/** A node with llama.cpp alone: no Strata, no choice drawn (brief 98.11). */
+export const ENGINES_ONE: EngineRow[] = [ENGINE_LLAMA]
+
+/** A node with both engines (brief 98.1). */
+export const ENGINES_TWO: EngineRow[] = [ENGINE_LLAMA, ENGINE_STRATA]
+
 export type ServerProfile = {
   id: string
+  /** False when the engine is no longer installed (brief 98.10). */
+  engineAvailable?: boolean
   /** The display name (28 section 0); the id when unnamed, null when unread. */
   name?: string | null
   tags: string[]
@@ -2733,6 +2789,10 @@ export const SERVER_PROFILES: ServerProfile[] = [
  */
 export type InstanceProfile = {
   id: string
+  /** The engine of the row's server profile (brief 98.B3); absent on an older bff. */
+  engine?: string
+  /** False when the engine is no longer installed (brief 98.10). */
+  engineAvailable?: boolean
   /** The name the row carries (brief 28 section 0); the select shows it. */
   name?: string | null
   server: string
@@ -3626,6 +3686,12 @@ export type BffOptions = {
    * the reply. Where it names none the route rejects as an unknown one does.
    */
   settings?: SettingsBody | Record<string, unknown> | Answer
+  /**
+   * GET /api/engines (brief 98.B1): the rows to answer 200 with, or the reply.
+   * Where it names none the node has llama.cpp alone, as a node without Strata
+   * installed answers.
+   */
+  engines?: EngineRow[] | Answer
   /**
    * PUT /api/settings/{setting} (brief 55 NS4c): the reply to every write, or a
    * function of the request's init (its headers, its body by the call log).
@@ -4525,6 +4591,11 @@ export function fakeBff(options: BffOptions = {}) {
         return Promise.reject(new TypeError(`unexpected ${route}`))
       if (Array.isArray(p)) return Promise.resolve(reply(200, { rows: p }))
       return track(answered, 'instance', answer(p, init), 'rows')
+    }
+    if (route === 'GET /api/engines') {
+      const e = options.engines ?? ENGINES_ONE
+      if (Array.isArray(e)) return Promise.resolve(reply(200, e))
+      return answer(e, init)
     }
     if (route === 'POST /api/profiles/server') {
       const n = calls.filter(

@@ -106,6 +106,12 @@ LINKED_FILES = {
 
 STATE = {
     "session": "admin",
+    # Brief 98 (the Strata states of check.js): `engines` is one (llama.cpp alone,
+    # the default), two (Strata installed too) or gone (Strata uninstalled after its
+    # objects were made: GET /api/engines lists llama.cpp alone and the objects say
+    # engineAvailable false); `instengine` is the engine of the instance page.
+    "engines": "one",
+    "instengine": "llama.cpp",
     # Brief 41 (the states `model-profile-rebased` and
     # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
     # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
@@ -718,6 +724,44 @@ INSTANCE_PROFILES = [
     {"id": "office", "server": "default", "models": [], "usedBy": []},
 ]
 
+
+# Brief 98 (the Strata states of check.js): with `engines=two` or `gone` a Strata
+# server profile `strata-edge` and an instance profile `strata-ip` on it join the
+# pools; `gone` answers them with engineAvailable false.
+def engine_available():
+    return STATE["engines"] != "gone"
+
+
+def strata_on():
+    return STATE["engines"] != "one"
+
+
+def strata_server():
+    return {
+        "id": "strata-edge",
+        "name": "Edge",
+        "engine": "strata",
+        "port": 9931,
+        "tags": [],
+        "engineAvailable": engine_available(),
+    }
+
+
+def strata_profile():
+    return {
+        "id": "strata-ip",
+        "name": "Edge profile",
+        "server": "strata-edge",
+        "engine": "strata",
+        "engineAvailable": engine_available(),
+        "models": ["Qwen3-27B"],
+        "usedBy": [],
+    }
+
+
+def instance_profiles():
+    return INSTANCE_PROFILES + ([strata_profile()] if strata_on() else [])
+
 # Brief 89.1: a list row's `shadowCount` is the number of entries the page shows
 # for the profile, its models' rows plus its Shadows (the counts come from the
 # profile entries above and SHADOW_PRISTINE).
@@ -738,6 +782,7 @@ PROFILE_ENTRIES = {
         "Swift-Flash-Next-Draft": 1,
     },
     "office": {},
+    "strata-ip": {"Qwen3-27B": 2},
 }
 
 # The tags of a model profile (brief 31 A.12): the `tags` state of the stub sets
@@ -1898,7 +1943,7 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
             # Brief 67 SF.12: `failure=` gives the row its reason (BLs4's pair).
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
+            return self.json(200, [{"id": "default", "engine": STATE["instengine"], "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **failure_fields()}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.
@@ -1915,11 +1960,20 @@ class Handler(SimpleHTTPRequestHandler):
         # profiles the instance serves, with the words of its record.
         if p == "/api/instances/default/profiles/model":
             return self.json(200, INSTANCE_MODELS)
+        # Brief 98.B1 (GET /api/engines): llama.cpp, and Strata once it is installed
+        # (`engines=two`); `gone` lists llama.cpp alone.
+        if p == "/api/engines":
+            engines = [
+                {"id": "llama.cpp", "name": "llama.cpp", "version": "2.99.0", "backends": [{"name": "vulkan", "version": "1.4"}]}
+            ]
+            if STATE["engines"] == "two":
+                engines.append({"id": "strata", "name": "Strata", "version": "0.9.0", "backends": [{"name": "hip", "version": "6.4"}]})
+            return self.json(200, engines)
         if p == "/api/profiles/server":
             # Brief 16 17a: the pool list's page (`pool=long`) gains the widest
             # row the rule allows; every other state sees today's pool, so the
             # new-tag pill's suggestions are unchanged.
-            rows = SERVER_PROFILES + (
+            rows = SERVER_PROFILES + ([strata_server()] if strata_on() else []) + (
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
             rows = pool_rows(rows)
@@ -1942,7 +1996,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/names":
             if STATE["names"] == "failed":
                 return self.json(503, {"key": "client-unavailable", "args": []})
-            rows = SERVER_PROFILES + (
+            rows = SERVER_PROFILES + ([strata_server()] if strata_on() else []) + (
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
             models = {r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES}
@@ -1967,7 +2021,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, {"rows": []})
             return self.json(
                 200,
-                {"rows": [instance_profile_row(r) for r in pool_rows(INSTANCE_PROFILES)]},
+                {"rows": [instance_profile_row(r) for r in pool_rows(instance_profiles())]},
             )
         # Brief 26 slice IP6b (fe/briefs/api-contract.md IP4, the states
         # `instance-profile`, `instance-profile-add` and `instance-profile-remove`
@@ -1980,7 +2034,7 @@ class Handler(SimpleHTTPRequestHandler):
         # slashes; the model routes below have six.
         if p.startswith("/api/profiles/instance/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
-            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            row = next((r for r in instance_profiles() if r["id"] == pid), None)
             if row is None:
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}
@@ -2020,7 +2074,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
-            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            row = next((r for r in instance_profiles() if r["id"] == pid), None)
             shadow = shadow_of(pid, model)
             if row is None or (shadow is None and model not in profile_models(row)):
                 return self.json(
@@ -2069,6 +2123,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "revision": "rev-entry-2" if moved else "rev-entry",
                     "enabled": entry_enabled(pid, entry_id),
                     **({} if shadow is None else {"name": shadow["name"], "shadowOf": {"id": model, "name": model}}),
+                    **({"engine": "strata", "engineAvailable": engine_available()} if row.get("engine") == "strata" else {}),
                 },
             )
         # Brief 16 slice 17a: a server profile's own page. The document is
@@ -2079,6 +2134,8 @@ class Handler(SimpleHTTPRequestHandler):
         # page maps to server-profile-not-found.
         if p.startswith("/api/profiles/server/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
+            if pid == "strata-edge" and strata_on():
+                return self.json(200, dict(SERVER_DOC, engine="strata", engineAvailable=engine_available()))
             if pid == "default":
                 doc = dict(SERVER_DOC)
                 if STATE["devices"] == "pick":
@@ -2674,7 +2731,7 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith("/api/profiles/instance/") and p.endswith("/server"):
             parts = p.split("/")
             pid = unquote(parts[4])
-            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            row = next((r for r in instance_profiles() if r["id"] == pid), None)
             if row is None:
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}
@@ -2797,7 +2854,7 @@ class Handler(SimpleHTTPRequestHandler):
         # empty: the stub starts nothing.
         if p.startswith("/api/profiles/instance/") and p.endswith("/models"):
             pid = unquote(p.split("/")[4])
-            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            row = next((r for r in instance_profiles() if r["id"] == pid), None)
             if row is None:
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}
@@ -2906,7 +2963,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
-            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            row = next((r for r in instance_profiles() if r["id"] == pid), None)
             if row is None:
                 return self.json(
                     404, {"key": "no-instance-profile-named", "args": [pid]}

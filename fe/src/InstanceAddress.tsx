@@ -390,6 +390,22 @@ export function InstanceAddress({
       case 'invalid-port':
         fieldError(t('field-error-port'), 'port', 'port')
         return
+      // A Strata instance listens on one address (brief 98.9): its refusals
+      // name the Bind field.
+      case 'strata-one-address':
+        fieldError(
+          t('api-strata-one-address'),
+          'bind',
+          refusalMark(args, mode, rows, checked, savedNames),
+        )
+        return
+      case 'strata-bind-interface-absent':
+        fieldError(
+          t('api-strata-bind-interface-absent', ...args),
+          'bind',
+          refusalMark(args, mode, rows, checked, savedNames),
+        )
+        return
       case 'address-in-use':
         fieldError(t('api-address-in-use', ...args), 'port', 'port')
         return

@@ -1060,6 +1060,12 @@ tr:last-child td {
   display: none;
 }
 
+/* The engine line of a name cell (brief 98.7): its colour is the muted one, and
+   no rule above hides it at the wide widths. */
+.engine-line {
+  color: var(--muted);
+}
+
 /* The delete's confirm row keeps its muted lines (brief 48 designer review
    D1): the rule above hides the engine line of a name cell, and the confirm
    row's one td is a first child too, so the block's own muted lines would go

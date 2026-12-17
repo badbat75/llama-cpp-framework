@@ -91,10 +91,11 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
+import { engineName, LLAMA, useEngines } from './engines.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
-import { FieldError, Hint } from './Field.tsx'
+import { FieldError, FieldsOff, Hint } from './Field.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { rowsOf, type NotConvergedRow } from './unfit.ts'
@@ -178,6 +179,10 @@ type EntryDoc = {
   shadowOf: { id: string; name: string } | null
   /** The configuration's switch (brief 96): absent in a reply means enabled. */
   enabled: boolean
+  /** The engine of the entry's server profile, absent for llama.cpp (98.7). */
+  engine: string
+  /** False when the engine is no longer installed (98.10). */
+  engineAvailable: boolean
 }
 
 /** One row of the instance profile's record: a Shadow, with its name (88.6). */
@@ -220,6 +225,8 @@ function entryOf(body: unknown): EntryDoc | null {
     name: typeof body.name === 'string' ? body.name : '',
     shadowOf,
     enabled: body.enabled !== false,
+    engine: typeof body.engine === 'string' ? body.engine : LLAMA,
+    engineAvailable: body.engineAvailable !== false,
   }
 }
 
@@ -477,6 +484,7 @@ export default function InstanceProfileModelEntry({
   // and the model's. Until the first read answers, and when a name is unread, the
   // kind's heading stands for it, never an id (28 V2b.1, V2b.2).
   const names = useNames()
+  const engines = useEngines()
   const profileName = names.nameOf('instance', id)
   // A Shadow's entry carries its own name and its original's (88.19); an entry
   // without them (an older bff) is named from the store, as before.
@@ -599,6 +607,11 @@ export default function InstanceProfileModelEntry({
     return kept
   }
 
+  // The read's entry, once: null while it is awaited or is not an entry.
+  const loaded =
+    answer !== undefined && typeof answer === 'object' && 'doc' in answer
+      ? answer
+      : null
   return (
     <>
       <p className="model-profile-back">
@@ -610,6 +623,17 @@ export default function InstanceProfileModelEntry({
         </a>
       </p>
       <PageHeading text={modelShown} />
+      {loaded !== null && engines.showEngine(loaded.doc.engine) && (
+        <p className="muted">
+          {t('entry-engine', engines.engineName(loaded.doc.engine))}
+        </p>
+      )}
+      {loaded !== null && !loaded.doc.engineAvailable && (
+        <p className="notice">
+          <Icon name="triangle-alert" />
+          {t('entry-engine-unavailable', engineName(loaded.doc.engine))}
+        </p>
+      )}
       <p role="status">{statusWithNames('', entryUnread, names.reading)}</p>
       <NamesFailed unread={entryUnread} />
       {answer === undefined ||
@@ -2240,265 +2264,284 @@ function Content({
     setSwitching(false)
   }
 
+  // A configuration whose engine is not installed keeps its fields to read (98.10).
+  const frozen = doc.engineAvailable === false
   return (
-    <>
-      {/* The status slot before the Summary stays empty: the arrival notice of a
+    <FieldsOff.Provider value={frozen}>
+      <>
+        {/* The status slot before the Summary stays empty: the arrival notice of a
           copy is retired (brief 88, 88.18). */}
-      <div role="status" />
-      {/* 26.9: the summary line names the instance profile and the server
+        <div role="status" />
+        {/* 26.9: the summary line names the instance profile and the server
           profile, then the link to the model profile's own page. */}
-      <Summary
-        profile={profile}
-        profileName={profileName}
-        server={doc.server}
-        serverName={serverName}
-        originalName={modelName}
-      />
-      {loaded.name !== '' && (
-        // 91.1: the name clients select is a field of the form, under the summary.
+        <Summary
+          profile={profile}
+          profileName={profileName}
+          server={doc.server}
+          serverName={serverName}
+          originalName={modelName}
+        />
+        {loaded.name !== '' && (
+          // 91.1: the name clients select is a field of the form, under the summary.
+          <div className="field">
+            <div className="field-label">
+              <label htmlFor={nameId}>
+                {t('instance-profile-shadow-name')}
+              </label>
+            </div>
+            <div className="field-control">
+              <input
+                id={nameId}
+                type="text"
+                className="mono name-input"
+                disabled={frozen}
+                value={nameDraft}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoComplete="off"
+                readOnly={phase === 'saving'}
+                aria-disabled={phase === 'saving' || undefined}
+                aria-invalid={
+                  fields.errors.name === undefined ? undefined : true
+                }
+                aria-describedby={nameDescribedBy}
+                onChange={(e) => editName(e.target.value)}
+              />
+              <Hint
+                id={nameHintId}
+                text={t('instance-profile-entry-name-hint')}
+                open
+              />
+              {nameWarning !== undefined && (
+                <p id={nameWarnId} className="field-hint">
+                  {nameWarning}
+                </p>
+              )}
+              {fields.errors.name !== undefined && (
+                <FieldError id={nameErrId} text={fields.errors.name} />
+              )}
+            </div>
+          </div>
+        )}
+        {/* 96.14: the configuration's switch, after the name it selects the
+          configuration by, before the split sentence. */}
         <div className="field">
           <div className="field-label">
-            <label htmlFor={nameId}>{t('instance-profile-shadow-name')}</label>
+            <label htmlFor={switchId}>
+              {t('instance-profile-entry-enabled-label')}
+            </label>
           </div>
           <div className="field-control">
-            <input
-              id={nameId}
-              type="text"
-              className="mono name-input"
-              value={nameDraft}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              autoComplete="off"
-              readOnly={phase === 'saving'}
-              aria-disabled={phase === 'saving' || undefined}
-              aria-invalid={fields.errors.name === undefined ? undefined : true}
-              aria-describedby={nameDescribedBy}
-              onChange={(e) => editName(e.target.value)}
-            />
-            <Hint
-              id={nameHintId}
-              text={t('instance-profile-entry-name-hint')}
-              open
-            />
-            {nameWarning !== undefined && (
-              <p id={nameWarnId} className="field-hint">
-                {nameWarning}
-              </p>
-            )}
-            {fields.errors.name !== undefined && (
-              <FieldError id={nameErrId} text={fields.errors.name} />
+            <span className="check">
+              <input
+                id={switchId}
+                type="checkbox"
+                role="switch"
+                aria-label={t(
+                  'instance-profile-model-enabled-switch',
+                  loaded.name || modelName,
+                )}
+                checked={on}
+                aria-disabled={switching || undefined}
+                aria-describedby={`${switchId}-state ${switchId}-hint ${switchId}-note`}
+                onChange={(e) => void toggle(e.target.checked)}
+              />
+              <span id={`${switchId}-state`} aria-hidden="true">
+                {on
+                  ? t('instance-profile-model-enabled-on')
+                  : t('instance-profile-model-enabled-off')}
+              </span>
+            </span>
+            <p id={`${switchId}-hint`} className="field-hint">
+              {t('instance-profile-model-enabled-hint')}
+            </p>
+            <p id={`${switchId}-note`} className="field-hint">
+              {t('instance-profile-entry-enabled-note')}
+            </p>
+            <p role="status">{switchStatus}</p>
+            {switchOffer.ids.length > 0 && (
+              <RestartOffer
+                ids={switchOffer.ids}
+                sent={switchOffer.sent}
+                nameOf={nameOf}
+                renewals={renewals}
+                onChanged={onInstances}
+                onSent={switchOffer.sentOne}
+                onSignIn={(control) => {
+                  offerControl.current = control
+                  askSignIn.open()
+                }}
+              />
             )}
           </div>
         </div>
-      )}
-      {/* 96.14: the configuration's switch, after the name it selects the
-          configuration by, before the split sentence. */}
-      <div className="field">
-        <div className="field-label">
-          <label htmlFor={switchId}>
-            {t('instance-profile-entry-enabled-label')}
-          </label>
-        </div>
-        <div className="field-control">
-          <span className="check">
-            <input
-              id={switchId}
-              type="checkbox"
-              role="switch"
-              aria-label={t(
-                'instance-profile-model-enabled-switch',
-                loaded.name || modelName,
-              )}
-              checked={on}
-              aria-disabled={switching || undefined}
-              aria-describedby={`${switchId}-state ${switchId}-hint ${switchId}-note`}
-              onChange={(e) => void toggle(e.target.checked)}
-            />
-            <span id={`${switchId}-state`} aria-hidden="true">
-              {on
-                ? t('instance-profile-model-enabled-on')
-                : t('instance-profile-model-enabled-off')}
-            </span>
-          </span>
-          <p id={`${switchId}-hint`} className="field-hint">
-            {t('instance-profile-model-enabled-hint')}
-          </p>
-          <p id={`${switchId}-note`} className="field-hint">
-            {t('instance-profile-entry-enabled-note')}
-          </p>
-          <p role="status">{switchStatus}</p>
-          {switchOffer.ids.length > 0 && (
-            <RestartOffer
-              ids={switchOffer.ids}
-              sent={switchOffer.sent}
-              nameOf={nameOf}
-              renewals={renewals}
-              onChanged={onInstances}
-              onSent={switchOffer.sentOne}
-              onSignIn={(control) => {
-                offerControl.current = control
-                askSignIn.open()
-              }}
-            />
-          )}
-        </div>
-      </div>
-      {/* 85.3: the paragraph says what this page sets and what the model
+        {/* 85.3: the paragraph says what this page sets and what the model
           profile holds, and duplicates the entry from the instance profile.
           Nothing while the first names read is awaited (28 V2a.3). */}
-      {names.names !== null && (
-        <p id="instance-profile-entry-split">
-          <Sentence
-            text={t('instance-profile-entry-split')}
-            link={
-              modelName === '' ? null : (
-                <a href={modelProfileHref(originalId)}>{modelName}</a>
-              )
-            }
-          />{' '}
-          <Sentence
-            text={t('instance-profile-entry-duplicate-hint')}
-            link={
-              profileName === '' ? null : (
-                <a href={instanceProfileHref(profile)}>{profileName}</a>
-              )
-            }
-          />
-        </p>
-      )}
-      <section>
-        <h2 className="visually-hidden">{t('model-profile-settings-title')}</h2>
-        {dropped && (
-          <p role="alert" className="alert">
-            {t('server-edits-dropped')}
+        {names.names !== null && (
+          <p id="instance-profile-entry-split">
+            <Sentence
+              text={t('instance-profile-entry-split')}
+              link={
+                modelName === '' ? null : (
+                  <a href={modelProfileHref(originalId)}>{modelName}</a>
+                )
+              }
+            />{' '}
+            <Sentence
+              text={t('instance-profile-entry-duplicate-hint')}
+              link={
+                profileName === '' ? null : (
+                  <a href={instanceProfileHref(profile)}>{profileName}</a>
+                )
+              }
+            />
           </p>
         )}
-        {/* 86.28: the control is drawn only when another entry is listed. */}
-        {others.length > 0 && (
-          <CopyControl
-            base={fid}
-            options={others.map((row) => ({
-              id: row.id,
-              name: copyNameOf(row),
-            }))}
-            picked={picked}
-            dirty={dirty}
-            open={copyPanel.open}
-            busy={copyPanel.busy}
-            status={copyPanel.status}
-            signIn={copyPanel.signIn}
-            done={copyPanel.done}
-            onOpen={copyOpen}
-            onClose={copyClose}
-            onPick={(id) => setCopyPanel((c) => ({ ...c, pick: id }))}
-            onReplace={() => void copyReplace()}
-            onSignIn={copySignIn}
-          />
-        )}
-        {/* The jump list of the cards the page draws: a list of buttons that
+        <section>
+          <h2 className="visually-hidden">
+            {t('model-profile-settings-title')}
+          </h2>
+          {dropped && (
+            <p role="alert" className="alert">
+              {t('server-edits-dropped')}
+            </p>
+          )}
+          {/* 86.28: the control is drawn only when another entry is listed. */}
+          {others.length > 0 && (
+            <CopyControl
+              base={fid}
+              options={others.map((row) => ({
+                id: row.id,
+                name: copyNameOf(row),
+              }))}
+              picked={picked}
+              dirty={dirty}
+              open={copyPanel.open}
+              busy={copyPanel.busy}
+              status={copyPanel.status}
+              signIn={copyPanel.signIn}
+              done={copyPanel.done}
+              onOpen={copyOpen}
+              onClose={copyClose}
+              onPick={(id) => setCopyPanel((c) => ({ ...c, pick: id }))}
+              onReplace={() => void copyReplace()}
+              onSignIn={copySignIn}
+            />
+          )}
+          {/* The jump list of the cards the page draws: a list of buttons that
             move the focus to a card's heading, opened below 1280 px by its
             disclosure (H10). */}
-        <nav
-          className="jump"
-          aria-labelledby="instance-profile-entry-jump-label"
-        >
-          <p id="instance-profile-entry-jump-label" className="jump-label">
-            {t('model-profile-jump-label')}
-          </p>
-          <button
-            type="button"
-            id="instance-profile-entry-jump-toggle"
-            className="jump-toggle secondary"
-            aria-controls="instance-profile-entry-jump-list"
-            aria-expanded={jumpOpen}
-            onClick={(e) => {
-              e.currentTarget.focus()
-              setJumpOpen((open) => !open)
-            }}
+          <nav
+            className="jump"
+            aria-labelledby="instance-profile-entry-jump-label"
           >
-            {t('model-profile-jump-label')}
-            <Icon name="chevron-down" />
-          </button>
-          <ul
-            id="instance-profile-entry-jump-list"
-            className={jumpOpen ? undefined : 'collapsed'}
-          >
-            {cardJumps().map(({ id, title }) => (
-              <li key={title}>
-                <button type="button" onClick={() => jump(id)}>
-                  {title}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <CardControls memory={memory} />
-        <EntryCards
-          cards={memory}
-          changes={changes}
-          elsewhere={{ fresh: clashes, onUse: useElsewhere }}
-          values={shownValues}
-          loaded={loadedValues}
-          onEdit={edit}
-          boxed={boxed}
-          onTick={tickBoxed}
-          onBoxText={textBoxed}
-          errors={fields.errors}
-          gpu={gpu}
-          tensor={tensor}
-          devicesOf={serverName}
-          gpuCommon={gpuCommon}
-        />
-        <SaveBar
-          bar={bar}
-          status={status}
-          alert={alerts.alert}
-          dirty={dirty && !rebasing}
-          saving={phase === 'saving'}
-          reloadId={reloadId}
-          onReload={
-            alerts.alert?.action === 'reload' ? askReload.press : undefined
-          }
-          signInId={signInId}
-          onSignIn={
-            alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
-          }
-          saveId={saveId}
-          onDiscard={discard}
-          onSave={save}
-          restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
-        >
-          {/* 26.12: the restart the save left to make, a row of the bar under
+            <p id="instance-profile-entry-jump-label" className="jump-label">
+              {t('model-profile-jump-label')}
+            </p>
+            <button
+              type="button"
+              id="instance-profile-entry-jump-toggle"
+              className="jump-toggle secondary"
+              aria-controls="instance-profile-entry-jump-list"
+              aria-expanded={jumpOpen}
+              onClick={(e) => {
+                e.currentTarget.focus()
+                setJumpOpen((open) => !open)
+              }}
+            >
+              {t('model-profile-jump-label')}
+              <Icon name="chevron-down" />
+            </button>
+            <ul
+              id="instance-profile-entry-jump-list"
+              className={jumpOpen ? undefined : 'collapsed'}
+            >
+              {cardJumps().map(({ id, title }) => (
+                <li key={title}>
+                  <button type="button" onClick={() => jump(id)}>
+                    {title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <CardControls memory={memory} />
+          <EntryCards
+            cards={memory}
+            changes={changes}
+            elsewhere={{ fresh: clashes, onUse: useElsewhere }}
+            values={shownValues}
+            loaded={loadedValues}
+            onEdit={edit}
+            boxed={boxed}
+            onTick={tickBoxed}
+            onBoxText={textBoxed}
+            errors={fields.errors}
+            gpu={gpu}
+            tensor={tensor}
+            devicesOf={serverName}
+            gpuCommon={gpuCommon}
+          />
+          {frozen ? null : (
+            <SaveBar
+              bar={bar}
+              status={status}
+              alert={alerts.alert}
+              dirty={dirty && !rebasing}
+              saving={phase === 'saving'}
+              reloadId={reloadId}
+              onReload={
+                alerts.alert?.action === 'reload' ? askReload.press : undefined
+              }
+              signInId={signInId}
+              onSignIn={
+                alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
+              }
+              saveId={saveId}
+              onDiscard={discard}
+              onSave={save}
+              restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
+            >
+              {/* 26.12: the restart the save left to make, a row of the bar under
               its buttons. An edit answers it, as it answers the status line;
               56 RO.5 keeps it across an edit while it is mid-flight, and 56
               RO.3 lets it leave one paragraph once every instance has
               restarted. */}
-          {phase.startsWith('saved') && (
-            <NotConvergedBar rows={unfit} nameOf={nameOf} />
+              {phase.startsWith('saved') && (
+                <NotConvergedBar rows={unfit} nameOf={nameOf} />
+              )}
+              {!dirty && offer.ids.length > 0 && (
+                <RestartOffer
+                  ids={offer.ids}
+                  sent={offer.sent}
+                  nameOf={nameOf}
+                  renewals={renewals}
+                  onChanged={onInstances}
+                  onSent={offer.sentOne}
+                  onSignIn={(control) => {
+                    offerControl.current = control
+                    askSignIn.open()
+                  }}
+                />
+              )}
+            </SaveBar>
           )}
-          {!dirty && offer.ids.length > 0 && (
-            <RestartOffer
-              ids={offer.ids}
-              sent={offer.sent}
-              nameOf={nameOf}
-              renewals={renewals}
-              onChanged={onInstances}
-              onSent={offer.sentOne}
-              onSignIn={(control) => {
-                offerControl.current = control
-                askSignIn.open()
-              }}
-            />
-          )}
-        </SaveBar>
-      </section>
-      {askReload.asking && (
-        <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
-      )}
-      {askSignIn.asking && (
-        <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
-      )}
-    </>
+        </section>
+        {askReload.asking && (
+          <DiscardDialog
+            onKeep={askReload.keep}
+            onDiscard={askReload.confirm}
+          />
+        )}
+        {askSignIn.asking && (
+          <SignInDialog
+            onSignedIn={signedIn}
+            onClose={() => askSignIn.close()}
+          />
+        )}
+      </>
+    </FieldsOff.Provider>
   )
 }

@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { Hint } from './Field.tsx'
+import { LLAMA } from './engines.ts'
 import { readInstanceProfileIds, type ProfileIds } from './Instances.tsx'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
@@ -116,6 +117,7 @@ async function writeSwitch(
 export function InstanceProfileSection({
   id,
   fieldId,
+  engine,
   current,
   renewals,
   runs,
@@ -128,6 +130,8 @@ export function InstanceProfileSection({
   nameOf: (id: string) => string
   /** The ids of the section's controls, as the page gives them. */
   fieldId: string
+  /** The instance's engine: the select lists the profiles of that engine (98.8). */
+  engine: string
   /** The instance profile the record names now, from the page's list. */
   current: string | null
   /** The page's sign-ins: each one reads the pool again. */
@@ -196,7 +200,10 @@ export function InstanceProfileSection({
   // The profile the instance runs now (90.5).
   const running =
     written !== null && written.was === current ? written.profile : current
-  const listed = pool !== undefined && 'ids' in pool ? pool.ids : []
+  const listed =
+    pool !== undefined && 'ids' in pool
+      ? pool.ids.filter((one) => (pool.engines[one] ?? LLAMA) === engine)
+      : []
   const runsListed = running !== null && listed.includes(running)
   const others = listed.filter((one) => one !== running && nameOf(one) !== null)
   // The select is drawn whenever it would hold an option: the running profile

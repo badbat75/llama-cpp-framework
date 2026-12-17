@@ -25,6 +25,7 @@ import { interfacesIn } from './BindChoice.tsx'
 import Dialog from './Dialog.tsx'
 import { readGpuRead, type GpuRead } from './GpuSplit.tsx'
 import { Icon } from './Icon.tsx'
+import { engineName, LLAMA, useEngines } from './engines.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain } from './ReadAgain.tsx'
 import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
@@ -139,6 +140,7 @@ export default function ServerProfilePage({
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
   // The names of the instance profiles the Used by row names (28 V2b.3).
   const names = useNames()
+  const engines = useEngines()
   // Raised by the bar's Reload: `reads` starts the read again, `asked` holds the
   // profile the read was asked for.
   const [reads, setReads] = useState(0)
@@ -653,6 +655,14 @@ export default function ServerProfilePage({
       <Back />
       <PageHeading text={shown} actions={edit.pencil} />
       {edit.block}
+      {read !== null && engines.showEngine(read.doc.engine ?? LLAMA) && (
+        <p className="muted">
+          {t(
+            'server-profile-engine',
+            engines.engineName(read.doc.engine ?? LLAMA),
+          )}
+        </p>
+      )}
       {/* The names-failed line is always in the page, so its words land in a
           node that was already there (28 V2b.2). */}
       <p role="status" id="server-profile-names-status">
@@ -931,25 +941,36 @@ function Body({
       return <p>{t('server-load-failed')}</p>
     }
     return (
-      <ServerForm
-        id={id}
-        doc={answer.doc}
-        renewals={renewals}
-        renames={renames}
-        runs={NO_RUNS}
-        pageDelete={pageDelete}
-        onDirty={onDirty}
-        onReload={onReload}
-        onRenewed={onRenewed}
-        nameOf={nameOf}
-        onInstances={onInstances}
-        devices={devices}
-        devicesReading={devicesReading}
-        onReadDevices={onReadDevices}
-        ifaces={ifaces}
-        ifacesReading={ifacesReading}
-        onReadIfaces={onReadIfaces}
-      />
+      <>
+        {answer.doc.engineAvailable === false && (
+          <p className="notice">
+            <Icon name="triangle-alert" />
+            {t(
+              'server-profile-engine-unavailable',
+              engineName(answer.doc.engine ?? LLAMA),
+            )}
+          </p>
+        )}
+        <ServerForm
+          id={id}
+          doc={answer.doc}
+          renewals={renewals}
+          renames={renames}
+          runs={NO_RUNS}
+          pageDelete={pageDelete}
+          onDirty={onDirty}
+          onReload={onReload}
+          onRenewed={onRenewed}
+          nameOf={nameOf}
+          onInstances={onInstances}
+          devices={devices}
+          devicesReading={devicesReading}
+          onReadDevices={onReadDevices}
+          ifaces={ifaces}
+          ifacesReading={ifacesReading}
+          onReadIfaces={onReadIfaces}
+        />
+      </>
     )
   }
   return (

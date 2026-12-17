@@ -3,7 +3,14 @@
 // error. The form owns the values; a field only shows them and reports
 // changes. Each field's elements take their ids from `id`: the main control
 // `<id>-control`, the default box `<id>-box`, the rows `<id>-row-<n>`.
-import { Fragment, useState, type AriaAttributes, type ReactNode } from 'react'
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useState,
+  type AriaAttributes,
+  type ReactNode,
+} from 'react'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
 
@@ -361,12 +368,22 @@ export function GroupField({
   )
 }
 
+/** Every control drawn under it is disabled (brief 98.10: a profile whose engine
+ * is not installed keeps its fields to read). */
+export const FieldsOff = createContext(false)
+
+/** The `disabled` a control draws: its own, or the form's off (98.10). */
+export function useFieldsOff(disabled: boolean | undefined): boolean {
+  const off = useContext(FieldsOff)
+  return disabled === true || off
+}
+
 /** A checkbox with its text. */
 export function Check({
   id,
   text,
   checked,
-  disabled,
+  disabled: disabledProp,
   inactive,
   onChange,
   aria,
@@ -381,6 +398,7 @@ export function Check({
   onChange: (checked: boolean) => void
   aria?: AriaAttributes
 }) {
+  const disabled = useFieldsOff(disabledProp)
   return (
     <label className="check">
       <input
@@ -452,7 +470,7 @@ export function DefaultBoxField({
   numeric = false,
   unit,
   range,
-  disabled,
+  disabled: disabledProp,
   elsewhere,
   after,
   sectionNoteId,
@@ -480,6 +498,7 @@ export function DefaultBoxField({
   onTick: (ticked: boolean) => void
   onText: (text: string) => void
 }) {
+  const disabled = useFieldsOff(disabledProp)
   const unitId = unit === undefined ? undefined : `${id}-unit`
   // 19 G.13: the number the slider read last, so a text that is no number
   // leaves it where it stands. Kept as the field renders, the way the GPU row
@@ -585,6 +604,7 @@ export function SecretField({
   onText: (text: string) => void
 }) {
   const [shown, setShown] = useState(false)
+  const off = useContext(FieldsOff)
   return (
     <GroupField
       id={id}
@@ -607,7 +627,7 @@ export function SecretField({
         autoComplete="off"
         aria-labelledby={`${id}-label`}
         value={value}
-        disabled={ticked}
+        disabled={ticked || off}
         onChange={(e) => onText(e.target.value)}
         {...describes(id, {
           error,
@@ -618,7 +638,7 @@ export function SecretField({
         type="button"
         className="secondary"
         aria-pressed={shown}
-        disabled={ticked}
+        disabled={ticked || off}
         onClick={() => setShown((s) => !s)}
       >
         {t('field-show')}
@@ -638,7 +658,7 @@ export function CheckboxField({
   elsewhere,
   toggle,
   checked,
-  disabled,
+  disabled: disabledProp,
   inactive,
   hinted,
   note,
@@ -665,6 +685,7 @@ export function CheckboxField({
   onChange: (checked: boolean) => void
   children?: ReactNode
 }) {
+  const disabled = useFieldsOff(disabledProp)
   return (
     <GroupField
       id={id}
@@ -715,7 +736,7 @@ export function TextField({
   value,
   placeholder,
   unit,
-  disabled,
+  disabled: disabledProp,
   elsewhere,
   decimal,
   note,
@@ -740,6 +761,7 @@ export function TextField({
    * it (21 T.10's Rules as text). */
   onApply?: () => void
 }) {
+  const disabled = useFieldsOff(disabledProp)
   const unitId = unit === undefined ? undefined : `${id}-unit`
   return (
     <LabelField
@@ -800,7 +822,7 @@ export function SelectField({
   elsewhere,
   options,
   value,
-  disabled,
+  disabled: disabledProp,
   onChange,
 }: Common & {
   options: { value: string; text: string }[]
@@ -814,6 +836,7 @@ export function SelectField({
    * sees a false, only a value set from outside the list. */
   onChange: (value: string, picked: boolean) => void
 }) {
+  const disabled = useFieldsOff(disabledProp)
   return (
     <LabelField
       id={id}

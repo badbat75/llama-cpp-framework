@@ -137,6 +137,17 @@ key where the key names one (the rule of every other 422).
   New model profile open with the radio (Strata checked on the second), the server profiles list and the instance
   profiles list with a Strata row. The stub also needs one Strata server profile, model profile, instance profile and
   configuration with the documents of 98b to 98d.
+  Review finding (2026-12-17), 98.7 not met at 1280 px: `fe/src/index.css` 885 and 1058 hide `td:first-child .muted`
+  of the server and instance profile lists where a Tags or count column shows, so the engine line (and the "(not
+  available)" mark of 98.10) is invisible at wide widths. Give the engine span its own class that the hiding rules do
+  not match, and pin a wide-width state in `check.js` (the span's computed `display` is not `none` at 1280).
+  Review of S7wa (2026-12-17): `fe/ux/stub.py` has no `/api/engines` route, so every create form of the run drew
+  the `engines-unread` line and no radio; the stub still needs the route (llama.cpp and strata, strata with a
+  backend), and `check.js` these states: New server profile and New model profile with the radio, each with Strata
+  checked; the instance profile and instance creates with two engines (suffix in the selects); the server profiles and
+  instance profiles lists with a Strata row and a "not installed" row; a Strata server profile page and a
+  configuration page, one with `engineAvailable: false` (Notice, frozen form, no Save bar); a Strata instance page
+  (gateway note); each at 1280 and 320 px, light and dark, and one at 200 % text.
 
 ## 3. Strings (`fe/src/strings/en_US.json`)
 

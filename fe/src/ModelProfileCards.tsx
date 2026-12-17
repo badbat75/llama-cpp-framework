@@ -52,6 +52,7 @@ import {
   HintToggle,
   SelectField,
   TextField,
+  FieldsOff,
 } from './Field.tsx'
 import {
   GpuFieldset,
@@ -3119,6 +3120,7 @@ function NgramField({
   gate?: GroupGate
   refused?: string
 }) {
+  const off = useContext(FieldsOff)
   const ngram = useContext(NgramContext)
   const checked = ngram?.on(row.type) === true
   const changed = fieldChanged(row, changes)
@@ -3135,6 +3137,7 @@ function NgramField({
     <label className="check">
       <input
         type="checkbox"
+        disabled={off}
         id={`${fieldId(row.key)}-control`}
         checked={checked}
         onChange={() => ngram?.tick(row.type)}

@@ -22,6 +22,7 @@ import Card from './Card.tsx'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
+  FieldsOff,
   ChangedText,
   CheckboxField,
   DefaultBoxField,
@@ -65,6 +66,10 @@ export type ServerDoc = {
   interfaces: { value: string; label: string }[]
   /** The keys the bff did not send to this session (2.8). */
   withheld?: unknown
+  /** The profile's engine, absent for llama.cpp (brief 98.7). */
+  engine?: string
+  /** False when the engine is no longer installed (brief 98.10). */
+  engineAvailable?: boolean
 }
 
 /** Whether the bff withheld the API key from this session (27a). */
@@ -1090,8 +1095,10 @@ export default function ServerForm({
     edit('Devices', { ...v.Devices, ids: on ? [...ids, id] : ids })
   }
 
+  // A profile whose engine is not installed keeps its fields to read (98.10).
+  const frozen = doc.engineAvailable === false
   return (
-    <>
+    <FieldsOff.Provider value={frozen}>
       <CardControls memory={memory} />
       <Card title={t('server-network')} {...folding('network')}>
         <DefaultBoxField
@@ -1137,6 +1144,7 @@ export default function ServerForm({
             <p id={`${fid}-Devices-status`} role="status" className="muted">
               {devicesLine}
             </p>
+            {/* Read again stays enabled on a frozen form: a read changes nothing. */}
             {probe === null ? (
               <button
                 type="button"
@@ -1158,6 +1166,7 @@ export default function ServerForm({
                   <label className="check">
                     <input
                       type="radio"
+                      disabled={frozen}
                       name={`${fid}-Devices`}
                       id={`${fid}-Devices-${one.mode}`}
                       checked={v.Devices.mode === one.mode}
@@ -1174,6 +1183,7 @@ export default function ServerForm({
                           <label className="check">
                             <input
                               type="checkbox"
+                              disabled={frozen}
                               id={`${fid}-Devices-row-${rows.indexOf(row)}`}
                               aria-invalid={devicesPick ? 'true' : undefined}
                               aria-describedby={
@@ -1424,6 +1434,7 @@ export default function ServerForm({
                         <label className="check">
                           <input
                             type="radio"
+                            disabled={frozen}
                             name={`${fid}-NcclSocketIfname`}
                             id={
                               checked
@@ -1506,62 +1517,87 @@ export default function ServerForm({
           over the end of the form. 22 D4.30 with L2.A2 orders its group
           Discard, Save changes, Delete; 22 D4.11 keeps the confirm in the bar,
           so it outlives the cards and the bar grows for it. */}
-      <SaveBar
-        bar={bar}
-        status={status}
-        alert={alerts.alert}
-        dirty={dirty}
-        saving={phase === 'saving'}
-        reloadId={`${fid}-reload`}
-        onReload={
-          alerts.alert?.action === 'reload' ? askReload.press : undefined
-        }
-        signInId={signInId}
-        onSignIn={
-          alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
-        }
-        saveId={saveId}
-        onDiscard={discard}
-        onSave={save}
-        deleteId={pageDelete?.id}
-        deleteLabel={pageDelete?.label}
-        onDelete={pageDelete?.onOpen}
-        deleteDisabled={pageDelete?.disabled}
-        deleteExpanded={pageDelete?.expanded}
-        deleteHint={pageDelete?.reason}
-        deleteReasonId={pageDelete?.reasonId}
-        restartNames={offer.pending.map((one) => nameOf(one)).join(', ')}
-      >
-        {phase.startsWith('saved') && (
-          <NotConvergedBar rows={unfit} nameOf={nameOf} />
-        )}
-        {/* 16 17d.3a: the restart the save left to make, a row of the bar under
+      {frozen ? (
+        <FrozenDelete pageDelete={pageDelete} />
+      ) : (
+        <SaveBar
+          bar={bar}
+          status={status}
+          alert={alerts.alert}
+          dirty={dirty}
+          saving={phase === 'saving'}
+          reloadId={`${fid}-reload`}
+          onReload={
+            alerts.alert?.action === 'reload' ? askReload.press : undefined
+          }
+          signInId={signInId}
+          onSignIn={
+            alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
+          }
+          saveId={saveId}
+          onDiscard={discard}
+          onSave={save}
+          deleteId={pageDelete?.id}
+          deleteLabel={pageDelete?.label}
+          onDelete={pageDelete?.onOpen}
+          deleteDisabled={pageDelete?.disabled}
+          deleteExpanded={pageDelete?.expanded}
+          deleteHint={pageDelete?.reason}
+          deleteReasonId={pageDelete?.reasonId}
+          restartNames={offer.pending.map((one) => nameOf(one)).join(', ')}
+        >
+          {phase.startsWith('saved') && (
+            <NotConvergedBar rows={unfit} nameOf={nameOf} />
+          )}
+          {/* 16 17d.3a: the restart the save left to make, a row of the bar under
             its buttons, the bar being sticky so the offer stays in reach. An
             edit answers it, as it answers the status line; 56 RO.5 keeps it
             across an edit while it is mid-flight, and 56 RO.3 lets it leave
             one paragraph once every instance has restarted. */}
-        {!dirty && offer.ids.length > 0 && (
-          <RestartOffer
-            ids={offer.ids}
-            sent={offer.sent}
-            nameOf={nameOf}
-            renewals={renewals}
-            onChanged={onInstances}
-            onSent={offer.sentOne}
-            onSignIn={(control) => {
-              offerControl.current = control
-              askSignIn.open()
-            }}
-          />
-        )}
-        {pageDelete?.children}
-      </SaveBar>
+          {!dirty && offer.ids.length > 0 && (
+            <RestartOffer
+              ids={offer.ids}
+              sent={offer.sent}
+              nameOf={nameOf}
+              renewals={renewals}
+              onChanged={onInstances}
+              onSent={offer.sentOne}
+              onSignIn={(control) => {
+                offerControl.current = control
+                askSignIn.open()
+              }}
+            />
+          )}
+          {pageDelete?.children}
+        </SaveBar>
+      )}
       {askReload.asking && (
         <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
       )}
       {askSignIn.asking && (
         <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
       )}
-    </>
+    </FieldsOff.Provider>
+  )
+}
+
+/** The Delete of a profile whose engine is not installed (98.10): the bar's
+ * Save is not drawn, the Delete and its confirm are. */
+function FrozenDelete({ pageDelete }: { pageDelete?: PageDelete }) {
+  if (pageDelete === undefined) return null
+  return (
+    <div className="save-actions">
+      <button
+        id={pageDelete.id}
+        type="button"
+        className="secondary save-bar-delete"
+        aria-disabled={pageDelete.disabled ? 'true' : undefined}
+        aria-expanded={pageDelete.expanded ? 'true' : 'false'}
+        onClick={pageDelete.disabled ? undefined : pageDelete.onOpen}
+      >
+        {pageDelete.label}
+      </button>
+      {pageDelete.children}
+    </div>
   )
 }

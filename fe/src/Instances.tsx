@@ -26,6 +26,7 @@ import { Icon } from './Icon.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { reasonOf, type Reason } from './unfit.ts'
 import { instanceHref } from './route.ts'
+import { engineLabel, LLAMA, useEngines } from './engines.ts'
 import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import {
@@ -1029,6 +1030,8 @@ export type PoolRow = {
   id: string
   port: number | null
   instance: string | null
+  /** The engine the profile runs on (98.B3; llama.cpp when the reply names none). */
+  engine: string
 }
 
 /** The pool the form's select lists: the rows, or the words of a read that
@@ -1043,13 +1046,14 @@ export function poolRows(body: unknown): PoolRow[] {
   const rows: PoolRow[] = []
   for (const item of body) {
     if (typeof item !== 'object' || item === null) continue
-    const { id, port, instance } = item as Record<string, unknown>
+    const { id, port, instance, engine } = item as Record<string, unknown>
     if (typeof id !== 'string' || id === '') continue
     rows.push({
       id,
       port: typeof port === 'number' ? port : null,
       instance:
         typeof instance === 'string' && instance !== '' ? instance : null,
+      engine: typeof engine === 'string' ? engine : LLAMA,
     })
   }
   return rows
@@ -1083,7 +1087,12 @@ export async function readPool(): Promise<Pool> {
  * words of a read that failed with the Sign in when it says the session is
  * gone. */
 export type ProfileIds =
-  | { ids: string[]; names: Record<string, string> }
+  | {
+      ids: string[]
+      names: Record<string, string>
+      /** Each profile's engine, the engine of its server profile (98.B3). */
+      engines: Record<string, string>
+    }
   | { failed: string; signIn: boolean }
 
 /** `GET /api/profiles/instance` as a list of ids. */
@@ -1110,15 +1119,22 @@ export async function readInstanceProfileIds(): Promise<ProfileIds> {
       }
     const ids: string[] = []
     const names: Record<string, string> = {}
+    const engines: Record<string, string> = {}
     for (const row of (body as { rows: unknown[] }).rows) {
       const fields = typeof row === 'object' && row !== null ? row : {}
-      const { id, name } = fields as { id?: unknown; name?: unknown }
+      const { id, name, engine } = fields as {
+        id?: unknown
+        name?: unknown
+        engine?: unknown
+      }
       if (typeof id === 'string' && id !== '') ids.push(id)
       // A row with no string name is not offered: a null name could not be read
       // (28 V2b.3), and no row is offered by its id.
       if (typeof id === 'string' && typeof name === 'string') names[id] = name
+      if (typeof id === 'string')
+        engines[id] = typeof engine === 'string' ? engine : LLAMA
     }
-    return { ids, names }
+    return { ids, names, engines }
   } catch {
     return { failed: t('instance-profiles-failed'), signIn: false }
   }
@@ -1284,10 +1300,22 @@ function CreateForm({
 
   /** Every instance profile with a name, in the pool's order (26.15: no "free"
    * rule). A profile whose name could not be read is not offered (28 V2b.3). */
+  const engines = useEngines()
   const options =
     pool !== undefined && 'ids' in pool
       ? pool.ids.flatMap((one) =>
-          one in pool.names ? [{ id: one, name: pool.names[one] ?? one }] : [],
+          one in pool.names
+            ? [
+                {
+                  id: one,
+                  name: engineLabel(
+                    engines,
+                    pool.names[one] ?? one,
+                    pool.engines[one] ?? LLAMA,
+                  ),
+                },
+              ]
+            : [],
         )
       : []
   /** Nothing to pick: the select is not there, so Create cannot act. */
@@ -1319,6 +1347,11 @@ function CreateForm({
     setSending(true)
     setAlert(null)
     setStatus(t('create-creating'))
+    // The instance takes the engine of the profile picked (98.6).
+    const engine =
+      pool !== undefined && 'engines' in pool
+        ? (pool.engines[instanceProfile] ?? LLAMA)
+        : LLAMA
     let answer: Reply | undefined
     try {
       answer = await call('/api/instances', {
@@ -1326,8 +1359,8 @@ function CreateForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           trimmed === ''
-            ? { engine: 'llama.cpp', instanceProfile }
-            : { engine: 'llama.cpp', instanceProfile, label: trimmed },
+            ? { engine, instanceProfile }
+            : { engine, instanceProfile, label: trimmed },
         ),
       })
     } catch {

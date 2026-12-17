@@ -8,8 +8,13 @@
 // radios; every save sends null for the held key, and a picked file is sent
 // with the same nulls. The hook owns what a picker holds and what it sends;
 // the page owns the save. Every text is in strings/en_US.json.
-import { useId, useState } from 'react'
-import { ChangedText, ElsewhereLine, type ElsewhereProp } from './Field.tsx'
+import { useContext, useId, useState } from 'react'
+import {
+  ChangedText,
+  ElsewhereLine,
+  FieldsOff,
+  type ElsewhereProp,
+} from './Field.tsx'
 import {
   ModelSourceFields,
   drafterKindOf,
@@ -313,6 +318,7 @@ export function OptionalPickerView({
   /** The alert's Sign in. */
   openSignIn: () => void
 }) {
+  const off = useContext(FieldsOff)
   const { ctl, ids, source } = picker
   // The line names the picker and sits in the field of the checked choice
   // (40 F.13, F.14): None in this group, the file field of ModelSourceFields.
@@ -321,6 +327,7 @@ export function OptionalPickerView({
     <label>
       <input
         type="radio"
+        disabled={off}
         id={radioId(ids, value)}
         name={`${ids.file}-source`}
         checked={source === value}

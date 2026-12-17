@@ -18,6 +18,8 @@ import {
 import Dialog from './Dialog.tsx'
 import { offerStart } from './DownloadPanel.tsx'
 import { Icon } from './Icon.tsx'
+import { EngineRadios, EnginesUnread } from './EngineChoice.tsx'
+import { LLAMA, STRATA, useEngines } from './engines.ts'
 import { type NameOf } from './Instances.tsx'
 import {
   CreateField,
@@ -75,6 +77,10 @@ function createRefusals(nameOf: NameOf): RefusalTable {
     field: (key) => (key === 'model-profile-name-taken' ? 'id' : undefined),
   }
 }
+
+/** The source of a new profile: a model file, a Hugging Face repo or a copy
+ * (llama.cpp), or an empty profile or a copy (Strata, brief 98.5). */
+type Source = 'file' | 'hf' | 'copy' | 'empty'
 
 /**
  * The list's add (22 C.1a): a `+` right after the note that belongs to the
@@ -199,8 +205,16 @@ function NewProfileForm({
   const quantId = `${uid}-quant`
   const copyId = `${uid}-copy`
   const [name, setName] = useState('')
-  const [source, setSource] = useState<'file' | 'hf' | 'copy'>('file')
+  const [source, setSource] = useState<Source>('file')
   const [from, setFrom] = useState('')
+  // The engine the profile is made for (98.3); llama.cpp until another is chosen.
+  const [engine, setEngine] = useState(LLAMA)
+  const engines = useEngines()
+  const strata = engine === STRATA
+  // A Strata profile starts empty or as a copy (98.5); its first choice says so.
+  const first: Source = strata ? 'empty' : 'file'
+  // The copy choice lists the profiles of the chosen engine only (98.4).
+  const copyRows = rows.filter((r) => r.engine === engine)
   const [errors, setErrors] = useState<{
     id?: string
     model?: string
@@ -245,9 +259,19 @@ function NewProfileForm({
     true,
   )
   /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
-  const chooseSource = (next: 'file' | 'hf' | 'copy') => {
+  const chooseSource = (next: Source) => {
     setSource(next)
     ctl.dropGated()
+  }
+  /** A new engine: the source is its first choice, the copy and its error go,
+   * the Name and the focus stay (98.4). */
+  const chooseEngine = (next: string) => {
+    setEngine(next)
+    setFrom('')
+    setErrors((prev) =>
+      prev.from === undefined ? prev : { ...prev, from: undefined },
+    )
+    chooseSource(next === STRATA ? 'empty' : 'file')
   }
   const { picked, text, hfPick } = ctl
 
@@ -281,7 +305,7 @@ function NewProfileForm({
     } else if (source === 'hf') {
       // Typed text is never a value: only a picked quant is (22 P.2, C.4).
       if (hfPick === null) next.hf = t('field-error-pick-quant')
-    } else if (from === '') {
+    } else if (source === 'copy' && from === '') {
       next.from = t('field-error-choose')
     }
     const field =
@@ -325,8 +349,13 @@ function NewProfileForm({
     setStatus(t('create-creating'))
     // create() sent the Hugging Face choice to its download, so only the file
     // and the copy reach here.
-    const body =
-      source === 'copy'
+    // A Strata profile names its engine (98.5); a llama.cpp one sends none.
+    if (strata) void engines.read()
+    const body = strata
+      ? source === 'copy'
+        ? { engine: STRATA, name: id, from }
+        : { engine: STRATA, name: id }
+      : source === 'copy'
         ? { name: id, from }
         : { name: id, values: { model: picked } }
     let answer: Reply | undefined
@@ -593,6 +622,7 @@ function NewProfileForm({
         }}
       >
         <h2 id={titleId}>{t('model-profiles-new-title')}</h2>
+        {engines.unread && <EnginesUnread onRead={engines.read} />}
         <p className="note">{t('model-profiles-new-note')}</p>
         <CreateField
           id={nameId}
@@ -623,6 +653,14 @@ function NewProfileForm({
                 })}
           />
         </CreateField>
+        {engines.ids.length >= 2 && (
+          <EngineRadios
+            id={uid}
+            ids={engines.ids}
+            engine={engine}
+            onEngine={chooseEngine}
+          />
+        )}
         <fieldset className="field" aria-labelledby={`${uid}-start-from`}>
           <legend>
             <span className="field-label" id={`${uid}-start-from`}>
@@ -635,22 +673,24 @@ function NewProfileForm({
                 id={fileRadioId}
                 type="radio"
                 name={`${uid}-source`}
-                checked={source === 'file'}
-                onChange={() => chooseSource('file')}
+                checked={source === first}
+                onChange={() => chooseSource(first)}
               />
-              {t('model-source-file')}
+              {strata ? t('model-source-defaults') : t('model-source-file')}
             </label>
-            <label htmlFor={hfRadioId}>
-              <input
-                id={hfRadioId}
-                type="radio"
-                name={`${uid}-source`}
-                checked={source === 'hf'}
-                onChange={() => chooseSource('hf')}
-              />
-              {t('model-source-hf')}
-            </label>
-            {rows.length > 0 && (
+            {!strata && (
+              <label htmlFor={hfRadioId}>
+                <input
+                  id={hfRadioId}
+                  type="radio"
+                  name={`${uid}-source`}
+                  checked={source === 'hf'}
+                  onChange={() => chooseSource('hf')}
+                />
+                {t('model-source-hf')}
+              </label>
+            )}
+            {copyRows.length > 0 && (
               <label htmlFor={copyRadioId}>
                 <input
                   id={copyRadioId}
@@ -664,37 +704,40 @@ function NewProfileForm({
             )}
           </div>
         </fieldset>
-        <ModelSourceFields
-          ctl={ctl}
-          source={source === 'copy' ? null : source}
-          errors={errors}
-          hfHint={t('model-profile-hf-download-hint')}
-          sidecarLines={
-            mmprojFile === null && drafterSidecar === null
-              ? undefined
-              : {
-                  mmproj:
-                    mmprojFile === null
-                      ? undefined
-                      : t('download-with-mmproj', mmprojFile),
-                  drafter:
-                    drafterSidecar === null
-                      ? undefined
-                      : t(
-                          'download-with-drafter',
-                          drafterSidecar.kind,
-                          // The base name only: a folder means nothing to the
-                          // reader (brief 50, 50.3).
-                          fileBaseName(drafterSidecar.file),
-                        ),
-                }
-          }
-          onSignIn={() => {
-            signedInTo.current = 'folder'
-            setAsking(true)
-          }}
-        />
-        {rows.length > 0 && (
+        {strata && <p className="note">{t('model-profile-strata-note')}</p>}
+        {!strata && (
+          <ModelSourceFields
+            ctl={ctl}
+            source={source === 'file' || source === 'hf' ? source : null}
+            errors={errors}
+            hfHint={t('model-profile-hf-download-hint')}
+            sidecarLines={
+              mmprojFile === null && drafterSidecar === null
+                ? undefined
+                : {
+                    mmproj:
+                      mmprojFile === null
+                        ? undefined
+                        : t('download-with-mmproj', mmprojFile),
+                    drafter:
+                      drafterSidecar === null
+                        ? undefined
+                        : t(
+                            'download-with-drafter',
+                            drafterSidecar.kind,
+                            // The base name only: a folder means nothing to the
+                            // reader (brief 50, 50.3).
+                            fileBaseName(drafterSidecar.file),
+                          ),
+                  }
+            }
+            onSignIn={() => {
+              signedInTo.current = 'folder'
+              setAsking(true)
+            }}
+          />
+        )}
+        {copyRows.length > 0 && (
           <CreateField
             id={copyId}
             label={t('model-profile-copy-from')}
@@ -720,7 +763,7 @@ function NewProfileForm({
             >
               <option value="">{t('model-profile-copy-choose')}</option>
               {copyOptions(
-                rows.map((r) => ({
+                copyRows.map((r) => ({
                   id: r.id,
                   name: r.name ?? names.nameOf('model', r.id),
                 })),

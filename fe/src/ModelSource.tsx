@@ -12,6 +12,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useContext,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -29,6 +30,7 @@ import {
   FieldError,
   Hint,
   type ElsewhereProp,
+  FieldsOff,
 } from './Field.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { FileBrowse } from './BrowseFiles.tsx'
@@ -805,6 +807,7 @@ export function ModelSourceFields({
    *  the host's own lines (the page's notice and changed text) last. */
   fileDescribed?: string
 }) {
+  const off = useContext(FieldsOff)
   const { ids } = ctl
   // The sidecar lines the fieldset describes itself with (brief 50, 50.2),
   // the projector's first, as the lines read.
@@ -907,6 +910,7 @@ export function ModelSourceFields({
         }
       >
         <input
+          disabled={off}
           id={ids.file}
           type="text"
           className="mono"
@@ -995,6 +999,7 @@ export function ModelSourceFields({
             }
           >
             <input
+              disabled={off}
               id={ids.hf}
               type="text"
               className="mono"
@@ -1032,7 +1037,7 @@ export function ModelSourceFields({
                       name={ids.quant}
                       checked={ctl.quantAt === at}
                       onChange={() => ctl.pickQuant(at)}
-                      disabled={ctl.refuses(row)}
+                      disabled={off || ctl.refuses(row)}
                     />
                     <span>
                       <span className={ctl.refuses(row) ? 'muted' : undefined}>

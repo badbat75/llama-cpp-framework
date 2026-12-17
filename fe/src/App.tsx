@@ -24,6 +24,7 @@ import InstanceProfileModelEntry from './InstanceProfileModelEntry.tsx'
 import InstanceProfilePage from './InstanceProfilePage.tsx'
 import InstanceProfiles from './InstanceProfiles.tsx'
 import { NamesContext, useNamesStore } from './names.ts'
+import { EnginesContext, useEnginesStore } from './engines.ts'
 import {
   instancesStore,
   instanceName,
@@ -218,6 +219,10 @@ export default function App() {
   const names = useNamesStore(
     session !== null && session !== undefined && moved === null,
     at,
+  )
+  // The engines the node runs (brief 98.1): read at sign-in, and by Read again.
+  const engines = useEnginesStore(
+    session !== null && session !== undefined && moved === null,
   )
 
   // The logs filter is dropped when the page is left (71 LG.16): a picker
@@ -831,26 +836,28 @@ export default function App() {
             />
           ) : (
             <NamesContext.Provider value={names}>
-              <Page
-                key={at}
-                route={route}
-                store={store}
-                session={session}
-                host={host}
-                nameOf={nameOf}
-                onInstances={readInstances}
-                filterText={filter?.text ?? ''}
-                onFilterText={typedFilter}
-                sort={sort}
-                onSort={setSort}
-                onSignedOut={signedOut}
-                onRenewed={renewed}
-                onDirty={setDirty}
-                onMoved={onMoved}
-                gatewayInstalled={gatewayAnswer}
-                logsFilterText={logsFilter}
-                onLogsFilterText={setLogsFilter}
-              />
+              <EnginesContext.Provider value={engines}>
+                <Page
+                  key={at}
+                  route={route}
+                  store={store}
+                  session={session}
+                  host={host}
+                  nameOf={nameOf}
+                  onInstances={readInstances}
+                  filterText={filter?.text ?? ''}
+                  onFilterText={typedFilter}
+                  sort={sort}
+                  onSort={setSort}
+                  onSignedOut={signedOut}
+                  onRenewed={renewed}
+                  onDirty={setDirty}
+                  onMoved={onMoved}
+                  gatewayInstalled={gatewayAnswer}
+                  logsFilterText={logsFilter}
+                  onLogsFilterText={setLogsFilter}
+                />
+              </EnginesContext.Provider>
             </NamesContext.Provider>
           )}
         </main>

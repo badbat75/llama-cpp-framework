@@ -64,16 +64,19 @@ export function StartFromRadios({
   )
 }
 
-/** A copy's source: a profile of the pool, by its name (28 V2b.3). */
-export type CopyOption = { id: string; name: string }
+/** A copy's source: a profile of the pool, by its name (28 V2b.3), and the
+ * engine it runs on (98.4: a copy starts from the chosen engine's profiles). */
+export type CopyOption = { id: string; name: string; engine?: string }
 
 /** The copy options of a pool read: each profile that has a name, in the read's
  * order; a profile whose name could not be read is not offered. */
 export function copyOptions(
-  rows: { id: string; name: string | null }[],
+  rows: { id: string; name: string | null; engine?: string }[],
 ): CopyOption[] {
   return rows.flatMap((row) =>
-    row.name === null ? [] : [{ id: row.id, name: row.name }],
+    row.name === null
+      ? []
+      : [{ id: row.id, name: row.name, engine: row.engine }],
   )
 }
 

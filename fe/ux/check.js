@@ -199,7 +199,105 @@ const ENTRY_NAME_HASH = '#/profiles/instance/coder/models/9c0d1e2f'
 // state is the page while it waits, where no idle network exists to wait for. A page
 // that is blank, still loading, showing an error or the wrong route has no axe
 // violation, so each state proves itself rendered before it is read.
+const STRATA_STATES = [
+  // Brief 98.12 (S7wa): the Strata states. `engines=two` lists Strata beside
+  // llama.cpp and the pools carry a Strata server profile `strata-edge` (named Edge)
+  // and an instance profile `strata-ip` on it; `engines=gone` is Strata uninstalled
+  // after those objects were made (engineAvailable false). The Engine radio is
+  // drawn only with two engines.
+  {
+    name: 'server-profiles-new-engine',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/server',
+    expect: [{ selector: '#page-heading' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
+      { click: 'main form label:text-is("Strata") input', then: 'main form label:text-is("Strata") input:checked' },
+    ],
+  },
+  {
+    name: 'model-profiles-new-engine',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form fieldset:has(> legend :text-is("Engine"))' },
+      { click: 'main form label:text-is("Strata") input', then: 'main form label:text-is("Strata") input:checked' },
+    ],
+  },
+  {
+    name: 'instance-profiles-new-engine',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/instance',
+    expect: [{ selector: '#page-heading' }],
+    opens: [
+      {
+        click: `main button:has(svg path[d="M12 5v14"])`,
+        then: `main form select:has(option:text-is("${S['engine-suffix'].replace('{0}', 'Edge').replace('{1}', 'Strata')}"))`,
+      },
+    ],
+  },
+  {
+    name: 'instances-new-engine',
+    set: 'session=admin&engines=two',
+    hash: '#/',
+    expect: [{ selector: '#page-heading' }],
+    opens: [
+      {
+        click: 'main button:has(svg path[d="M12 5v14"])',
+        then: `main form select:has(option:text-is("${S['engine-suffix'].replace('{0}', 'Edge profile').replace('{1}', 'Strata')}"))`,
+      },
+    ],
+  },
+  {
+    name: 'server-profiles-strata-row',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/server',
+    expect: [{ selector: 'main tr:has(a[href="#/profiles/server/strata-edge"])', text: 'Strata' }],
+  },
+  {
+    name: 'server-profiles-strata-unavailable',
+    set: 'session=admin&engines=gone',
+    hash: '#/profiles/server',
+    expect: [{ selector: 'main tr:has(a[href="#/profiles/server/strata-edge"])', text: S['model-profiles-engine-not-available'].replace('{0}', 'Strata') }],
+  },
+  {
+    name: 'instance-profiles-strata-row',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/instance',
+    expect: [{ selector: 'main tr:has(a[href="#/profiles/instance/strata-ip"])', text: 'Strata' }],
+  },
+  {
+    name: 'instance-profiles-strata-unavailable',
+    set: 'session=admin&engines=gone',
+    hash: '#/profiles/instance',
+    expect: [{ selector: 'main tr:has(a[href="#/profiles/instance/strata-ip"])', text: S['model-profiles-engine-not-available'].replace('{0}', 'Strata') }],
+  },
+  {
+    name: 'server-profile-strata-unavailable',
+    set: 'session=admin&engines=gone',
+    hash: '#/profiles/server/strata-edge',
+    expect: [{ selector: 'main', text: S['server-profile-engine-unavailable'].replace('{0}', 'Strata') }],
+  },
+  {
+    name: 'entry-strata-unavailable',
+    set: 'session=admin&engines=gone',
+    hash: '#/profiles/instance/strata-ip/models/Qwen3-27B',
+    expect: [{ selector: 'main', text: S['entry-engine-unavailable'].replace('{0}', 'Strata') }],
+  },
+  {
+    name: 'instance-strata-note',
+    set: 'session=admin&engines=two&instengine=strata',
+    hash: '#/instances/default',
+    expect: [
+      { selector: 'main p', text: S['instance-strata-port-note'] },
+      { selector: 'main a[href="#/settings/gateway"]', text: S['instance-strata-gateway-link'] },
+    ],
+  },
+]
+
 const STATES = [
+  ...STRATA_STATES,
   // 09 S1a.1: signed out, the sign-in page is the whole of main at every
   // address, so these three are what a visitor meets at rest there.
   {
@@ -8551,7 +8649,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

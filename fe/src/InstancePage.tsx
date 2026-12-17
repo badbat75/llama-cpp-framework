@@ -66,6 +66,7 @@ import { alertText, TagsField } from './TagsField.tsx'
 import type { Runs } from './ServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
 import SignIn from './SignIn.tsx'
+import { STRATA } from './engines.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
@@ -777,6 +778,7 @@ export default function InstancePage({
             <InstanceProfileSection
               id={id}
               fieldId={`${uid}-profile`}
+              engine={instance.engine}
               current={instance.instanceProfile}
               renewals={signIns.rereads + signIns.kept}
               runs={{ started: runs.started, sent: sentRuns }}
@@ -805,6 +807,15 @@ export default function InstancePage({
               nameOf={nameIn}
               onRestart={() => runNow.current('restart')}
             />
+            {instance.engine === STRATA && (
+              // Clients use the gateway, not this port (98.9, ARCHITECTURE.md (5)).
+              <p className="muted">
+                {t('instance-strata-port-note')}{' '}
+                <a href="#/settings/gateway">
+                  {t('instance-strata-gateway-link')}
+                </a>
+              </p>
+            )}
           </>
         )}
       </Body>

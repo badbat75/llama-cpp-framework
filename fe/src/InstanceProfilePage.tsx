@@ -47,6 +47,7 @@ import {
   type PoolRow,
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
+import { LLAMA, useEngines } from './engines.ts'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import {
   instanceProfileModelHref,
@@ -98,7 +99,13 @@ type Answer =
 
 /** The pool of one section's select: the rows, or the words of a read that
  *  failed, with the Sign in when it says the session is gone. */
-type Pool = { ids: string[] } | { failed: string; signIn: boolean }
+type Pool =
+  | {
+      ids: string[]
+      /** Each model profile's engine (98.8: the picker lists its engine's). */
+      engines: Record<string, string>
+    }
+  | { failed: string; signIn: boolean }
 
 /** A write's refusal: its words, where they go (the field it names, with the
  *  field's name, or the section's alert), whether a Sign in belongs to them,
@@ -446,6 +453,13 @@ async function readModelPool(): Promise<Pool> {
       ids: reply.body.flatMap((row) =>
         isRecord(row) && typeof row.id === 'string' ? [row.id] : [],
       ),
+      engines: Object.fromEntries(
+        reply.body.flatMap((row) =>
+          isRecord(row) && typeof row.id === 'string'
+            ? [[row.id, typeof row.engine === 'string' ? row.engine : LLAMA]]
+            : [],
+        ),
+      ),
     }
   } catch {
     return { failed: t('instance-profile-models-load-failed'), signIn: false }
@@ -506,6 +520,17 @@ export default function InstanceProfilePage({
       live = false
     }
   }, [id, onSignedOut])
+
+  const engines = useEngines()
+  // The server profiles the server section read: the profile's engine is its
+  // server profile's (98.7, 98.8), unknown until that read answers.
+  const [serverRows, setServerRows] = useState<PoolRow[] | null>(null)
+  const engine =
+    answer !== undefined && typeof answer === 'object'
+      ? answer.server === ''
+        ? LLAMA
+        : serverRows?.find((row) => row.id === answer.server)?.engine
+      : undefined
 
   // The pool of the add's select, at the opening and after each sign-in: the
   // model profiles are the manager's, never the page's.
@@ -637,6 +662,11 @@ export default function InstanceProfilePage({
           read has not answered, and the names-failed line when it is unnamed. */}
       <PageHeading text={shown} actions={edit.pencil} />
       {edit.block}
+      {engine !== undefined && engines.showEngine(engine) && (
+        <p className="muted">
+          {t('instance-profile-engine', engines.engineName(engine))}
+        </p>
+      )}
       {/* A failed Read again says its failure alone, in the status (28 V2b.2). */}
       <p role="status">
         {readFailed
@@ -680,6 +710,7 @@ export default function InstanceProfilePage({
           <ServerSection
             profile={id}
             server={answer.server}
+            onPool={setServerRows}
             namesAbove={namesUnread}
             nameOf={nameOf}
             renewals={renewals}
@@ -692,6 +723,7 @@ export default function InstanceProfilePage({
             models={answer.models}
             onPoolReread={() => setPoolReads((n) => n + 1)}
             pool={pool}
+            engine={engine}
             nameOf={nameOf}
             renewals={renewals}
             onRenewed={onRenewed}
@@ -767,6 +799,7 @@ function useSectionSignIn(
 function ServerSection({
   profile,
   server,
+  onPool,
   namesAbove,
   nameOf,
   renewals,
@@ -777,6 +810,8 @@ function ServerSection({
   profile: string
   /** The server profile the file says it runs, '' when it names none. */
   server: string
+  /** The pool's rows, as the section's read brought them (98.7, 98.8). */
+  onPool: (rows: PoolRow[]) => void
   /** The page's names-failed line and its Read again are up: the picker says none. */
   namesAbove: boolean
   nameOf: NameOf
@@ -843,15 +878,24 @@ function ServerSection({
       } else {
         setRows(answer.rows)
         setFailed(null)
+        onPool(answer.rows)
       }
     })
     return () => {
       live = false
     }
-  }, [renewals])
+  }, [renewals, onPool])
 
-  // The pool's server profiles in its order, the one in use included (90.19).
-  const listed = (rows ?? []).map((row) => row.id)
+  // The pool's server profiles in its order, the one in use included (90.19);
+  // the picker lists the engine of the profile's own server (98.8).
+  // A profile that names no server is llama.cpp, as the list's rowOf reads it.
+  const serverEngine =
+    server === ''
+      ? LLAMA
+      : (rows ?? []).find((row) => row.id === server)?.engine
+  const listed = (rows ?? [])
+    .filter((row) => serverEngine === undefined || row.engine === serverEngine)
+    .map((row) => row.id)
   const runsListed = runs !== '' && listed.includes(runs)
   const serverName = (id: string) => names.nameOf('server', id)
   // A profile with no name is not offered (28 V2b.3).
@@ -1089,6 +1133,7 @@ function ModelSection({
   profile,
   models,
   pool,
+  engine,
   nameOf,
   renewals,
   onRenewed,
@@ -1098,6 +1143,8 @@ function ModelSection({
 }: {
   profile: string
   models: Entry[]
+  /** The profile's engine: the add lists that engine's model profiles (98.8). */
+  engine: string | undefined
   /** The model profiles of the node, null while the read is awaited. */
   pool: Pool | null
   nameOf: NameOf
@@ -1182,7 +1229,11 @@ function ModelSection({
   // is not offered (28 V2b.3).
   const left =
     pool !== null && 'ids' in pool
-      ? pool.ids.filter((id) => names.nameOf('model', id) !== null)
+      ? pool.ids.filter(
+          (id) =>
+            names.nameOf('model', id) !== null &&
+            (engine === undefined || pool.engines[id] === engine),
+        )
       : []
   // The add says names-failed when a pool entry is unnamed (28 V2b.3, 88a D1).
   const unnamedLeft =

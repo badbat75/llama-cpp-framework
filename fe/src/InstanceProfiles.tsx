@@ -27,6 +27,7 @@ import {
 import Dialog from './Dialog.tsx'
 import { Check, FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
+import { engineLabel, LLAMA, useEngines } from './engines.ts'
 import { type NameOf } from './Instances.tsx'
 import { useNames } from './names.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -62,6 +63,10 @@ type InstanceProfile = {
   name?: string
   /** The server profile it runs. */
   server: string
+  /** The engine of the server profile it runs (98.B3; llama.cpp when unnamed). */
+  engine: string
+  /** False when the engine is no longer installed (98.10). */
+  engineAvailable: boolean
   /** The model profiles it serves. */
   models: string[]
   /** The entries (Shadows) the profile holds; absent on an older bff (brief 89.1). */
@@ -90,6 +95,8 @@ function rowOf(value: unknown): InstanceProfile | null {
     id: item.id,
     name: typeof item.name === 'string' ? item.name : undefined,
     server: typeof item.server === 'string' ? item.server : '',
+    engine: typeof item.engine === 'string' ? item.engine : LLAMA,
+    engineAvailable: item.engineAvailable !== false,
     models: words(item.models),
     shadowCount: count(item.shadowCount),
     usedBy: words(item.usedBy),
@@ -133,17 +140,23 @@ async function readInstancePool(): Promise<Answer> {
   }
 }
 
-/** The ids of the server profiles the create form's select lists (26.4), empty
+/** A server profile the create form's select lists: its id and its engine. */
+type ServerChoice = { id: string; engine: string }
+
+/** The server profiles the create form's select lists (26.4), empty
  *  when the read did not answer: the form says a server profile has to be
  *  created first, which is true of a pool the page cannot read. */
-async function readServerIds(): Promise<string[]> {
+async function readServerChoices(): Promise<ServerChoice[]> {
   try {
     const reply = await call('/api/profiles/server')
     if (!reply.ok || !Array.isArray(reply.body)) return []
     return reply.body
       .filter(isRecord)
-      .map((item) => item.id)
-      .filter((id): id is string => typeof id === 'string' && id !== '')
+      .filter((item) => typeof item.id === 'string' && item.id !== '')
+      .map((item) => ({
+        id: String(item.id),
+        engine: typeof item.engine === 'string' ? item.engine : LLAMA,
+      }))
   } catch {
     return []
   }
@@ -167,7 +180,7 @@ export default function InstanceProfiles({
   // The names of the profiles (28 V2a.1): read again whenever the pool is.
   const readNames = useNames().read
   // The server profiles the create form chooses from, read with the list.
-  const [servers, setServers] = useState<string[]>([])
+  const [servers, setServers] = useState<ServerChoice[]>([])
 
   // The arrival focus (fe/DESIGN.md 2.3, as 16 17a.1): the page gives its h1
   // the focus when it opens.
@@ -183,8 +196,8 @@ export default function InstanceProfiles({
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
       else setAnswer(a)
     })
-    readServerIds().then((ids) => {
-      if (live) setServers(ids)
+    readServerChoices().then((choices) => {
+      if (live) setServers(choices)
     })
     return () => {
       live = false
@@ -261,7 +274,7 @@ function Body({
 }: {
   answer: Answer | undefined
   /** The server profiles the create form lists. */
-  servers: string[]
+  servers: ServerChoice[]
   onRenewed: (session: Session) => boolean
   onReload: () => void
   onReread: () => Promise<string[] | null>
@@ -269,6 +282,7 @@ function Body({
   nameOf: NameOf
 }) {
   const uid = useId()
+  const engines = useEngines()
   // The list's own lines, above the table (22 D4.6).
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -433,6 +447,7 @@ function Body({
                       </span>
                     </span>
                   )
+
                 return (
                   <Fragment key={p.id}>
                     <tr>
@@ -440,6 +455,16 @@ function Body({
                         <a href={instanceProfileHref(p.id)}>
                           {name ?? t('name-unread')}
                         </a>
+                        {engines.showEngine(p.engine) && (
+                          <div className="engine-line">
+                            {p.engineAvailable
+                              ? engines.engineName(p.engine)
+                              : t(
+                                  'model-profiles-engine-not-available',
+                                  engines.engineName(p.engine),
+                                )}
+                          </div>
+                        )}
                         {line}
                       </td>
                       <td>{server}</td>
@@ -586,7 +611,7 @@ function Create({
 }: {
   rows: InstanceProfile[]
   /** The server profiles to choose from. */
-  servers: string[]
+  servers: ServerChoice[]
   onRenewed: (session: Session) => boolean
   onReload: () => void
 }) {
@@ -654,7 +679,7 @@ function CreateForm({
   /** The pool's rows: the copy choice shows only when there is one (26.4). */
   rows: InstanceProfile[]
   /** The server profiles to choose from. */
-  servers: string[]
+  servers: ServerChoice[]
   /** Set while the POST runs, read by the close (17b review R1). */
   sendingRef: { current: boolean }
   onClose: () => void
@@ -662,9 +687,18 @@ function CreateForm({
   onReload: () => void
 }) {
   const poolNames = useNames()
-  // The pool's names: a profile with no name is left out (28 V2b.3).
+  const engines = useEngines()
+  // The pool's names: a profile with no name is left out (28 V2b.3); each names
+  // its engine where the engine rule shows it (98.6).
   const serverOptions = copyOptions(
-    servers.map((id) => ({ id, name: poolNames.nameOf('server', id) })),
+    servers.map((s) => {
+      const name = poolNames.nameOf('server', s.id)
+      return {
+        id: s.id,
+        name: name === null ? null : engineLabel(engines, name, s.engine),
+        engine: s.engine,
+      }
+    }),
   )
   const uid = useId()
   const titleId = `${uid}-title`
@@ -1068,10 +1102,15 @@ function CreateForm({
             hint={t('instance-profile-copy-hint')}
             choose={t('instance-profile-copy-choose')}
             options={copyOptions(
-              rows.map((p) => ({
-                id: p.id,
-                name: p.name ?? poolNames.nameOf('instance', p.id),
-              })),
+              rows.map((p) => {
+                const name = p.name ?? poolNames.nameOf('instance', p.id)
+                return {
+                  id: p.id,
+                  name:
+                    name === null ? null : engineLabel(engines, name, p.engine),
+                  engine: p.engine,
+                }
+              }),
             )}
             value={from}
             error={errors.from}
