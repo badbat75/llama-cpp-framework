@@ -966,6 +966,8 @@ const REFUSALS: RefusalTable = {
         return t('api-model-profile-device-outside', ...args)
       case 'strata-gpu-list':
         return t('api-strata-gpu-list', ...args)
+      case 'strata-spec-needs-prefill':
+        return t('api-strata-spec-needs-prefill', ...args)
       default:
         return undefined
     }
@@ -996,6 +998,8 @@ const REFUSALS: RefusalTable = {
       // judged at an entry save: the page maps the key to the GPUs fieldset.
       case 'model-profile-device-outside':
         return 'device'
+      case 'strata-spec-needs-prefill':
+        return 'prefill'
       // The card owns the key, and the page answers on the rule the args point
       // at (brief 21, 21 T.12).
       case 'override-no-pattern':

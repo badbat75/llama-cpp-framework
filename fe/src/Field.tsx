@@ -582,6 +582,82 @@ export function DefaultBoxField({
 }
 
 /**
+ * A default box (brief 108) before a select: ticked, the select is disabled and
+ * shows `known`, the default the row knows, else an empty option; the options
+ * stay listed. Unticked it is enabled, with no empty option.
+ */
+export function DefaultBoxSelect({
+  id,
+  label,
+  hint,
+  error,
+  changed,
+  box,
+  ticked,
+  value,
+  known,
+  options,
+  disabled: disabledProp,
+  onTick,
+  onChange,
+}: Omit<Common, 'hint'> & {
+  hint?: string
+  box: string
+  ticked: boolean
+  /** The value the select holds while unticked. */
+  value: string
+  /** The default the row shows while ticked: omitted, an empty option. */
+  known?: string
+  options: { value: string; text: string }[]
+  /** Omitted: the box is enabled and the select follows it. */
+  disabled?: boolean
+  onTick: (ticked: boolean) => void
+  onChange: (value: string) => void
+}) {
+  const disabled = useFieldsOff(disabledProp)
+  const shown = ticked ? (known ?? '') : value
+  return (
+    <GroupField
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      changed={changed}
+    >
+      <Check
+        id={`${id}-box`}
+        text={box}
+        checked={ticked}
+        disabled={disabled}
+        onChange={onTick}
+        aria={describes(id, {
+          error: ticked && disabled !== true ? error : undefined,
+          changed: changedOf(id, changed, disabled),
+        })}
+      />
+      <select
+        id={`${id}-control`}
+        aria-labelledby={`${id}-label`}
+        value={shown}
+        disabled={disabled || ticked}
+        onChange={(e) => onChange(e.target.value)}
+        {...describes(id, {
+          error: !ticked || disabled === true ? error : undefined,
+          changed: changedOf(id, changed, disabled || ticked),
+        })}
+      >
+        {ticked && known === undefined && <option value=""></option>}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.text}
+          </option>
+        ))}
+      </select>
+    </GroupField>
+  )
+}
+
+/**
  * A secret: a `No key` box, the masked input and a Show toggle. Ticked, the
  * input and Show are disabled (5.3), since there is nothing to show.
  */

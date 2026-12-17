@@ -368,25 +368,24 @@ test('16 17a.7: a 422 whose field names no control of the form shows save-refuse
 
 // ── 17a.8: the folders of a profile no instance runs ────────────────────
 
-test('16 17a.8: a null defaults.StateDir shows server-folder-unused-default as the placeholder; a string default keeps server-folder-instance-default', async () => {
+test('16 17a.8 (amended by 108a): a ticked Snapshot folder box shows defaults.StateDir in the disabled input, empty when the read gives none; the placeholders are gone', async () => {
   const defaults = {
     ...serverDoc().defaults,
     StateDir: null,
   }
   const { main } = await loaded({
-    serverProfile: () => reply(200, serverProfileDoc({}, { defaults })),
+    serverProfile: () =>
+      reply(200, serverProfileDoc({ StateDir: null }, { defaults })),
   })
-  expect(box(main, 'Snapshot folder').placeholder).toBe(
-    en('server-folder-unused-default'),
-  )
+  expect(box(main, 'Snapshot folder').value).toBe('')
   cleanup()
   vi.unstubAllGlobals()
   // The other half: a document that carries the defaults says them, as before.
-  const other = await loaded()
+  const other = await loaded({
+    serverProfile: () => reply(200, serverProfileDoc({ StateDir: null })),
+  })
   const d = serverDoc().defaults
-  expect(box(other.main, 'Snapshot folder').placeholder).toBe(
-    en('server-folder-instance-default', d.StateDir),
-  )
+  expect(box(other.main, 'Snapshot folder').value).toBe(d.StateDir)
 })
 
 // ── 17a.9: leaving ──────────────────────────────────────────────────────

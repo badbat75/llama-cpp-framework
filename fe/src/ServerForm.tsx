@@ -25,12 +25,12 @@ import {
   ChangedText,
   CheckboxField,
   DefaultBoxField,
+  DefaultBoxSelect,
   fieldClass,
   FieldError,
   GroupField,
   SecretField,
   SelectField,
-  TextField,
 } from './Field.tsx'
 import { type GpuDevice, type GpuProbe, type GpuRead } from './GpuSplit.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
@@ -104,16 +104,16 @@ type Draft = {
   ThreadsBatch: Boxed
   ModelsMax: Boxed
   ModelsMemoryMargin: Boxed
-  MoeCacheDirectIo: string
+  MoeCacheDirectIo: Boxed
   Webui: boolean
   WebuiMcpProxy: boolean
   LogVerbosity: string
   SaveStateOnShutdown: boolean
-  StateDir: string
-  RocblasUseHipblaslt: string
+  StateDir: Boxed
+  RocblasUseHipblaslt: Boxed
   RocmHostMemoryGtt: boolean
   RocprofAttach: boolean
-  CudaAllreduce: string
+  CudaAllreduce: Boxed
   /** The Bootstrap interface (brief 47): the text when the read gave the key,
    *  `null` when it gave none: the form shows and saves only keys the read
    *  gave, the bff's save dropping a key its field list does not name
@@ -188,14 +188,26 @@ function logLevel(value: unknown): string {
   return String(Math.min(5, Math.max(0, Math.trunc(value))))
 }
 
-/** A select's value: one of `known`, anything else `default`. */
-function oneOf(value: unknown, known: string[]): string {
-  return typeof value === 'string' && known.includes(value) ? value : 'default'
+/** A select behind a default box (brief 108): one of `known` is unticked,
+ * anything else ticked with no value. */
+function oneOf(value: unknown, known: string[]): Boxed {
+  return typeof value === 'string' && known.includes(value)
+    ? { ticked: false, text: value }
+    : { ticked: true, text: '' }
 }
 
-/** The MoE cache direct I/O select: `true` on, `false` off, else (null or no key) default. */
-function directIo(value: unknown): string {
-  return value === true ? 'on' : value === false ? 'off' : 'default'
+/** The MoE cache direct I/O select: `true` on, `false` off, else (null or no key) ticked. */
+function directIo(value: unknown): Boxed {
+  return oneOf(value === true ? 'on' : value === false ? 'off' : undefined, [
+    'on',
+    'off',
+  ])
+}
+
+/** The Snapshot folder: a blank or absent key is ticked. */
+function folderBox(value: unknown): Boxed {
+  const text = shown(value)
+  return { ticked: text.trim() === '', text }
 }
 
 /** The controls of the values `v`. The address is the instance's (26.14), so
@@ -214,7 +226,7 @@ function fromValues(v: Keys, d: Keys): Draft {
     WebuiMcpProxy: v.WebuiMcpProxy === true,
     LogVerbosity: logLevel(v.LogVerbosity),
     SaveStateOnShutdown: v.SaveStateOnShutdown === true,
-    StateDir: shown(v.StateDir),
+    StateDir: folderBox(v.StateDir),
     RocblasUseHipblaslt: oneOf(v.RocblasUseHipblaslt, ['on', 'off']),
     RocmHostMemoryGtt:
       v.RocmHostMemoryGtt == null || v.RocmHostMemoryGtt === true,
@@ -254,14 +266,6 @@ function baseUrl(b: Boxed): string | null {
 function folder(text: string): string | null {
   const s = text.trim()
   return s === '' ? null : s
-}
-
-/** The folder field's placeholder: the folder of the instance that runs the
- * profile, and a profile no instance runs has none (16 17a.8). */
-function folderPlaceholder(fallback: unknown): string {
-  return typeof fallback === 'string' && fallback !== ''
-    ? t('server-folder-instance-default', fallback)
-    : t('server-folder-unused-default')
 }
 
 /** The GPUs field as the form holds it: every GPU, no GPU, or the listed ids
@@ -339,18 +343,20 @@ function toValues(d: Draft): Keys {
     ThreadsBatch: number(d.ThreadsBatch),
     ModelsMax: number(d.ModelsMax),
     ModelsMemoryMargin: number(d.ModelsMemoryMargin),
-    MoeCacheDirectIo:
-      d.MoeCacheDirectIo === 'default' ? null : d.MoeCacheDirectIo === 'on',
+    MoeCacheDirectIo: d.MoeCacheDirectIo.ticked
+      ? null
+      : d.MoeCacheDirectIo.text === 'on',
     Webui: d.Webui,
     WebuiMcpProxy: d.WebuiMcpProxy,
     LogVerbosity: Number(d.LogVerbosity),
     SaveStateOnShutdown: d.SaveStateOnShutdown,
-    StateDir: folder(d.StateDir),
-    RocblasUseHipblaslt:
-      d.RocblasUseHipblaslt === 'default' ? null : d.RocblasUseHipblaslt,
+    StateDir: d.StateDir.ticked ? null : folder(d.StateDir.text),
+    RocblasUseHipblaslt: d.RocblasUseHipblaslt.ticked
+      ? null
+      : d.RocblasUseHipblaslt.text,
     RocmHostMemoryGtt: d.RocmHostMemoryGtt,
     RocprofAttach: d.RocprofAttach,
-    CudaAllreduce: d.CudaAllreduce === 'default' ? null : d.CudaAllreduce,
+    CudaAllreduce: d.CudaAllreduce.ticked ? null : d.CudaAllreduce.text,
     // Brief 47: the key goes out only when the read gave it, a null draft
     // being a read that named no such key.
     ...(d.NcclSocketIfname === null
@@ -426,7 +432,13 @@ function checks(d: Draft, limits: unknown): [Key, string][] {
       'ModelsMemoryMargin',
       numberError(d.ModelsMemoryMargin, limits, 'ModelsMemoryMargin'),
     ],
-    ['StateDir', markersError(d.StateDir, d.SaveStateOnShutdown)],
+    [
+      'StateDir',
+      markersError(
+        d.StateDir.text,
+        d.SaveStateOnShutdown && !d.StateDir.ticked,
+      ),
+    ],
     [
       'NcclSocketIfname',
       d.NcclSocketIfname === null ? undefined : ifnameError(d.NcclSocketIfname),
@@ -730,8 +742,11 @@ export default function ServerForm({
       control.focus()
       return
     }
+    const box = element(`${key}-box`)
     const fallback =
-      element(`${key}-box`) ?? element(`${SWITCH_OF[key as Key]}-control`)
+      box !== null && !box.disabled
+        ? box
+        : element(`${SWITCH_OF[key as Key]}-control`)
     fallback?.focus()
   }
 
@@ -751,6 +766,21 @@ export default function ServerForm({
     edit(key, { ...draft[key], ticked })
   const text = (key: BoxedKey) => (text: string) =>
     edit(key, { ...draft[key], text })
+
+  /** A select's default box (brief 108): unticking from no value takes the
+   * first option, so the field is marked changed and holds a value. */
+  type SelectKey = 'MoeCacheDirectIo' | 'RocblasUseHipblaslt' | 'CudaAllreduce'
+  const tickSelect = (key: SelectKey, first: string) => (ticked: boolean) => {
+    if (key === 'CudaAllreduce') setIfnameRevealed(false)
+    edit(key, {
+      ticked,
+      text: !ticked && draft[key].text === '' ? first : draft[key].text,
+    })
+  }
+  const pick = (key: SelectKey) => (text: string) => {
+    if (key === 'CudaAllreduce') setIfnameRevealed(false)
+    edit(key, { ...draft[key], text })
+  }
 
   /** A thread count's auto box: unticking always focuses its textbox, empty or
    * not, so the count is typed at once (5.2). */
@@ -1205,19 +1235,21 @@ export default function ServerForm({
           onTick={tick('ModelsMemoryMargin')}
           onText={text('ModelsMemoryMargin')}
         />
-        <SelectField
+        <DefaultBoxSelect
           id={`${fid}-MoeCacheDirectIo`}
           changed={isChanged('MoeCacheDirectIo')}
           error={errors.MoeCacheDirectIo}
           label={t('server-moe-direct-io')}
           hint={t('server-moe-direct-io-hint')}
+          box={t('field-default')}
           options={[
-            { value: 'default', text: t('option-default') },
             { value: 'on', text: t('option-on') },
             { value: 'off', text: t('option-off') },
           ]}
-          value={v.MoeCacheDirectIo}
-          onChange={(s) => edit('MoeCacheDirectIo', s)}
+          ticked={v.MoeCacheDirectIo.ticked}
+          value={v.MoeCacheDirectIo.text}
+          onTick={tickSelect('MoeCacheDirectIo', 'on')}
+          onChange={pick('MoeCacheDirectIo')}
         />
       </Card>
       <Card title={t('server-advanced')} {...folding('advanced')}>
@@ -1268,16 +1300,18 @@ export default function ServerForm({
           checked={v.SaveStateOnShutdown}
           onChange={(c) => edit('SaveStateOnShutdown', c)}
         />
-        <TextField
+        <DefaultBoxField
           id={`${fid}-StateDir`}
           changed={isChanged('StateDir')}
           label={t('server-snapshot-folder')}
           hint={t('server-snapshot-folder-hint')}
           error={errors.StateDir}
-          value={v.StateDir}
-          placeholder={folderPlaceholder(d.StateDir)}
+          box={t('field-default')}
+          ticked={v.StateDir.ticked}
+          text={shownBox(v.StateDir, d.StateDir)}
           disabled={!v.SaveStateOnShutdown}
-          onChange={(s) => edit('StateDir', s)}
+          onTick={tick('StateDir')}
+          onText={text('StateDir')}
         />
       </Card>
       <Card
@@ -1291,19 +1325,21 @@ export default function ServerForm({
         </div>
         <div className="subgroup">
           <h4>{'ROCm'}</h4>
-          <SelectField
+          <DefaultBoxSelect
             id={`${fid}-RocblasUseHipblaslt`}
             changed={isChanged('RocblasUseHipblaslt')}
             error={errors.RocblasUseHipblaslt}
             label="hipBLASLt"
             hint={t('server-hipblaslt-hint')}
+            box={t('field-default')}
             options={[
-              { value: 'default', text: t('option-default') },
               { value: 'on', text: t('option-on') },
               { value: 'off', text: t('option-off') },
             ]}
-            value={v.RocblasUseHipblaslt}
-            onChange={(s) => edit('RocblasUseHipblaslt', s)}
+            ticked={v.RocblasUseHipblaslt.ticked}
+            value={v.RocblasUseHipblaslt.text}
+            onTick={tickSelect('RocblasUseHipblaslt', 'on')}
+            onChange={pick('RocblasUseHipblaslt')}
           />
           <CheckboxField
             id={`${fid}-RocmHostMemoryGtt`}
@@ -1328,23 +1364,22 @@ export default function ServerForm({
         </div>
         <div className="subgroup">
           <h4>{t('server-cuda-and-rocm')}</h4>
-          <SelectField
+          <DefaultBoxSelect
             id={`${fid}-CudaAllreduce`}
             changed={isChanged('CudaAllreduce')}
             error={errors.CudaAllreduce}
             label={t('server-allreduce')}
             hint={t('server-allreduce-hint')}
+            box={t('field-default')}
             options={[
-              { value: 'default', text: t('option-default') },
               { value: 'nccl', text: 'nccl' },
               { value: 'internal', text: t('option-internal') },
               { value: 'none', text: t('option-none') },
             ]}
-            value={v.CudaAllreduce}
-            onChange={(s) => {
-              setIfnameRevealed(false)
-              edit('CudaAllreduce', s)
-            }}
+            ticked={v.CudaAllreduce.ticked}
+            value={v.CudaAllreduce.text}
+            onTick={tickSelect('CudaAllreduce', 'nccl')}
+            onChange={pick('CudaAllreduce')}
           />
           {/* Brief 47, brief 72: the Bootstrap interface under the AllReduce
               choice: shown at `nccl` and `default`, hidden under `internal`
@@ -1356,8 +1391,8 @@ export default function ServerForm({
               then the saved name the list lacks. Checking a radio writes
               nothing (3.2.2 On Input); the page's Save sends the document. */}
           {v.NcclSocketIfname !== null &&
-            (v.CudaAllreduce === 'nccl' ||
-              v.CudaAllreduce === 'default' ||
+            (v.CudaAllreduce.ticked ||
+              v.CudaAllreduce.text === 'nccl' ||
               ifnameRevealed) && (
               <GroupField
                 id={`${fid}-NcclSocketIfname`}

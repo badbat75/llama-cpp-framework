@@ -155,6 +155,14 @@ function untickRow(main: HTMLElement, key: (typeof ROWS)[number]) {
 
 /** Chooses the option of a select whose text is the words of `key`. */
 function choose(select: HTMLSelectElement, key: string) {
+  // Amended by 108a: a ticked Default box disables the select; a user unticks first.
+  if (select.disabled) {
+    fireEvent.click(
+      within(select.closest('fieldset') as HTMLElement).getByRole('checkbox', {
+        name: en('field-default'),
+      }),
+    )
+  }
   const option = [...select.options].find((o) => o.textContent === en(key))
   expect(option, `the option ${key}`).toBeDefined()
   fireEvent.change(select, { target: { value: option!.value } })
@@ -248,17 +256,18 @@ test('98 98b.2: an absent ShutdownTimeout reads as the default: its box ticked',
   expect(boxOf(main, 'strata-server-shutdown').checked).toBe(true)
 })
 
-test('98 98b.2: an absent AnswerRoom reads "default" in its select', async () => {
+test('98 98b.2 (amended by 108a): an absent AnswerRoom reads as its ticked box over the default on', async () => {
   const { main } = await strata(strataDoc({}))
+  expect(boxOf(main, 'strata-server-answer-room').checked).toBe(true)
   expect(selectedText(selectOf(main, 'strata-server-answer-room'))).toBe(
-    en('option-default'),
+    en('option-on'),
   )
 })
 
-test('98 98b.2: an absent Backend with one build installed reads "default"', async () => {
+test('98 98b.2 (amended by 108a): an absent Backend with one build installed shows that build', async () => {
   const { main } = await strata(strataDoc({}))
   expect(selectedText(selectOf(main, 'strata-server-backend'))).toBe(
-    en('option-default'),
+    en('strata-backend-hip'),
   )
 })
 
@@ -388,6 +397,7 @@ test('98 98b.4: after a refusal the draft stays, and the other rows are untouche
       }),
   })
   type(textOf(main, 'strata-server-parallel'), '6')
+  untickRow(main, 'strata-server-hosts') // 108a: a ticked box disables the input
   type(textOf(main, 'strata-server-hosts'), 'nas.local')
   fireEvent.click(saveButton(main))
   await within(row(main, 'strata-server-parallel')).findByText(
@@ -489,6 +499,7 @@ test('98 98b.7: a change writes nothing until Save', async () => {
 test('98 98b.2: a save with several changed rows sends exactly those keys', async () => {
   const { bff, main } = await strata()
   type(textOf(main, 'strata-server-parallel'), '6')
+  untickRow(main, 'strata-server-hosts') // 108a: a ticked box disables the input
   type(textOf(main, 'strata-server-hosts'), 'nas.local')
   choose(selectOf(main, 'strata-server-answer-room'), 'option-off')
   fireEvent.click(saveButton(main))
@@ -510,17 +521,6 @@ test('98 98b.2: a Backend chosen sends its build name', async () => {
   })
 })
 
-test('98 98b.2: a Backend put back to "default" sends null for its key', async () => {
-  const { bff, main } = await strata(strataDoc({ Backend: 'hip' }))
-  choose(selectOf(main, 'strata-server-backend'), 'option-default')
-  fireEvent.click(saveButton(main))
-  await within(main).findByText(en('save-saved'))
-  expect(bff.to('PUT', PUT)[0]!.body).toEqual({
-    revision: 'r-strata-1',
-    values: { Backend: null },
-  })
-})
-
 test('98 98b.2: AnswerRoom "off" sends off', async () => {
   const { bff, main } = await strata()
   choose(selectOf(main, 'strata-server-answer-room'), 'option-off')
@@ -532,9 +532,9 @@ test('98 98b.2: AnswerRoom "off" sends off', async () => {
   })
 })
 
-test('98 98b.2: AnswerRoom put back to "default" sends null', async () => {
+test('98 98b.2 (amended by 108a): AnswerRoom put back to its ticked box sends null', async () => {
   const { bff, main } = await strata(strataDoc({ AnswerRoom: 'off' }))
-  choose(selectOf(main, 'strata-server-answer-room'), 'option-default')
+  fireEvent.click(boxOf(main, 'strata-server-answer-room'))
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   expect(bff.to('PUT', PUT)[0]!.body).toEqual({
@@ -554,9 +554,9 @@ test('98 98b.2: ReasoningCloseRetry "off" sends off', async () => {
   })
 })
 
-test('98 98b.2: ReasoningCloseRetry put back to "default" sends null', async () => {
+test('98 98b.2 (amended by 108a): ReasoningCloseRetry put back to its ticked box sends null', async () => {
   const { bff, main } = await strata(strataDoc({ ReasoningCloseRetry: 'on' }))
-  choose(selectOf(main, 'strata-server-close-retry'), 'option-default')
+  fireEvent.click(boxOf(main, 'strata-server-close-retry'))
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   expect(bff.to('PUT', PUT)[0]!.body).toEqual({

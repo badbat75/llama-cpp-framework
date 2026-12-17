@@ -1161,7 +1161,7 @@ test('1b.36b: a sign-in as another administrator drops the edits, reads the file
 // drops the edits is one as another user, and the file it brings shows in the
 // editable form, clean, with the save bar (28). The alert is 36b's: above the
 // first card, focus on the h1.
-test('1b.36b: a sign-in as another user drops the edits and shows the editable form, the alert above the first card', async () => {
+test('1b.36b (amended by 108a): a sign-in as another user drops the edits and shows the editable form, the alert above the first card', async () => {
   const { bff, main } = await signInAs({ user: 'bob' })
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
@@ -1170,7 +1170,8 @@ test('1b.36b: a sign-in as another user drops the edits and shows the editable f
   const controls = [
     ...main.querySelectorAll<HTMLInputElement>('input, select, textarea'),
   ]
-  // The editable form: only the boxes on default or auto are disabled (5.3).
+  // The editable form: only the boxes on default or auto are disabled (5.3);
+  // amended by 108a: the unset MoE select is disabled by its ticked box too.
   expect(
     controls.filter((c) => c.disabled),
     'editable',
@@ -1178,6 +1179,7 @@ test('1b.36b: a sign-in as another user drops the edits and shows the editable f
     box(main, 'Base URL'),
     box(main, 'CPU threads'),
     box(main, 'Max models'),
+    select(main, en('server-moe-direct-io')),
   ])
   expect(
     within(main).getByRole('button', { name: en('save-button') }),
@@ -1292,17 +1294,19 @@ test('1b.36a: Cancel is shown only in the dialog, not on the sign-in page', asyn
 
 // "Administrators only" (R2): the save bar and the editable form are every signed-in
 // session's, not the administrator's alone: the same clean form, the same save bar.
-test('1b.28 (22 D2.5 as 22 L2.B1 amends it): a signed-in session gets enabled controls (under 5.3) and the save bar at the end of the form, clean', async () => {
+test('1b.28 (amended by 108a; 22 D2.5 as 22 L2.B1 amends it): a signed-in session gets enabled controls (under 5.3) and the save bar at the end of the form, clean', async () => {
   const { bff, main } = await loaded()
   const controls = [
     ...main.querySelectorAll<HTMLInputElement>('input, select, textarea'),
   ]
   expect(controls.length).toBeGreaterThan(20)
-  // On load only the boxes on default or auto are disabled (5.3).
+  // On load only the boxes on default or auto are disabled (5.3); amended by
+  // 108a: the unset MoE select is disabled by its ticked box too.
   expect(controls.filter((c) => c.disabled)).toEqual([
     box(main, 'Base URL'),
     box(main, 'CPU threads'),
     box(main, 'Max models'),
+    select(main, en('server-moe-direct-io')),
   ])
   expect(inactive(show(main))).toBe(false)
   // "Administrators only" (5.5): the read-only Notice is gone with its string, so
@@ -1719,7 +1723,7 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
   fireEvent.click(check(main, 'Web UI', en('server-web-ui-toggle')))
   type(select(main, 'Log level'), '5')
   type(box(main, 'Snapshot folder'), '  /srv/state  ')
-  type(select(main, 'hipBLASLt'), 'default')
+  fireEvent.click(check(main, 'hipBLASLt', en('field-default')))
   fireEvent.click(
     check(main, 'Profiler attach', en('server-profiler-attach-toggle')),
   )
@@ -1890,10 +1894,9 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
   expect(apiKey(main).value).toBe('')
   expect(box(main, 'CPU threads').value).toBe('8')
   const state = box(main, 'Snapshot folder')
-  expect(state.value).toBe('')
-  expect(state.placeholder).toBe(
-    en('server-folder-instance-default', '/var/lib/llama.cpp/state'),
-  )
+  // Amended by 108a: the saved null is the ticked box, the input shows the default.
+  expect(check(main, 'Snapshot folder', en('field-default')).checked).toBe(true)
+  expect(state.value).toBe('/var/lib/llama.cpp/state')
   expect(document.activeElement, 'focus stays on Save changes').toBe(
     saveButton(main),
   )
@@ -2351,7 +2354,7 @@ test('1b 6: the save bar status is one live region, present before its text chan
   expect(status(main)).toBe(line)
 })
 
-test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the back link and the Used by link, then the enabled controls field by field, and the bar’s Discard, Save changes and Delete last', async () => {
+test('1b 6 (amended by 108a; 22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the back link and the Used by link, then the enabled controls field by field, and the bar’s Discard, Save changes and Delete last', async () => {
   const { bff, main } = await loaded({
     devices: DEVICES,
     // 28 V2b.3: the Used by link says the instance profile's name.
@@ -2414,7 +2417,11 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ['Memory margin', box(main, 'Memory margin')],
     // 97: the last row of the Resources card.
     ['About MoE cache direct I/O', about(en('server-moe-direct-io'))],
-    ['MoE cache direct I/O', select(main, en('server-moe-direct-io'))],
+    // Amended by 108a: unset, the box is ticked and the select disabled: no select stop.
+    [
+      'MoE cache direct I/O default',
+      check(main, en('server-moe-direct-io'), en('field-default')),
+    ],
     ['Advanced toggle', toggle('server-advanced')],
     ['About Web UI', about('Web UI')],
     ['Web UI', check(main, 'Web UI', en('server-web-ui-toggle'))],
@@ -2432,9 +2439,14 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       check(main, 'Save on shutdown', en('server-save-on-shutdown-toggle')),
     ],
     ['About Snapshot folder', about('Snapshot folder')],
+    [
+      'Snapshot folder default',
+      check(main, 'Snapshot folder', en('field-default')),
+    ],
     ['Snapshot folder', box(main, 'Snapshot folder')],
     ['SDK toggle', toggle('server-sdk')],
     ['About hipBLASLt', about('hipBLASLt')],
+    ['hipBLASLt default', check(main, 'hipBLASLt', en('field-default'))],
     ['hipBLASLt', select(main, 'hipBLASLt')],
     // 25 GT2.5: the new checkbox sits between hipBLASLt and Profiler attach.
     ['About Host memory as GTT', about(en('server-rocm-gtt'))],
@@ -2448,6 +2460,10 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       check(main, 'Profiler attach', en('server-profiler-attach-toggle')),
     ],
     ['About Tensor-split AllReduce', about('Tensor-split AllReduce')],
+    [
+      'Tensor-split AllReduce default',
+      check(main, 'Tensor-split AllReduce', en('field-default')),
+    ],
     ['Tensor-split AllReduce', select(main, 'Tensor-split AllReduce')],
     ['About Disable GPU graphs', about('Disable GPU graphs')],
     [
@@ -3112,6 +3128,15 @@ function moe(main: HTMLElement): HTMLSelectElement {
 
 /** Picks the option whose text is `text` (the option value is the form's). */
 function pick(sel: HTMLSelectElement, text: string) {
+  // Amended by 108a: a select with a ticked Default box is disabled; picking
+  // an option unticks the box first, as a user does.
+  if (sel.disabled) {
+    const box = within(sel.closest('fieldset') as HTMLElement).getByRole(
+      'checkbox',
+      { name: en('field-default') },
+    )
+    fireEvent.click(box)
+  }
   const option = [...sel.options].find((o) => o.textContent === text)
   expect(option, `an option named ${text}`).toBeDefined()
   fireEvent.change(sel, { target: { value: option!.value } })
@@ -3142,7 +3167,7 @@ function docWithoutMoe() {
   return { ...doc, values }
 }
 
-test('97 97.1: a Default / On / Off select labelled MoE cache direct I/O is the last row of the Resources card, after the memory margin', async () => {
+test('97 97.1 (amended by 108a): an On / Off select with a Default box, labelled MoE cache direct I/O, is the last row of the Resources card, after the memory margin', async () => {
   const { main } = await loaded()
   const card = within(main)
     .getByRole('heading', { level: 3, name: en('server-resources') })
@@ -3151,9 +3176,9 @@ test('97 97.1: a Default / On / Off select labelled MoE cache direct I/O is the 
   const sel = moe(main)
   expect(card!.contains(sel), 'the select is in the Resources card').toBe(true)
   expect(
-    [...sel.options].map((o) => o.textContent),
-    'the three options, in order',
-  ).toEqual([en('option-default'), en('option-on'), en('option-off')])
+    [...sel.options].map((o) => o.textContent).filter((t) => t !== ''),
+    'the two options, in order, none named default',
+  ).toEqual([en('option-on'), en('option-off')])
   const controls = [...card!.querySelectorAll('input, select, textarea')]
   expect(controls.at(-1), 'the last control of the card').toBe(sel)
   expect(
@@ -3167,30 +3192,32 @@ test('97 97.1: a Default / On / Off select labelled MoE cache direct I/O is the 
   }
 })
 
-test('97 97.2: a null or an absent MoeCacheDirectIo reads as default, true as on, false as off', async () => {
+test('97 97.2 (amended by 108a): a null or an absent MoeCacheDirectIo reads as the ticked Default box over the empty option, true as on, false as off', async () => {
   const cases: [string, unknown, string][] = [
-    [
-      'the key null',
-      serverDoc({ MoeCacheDirectIo: null }),
-      en('option-default'),
-    ],
-    ['the key absent', docWithoutMoe(), en('option-default')],
+    ['the key null', serverDoc({ MoeCacheDirectIo: null }), ''],
+    ['the key absent', docWithoutMoe(), ''],
     ['the key true', serverDoc({ MoeCacheDirectIo: true }), en('option-on')],
     ['the key false', serverDoc({ MoeCacheDirectIo: false }), en('option-off')],
   ]
   for (const [what, doc, want] of cases) {
     const { main } = await loaded({ serverProfile: () => reply(200, doc) })
     expect(held(moe(main)), what).toBe(want)
+    expect(
+      within(main)
+        .getAllByRole('checkbox', { name: en('field-default') })
+        .some((c) => (c as HTMLInputElement).checked && moe(main).disabled),
+      `${what}: the box`,
+    ).toBe(want === '')
     cleanup()
     vi.unstubAllGlobals()
   }
 })
 
-test('97 97.3: default sends MoeCacheDirectIo null, on true, off false, and nothing else in the document changes', async () => {
+test('97 97.3 (amended by 108a): the ticked Default box sends MoeCacheDirectIo null, on true, off false, and nothing else in the document changes', async () => {
   // Each case starts from a value the choice differs from: a save of an
   // unchanged form is not sent.
   const cases: [string, boolean | null, boolean | null][] = [
-    [en('option-default'), true, null],
+    [en('field-default'), true, null],
     [en('option-on'), null, true],
     [en('option-off'), null, false],
   ]
@@ -3198,7 +3225,14 @@ test('97 97.3: default sends MoeCacheDirectIo null, on true, off false, and noth
     const { bff, main } = await loaded({
       serverProfile: () => reply(200, serverDoc({ MoeCacheDirectIo: start })),
     })
-    pick(moe(main), text)
+    if (text === en('field-default')) {
+      fireEvent.click(
+        within(moe(main).closest('fieldset') as HTMLElement).getByRole(
+          'checkbox',
+          { name: text },
+        ),
+      )
+    } else pick(moe(main), text)
     await save(main, bff)
     expect(bff.to(...PUT)[0]!.body, `${text} sent`).toEqual({
       revision: REVISION,
@@ -3218,7 +3252,11 @@ test('97 97.4: changing the select marks the row changed and enables Save; chang
   )
   expect(status(main).textContent).toBe(en('save-unsaved'))
   expect(saveButton(main).getAttribute('aria-disabled')).not.toBe('true')
-  pick(sel, en('option-default'))
+  fireEvent.click(
+    within(sel.closest('fieldset') as HTMLElement).getByRole('checkbox', {
+      name: en('field-default'),
+    }),
+  )
   expect(described(sel), 'back at the read value: not marked').not.toContain(
     en('field-changed'),
   )
@@ -3325,7 +3363,8 @@ test('97 97.9: a document without the key (an older bff) reads as default and a 
   const { bff, main } = await loaded({
     serverProfile: () => reply(200, docWithoutMoe()),
   })
-  expect(held(moe(main)), 'reads as default').toBe(en('option-default'))
+  expect(held(moe(main)), 'reads as the ticked box').toBe('')
+  expect(moe(main).disabled).toBe(true)
   editPort(main)
   await save(main, bff)
   expect(bff.to(...PUT)[0]!.body, 'the key is sent as null').toEqual({

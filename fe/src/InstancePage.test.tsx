@@ -621,11 +621,8 @@ test('1a.25: each control shows the value of the file (Advanced, snapshots, SDK 
     value(within(main).getByRole('textbox', { name: 'Snapshot folder' })),
   ).toBe('/data/llama-state')
   const hip = within(main).getByRole('combobox', { name: 'hipBLASLt' })
-  expect(options(hip)).toEqual([
-    en('option-default'),
-    en('option-on'),
-    en('option-off'),
-  ])
+  // Amended by 108a: no `default` option, the Default box is unticked here.
+  expect(options(hip)).toEqual([en('option-on'), en('option-off')])
   expect(selected(hip)).toBe(en('option-off'))
   expect(
     checked(
@@ -638,7 +635,6 @@ test('1a.25: each control shows the value of the file (Advanced, snapshots, SDK 
     name: 'Tensor-split AllReduce',
   })
   expect(options(allreduce)).toEqual([
-    en('option-default'),
     'nccl',
     en('option-internal'),
     en('option-none'),
@@ -716,13 +712,12 @@ test('1a.25: unset values show their defaults, other values their own branch', a
     ),
   ).toBe(false)
   const state = within(main).getByRole('textbox', { name: 'Snapshot folder' })
-  expect(value(state)).toBe('')
-  expect(state.getAttribute('placeholder')).toBe(
-    en('server-folder-instance-default', '/var/lib/llama.cpp/state'),
-  )
+  // Amended by 108a: the ticked box shows the default in the disabled input,
+  // and the ticked selects show the empty option.
+  expect(value(state)).toBe('/var/lib/llama.cpp/state')
   expect(
     selected(within(main).getByRole('combobox', { name: 'hipBLASLt' })),
-  ).toBe(en('option-default'))
+  ).toBe('')
   expect(
     checked(
       group(main, 'Profiler attach').getByRole('checkbox', {
@@ -734,7 +729,7 @@ test('1a.25: unset values show their defaults, other values their own branch', a
     selected(
       within(main).getByRole('combobox', { name: 'Tensor-split AllReduce' }),
     ),
-  ).toBe(en('option-default'))
+  ).toBe('')
   expect(
     checked(
       group(main, 'Disable GPU graphs').getByRole('checkbox', {
@@ -1218,7 +1213,8 @@ const TAB_PATH_FORM = [
     [about('Max models'), en('option-default')],
     [about('Memory margin'), en('option-default'), 'Memory margin'],
     // 97: the MoE cache direct I/O select, the Resources card's last row.
-    [about('MoE cache direct I/O'), 'MoE cache direct I/O'],
+    // 108a: unset, its box is ticked and its select disabled: no select stop.
+    [about('MoE cache direct I/O'), en('field-default')],
     [en('server-advanced'), about('Web UI'), en('server-web-ui-toggle')],
     [about('Web UI MCP proxy'), en('server-mcp-proxy-toggle')],
     [about('Log level'), 'Log level'],
@@ -1227,12 +1223,17 @@ const TAB_PATH_FORM = [
       about('Save on shutdown'),
       en('server-save-on-shutdown-toggle'),
     ],
-    [about('Snapshot folder'), 'Snapshot folder'],
-    [en('server-sdk'), about('hipBLASLt'), 'hipBLASLt'],
+    // 108a: the Default box (name `default`) sits between About and the control.
+    [about('Snapshot folder'), en('field-default'), 'Snapshot folder'],
+    [en('server-sdk'), about('hipBLASLt'), en('field-default'), 'hipBLASLt'],
     // 25 GT2.5: the new checkbox, between hipBLASLt and Profiler attach.
     [about('Host memory as GTT'), en('server-rocm-gtt-toggle')],
     [about('Profiler attach'), en('server-profiler-attach-toggle')],
-    [about('Tensor-split AllReduce'), 'Tensor-split AllReduce'],
+    [
+      about('Tensor-split AllReduce'),
+      en('field-default'),
+      'Tensor-split AllReduce',
+    ],
     [about('Disable GPU graphs'), en('server-gpu-graphs-toggle')],
     [about('KV rotation'), en('server-kv-rotation-toggle')],
   ].flat(),

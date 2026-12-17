@@ -43,7 +43,7 @@ export const EN: Record<string, string> = {
   'strata-backend-cuda': 'NVIDIA (CUDA)',
   'strata-server-backend': 'Backend',
   'strata-server-backend-hint':
-    'The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\ndefault = the only build installed. With two installed you must choose.\nKey: Backend',
+    'The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\nWith one build installed the instance uses it even when the file names none; with two you must choose.\nKey: Backend',
   'strata-server-parallel': 'Parallel requests',
   'strata-server-parallel-hint':
     'How many requests the engine works on at once (its slots).\ndefault = the engine fits the number to the card.\nKey: Parallel',
@@ -51,7 +51,6 @@ export const EN: Record<string, string> = {
   'strata-server-shutdown-hint':
     'How long a stop waits for requests in progress to finish before the engine is stopped, from 0 to 300 seconds. 0 stops at once.\ndefault = 30 seconds.\nKey: ShutdownTimeout',
   'strata-server-hosts': 'Allowed host names',
-  'strata-server-hosts-placeholder': 'none besides localhost and IP addresses',
   'strata-server-hosts-hint':
     "The host names the server accepts in a request's Host header, separated by commas. Without a key the server accepts only localhost and IP addresses, which is what the gateway uses, so this stays empty unless a client calls the instance by a name.\nKey: AllowedHosts",
   'strata-server-answer-room': 'Keep room for the answer',
@@ -557,8 +556,6 @@ export const EN: Record<string, string> = {
   // 22 D4.12: the page's status row and its two sentences leave with 22 D4.9
   // (`server-profile-unused` and `server-profile-used-by` are gone); the list's
   // Used by cell keeps `server-profiles-unused` and gains the row's −.
-  'server-folder-unused-default':
-    'unset: the instance that runs this profile uses its own folder',
   'instance-server-none': 'None',
   // Brief 16 slice 17e: the instance page's Model profiles section. Every English
   // is the brief's section 2 table; `1a strings` in App.test.tsx pins these
@@ -695,7 +692,6 @@ export const EN: Record<string, string> = {
     'How many CPU threads read the prompt (prefill).\nDefault: the same as CPU threads. Maximum = the logical processors of the computer running the server.\nFlag: --threads-batch',
   'server-max-models': 'Max models',
   'server-memory-margin': 'Memory margin',
-  'server-folder-instance-default': 'unset: the instance uses {0}',
   'server-web-ui': 'Web UI',
   'server-web-ui-hint':
     "Serves the built-in chat page at /. With it off, the API keeps working.\nDefault: on (llama.cpp's own).\nFlag: --no-ui",
@@ -2372,6 +2368,8 @@ export const EN: Record<string, string> = {
     '{0} was added switched off, because {1} is on. Switch {1} off, then {0} on, to serve it.',
   'api-strata-one-model':
     'A Strata instance serves one model: switch off the configuration that is on before switching another on.',
+  'api-strata-spec-needs-prefill':
+    'A Strata configuration needs a prefill chunk when its model profile sets speculative decoding.',
   'strata-entry-placement': 'Placement',
   'strata-entry-gpu': 'GPUs',
   'strata-entry-gpu-placeholder': 'the engine chooses',

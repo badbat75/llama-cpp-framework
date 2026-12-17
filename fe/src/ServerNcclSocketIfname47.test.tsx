@@ -197,9 +197,20 @@ test('NS.2: moving the select to nccl or default shows the field and keeps the f
   fireEvent.change(select, { target: { value: 'nccl' } })
   expect(ifname(main), 'shown at nccl').not.toBeNull()
   expect(document.activeElement, 'the focus stays on the select').toBe(select)
-  fireEvent.change(select, { target: { value: 'default' } })
-  expect(ifname(main), 'shown at default').not.toBeNull()
+  // Amended by 108a: "default" is the box, not an option.
+  fireEvent.click(
+    within(select.closest('fieldset') as HTMLElement).getByRole('checkbox', {
+      name: en('field-default'),
+    }),
+  )
+  expect(ifname(main), 'shown while the box is ticked').not.toBeNull()
   expect(document.activeElement, 'the focus stays on the select').toBe(select)
+  // Amended by 108a: untick the box before choosing, a ticked select is disabled.
+  fireEvent.click(
+    within(select.closest('fieldset') as HTMLElement).getByRole('checkbox', {
+      name: en('field-default'),
+    }),
+  )
   fireEvent.change(select, { target: { value: 'none' } })
   expect(ifname(main), 'hidden at none').toBeNull()
 })

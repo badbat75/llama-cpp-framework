@@ -103,17 +103,15 @@ test('29 F3c.4: a save sends no ModelsDir key when the read has none', async () 
   expect(values.values).not.toHaveProperty('ModelsDir')
 })
 
-test('29 F3c.6: the Snapshot folder keeps its label, and its two placeholders: the instance default when blank, the unused one when the document has no default', async () => {
+test('29 F3c.6 (amended by 108a): the Snapshot folder keeps its label; ticked, its input shows the instance default, empty when the document has no default', async () => {
   const blank = await loaded({
     serverProfile: () => reply(200, serverDoc({ StateDir: null })),
   })
   const box = within(blank.main).getByRole('textbox', {
     name: 'Snapshot folder',
   }) as HTMLInputElement
-  expect(box.value).toBe('')
-  expect(box.placeholder).toBe(
-    en('server-folder-instance-default', '/var/lib/llama.cpp/state'),
-  )
+  expect(box.value).toBe('/var/lib/llama.cpp/state')
+  expect(box.disabled).toBe(true)
   cleanup()
   vi.unstubAllGlobals()
 
@@ -130,5 +128,5 @@ test('29 F3c.6: the Snapshot folder keeps its label, and its two placeholders: t
   const unusedBox = within(unused.main).getByRole('textbox', {
     name: 'Snapshot folder',
   }) as HTMLInputElement
-  expect(unusedBox.placeholder).toBe(en('server-folder-unused-default'))
+  expect(unusedBox.value).toBe('')
 })

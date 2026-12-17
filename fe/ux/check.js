@@ -322,6 +322,33 @@ const STRATA_STATES = [
     ],
   },
   {
+    // Brief 108a (DB108a.1, .2, .3): the llama.cpp server profile with the Default box
+    // before the MoE direct I/O, hipBLASLt and AllReduce selects. The stub's default
+    // profile leaves MoeCacheDirectIo unset, so its box is ticked and its select disabled.
+    // The Resources and SDK cards are drawn open; the probe `default-box` finds a
+    // `default` option or a ticked box over an enabled control.
+    name: 'server-profile-default-box-108',
+    probe: 'default-box',
+    set: 'session=admin&key=shown',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: `fieldset:has(> legend :text-is("${S['server-moe-direct-io']}")) input[type=checkbox]:checked` },
+    ],
+  },
+  {
+    // Brief 108a (DB108a.6): the Strata server profile; `strata-edge` holds no AnswerRoom,
+    // so the Answer room group's box is ticked over a disabled select.
+    name: 'server-profile-strata-default-box-108',
+    probe: 'default-box',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/server/strata-edge',
+    expect: [
+      { selector: 'main', text: S['server-profile-engine'].replace('{0}', S['engine-name-strata']) },
+      { selector: `fieldset:has(> legend :text-is("${S['strata-server-answer-room']}")) input[type=checkbox]:checked` },
+    ],
+  },
+  {
     // Brief 98c.8 (S7wc): the Strata model profile page, one profile in the stub
     // (`strata-a`, its Strata document): the summary and the Model files card, then
     // the Speculation card opened by its toggle (the folded cards read by aria-expanded).
@@ -9228,7 +9255,29 @@ async function strataNoteGeometry(page, width) {
   }, [width, NEW_ENGINE_NOTE])
 }
 
+// Brief 108 (the Default box): a finding for a `main select` with an option whose trimmed
+// text is the word `default` (DB108a.3), and for a fieldset whose `default` box is checked
+// and enabled while a select or a text input of the same fieldset is enabled (the box and
+// the control then disagree).
+async function defaultBox(page, width) {
+  return page.evaluate(([w, word, boxWord]) => {
+    const found = []
+    for (const select of document.querySelectorAll('main select')) {
+      if ([...select.options].some((o) => o.textContent.trim() === word))
+        found.push(`default box: select ${select.id || select.name || '?'} lists a "${word}" option at ${w} px (DB108a.3)`)
+    }
+    for (const fs of document.querySelectorAll('main fieldset')) {
+      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent.trim() === boxWord)
+      if (!box || !box.checked || box.disabled) continue
+      const open = [...fs.querySelectorAll('select, input[type=text], input:not([type])')].find((c) => c !== box && !c.disabled)
+      if (open) found.push(`default box: the box is checked and enabled while ${open.tagName.toLowerCase()} ${open.id || '?'} is enabled at ${w} px (DB108a.2)`)
+    }
+    return found
+  }, [width, S['option-default'], S['field-default']])
+}
+
 const PROBES = {
+  'default-box': defaultBox,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,

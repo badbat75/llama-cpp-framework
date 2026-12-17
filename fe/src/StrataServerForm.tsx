@@ -8,7 +8,12 @@
 import { useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { boxedFrom, type Boxed } from './boxed.ts'
-import { DefaultBoxField, FieldsOff, GroupField } from './Field.tsx'
+import {
+  DefaultBoxField,
+  DefaultBoxSelect,
+  FieldsOff,
+  GroupField,
+} from './Field.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { sameFileValues } from './NameEdit.tsx'
 import { useRestartOffer } from './RestartOffer.tsx'
@@ -39,11 +44,11 @@ type Draft = {
   Backend: string
   Parallel: Boxed
   ShutdownTimeout: Boxed
-  AllowedHosts: string
-  /** '' is the default, which keeps the room. */
-  AnswerRoom: string
-  /** '' is the default, which does not close it. */
-  ReasoningCloseRetry: string
+  AllowedHosts: Boxed
+  /** Ticked is the default, which keeps the room (brief 108). */
+  AnswerRoom: Boxed
+  /** Ticked is the default, which does not close it. */
+  ReasoningCloseRetry: Boxed
 }
 
 type Key = keyof Draft
@@ -74,9 +79,9 @@ function fromValues(v: Keys, d: Keys): Draft {
       // An absent key shows the default in its input once unticked (98b.2).
       text: shutdown ?? textOf(d, 'ShutdownTimeout') ?? '',
     },
-    AllowedHosts: textOf(v, 'AllowedHosts') ?? '',
-    AnswerRoom: textOf(v, 'AnswerRoom') ?? '',
-    ReasoningCloseRetry: textOf(v, 'ReasoningCloseRetry') ?? '',
+    AllowedHosts: boxedFrom(textOf(v, 'AllowedHosts')),
+    AnswerRoom: boxedFrom(textOf(v, 'AnswerRoom')),
+    ReasoningCloseRetry: boxedFrom(textOf(v, 'ReasoningCloseRetry')),
   }
 }
 
@@ -86,10 +91,14 @@ function sendOf(d: Draft): Record<Key, string | null> {
     Backend: d.Backend === '' ? null : d.Backend,
     Parallel: d.Parallel.ticked ? null : d.Parallel.text,
     ShutdownTimeout: d.ShutdownTimeout.ticked ? null : d.ShutdownTimeout.text,
-    AllowedHosts: d.AllowedHosts === '' ? null : d.AllowedHosts,
-    AnswerRoom: d.AnswerRoom === '' ? null : d.AnswerRoom,
-    ReasoningCloseRetry:
-      d.ReasoningCloseRetry === '' ? null : d.ReasoningCloseRetry,
+    AllowedHosts:
+      d.AllowedHosts.ticked || d.AllowedHosts.text === ''
+        ? null
+        : d.AllowedHosts.text,
+    AnswerRoom: d.AnswerRoom.ticked ? null : d.AnswerRoom.text,
+    ReasoningCloseRetry: d.ReasoningCloseRetry.ticked
+      ? null
+      : d.ReasoningCloseRetry.text,
   }
 }
 
@@ -296,9 +305,23 @@ export default function StrataServerForm({
   }
 
   /** A default box's tick and text (98b.2): the text stays while ticked. */
-  const tick = (key: 'Parallel' | 'ShutdownTimeout') => (ticked: boolean) =>
+  type BoxKey = 'Parallel' | 'ShutdownTimeout' | 'AllowedHosts'
+  const tick = (key: BoxKey) => (ticked: boolean) =>
     edit(key, { ...draft[key], ticked })
-  const text = (key: 'Parallel' | 'ShutdownTimeout') => (value: string) =>
+  const text = (key: BoxKey) => (value: string) =>
+    edit(key, { ...draft[key], text: value })
+  /** A select's default box (brief 108): unticking from no value keeps the
+   * default the row shows, so the field is marked changed and holds it. */
+  type SelectKey = 'AnswerRoom' | 'ReasoningCloseRetry'
+  const tickSelect = (key: SelectKey) => (ticked: boolean) =>
+    edit(key, {
+      ticked,
+      text:
+        !ticked && draft[key].text === ''
+          ? (textOf(doc.defaults, key) ?? 'on')
+          : draft[key].text,
+    })
+  const pick = (key: SelectKey) => (value: string) =>
     edit(key, { ...draft[key], text: value })
 
   function discard() {
@@ -394,7 +417,11 @@ export default function StrataServerForm({
             id={`${fid}-Backend-control`}
             disabled={frozen}
             aria-labelledby={`${fid}-Backend-label`}
-            value={v.Backend}
+            value={
+              v.Backend === '' && backends.length === 1
+                ? backends[0]
+                : v.Backend
+            }
             aria-invalid={errors.Backend === undefined ? undefined : 'true'}
             aria-describedby={described(
               `${fid}-Backend`,
@@ -403,9 +430,9 @@ export default function StrataServerForm({
             )}
             onChange={(e) => edit('Backend', e.target.value)}
           >
-            <option value="">
-              {backends.length === 1 ? t('option-default') : t('option-choose')}
-            </option>
+            {backends.length !== 1 && (
+              <option value="">{t('option-choose')}</option>
+            )}
             {backends.map((build) => (
               <option key={build} value={build}>
                 {backendName(build)}
@@ -419,7 +446,7 @@ export default function StrataServerForm({
           hint={t('strata-server-parallel-hint')}
           error={errors.Parallel}
           changed={isChanged('Parallel')}
-          box={t('option-default')}
+          box={t('field-default')}
           ticked={v.Parallel.ticked}
           text={v.Parallel.ticked ? '' : v.Parallel.text}
           numeric
@@ -432,7 +459,7 @@ export default function StrataServerForm({
           hint={t('strata-server-shutdown-hint')}
           error={errors.ShutdownTimeout}
           changed={isChanged('ShutdownTimeout')}
-          box={t('option-default')}
+          box={t('field-default')}
           ticked={v.ShutdownTimeout.ticked}
           text={
             v.ShutdownTimeout.ticked ? defaultShutdown : v.ShutdownTimeout.text
@@ -442,58 +469,51 @@ export default function StrataServerForm({
           onTick={tick('ShutdownTimeout')}
           onText={text('ShutdownTimeout')}
         />
-        <GroupField
+        <DefaultBoxField
           id={`${fid}-AllowedHosts`}
           label={t('strata-server-hosts')}
           hint={t('strata-server-hosts-hint')}
           error={errors.AllowedHosts}
           changed={isChanged('AllowedHosts')}
-        >
-          <input
-            type="text"
-            id={`${fid}-AllowedHosts-control`}
-            disabled={frozen}
-            className="mono"
-            aria-labelledby={`${fid}-AllowedHosts-label`}
-            placeholder={t('strata-server-hosts-placeholder')}
-            value={v.AllowedHosts}
-            aria-describedby={described(
-              `${fid}-AllowedHosts`,
-              errors.AllowedHosts,
-              isChanged('AllowedHosts'),
-            )}
-            onChange={(e) => edit('AllowedHosts', e.target.value)}
-          />
-        </GroupField>
-        <SelectRow
+          box={t('field-default')}
+          ticked={v.AllowedHosts.ticked}
+          text={v.AllowedHosts.ticked ? '' : v.AllowedHosts.text}
+          onTick={tick('AllowedHosts')}
+          onText={text('AllowedHosts')}
+        />
+        <DefaultBoxSelect
           id={`${fid}-AnswerRoom`}
           label={t('strata-server-answer-room')}
           hint={t('strata-server-answer-room-hint')}
           error={errors.AnswerRoom}
           changed={isChanged('AnswerRoom')}
-          value={v.AnswerRoom}
+          box={t('field-default')}
+          ticked={v.AnswerRoom.ticked}
+          value={v.AnswerRoom.text}
+          known={textOf(doc.defaults, 'AnswerRoom')}
           options={[
-            { value: '', text: t('option-default') },
             { value: 'on', text: t('option-on') },
             { value: 'off', text: t('option-off') },
           ]}
-          onChange={(value) => edit('AnswerRoom', value)}
-          disabled={frozen}
+          onTick={tickSelect('AnswerRoom')}
+          onChange={pick('AnswerRoom')}
         />
-        <SelectRow
+        <DefaultBoxSelect
           id={`${fid}-ReasoningCloseRetry`}
           label={t('strata-server-close-retry')}
           hint={t('strata-server-close-retry-hint')}
           error={errors.ReasoningCloseRetry}
           changed={isChanged('ReasoningCloseRetry')}
-          value={v.ReasoningCloseRetry}
+          box={t('field-default')}
+          ticked={v.ReasoningCloseRetry.ticked}
+          value={v.ReasoningCloseRetry.text}
+          known={textOf(doc.defaults, 'ReasoningCloseRetry')}
           options={[
-            { value: '', text: t('option-default') },
             { value: 'on', text: t('option-on') },
             { value: 'off', text: t('option-off') },
           ]}
-          onChange={(value) => edit('ReasoningCloseRetry', value)}
-          disabled={frozen}
+          onTick={tickSelect('ReasoningCloseRetry')}
+          onChange={pick('ReasoningCloseRetry')}
         />
       </section>
       <ServerFormBar
