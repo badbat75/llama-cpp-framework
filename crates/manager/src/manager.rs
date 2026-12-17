@@ -41,6 +41,7 @@ pub mod remove_files;
 // CM5 (ARCHITECTURE.md "An instance serves only its own model profiles"): the one-time
 // adoption of the Hugging Face cache folders of ModelsDir (decision 7).
 pub mod adopt;
+mod strata_prepare;
 mod strata_scan;
 
 /// A parsed `pai-manager` command line.

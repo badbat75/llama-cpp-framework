@@ -518,6 +518,12 @@ pub struct DownloadJob {
     pub total: u64,
     pub profile: Option<String>,
     pub error: Option<String>,
+    /// S8d3: the engine the job prepares for (`llama.cpp` or `strata`).
+    pub engine: String,
+    /// S8d3: the last step title a Strata job reported, as its own words.
+    pub phase: Option<String>,
+    /// S8d3: the Shadow a Strata job added (`<instance profile>/<model id>`).
+    pub shadow: Option<String>,
 }
 
 /// The state a wire word stands for (`running`, `done`, `failed`,
@@ -1577,6 +1583,24 @@ pub trait ManagerClient {
         let _ = profile;
         Err(ClientError::Other(
             "this transport of the manager has no StrataScanAs".into(),
+        ))
+    }
+    /// `StartStrataPrepareAs` (S8d3): starts the prepare of the Strata model build `build` (an
+    /// index of the fresh scan of the llama.cpp model profile `profile`) as a download job, and
+    /// answers the job's id. `instance_profile` names the Strata instance profile whose Shadow the
+    /// finished model gets, or none. The job's row is read through [`ManagerClient::downloads`].
+    fn start_strata_prepare(
+        &self,
+        profile: &str,
+        build: u32,
+        name: &str,
+        instance_profile: Option<&str>,
+        mtp: bool,
+        vision: bool,
+    ) -> Result<String, ClientError> {
+        let _ = (profile, build, name, instance_profile, mtp, vision);
+        Err(ClientError::Other(
+            "this transport of the manager has no StartStrataPrepareAs".into(),
         ))
     }
     /// `DownloadsAs` (CM3): the node's download jobs, in start order

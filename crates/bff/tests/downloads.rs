@@ -716,6 +716,9 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
                 total: 52_613_349_376,
                 profile: None,
                 error: None,
+                engine: "llama.cpp".to_string(),
+                phase: None,
+                shadow: None,
             },
             DownloadJob {
                 job: "dl00000002".to_string(),
@@ -726,6 +729,9 @@ async fn the_jobs_list_answers_each_job_with_its_fields_in_start_order() {
                 total: 10,
                 profile: Some("1ffa699d".to_string()),
                 error: None,
+                engine: "llama.cpp".to_string(),
+                phase: None,
+                shadow: None,
             },
         ]),
         ..Fixture::default()
@@ -770,6 +776,9 @@ async fn a_failed_job_error_is_decoded_or_named_download_failed() {
         total: 0,
         profile: None,
         error: Some(error.to_string()),
+        engine: "llama.cpp".to_string(),
+        phase: None,
+        shadow: None,
     };
     let fixture = Fixture {
         downloads: Ok(vec![

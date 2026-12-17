@@ -16,7 +16,6 @@ use pai_core::checks::Refusal;
 #[cfg(target_os = "linux")]
 use pai_core::strata_prepare::parse_scan;
 use std::path::Path;
-#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::process::Child;
@@ -42,7 +41,7 @@ const PROBLEM_CAP: usize = 200;
 const DRAIN: Duration = Duration::from_secs(1);
 
 /// The refusal of a scan with no Strata package to run (`unknown-engine`, S4).
-fn unknown_engine() -> ManagerError {
+pub(super) fn unknown_engine() -> ManagerError {
     one_value_refusal("unknown-engine", "strata")
 }
 
@@ -50,7 +49,7 @@ fn unknown_engine() -> ManagerError {
 /// `strata-scan-why-*` key first (and the exit code after `strata-scan-why-exit`), which the client
 /// renders.
 #[cfg(target_os = "linux")]
-fn failed(values: &[&str]) -> ManagerError {
+pub(super) fn failed(values: &[&str]) -> ManagerError {
     ManagerError::Invalid(Refusal {
         key: "strata-scan-failed",
         values: values.iter().map(|v| v.to_string()).collect(),
@@ -102,18 +101,20 @@ fn problems_of(bytes: &[u8]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The job folder of one scan (S8d2 review 1 to 3 and the tester's 20): a random name, created alone
-/// (an existing name, a link included, is an error), mode 0700, under a parent the account cannot
-/// write. The account owns it, and its home and state, by `fchown` on a descriptor opened with
-/// `O_NOFOLLOW`. Removed when the value drops, on every path.
+/// The job folder of one scan or prepare (S8d2 review 1 to 3 and the tester's 20): a random name
+/// `<kind>-<32 hex digits>`, created alone (an existing name, a link included, is an error), mode
+/// 0700, under a parent the account cannot write. The account owns it, and its home and state, by
+/// `fchown` on a descriptor opened with `O_NOFOLLOW`. Removed when the value drops, on every path.
 #[cfg(target_os = "linux")]
-struct JobFolder {
-    path: PathBuf,
+pub(super) struct JobFolder {
+    pub(super) path: PathBuf,
 }
 
 #[cfg(target_os = "linux")]
 impl JobFolder {
-    fn make(
+    /// A job folder named `kind-<random>` under `parent` (`scan` or `prepare`, decision 3).
+    pub(super) fn make(
+        kind: &str,
         parent: &Path,
         owner: Option<&super::download::AccountDrop>,
     ) -> Result<JobFolder, ManagerError> {
@@ -125,7 +126,7 @@ impl JobFolder {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|_| start_failed())?;
         let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        let path = parent.join(format!("scan-{name}"));
+        let path = parent.join(format!("{kind}-{name}"));
         std::fs::DirBuilder::new()
             .mode(0o700)
             .create(&path)
@@ -227,23 +228,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !Path::new(model).is_absolute() {
             return Err(one_value_refusal("strata-model-path-bad", model));
         }
-        let install = crate::paths::strata_install_dir().ok_or_else(unknown_engine)?;
-        let backends = crate::manager::strata_installed_backends(&install);
-        let [backend] = backends.as_slice() else {
-            if backends.is_empty() {
-                return Err(unknown_engine());
-            }
-            return Err(one_value_refusal(
-                "strata-backend-ambiguous",
-                &backends.join(", "),
-            ));
-        };
-        self.run_scan(&install, backend, model)
+        let (install, backend) = installed_backend()?;
+        self.run_scan(&install, &backend, model)
     }
 
     /// The child's identity (decision 3): the instance account, or in a test the test process.
     #[cfg(target_os = "linux")]
-    fn scan_drop(&self) -> Result<Option<super::download::AccountDrop>, ManagerError> {
+    pub(super) fn scan_drop(&self) -> Result<Option<super::download::AccountDrop>, ManagerError> {
         #[cfg(test)]
         if self.scan_as_self {
             return Ok(None);
@@ -271,16 +262,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     #[cfg(target_os = "linux")]
     fn run_scan(&self, install: &Path, backend: &str, model: &str) -> Result<String, ManagerError> {
         use std::io::Read;
-        use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
         use std::time::Instant;
 
         let drop = self.scan_drop()?;
         let parent = crate::paths::strata_scan_parent();
-        let job = JobFolder::make(&parent, drop.as_ref())?;
+        let job = JobFolder::make("scan", &parent, drop.as_ref())?;
         let home = job.path.join("home");
         let state = job.path.join("state");
-        let start_failed = || failed(&["strata-scan-why-start"]);
 
         let bin = install.join(backend).join("bin").join("strata");
         let mut cmd = Command::new(&bin);
@@ -297,27 +286,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        // SAFETY: the closure runs in the forked child before exec and makes one system call,
-        // setsid, which allocates nothing; the child then leads a session and a group of its own.
-        unsafe {
-            cmd.pre_exec(|| {
-                nix::unistd::setsid()
-                    .map(|_| ())
-                    .map_err(std::io::Error::from)
-            });
-        }
-        if let Some(drop) = drop {
-            super::download::drop_privileges(&mut cmd, drop);
-        }
-        let child = cmd.spawn().map_err(|_| start_failed())?;
-        let pid = child.id() as i32;
         // From here on the group is killed and reaped on every path (`Running`'s Drop), before the
         // job folder above is removed: `running` is declared after `job`, so it drops first.
-        let mut running = Running {
-            child,
-            pid,
-            reaped: false,
-        };
+        let mut running = spawn_in_session(cmd, drop)?;
+        let pid = running.pid;
 
         // The answer comes from a reader thread in chunks; a chunk past the cap ends the read.
         // The thread is never joined: a grandchild that holds the pipe cannot hold the scan.
@@ -415,6 +387,56 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 }
 
+/// The install folder and its one backend (decision 3 of S8d): none installed is `unknown-engine`
+/// (`strata`), more than one `strata-backend-ambiguous` (the backends as its argument). Shared by
+/// the scan and the prepare.
+pub(super) fn installed_backend() -> Result<(PathBuf, String), ManagerError> {
+    let install = crate::paths::strata_install_dir().ok_or_else(unknown_engine)?;
+    let backends = crate::manager::strata_installed_backends(&install);
+    let [backend] = backends.as_slice() else {
+        if backends.is_empty() {
+            return Err(unknown_engine());
+        }
+        return Err(one_value_refusal(
+            "strata-backend-ambiguous",
+            &backends.join(", "),
+        ));
+    };
+    Ok((install, backend.clone()))
+}
+
+/// Starts `cmd` in a session and a process group of its own (decision 3: a bound stops it and
+/// everything it started), as `drop`'s account when one is given. A child that cannot start is
+/// `strata-scan-why-start`. The caller owns the returned group and kills it on every path.
+#[cfg(target_os = "linux")]
+pub(super) fn spawn_in_session(
+    mut cmd: std::process::Command,
+    drop: Option<super::download::AccountDrop>,
+) -> Result<Running, ManagerError> {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the forked child before exec and makes one system call,
+    // setsid, which allocates nothing; the child then leads a session and a group of its own.
+    unsafe {
+        cmd.pre_exec(|| {
+            nix::unistd::setsid()
+                .map(|_| ())
+                .map_err(std::io::Error::from)
+        });
+    }
+    if let Some(drop) = drop {
+        super::download::drop_privileges(&mut cmd, drop);
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|_| failed(&["strata-scan-why-start"]))?;
+    let pid = child.id() as i32;
+    Ok(Running {
+        child,
+        pid,
+        reaped: false,
+    })
+}
+
 /// Takes what the reader has delivered so far, without waiting; past the cap, `over` is set.
 #[cfg(target_os = "linux")]
 fn take(rx: &std::sync::mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, over: &mut bool) {
@@ -456,7 +478,7 @@ fn drain(
 /// The child's exit without reaping it: `Some(code)` once it has ended (`None` inside for a
 /// signal), `None` while it runs.
 #[cfg(target_os = "linux")]
-fn exit_of(pid: i32) -> Option<Option<i32>> {
+pub(super) fn exit_of(pid: i32) -> Option<Option<i32>> {
     use nix::sys::wait::{waitid, Id, WaitPidFlag, WaitStatus};
     use nix::unistd::Pid;
     let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
@@ -473,15 +495,16 @@ fn exit_of(pid: i32) -> Option<Option<i32>> {
 /// return), so Strata never runs on without the bound. The group is killed while its leader is
 /// still unreaped, so its id is not reused.
 #[cfg(target_os = "linux")]
-struct Running {
-    child: Child,
-    pid: i32,
-    reaped: bool,
+pub(super) struct Running {
+    pub(super) child: Child,
+    pub(super) pid: i32,
+    pub(super) reaped: bool,
 }
 
 #[cfg(target_os = "linux")]
 impl Running {
-    fn stop(&mut self) {
+    /// Kills the group and reaps the child (once).
+    pub(super) fn stop(&mut self) {
         if self.reaped {
             return;
         }

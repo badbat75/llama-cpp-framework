@@ -114,6 +114,10 @@ mod s7m6_strata_shadow_verbs;
 // over both transports. One isolated phase per test in `s8d2_strata_scan.rs`.
 #[cfg(unix)]
 mod s8d2_strata_scan;
+// S8d3 of the Strata engine: `StartStrataPrepareAs` and the prepare job. One isolated phase per
+// test in `s8d3_strata_prepare.rs`.
+#[cfg(unix)]
+mod s8d3_strata_prepare;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -6920,5 +6924,322 @@ fn s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold() {
     isolated(
         "tests::s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold",
         crate::tests::s7m6_strata_shadow_verbs::s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold_phase,
+    );
+}
+
+// ── S8d3: `StartStrataPrepareAs` and the prepare job (s8d3_strata_prepare.rs) ──
+
+#[cfg(unix)]
+#[test]
+fn s8d3_1_a_run_config_naming_passwd_fails_and_writes_nothing() {
+    isolated(
+        "tests::s8d3_1_a_run_config_naming_passwd_fails_and_writes_nothing",
+        s8d3_strata_prepare::s8d3_1_a_run_config_naming_passwd_fails_and_writes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_2_a_done_with_no_run_config_fails_and_writes_nothing() {
+    isolated(
+        "tests::s8d3_2_a_done_with_no_run_config_fails_and_writes_nothing",
+        s8d3_strata_prepare::s8d3_2_a_done_with_no_run_config_fails_and_writes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_3_a_second_prepare_while_one_runs_is_download_busy() {
+    isolated(
+        "tests::s8d3_3_a_second_prepare_while_one_runs_is_download_busy",
+        s8d3_strata_prepare::s8d3_3_a_second_prepare_while_one_runs_is_download_busy,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_4_a_download_while_a_prepare_runs_is_download_busy() {
+    isolated(
+        "tests::s8d3_4_a_download_while_a_prepare_runs_is_download_busy",
+        s8d3_strata_prepare::s8d3_4_a_download_while_a_prepare_runs_is_download_busy,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_5_a_prepare_while_a_download_runs_is_download_busy() {
+    isolated(
+        "tests::s8d3_5_a_prepare_while_a_download_runs_is_download_busy",
+        s8d3_strata_prepare::s8d3_5_a_prepare_while_a_download_runs_is_download_busy,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_6_the_child_is_the_terminal_python_on_setup_in_the_terminal_folder() {
+    isolated(
+        "tests::s8d3_6_the_child_is_the_terminal_python_on_setup_in_the_terminal_folder",
+        s8d3_strata_prepare::s8d3_6_the_child_is_the_terminal_python_on_setup_in_the_terminal_folder,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_7_the_options_are_the_install_options_of_the_build() {
+    isolated(
+        "tests::s8d3_7_the_options_are_the_install_options_of_the_build",
+        s8d3_strata_prepare::s8d3_7_the_options_are_the_install_options_of_the_build,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_8_the_child_sees_the_job_folder_as_its_install_dir() {
+    isolated(
+        "tests::s8d3_8_the_child_sees_the_job_folder_as_its_install_dir",
+        s8d3_strata_prepare::s8d3_8_the_child_sees_the_job_folder_as_its_install_dir,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_9_the_job_folder_is_0700_while_the_child_runs() {
+    isolated(
+        "tests::s8d3_9_the_job_folder_is_0700_while_the_child_runs",
+        s8d3_strata_prepare::s8d3_9_the_job_folder_is_0700_while_the_child_runs,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_10_the_job_folder_is_gone_after_done() {
+    isolated(
+        "tests::s8d3_10_the_job_folder_is_gone_after_done",
+        s8d3_strata_prepare::s8d3_10_the_job_folder_is_gone_after_done,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_11_the_job_folder_is_gone_after_a_failure() {
+    isolated(
+        "tests::s8d3_11_the_job_folder_is_gone_after_a_failure",
+        s8d3_strata_prepare::s8d3_11_the_job_folder_is_gone_after_a_failure,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_12_a_nonzero_exit_writes_nothing() {
+    isolated(
+        "tests::s8d3_12_a_nonzero_exit_writes_nothing",
+        s8d3_strata_prepare::s8d3_12_a_nonzero_exit_writes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_13_a_run_config_over_1_mib_is_refused() {
+    isolated(
+        "tests::s8d3_13_a_run_config_over_1_mib_is_refused",
+        s8d3_strata_prepare::s8d3_13_a_run_config_over_1_mib_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_14_a_non_member_is_not_authorized() {
+    isolated(
+        "tests::s8d3_14_a_non_member_is_not_authorized",
+        s8d3_strata_prepare::s8d3_14_a_non_member_is_not_authorized,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_15_an_unknown_build_is_refused_before_any_job() {
+    isolated(
+        "tests::s8d3_15_an_unknown_build_is_refused_before_any_job",
+        s8d3_strata_prepare::s8d3_15_an_unknown_build_is_refused_before_any_job,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_16_an_unknown_instance_profile_is_refused_before_any_job() {
+    isolated(
+        "tests::s8d3_16_an_unknown_instance_profile_is_refused_before_any_job",
+        s8d3_strata_prepare::s8d3_16_an_unknown_instance_profile_is_refused_before_any_job,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_17_a_taken_model_profile_name_is_refused_before_any_job() {
+    isolated(
+        "tests::s8d3_17_a_taken_model_profile_name_is_refused_before_any_job",
+        s8d3_strata_prepare::s8d3_17_a_taken_model_profile_name_is_refused_before_any_job,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {
+    isolated(
+        "tests::s8d3_18_a_done_writes_the_profile_and_the_shadow",
+        s8d3_strata_prepare::s8d3_18_a_done_writes_the_profile_and_the_shadow,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_19_progress_and_the_step_reach_the_row() {
+    isolated(
+        "tests::s8d3_19_progress_and_the_step_reach_the_row",
+        s8d3_strata_prepare::s8d3_19_progress_and_the_step_reach_the_row,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
+    isolated(
+        "tests::s8d3_20_a_new_shadow_is_off_while_one_is_on",
+        s8d3_strata_prepare::s8d3_20_a_new_shadow_is_off_while_one_is_on,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_21_protocol_is_20() {
+    isolated(
+        "tests::s8d3_21_protocol_is_20",
+        s8d3_strata_prepare::s8d3_21_protocol_is_20,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d3_22_dbus_start_strata_prepare_starts_a_job() {
+    isolated(
+        "tests::s8d3_22_dbus_start_strata_prepare_starts_a_job",
+        s8d3_strata_prepare::s8d3_22_dbus_start_strata_prepare_starts_a_job,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d3_23_dbus_row_names_engine_and_phase() {
+    isolated(
+        "tests::s8d3_23_dbus_row_names_engine_and_phase",
+        s8d3_strata_prepare::s8d3_23_dbus_row_names_engine_and_phase,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d3_24_dbus_row_names_the_shadow() {
+    isolated(
+        "tests::s8d3_24_dbus_row_names_the_shadow",
+        s8d3_strata_prepare::s8d3_24_dbus_row_names_the_shadow,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_25_missing_required_files_are_refused_before_any_job() {
+    isolated(
+        "tests::s8d3_25_missing_required_files_are_refused_before_any_job",
+        s8d3_strata_prepare::s8d3_25_missing_required_files_are_refused_before_any_job,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_26_an_idle_prepare_fails_and_frees_the_node() {
+    isolated(
+        "tests::s8d3_26_an_idle_prepare_fails_and_frees_the_node",
+        s8d3_strata_prepare::s8d3_26_an_idle_prepare_fails_and_frees_the_node,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_27_a_run_config_at_the_cap_is_accepted() {
+    isolated(
+        "tests::s8d3_27_a_run_config_at_the_cap_is_accepted",
+        s8d3_strata_prepare::s8d3_27_a_run_config_at_the_cap_is_accepted,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_28_a_link_to_a_file_outside_is_refused() {
+    isolated(
+        "tests::s8d3_28_a_link_to_a_file_outside_is_refused",
+        s8d3_strata_prepare::s8d3_28_a_link_to_a_file_outside_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_29_a_link_to_a_file_under_strata_is_refused() {
+    isolated(
+        "tests::s8d3_29_a_link_to_a_file_under_strata_is_refused",
+        s8d3_strata_prepare::s8d3_29_a_link_to_a_file_under_strata_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_30_the_job_folder_named_as_run_config_is_refused() {
+    isolated(
+        "tests::s8d3_30_the_job_folder_named_as_run_config_is_refused",
+        s8d3_strata_prepare::s8d3_30_the_job_folder_named_as_run_config_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_31_an_empty_instance_profile_over_the_pipe_is_no_shadow() {
+    isolated(
+        "tests::s8d3_31_an_empty_instance_profile_over_the_pipe_is_no_shadow",
+        s8d3_strata_prepare::s8d3_31_an_empty_instance_profile_over_the_pipe_is_no_shadow,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_32_a_failed_shadow_write_leaves_no_model_profile() {
+    isolated(
+        "tests::s8d3_32_a_failed_shadow_write_leaves_no_model_profile",
+        s8d3_strata_prepare::s8d3_32_a_failed_shadow_write_leaves_no_model_profile,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_33_a_non_member_is_refused_before_the_request_is_judged() {
+    isolated(
+        "tests::s8d3_33_a_non_member_is_refused_before_the_request_is_judged",
+        s8d3_strata_prepare::s8d3_33_a_non_member_is_refused_before_the_request_is_judged,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d3_34_dbus_a_non_member_is_not_authorized() {
+    isolated(
+        "tests::s8d3_34_dbus_a_non_member_is_not_authorized",
+        s8d3_strata_prepare::s8d3_34_dbus_a_non_member_is_not_authorized,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d3_35_a_failed_profile_write_writes_no_shadow() {
+    isolated(
+        "tests::s8d3_35_a_failed_profile_write_writes_no_shadow",
+        s8d3_strata_prepare::s8d3_35_a_failed_profile_write_writes_no_shadow,
     );
 }

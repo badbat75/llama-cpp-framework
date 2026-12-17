@@ -147,6 +147,9 @@ pub const KEYS: &[&str] = &[
     "strata-run-config-bad",
     "strata-placed-path-refused",
     "strata-line-bad",
+    "strata-build-unknown",
+    "strata-instance-profile-unknown",
+    "strata-files-missing",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -371,6 +374,11 @@ impl Refusal {
             "strata-run-config-bad" => strings::t("strata-run-config-bad"),
             "strata-placed-path-refused" => strings::fill("strata-placed-path-refused", &[&v(0)]),
             "strata-line-bad" => strings::t("strata-line-bad"),
+            "strata-build-unknown" => strings::fill("strata-build-unknown", &[&v(0)]),
+            "strata-files-missing" => strings::t("strata-files-missing"),
+            "strata-instance-profile-unknown" => {
+                strings::fill("strata-instance-profile-unknown", &[&v(0)])
+            }
             other => other.to_string(),
         }
     }
@@ -2030,6 +2038,7 @@ fn scan_reason(values: &[String]) -> String {
         "strata-scan-why-exit" => strings::fill("strata-scan-why-exit", &[&code]),
         "strata-scan-why-cap" => strings::t("strata-scan-why-cap"),
         "strata-scan-why-bound" => strings::t("strata-scan-why-bound"),
+        "strata-scan-why-rollback" => strings::t("strata-scan-why-rollback"),
         "strata-scan-why-signal" => strings::t("strata-scan-why-signal"),
         "strata-scan-why-start" => strings::t("strata-scan-why-start"),
         "strata-scan-why-unsafe" => strings::t("strata-scan-why-unsafe"),

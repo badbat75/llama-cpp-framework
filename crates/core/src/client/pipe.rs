@@ -87,6 +87,8 @@
 //! {"method":"CancelDownloadAs","principal":"alice","job":"dl00000001"}
 //! {"method":"DiscardDownloadAs","principal":"alice","job":"dl00000001"}
 //! {"method":"StrataScanAs","principal":"alice","profile":"swift"}
+//! {"method":"StartStrataPrepareAs","principal":"alice","profile":"swift","build":0,
+//!  "name":"Swift Qwen4","instance_profile":"strata-ip","mtp":true,"vision":true}
 //! {"method":"ModelOriginAs","principal":"alice","profile":"qwen3"}
 //! ```
 //!
@@ -1588,6 +1590,35 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .ok_or_else(|| ClientError::Other(v.to_string()))?;
         crate::strata_prepare::parse_scan(text).map_err(ClientError::Invalid)
     }
+    fn start_strata_prepare(
+        &self,
+        profile: &str,
+        build: u32,
+        name: &str,
+        instance_profile: Option<&str>,
+        mtp: bool,
+        vision: bool,
+    ) -> Result<String, ClientError> {
+        // The As form only: the principal is the signed-in user the bff acts for.
+        let Some(principal) = &self.principal else {
+            return Err(ClientError::Other(
+                "StartStrataPrepareAs needs the principal it acts for".into(),
+            ));
+        };
+        let v = self.call(json!({
+            "method": "StartStrataPrepareAs",
+            "principal": principal,
+            "profile": profile,
+            "build": build,
+            "name": name,
+            "instance_profile": instance_profile,
+            "mtp": mtp,
+            "vision": vision,
+        }))?;
+        v.as_str()
+            .map(str::to_string)
+            .ok_or_else(|| ClientError::Other(v.to_string()))
+    }
     fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
         let v = self.call(self.guarded("ModelOrigin", &[("profile", json!(profile))]))?;
         // The stream's null: the profile's model file has no origin row
@@ -1885,7 +1916,8 @@ fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
 /// the state's word (`running`, `done`, `failed`, `cancelled`), the bytes
 /// written and the total, the profile a done job created and the error of a
 /// failed one (`null` for neither), the profile name and the repository the
-/// job asked for (CM6m 1). A row missing one of them, or holding a value of
+/// job asked for (CM6m 1), and since S8d3 the engine, the phase and the Shadow
+/// (the last two `null` for none). A row missing one of them, or holding a value of
 /// no shape of it, is no answer, and a state word this protocol does not know
 /// is none either.
 fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
@@ -1916,6 +1948,19 @@ fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
             total: row.get("total").and_then(Value::as_u64).ok_or_else(&bad)?,
             profile: optional("profile")?,
             error: optional("error")?,
+            // S8d3: an older manager sends none of the three; they read as a llama.cpp row.
+            engine: match row.get("engine") {
+                Some(one) => one.as_str().ok_or_else(&bad)?.to_string(),
+                None => "llama.cpp".to_string(),
+            },
+            phase: match row.get("phase") {
+                None | Some(Value::Null) => None,
+                Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
+            },
+            shadow: match row.get("shadow") {
+                None | Some(Value::Null) => None,
+                Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
+            },
         });
     }
     Ok(jobs)

@@ -978,6 +978,8 @@ strata-scan-why-answer = "its answer is not the JSON form this node reads"
 strata-scan-why-cap = "its answer is over 1 MiB"
 # The same, for a child that did not finish within the bound.
 strata-scan-why-bound = "it did not finish in time"
+# The same, for a prepare whose model profile could not be taken back after its Shadow failed: the pool may hold the profile.
+strata-scan-why-rollback = "a write failed and the model pool could not be restored: check Strata's model profiles"
 # The same, for a child that could not be started.
 strata-scan-why-start = "it could not be started"
 # The argument of `strata-scan-nothing` when Strata named no problem.
@@ -990,3 +992,9 @@ strata-profile-no-model = "The model profile {0} names no model file, so Strata 
 strata-model-path-bad = "The Strata model file `{0}` is not an absolute path"
 # The reason of a scan whose folder would be written through a link, or under a folder the account owns (`strata-scan-failed`'s reason).
 strata-scan-why-unsafe = "its job folder would be made where a link or a folder of another owner sits"
+# The build the prepare was asked for is not in the fresh scan of its model file: {0} is the index the client sent.
+strata-build-unknown = "The Strata scan has no build {0} for this model: no model profile was created"
+# The instance profile the prepare was asked to give its Shadow is not in Strata's instance profile pool: {0} is its id.
+strata-instance-profile-unknown = "Strata has no instance profile {0}: no model profile was created"
+# The build the prepare was asked for lists a required file as missing in the fresh scan: no job is started.
+strata-files-missing = "Strata lists a file of this build as missing: download it first, no model profile was created"

@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The longest jsonl line `strata install` may print: a line over it is refused, not read.
-const LINE_CAP: usize = 1 << 20;
+pub const LINE_CAP: usize = 1 << 20;
 
 /// The longest run config the prepare reads.
-const RUN_CONFIG_CAP: usize = 1 << 20;
+pub const RUN_CONFIG_CAP: usize = 1 << 20;
 
 /// The file flags of a run config's `args`, and the Strata model profile key each one is.
 const FILE_FLAGS: [(&str, &str); 5] = [

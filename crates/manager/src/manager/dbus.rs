@@ -501,12 +501,26 @@ fn download_state_word(state: super::download::JobState) -> &'static str {
 }
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error, s name, s repo)`, the whole list one
-/// `a(ssttssss)`. `state` is the word of `download_state_word`; the bus has
-/// no null, so a row with no profile or no error carries the empty string, as
-/// every other row's absent text does. `name` and `repo` (CM6m 1) are the
-/// profile name and the repository the job asked for.
-type DownloadBusRow = (String, String, u64, u64, String, String, String, String);
+/// t total, s profile, s error, s name, s repo, s engine, s phase, s shadow)`,
+/// the whole list one `a(ssttsssssss)`. `state` is the word of
+/// `download_state_word`; the bus has no null, so a row with no profile, no
+/// error, no phase or no Shadow carries the empty string, as every other
+/// row's absent text does. `name` and `repo` (CM6m 1) are the profile name and
+/// the repository the job asked for; `engine`, `phase` and `shadow` (S8d3) are
+/// the engine the job runs for, its current step and the Strata Shadow it adds.
+type DownloadBusRow = (
+    String,
+    String,
+    u64,
+    u64,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
 
 fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow> {
     rows.into_iter()
@@ -520,6 +534,9 @@ fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow>
                 row.error.unwrap_or_default(),
                 row.name,
                 row.repo,
+                row.engine,
+                row.phase.unwrap_or_default(),
+                row.shadow.unwrap_or_default(),
             )
         })
         .collect()
@@ -834,6 +851,34 @@ where
     ) -> Result<Vec<DownloadBusRow>, Error> {
         let who = requester_of(&header)?;
         Ok(download_rows(self.core(move |m| m.downloads(&who)).await?))
+    }
+
+    /// `StartStrataPrepareAs` (S8d3): as `StartStrataPrepare` of the pipe, for `principal`, the
+    /// bff's account and a current member of `pai`. `instance_profile` is the empty string for no
+    /// Shadow (the bus has no null). Guarded as `configure` is; the job's row is `DownloadsAs`'s.
+    #[allow(clippy::too_many_arguments)]
+    async fn start_strata_prepare_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        build: u32,
+        name: String,
+        instance_profile: String,
+        mtp: bool,
+        vision: bool,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        let request = super::strata_prepare::StrataPrepare {
+            profile,
+            build,
+            name,
+            instance_profile: (!instance_profile.is_empty()).then_some(instance_profile),
+            mtp,
+            vision,
+        };
+        let manager = self.manager.clone();
+        Ok(blocking::unblock(move || manager.start_strata_prepare(&who, request)).await?)
     }
 
     /// `DownloadsAs`: the same list, asked as a principal the caller vouches

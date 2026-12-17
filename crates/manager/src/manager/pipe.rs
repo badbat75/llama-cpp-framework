@@ -108,7 +108,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 19 carries the S8d2 verb `StrataScanAs` (ARCHITECTURE.md "Strata as the second engine", (7)
 /// S8d2): the scan of a Strata model profile's file, answered as the JSON text of Strata's scan,
 /// checked by the manager. No other reply changes its shape.
-pub const PROTOCOL: u32 = 19;
+/// 20 carries the S8d3 verb `StartStrataPrepareAs` (ARCHITECTURE.md "Strata as the second engine",
+/// (7) S8d3): the prepare of a Strata model build, a download job of the Strata kind; the
+/// `Downloads` rows gain `engine`, `phase` and `shadow`, additive fields (`null` for none).
+pub const PROTOCOL: u32 = 20;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -260,6 +263,17 @@ enum Request {
     /// `profile`: the scan of a Strata model profile's model file (S8d2), answered as the JSON
     /// text of Strata's scan.
     StrataScan(String, Option<Principal>),
+    /// `profile`, `build`, `name`, `instance_profile` (`None` for none), `mtp`, `vision`: starts
+    /// the prepare of a Strata model build (S8d3), answering the job's id.
+    StartStrataPrepare(
+        String,
+        u32,
+        String,
+        Option<String>,
+        bool,
+        bool,
+        Option<Principal>,
+    ),
     /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
     /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
     /// verb"), answering the drawn id beside the port. The frame's `port` is a
@@ -311,6 +325,28 @@ enum Request {
     ListApiKeys(Option<Principal>),
     /// `id`: removes a gateway key (GW2b).
     DeleteApiKey(String, Option<Principal>),
+}
+
+/// The arguments of `StartStrataPrepareAs` (S8d3): the profile, the build index,
+/// the name, the instance profile (`null` for none), and the two install options.
+fn strata_prepare_args(v: &Value) -> Option<(String, u32, String, Option<String>, bool, bool)> {
+    let text = |key: &str| v.get(key)?.as_str().map(str::to_string);
+    // The empty string names no Shadow, as the bus's does.
+    let instance_profile = match v.get("instance_profile") {
+        None | Some(Value::Null) => None,
+        Some(one) => {
+            let text = one.as_str()?;
+            (!text.is_empty()).then(|| text.to_string())
+        }
+    };
+    Some((
+        text("profile")?,
+        u32::try_from(v.get("build")?.as_u64()?).ok()?,
+        text("name")?,
+        instance_profile,
+        v.get("mtp")?.as_bool()?,
+        v.get("vision")?.as_bool()?,
+    ))
 }
 
 impl Request {
@@ -794,6 +830,20 @@ impl Request {
             "ModelOrigin" => Request::ModelOrigin(arg("profile")?, None),
             "ModelOriginAs" => Request::ModelOrigin(arg("profile")?, principal().map(Some)?),
             "StrataScanAs" => Request::StrataScan(arg("profile")?, principal().map(Some)?),
+            // The prepare of a Strata model build (S8d3): the `As` form only, as `StrataScanAs` is.
+            "StartStrataPrepareAs" => {
+                let (profile, build, name, instance_profile, mtp, vision) =
+                    strata_prepare_args(&v)?;
+                Request::StartStrataPrepare(
+                    profile,
+                    build,
+                    name,
+                    instance_profile,
+                    mtp,
+                    vision,
+                    principal().map(Some)?,
+                )
+            }
             // The create of an instance. The UL1b verb (`ARCHITECTURE.md`,
             // "Amendment: generated ids", "The verb") names the engine, the
             // INSTANCE profile, the label, the host and the port, and no id:
@@ -1267,6 +1317,9 @@ where
                         "error": row.error,
                         "name": row.name,
                         "repo": row.repo,
+                        "engine": row.engine,
+                        "phase": row.phase,
+                        "shadow": row.shadow,
                     }))
                     .collect::<Vec<_>>())
             }),
@@ -1298,6 +1351,30 @@ where
         // checked it.
         Request::StrataScan(profile, principal) => requester(caller, principal)
             .and_then(|who| manager.strata_scan(&who, &profile))
+            .map(Value::String),
+        // The prepare of a Strata model build (S8d3): the job's id.
+        Request::StartStrataPrepare(
+            profile,
+            build,
+            name,
+            instance_profile,
+            mtp,
+            vision,
+            principal,
+        ) => requester(caller, principal)
+            .and_then(|who| {
+                manager.start_strata_prepare(
+                    &who,
+                    super::strata_prepare::StrataPrepare {
+                        profile,
+                        build,
+                        name,
+                        instance_profile,
+                        mtp,
+                        vision,
+                    },
+                )
+            })
             .map(Value::String),
         // A new instance whose id the manager drew (UL1b). The reply is the
         // drawn id beside the port, the pair the caller of the web reads: it

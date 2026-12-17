@@ -1466,6 +1466,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// S8d2, tests only: the bound of a scan in place of decision 8's 60 s.
     #[cfg(test)]
     pub(super) scan_bound: Option<std::time::Duration>,
+    /// S8d3, tests only: the longest a prepare's child may stay silent in place of the 30 minutes.
+    #[cfg(test)]
+    pub(super) prepare_idle_bound: Option<std::time::Duration>,
     /// CM3: the download jobs, in the order they started, each with its state,
     /// its progress in bytes, the profile a done job created and the error of
     /// a failed one. Memory only, like [`Self::warnings`]: one job at a time
@@ -1540,6 +1543,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             scan_as_self: false,
             #[cfg(test)]
             scan_bound: None,
+            #[cfg(test)]
+            prepare_idle_bound: None,
             #[cfg(not(windows))]
             download_jobs: std::sync::Mutex::new(Vec::new()),
             #[cfg(not(windows))]
@@ -3498,7 +3503,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// The id of a new model profile (N5): drawn as [`Self::generated_id`] draws
     /// one, over the sections of `models.ini`, so a section the file holds is
     /// taken and drawn again. The caller holds the `writing` lock.
-    fn draw_model_profile_id(&self) -> Result<String, ManagerError> {
+    pub(super) fn draw_model_profile_id(&self) -> Result<String, ManagerError> {
+        self.draw_model_profile_id_also(|_| false)
+    }
+
+    /// [`Self::draw_model_profile_id`], also skipping every id `also` takes (the Strata prepare
+    /// skips the Shadow ids its instance profile holds, S8d3).
+    pub(super) fn draw_model_profile_id_also(
+        &self,
+        also: impl Fn(&str) -> bool,
+    ) -> Result<String, ManagerError> {
         let pool = read_models_pool()?;
         let profiles = self.pool_text()?;
         let strata_pool = read_models_pool_of(Engine::Strata)?;
@@ -3508,6 +3522,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 || profiles_hold(&profiles, id)
                 || pai_core::ini::text::section_text(&strata_pool, id).is_some()
                 || profiles_hold(&strata_profiles, id)
+                || also(id)
         })
     }
 
@@ -4530,7 +4545,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// caller holds and before an id is drawn. Every value is judged by S5's model checks
     /// (`check_model_key`, `check_model_value`) after the text rules llama.cpp's create runs. The
     /// name takes llama.cpp's model profile name rule and is unique among Strata's display names. Returns the values with the name among them.
-    fn judge_strata_model_profile(
+    pub(super) fn judge_strata_model_profile(
         &self,
         name: &str,
         values: &[(String, String)],
@@ -4568,7 +4583,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// that Strata's pool does not hold, and a clone's source must be a Strata profile
     /// (`no-model-profile-named`, nothing written). The section goes at the end of the pool, a clone
     /// takes its source's tags as llama.cpp's clone does, and the prune runs with the pool write.
-    fn write_strata_model_profile(
+    pub(super) fn write_strata_model_profile(
         &self,
         profile: &str,
         from: &str,
@@ -4631,7 +4646,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// Writes Strata's `models.ini` as `text` and drops the tags of the profiles it no longer holds
     /// ([`Self::prune_strata_tags`]). The caller holds the `writing` lock.
-    fn write_strata_pool(&self, text: &str) -> Result<(), ManagerError> {
+    pub(super) fn write_strata_pool(&self, text: &str) -> Result<(), ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let dir = crate::paths::engine_config_dir_of(Engine::Strata);
         std::fs::create_dir_all(&dir).map_err(io)?;
@@ -5059,28 +5074,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     .map_err(ManagerError::Invalid)?;
             }
             let section = format!("{profile}/{id}");
-            let mut next = pai_core::instance_profiles::add_entry(&text, profile, &id);
-            next = pai_core::ini::text::set_key(
-                &next,
-                &section,
-                pai_core::instance_profiles::SAME_AS,
-                original,
-            );
-            next = pai_core::ini::text::set_key(
-                &next,
-                &section,
-                pai_core::profile_ids::MODEL_NAME_KEY,
-                name,
-            );
-            // Strata: a Shadow added while another is on is written off (S7m6, decision 7).
-            if engine == Engine::Strata && shadows_on(&text, profile) > 0 {
-                next = pai_core::ini::text::set_key(
-                    &next,
-                    &section,
-                    pai_core::instance_profiles::ENABLED,
-                    "false",
-                );
-            }
+            let mut next = shadow_text(&text, profile, &id, original, name, engine);
             for (key, value) in &keys {
                 next = pai_core::ini::text::set_key(&next, &section, key, value);
             }
@@ -5937,7 +5931,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The pool write of a create by engine: llama.cpp's is [`Self::write_pool`]; Strata's pool
     /// is written as it is, and no render runs (Strata's render is its launch's, S6b).
-    fn write_pool_in(&self, engine: Engine, before: &str, text: &str) -> RenderPass {
+    pub(super) fn write_pool_in(&self, engine: Engine, before: &str, text: &str) -> RenderPass {
         if engine == Engine::LlamaCpp {
             return self.write_pool(before, text);
         }
@@ -9455,9 +9449,43 @@ fn check_shadow_values(
     }
 }
 
+/// The instance profile pool `text` with the Shadow `[<profile>/<id>]` of the model profile
+/// `original`, named `name`, added at the end (STEP 31): `same-as` and `display-name` set. A
+/// Strata Shadow added while another is on is written off (S7m6, decision 7), so the one-model
+/// rule leaves the choice of which one serves to the user. The Shadow prepare (S8d3) adds its
+/// Shadow through this same function.
+pub(super) fn shadow_text(
+    text: &str,
+    profile: &str,
+    id: &str,
+    original: &str,
+    name: &str,
+    engine: Engine,
+) -> String {
+    let section = format!("{profile}/{id}");
+    let mut next = pai_core::instance_profiles::add_entry(text, profile, id);
+    next = pai_core::ini::text::set_key(
+        &next,
+        &section,
+        pai_core::instance_profiles::SAME_AS,
+        original,
+    );
+    next =
+        pai_core::ini::text::set_key(&next, &section, pai_core::profile_ids::MODEL_NAME_KEY, name);
+    if engine == Engine::Strata && shadows_on(text, profile) > 0 {
+        next = pai_core::ini::text::set_key(
+            &next,
+            &section,
+            pai_core::instance_profiles::ENABLED,
+            "false",
+        );
+    }
+    next
+}
+
 /// How many Shadows of the instance profile `profile` are on in `text` (S7m6, decision 7): an
 /// entry without `enabled = false`.
-fn shadows_on(text: &str, profile: &str) -> usize {
+pub(super) fn shadows_on(text: &str, profile: &str) -> usize {
     pai_core::instance_profiles::parse(text)
         .into_iter()
         .filter(|found| found.id == profile)
@@ -10253,7 +10281,7 @@ pub(super) fn read_models_pool() -> Result<String, ManagerError> {
 }
 
 /// The text of `models.ini` in `engine`'s folder, as [`read_models_pool`] reads llama.cpp's.
-fn read_models_pool_of(engine: Engine) -> Result<String, ManagerError> {
+pub(super) fn read_models_pool_of(engine: Engine) -> Result<String, ManagerError> {
     match std::fs::read_to_string(crate::paths::engine_config_dir_of(engine).join("models.ini")) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -10262,7 +10290,7 @@ fn read_models_pool_of(engine: Engine) -> Result<String, ManagerError> {
 }
 
 /// The text of Strata's `instance-profiles.ini`, as [`pool_text`] reads llama.cpp's.
-fn strata_pool_text() -> Result<String, ManagerError> {
+pub(super) fn strata_pool_text() -> Result<String, ManagerError> {
     read_pool_of(Engine::Strata).map_err(|e| ManagerError::Io(e.kind()))
 }
 
@@ -10301,7 +10329,7 @@ fn read_pool() -> std::io::Result<String> {
 }
 
 /// The instance profile pool of `engine`'s folder, as [`read_pool`] reads llama.cpp's.
-fn read_pool_of(engine: Engine) -> std::io::Result<String> {
+pub(super) fn read_pool_of(engine: Engine) -> std::io::Result<String> {
     read_record(&crate::paths::engine_config_dir_of(engine).join(INSTANCE_PROFILES_FILE))
 }
 
@@ -10478,7 +10506,7 @@ fn with_profile_name(
 /// model profiles of its entry sections, in the file's own order. The rows
 /// carry no revision: [`Manager::instance_profile`] answers the text of the
 /// whole file, the pair a page sends back to a switch.
-fn profile_rows(text: &str) -> Vec<pai_core::client::InstanceProfileInfo> {
+pub(super) fn profile_rows(text: &str) -> Vec<pai_core::client::InstanceProfileInfo> {
     pai_core::instance_profiles::parse(text)
         .into_iter()
         .map(|profile| pai_core::client::InstanceProfileInfo {

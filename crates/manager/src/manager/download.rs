@@ -103,6 +103,12 @@ pub struct DownloadRow {
     pub name: String,
     /// CM6m 1: the repository the job asked for.
     pub repo: String,
+    /// S8d3: the engine the job prepares for, `llama.cpp` or `strata`.
+    pub engine: String,
+    /// S8d3: the last step title a Strata job sent, its own words, shown as data.
+    pub phase: Option<String>,
+    /// S8d3: the Shadow a Strata job added (`<instance profile>/<model id>`), set with the profile.
+    pub shadow: Option<String>,
 }
 
 #[cfg(not(windows))]
@@ -112,6 +118,8 @@ struct JobInner {
     /// for the row's whole life.
     name: String,
     repo: String,
+    /// S8d3: the engine the job prepares for (`llama.cpp` or `strata`).
+    engine: &'static str,
     /// NS6a: the models folder the job started in, read under the jobs lock at
     /// its start and kept for its whole life: the job stages, places and is
     /// discarded against that folder, whatever the setting says by then.
@@ -122,6 +130,10 @@ struct JobInner {
     state: Mutex<JobState>,
     profile: Mutex<Option<String>>,
     error: Mutex<Option<String>>,
+    /// S8d3: the last step title a Strata job sent.
+    phase: Mutex<Option<String>>,
+    /// S8d3: the Shadow a Strata job added.
+    shadow: Mutex<Option<String>>,
 }
 
 /// One download job of the node: its state and progress behind atomics and
@@ -144,12 +156,19 @@ pub(super) type StagingRemover =
 
 #[cfg(not(windows))]
 impl Job {
-    fn new(id: String, name: String, repo: String, models_dir: PathBuf) -> Self {
+    fn new(
+        id: String,
+        name: String,
+        repo: String,
+        models_dir: PathBuf,
+        engine: &'static str,
+    ) -> Self {
         Self {
             inner: Arc::new(JobInner {
                 id,
                 name,
                 repo,
+                engine,
                 models_dir,
                 cancel: AtomicBool::new(false),
                 done: AtomicU64::new(0),
@@ -157,8 +176,36 @@ impl Job {
                 state: Mutex::new(JobState::Running),
                 profile: Mutex::new(None),
                 error: Mutex::new(None),
+                phase: Mutex::new(None),
+                shadow: Mutex::new(None),
             }),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn id(&self) -> String {
+        self.inner.id.clone()
+    }
+
+    /// The progress of the job's current label, as the child reports it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn set_progress(&self, done: u64, total: u64) {
+        self.inner.done.store(done, Ordering::SeqCst);
+        self.inner.total.store(total, Ordering::SeqCst);
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn set_phase(&self, title: &str) {
+        *self.inner.phase.lock().unwrap_or_else(|e| e.into_inner()) = Some(title.to_string());
+    }
+
+    /// Ends the job done, naming its profile and, when it added one, its Shadow. Both are set
+    /// before the state, so a done row always names them.
+    #[cfg(target_os = "linux")]
+    pub(super) fn succeed(&self, profile: String, shadow: Option<String>) {
+        *self.inner.profile.lock().unwrap_or_else(|e| e.into_inner()) = Some(profile);
+        *self.inner.shadow.lock().unwrap_or_else(|e| e.into_inner()) = shadow;
+        self.set_state(JobState::Done);
     }
 
     fn is_running(&self) -> bool {
@@ -169,7 +216,7 @@ impl Job {
         *job.inner.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set_state(&self, state: JobState) {
+    pub(super) fn set_state(&self, state: JobState) {
         *self.inner.state.lock().unwrap_or_else(|e| e.into_inner()) = state;
     }
 
@@ -177,7 +224,7 @@ impl Job {
         self.inner.cancel.store(true, Ordering::SeqCst);
     }
 
-    fn fail(&self, text: &str) {
+    pub(super) fn fail(&self, text: &str) {
         *self.inner.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(text.to_string());
         self.set_state(JobState::Failed);
     }
@@ -187,6 +234,19 @@ impl Job {
             job: self.inner.id.clone(),
             name: self.inner.name.clone(),
             repo: self.inner.repo.clone(),
+            engine: self.inner.engine.to_string(),
+            phase: self
+                .inner
+                .phase
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+            shadow: self
+                .inner
+                .shadow
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
             state: Self::state_of(self),
             done: self.inner.done.load(Ordering::SeqCst),
             total: self.inner.total.load(Ordering::SeqCst),
@@ -219,8 +279,8 @@ pub(super) fn any_job_running(jobs: &[Job]) -> bool {
 /// mid-job, and a job left `Running` would refuse every later start
 /// `download-busy`. The text is the one a job that answered nothing carries.
 #[cfg(not(windows))]
-struct JobEndsRunning<'a> {
-    job: &'a Job,
+pub(super) struct JobEndsRunning<'a> {
+    pub(super) job: &'a Job,
 }
 
 #[cfg(not(windows))]
@@ -230,6 +290,15 @@ impl Drop for JobEndsRunning<'_> {
             self.job.fail(&crate::strings::t("download-job-no-result"));
         }
     }
+}
+
+/// The refusal of a start while a job runs: one network and disk heavy job on the node at a time.
+#[cfg(not(windows))]
+fn busy_refusal() -> ManagerError {
+    ManagerError::Invalid(pai_core::checks::Refusal {
+        key: "download-busy",
+        values: Vec::new(),
+    })
 }
 
 /// The four subfolders a placed file must sit in (`pai_core::hf_download`'s
@@ -364,7 +433,7 @@ pub(super) fn relative_to(path: &Path, root: &Path) -> String {
 /// (the client decodes it, as `error_reply` does), an I/O failure names the
 /// kind that failed, anything else the job simply ended without its result.
 #[cfg(not(windows))]
-fn failure_text(error: &ManagerError) -> String {
+pub(super) fn failure_text(error: &ManagerError) -> String {
     match error {
         ManagerError::Invalid(refusal) => refusal.encode(),
         ManagerError::Io(kind) => crate::strings::fill("client-io-failed", &[&kind.to_string()]),
@@ -573,39 +642,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // The child is looked up before the job is registered (CM3 D2): a
         // refused start leaves no job Running, so a second start is refused the
         // same way and not `download-busy`.
+        // A start while a job runs is `download-busy` whatever the wiring says (S8d3: a prepare is
+        // a job too, and a node with no child wired still refuses a second job as busy).
+        self.refuse_while_busy()?;
         let child = self.download_child.clone().ok_or_else(|| {
             ManagerError::Invalid(pai_core::checks::Refusal {
                 key: "download-child-not-wired",
                 values: Vec::new(),
             })
         })?;
-        let (job, models_dir) = {
-            let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
-            if jobs.iter().any(Job::is_running) {
-                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                    key: "download-busy",
-                    values: Vec::new(),
-                }));
-            }
-            // NS6a: the folder is read under this same lock, so a save that
-            // changes it (under `writing`, then this lock) either ran before
-            // (the job is running: the save is refused busy) or runs after
-            // (the job reads the new folder). The job keeps it for its whole
-            // life.
-            let models_dir = PathBuf::from(self.models_dir());
-            // CM6n 1: the id comes from the counter read and bumped under this
-            // same lock, so a discarded job's id is never issued again.
-            let draw = self.next_job.fetch_add(1, Ordering::SeqCst);
-            let id = format!("dl{draw:08x}");
-            let job = Job::new(
-                id,
-                request.name.clone(),
-                request.repo.clone(),
-                models_dir.clone(),
-            );
-            jobs.push(job.clone());
-            (job, models_dir)
-        };
+        let (job, models_dir) = self.register_job(&request.name, &request.repo, "llama.cpp")?;
         let this = Arc::clone(self);
         let id = job.inner.id.clone();
         std::thread::spawn(move || {
@@ -620,6 +666,49 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             finish_job(&this, &job, &models_dir, &request, result);
         });
         Ok(id)
+    }
+
+    /// `download-busy` while any job runs (the answer of [`Self::register_job`], asked first).
+    #[cfg(not(windows))]
+    pub(super) fn refuse_while_busy(&self) -> Result<(), ManagerError> {
+        let jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.iter().any(Job::is_running) {
+            return Err(busy_refusal());
+        }
+        Ok(())
+    }
+
+    /// The one-job rule and the registration of a new job (CM3, S8d3), under the jobs lock: a job
+    /// running refuses `download-busy`, else the id is drawn, the job is registered `Running` and
+    /// answered with the models folder it keeps. Both kinds of job start here, so no two run at once.
+    #[cfg(not(windows))]
+    pub(super) fn register_job(
+        &self,
+        name: &str,
+        repo: &str,
+        engine: &'static str,
+    ) -> Result<(Job, PathBuf), ManagerError> {
+        let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.iter().any(Job::is_running) {
+            return Err(busy_refusal());
+        }
+        // NS6a: the folder is read under this same lock, so a save that changes it (under
+        // `writing`, then this lock) either ran before (the job is running: the save is refused
+        // busy) or runs after (the job reads the new folder). The job keeps it for its whole life.
+        let models_dir = PathBuf::from(self.models_dir());
+        // CM6n 1: the id comes from the counter read and bumped under this same lock, so a
+        // discarded job's id is never issued again.
+        let draw = self.next_job.fetch_add(1, Ordering::SeqCst);
+        let id = format!("dl{draw:08x}");
+        let job = Job::new(
+            id,
+            name.to_string(),
+            repo.to_string(),
+            models_dir.clone(),
+            engine,
+        );
+        jobs.push(job.clone());
+        Ok((job, models_dir))
     }
 
     /// `ModelOrigin` (CM6m 4): the origin row of profile `profile`'s model file,
@@ -933,7 +1022,7 @@ fn result_value(result: &ChildResult) -> serde_json::Value {
 /// The bound of the child's exit once it has answered: past it the child is
 /// killed rather than waited on forever.
 #[cfg(target_os = "linux")]
-const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+pub(super) const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The bound of the child's stdout, in bytes (CM3b review S1): one line of the
 /// download job's progress-and-answer stream, and, for the removal child
