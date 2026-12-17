@@ -665,8 +665,6 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   xtask, and split every phase by three product arguments: `llama.cpp`, `strata` and `pai` (today's
   `framework`). The design decides the backend argument, the package names, Strata's licence in the packages
   and the fate of the strata-framework repo.
-- OOM1 deploy: llama.cpp's instance unit carries `ManagedOOMPreference=avoid` from the next llama.cpp package; it
-  reaches this node with a llama.cpp install, which restarts the instances: the user's go-ahead.
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
