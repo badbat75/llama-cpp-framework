@@ -107,6 +107,9 @@ mod s7m4_strata_model_profiles;
 // S7m5 of the Strata engine: the instance profile verbs follow the engine of their profile. One
 // isolated phase per test in `s7m5_strata_instance_profiles.rs`.
 mod s7m5_strata_instance_profiles;
+// S7m6 of the Strata engine: the Shadow verbs follow the engine of their profile. One isolated
+// phase per test in `s7m6_strata_shadow_verbs.rs`.
+mod s7m6_strata_shadow_verbs;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -6455,5 +6458,173 @@ fn s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections() {
     isolated(
         "tests::s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections",
         crate::tests::s7m5_strata_instance_profiles::s7m5_17_a_delete_of_an_unused_strata_profile_removes_its_sections_phase,
+    );
+}
+
+#[test]
+fn s7m6_1_a_second_shadow_switched_on_is_refused() {
+    isolated(
+        "tests::s7m6_1_a_second_shadow_switched_on_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_1_a_second_shadow_switched_on_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m6_2_a_llama_original_added_to_a_strata_profile_is_refused() {
+    isolated(
+        "tests::s7m6_2_a_llama_original_added_to_a_strata_profile_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_2_a_llama_original_added_to_a_strata_profile_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m6_3_an_entry_save_with_ctx_size_is_refused() {
+    isolated(
+        "tests::s7m6_3_an_entry_save_with_ctx_size_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_3_an_entry_save_with_ctx_size_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m6_4_an_entry_save_with_enabled_is_refused() {
+    isolated(
+        "tests::s7m6_4_an_entry_save_with_enabled_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_4_an_entry_save_with_enabled_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m6_5_an_add_to_a_profile_with_none_on_writes_no_enabled_line() {
+    isolated(
+        "tests::s7m6_5_an_add_to_a_profile_with_none_on_writes_no_enabled_line",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_5_an_add_to_a_profile_with_none_on_writes_no_enabled_line_phase,
+    );
+}
+
+#[test]
+fn s7m6_6_an_add_to_a_profile_with_one_on_is_written_off() {
+    isolated(
+        "tests::s7m6_6_an_add_to_a_profile_with_one_on_is_written_off",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_6_an_add_to_a_profile_with_one_on_is_written_off_phase,
+    );
+}
+
+#[test]
+fn s7m6_7_an_entry_save_with_kv_int8_lands() {
+    isolated(
+        "tests::s7m6_7_an_entry_save_with_kv_int8_lands",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_7_an_entry_save_with_kv_int8_lands_phase,
+    );
+}
+
+#[test]
+fn s7m6_8_a_remove_of_a_strata_shadow_lands() {
+    isolated(
+        "tests::s7m6_8_a_remove_of_a_strata_shadow_lands",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_8_a_remove_of_a_strata_shadow_lands_phase,
+    );
+}
+
+#[test]
+fn s7m6_9_switching_a_shadow_on_names_the_running_instance() {
+    isolated(
+        "tests::s7m6_9_switching_a_shadow_on_names_the_running_instance",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_9_switching_a_shadow_on_names_the_running_instance_phase,
+    );
+}
+
+#[test]
+fn s7m6_10_an_add_draws_an_id_a_strata_profile_holds_again() {
+    isolated(
+        "tests::s7m6_10_an_add_draws_an_id_a_strata_profile_holds_again",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_10_an_add_draws_an_id_a_strata_profile_holds_again_phase,
+    );
+}
+
+#[test]
+fn s7m6_11_a_strata_add_redraws_a_llama_id() {
+    isolated(
+        "tests::s7m6_11_a_strata_add_redraws_a_llama_id",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_11_a_strata_add_redraws_a_llama_id_phase,
+    );
+}
+
+#[test]
+fn s7m6_12_a_switch_off_lands() {
+    isolated(
+        "tests::s7m6_12_a_switch_off_lands",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_12_a_switch_off_lands_phase,
+    );
+}
+
+#[test]
+fn s7m6_13_a_switch_on_of_the_one_on_is_a_no_op() {
+    isolated(
+        "tests::s7m6_13_a_switch_on_of_the_one_on_is_a_no_op",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_13_a_switch_on_of_the_one_on_is_a_no_op_phase,
+    );
+}
+
+#[test]
+fn s7m6_14_an_add_from_an_off_source_while_one_is_on_is_written_off() {
+    isolated(
+        "tests::s7m6_14_an_add_from_an_off_source_while_one_is_on_is_written_off",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_14_an_add_from_an_off_source_while_one_is_on_is_written_off_phase,
+    );
+}
+
+#[test]
+fn s7m6_15_an_add_names_the_running_instance() {
+    isolated(
+        "tests::s7m6_15_an_add_names_the_running_instance",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_15_an_add_names_the_running_instance_phase,
+    );
+}
+
+#[test]
+fn s7m6_16_a_remove_names_the_running_instance() {
+    isolated(
+        "tests::s7m6_16_a_remove_names_the_running_instance",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_16_a_remove_names_the_running_instance_phase,
+    );
+}
+
+#[test]
+fn s7m6_17_an_entry_save_names_the_running_instance() {
+    isolated(
+        "tests::s7m6_17_an_entry_save_names_the_running_instance",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_17_an_entry_save_names_the_running_instance_phase,
+    );
+}
+
+#[test]
+fn s7m6_18_an_entry_save_with_same_as_is_refused() {
+    isolated(
+        "tests::s7m6_18_an_entry_save_with_same_as_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_18_an_entry_save_with_same_as_is_refused_phase,
+    );
+}
+
+#[test]
+fn s7m6_19_a_refused_remove_writes_nothing() {
+    isolated(
+        "tests::s7m6_19_a_refused_remove_writes_nothing",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_19_a_refused_remove_writes_nothing_phase,
+    );
+}
+
+#[test]
+fn s7m6_11a_a_strata_add_redraws_an_id_llama_models_hold() {
+    isolated(
+        "tests::s7m6_11a_a_strata_add_redraws_an_id_llama_models_hold",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_11a_a_strata_add_redraws_an_id_llama_models_hold_phase,
+    );
+}
+
+#[test]
+fn s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold() {
+    isolated(
+        "tests::s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold",
+        crate::tests::s7m6_strata_shadow_verbs::s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold_phase,
     );
 }

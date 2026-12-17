@@ -1,0 +1,507 @@
+//! S7m6 of the Strata engine (ARCHITECTURE.md, "Strata as the second engine", (8) decision 7): the
+//! Shadow verbs follow the engine of the instance profile they name. An add to a Strata profile is
+//! written off when another Shadow of it is on, a second switch on is refused `strata-one-model`,
+//! an entry save runs Strata's key and value checks, a remove lands in Strata's pool, and every
+//! drawn id is free in both engines. llama.cpp's Shadow tests are the guards and stay unchanged.
+//! Every phase redirects the data root, so each runs through `isolated` (the `#[test]`s of
+//! `mod.rs`).
+
+use crate::manager::service::fakes::{
+    FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+};
+use crate::manager::service::{Caller, Manager, ManagerError, Principal, Requester};
+use pai_core::engine::Engine;
+
+type Mgr = Manager<FakeService, FakeAuthority, FakeResolver>;
+
+/// The bff's account: the caller that vouches for the member `alice`.
+const BFF: &str = ":1.9";
+
+/// Strata's model pool: one profile `swift`, which an add of a Shadow names as its original.
+const STRATA_MODELS: &str = "[swift]\ndisplay-name = Swift\ntemperature = 0.7\n";
+/// llama.cpp's model pool: one profile `20000001`, which no Strata Shadow may take as original.
+const LLAMA_MODELS: &str = "[20000001]\nmodel = /models/qwen.gguf\ndisplay-name = qwen\n";
+/// Strata's instance profile `sp` with no Shadow yet.
+const SP_EMPTY: &str = "[sp]\nServerProfile = srv\n";
+/// `sp` with one Shadow `swift-27b` on (no `enabled` line).
+const SP_ON: &str = "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\n";
+/// `sp` with one Shadow `swift-27b` switched off.
+const SP_OFF: &str =
+    "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\nenabled = false\n";
+/// `sp` with `swift-27b` on and a second Shadow `c0ffee01` switched off.
+const SP_ON_AND_OFF: &str = "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\n\n[sp/c0ffee01]\nsame-as = swift\nenabled = false\n";
+/// Strata's instance record: the instance `aaaaaaaa` runs `sp`, in Strata's own record.
+const STRATA_RECORD: &str =
+    "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n";
+/// llama.cpp's instance profiles: `20000001`, the only profile llama.cpp's pool holds.
+const LLAMA_PROFILES: &str = "[20000001]\nServerProfile = lab\n";
+/// The id the first draw of these phases hands out: free in both engines' pools.
+const FREE: [u8; 4] = [0x11, 0xaa, 0x22, 0xbb];
+const FREE_ID: &str = "11aa22bb";
+/// A second id, for the phase whose first draw is a Strata profile's id.
+const SECOND: [u8; 4] = [0x33, 0x44, 0x55, 0x66];
+const SECOND_ID: &str = "33445566";
+const DRAWS: &[[u8; 4]] = &[FREE];
+/// The first draw is held by the Strata profile `11aa22bb`: the second draw must be taken.
+const DRAWS_HELD: &[[u8; 4]] = &[FREE, SECOND];
+
+/// A fresh data root: the guard keeps the temp dir alive for the phase. Both engines' folders
+/// exist under it, with llama.cpp's instance profiles and models as they are.
+fn fresh_root() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(llama_dir()).expect("llama.cpp's folder");
+    std::fs::create_dir_all(strata_dir()).expect("Strata's folder");
+    std::fs::write(llama_dir().join("instance-profiles.ini"), LLAMA_PROFILES)
+        .expect("llama.cpp's instance profiles");
+    std::fs::write(llama_dir().join("models.ini"), LLAMA_MODELS).expect("llama.cpp's models");
+    dir
+}
+
+fn strata_dir() -> std::path::PathBuf {
+    crate::paths::engine_config_dir_of(Engine::Strata)
+}
+
+fn llama_dir() -> std::path::PathBuf {
+    crate::paths::engine_config_dir()
+}
+
+fn strata_pool() -> std::path::PathBuf {
+    strata_dir().join("instance-profiles.ini")
+}
+
+/// Strata installed (its version file, which `known_engine` reads), its model pool, its server
+/// profile `srv`, and its instance profiles `profiles`, with the record `STRATA_RECORD`.
+fn seed_strata(profiles: &str) {
+    let versions = pai_core::bff_cfg::versions_dir_of(Engine::Strata).expect("a version folder");
+    std::fs::create_dir_all(&versions).expect("the version folder");
+    std::fs::write(versions.join("strata"), "0.2.31\n").expect("the version file");
+    std::fs::write(strata_dir().join("models.ini"), STRATA_MODELS).expect("Strata's models");
+    std::fs::write(strata_dir().join("server@srv.ini"), "[Server]\n").expect("Strata's server");
+    std::fs::write(strata_dir().join("instances.ini"), STRATA_RECORD).expect("Strata's record");
+    std::fs::write(strata_pool(), profiles).expect("Strata's instance profiles");
+}
+
+/// The manager with the bff's account and a random source that hands out `draws`.
+fn mgr(draws: &'static [[u8; 4]]) -> Mgr {
+    Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true).bff(&Caller(BFF.into())),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_passwords(FakePasswords::new())
+    .with_id_random(crate::manager::service::fakes::Draws(draws).call())
+}
+
+/// The manager as `mgr`, with the units `running` answer active (the service seam's status).
+fn mgr_active(draws: &'static [[u8; 4]], running: &[&str]) -> Mgr {
+    let mut service = FakeService::new();
+    service.running = running.iter().map(|id| id.to_string()).collect();
+    Manager::new(
+        service,
+        FakeAuthority::new(true).bff(&Caller(BFF.into())),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_passwords(FakePasswords::new())
+    .with_id_random(crate::manager::service::fakes::Draws(draws).call())
+}
+
+/// The caller of every call here: the bff, vouching for the member `alice`.
+fn alice() -> Requester {
+    Requester {
+        caller: Caller(BFF.into()),
+        principal: Some(Principal("alice".into())),
+    }
+}
+
+/// Whether `text` holds a section header `[id]`, in any letter case.
+fn has_section(text: &str, id: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .filter_map(|l| l.strip_prefix('[').and_then(|l| l.strip_suffix(']')))
+        .any(|header| header.eq_ignore_ascii_case(id))
+}
+
+/// The lines of the section `id` in `text`, without its header and without blank lines.
+fn section_body(text: &str, id: &str) -> Vec<String> {
+    let mut body = Vec::new();
+    let mut inside = false;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            inside = header.eq_ignore_ascii_case(id);
+            continue;
+        }
+        if inside {
+            body.push(line.to_string());
+        }
+    }
+    body
+}
+
+fn read(path: std::path::PathBuf) -> String {
+    std::fs::read_to_string(path).expect("a file the phase reads")
+}
+
+// ── failure paths first ───────────────────────────────────────────────────────
+
+/// S7m6.1 (failure): switching a second Shadow on while `swift-27b` is on is `strata-one-model`,
+/// and nothing is written to Strata's pool.
+pub(crate) fn s7m6_1_a_second_shadow_switched_on_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON_AND_OFF);
+    let before = read(strata_pool());
+    let answer = mgr(DRAWS).set_instance_profile_shadow_enabled(&alice(), "sp", "c0ffee01", true);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "strata-one-model"),
+        "S7m6.1: a second Shadow on is strata-one-model, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.1: Strata's instance profiles are unchanged"
+    );
+}
+
+/// S7m6.2 (failure): a llama.cpp model profile is no original for a Shadow of a Strata profile:
+/// `no-model-profile-named`, and Strata's pool is unchanged.
+pub(crate) fn s7m6_2_a_llama_original_added_to_a_strata_profile_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    let before = read(strata_pool());
+    let answer = mgr(DRAWS).add_instance_profile_shadow(&alice(), "sp", "20000001", "qwen", "", "");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "no-model-profile-named"),
+        "S7m6.2: a llama.cpp original is no-model-profile-named, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.2: Strata's instance profiles are unchanged"
+    );
+}
+
+/// S7m6.3 (failure): an entry save of a Strata Shadow with `ctx-size`, a model profile key, is
+/// `model-profile-unknown-key`, and the pool is unchanged.
+pub(crate) fn s7m6_3_an_entry_save_with_ctx_size_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("ctx-size".to_string(), "4096".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-unknown-key"),
+        "S7m6.3: ctx-size on an entry is model-profile-unknown-key, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.3: Strata's instance profiles are unchanged"
+    );
+}
+
+/// S7m6.4 (failure): an entry save that names `enabled` is `model-profile-stay-key`, as for
+/// llama.cpp: the save never moves the switch, and the pool is unchanged.
+pub(crate) fn s7m6_4_an_entry_save_with_enabled_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("enabled".to_string(), "false".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-stay-key"),
+        "S7m6.4: enabled in an entry save is model-profile-stay-key, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.4: Strata's instance profiles are unchanged"
+    );
+}
+
+// ── the verbs follow the engine of the profile ────────────────────────────────
+
+/// S7m6.5: an add to a Strata profile with no Shadow on writes its entry with no `enabled` line
+/// (the entry is on), and the drawn id names the section.
+pub(crate) fn s7m6_5_an_add_to_a_profile_with_none_on_writes_no_enabled_line_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    let (id, _running) = mgr(DRAWS)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.5: the add lands");
+    assert_eq!(id, FREE_ID, "S7m6.5: the drawn id answers");
+    let body = section_body(&read(strata_pool()), &format!("sp/{FREE_ID}"));
+    assert!(
+        body.contains(&"same-as = swift".to_string()),
+        "S7m6.5: the entry names its original, got {body:?}"
+    );
+    assert!(
+        !body.iter().any(|line| line.starts_with("enabled")),
+        "S7m6.5: no enabled line when none is on, got {body:?}"
+    );
+}
+
+/// S7m6.6: an add to a Strata profile that already has a Shadow on is written switched off
+/// (`enabled = false`), the rule of decision 7.
+pub(crate) fn s7m6_6_an_add_to_a_profile_with_one_on_is_written_off_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let (id, _running) = mgr(DRAWS)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift-2", "", "")
+        .expect("S7m6.6: the add lands");
+    assert_eq!(id, FREE_ID, "S7m6.6: the drawn id answers");
+    let body = section_body(&read(strata_pool()), &format!("sp/{FREE_ID}"));
+    assert!(
+        body.contains(&"enabled = false".to_string()),
+        "S7m6.6: the new entry is written off while another is on, got {body:?}"
+    );
+}
+
+/// S7m6.7: an entry save of a Strata Shadow with `kv = int8`, a Strata key, lands in Strata's
+/// pool.
+pub(crate) fn s7m6_7_an_entry_save_with_kv_int8_lands_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("kv".to_string(), "int8".to_string())];
+    mgr(DRAWS)
+        .set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before)
+        .expect("S7m6.7: the save lands");
+    let body = section_body(&read(strata_pool()), "sp/swift-27b");
+    assert!(
+        body.contains(&"kv = int8".to_string()),
+        "S7m6.7: the Strata key is written to the entry, got {body:?}"
+    );
+}
+
+/// S7m6.8: a remove of a Strata Shadow takes its section out of Strata's pool, and the profile
+/// keeps its own section.
+pub(crate) fn s7m6_8_a_remove_of_a_strata_shadow_lands_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    mgr(DRAWS)
+        .remove_instance_profile_model(&alice(), "sp", "swift-27b")
+        .expect("S7m6.8: the remove lands");
+    let pool = read(strata_pool());
+    assert!(
+        !has_section(&pool, "sp/swift-27b"),
+        "S7m6.8: the Shadow's section is gone, got {pool:?}"
+    );
+    assert!(
+        has_section(&pool, "sp"),
+        "S7m6.8: the profile's own section stays, got {pool:?}"
+    );
+}
+
+/// S7m6.9: switching a Strata Shadow on, when none is on, answers the write's `Affected`: the
+/// Strata instance that runs the profile is named as running.
+pub(crate) fn s7m6_9_switching_a_shadow_on_names_the_running_instance_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_OFF);
+    let affected = mgr_active(DRAWS, &["aaaaaaaa"])
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", true)
+        .expect("S7m6.9: the switch lands");
+    assert!(
+        affected.running.contains(&"aaaaaaaa".to_string()),
+        "S7m6.9: the active Strata instance is named as running, got {:?}",
+        affected.running
+    );
+    let body = section_body(&read(strata_pool()), "sp/swift-27b");
+    assert!(
+        !body.contains(&"enabled = false".to_string()),
+        "S7m6.9: the switch lands: the enabled line is gone, got {body:?}"
+    );
+}
+
+/// S7m6.10: an add draws its id node-wide: the first draw is the id of a Strata profile, so the
+/// second draw is the one the new Shadow takes.
+pub(crate) fn s7m6_10_an_add_draws_an_id_a_strata_profile_holds_again_phase() {
+    let _root = fresh_root();
+    seed_strata(&format!("{SP_EMPTY}\n[{FREE_ID}]\nServerProfile = srv\n"));
+    let (id, _running) = mgr(DRAWS_HELD)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.10: the add lands");
+    assert_eq!(
+        id, SECOND_ID,
+        "S7m6.10: the id a Strata profile holds is drawn again"
+    );
+}
+
+/// The first draw is llama.cpp's id `20000001`, held in its instance profiles and models: the
+/// second draw must be taken.
+const LLAMA_HELD: [u8; 4] = [0x20, 0x00, 0x00, 0x01];
+const DRAWS_LLAMA_HELD: &[[u8; 4]] = &[LLAMA_HELD, SECOND];
+
+/// S7m6.11: an add draws its id node-wide: llama.cpp's held id is drawn again.
+pub(crate) fn s7m6_11_a_strata_add_redraws_a_llama_id_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    let (id, _running) = mgr(DRAWS_LLAMA_HELD)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.11: the add lands");
+    assert_eq!(
+        id, SECOND_ID,
+        "S7m6.11: the id llama.cpp holds is drawn again"
+    );
+}
+
+/// S7m6.12: switching the one Shadow off writes `enabled = false` on its entry.
+pub(crate) fn s7m6_12_a_switch_off_lands_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    mgr(DRAWS)
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", false)
+        .expect("S7m6.12: the switch off lands");
+    let body = section_body(&read(strata_pool()), "sp/swift-27b");
+    assert!(
+        body.contains(&"enabled = false".to_string()),
+        "S7m6.12: the entry is written off, got {body:?}"
+    );
+}
+
+/// S7m6.13: switching on the Shadow that is already on is no refusal and writes nothing.
+pub(crate) fn s7m6_13_a_switch_on_of_the_one_on_is_a_no_op_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    mgr(DRAWS)
+        .set_instance_profile_shadow_enabled(&alice(), "sp", "swift-27b", true)
+        .expect("S7m6.13: the switch on of the one on is no refusal");
+    assert_eq!(read(strata_pool()), before, "S7m6.13: nothing is written");
+}
+
+/// S7m6.14: an add copied from an off source, while another Shadow is on, is written off.
+pub(crate) fn s7m6_14_an_add_from_an_off_source_while_one_is_on_is_written_off_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON_AND_OFF);
+    let (id, _running) = mgr(DRAWS)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift-3", "sp", "c0ffee01")
+        .expect("S7m6.14: the add lands");
+    assert_eq!(id, FREE_ID, "S7m6.14: the drawn id answers");
+    let body = section_body(&read(strata_pool()), &format!("sp/{FREE_ID}"));
+    assert!(
+        body.contains(&"enabled = false".to_string()),
+        "S7m6.14: the copied entry is written off while another is on, got {body:?}"
+    );
+}
+
+/// S7m6.15: an add to a profile an active Strata instance runs names that instance as running.
+pub(crate) fn s7m6_15_an_add_names_the_running_instance_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    let (_id, running) = mgr_active(DRAWS, &["aaaaaaaa"])
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.15: the add lands");
+    assert!(
+        running.contains(&"aaaaaaaa".to_string()),
+        "S7m6.15: the active Strata instance is named as running, got {running:?}"
+    );
+}
+
+/// S7m6.16: a remove from a profile an active Strata instance runs names that instance as running.
+pub(crate) fn s7m6_16_a_remove_names_the_running_instance_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let running = mgr_active(DRAWS, &["aaaaaaaa"])
+        .remove_instance_profile_model(&alice(), "sp", "swift-27b")
+        .expect("S7m6.16: the remove lands");
+    assert!(
+        running.contains(&"aaaaaaaa".to_string()),
+        "S7m6.16: the active Strata instance is named as running, got {running:?}"
+    );
+}
+
+/// S7m6.17: an entry save on a Shadow an active Strata instance runs names that instance.
+pub(crate) fn s7m6_17_an_entry_save_names_the_running_instance_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("kv".to_string(), "int8".to_string())];
+    let affected = mgr_active(DRAWS, &["aaaaaaaa"])
+        .set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before)
+        .expect("S7m6.17: the save lands");
+    assert!(
+        affected.running.contains(&"aaaaaaaa".to_string()),
+        "S7m6.17: the active Strata instance is named as running, got {:?}",
+        affected.running
+    );
+}
+
+/// S7m6.18 (failure): an entry save that names `same-as` is `model-profile-stay-key`, and the
+/// pool is unchanged.
+pub(crate) fn s7m6_18_an_entry_save_with_same_as_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("same-as".to_string(), "swift".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-stay-key"),
+        "S7m6.18: same-as in an entry save is model-profile-stay-key, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.18: Strata's instance profiles are unchanged"
+    );
+}
+
+/// S7m6.19 (failure): a remove of an entry the profile does not list is refused, and nothing is
+/// written.
+pub(crate) fn s7m6_19_a_refused_remove_writes_nothing_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let answer = mgr(DRAWS).remove_instance_profile_model(&alice(), "sp", "deadbeef");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "no-instance-profile-model"),
+        "S7m6.19: an unlisted entry is no-instance-profile-model, got {answer:?}"
+    );
+    assert_eq!(
+        read(strata_pool()),
+        before,
+        "S7m6.19: Strata's instance profiles are unchanged"
+    );
+}
+
+/// S7m6.11a: the id `20000001` is held only by llama.cpp's model pool (its instance profiles name
+/// another id): a Strata add still draws again, so the draw reads llama.cpp's models.
+pub(crate) fn s7m6_11a_a_strata_add_redraws_an_id_llama_models_hold_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    std::fs::write(
+        llama_dir().join("instance-profiles.ini"),
+        "[30000001]\nServerProfile = lab\n",
+    )
+    .expect("llama.cpp's instance profiles");
+    let (id, _running) = mgr(DRAWS_LLAMA_HELD)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.11a: the add lands");
+    assert_eq!(
+        id, SECOND_ID,
+        "S7m6.11a: an id llama.cpp's models hold is drawn again"
+    );
+}
+
+/// S7m6.11b: the id `20000001` is held only by llama.cpp's instance profiles (its model pool names
+/// another id): a Strata add still draws again, so the draw reads llama.cpp's instance profiles.
+pub(crate) fn s7m6_11b_a_strata_add_redraws_an_id_llama_profiles_hold_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_EMPTY);
+    std::fs::write(
+        llama_dir().join("models.ini"),
+        "[30000002]\nmodel = /models/other.gguf\n",
+    )
+    .expect("llama.cpp's models");
+    let (id, _running) = mgr(DRAWS_LLAMA_HELD)
+        .add_instance_profile_shadow(&alice(), "sp", "swift", "Swift", "", "")
+        .expect("S7m6.11b: the add lands");
+    assert_eq!(
+        id, SECOND_ID,
+        "S7m6.11b: an id llama.cpp's instance profiles hold is drawn again"
+    );
+}

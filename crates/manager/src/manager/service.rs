@@ -4448,11 +4448,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// taken and drawn again. It also skips the sections of `models.ini` (any
     /// letter case). The caller holds the `writing` lock.
     fn draw_instance_profile_id(&self) -> Result<String, ManagerError> {
+        self.draw_id(self.instance_profile_id_taken()?)
+    }
+
+    /// The ids an instance profile of either engine may not take: the pools and the
+    /// `models.ini` files of llama.cpp and of Strata, read under the `writing` lock
+    /// (ids are unique across engines, `ARCHITECTURE.md`, "Strata as the second engine",
+    /// (8) decision 1). The caller holds the lock.
+    fn instance_profile_id_taken(&self) -> Result<impl Fn(&str) -> bool, ManagerError> {
         let profiles = self.pool_text()?;
         let models = read_models_pool()?;
         let strata_profiles = strata_pool_text()?;
         let strata_models = read_models_pool_of(Engine::Strata)?;
-        self.draw_id(|id| {
+        Ok(move |id: &str| {
             profiles_hold(&profiles, id)
                 || pai_core::ini::text::section_text(&models, id).is_some()
                 || profiles_hold(&strata_profiles, id)
@@ -4970,14 +4978,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(String, Vec<String>), ManagerError> {
             self.authorize_as(&who, Action::Tune)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
+            // The profile's own engine decides: its pool, its original and its keys (S7m6).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             let row = profile_rows(&text)
                 .into_iter()
                 .find(|row| row.id == profile)
                 .ok_or_else(|| ManagerError::NoInstanceProfile(profile.to_string()))?;
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let models =
-                read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
+            let models = match engine {
+                Engine::LlamaCpp => {
+                    read_record(&crate::paths::engine_config_dir().join("models.ini"))
+                        .map_err(io)?
+                }
+                Engine::Strata => read_models_pool_of(Engine::Strata)?,
+            };
             if !pool_names_exactly(&models, original) {
                 return Err(one_value_refusal("no-model-profile-named", original));
             }
@@ -5025,18 +5040,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     .into_iter()
                     .filter(|(key, _)| !is_reserved_entry_key(key))
                     .collect();
-                check_entry_values(&keys).map_err(ManagerError::Invalid)?;
+                check_shadow_values(engine, &keys).map_err(ManagerError::Invalid)?;
             }
-            let strata_models = read_models_pool_of(Engine::Strata)?;
-            let strata_profiles = strata_pool_text()?;
-            let id = self.draw_id(|id| {
-                profiles_hold(&text, id)
-                    || pool_holds(&models, id)
-                    || profiles_hold(&strata_profiles, id)
-                    || pool_holds(&strata_models, id)
-            })?;
-            check_entry_device_bound(&text, profile, &id, original, &row.server_profile, &keys)
-                .map_err(ManagerError::Invalid)?;
+            let id = self.draw_id(self.instance_profile_id_taken()?)?;
+            if engine == Engine::LlamaCpp {
+                check_entry_device_bound(&text, profile, &id, original, &row.server_profile, &keys)
+                    .map_err(ManagerError::Invalid)?;
+            }
             let section = format!("{profile}/{id}");
             let mut next = pai_core::instance_profiles::add_entry(&text, profile, &id);
             next = pai_core::ini::text::set_key(
@@ -5051,11 +5061,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 pai_core::profile_ids::MODEL_NAME_KEY,
                 name,
             );
+            // Strata: a Shadow added while another is on is written off (S7m6, decision 7).
+            if engine == Engine::Strata && shadows_on(&text, profile) > 0 {
+                next = pai_core::ini::text::set_key(
+                    &next,
+                    &section,
+                    pai_core::instance_profiles::ENABLED,
+                    "false",
+                );
+            }
             for (key, value) in &keys {
                 next = pai_core::ini::text::set_key(&next, &section, key, value);
             }
-            self.write_pool(&text, &next)
-                .and_then(|_| self.drift_running_using_profile(profile))
+            self.write_pool_in(engine, &text, &next)
+                .and_then(|_| self.running_using_in(engine, profile))
                 .map(|running| (id, running))
         };
         let answer = run();
@@ -5082,7 +5101,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<Vec<String>, ManagerError> {
             self.authorize_as(&who, Action::Tune)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
+            // The profile's own engine decides: its pool (S7m6).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             if !profile_rows(&text).iter().any(|row| row.id == profile) {
                 return Err(ManagerError::NoInstanceProfile(profile.to_string()));
             }
@@ -5117,8 +5138,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     ))
                 }
             };
-            self.write_pool(&text, &next)
-                .and_then(|_| self.drift_running_using_profile(profile))
+            self.write_pool_in(engine, &text, &next)
+                .and_then(|_| self.running_using_in(engine, profile))
         };
         let answer = run();
         self.record_action(
@@ -5150,7 +5171,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
+            // The profile's own engine decides: its pool (S7m6).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             let row = profile_rows(&text)
                 .into_iter()
                 .find(|row| row.id == profile)
@@ -5170,8 +5193,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     not_converged: Vec::new(),
                 });
             }
-            self.write_pool(&text, &next).and_then(|pass| {
-                Ok(self.affected_of(&pass, self.drift_running_using_profile(profile)?))
+            // Strata runs one model at a time: a second Shadow on is refused, nothing written (S7m6).
+            if engine == Engine::Strata && enabled {
+                pai_core::strata_cfg::check_one_model(shadows_on(&next, profile))
+                    .map_err(ManagerError::Invalid)?;
+            }
+            self.write_pool_in(engine, &text, &next).and_then(|pass| {
+                Ok(self.affected_of(&pass, self.running_using_in(engine, profile)?))
             })
         };
         let answer = run();
@@ -5230,7 +5258,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Tune)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let text = self.pool_text()?;
+            // The profile's own engine decides: its pool (S7m6).
+            let engine = profile_engine(profile)?;
+            let text = read_pool_of(engine).map_err(|e| ManagerError::Io(e.kind()))?;
             let row = profile_rows(&text)
                 .into_iter()
                 .find(|row| row.id == profile)
@@ -5266,7 +5296,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .filter(|(at, _)| Some(*at) != name_at)
                 .map(|(_, pair)| pair.clone())
                 .collect();
-            check_entry_values(&values).map_err(ManagerError::Invalid)?;
+            check_shadow_values(engine, &values).map_err(ManagerError::Invalid)?;
             // DV1b: a NEW `device` outside the instance profile's server
             // profile's `Devices` refuses here, before a byte is written
             // (ARCHITECTURE.md "DV", decision 3).
@@ -5276,15 +5306,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .into_iter()
                 .find(|(key, _)| key == pai_core::instance_profiles::SAME_AS)
                 .map_or_else(|| model.to_string(), |(_, value)| value);
-            check_entry_device_bound(
-                &text,
-                profile,
-                model,
-                &original,
-                &row.server_profile,
-                &values,
-            )
-            .map_err(ManagerError::Invalid)?;
+            if engine == Engine::LlamaCpp {
+                check_entry_device_bound(
+                    &text,
+                    profile,
+                    model,
+                    &original,
+                    &row.server_profile,
+                    &values,
+                )
+                .map_err(ManagerError::Invalid)?;
+            }
             // The entry as the page sent it, written whole: every key it
             // carried and is not sent is gone, and the entry holds exactly what
             // the page sent, in the order it sent it. A Shadow keeps its
@@ -5329,8 +5361,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The entry's values re-render every instance whose profile names
             // the model: the answer is the running ones the write left drifting,
             // beside the rows the write's pass left (IP3c).
-            self.write_pool(&text, &next).and_then(|pass| {
-                Ok(self.affected_of(&pass, self.drift_running_using_profile(profile)?))
+            self.write_pool_in(engine, &text, &next).and_then(|pass| {
+                Ok(self.affected_of(&pass, self.running_using_in(engine, profile)?))
             })
         };
         let answer = run();
@@ -5809,6 +5841,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .filter(|id| instance_profile_of(&record, id).as_deref() == Some(profile))
             .collect();
         Ok(self.strata_active(ids))
+    }
+
+    /// The running instances a write of `engine`'s pool for the instance profile `profile` answers
+    /// (S7m6): llama.cpp's [`Self::drift_running_using_profile`], Strata's
+    /// [`Self::strata_running_using_profile`] (decision 4).
+    fn running_using_in(&self, engine: Engine, profile: &str) -> Result<Vec<String>, ManagerError> {
+        match engine {
+            Engine::LlamaCpp => self.drift_running_using_profile(profile),
+            Engine::Strata => self.strata_running_using_profile(profile),
+        }
     }
 
     /// The instances a write of the instance profile `profile` answers as
@@ -9386,6 +9428,33 @@ fn instance_engine(id: &str) -> Result<Engine, ManagerError> {
     pai_core::engine::instance_engine(id).map_err(|e| ManagerError::Io(e.kind()))
 }
 
+/// The values of a Shadow entry judged by its engine's rules (S7m6, decision 7): llama.cpp's
+/// [`check_entry_values`]; Strata's `strata_cfg::entry_values`, one pair at a time so a repeated
+/// key has each of its values judged.
+fn check_shadow_values(
+    engine: Engine,
+    values: &[(String, String)],
+) -> Result<(), pai_core::checks::Refusal> {
+    match engine {
+        Engine::LlamaCpp => check_entry_values(values),
+        Engine::Strata => values.iter().try_for_each(|(key, value)| {
+            let one = std::collections::BTreeMap::from([(key.clone(), value.clone())]);
+            pai_core::strata_cfg::entry_values(&one)
+        }),
+    }
+}
+
+/// How many Shadows of the instance profile `profile` are on in `text` (S7m6, decision 7): an
+/// entry without `enabled = false`.
+fn shadows_on(text: &str, profile: &str) -> usize {
+    pai_core::instance_profiles::parse(text)
+        .into_iter()
+        .filter(|found| found.id == profile)
+        .flat_map(|found| found.entries)
+        .filter(|entry| entry.enabled)
+        .count()
+}
+
 /// The engine the instance profile `profile` belongs to (S7m5, `pai_core::engine::instance_profile_engine`).
 fn profile_engine(profile: &str) -> Result<Engine, ManagerError> {
     pai_core::engine::instance_profile_engine(profile).map_err(|e| ManagerError::Io(e.kind()))
@@ -10910,14 +10979,6 @@ fn engine_has_rocm() -> bool {
         .into_iter()
         .flat_map(|engine| engine.backends)
         .any(|backend| backend.name == "rocm")
-}
-
-/// Whether the pool `text` holds a model profile `id`: a section of that name,
-/// ignoring letter case, as the copy and the migration find a section.
-fn pool_holds(text: &str, id: &str) -> bool {
-    pai_core::ini::parse_sections(text)
-        .iter()
-        .any(|section| section.id.eq_ignore_ascii_case(id))
 }
 
 /// Whether the pool `text` holds a model profile named `id` exactly, letter case
