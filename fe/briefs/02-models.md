@@ -888,6 +888,7 @@ for the Engine field.
 80. 2d reads `GET /api/presets/<id>` (2d.12), the id encoded as in criterion 56, and nothing else
     on the preset page: not `GET /api/presets`, not `GET /api/engines`, not the instances (the nav
     reads those as slice 1 does). The list's reads and writes are unchanged.
+    **Superseded in part by brief 99, 99.2**: the model profile page now also reads `GET /api/engines`, to know whether to draw "Prepare for Strata".
 81. **The shape the fe checks**: a JSON object with `id` (string), `engine` (string),
     `engineAvailable` (boolean), `enabled` (boolean), `values` (an object whose every value is a
     string) and `projectUrl` (string). Any other field (`revision` included) is ignored in 2d, and a

@@ -70,7 +70,7 @@ S8d8. API: `fe/briefs/api-contract.md` "GET /api/strata/scan", "POST /api/strata
   `aria-controls`; it opens the card in place below it, with no instance
   profile. Pressing it again, or Cancel, closes it and returns the focus to the button. The button is absent on a node
   with one engine (98.11) and on a Strata model profile page. With unsaved edits it stays, and the card says
-  `prepare-saved-note` ("Strata scans the saved file of this profile."). A model profile that names no model file: the scan answers 422 `strata-profile-no-model`
+  `prepare-saved-note` ("Strata scans the saved file of this profile."). **This supersedes brief 2d's 2d.70/2d.80 rule** (02-models.md, "reads nothing else: not `GET /api/engines`"): the llama.cpp model page now reads `GET /api/engines` to know whether to draw the button. A model profile that names no model file: the scan answers 422 `strata-profile-no-model`
   (99.12), not hidden in advance.
 
 **The card** (one component, `StrataPrepare`, used by both; props: the llama.cpp profile id and name, the optional
@@ -100,7 +100,7 @@ Strata instance profile id and name, `onStarted`).
   the Model profiles page, then scan again.") with a link `prepare-models-link` to `#/profiles/model` and the button
   `prepare-scan-again` (`.secondary`, "Scan again", re-sends the read; the status says `prepare-scanning`). **Prepare
   is disabled** (the page's disabled-control way: `aria-disabled`, `aria-describedby` the Notice) while `missing` is
-  not empty or `canStart` is false (1.4.1: the reason is text, not colour; 3.3.2).
+  not empty or `canStart` is false (1.4.1: the reason is text, not colour; 3.3.2). When `canStart` is false the visible reason is `prepare-cannot-start` ("Strata cannot prepare this model: its scan found no usable build."), in the same Notice place.
 - **99.7 The two switches** (the page's Switch pattern, each with a label and a hint, `SelectField` not used):
   - `prepare-mtp` ("Build the draft layer (faster answers)") hint `prepare-mtp-hint` ("Strata fetches the draft
     layer's weights from Hugging Face, {0}, and builds a draft layer on this node. Off prepares the model without it.",
@@ -247,6 +247,8 @@ shows only on the Models list as today (their pages have no use for it).
 
 ### Strings (proposed keys, English; the coder files them, the tester cites keys)
 
+The section B strings (`prepare-panel-title` onward, `api-strata-discard-unsafe`) land with S8d6b; the rest with S8d6a.
+
 ```json
 "prepare-group-ready": "Ready for Strata",
 "prepare-group-prepare": "Prepare for Strata, from llama.cpp",
@@ -270,6 +272,7 @@ shows only on the Models list as today (their pages have no use for it).
 "prepare-missing": "Strata needs {0} file(s) this model does not have yet:",
 "prepare-missing-item": "{0}, {1}",
 "prepare-size-unknown": "size unknown",
+"prepare-cannot-start": "Strata cannot prepare this model: its scan found no usable build.",
 "prepare-missing-next": "Download the missing files with the llama.cpp download on the Model profiles page, then scan again.",
 "prepare-models-link": "Model profiles",
 "prepare-mtp": "Build the draft layer (faster answers)",

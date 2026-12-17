@@ -119,6 +119,8 @@ STATE = {
     # two configurations of the profile `strata-ip`, `Qwen-fast` on and `Qwen-slow`
     # off (98d.4), and answers the entry of `a1b2c3d4` as a Strata entry.
     "stratacfg": "none",
+    # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
+    "scan": "ready",
     # Brief 41 (the states `model-profile-rebased` and
     # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
     # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
@@ -2349,6 +2351,24 @@ class Handler(SimpleHTTPRequestHandler):
             if mode == "truncated":
                 return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": True})
             return self.json(200, {"lines": LOG_LINES, "cursor": "s=5678", "truncated": False})
+        if p == "/api/strata/scan":
+            mode = STATE["scan"]
+            if mode == "failed":
+                return self.json(422, {"key": "strata-scan-failed", "args": ["strata-scan-why-bound"]})
+            def build(title, family, missing):
+                files = [
+                    {"role": "shard1", "name": "Qwen3-27B-Q8_0-00001-of-00002.gguf", "path": "/m/a.gguf", "bytes": 29_000_000_000},
+                    {"role": "vision", "name": "mmproj-Qwen3-27B-F16-with-a-long-file-name.gguf", "path": "/m/b.gguf", "bytes": 1_200_000_000},
+                ]
+                miss = [{"name": "Qwen3-27B-Q8_0-00002-of-00002.gguf", "role": "shard2", "bytes": 21_000_000_000}] if missing else []
+                return {"family": family, "model": "/m/qwen/Qwen3-27B-Q8_0.gguf", "title": title, "custom": False,
+                        "canStart": not missing, "files": files, "missing": miss,
+                        "optionalMissing": [{"name": "mtp.gguf", "role": "mtp", "bytes": 5_000_000_000}],
+                        "prepared": [{"what": "trunk view", "name": "qwen3-27b.native", "bytes": 24_000_000_000}]}
+            builds = [build("Qwen3 27B", "qwen3", mode == "missing")]
+            if mode == "two":
+                builds.append(build("Qwen3 27B Instruct", "qwen3", False))
+            return self.json(200, {"builds": builds, "problems": []})
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
@@ -2934,6 +2954,8 @@ class Handler(SimpleHTTPRequestHandler):
         # check.js): the Models list creates a model profile here, and the bff's
         # reply is 201 with the new id. The check opens the form and reads it; it
         # never presses Create, so the answer is a plain 201.
+        if p == "/api/strata/prepare":
+            return self.json(202, {"job": "dl00000009"})
         if p == "/api/profiles/model":
             try:
                 doc = json.loads(body)

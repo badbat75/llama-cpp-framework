@@ -305,7 +305,9 @@ test('2d.70, 2d.80 (H11b.1): the Engine row is text: opening the card sends noth
     [...new Set(seen.filter((c) => c.startsWith('GET /api/profiles/model')))],
     'the model profile read once, the list not read (80)',
   ).toEqual(['GET /api/profiles/model/Qwen3-27B'])
-  expect(seen, 'no engine list read in 2d').not.toContain('GET /api/engines')
+  // Brief 99.2 (superseded 2d.70/2d.80): the page reads the engine list, to draw
+  // Prepare for Strata on a node with two engines; nothing is written for it.
+  expect(seen, 'the engine list is read (99.2)').toContain('GET /api/engines')
   expect(
     within(main).queryAllByRole('combobox', { name: ENGINE_DT }),
     'H11b.1: the row is not a control, so there is nothing to pick',

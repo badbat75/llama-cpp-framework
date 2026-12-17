@@ -162,7 +162,15 @@ test('98 98.8: the Add configuration picker of a Strata instance profile lists o
   const select = (await within(main).findByRole('combobox', {
     name: en('instance-profile-models-add-label'),
   })) as HTMLSelectElement
-  await waitFor(() => expect(offered(select)).toEqual(['strata-a']))
+  // Brief 99.1 amends 98.8 for this select: the Strata model profiles stay first
+  // ("Ready for Strata"), then the llama.cpp ones ("Prepare for Strata, from llama.cpp").
+  await waitFor(() =>
+    expect(offered(select)).toEqual(['strata-a', 'Qwen3-27B']),
+  )
+  expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual([
+    en('prepare-group-ready'),
+    en('prepare-group-prepare'),
+  ])
 })
 
 // Reviewer defect (S7wa): an instance profile with no server is a llama.cpp one, so

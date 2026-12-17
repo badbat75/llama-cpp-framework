@@ -334,6 +334,56 @@ const STRATA_STATES = [
       { selector: 'main a[href="#/settings/gateway"]', text: S['instance-strata-gateway-link'] },
     ],
   },
+  // Brief 99 (S8d6a): the prepare card. The Add form of the Strata instance profile `strata-ip`
+  // with a llama.cpp model profile chosen (stub `scan=` ready, missing, two, failed), and the
+  // llama.cpp model page with its button.
+  {
+    name: 'prepare-add-ready',
+    set: 'session=admin&engines=two&scan=ready',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-found'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'prepare-add-missing',
+    set: 'session=admin&engines=two&scan=missing',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-missing-next'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'prepare-add-two',
+    set: 'session=admin&engines=two&scan=two',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-build-legend'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'prepare-add-failed',
+    set: 'session=admin&engines=two&scan=failed',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['strata-scan-why-bound'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'prepare-model-page',
+    set: 'session=admin&engines=two&scan=ready',
+    hash: '#/profiles/model/Qwen3-27B',
+    expect: [{ selector: 'main button', text: S['prepare-open'] }],
+    opens: [{ click: `main button:text-is("${S['prepare-open']}")`, then: `main :text("${S['prepare-found']}")` }],
+  },
   // Brief 98d (S7wd): the configuration page of a Strata entry (`stratacfg=one`
   // answers the entry `a1b2c3d4`, `Qwen-fast`, on), and the Configurations table
   // of the profile with one on and one off (the one-model rule, 98d.4).
@@ -5863,6 +5913,18 @@ async function openedChain(page, state) {
       }
       continue
     }
+    // Brief 99: `select` picks the option whose value is `value` of the select it names.
+    if (step.select !== undefined) {
+      const sl = page.locator(step.select).first()
+      if (!(await shows(sl))) return [`opens: "${step.select}" not visible within ${RENDER_MS} ms`]
+      try {
+        await sl.selectOption(step.value)
+        await page.locator(step.then).first().waitFor({ timeout: RENDER_MS })
+      } catch {
+        return [`opens: "${step.select}" never showed "${step.then}"`]
+      }
+      continue
+    }
     const sel = step.click ?? step.fill
     const loc = page.locator(sel).first()
     if (!(await shows(loc))) {
@@ -8710,7 +8772,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

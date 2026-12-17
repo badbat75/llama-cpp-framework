@@ -2159,8 +2159,9 @@ export const EN: Record<string, string> = {
   'download-with-mmproj': 'Its vision projector {0} is downloaded with it.',
   'download-with-drafter':
     "Its {0} drafter {1} is downloaded with it and becomes the profile's draft model.",
+  // Brief 99.23: amended by the S8d6a brief (the llama.cpp create form shares it).
   'api-download-busy':
-    'A download is already running on this node. Wait for it to end, or cancel it, then create again.',
+    'A download or a preparation is already running on this node. Wait for it to end, or cancel it, then try again.',
   'api-not-on-this-os':
     'Downloads are not available on this operating system yet. Put the model file in the models folder yourself, then create the profile from it.',
   'download-start-unknown':
@@ -2397,6 +2398,83 @@ export const EN: Record<string, string> = {
     "How many experts it may swap each time; the engine's tuner uses 80 to 160.\nKey: adapt-swaps (flag --adapt-swaps)",
   'api-strata-gpu-list':
     'gpu = `{0}` is not a comma list of card numbers, such as 0,1.',
+  // Brief 99 (S8d6a, fe/briefs/99-strata-prepare.md section C): the strings of the
+  // prepare card and its refusals, the proposed English as the brief gives it.
+  'prepare-group-ready': 'Ready for Strata',
+  'prepare-group-prepare': 'Prepare for Strata, from llama.cpp',
+  'prepare-cannot-start':
+    'Strata cannot prepare this model: its scan found no usable build.',
+  'prepare-open': 'Prepare for Strata',
+  'prepare-saved-note': 'Strata scans the saved file of this profile.',
+  'prepare-title': 'Prepare {0} for Strata',
+  'prepare-scanning': 'Scanning {0} with Strata…',
+  'prepare-scanned': 'Strata found {0} to prepare.',
+  'prepare-scanned-many': 'Strata found {0} models in this file. Choose one.',
+  'prepare-nothing': 'Strata found no model in this file.',
+  'prepare-scan-again': 'Scan again',
+  'prepare-build-legend': 'Model to prepare',
+  'prepare-custom':
+    'Strata has no known recipe for this fine-tune: it is prepared as a custom model and named by the name below.',
+  'prepare-found': 'Found',
+  'prepare-role-model': 'Model',
+  'prepare-role-shard1': 'Model, part 1',
+  'prepare-role-shard2': 'Model, part 2',
+  'prepare-role-ple': 'Embedding table',
+  'prepare-role-mtp': 'Draft layer (MTP)',
+  'prepare-role-vision': 'Picture reader',
+  'prepare-missing': 'Strata needs {0} file(s) this model does not have yet:',
+  'prepare-missing-item': '{0}, {1}',
+  'prepare-size-unknown': 'size unknown',
+  'prepare-missing-next':
+    'Download the missing files with the llama.cpp download on the Model profiles page, then scan again.',
+  'prepare-models-link': 'Model profiles',
+  'prepare-mtp': 'Build the draft layer (faster answers)',
+  'prepare-mtp-hint':
+    "Strata fetches the draft layer's weights from Hugging Face, {0}, and builds a draft layer on this node. Off prepares the model without it.",
+  'prepare-vision': 'Include the picture reader',
+  'prepare-vision-hint':
+    'Lets the model read pictures. Uses the picture reader file found next to the model.',
+  'prepare-vision-none': 'No picture reader file was found next to this model.',
+  'prepare-writes':
+    "About {0} will be written to this node's models folder for Strata.",
+  'prepare-name': 'Name of the Strata model profile',
+  'prepare-name-hint':
+    "The new model profile this makes in Strata's own list. The llama.cpp profile is not changed.",
+  'prepare-adds-to':
+    'When it is ready it is added to {0} as a configuration: switched on if nothing in {0} is on, otherwise off.',
+  'prepare-adds-to-none':
+    "When it is ready, add it to a Strata instance profile from that profile's page.",
+  'prepare-start': 'Prepare',
+  'prepare-starting': 'Starting…',
+  'prepare-start-unknown':
+    'Not confirmed: the manager did not answer in time, so the preparing may or may not have started. The panel above shows it if it did.',
+  'api-strata-build-unknown':
+    'The model was scanned again and no longer matches the one you chose. Scan again, then prepare.',
+  'api-strata-instance-profile-unknown':
+    'Strata has no instance profile {0}: nothing was prepared.',
+  'api-strata-files-missing':
+    'A file Strata needs is missing, so nothing was prepared. Scan again to see which.',
+  'api-strata-profile-no-model':
+    'The model profile {0} names no model file, so Strata cannot scan it. Pick its model file on its page first.',
+  'api-strata-backend-ambiguous':
+    'More than one Strata backend is installed ({0}), so the scan cannot choose one.',
+  'api-strata-model-path-bad':
+    'The model file `{0}` is not an absolute path, so Strata cannot scan it.',
+  'api-strata-scan-nothing':
+    'Strata found no model to prepare in this file: {0}',
+  'api-strata-scan-failed':
+    "Strata's scan gave no usable answer, because {0}. Scan again, or update Strata.",
+  'strata-scan-why-exit': 'it exited with code {0}',
+  'strata-scan-why-signal': 'it was ended by a signal',
+  'strata-scan-why-answer': 'its answer is not in the form this node reads',
+  'strata-scan-why-cap': 'its answer is too long',
+  'strata-scan-why-bound': 'it did not finish in time',
+  'strata-scan-why-start': 'it could not be started',
+  'strata-scan-why-unsafe':
+    'its working folder would be made where a link or a folder of another owner sits',
+  'strata-scan-why-rollback':
+    "a write failed and the model list could not be restored: check Strata's model profiles",
+  'prepare-panel-title': 'Preparing for Strata',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -4009,6 +4087,17 @@ export type BffOptions = {
    */
   downloads?: Record<string, unknown> | Answer
   /**
+   * GET /api/strata/scan?profile=<id> (brief 99.3, api-contract.md): the reply
+   * to the n-th read (from 1) of the profile `profile`, as the test names it.
+   * Default: no route answered, so a card that never scans is never answered.
+   */
+  strataScan?: (profile: string, n: number) => Response | Promise<Response>
+  /**
+   * POST /api/strata/prepare (brief 99.10, api-contract.md): the reply to the
+   * n-th start (from 1), given the parsed body. Default 202 {"job": "pr00000001"}.
+   */
+  strataPrepare?: (body: unknown, n: number) => Response | Promise<Response>
+  /**
    * GET /api/hf/search?q=&sort= (brief 38, 38 H.1): the body of the 200, or
    * the reply. A function counts its own calls for a second answer; the query string is the test's to read off `calls`. Default: no
    * route answered, so a page that never searches never calls it.
@@ -4682,6 +4771,26 @@ export function fakeBff(options: BffOptions = {}) {
         ? options.downloadDiscard
         : options.downloadCancel
       return answer(a ?? reply(204), init)
+    }
+    // Brief 99.3 and 99.10: the scan of one llama.cpp model profile (the query is
+    // part of the path) and the start of a prepare (202 as a download job).
+    if (method === 'GET' && path.startsWith('/api/strata/scan?')) {
+      if (!options.strataScan)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      const profile =
+        new URLSearchParams(path.split('?')[1]).get('profile') ?? ''
+      const n = calls.filter(
+        (c) => c.method === 'GET' && c.path.startsWith('/api/strata/scan?'),
+      ).length
+      return Promise.resolve(options.strataScan(profile, n))
+    }
+    if (route === 'POST /api/strata/prepare') {
+      const n = calls.filter((c) => c.path === '/api/strata/prepare').length
+      return Promise.resolve(
+        options.strataPrepare
+          ? options.strataPrepare(body, n)
+          : reply(202, { job: 'pr00000001' }),
+      )
     }
     // Brief 22, 22 P.4: the models folder the picker reads. The rows answer 200
     // as the bff spells them; a test names the reply for a failure, an empty

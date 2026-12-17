@@ -49,6 +49,12 @@ import {
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { LLAMA, STRATA, useEngines } from './engines.ts'
+import DownloadPanel from './DownloadPanel.tsx'
+import StrataPrepare, {
+  offerPrepared,
+  signalPrepared,
+  type Started,
+} from './StrataPrepare.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import {
   instanceProfileModelHref,
@@ -518,6 +524,9 @@ function refName(names: NamesView, pool: NamePool, id: string): string {
   return names.nameOf(pool, id) ?? t('name-unread')
 }
 
+/** The Download panel's callbacks the page has nothing to do for. */
+const quietly = () => {}
+
 export default function InstanceProfilePage({
   id,
   nameOf,
@@ -560,6 +569,8 @@ export default function InstanceProfilePage({
   }, [id, onSignedOut])
 
   const engines = useEngines()
+  // The Download panel's signal for a Strata prepare the Add form starts (99.10).
+  const [prepSignal, setPrepSignal] = useState({ count: 0, confirmed: 0 })
   // The server profiles the server section read: the profile's engine is its
   // server profile's (98.7, 98.8), unknown until that read answers.
   const [serverRows, setServerRows] = useState<PoolRow[] | null>(null)
@@ -700,6 +711,16 @@ export default function InstanceProfilePage({
           read has not answered, and the names-failed line when it is unnamed. */}
       <PageHeading text={shown} actions={edit.pencil} />
       {edit.block}
+      {engine === STRATA && (
+        <DownloadPanel
+          only="strata"
+          signal={prepSignal}
+          onRenewed={onRenewed}
+          onReread={quietly}
+          onStatus={quietly}
+          rereadRows={quietly}
+        />
+      )}
       {engine !== undefined && engines.showEngine(engine) && (
         <p className="muted">
           {t('instance-profile-engine', engines.engineName(engine))}
@@ -767,6 +788,10 @@ export default function InstanceProfilePage({
             onRenewed={onRenewed}
             onKept={() => setRenewed((n) => n + 1)}
             onChanged={reread}
+            onPrepared={(started) => {
+              offerPrepared(started)
+              setPrepSignal((prev) => signalPrepared(prev, started))
+            }}
           />
         </>
       ) : answer === 'missing' ? (
@@ -1178,6 +1203,7 @@ function ModelSection({
   onKept,
   onChanged,
   onPoolReread,
+  onPrepared,
 }: {
   profile: string
   models: Entry[]
@@ -1194,15 +1220,30 @@ function ModelSection({
   onChanged: () => Promise<boolean>
   /** The model profiles and the names read again (the add's refusal says so). */
   onPoolReread: () => void
+  /** A prepare the card started (brief 99.10): the page's panel signal. */
+  onPrepared: (started: Started) => void
 }) {
   const fieldId = useId()
   const names = useNames()
+  const engines = useEngines()
+  // A prepare the card has in flight: Escape keeps the form open (99.24).
+  const [preparing, setPreparing] = useState(false)
+  // The name the card holds, kept while the choice is another group's (99.1).
+  const [cardName, setCardName] = useState<{ id: string; text: string } | null>(
+    null,
+  )
   // The add: open, the model chosen, the words under the select, the add in
   // flight.
   const [adding, setAdding] = useState(false)
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  // The choice as the last commit shows it: a start's answer that comes later
+  // reads it, and resets the form only while it is still the started profile.
+  const chosenNow = useRef('')
+  useEffect(() => {
+    chosenNow.current = chosen
+  })
   // The add's name (88.2): the typed text, and whether the user has typed in
   // the field; until then the field shows the suggestion (88.1), and the words
   // under it (88.4).
@@ -1281,6 +1322,13 @@ function ModelSection({
     names.names !== null &&
     pool.ids.some((id) => names.nameOf('model', id) === null)
   const nameOfModel = (id: string) => refName(names, 'model', id)
+  // The second group of a Strata add (99.1): the llama.cpp model profiles, offered
+  // to prepare for Strata; only on a node that runs two engines (98.11).
+  const prepareIds =
+    strata && engines.ids.length >= 2 && pool !== null && 'ids' in pool
+      ? pool.ids.filter((id) => pool.engines[id] === LLAMA)
+      : []
+  const choosingPrepare = prepareIds.includes(chosen)
   // 90.12: the Model line's words, split on the link they hold.
   const [modelBefore, modelAfter] = t(
     'instance-profile-model-inline',
@@ -1321,6 +1369,7 @@ function ModelSection({
     setTyped(false)
     setSentName(null)
     setNameError('')
+    setCardName(null)
   }
 
   /** The `+`: the form opens with its choice at rest, and an open Add another
@@ -2102,11 +2151,13 @@ function ModelSection({
           aria-labelledby={`${fieldId}-add-title`}
           onSubmit={(e) => {
             e.preventDefault()
+            // A prepare is chosen: its card starts, not the add (99.1).
+            if (choosingPrepare) return
             void add()
           }}
           onKeyDown={(e) => {
             // Escape closes the form, as Cancel does; not while the add runs.
-            if (e.key === 'Escape' && !sending) closeAdd()
+            if (e.key === 'Escape' && !sending && !preparing) closeAdd()
           }}
         >
           <h3 id={`${fieldId}-add-title`}>
@@ -2134,7 +2185,7 @@ function ModelSection({
                 </button>
               )}
             </>
-          ) : left.length === 0 ? (
+          ) : left.length === 0 && prepareIds.length === 0 ? (
             // No named model profile exists in the pool: the form says so,
             // with the way to create one, and the add stays (26.8). When the
             // unlisted ones are unnamed, the names-failed line above says why
@@ -2158,12 +2209,14 @@ function ModelSection({
                 <select
                   id={`${fieldId}-add-control`}
                   value={chosen}
-                  aria-disabled={sending || undefined}
+                  aria-disabled={sending || preparing || undefined}
                   aria-invalid={error === '' ? undefined : true}
                   aria-describedby={
                     error === '' ? undefined : `${fieldId}-add-error`
                   }
                   onChange={(e) => {
+                    // A prepare in flight holds the choice (99.10).
+                    if (preparing) return
                     setChosen(e.target.value)
                     setError('')
                     setSentName(null)
@@ -2172,11 +2225,32 @@ function ModelSection({
                   <option value="">
                     {t('instance-profile-models-add-choose')}
                   </option>
-                  {left.map((id) => (
-                    <option key={id} value={id}>
-                      {nameOfModel(id)}
-                    </option>
-                  ))}
+                  {prepareIds.length > 0 ? (
+                    <>
+                      {left.length > 0 && (
+                        <optgroup label={t('prepare-group-ready')}>
+                          {left.map((id) => (
+                            <option key={id} value={id}>
+                              {nameOfModel(id)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label={t('prepare-group-prepare')}>
+                        {prepareIds.map((id) => (
+                          <option key={id} value={id}>
+                            {names.nameOf('model', id) ?? id}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    left.map((id) => (
+                      <option key={id} value={id}>
+                        {nameOfModel(id)}
+                      </option>
+                    ))
+                  )}
                 </select>
                 {/* The words under the select: the field is one flex row that
                     wraps, and `.field-control .field-error` gives the line a
@@ -2189,12 +2263,38 @@ function ModelSection({
               </div>
             </div>
           )}
+          {/* Choosing a llama.cpp profile of the second group puts the prepare
+              card in the form's place (99.1); the rest of the form comes back
+              with a Strata choice. */}
+          {choosingPrepare && (
+            <StrataPrepare
+              key={chosen}
+              profile={chosen}
+              name={names.nameOf('model', chosen) ?? chosen}
+              instance={{
+                id: profile,
+                name: names.nameOf('instance', profile) ?? profile,
+              }}
+              onCancel={closeAdd}
+              keptName={cardName?.id === chosen ? cardName.text : undefined}
+              onNameTyped={(text) => setCardName({ id: chosen, text })}
+              onPrepared={(started) => {
+                if (started !== null && chosenNow.current === chosen)
+                  flushSync(() => {
+                    resetAdd()
+                    setAdding(false)
+                  })
+                onPrepared(started)
+              }}
+              onBusy={setPreparing}
+            />
+          )}
           {/* The Start from choice and the copy picker (81): with a named
               pair the fieldset offers the two sources and CopyField the
               pairs, mounted behind `hidden` while the defaults is checked
               so the pair survives a switch; with none, the form is what it
               is today. Only the select branch has a choice to make. */}
-          {left.length > 0 && chosen !== '' && (
+          {left.length > 0 && chosen !== '' && !choosingPrepare && (
             <div className="field">
               <div className="field-label">
                 <label htmlFor={`${fieldId}-add-name`}>
@@ -2240,7 +2340,7 @@ function ModelSection({
               takes one of this profile's rows, so the choice is offered with
               any row to copy; CopyField stays mounted behind `hidden` while the
               defaults is checked, so the choice survives a switch. */}
-          {left.length > 0 && models.length > 0 && (
+          {left.length > 0 && models.length > 0 && !choosingPrepare && (
             <StartFromRadios
               id={`${fieldId}-add-source`}
               source={source}
@@ -2250,7 +2350,7 @@ function ModelSection({
               showCopy
             />
           )}
-          {left.length > 0 && models.length > 0 && (
+          {left.length > 0 && models.length > 0 && !choosingPrepare && (
             <CopyField
               id={`${fieldId}-add-copy`}
               label={t('instance-profile-models-copy-from')}
@@ -2271,7 +2371,7 @@ function ModelSection({
               1.1), the create forms' place for them; the add-none state shows
               no row: there the form has no action to take, every named action
               is a link (the designer's ruling (a), 82.3). */}
-          {left.length > 0 && (
+          {left.length > 0 && !choosingPrepare && (
             <div className="save-actions">
               <button
                 type="button"

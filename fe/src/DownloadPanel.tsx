@@ -22,6 +22,7 @@ import {
   type Reply,
 } from './api.ts'
 import Dialog from './Dialog.tsx'
+import { LLAMA, STRATA } from './engines.ts'
 import { fileSize } from './ModelSource.tsx'
 import { focusHeading } from './ReadAgain.tsx'
 import { modelProfileHref } from './route.ts'
@@ -40,6 +41,8 @@ type Job = {
   total: number
   profile: string | null
   error: ApiError | null
+  /** The engine the job prepares for (`strata` for a Strata prepare, 99.13). */
+  engine: string
 }
 
 function jobOf(value: unknown): Job | null {
@@ -67,6 +70,7 @@ function jobOf(value: unknown): Job | null {
     total: typeof value.total === 'number' ? value.total : 0,
     profile: typeof value.profile === 'string' ? value.profile : null,
     error,
+    engine: typeof value.engine === 'string' ? value.engine : LLAMA,
   }
 }
 
@@ -83,7 +87,13 @@ function jobsOf(body: unknown): Job[] {
  *  50.1). */
 type Watch =
   | { kind: 'none' }
-  | { kind: 'starting'; job: string; name: string; repo: string }
+  | {
+      kind: 'starting'
+      job: string
+      name: string
+      repo: string
+      engine?: string
+    }
   | { kind: 'job'; job: Job }
   | { kind: 'done'; job: Job }
   | { kind: 'gone'; name: string }
@@ -94,7 +104,7 @@ type Watch =
  *  the panel reads it at render: the starting state shows in the same commit
  *  that shows the panel, and the read that absorbs it re-renders the panel
  *  through the pool (see the read). */
-type Start = { job: string; name: string; repo: string }
+type Start = { job: string; name: string; repo: string; engine?: string }
 let offered: Start | null = null
 
 /** The create form offers the 202's start to the panel. */
@@ -178,6 +188,13 @@ function failedText(job: Job): string {
   }
 }
 
+/** The engine of the job a watch shows (none for a watch with no job). */
+function shownEngine(watch: Watch): string | undefined {
+  if (watch.kind === 'starting') return watch.engine
+  if (watch.kind === 'job' || watch.kind === 'done') return watch.job.engine
+  return undefined
+}
+
 /** The one status sentence of the panel (designer review D6): the words of the
  *  state shown, switched in a single line that stays mounted across the states. */
 function statusTextOf(watch: Watch, pollStopped: boolean): string {
@@ -200,6 +217,7 @@ function statusTextOf(watch: Watch, pollStopped: boolean): string {
 
 export default function DownloadPanel({
   signal,
+  only,
   onRenewed,
   onReread,
   onStatus,
@@ -212,6 +230,8 @@ export default function DownloadPanel({
    *  once (48.4); an unsure start reads the jobs at once and shows the panel
    *  only when the read finds a job (48.8). */
   signal: { count: number; confirmed: number }
+  /** Shows the jobs of this engine only (the Strata pages, brief 99 section B). */
+  only?: 'strata'
   onRenewed: (session: Session) => boolean
   onReread: () => void
   /** The list's status line, for the words of a discard (48.16). */
@@ -288,7 +308,9 @@ export default function DownloadPanel({
         // which reads the mailbox at render and cannot see its clearing.
         const absorbing = offered !== null
         offered = null
-        const jobs = jobsOf(reply.body)
+        const jobs = jobsOf(reply.body).filter(
+          (j) => only === undefined || j.engine === only,
+        )
         setView((prev) => {
           const base: Pool =
             absorbing &&
@@ -316,7 +338,7 @@ export default function DownloadPanel({
         // only while the panel polls.
         if (pollingLive.current) failedRead()
       })
-  }, [goodAnswer, failedRead])
+  }, [goodAnswer, failedRead, only])
 
   // The first read, when the list has loaded (section B).
   useEffect(() => {
@@ -535,7 +557,9 @@ export default function DownloadPanel({
   return (
     <section className="download-panel" aria-labelledby={headingId}>
       <h2 id={headingId} ref={heading} tabIndex={-1}>
-        {t('downloads-title')}
+        {shownEngine(shown) === STRATA
+          ? t('prepare-panel-title')
+          : t('downloads-title')}
       </h2>
       {/* The one status line (designer review D6): it stays mounted across the
           states and only its text switches. */}

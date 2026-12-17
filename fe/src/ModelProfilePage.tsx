@@ -80,7 +80,12 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
-import { LLAMA, engineName } from './engines.ts'
+import { LLAMA, engineName, useEngines } from './engines.ts'
+import DownloadPanel from './DownloadPanel.tsx'
+import StrataPrepare, {
+  offerPrepared,
+  signalPrepared,
+} from './StrataPrepare.tsx'
 import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
 import { useNames, writeModelName } from './names.ts'
 import { profileNameFailure, sameFileValues, useNameEdit } from './NameEdit.tsx'
@@ -583,6 +588,9 @@ export default function ModelProfilePage({
   }
 
   const names = useNames()
+  // The engines are read when this page mounts, so the prepare is offered as soon
+  // as the profile is (99.2).
+  const engines = useEngines()
   // The heading is the model profile's own name (28 V2b.1): the kind's heading
   // while the read has not answered, and null (the names-failed line) when the
   // file could not be named.
@@ -714,6 +722,7 @@ export default function ModelProfilePage({
         key={signIns.rereads}
         id={id}
         answer={answer}
+        twoEngines={engines.ids.length >= 2}
         store={store}
         dropped={signIns.dropped}
         renewals={signIns.kept}
@@ -742,6 +751,7 @@ export default function ModelProfilePage({
 function Body({
   id,
   answer,
+  twoEngines,
   store,
   dropped,
   renewals,
@@ -758,6 +768,8 @@ function Body({
 }: {
   id: string
   answer: Answer | undefined
+  /** The node runs two engines (98.11): the page offers the prepare for Strata. */
+  twoEngines: boolean
   /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
   store: InstancesStore
   /** The edits were dropped by a sign-in as another session (152). */
@@ -806,6 +818,7 @@ function Body({
     return (
       <Content
         doc={answer.doc}
+        twoEngines={twoEngines}
         store={store}
         dropped={dropped}
         renewals={renewals}
@@ -1086,6 +1099,7 @@ async function sendModelProfileSave(
  * (criteria 130 to 141, 155 to 157, 164). */
 function Content({
   doc,
+  twoEngines,
   store,
   dropped,
   renewals,
@@ -1101,6 +1115,8 @@ function Content({
   onInstances,
 }: {
   doc: ModelProfileDoc
+  /** The node runs two engines (98.11): the prepare for Strata is offered. */
+  twoEngines: boolean
   /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
   store: InstancesStore
   /** The edits were dropped by a sign-in as another session (152). */
@@ -1128,6 +1144,18 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
+  // The prepare card of this llama.cpp profile for Strata (99.2): open in place
+  // below its button, and the Download panel's signal for the prepare it starts.
+  const [prepareOpen, setPrepareOpen] = useState(false)
+  const [prepSignal, setPrepSignal] = useState({ count: 0, confirmed: 0 })
+  const prepareButtonId = `${fid}-prepare`
+  const prepareRegionId = `${fid}-prepare-region`
+  const prepareOffered = twoEngines && doc.engine === LLAMA
+  /** Closes the card and puts the focus back on its button (99.2). */
+  function closePrepare() {
+    setPrepareOpen(false)
+    document.getElementById(prepareButtonId)?.focus()
+  }
   const names = useNames()
   // Brief 88.22, 88.23: the Shadows of the model, its configurations. A model
   // with a Shadow cannot be deleted, and the Used by section lists each one
@@ -2504,6 +2532,50 @@ function Content({
           ? t('model-profile-summary-no-model', engineName(doc.engine))
           : t('model-profile-summary', engineName(doc.engine), summaryName)}
       </p>
+      {/* Brief 99 (S8d6a): the prepare for Strata, on a node that runs two
+          engines (98.11), and the Download panel that shows its progress. */}
+      {prepareOffered && (
+        <>
+          <DownloadPanel
+            only="strata"
+            signal={prepSignal}
+            onRenewed={onRenewed}
+            onReread={onReread}
+            onStatus={() => {}}
+            rereadRows={() => {}}
+          />
+          <button
+            type="button"
+            id={prepareButtonId}
+            className="secondary"
+            aria-expanded={prepareOpen}
+            aria-controls={prepareRegionId}
+            onClick={() => {
+              if (prepareOpen) closePrepare()
+              else setPrepareOpen(true)
+            }}
+          >
+            {t('prepare-open')}
+          </button>
+          <div id={prepareRegionId}>
+            {prepareOpen && (
+              <StrataPrepare
+                key={doc.id}
+                profile={doc.id}
+                name={doc.name ?? doc.id}
+                focusTitle
+                savedNote={dirty}
+                onCancel={closePrepare}
+                onPrepared={(started) => {
+                  if (started !== null) setPrepareOpen(false)
+                  offerPrepared(started)
+                  setPrepSignal((prev) => signalPrepared(prev, started))
+                }}
+              />
+            )}
+          </div>
+        </>
+      )}
       {/* Brief 22 IP5.4: the profile has no on/off state, so the state line of
           24 A2.1 is gone with its switch. The origin is the head's one row
           left (brief 93): the instance profiles that list the model are in the
