@@ -87,8 +87,8 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/instances/{id}/boot` | administrator (`configure`) | 1c, served (9a) | `{"enabled"}` |
 | `PUT /api/instances/{id}/tags` | administrator (`configure`) | T1, served (bff slice 12) | 204 |
 | `PUT /api/instances/{id}/label` | administrator (`configure`) | IL2, served (5ec6cf8) | 204 |
-| `GET /api/engines` | anyone | model profiles slice, proposed | `[{"id", "name"}]` |
-| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]` |
+| `GET /api/engines` | administrator | served (98.B1, 12b22b0e) | `[{"id", "name", "version", "backends": [{"name", "version"}]}]` |
+| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]`: llama.cpp's rows, then Strata's pool rows (`engine` `strata`, `engineAvailable` false when Strata is not installed) |
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
 | `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2; `shadows` STEP 31 (additive, absent when none) | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows: [{profile, profileName, id, name, enabled}]` (`enabled` false for a switched-off Shadow, 35a) |
 | `PUT /api/profiles/model/{id}` | administrator (`tune`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
@@ -485,8 +485,9 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
 
 ### `GET /api/engines`
 
-**Not served**: the route is still a proposal, and the fe sends no engine field (the engine of a
-model profile row is read from the file that holds it). The refusal key IS served, on the writes that
+Served (`crates/bff/README.md`, `GET /api/engines`): one row per installed engine, llama.cpp first,
+read from each engine's versions folder (12b22b0e). The fe sends no engine field on a model profile
+(its engine is read from the file that holds it). The refusal key IS served, on the writes that
 name an engine: 422 `unknown-engine` `[name]` (`field` `engine`, `crates/core/src/checks.rs`,
 `server_profiles.rs`, `instances.rs`). A model profile's engine is the engine whose model profile
 file holds it, never a key in the file (see `GET /api/profiles/model`).
@@ -494,7 +495,7 @@ file holds it, never a key in the file (see `GET /api/profiles/model`).
 ### `GET /api/profiles/model`
 
 The one model profile list of the Models page ([02-models.md](02-models.md), slice 2a), for any signed-in
-user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`. Served since 257147e
+user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`, llama.cpp's rows first, then Strata's pool rows (6664ce87). Served since 257147e
 (`crates/bff/src/model_profiles.rs` `list`, `rows`, `row`, the file `presets.rs` of the names below); checked against the fe's `Models.tsx` on
 2026-11-17 (02-models.md, "Checked against the bff").
 
@@ -507,8 +508,9 @@ user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`. Ser
   `common/preset.cpp`, "option not recognized in preset"), so each engine keeps its own model
   profile files (llama.cpp's `models.ini`; the pair's `models.ini.disabled` only where the
   configurator runs the engine itself, macOS).
-- `engineAvailable` is literal `true` in every row (`model_profiles.rs` `rows`): llama.cpp is the
-  only engine, and the engine list that would decide it (`GET /api/engines`) is not served.
+- `engineAvailable` is literal `true` on a llama.cpp row (`model_profiles.rs` `rows`). A Strata row
+  (`strata_rows`, 6664ce87) is `engine` `strata`, always enabled, and carries whether Strata is
+  installed, read from the node's version files (one folder per engine, 12b22b0e): false when it is not.
 - `enabled` is true for a section of `models.ini`, false for one of `models.ini.disabled`, the file the
   model data model retired (IP7f, 1724495d): the manager merges it into `models.ini` at its start and
   refuses a write of the name, so the rows below it are an install's leftovers.
@@ -1094,7 +1096,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 
 | Method and path | Body | Answer | Refusals beside the rules above |
 | --- | --- | --- | --- |
-| `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], shadowCount: <n>, usedBy: [<instance id>…]}]}`, pool order; `models` names each ORIGINAL model once (a Shadow counts as its `same-as`, STEP 31); `shadowCount` is the number of entries (Shadows) of the profile, each counted once (brief 89.1: two Shadows of one model count 2) | none of its own: the list's 503 and 502 |
+| `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], shadowCount: <n>, usedBy: [<instance id>…]}]}`, pool order (a row of a Strata server profile also carries `engine` `strata` and `engineAvailable`, false when Strata is not installed, 6664ce87); `models` names each ORIGINAL model once (a Shadow counts as its `same-as`, STEP 31); `shadowCount` is the number of entries (Shadows) of the profile, each counted once (brief 89.1: two Shadows of one model count 2) | none of its own: the list's 503 and 502 |
 | `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c); a `from` takes the optional `carry`, a non-empty array of model profile ids kept in the body's order (S20b, f63aacae) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`), 400 `instance-profile-malformed` for a carry that is not a non-empty array of strings or a carry with no `from`, 422 `no-instance-profile-model` (`field` `carry`) |
 | `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>, values: {<key>: <value>…}, enabled}], usedBy, revision}`, each row's `values` the entry route's `values` (name keys left out, 86.1); a Shadow's row adds `name` and `shadowOf: {id, name}` (STEP 31) | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
@@ -1255,7 +1257,8 @@ Bodies, replies, revisions, statuses and time limits unchanged. Unchanged routes
   200 answering the affected shape ("`PUT /api/profiles/model/{id}`", above).
 - **Server profile pool**, administrator:
   - `GET /api/profiles/server` (served, b535304): `[{"id", "engine", "port", "tags", "instance",
-    "usedBy"}]`, `instance` the id using it or `null`, `usedBy` the instance profiles naming it (IP4g,
+    "usedBy"}]` (a Strata row, `engine` `strata`, also carries `engineAvailable`, false when Strata is
+    not installed, 6664ce87), `instance` the id using it or `null`, `usedBy` the instance profiles naming it (IP4g,
     d53a3c92), sorted by id. Errors 401, 403, 503, 502 `client-other`.
   - `GET`/`PUT /api/profiles/server/{id}` (served, b535304): today's server document and save
     (`values`, `revision`, `defaults`, `limits`, `interfaces`, `withheld`, and `usedBy` since IP4g;
