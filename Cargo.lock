@@ -1106,6 +1106,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "nix",
  "pai-core",
  "serde",
  "serde_json",

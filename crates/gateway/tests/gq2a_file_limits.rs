@@ -50,6 +50,8 @@ fn net() -> (Net, tokio::sync::mpsc::UnboundedSender<()>) {
     let net = Net {
         interfaces: Box::new(move || none.clone()),
         ticks: rx,
+        admin_path: None,
+        bff_uid: std::sync::Arc::new(|| None),
     };
     (net, ticks)
 }

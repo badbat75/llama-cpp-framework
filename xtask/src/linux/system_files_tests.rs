@@ -5313,3 +5313,16 @@ fn oom1_the_framework_s_other_units_carry_no_oomd_setting() {
         );
     }
 }
+
+#[test]
+fn gs111_the_gateway_unit_has_its_runtime_directory() {
+    let unit = gateway_unit();
+    let service = unit.split("[Service]").nth(1).expect("a [Service] section");
+    let service = service.split("[Install]").next().unwrap();
+    assert!(
+        service
+            .lines()
+            .any(|l| l == "RuntimeDirectory=private-ai-gateway"),
+        "the admin socket's directory: {service}"
+    );
+}

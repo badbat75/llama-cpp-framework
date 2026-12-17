@@ -188,6 +188,10 @@ pub async fn serve_at(
 pub struct Net {
     pub interfaces: Box<dyn FnMut() -> Vec<pai_core::bind::Interface> + Send>,
     pub ticks: tokio::sync::mpsc::UnboundedReceiver<()>,
+    /// Where the admin socket is bound; `None` serves none (GS111g2 review).
+    pub admin_path: Option<PathBuf>,
+    /// The bff's uid, asked at each connection to the admin socket.
+    pub bff_uid: Arc<dyn Fn() -> Option<u32> + Send + Sync>,
 }
 
 /// The machine's interfaces and a re-read tick each 10 s (BL4), the design's
@@ -207,6 +211,14 @@ pub fn machine_net() -> Net {
     Net {
         interfaces: Box::new(pai_core::bind::machine_interfaces),
         ticks: rx,
+        #[cfg(unix)]
+        admin_path: Some(PathBuf::from(crate::admin::SOCKET_PATH)),
+        #[cfg(not(unix))]
+        admin_path: None,
+        #[cfg(unix)]
+        bff_uid: Arc::new(crate::admin::bff_uid),
+        #[cfg(not(unix))]
+        bff_uid: Arc::new(|| None),
     }
 }
 
@@ -307,6 +319,23 @@ pub async fn serve_set(
     let (ended_tx, mut ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let mut driver = tokio::spawn(drive(gateway.clone(), source, cadence, wait_for(stop_rx)));
+    // The admin socket of the web UI's synopsis: a socket that cannot be
+    // opened is a line, and the listeners go on.
+    #[cfg(unix)]
+    let _admin = match net.admin_path.clone() {
+        Some(path) => {
+            match crate::admin::serve(path, gateway.shared.clone(), net.bff_uid.clone()).await {
+                Ok(task) => Some(crate::admin::AbortOnDrop(task)),
+                Err(_) => {
+                    log.line(&log::config_error(&pai_core::strings::t(
+                        "gateway-admin-socket",
+                    )));
+                    None
+                }
+            }
+        }
+        None => None,
+    };
     // The refusal of an address the gateway could not open: the exit code and
     // its text, the same text logged.
     let bind_failure = |addr: SocketAddr| -> (i32, String) {

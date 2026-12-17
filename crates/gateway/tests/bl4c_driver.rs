@@ -71,6 +71,8 @@ async fn bl4c_1_a_driver_ending_before_a_stop_fails_the_service_serve_set() {
     let net = Net {
         interfaces: Box::new(Vec::new as fn() -> Vec<pai_core::bind::Interface>),
         ticks: rx,
+        admin_path: None,
+        bff_uid: std::sync::Arc::new(|| None),
     };
     let result = serve_set(
         path,

@@ -2,6 +2,11 @@
 //! the source's answer and the last good one, the key check, the probes of the
 //! backends and `GET /v1/models`.
 
+#[cfg(unix)]
+mod admin;
+#[cfg(all(unix, test))]
+#[path = "admin_tests.rs"]
+mod admin_tests; // GS111g2
 mod affinity;
 mod auth;
 mod balance;
@@ -24,6 +29,9 @@ mod relay;
 mod router;
 pub mod run;
 mod state;
+#[cfg(all(unix, test))]
+#[path = "synopsis_tests.rs"]
+mod synopsis_tests; // GS111g1
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::RandomState;
@@ -458,6 +466,61 @@ impl Shared {
             .iter()
             .flat_map(|backend| table.routable(backend))
             .collect()
+    }
+}
+
+impl Shared {
+    /// The routing synopsis the admin socket answers (ARCHITECTURE.md, "The
+    /// routing synopsis for the web UI"), built under one table lock from the
+    /// last pull and the last probes; `Err("not-ready")` before the source's
+    /// first answer.
+    #[cfg(unix)]
+    pub(crate) fn synopsis(&self) -> Result<serde_json::Value, &'static str> {
+        use serde_json::json;
+        let table = self.lock();
+        let answer = table.answer.clone().ok_or("not-ready")?;
+        let mut endpoints: Vec<&str> = router::RELAY_ROUTES.to_vec();
+        endpoints.push(router::MODELS_ROUTE);
+        let available: BTreeSet<String> = answer
+            .backends
+            .iter()
+            .flat_map(|backend| table.routable(backend))
+            .collect();
+        let backends: Vec<serde_json::Value> = answer
+            .backends
+            .iter()
+            .map(|backend| {
+                let routable = table.routable(backend);
+                let class = match table.health.get(&backend.name) {
+                    Some(health)
+                        if backend.state == BackendState::Running
+                            && health.address == backend.address =>
+                    {
+                        health.class()
+                    }
+                    _ => probe::Class::Unknown,
+                };
+                let models: Vec<serde_json::Value> = backend
+                    .models
+                    .iter()
+                    .map(|model| {
+                        let routed = routable.contains(&model.name);
+                        json!({"name": model.name, "listed": routed, "routed": routed})
+                    })
+                    .collect();
+                json!({
+                    "name": backend.name,
+                    "state": backend.state.word(),
+                    "health": class.word(),
+                    "models": models,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "paths": [{"path": router::API_PATH, "endpoints": endpoints}],
+            "available": available,
+            "backends": backends,
+        }))
     }
 }
 

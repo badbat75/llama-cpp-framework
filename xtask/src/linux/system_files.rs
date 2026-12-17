@@ -369,6 +369,7 @@ pub fn gateway_unit() -> String {
          ExecStart={GATEWAY_EXE}\n\
          User=private-ai-gateway\n\
          Group=private-ai-gateway\n\
+         RuntimeDirectory=private-ai-gateway\n\
          ProtectSystem=strict\n\
          ProtectHome=yes\n\
          PrivateTmp=yes\n\

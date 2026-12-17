@@ -950,3 +950,36 @@ fn gq7a_10_the_keepalive_refusal_keys_have_texts_and_a_checks_entry() {
         );
     }
 }
+
+#[test]
+fn gs111_row_name_and_row_of_round_trip_for_both_engines() {
+    use crate::engine::Engine;
+    for (engine, id) in [(Engine::LlamaCpp, "0f902a3d"), (Engine::Strata, "00ab12cd")] {
+        let name = row_name(engine, id);
+        assert_eq!(row_of(&name), Some((engine, id)), "{name}");
+    }
+}
+
+#[test]
+fn gs111_row_name_keeps_the_names_the_manager_gives_rows() {
+    use crate::engine::Engine;
+    assert_eq!(row_name(Engine::LlamaCpp, "0f902a3d"), "llama.cpp-0f902a3d");
+    assert_eq!(
+        row_name(Engine::Strata, "0f902a3d"),
+        format!("{STRATA_ROW_PREFIX}0f902a3d")
+    );
+}
+
+#[test]
+fn gs111_row_of_refuses_an_unknown_prefix_and_an_empty_id() {
+    for name in [
+        "",
+        "vllm-0f902a3d",
+        "0f902a3d",
+        "llama.cpp",
+        "llama.cpp-",
+        "strata-",
+    ] {
+        assert_eq!(row_of(name), None, "{name:?}");
+    }
+}

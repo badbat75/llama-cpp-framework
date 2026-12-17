@@ -80,6 +80,8 @@ fn machine(list: Vec<Interface>) -> (Net, Machine) {
     let net = Net {
         interfaces: Box::new(move || read.lock().expect("the list").clone()),
         ticks: rx,
+        admin_path: None,
+        bff_uid: std::sync::Arc::new(|| None),
     };
     (net, Machine { list, ticks })
 }

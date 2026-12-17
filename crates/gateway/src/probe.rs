@@ -51,6 +51,18 @@ pub enum Class {
     Down,
 }
 
+impl Class {
+    /// The word the synopsis names the class by.
+    #[cfg(unix)]
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Class::Unknown => "unknown",
+            Class::Up => "up",
+            Class::Down => "down",
+        }
+    }
+}
+
 /// What a backend's health says at present.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Verdict {

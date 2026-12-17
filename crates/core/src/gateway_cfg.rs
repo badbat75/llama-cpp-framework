@@ -26,6 +26,32 @@ pub const SERVICE_NAME: &str = "private-ai-gateway";
 /// the row with it and the gateway's probe reads a Strata answer by it.
 pub const STRATA_ROW_PREFIX: &str = "strata-";
 
+/// The prefix of a llama.cpp instance's row name.
+const LLAMA_ROW_PREFIX: &str = "llama.cpp-";
+
+/// The name a row answers under, `<engine>-<id>`.
+pub fn row_name(engine: crate::engine::Engine, id: &str) -> String {
+    let prefix = match engine {
+        crate::engine::Engine::LlamaCpp => LLAMA_ROW_PREFIX,
+        crate::engine::Engine::Strata => STRATA_ROW_PREFIX,
+    };
+    format!("{prefix}{id}")
+}
+
+/// The engine and id a row name names; `None` for another name or an empty id.
+pub fn row_of(name: &str) -> Option<(crate::engine::Engine, &str)> {
+    [
+        (LLAMA_ROW_PREFIX, crate::engine::Engine::LlamaCpp),
+        (STRATA_ROW_PREFIX, crate::engine::Engine::Strata),
+    ]
+    .into_iter()
+    .find_map(|(prefix, engine)| {
+        name.strip_prefix(prefix)
+            .filter(|id| !id.is_empty())
+            .map(|id| (engine, id))
+    })
+}
+
 /// The one section the file may hold.
 const GATEWAY: &str = "Gateway";
 

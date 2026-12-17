@@ -15,13 +15,9 @@ use pai_core::client::{
     GatewayKey, GatewayModel, GATEWAY_ANSWER_MAX_BYTES,
 };
 use pai_core::engine::Engine;
-use pai_core::gateway_cfg::STRATA_ROW_PREFIX;
+use pai_core::gateway_cfg::row_name;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-
-/// The name a row answers under: `llama.cpp-<id>`. The label is not in it: the
-/// id never changes and a label does (ARCHITECTURE.md).
-const ROW_PREFIX: &str = "llama.cpp-";
 
 /// The placeholder revision the bound is measured with: a hash's length, so the
 /// hash put in its place keeps the answer's size.
@@ -170,7 +166,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 SocketAddr::new(ip, port)
             };
             rows.push(GatewayBackend {
-                name: format!("{ROW_PREFIX}{id}"),
+                name: row_name(Engine::LlamaCpp, &id),
                 address: address.to_string(),
                 state: state_name(state).to_string(),
                 group: None,
@@ -230,7 +226,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 SocketAddr::new(ip, port)
             };
             rows.push(GatewayBackend {
-                name: format!("{STRATA_ROW_PREFIX}{id}"),
+                name: row_name(Engine::Strata, &id),
                 address: address.to_string(),
                 state: state_name(state).to_string(),
                 group: None,

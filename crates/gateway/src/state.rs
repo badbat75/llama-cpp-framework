@@ -19,6 +19,18 @@ pub enum BackendState {
 }
 
 impl BackendState {
+    /// The word the source names the state by.
+    #[cfg(unix)]
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            BackendState::Running => "running",
+            BackendState::Starting => "starting",
+            BackendState::Stopping => "stopping",
+            BackendState::Stopped => "stopped",
+            BackendState::Failed => "failed",
+        }
+    }
+
     fn from_word(word: &str) -> Option<BackendState> {
         Some(match word {
             "running" => BackendState::Running,

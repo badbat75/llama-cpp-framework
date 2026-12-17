@@ -1066,3 +1066,5 @@ strata-spec-needs-prefill = "A configuration needs a prefill chunk when its mode
 server-started-strata = "Strata started."
 server-stopped-strata = "Strata stopped."
 server-restarted-strata = "Strata restarted."
+# The gateway's admin socket could not be opened (GS111g2): the web UI's synopsis is unavailable, the listeners go on.
+gateway-admin-socket = "the gateway's admin socket cannot be opened: the routing synopsis is unavailable"
