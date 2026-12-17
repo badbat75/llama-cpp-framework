@@ -1,0 +1,346 @@
+//! A Strata entry save that changes one key must keep the entry's other keys
+//! (node defect 2026-12-17: kv back to its default dropped gpu, max-context and
+//! vision). The page sends a Strata entry's CHANGED rows alone
+//! (`StrataEntryCards.tsx`), the manager writes an entry WHOLE from the values it
+//! is handed (`set_instance_profile_model`), so the bff must merge the entry's
+//! current keys under the sent ones (a null removes its key) before the call.
+//! Through `pai_bff::router_with_session_and_versions_dir` with a fake manager
+//! that records the values it is asked to write.
+
+//! routes know no Strata keys.
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use pai_bff::session::{AuthError, Authenticator, Identity};
+use pai_bff::{Client, Connect};
+use pai_core::client::{
+    Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
+    ManagerFile, ServerProfileInfo,
+};
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tower::ServiceExt;
+
+const TIMEOUT: Duration = Duration::from_millis(200);
+const DEADLINE: Duration = Duration::from_secs(5);
+const CLIENT: &str = "127.0.0.1:53005";
+const REVISION_KEY: [u8; 16] = [0; 16];
+
+type Log = Arc<Mutex<Vec<String>>>;
+
+/// One configuration on, the new one (`s1`) switched off by the manager.
+/// The pool: the entry holds its imported keys.
+const HELD: &str = "[p]\nserver = beta\n[p/s1]\nsame-as = gamma\ndisplay-name = box\ngpu = 0,1\nmax-context = 262144\nvision = gpu\nkv = int8\n";
+struct FakeAuth;
+
+impl Authenticator for FakeAuth {
+    fn authenticate(&self, user: &str, password: &str) -> Result<Identity, AuthError> {
+        if password == "correct horse" {
+            Ok(Identity {
+                user: user.to_string(),
+            })
+        } else {
+            Err(AuthError::BadCredentials)
+        }
+    }
+}
+
+/// One instance profile `p` on `server`, its pool `pool`; the add answers the
+/// shadow `s1`; every call is logged.
+struct FakeManager {
+    server: &'static str,
+    pool: &'static str,
+    log: Log,
+}
+
+impl FakeManager {
+    fn record(&self, call: String) {
+        self.log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(call);
+    }
+}
+
+impl ManagerClient for FakeManager {
+    fn list_instances(&self) -> Result<Vec<String>, ClientError> {
+        Ok(Vec::new())
+    }
+    fn status(&self, _id: &str) -> Result<InstanceState, ClientError> {
+        Ok(InstanceState::Inactive)
+    }
+    fn start(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn stop(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn restart(&self, _id: &str) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn read_file(&self, _name: &str) -> Result<Option<ManagerFile>, ClientError> {
+        Ok(None)
+    }
+    fn write_file(&self, _name: &str, _contents: &str, _keep: bool) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn write_file_if(
+        &self,
+        _name: &str,
+        _contents: &str,
+        _expected: &str,
+    ) -> Result<Affected, ClientError> {
+        Ok(Affected::default())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, ClientError> {
+        Ok(false)
+    }
+    fn set_boot_enabled(&self, _id: &str, _enabled: bool) -> Result<(), ClientError> {
+        Ok(())
+    }
+    fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
+        Ok((true, true))
+    }
+    fn server_profiles(&self) -> Result<Vec<ServerProfileInfo>, ClientError> {
+        let engine = if self.server == "beta" {
+            "strata"
+        } else {
+            "llama.cpp"
+        };
+        Ok(vec![ServerProfileInfo {
+            id: self.server.into(),
+            engine: engine.into(),
+            port: 8580,
+            tags: Vec::new(),
+            instance: None,
+        }])
+    }
+    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+        Ok(vec![self.instance_profile("p")?])
+    }
+    fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        if profile != "p" {
+            return Err(ClientError::Other(format!("no profile {profile}")));
+        }
+        Ok(InstanceProfileInfo {
+            id: "p".into(),
+            server_profile: self.server.into(),
+            entries: vec!["s1".into()],
+            revision: self.pool.into(),
+        })
+    }
+    fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
+        Ok(Vec::new())
+    }
+    fn used_by(&self, _model: &str) -> Result<Vec<String>, ClientError> {
+        Ok(Vec::new())
+    }
+    fn set_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+        values: &[(String, String)],
+        _revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let mut keys: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        keys.sort();
+        self.record(format!("set {profile} {model} {}", keys.join(";")));
+        Ok(Affected::default())
+    }
+}
+
+struct FakeClock(Arc<Mutex<Instant>>);
+
+impl FakeClock {
+    fn clock(&self) -> pai_bff::session::Clock {
+        let now = self.0.clone();
+        Arc::new(move || *now.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+struct App {
+    router: Router,
+    log: Log,
+    /// Keeps the versions directory alive while the app lives.
+    _versions: tempfile::TempDir,
+}
+
+fn app(server: &'static str, pool: &'static str) -> App {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (name, text) in [
+        ("llama.cpp", "b5000"),
+        ("strata", "0.7.0"),
+        ("strata-hip", "0.7.0"),
+    ] {
+        std::fs::write(dir.path().join(name), text).expect("file");
+    }
+    let log = Log::default();
+    let l = log.clone();
+    let connect: Connect = Arc::new(move |_principal: Option<&str>| {
+        Ok(Box::new(FakeManager {
+            server,
+            pool,
+            log: l.clone(),
+        }) as Client)
+    });
+    let clock = FakeClock(Arc::new(Mutex::new(Instant::now())));
+    let router = pai_bff::router_with_session_and_versions_dir(
+        connect,
+        TIMEOUT,
+        Arc::new(FakeAuth),
+        clock.clock(),
+        REVISION_KEY,
+        Some(dir.path().to_path_buf()),
+    );
+    App {
+        router,
+        log,
+        _versions: dir,
+    }
+}
+
+impl App {
+    fn calls(&self) -> Vec<String> {
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    async fn sign_in(&self) -> String {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/session")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "username": "alice", "password": "correct horse" }).to_string(),
+            ))
+            .expect("request");
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(CLIENT.parse::<SocketAddr>().expect("address")));
+        let response = tokio::time::timeout(DEADLINE, self.router.clone().oneshot(request))
+            .await
+            .expect("sign-in answered in time")
+            .expect("infallible");
+        assert_eq!(response.status(), StatusCode::OK, "signed in");
+        response
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("a session cookie")
+            .to_str()
+            .expect("ascii cookie")
+            .split(';')
+            .next()
+            .expect("name=value")
+            .trim()
+            .to_string()
+    }
+
+    /// Signed in, one request with an optional JSON body: the status and JSON.
+    async fn call(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let cookie = self.sign_in().await;
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, cookie);
+        let body = match body {
+            Some(value) => {
+                builder = builder.header(header::CONTENT_TYPE, "application/json");
+                Body::from(value.to_string())
+            }
+            None => Body::empty(),
+        };
+        let mut request = builder.body(body).expect("request");
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(CLIENT.parse::<SocketAddr>().expect("address")));
+        let response = tokio::time::timeout(DEADLINE, self.router.clone().oneshot(request))
+            .await
+            .expect("answered in time")
+            .expect("infallible");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        (
+            status,
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text:?}")),
+        )
+    }
+}
+
+/// The keys the one save handed the manager, sorted.
+async fn saved(values: Value) -> (StatusCode, Vec<String>) {
+    let app = app("beta", HELD);
+    let (read, doc) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    assert_eq!(read, StatusCode::OK, "{doc}");
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/instance/p/models/s1",
+            Some(json!({ "values": values, "revision": doc["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let set = app
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("set p s1 "))
+        .expect("the manager was asked to write the entry");
+    let keys = set["set p s1 ".len()..]
+        .split(';')
+        .filter(|k| !k.is_empty())
+        .map(str::to_string)
+        .collect();
+    (status, keys)
+}
+
+#[tokio::test]
+async fn kv_back_to_default_keeps_gpu_max_context_and_vision() {
+    let (_, keys) = saved(json!({ "kv": null })).await;
+    assert_eq!(
+        keys,
+        vec!["gpu=0,1", "max-context=262144", "vision=gpu"],
+        "kv removed, the untouched keys kept: {keys:?}"
+    );
+}
+
+#[tokio::test]
+async fn one_changed_key_keeps_the_others() {
+    let (_, keys) = saved(json!({ "gpu": "0,2" })).await;
+    assert_eq!(
+        keys,
+        vec!["gpu=0,2", "kv=int8", "max-context=262144", "vision=gpu"],
+        "{keys:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_key_outside_the_shadow_set_is_422_and_calls_no_write() {
+    let app = app("beta", HELD);
+    let (_, doc) = app
+        .call(Method::GET, "/api/profiles/instance/p/models/s1", None)
+        .await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/instance/p/models/s1",
+            Some(json!({ "values": { "ctx-size": "4096" }, "revision": doc["revision"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        app.calls().iter().all(|c| !c.starts_with("set ")),
+        "{:?}",
+        app.calls()
+    );
+}

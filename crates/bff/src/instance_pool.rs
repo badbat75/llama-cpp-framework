@@ -1167,6 +1167,7 @@ async fn save_entry(
             &[],
         );
     };
+    let removed = nulls_of(&body);
     let user = identity.user;
     let sent = sent.to_string();
     let strata_on = strata_profiles::listed(&crate::node::installed_engines(versions_dir).await);
@@ -1181,7 +1182,8 @@ async fn save_entry(
         let info = client.instance_profile(&id)?;
         let mut text = info.revision;
         // A Strata entry's keys are judged here, before any write (98d.B1).
-        if strata_on && is_strata(&*client, &info.server_profile)? {
+        let strata = strata_on && is_strata(&*client, &info.server_profile)?;
+        if strata {
             let map: std::collections::BTreeMap<String, String> = values.iter().cloned().collect();
             strata_cfg::entry_values(&map).map_err(ClientError::Invalid)?;
         }
@@ -1203,7 +1205,15 @@ async fn save_entry(
             if !mine.may_write() {
                 return Ok(save_answer("", &Affected::default()));
             }
-            match client.set_instance_profile_model(&id, &resolved, &values, &text) {
+            // The page sends a Strata entry's changed rows alone and the manager
+            // writes an entry whole: the entry's current keys are kept under the
+            // sent ones, and a key sent as null is removed.
+            let whole = if strata {
+                merged_keys(&text, &id, &resolved, &values, &removed)
+            } else {
+                values.clone()
+            };
+            match client.set_instance_profile_model(&id, &resolved, &whole, &text) {
                 // Nothing was written: the pool is read again once and the entry's
                 // revision checked on the fresh text by the loop's top.
                 Err(ClientError::Changed) if !retried => {
@@ -1502,6 +1512,49 @@ fn values_of(body: &Value) -> Option<Vec<(String, String)>> {
         }
     }
     Some(values)
+}
+
+/// The keys a body's `values` sends as null.
+fn nulls_of(body: &Value) -> Vec<String> {
+    body.get("values")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter(|(_, value)| value.is_null())
+                .map(|(key, _)| key.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The keys of the entry `model` of `profile` in `text` (the name keys left
+/// out), the sent ones laid over them and the removed ones dropped.
+fn merged_keys(
+    text: &str,
+    profile: &str,
+    model: &str,
+    sent: &[(String, String)],
+    removed: &[String],
+) -> Vec<(String, String)> {
+    let current = own_profile(text, profile)
+        .and_then(|found| {
+            found
+                .entries
+                .into_iter()
+                .find(|entry| entry.model.eq_ignore_ascii_case(model))
+        })
+        .map(|entry| entry.keys)
+        .unwrap_or_default();
+    let mut keys: Vec<(String, String)> = current
+        .into_iter()
+        .filter(|(key, _)| {
+            !pai_core::profile_ids::is_name_key(key)
+                && !removed.contains(key)
+                && !sent.iter().any(|(sent_key, _)| sent_key == key)
+        })
+        .collect();
+    keys.extend(sent.iter().cloned());
+    keys
 }
 
 /// The string of a body under `key`: a body that is not an object, a missing
