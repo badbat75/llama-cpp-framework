@@ -220,8 +220,14 @@ render within its 5 s pull).
   (`affected_of(pass, running_listing(model))`, service.rs ~3700) can still list running instances now that a
   model profile rename moves no served name; if so the answer is wrong (the page drops the restart offer, 91).
 
-Done when a configuration renamed on its page is served under the new name after the instance's restart, and
-every refusal names the field.
+- 34f (user, 2026-12-17, requirement change): renaming a configuration that a running instance serves takes the
+  model off the gateway until the restart (the gateway follows the new name), so the save no longer offers a
+  restart for later: the page asks once, and its OK saves the rename and restarts every running instance that
+  serves the configuration, at once; both engines. A Strata entry save offered no restart at all on the node: the
+  tester is finding the level. Designer brief first (the confirm's wording and states, a refused or failed restart).
+
+Done when a configuration renamed on its page is served under the new name right after its confirm, the running
+instances restarted by it, and every refusal names the field.
 
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
