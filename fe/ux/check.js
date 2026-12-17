@@ -7,8 +7,12 @@
 // with the spacing of WCAG 1.4.12), where only the scrollWidth is read. The
 // stub bff (stub.py) answers for the server: one per browser, each printing
 // the port it bound, because the stub's /__set state is shared and two pages
-// on one stub would race. The three browsers run at the same time, and their
-// lines print in the fixed browser order.
+// on one stub would race. Each selected browser runs in UX_SHARDS workers (4
+// by default), each with its own stub and its own browser, and the workers run
+// at the same time. The failure lines print sorted when the run ends.
+// The environment narrows the run (select.js; unset selects all): UX_STATES
+// (state names, comma separated, `name*` for a prefix), UX_BROWSERS
+// (chromium, firefox, webkit) and UX_SHARDS (workers per browser).
 // Run: npm --prefix fe run build, then npm --prefix fe/ux run check (README.md).
 const { spawn } = require('child_process')
 const { existsSync } = require('fs')
@@ -17,6 +21,7 @@ const zlib = require('zlib')
 const { AxeBuilder } = require('@axe-core/playwright')
 const pw = require('playwright')
 const { coveredOnlyBySaveBar } = require('./obscured.js')
+const { selectStates, selectBrowsers, selectShards, deal } = require('./select.js')
 
 // The pages' own words, read from the strings file so a state's expect is what
 // the app shows.
@@ -24,7 +29,6 @@ const S = require('../src/strings/en_US.json')
 
 const DIST = path.resolve(__dirname, '..', 'dist')
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
-const BROWSERS = ['chromium', 'firefox', 'webkit']
 const WIDTHS = [1280, 320]
 const THEMES = ['light', 'dark']
 const HEIGHT = 900
@@ -5818,11 +5822,11 @@ function withBound(fn, ms, what) {
   ]).finally(() => clearTimeout(timer))
 }
 
-/** Records a failing line and prints it at once: the run's findings survive a
- *  kill at any later point, and the summary counts the recorded lines. */
+/** Records a failing line. The run prints every recorded line, sorted, when it
+ *  ends (main's report), whatever ends it, so the output does not depend on
+ *  which worker finished first. */
 function say(lines, line) {
   lines.push(line)
-  console.log(line)
 }
 
 /** The first line of an error message: Playwright's carry a stack. */
@@ -9129,7 +9133,7 @@ async function clockPage(browser, options) {
  *  mode's CSS is added after the page settles, and only its scrollWidth is
  *  read. One line per state with something to say, naming its mode. Every wait
  *  is bounded like the main pass's (step 21), through the same strike guard. */
-async function textPass(browser, name, base, lines, guard) {
+async function textPass(browser, name, base, lines, guard, selected, shard) {
   // The 200 % and 1.4.12 passes inject their CSS with addStyleTag, an inline
   // style the policy refuses: they bypass it, and the other contexts collect
   // what the policy refuses.
@@ -9159,7 +9163,7 @@ async function textPass(browser, name, base, lines, guard) {
     })
     if (shared === null) return
     for (const [mode, css] of TEXT_MODES) {
-      for (const [index, state] of STATES.entries()) {
+      for (const [index, state] of selected.entries()) {
         if (guard.count >= STRIKES) return
         const at = Date.now()
         const where = `${name} ${TEXT_WIDTH}px ${TEXT_THEME} ${mode}`
@@ -9201,7 +9205,7 @@ async function textPass(browser, name, base, lines, guard) {
           if (guard.fail(e, `${where} ${state.name}`)) return
         }
         console.log(
-          `progress: ${where} ${index + 1}/${STATES.length} ${state.name} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
+          `progress: ${shard} ${where} ${index + 1}/${selected.length} ${state.name} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
         )
         if (found !== undefined && found.length > 0) {
           say(lines, `${where} ${state.name}: ${found.join('; ')}`)
@@ -9246,7 +9250,7 @@ async function proveCspCollector(browser, name, base, lines) {
 /** Every width, theme, choice and state in one browser; one line per failing
  *  state, its theme tag `light+dark` when a choice is stored. The text pass
  *  runs last and names its mode. */
-async function check(browser, name, base, lines) {
+async function check(browser, name, base, lines, selected, shard) {
   // The strike guard of step 21: every failure of this browser (a state, a
   // context, a page) goes through `fail`, which records the line and, on the
   // STRIKES-th in a row, says the browser is left. A success resets the count.
@@ -9301,8 +9305,9 @@ async function check(browser, name, base, lines) {
         if (guard.count >= STRIKES) break outer
         const stored = choice !== null
         const states = stored
-          ? STATES.filter((s) => CHOICE_STATES.includes(s.name))
-          : STATES
+          ? selected.filter((s) => CHOICE_STATES.includes(s.name))
+          : selected
+        if (states.length === 0) continue
         const tag = stored ? `${theme}+${other}` : theme
         const ctx = await withBound(
           () =>
@@ -9389,7 +9394,7 @@ async function check(browser, name, base, lines) {
               if (guard.fail(e, where)) break outer
             }
             console.log(
-              `progress: ${where} ${index + 1}/${states.length} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
+              `progress: ${shard} ${where} ${index + 1}/${states.length} ${Date.now() - at}ms${found === undefined ? ' failed' : ''}`,
             )
             if (found !== undefined && found.length > 0) {
               say(lines, `${where}: ${found.join('; ')}`)
@@ -9404,7 +9409,7 @@ async function check(browser, name, base, lines) {
     }
   }
   if (guard.count < STRIKES) {
-    await textPass(browser, name, base, lines, guard)
+    await textPass(browser, name, base, lines, guard, selected, shard)
   }
 }
 
@@ -9413,120 +9418,150 @@ async function main() {
     console.log(`no web UI in ${DIST}: run npm --prefix fe run build first`)
     return 1
   }
-  // One stub per browser: the stub's /__set state is shared, so two pages on
-  // one stub would race. Each stub binds its own free port, and the three
-  // browsers run at the same time, each against its own.
-  const stubs = []
+  // The selection is read before anything starts: a bad value ends the run here.
+  let browsers, selected, shards
+  try {
+    selected = selectStates(STATES, process.env.UX_STATES)
+    browsers = selectBrowsers(process.env.UX_BROWSERS)
+    shards = selectShards(process.env.UX_SHARDS)
+  } catch (e) {
+    console.log(firstLine(e))
+    return 1
+  }
+  // One worker per browser and shard: its own stub (the stub's /__set state is
+  // shared, so two pages on one stub would race), its own browser and its own
+  // share of the states. Every worker runs at the same time. A shard with no
+  // state is not started.
+  const parts = deal(selected, shards).filter((part) => part.length > 0)
+  const workers = browsers.flatMap((name) =>
+    parts.map((part, i) => ({
+      name,
+      states: part,
+      shard: `shard ${i + 1}/${parts.length}`,
+      lines: [],
+      started: false,
+    })),
+  )
+  const stubs = new Set()
+  const browsersOpen = new Set()
   const killStubs = () => {
     for (const stub of stubs) stub.kill()
   }
-  const linesByBrowser = BROWSERS.map(() => [])
-  const started = BROWSERS.map(() => false)
-  // Step 21: the run ends with its summary line whatever happened. The failing
-  // lines print as they are found (say), so the summary only counts them and
-  // names the browsers; a kill by signal prints it too, before exiting.
-  const printSummary = () => {
-    const ran = BROWSERS.filter((name, i) => started[i])
-    const skipped = BROWSERS.filter((name, i) => !started[i])
-    const failing = linesByBrowser.reduce((n, lines) => n + lines.length, 0)
-    const plain = WIDTHS.length * THEMES.length * STATES.length
-    const stored = WIDTHS.length * THEMES.length * CHOICE_STATES.length
-    const text = TEXT_MODES.length * STATES.length
+  // Each open browser is closed within CLOSE_MS. A close that throws or hangs is
+  // left behind: the report and the exit still run.
+  const closeBrowsers = () =>
+    Promise.allSettled(
+      [...browsersOpen].map((browser) =>
+        withBound(() => browser.close(), CLOSE_MS, 'browser close'),
+      ),
+    )
+  const printReport = () => {
+    const found = [...new Set(workers.flatMap((w) => w.lines))].sort()
+    for (const line of found) console.log(line)
+    printSummary(found.length)
+  }
+  const printSummary = (failing) => {
+    const ran = browsers.filter((name) =>
+      workers.some((w) => w.name === name && w.started),
+    )
+    const skipped = browsers.filter((name) => !ran.includes(name))
+    const choices = selected.filter((s) => CHOICE_STATES.includes(s.name))
+    const plain = WIDTHS.length * THEMES.length * selected.length
+    const stored = WIDTHS.length * THEMES.length * choices.length
+    const text = TEXT_MODES.length * selected.length
     console.log(
       `summary: browsers ${ran.join(' ') || 'none'}${
         skipped.length ? ` (skipped: ${skipped.join(' ')})` : ''
-      }; ${STATES.length} states x ${WIDTHS.length} widths x ${
+      }; ${selected.length} states x ${WIDTHS.length} widths x ${
         THEMES.length
       } themes = ${plain}, plus the ${
-        CHOICE_STATES.length
+        choices.length
       } stored-choice states and the ${TEXT_MODES.length} text modes x ${
-        STATES.length
+        selected.length
       } states = ${plain + stored + text} per browser; ${failing} failing`,
     )
     if (ran.length === 0) {
       console.log('no browser started: nothing was checked')
     }
   }
-  // Ctrl+C and a kill must not leave a stub behind, and the run still ends
-  // with its summary line.
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       killStubs()
-      printSummary()
-      process.exit(1)
+      closeBrowsers().then(() => {
+        printReport()
+        process.exit(1)
+      })
     })
   }
-  let bases
+  const runWorker = async (w) => {
+    let stub = null
+    let browser = null
+    try {
+      stub = spawn('python3', ['-I', path.join(__dirname, 'stub.py'), DIST, '0'], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      stubs.add(stub)
+      let base
+      try {
+        base = `http://127.0.0.1:${await stubPort(stub)}`
+      } catch (e) {
+        say(w.lines, `stub bff ${w.name}: ${firstLine(e)}; its states are not run`)
+        return
+      }
+      console.log(`stub bff ${w.name}: ${base}`)
+      try {
+        browser = await pw[w.name].launch({
+          timeout: LAUNCH_MS,
+          // WebKit on this node segfaults in the system libatk-bridge during
+          // the automation session's a11y init (kernel: "segfault at 18 ...
+          // in libatk-bridge-2.0.so.0.0.0[+0x11778]", dmesg 2026-12-15; the
+          // pw_run.sh "Segmentation fault (core dumped)" line and the hung
+          // newPage: build/ux-review/s24/repro-plain.txt). NO_AT_BRIDGE=1 is
+          // ATK's own opt-out and makes the minimal repro green (repro.js).
+          // The check reads no OS a11y tree (axe runs in the page), so the
+          // bridge is dead weight here. Only WebKit loads it.
+          ...(w.name === 'webkit'
+            ? { env: { ...process.env, NO_AT_BRIDGE: '1' } }
+            : {}),
+        })
+      } catch (e) {
+        say(w.lines, `${w.name} ${w.shard}: did not start (${firstLine(e)})`)
+        return
+      }
+      browsersOpen.add(browser)
+      w.started = true
+      try {
+        await check(browser, w.name, base, w.lines, w.states, w.shard)
+      } catch (e) {
+        // One throw in one worker must not lose what the others produced: the
+        // failing line is recorded like a finding and the run goes on.
+        say(w.lines, `${w.name}: check threw: ${firstLine(e)}`)
+      } finally {
+        // A browser that will not close must not hold the summary: the bound
+        // lets the run end. A browser left by a hung close is the engine's own
+        // process, headless and stubless once the stubs die.
+        await withBound(() => browser.close(), CLOSE_MS, 'browser close').catch(
+          () => {},
+        )
+        browsersOpen.delete(browser)
+      }
+    } finally {
+      if (stub !== null) {
+        stub.kill()
+        stubs.delete(stub)
+      }
+    }
+  }
   let code = 1
   try {
-    try {
-      const ports = await Promise.all(
-        BROWSERS.map(async () => {
-          const stub = spawn(
-            'python3',
-            ['-I', path.join(__dirname, 'stub.py'), DIST, '0'],
-            { stdio: ['ignore', 'pipe', 'inherit'] },
-          )
-          stubs.push(stub)
-          return stubPort(stub)
-        }),
-      )
-      bases = ports.map((port) => `http://127.0.0.1:${port}`)
-      BROWSERS.forEach((name, i) =>
-        console.log(`stub bff ${name}: ${bases[i]}`),
-      )
-    } catch (e) {
-      console.log(`stub bff ${e.message}: nothing to check`)
-      return 1
-    }
-    try {
-      await Promise.all(
-        BROWSERS.map(async (name, i) => {
-          let browser
-          try {
-            // WebKit on this node segfaults in the system libatk-bridge during
-            // the automation session's a11y init (kernel: "segfault at 18 ...
-            // in libatk-bridge-2.0.so.0.0.0[+0x11778]", dmesg 2026-12-15; the
-            // pw_run.sh "Segmentation fault (core dumped)" line and the hung
-            // newPage: build/ux-review/s24/repro-plain.txt). NO_AT_BRIDGE=1 is
-            // ATK's own opt-out and makes the minimal repro green (repro.js).
-            // The check reads no OS a11y tree (axe runs in the page), so the
-            // bridge is dead weight here. Only WebKit loads it.
-            browser = await pw[name].launch({
-              timeout: LAUNCH_MS,
-              ...(name === 'webkit'
-                ? { env: { ...process.env, NO_AT_BRIDGE: '1' } }
-                : {}),
-            })
-          } catch (e) {
-            console.log(`${name}: did not start (${firstLine(e)})`)
-            return
-          }
-          started[i] = true
-          try {
-            await check(browser, name, bases[i], linesByBrowser[i])
-          } catch (e) {
-            // One throw in one browser must not lose what every state of every
-            // browser produced: the failing line is recorded like a finding,
-            // the other browsers run, and the summary prints.
-            say(linesByBrowser[i], `${name}: check threw: ${firstLine(e)}`)
-          } finally {
-            // A browser that will not close must not hold the summary: the
-            // bound lets the run end. A browser left by a hung close is the
-            // engine's own process, headless and stubless once the stubs die.
-            await withBound(() => browser.close(), CLOSE_MS, 'browser close').catch(
-              () => {},
-            )
-          }
-        }),
-      )
-    } finally {
-      killStubs()
-    }
-    code = !started.some(Boolean) ? 1 : linesByBrowser.some((lines) => lines.length > 0) ? 1 : 0
+    await Promise.all(workers.map(runWorker))
+    const started = workers.some((w) => w.started)
+    const failing = workers.some((w) => w.lines.length > 0)
+    code = started && !failing ? 0 : 1
   } finally {
     killStubs()
-    printSummary()
+    await closeBrowsers()
+    printReport()
   }
   return code
 }

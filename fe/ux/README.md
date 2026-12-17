@@ -44,9 +44,9 @@ all as `!important`. A mode changes no colour, so the pass reads the
 `scrollWidth` alone: no axe. That is 10 states x 2 modes more per browser,
 counted in the summary line.
 
-Each browser runs on its own stub, and the three browsers run at the same
-time: the stub's `/__set` state is shared, so two pages on one stub would
-race. Each stub binds port 0 (the OS picks a free one) and prints the port it
+Each worker (a browser and its share of the states, `UX_SHARDS` per browser)
+runs on its own stub, and the workers run at the same time: the stub's `/__set`
+state is shared, so two pages on one stub would race. Each stub binds port 0 (the OS picks a free one) and prints the port it
 got on its first stdout line; the check reads it there, so it can never run
 against a foreign server on a fixed port. A stub that exits, errors, prints
 no port or stays silent for 5 s stops the run at once with its own message
@@ -55,8 +55,8 @@ and exit 1.
 One line per failing state (browser, width, theme, state, the axe rule ids, the
 overflow, `not rendered`, a `click` that never opened, or what a stored choice
 left unseen; the theme of a stored pass is tagged `light+dark`, a line of the
-text pass names its mode `200%` or `200%+1.4.12`), each printed as it is found,
-the three browsers interleaved, and one `progress:` line per state (browser,
+text pass names its mode `200%` or `200%+1.4.12`), printed sorted when the run
+ends (the workers finish in any order), and one `progress:` line per state (browser,
 width, theme, state, its number and its milliseconds, ` failed` when the state
 failed). The run always ends with a `summary:` line, on every path (the normal
 end, a throw, a kill by signal): the browsers that ran and the skipped, the
@@ -64,8 +64,8 @@ states per browser and the failing count.
 Exit 0 with nothing failing, 1 otherwise; a kill by signal exits 1. A hung
 browser fails its setup (the CSP proof and the two theme reads) on the 120 s
 bound, in one line, and its states are not run. A browser that does not start is
-reported and skipped: the check still runs on the others and a skipped browser
-is no failure. When no browser starts, nothing has been checked: the run says
+one failing line per worker that could not start: the other workers still run,
+and the run exits 1. When no browser starts, nothing has been checked: the run says
 `no browser started: nothing was checked` and exits 1. Node 18 or newer: the
 check uses the global `fetch`.
 
@@ -105,6 +105,25 @@ outside `fe/ux` reads it.
 npm --prefix fe run build
 npm --prefix fe/ux run check
 ```
+
+The environment narrows the run; unset selects everything, the full run:
+
+- `UX_STATES`: state names, comma separated; `name*` selects every state whose
+  name starts with `name`. Example: `UX_STATES=overview,picker*`.
+- `UX_BROWSERS`: any of `chromium`, `firefox`, `webkit`, comma separated.
+- `UX_SHARDS`: workers per browser (default 4, at most 16). The states are dealt
+  round-robin over them; each worker has its own stub and its own browser. A
+  full run starts browsers x shards browsers at once (12 with the defaults), so
+  a shard count above the machine's memory is the user's call.
+
+A name that matches no state, an unknown browser or a count that is not a
+whole number from 1 to 16 ends the run before any browser or stub starts, naming
+the item or the variable. A browser that does not start, or a stub that does
+not answer, is a failing line and exits 1, like any other finding.
+
+The strike guard (`STRIKES`, the browser that stops answering) counts per
+worker, not per browser: a worker that gets three failures in a row stops
+its own remaining states, and its siblings run on.
 
 ## Adding a state
 
