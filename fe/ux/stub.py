@@ -218,7 +218,8 @@ STATE = {
     # `model-draft` (`hf-repo-draft` for draft-needs-file).
     "draft": "file",
     # Brief 100 (M36b review): `draft=mtp` holds spec-type draft-mtp and no drafter
-    # file; `ple=1` holds a long per-layer table path.
+    # file; `ple=1` holds a long per-layer table path, `ple=2` two of them,
+    # joined by a comma (brief 103.12).
     "ple": "0",
     # `mtp=1` makes model-info answer 4 embedded MTP heads (the radio is offered).
     "mtp": "0",
@@ -2051,6 +2052,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(401, {"key": "session-required", "args": []})
             return self.json(200, {"user": USER, "canConfigure": STATE["session"] == "admin"})
         if p == "/api/instances":
+            # Brief 102 section 7.3: `list=strata` is `default` (llama.cpp, active) beside
+            # the Strata row 0f902a3d at :8580, inactive and removable.
+            if STATE["list"] == "strata":
+                return self.json(200, [
+                    {"id": "default", "engine": "llama.cpp", "state": "active", "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": False},
+                    {"id": "0f902a3d", "engine": "strata", "state": "inactive", "port": 8580, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": None, "removable": True},
+                ])
             if STATE["list"] == "many":
                 return self.json(200, INSTANCES_MANY)
             # The one instance of the page the check opens: its port, its tags
@@ -2552,6 +2560,11 @@ class Handler(SimpleHTTPRequestHandler):
                     doc["values"] = dict(
                         doc["values"],
                         ple="/var/lib/private-ai/models/qwen/Qwen3-27B-per-layer-ngram-embeddings-extra-long-name-00001-of-00002.gguf",
+                    )
+                if STATE["ple"] == "2":
+                    doc["values"] = dict(
+                        doc["values"],
+                        ple="/var/lib/private-ai/models/qwen/Qwen3-27B-per-layer-ngram-embeddings-extra-long-name-00001-of-00002.gguf,/var/lib/private-ai/models/qwen/Qwen3-27B-second-per-layer-table-extra-long-name-00002-of-00002.gguf",
                     )
                 if STATE["main"] == "repo" and STATE["draft"] == "repo":
                     # Brief 49 (CM7e): a held draft download, hf-repo-draft alone.

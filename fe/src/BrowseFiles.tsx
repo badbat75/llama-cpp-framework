@@ -37,8 +37,17 @@ function titleOf(kind: FileKind): string {
       return t('browse-title-mmproj')
     case 'draft':
       return t('browse-title-draft')
+    case 'table':
+      return t('browse-title-ple')
   }
 }
+
+/** What a Browse dialog reads from its field: the folder (the field's own, or
+ * a page's shared read) and what Choose does with the picked row. */
+export type BrowseSource = Pick<
+  ModelSource,
+  'ids' | 'folder' | 'setFolder' | 'canRetry' | 'readFolder' | 'picked'
+> & { choose: (row: ModelFile) => void }
 
 type Entry = { row: ModelFile; folder: string; name: string }
 
@@ -48,11 +57,14 @@ export function FileBrowse({
   ctl,
   kind,
   label,
+  disabled,
 }: {
-  ctl: ModelSource
+  ctl: BrowseSource
   kind: FileKind
   /** The field's label, said after Browse to a screen reader. */
   label: string
+  /** The field is off while a save runs (brief 103, 103.6). */
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState('')
@@ -82,6 +94,7 @@ export function FileBrowse({
         ref={button}
         type="button"
         className="secondary"
+        disabled={disabled}
         onClick={() => setOpen(true)}
       >
         <Icon name="folder-open" />
@@ -117,7 +130,7 @@ function BrowseDialog({
   setAll,
   onClose,
 }: {
-  ctl: ModelSource
+  ctl: BrowseSource
   kind: FileKind
   filter: string
   setFilter: (text: string) => void
@@ -187,10 +200,13 @@ function BrowseDialog({
   const status = (() => {
     if (folder.state !== 'ready') return folderTextOf(folder, 0, kind)
     if (kept.length === 0 && query === '' && !all)
-      // A draft's folder with no drafter says so (brief 46, 46.5).
+      // A draft's folder with no drafter says so (brief 46, 46.5); the table
+      // offers every file, so its empty folder says what the folder says (103.7).
       return kind === 'draft'
         ? t('browse-none-drafter')
-        : t('browse-none-of-kind')
+        : kind === 'table'
+          ? folderTextOf(folder, 0, kind)
+          : t('browse-none-of-kind')
     const count =
       kept.length > SHOWN_MAX
         ? t('browse-more', String(SHOWN_MAX), String(kept.length))
@@ -244,7 +260,7 @@ function BrowseDialog({
           />
           {/* The draft lists the drafters only, so there is nothing to show
               every file for (brief 46, 46.5). */}
-          {kind !== 'draft' && (
+          {kind !== 'draft' && kind !== 'table' && (
             <label className="check">
               <input
                 type="checkbox"

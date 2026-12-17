@@ -68,11 +68,14 @@ import { TagsField, type TagsWrite } from './TagsField.tsx'
 import StrataModelForm from './StrataModelForm.tsx'
 import type { PageDelete } from './ServerForm.tsx'
 import {
+  fileBaseName,
   fileSize,
   hfRepoHref,
   ModelSourceFields,
   useModelSource,
+  type ModelSource,
 } from './ModelSource.tsx'
+import { FileBrowse, type BrowseSource } from './BrowseFiles.tsx'
 import {
   OptionalPickerView,
   radioId,
@@ -341,14 +344,16 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   ]
 }
 
-/** Brief 101 (101.1 to 101.8): `ple`, one plain text field of the Assets card: its label,
- * its hint always shown under it and named by the input, the changed mark and a refusal's
- * text. The save and the check read it as an editable text row (`pleRow`). */
+/** Brief 103 (103.1 to 103.9): `ple`, a growing textarea of the Assets card with a Browse
+ * button beside it. Enter writes nothing, pasted line breaks are removed; Browse's Choose
+ * appends the picked path to the list. Its label, hint, changed mark and a refusal's text
+ * stay as brief 101 has them. */
 function PleField({
   off,
   value,
   changed,
   error,
+  read,
   onEdit,
 }: {
   /** The save runs: the field is off until it answers (101.6). */
@@ -356,10 +361,16 @@ function PleField({
   value: string
   changed: boolean
   error: string | undefined
+  /** The page's folder read, the one the model field reads (103.7). */
+  read: Pick<
+    ModelSource,
+    'ids' | 'folder' | 'setFolder' | 'canRetry' | 'readFolder'
+  >
   onEdit: (text: string) => void
 }) {
   const disabled = useFieldsOff(off)
   const id = fieldId('ple')
+  const [status, setStatus] = useState('')
   const described = [
     `${id}-hint`,
     error === undefined ? undefined : `${id}-error`,
@@ -367,15 +378,32 @@ function PleField({
   ]
     .filter((one) => one !== undefined)
     .join(' ')
+  /** Choose (103.8): the path after the held list and a comma, or alone on a blank field;
+   * a path the list already holds is not added again. */
+  function append(path: string) {
+    const held = value.trim()
+    const name = fileBaseName(path)
+    if (held.split(',').some((part) => part.trim() === path)) {
+      setStatus(t('model-profile-ple-listed', name))
+      return
+    }
+    setStatus(t('file-picked', name))
+    onEdit(held === '' ? path : `${held},${path}`)
+  }
+  const browse: BrowseSource = {
+    ...read,
+    picked: '',
+    choose: (row) => append(row.path),
+  }
   return (
     <div className={fieldClass(changed)}>
       <div className="field-label">
         <label htmlFor={`${id}-control`}>{t('model-profile-ple')}</label>
       </div>
       <div className="field-control">
-        <input
+        <textarea
           id={`${id}-control`}
-          type="text"
+          rows={2}
           className="mono"
           spellCheck={false}
           autoCapitalize="off"
@@ -385,12 +413,28 @@ function PleField({
           disabled={disabled}
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={described}
-          onChange={(e) => onEdit(e.target.value)}
+          onKeyDown={(e) => {
+            // An input method's composition keeps its Enter (SaveBar's rule).
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing)
+              e.preventDefault()
+          }}
+          onChange={(e) => onEdit(e.target.value.replace(/[\r\n]+/g, ''))}
+        />
+        <FileBrowse
+          ctl={browse}
+          kind="table"
+          label={t('model-profile-ple-file')}
+          disabled={disabled}
         />
       </div>
-      <p className="muted" id={`${id}-hint`}>
-        {t('model-profile-ple-hint')}
-      </p>
+      <div>
+        <p className="muted" id={`${id}-hint`}>
+          {t('model-profile-ple-hint')}
+        </p>
+        <p role="status" className="save-status" aria-live="polite">
+          {status}
+        </p>
+      </div>
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
       {changed && <ChangedText id={id} />}
     </div>
@@ -3056,6 +3100,7 @@ function Content({
                   value={draft['ple'] ?? ''}
                   changed={'ple' in changes}
                   error={fields.errors['ple']}
+                  read={ctl}
                   onEdit={(text) => edit('ple', text)}
                 />
                 <dl className="assets">

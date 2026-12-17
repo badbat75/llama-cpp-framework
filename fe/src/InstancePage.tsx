@@ -66,7 +66,7 @@ import { alertText, TagsField } from './TagsField.tsx'
 import type { Runs } from './ServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
 import SignIn from './SignIn.tsx'
-import { STRATA } from './engines.ts'
+import { engineName, STRATA } from './engines.ts'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
@@ -577,8 +577,19 @@ export default function InstancePage({
         {instance !== undefined && (
           <>
             <div className="instance-header">
-              <p className="engine">{t('instance-engine', instance.engine)}</p>
+              <p className="engine">
+                {t('instance-engine', engineName(instance.engine))}
+              </p>
               <AddressLine instance={instance} />
+              {instance.engine === STRATA && (
+                // Clients use the gateway, not this port (98.9, ARCHITECTURE.md (5)).
+                <p className="muted">
+                  {t('instance-strata-port-note')}{' '}
+                  <a href="#/settings/gateway">
+                    {t('instance-strata-gateway-link')}
+                  </a>
+                </p>
+              )}
               {/* 80.2a: while the stale-state line shows, the state the page
                   can no longer read draws in the sheet's inactive colour: the
                   word takes `.muted`, and the dot's rules sit with the shape
@@ -750,6 +761,7 @@ export default function InstancePage({
               )}
               <Boot
                 id={id}
+                engine={instance.engine}
                 fieldId={`${uid}-boot`}
                 renewals={signIns.rereads + signIns.kept}
                 onSignIn={() => setAsking('boot')}
@@ -807,15 +819,6 @@ export default function InstancePage({
               nameOf={nameIn}
               onRestart={() => runNow.current('restart')}
             />
-            {instance.engine === STRATA && (
-              // Clients use the gateway, not this port (98.9, ARCHITECTURE.md (5)).
-              <p className="muted">
-                {t('instance-strata-port-note')}{' '}
-                <a href="#/settings/gateway">
-                  {t('instance-strata-gateway-link')}
-                </a>
-              </p>
-            )}
           </>
         )}
       </Body>
@@ -961,14 +964,14 @@ function enabledIn(body: unknown): boolean | null {
 }
 
 /** The paragraph of a failed boot read, by its key (45a). */
-function bootReadText(key: string): string {
+function bootReadText(key: string, strata: boolean): string {
   switch (key) {
     case 'client-unavailable':
       return t('api-client-unavailable')
     case 'client-not-authorized':
       return t('api-client-not-authorized')
     default:
-      return t('boot-load-failed')
+      return strata ? t('boot-load-failed-strata') : t('boot-load-failed')
   }
 }
 
@@ -979,11 +982,14 @@ function bootReadText(key: string): string {
  */
 function Boot({
   id,
+  engine,
   fieldId,
   renewals,
   onSignIn,
 }: {
   id: string
+  /** The engine id: a Strata instance's texts name Strata, not llama-server. */
+  engine: string
   fieldId: string
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
@@ -1030,10 +1036,15 @@ function Boot({
   }, [renewals])
 
   if (value === undefined) return null
+  const strata = engine === STRATA
   if (typeof value === 'string') {
     return (
-      <GroupField id={fieldId} label={t('boot-label')} hint={t('boot-hint')}>
-        <p>{bootReadText(value)}</p>
+      <GroupField
+        id={fieldId}
+        label={t('boot-label')}
+        hint={strata ? t('boot-hint-strata') : t('boot-hint')}
+      >
+        <p>{bootReadText(value, strata)}</p>
       </GroupField>
     )
   }
@@ -1049,7 +1060,15 @@ function Boot({
     if (!mounted.current) return
     if (typeof result === 'boolean') {
       setValue(result)
-      setStatus(result ? t('boot-on') : t('boot-off'))
+      setStatus(
+        strata
+          ? result
+            ? t('boot-on-strata')
+            : t('boot-off-strata')
+          : result
+            ? t('boot-on')
+            : t('boot-off'),
+      )
       setBusy(false)
       return
     }
@@ -1068,8 +1087,8 @@ function Boot({
     <CheckboxField
       id={fieldId}
       label={t('boot-label')}
-      hint={t('boot-hint')}
-      toggle={t('boot-toggle')}
+      hint={strata ? t('boot-hint-strata') : t('boot-hint')}
+      toggle={strata ? t('boot-toggle-strata') : t('boot-toggle')}
       checked={value}
       inactive={busy}
       onChange={(enabled) => void change(enabled)}

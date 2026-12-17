@@ -80,8 +80,9 @@ export function fileBaseName(path: string): string {
 export const NOT_A_MODEL = /mmproj|imatrix|mtp-|eagle3-|dflash-|dspark-/
 
 /** What a model file field picks (fe/briefs/38-file-pickers.md): the field
- * decides which names its list and its Browse dialog offer. */
-export type FileKind = 'model' | 'mmproj' | 'draft'
+ * decides which names its list and its Browse dialog offer. `table` is the
+ * `ple` field of brief 103: every `.gguf` of the folder, no name rule. */
+export type FileKind = 'model' | 'mmproj' | 'draft' | 'table'
 
 /** The drafter markers of brief 46 (19e-A), in the order `drafter_kind` in
  * `crates/core/src/hf.rs` tries them; a name with two is the first of them. */
@@ -102,6 +103,7 @@ export function drafterKindOf(name: string): string | null {
 export function offersName(kind: FileKind, name: string): boolean {
   if (kind === 'mmproj') return name.includes('mmproj')
   if (kind === 'draft') return drafterKindOf(name) !== null
+  if (kind === 'table') return true
   return !NOT_A_MODEL.test(name)
 }
 

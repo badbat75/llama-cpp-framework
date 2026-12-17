@@ -29,9 +29,9 @@ const ID = 'Qwen3-27B'
 const PUT = `/api/profiles/model/${ID}`
 const LISTED = `${MODELS_DIR}/qwen/Qwen3-27B-Q8_0.gguf`
 const LABEL = 'Per-layer n-gram table'
-/** The brief's hint text, written out (101.1, section 1). */
+/** The brief's hint text (103.5 replaces 101.1's long one). */
 const HINT =
-  "Optional. Extra GGUF files for the model, such as a per-layer n-gram table, separated by commas (llama.cpp's --ple). The paths are not checked here."
+  'Extra GGUF shards for the model, comma separated; paths may live anywhere.'
 const SAVED = 'qwen/Qwen3-27B-00002-of-00002.gguf, qwen/aux-table.gguf'
 const KWARGS = en('model-profile-chat-kwargs')
 
@@ -88,7 +88,7 @@ async function page(
 
 const body = () => document.getElementById('model-profile-assets-body')!
 const field = () =>
-  within(body()).getByRole('textbox', { name: LABEL }) as HTMLInputElement
+  within(body()).getByRole('textbox', { name: LABEL }) as HTMLTextAreaElement
 const pickerGroup = () =>
   within(body()).getByRole('group', { name: 'Draft model' })
 const saveButton = (main: HTMLElement) =>
@@ -121,8 +121,7 @@ function describedIds(el: HTMLElement): string[] {
 test('101.1: the Assets card has a text field labelled Per-layer n-gram table, with the hint under it named by aria-describedby', async () => {
   await page()
   const el = field()
-  expect(el.tagName, 'a native text input').toBe('INPUT')
-  expect(el.type, 'a native text input').toBe('text')
+  expect(el.tagName, 'a multi-line text box (103.1)').toBe('TEXTAREA')
   const hint = Array.from(body().querySelectorAll('p.muted')).find(
     (p) => p.textContent === HINT,
   )
@@ -336,8 +335,12 @@ test('101.7: the field is one Tab stop after the Draft model picker and before t
     stops[i - 1],
     'the stop before the field is the last control of the Draft model picker',
   ).toBe(boxStops[boxStops.length - 1])
+  // Brief 103.6: Browse is the textarea's next Tab stop, the next card's control follows it.
+  expect(stops[i + 1], 'Browse is the next stop').toBe(
+    within(body()).getByRole('button', { name: /^Browse files for Per-layer/ }),
+  )
   expect(
-    body().contains(stops[i + 1]!),
-    'the next stop leaves the Assets card',
+    body().contains(stops[i + 2]!),
+    'the next stop after Browse leaves the Assets card',
   ).toBe(false)
 })

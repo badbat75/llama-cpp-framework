@@ -32,10 +32,11 @@ export function applied(
 /** The control with the given id, when this page renders it. */
 export function controlWithId(
   id: string,
-): HTMLInputElement | HTMLSelectElement | null {
+): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
   const control = document.getElementById(id)
   return control instanceof HTMLInputElement ||
-    control instanceof HTMLSelectElement
+    control instanceof HTMLSelectElement ||
+    control instanceof HTMLTextAreaElement
     ? control
     : null
 }
@@ -60,7 +61,7 @@ export function gpuWeightFields(): HTMLInputElement[] {
  * The fieldset has no control of the cards' kind, so the keys name it. */
 export function gpuFieldControls(
   key: string,
-): (HTMLInputElement | HTMLSelectElement)[] {
+): (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[] {
   if (key === 'device')
     return [...gpuBoxes(true), ...gpuBoxes(false)].slice(0, 1)
   if (key !== 'tensor-split') return []
@@ -81,7 +82,7 @@ export function gpuFieldControls(
  * keys, its checkboxes and weight fields. */
 export function fieldControls(
   key: string,
-): (HTMLInputElement | HTMLSelectElement)[] {
+): (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[] {
   const id = fieldId(key)
   const found = [
     controlWithId(`${id}-control`),
@@ -93,7 +94,7 @@ export function fieldControls(
 /** The control of the field a refusal names, when this page renders it. */
 export function fieldControl(
   key: string,
-): HTMLInputElement | HTMLSelectElement | null {
+): HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null {
   return fieldControls(key)[0] ?? null
 }
 

@@ -944,6 +944,12 @@ export const EN: Record<string, string> = {
   'boot-on': 'llama-server will start when the system starts.',
   'boot-off': 'llama-server will no longer start when the system starts.',
   'boot-load-failed': 'Whether llama-server starts at boot could not be read.',
+  'boot-toggle-strata': 'start Strata when the system starts',
+  'boot-hint-strata':
+    "Starts Strata when the system starts, before anyone logs in: the instance's service is enabled.",
+  'boot-on-strata': 'Strata will start when the system starts.',
+  'boot-off-strata': 'Strata will no longer start when the system starts.',
+  'boot-load-failed-strata': 'Whether Strata starts at boot could not be read.',
   // Brief 12 (fe/briefs/12-instance-tags.md, slice T1): the instance's port on
   // its page, and its own tags. Each English is section 2's, verbatim; the tile's
   // Port row reuses server-port, its Tags row instance-tags.
@@ -1309,9 +1315,13 @@ export const EN: Record<string, string> = {
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   // Brief 101 (101.1): `ple` is a plain text field in the Assets card; its label and hint.
+  // Brief 103 (103.5, 103.8): the hint is shorter; Browse's file name and its two statuses.
   'model-profile-ple': 'Per-layer n-gram table',
   'model-profile-ple-hint':
-    "Optional. Extra GGUF files for the model, such as a per-layer n-gram table, separated by commas (llama.cpp's --ple). The paths are not checked here.",
+    'Extra GGUF shards for the model, comma separated; paths may live anywhere.',
+  'model-profile-ple-file': 'Per-layer table file',
+  'browse-title-ple': 'Choose a per-layer table file',
+  'model-profile-ple-listed': '{0} is already in the list.',
   'model-profile-assets-read-only':
     'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   'api-model-profile-projector-off':

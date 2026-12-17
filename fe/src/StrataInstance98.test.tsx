@@ -53,16 +53,9 @@ async function instancePage(instance: Instance) {
   return main
 }
 
-test('98 98.9: a Strata instance page draws the gateway note under the address card, with a link to the gateway settings', async () => {
+test('98 98.9: a Strata instance page draws the gateway note, with a link to the gateway settings (its place: StrataInstance102 102.10)', async () => {
   const main = await instancePage(STRATA)
-  const note = within(main).getByText(en('instance-strata-port-note'))
-  const address = within(main).getByRole('heading', {
-    name: en('instance-address-title'),
-  })
-  expect(
-    address.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
-    'the note follows the address heading',
-  ).toBeTruthy()
+  within(main).getByText(en('instance-strata-port-note'))
   expect(
     within(main)
       .getByRole('link', { name: en('instance-strata-gateway-link') })

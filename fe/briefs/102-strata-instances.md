@@ -92,3 +92,74 @@ Devices on the instance page; a drift read for Strata ("not applied" waits for t
 - Remove is offered on a Strata instance like llama.cpp's (decided: yes, the manager's verb follows the engine).
 - Should a Strata tile's address link show the gateway's address in place of the instance's own port? Decided: no, the
   instance's own address as today, with the page's note.
+
+## 7. 102 review (designer, 2026-12-17): what the pages do for a Strata row today
+
+Read: `Instances.tsx`, `InstancePage.tsx`, `engines.ts`, `ux/stub.py`, `ux/check.js`. Rendered in Chromium at 1280 and 320 px
+(`build/ux-review/102/shots.js`; PNGs beside it) with the stub's two Strata rows: `list=many` (the 40-character id row) and
+`instengine=strata` (`default` as Strata, with `inst=failed&failure=line`). The four existing states `instance-strata-note`,
+`overview-tiles`, `instance-page`, `instance-failed` pass in the three browsers (0 failing, axe clean, no sideways scroll;
+`build/ux-review/102/check.txt`). The bff list is not needed to see the page: it reads the same fields for either engine.
+
+### 7.1 Already met (code in place)
+
+- 102.2 (state shape, word, reason, tags, address, Start/Stop/Restart on the tile): `Instances.tsx` 702 to 942 draw every
+  field from the row, no engine branch. Seen: the Strata tile in `list=many` is the llama.cpp tile.
+- 102.3 (page order): `InstancePage.tsx` 580 (engine line), then state, failure reason, run row, Show log, boot, tags,
+  profile, address editor, 810 to 818 the port note with the Gateway link. Seen at 1280 and 320: that order.
+- 102.1 and 102.3 "no not-applied notice": `Instances.tsx` 260 `unfit: item.converged === false`, so `converged: true`
+  draws none. 102.4 and 102.6: `instance-gone` only on a 404 `client-no-instance` (`InstancePage.tsx` 95, 913, 1142,
+  1329). 102.5 and 102.7: nothing new in the code.
+
+### 7.2 Missed (numbered, to pin)
+
+- **102.8 The engine line shows the raw engine id.** The tile (`Instances.tsx` 893) and the page (`InstancePage.tsx` 580)
+  call `t('instance-engine', engine)` with the id, so a Strata row reads "strata instance" (seen on both) where 102.1
+  names "Strata instance". `engines.ts` 42 `engineName(id)` already gives "Strata" and "llama.cpp"
+  (`engine-name-strata`, `engine-name-llama.cpp`). Criterion: both lines are `t('instance-engine', engineName(engine))`;
+  a Strata row reads "Strata instance", a llama.cpp row "llama.cpp instance". The heading stays `instance-name-auto` with
+  the raw id ("strata :8580", as 102.3 says; llama.cpp's is "llama.cpp :8580" the same way). Test: `Instances.test.tsx`
+  239 already expects `en('instance-engine', 'Strata')` but its fixture uses the id `Strata`, which hid this; the new
+  test feeds `engine: 'strata'` as the bff sends it. A wording defect, not an accessibility one.
+- **102.9 "Start at boot" says llama-server on a Strata instance.** `InstancePage.tsx` 971, 1035, 1052, 1071, 1072 use
+  `boot-load-failed`, `boot-hint`, `boot-on`, `boot-off`, `boot-toggle` ("start llama-server when the system starts",
+  hint "systemctl enable llama.cpp@default"). Seen on the Strata page. Wrong for Strata. Proposed keys, used when
+  `instance.engine === STRATA` (llama.cpp's five unchanged):
+  - `boot-toggle-strata`: "start Strata when the system starts"
+  - `boot-hint-strata`: "Starts Strata when the system starts, before anyone logs in: the instance's service is enabled."
+    (No unit name: the Strata unit name is not in the contract; the architect may add it.)
+  - `boot-on-strata`: "Strata will start when the system starts."
+  - `boot-off-strata`: "Strata will no longer start when the system starts."
+  - `boot-load-failed-strata`: "Whether Strata starts at boot could not be read."
+  Alternative (a preference, fewer keys): `{0}` in those five with `engineName(engine)`, but then the llama.cpp hint
+  loses its `systemctl` and Windows sentence; so the five new keys are the safer change.
+- **102.10 The Strata port note is at the page's end.** `InstancePage.tsx` 810: after the address editor, about 1600 px
+  down at 320, while the link that goes wrong (:8580) is at the top. Criterion (advice): for a Strata instance the note
+  shows directly under the address line, `muted`, and nothing is left at the page's end. Same keys, same Gateway link; tab
+  order address, copy button, note link, then the run row (2.4.3). Not a blocker; the user may keep the end position.
+
+### 7.3 The stub and the UX states (the tester adds them; I edited neither file)
+
+No new stub key is needed for the first three. A realistic row (`0f902a3d`, :8580 beside `default`) needs `list=strata` in
+`ux/stub.py`: `default` llama.cpp active, the Strata row `inactive`, `removable` true (the boot read answers off for any id
+but `default`, which suits).
+
+1. `instance-strata-page`: `session=admin&engines=two&list=many`, hash `#/instances/ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890123`
+   (`MANY_ID`). Expect `main` text "Strata instance" (102.8), the `instance-strata-port-note` paragraph, the Gateway link
+   `a[href="#/settings/gateway"]`, a Start button, and no `instance-gone`.
+2. `instance-strata-failed`: `session=admin&engines=two&list=one&instengine=strata&inst=failed&failure=line`, hash
+   `#/instances/default` (`list=one` is needed: the stub keeps the last `list`). Expect the failure reason line, Restart,
+   "Strata instance" and, after 102.9, "start Strata when the system starts".
+3. `instances-strata-tiles`: `session=admin&engines=two&list=many`, hash `#/`. Expect `li.tile` count 4, "Strata
+   instance" in the fourth tile, "llama.cpp instance" in the first (`overview-tiles` pins no engine word).
+4. After `list=strata`: `instances-strata-pair` (`#/`, two tiles, Strata second) and `instance-strata-remove` (`removable=1`,
+   stopped: Remove last in the run row, the existing `instance-remove` shape on the Strata row).
+All run at 1280 and 320 px in both themes by the check's own matrix; axe clean, no sideways scroll.
+
+### 7.4 Advice beyond the brief, ranked by what it helps the user
+
+1. 102.8 and 102.9: the two places where a Strata instance speaks as llama.cpp; the first thing a user notices.
+2. 102.10: the note by the address line.
+3. The "Serving: <configuration>" line of section 5, for both engines.
+4. The tile with 8 tags of 32 characters (`list=many`) is 800 px tall beside 420 px tiles: the 17b.4 trade-off the user kept,
+   not Strata's. No change.

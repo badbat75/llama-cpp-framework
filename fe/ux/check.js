@@ -119,6 +119,8 @@ const OWNED_LABEL = 'Coding assistant'
 // port 9931, no label): `instance-name-auto` with the engine and the port,
 // which 16 17f.1 puts in the page's heading, the nav and the tile.
 const DEFAULT_NAME = 'llama.cpp :9931'
+// The 40-character id of the stub's list=many Strata row (stub.py MANY_ID, brief 102 section 7).
+const MANY_ID = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890123'
 // The engine's bind line stub.py `failure=line` answers with (the reason
 // brief 67 A2 quotes: the engine's first error line, as data).
 const FAILURE_LINE =
@@ -772,7 +774,7 @@ const STATES = [
     // Gone0 is not, so it is a missing row). `probe=node` answers the probe;
     // `devices=pick` saves ROCm0 and Gone0 (stub.py, the `devices` key).
     name: 'server-profile-devices',
-    set: 'session=admin&probe=node&devices=pick',
+    set: 'session=admin&key=shown&probe=node&devices=pick',
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
@@ -790,7 +792,7 @@ const STATES = [
     // server-devices-failed with its Read again (27 R5.5). `devicesfail=503`
     // (stub.py, the `devicesfail` key).
     name: 'server-profile-devices-failed',
-    set: 'session=admin&devicesfail=503',
+    set: 'session=admin&key=shown&devicesfail=503',
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
@@ -2260,7 +2262,7 @@ const STATES = [
     // 200 % text, where it must not push the page sideways and must stay in
     // the viewport.
     name: 'server-profile-delete-disabled',
-    set: 'session=admin&pool=long',
+    set: 'session=admin&key=shown&pool=long',
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
@@ -2585,6 +2587,50 @@ const STATES = [
     ],
   },
   {
+    // Brief 103 (103.2, 103.6, 103.10, 103.11): the `ple` textarea holding one
+    // long path (ple=1): it grows to its text, at most eight rows, and Browse
+    // sits beside it at 1280 px and under it at 320 px (the probe `ple-field`).
+    name: 'model-profile-ple',
+    probe: 'ple-field',
+    set: 'session=admin&ple=1',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main textarea#model-profile-ple-control' },
+    ],
+  },
+  {
+    // Brief 103 (103.12): two long paths joined by a comma (ple=2): the second
+    // part is on a wrapped line of its own, the same probe as model-profile-ple.
+    name: 'model-profile-ple-two',
+    probe: 'ple-field',
+    set: 'session=admin&ple=2',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main textarea#model-profile-ple-control' },
+    ],
+  },
+  {
+    // Brief 103 (103.7, 103.11): the Per-layer table dialog from the Assets card,
+    // the same dialog checks as model-browse (no sideways scroll, actions in view).
+    name: 'model-profile-ple-browse',
+    textProbe: 'dialog-text',
+    set: 'session=admin&ple=1',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main textarea#model-profile-ple-control' },
+      {
+        click: 'main .field:has(#model-profile-ple-control) button:has-text("Browse")',
+        then: `dialog[open] h2:has-text("${S['browse-title-ple'] ?? 'Choose a per-layer table file'}")`,
+      },
+      { wait: 'dialog[open] fieldset fieldset input[type="radio"]' },
+    ],
+  },
+  {
     // Brief 38 (38 S.12, 38S): the Search Hugging Face dialog on the New model
     // profile form, results showing: rows of at least 40 px, the facts wrapping
     // under the id at 320 px, the chevron at the row's end. The stub answers the
@@ -2868,7 +2914,7 @@ const STATES = [
         then: `main fieldset:has(> legend :text-is("Draft model")) input[type="radio"]:checked`,
       },
       { wait: `main p.after-radios:has-text("${(S['draft-mtp-hint'] ?? 'draft-mtp-hint').slice(0, 30)}")` },
-      { wait: 'main input#model-profile-ple-control' },
+      { wait: 'main textarea#model-profile-ple-control' },
     ],
   },
   {
@@ -3815,6 +3861,69 @@ const STATES = [
     ],
   },
   {
+    // Brief 102 (102.8 to 102.10, section 7.3 state 1): a Strata instance with
+    // the 40-character id, its page: the engine line, the port note under the
+    // address line with the Gateway link, a Start button, and no "gone" notice.
+    name: 'instance-strata-page',
+    set: 'session=admin&engines=two&list=many',
+    hash: `#/instances/${MANY_ID}`,
+    expect: [
+      { selector: 'main', text: 'Strata instance', message: 'the engine line says Strata (102.8)' },
+      { selector: `main p:has-text("${S['instance-strata-port-note']}")`, message: 'the port note (102.10)' },
+      { selector: 'main a[href="#/settings/gateway"]', message: 'the Gateway link of the note (98.9)' },
+      { selector: `main button:text-is("${S['run-start']}")`, message: 'a Start button' },
+      { selector: 'main', text: S['instance-gone'], absent: true, message: 'no instance-gone notice' },
+    ],
+  },
+  {
+    // Brief 102 (section 7.3 state 2): a Strata instance that failed: the reason
+    // line, Restart, the engine line, and the boot toggle named for Strata (102.9).
+    name: 'instance-strata-failed',
+    set: 'session=admin&engines=two&list=one&instengine=strata&inst=failed&failure=line',
+    hash: '#/instances/default',
+    expect: [
+      { selector: 'main p.instance-failure span.mono', text: FAILURE_LINE, message: 'the reason line' },
+      { selector: `main button:text-is("${S['run-restart']}")`, message: 'a Restart button' },
+      { selector: 'main', text: 'Strata instance', message: 'the engine line says Strata (102.8)' },
+      { selector: 'main', text: 'start Strata when the system starts', message: 'the boot toggle says Strata (102.9)' },
+    ],
+  },
+  {
+    // Brief 102 (section 7.3 state 3): the tiles of the list with the Strata row
+    // last: four tiles, Strata named in the fourth, llama.cpp in the first.
+    name: 'instances-strata-tiles',
+    set: 'session=admin&engines=two&list=many',
+    hash: '#/',
+    expect: [
+      { selector: 'li.tile', count: 4, message: 'four tiles' },
+      { selector: 'li.tile:nth-child(4):has-text("Strata instance")', message: 'the fourth tile says Strata (102.8)' },
+      { selector: 'li.tile:nth-child(1):has-text("llama.cpp instance")', message: 'the first tile says llama.cpp (102.8)' },
+    ],
+  },
+  {
+    // Brief 102 (section 7.3 state 4): a realistic pair, llama.cpp default and
+    // the Strata row 0f902a3d at :8580 (stub list=strata): two tiles, Strata second.
+    name: 'instances-strata-pair',
+    set: 'session=admin&engines=two&list=strata',
+    hash: '#/',
+    expect: [
+      { selector: 'li.tile', count: 2, message: 'two tiles' },
+      { selector: 'li.tile:nth-child(2):has-text("Strata instance")', message: 'the second tile says Strata (102.8)' },
+    ],
+  },
+  {
+    // Brief 102 (section 7.3 state 5): the stopped Strata row 0f902a3d, removable:
+    // Remove last in its run row, as on a llama.cpp row (17c.6a).
+    name: 'instance-strata-remove',
+    set: 'session=admin&engines=two&list=strata&removable=1',
+    hash: '#/instances/0f902a3d',
+    expect: [
+      { selector: 'main', text: 'Strata instance', message: 'the engine line says Strata (102.8)' },
+      { selector: 'main .run-actions button', count: 4, message: 'Start, Stop, Restart and the remove verb, last (17c.6a)' },
+      { selector: 'main .run-remove', message: 'the remove verb' },
+    ],
+  },
+  {
     // Brief 96 (96.22, state 1): the Configurations table of coder with one
     // disabled entry (stub disabled=one, the Shadow 9c0d1e2f): the Enabled
     // column, one Off word, and no all-disabled line. The probe reads the table.
@@ -3826,13 +3935,13 @@ const STATES = [
       { selector: '#page-heading', text: 'coder' },
       { selector: `main th:has-text("${S['instance-profile-models-column-enabled']}")` },
       {
-        selector: `main tbody span:text-is("${S['instance-profile-model-enabled-off']}")`,
+        selector: 'main tbody tr[data-enabled="false"]',
         count: 1,
-        message: 'one Off word, for the disabled entry (96.2)',
+        message: 'one switched-off row, the disabled entry (96.2; its Off word is hidden below 480 px, 96.10)',
       },
       {
         selector: `main p:has-text("${S['instance-profile-models-all-disabled']}")`,
-        count: 0,
+        absent: true,
         message: 'the all-disabled line is absent while one entry is on (96.4)',
       },
     ],
@@ -3845,7 +3954,7 @@ const STATES = [
     hash: '#/profiles/instance/default',
     probe: 'instance-profile-models-narrow',
     expect: [
-      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: '#page-heading', text: 'default' },
       { selector: `main p:has-text("${S['instance-profile-models-all-disabled']}")`, count: 1 },
     ],
   },
@@ -7157,10 +7266,13 @@ async function pickerSpacing(page, width) {
       // 49.1: the Model file field has no legend; its combobox's label starts it.
       const modelField = [...body.querySelectorAll('[role="combobox"]')]
         .find((c) => c.labels?.[0]?.textContent.includes(modelLabel))?.labels[0]
+      // 103.11: the Per-layer table field, its label's `.field-label` wrapper gives the top.
+      const pleLabel = body.querySelector('label[for="model-profile-ple-control"]')?.closest('.field-label')
       const starts = [
         ['Model file', modelField],
         ['MMProj', legend('MMProj')],
         ['Draft model', legend('Draft model')],
+        ['Per-layer table', pleLabel],
         ['Project URL', term],
       ]
       const missing = starts.filter(([, el]) => !el).map(([n]) => n)
@@ -7175,7 +7287,7 @@ async function pickerSpacing(page, width) {
         const [name, from] = starts[i]
         const [next, to] = starts[i + 1]
         let bottom = -Infinity
-        for (const n of body.querySelectorAll('p, label, input, button, select')) {
+        for (const n of body.querySelectorAll('p, label, input, button, select, textarea')) {
           const after = from.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING
           const before = n.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING
           if (!after || !before || to.contains(n) || !visible(n)) continue
@@ -8609,8 +8721,8 @@ async function placementStacked(page, width) {
     const style = getComputedStyle(copy)
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2
     const link = row.cells[0].querySelector('a')
-    if (link.getBoundingClientRect().height / line > 4.5) {
-      found.push('placement: the name link takes more than 4 lines at 320 px (87.8)')
+    if (link.getBoundingClientRect().height / line > 5.5) {
+      found.push('placement: the name link takes more than 5 lines at 320 px (87.8, 96.10)')
     }
     const ctx = [...copy.querySelectorAll('.placement-part')].find((p) =>
       (p.textContent ?? '').startsWith('ctx '),
@@ -8818,6 +8930,58 @@ async function instanceProfileEntryNameField(page, width) {
   )
 }
 
+/** Brief 103 (103.2, 103.10, 103.11): the `ple` textarea grows with its text, from two rows
+ *  up to eight and then scrolls inside itself; it never scrolls sideways; Browse sits beside
+ *  it at 1280 px, its top edge level with the textarea's, and under it at 320 px, as wide as
+ *  the row; both are at least 40 px tall. Element boxes only, line height from the computed style. */
+async function pleField(page, width) {
+  return page.evaluate(
+    ([w, browse]) => {
+      const el = document.getElementById('model-profile-ple-control')
+      if (!el) return [`ple field: no textarea#model-profile-ple-control at ${w} px (103.11)`]
+      const row = el.closest('.field-control')
+      const btn = row && [...row.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(browse))
+      if (!btn) return [`ple field: no Browse button in the field's row at ${w} px (103.6)`]
+      const found = []
+      const cs = getComputedStyle(el)
+      const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2
+      const er = el.getBoundingClientRect()
+      const br = btn.getBoundingClientRect()
+      const scrolls = el.scrollHeight > el.clientHeight + 2
+      if (el.scrollWidth > el.clientWidth + 1)
+        found.push(`ple field: the textarea scrolls sideways at ${w} px (103.10)`)
+      // 103.2 (the designer's advice): an unstyled field fails loudly: it grows with its text
+      // (field-sizing content) and is capped (max-height not none).
+      if (cs.getPropertyValue('field-sizing') !== 'content')
+        found.push(`ple field: field-sizing is "${cs.getPropertyValue('field-sizing')}", wanted content at ${w} px (103.2)`)
+      if (cs.maxHeight === 'none')
+        found.push(`ple field: max-height is none at ${w} px (103.2)`)
+      if (er.height < 2 * line - 1)
+        found.push(`ple field: ${er.height.toFixed(0)} px, under two rows at ${w} px (103.2)`)
+      if (er.height > 8 * line + 1)
+        found.push(`ple field: ${er.height.toFixed(0)} px, over eight rows at ${w} px (103.2)`)
+      if (scrolls && er.height < 8 * line - 1)
+        found.push(`ple field: scrolls at ${er.height.toFixed(0)} px, before eight rows, at ${w} px (103.2)`)
+      if (br.height < 40 || er.height < 40)
+        found.push(`ple field: textarea or Browse under 40 px tall at ${w} px (103.10)`)
+      if (w >= 1280) {
+        if (Math.abs(br.top - er.top) > 1)
+          found.push(`ple field: Browse's top ${(br.top - er.top).toFixed(1)} px off the textarea's at ${w} px (103.6)`)
+        if (br.left < er.right - 1)
+          found.push(`ple field: Browse sits over the textarea at ${w} px (103.6)`)
+      } else {
+        if (br.top < er.bottom - 1)
+          found.push(`ple field: Browse sits beside the textarea at ${w} px (103.6)`)
+        const rowWidth = row.getBoundingClientRect().width
+        if (Math.abs(br.width - rowWidth) > 2)
+          found.push(`ple field: Browse is ${br.width.toFixed(0)} px, not the row's ${rowWidth.toFixed(0)} px at ${w} px (103.6)`)
+      }
+      return found
+    },
+    [width, S['file-browse']],
+  )
+}
+
 const PROBES = {
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-switch': instanceProfileSwitch,
@@ -8841,6 +9005,7 @@ const PROBES = {
   'ngram': ngramCard,
   'draft-quants': draftQuants,
   'search-rows': searchRows,
+  'ple-field': pleField,
   'search-opener': searchOpener,
   'picker-spacing': pickerSpacing,
   'picker-geometry': pickerGeometry,

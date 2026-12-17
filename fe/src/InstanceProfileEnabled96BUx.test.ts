@@ -78,13 +78,15 @@ describe('96.22: the UX check states for the enabled flag', () => {
     },
   )
 
-  test('96.22: ip-enabled-table reads the Enabled column head and one Off word, and the all-disabled line is absent', () => {
+  test('96.22: ip-enabled-table reads the Enabled column head and one switched-off row, and the all-disabled line is absent', () => {
     const state = stateBlock('ip-enabled-table')
     expect(state).toMatch(/#\/profiles\/instance\/(default|coder)/)
     expect(state).toMatch(/S\['instance-profile-models-column-enabled'\]/)
-    expect(state).toMatch(/S\['instance-profile-model-enabled-off'\]/)
+    // Brief 104 (38.3, 38.4): the Off word is hidden below 480 px, so the marker is the
+    // switched-off row; the absent line is `absent: true` (count 0 can never pass).
+    expect(state).toMatch(/main tbody tr\[data-enabled="false"\]/)
     expect(state).toMatch(
-      /S\['instance-profile-models-all-disabled'\][\s\S]{0,80}?(count:\s*0|absent|not)/,
+      /S\['instance-profile-models-all-disabled'\][\s\S]{0,80}?absent:\s*true/,
     )
   })
 

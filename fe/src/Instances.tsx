@@ -26,7 +26,7 @@ import { Icon } from './Icon.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { reasonOf, type Reason } from './unfit.ts'
 import { instanceHref } from './route.ts'
-import { engineLabel, LLAMA, useEngines } from './engines.ts'
+import { engineLabel, engineName, LLAMA, useEngines } from './engines.ts'
 import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import {
@@ -890,7 +890,11 @@ function Tile({
           <FailureText failure={instance.failure} plain />
         </p>
       )}
-      {engines && <p className="tile-engine">{t('instance-engine', engine)}</p>}
+      {engines && (
+        <p className="tile-engine">
+          {t('instance-engine', engineName(engine))}
+        </p>
+      )}
       {unfit && (
         <p className="notice">
           <Icon name="triangle-alert" />

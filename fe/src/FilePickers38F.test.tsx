@@ -48,6 +48,8 @@ const T = {
   browseModel: 'Browse files for Model file',
   browseMm: 'Browse files for MMProj file',
   browseDraft: 'Browse files for Draft model file',
+  // Brief 103.6: the Per-layer table field's Browse, after the draft picker's.
+  browsePle: 'Browse files for Per-layer table file',
   titleMm: 'Choose the projector file',
   titleDraft: 'Choose the draft model file',
   filter: 'Filter',
@@ -638,14 +640,14 @@ for (const [what, field, pick, box, line] of [
 
 // ── 38 F.10 ─────────────────────────────────────────────────────────────────
 
-test('38 F.10: the three Browse buttons of the page have three names, in order: for Model file, for MMProj file, for Draft model file (39 DL1.1)', async () => {
+test('38 F.10: the four Browse buttons of the page have four names, in order: for Model file, for MMProj file, for Draft model file (39 DL1.1), for Per-layer table file (103.6)', async () => {
   await page()
   press(mm().file)
   press(draft().file)
   const names = within(body())
     .getAllByRole('button', { name: /^Browse/, hidden: true })
     .map(accName)
-  expect(names).toEqual([T.browseModel, T.browseMm, T.browseDraft])
+  expect(names).toEqual([T.browseModel, T.browseMm, T.browseDraft, T.browsePle])
 })
 
 // ── The folder is read once for the three fields ────────────────────────────
