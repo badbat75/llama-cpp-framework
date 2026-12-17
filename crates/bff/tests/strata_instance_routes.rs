@@ -31,6 +31,10 @@ const CLIENT: &str = "127.0.0.1:53004";
 const REVISION_KEY: [u8; 16] = [0; 16];
 const LLAMA_ID: &str = "0a1b2c3d";
 const STRATA_ID: &str = "0f902a3d";
+/// The record each engine keeps (`instances.ini` of llama.cpp, `strata/instances.ini` of Strata):
+/// the revision an address or bind write of an instance of that engine carries.
+const LLAMA_RECORD: &str = "[0a1b2c3d]\nPort = 8080\n";
+const STRATA_RECORD: &str = "[0f902a3d]\nPort = 8580\nEngine = strata\n";
 
 struct FakeAuth;
 
@@ -77,6 +81,34 @@ impl FakeManager {
         } else {
             Err(ClientError::NoInstance)
         }
+    }
+}
+
+impl FakeManager {
+    /// The record of `id`'s engine, as the manager's compare reads it: Strata's
+    /// row takes `strata/instances.ini`, every other id llama.cpp's `instances.ini`.
+    fn record_of(&self, id: &str) -> &'static str {
+        let strata = self.rows.as_ref().is_ok_and(|rows| {
+            rows.iter()
+                .any(|row| row.id == id && row.engine == "strata")
+        });
+        if strata {
+            STRATA_RECORD
+        } else {
+            LLAMA_RECORD
+        }
+    }
+
+    /// An address or bind write: `NoInstance` for an unknown id, `Changed` when the
+    /// revision is not the record of the id's engine (the manager's compare), else done.
+    fn write_instance(&self, id: &str, revision: &str) -> Result<Affected, ClientError> {
+        if !self.known(id) {
+            return Err(ClientError::NoInstance);
+        }
+        if revision != self.record_of(id) {
+            return Err(ClientError::Changed);
+        }
+        Ok(Affected::default())
     }
 }
 
@@ -139,7 +171,12 @@ impl ManagerClient for FakeManager {
             .unwrap_or_else(|e| e.into_inner())
             .push(format!("read {name}"));
         Ok(Some(ManagerFile {
-            text: "[Server]\n".to_string(),
+            text: match name {
+                "instances.ini" => LLAMA_RECORD,
+                "strata/instances.ini" => STRATA_RECORD,
+                _ => "[Server]\n",
+            }
+            .to_string(),
             withheld: false,
         }))
     }
@@ -181,11 +218,23 @@ impl ManagerClient for FakeManager {
             .push(format!(
                 "set_instance_address {instance} {host} {port} {revision}"
             ));
-        if self.known(instance) {
-            Ok(Affected::default())
-        } else {
-            Err(ClientError::NoInstance)
-        }
+        self.write_instance(instance, revision)
+    }
+    fn set_instance_bind(
+        &self,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        self.log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(format!(
+                "set_instance_bind {instance} {bind} {port} {dynamic} {revision}"
+            ));
+        self.write_instance(instance, revision)
     }
     fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
         Ok((true, true))
@@ -593,4 +642,79 @@ async fn b2_server_write_of_a_strata_id_is_no_instance_and_writes_no_file() {
         "{:?}",
         app.calls()
     );
+}
+
+/// 102.B2 (S6d2): the address write of a Strata id sends Strata's record text as the revision
+/// (`strata/instances.ini`), the manager's compare covers the file it changes, and it succeeds.
+#[tokio::test]
+async fn b3_address_write_of_a_strata_id_sends_its_record_as_revision() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let (status, body) = app
+        .ask(
+            Method::PUT,
+            &format!("/api/instances/{STRATA_ID}/address"),
+            &cookie,
+            Some(json!({ "hostname": "127.0.0.1", "port": "8580" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let want = format!("set_instance_address {STRATA_ID} 127.0.0.1 8580 {STRATA_RECORD}");
+    assert!(app.calls().contains(&want), "{:?}", app.calls());
+}
+
+/// 102.B2 (S6d2): the bind write of a Strata id sends Strata's record text as the revision and
+/// succeeds (the manager refuses a stale revision as 409 `stale-revision`).
+#[tokio::test]
+async fn b3_bind_write_of_a_strata_id_sends_its_record_as_revision() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let (status, body) = app
+        .ask(
+            Method::PUT,
+            &format!("/api/instances/{STRATA_ID}/address"),
+            &cookie,
+            Some(json!({ "bind": "localhost", "port": 8580, "dynamicPort": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let want = format!("set_instance_bind {STRATA_ID} localhost 8580 false {STRATA_RECORD}");
+    assert!(app.calls().contains(&want), "{:?}", app.calls());
+}
+
+/// 102.B2 (S6d2) control: the address write of a llama.cpp id still sends llama.cpp's
+/// `instances.ini` text as the revision.
+#[tokio::test]
+async fn b3_address_write_of_a_llama_id_sends_its_record_as_revision() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let (status, body) = app
+        .ask(
+            Method::PUT,
+            &format!("/api/instances/{LLAMA_ID}/address"),
+            &cookie,
+            Some(json!({ "hostname": "127.0.0.1", "port": "8081" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let want = format!("set_instance_address {LLAMA_ID} 127.0.0.1 8081 {LLAMA_RECORD}");
+    assert!(app.calls().contains(&want), "{:?}", app.calls());
+}
+
+/// 102.B2 (S6d2) control: the bind write of a llama.cpp id still sends llama.cpp's record.
+#[tokio::test]
+async fn b3_bind_write_of_a_llama_id_sends_its_record_as_revision() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let (status, body) = app
+        .ask(
+            Method::PUT,
+            &format!("/api/instances/{LLAMA_ID}/address"),
+            &cookie,
+            Some(json!({ "bind": "localhost", "port": 8081, "dynamicPort": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let want = format!("set_instance_bind {LLAMA_ID} localhost 8081 false {LLAMA_RECORD}");
+    assert!(app.calls().contains(&want), "{:?}", app.calls());
 }

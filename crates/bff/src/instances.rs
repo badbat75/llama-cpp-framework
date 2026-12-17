@@ -61,6 +61,12 @@ use std::time::Duration;
 /// as the revision it compares.
 const INSTANCES: &str = "instances.ini";
 
+/// Strata's record of its instances (S6d2): the revision of a Strata id's write.
+const STRATA_INSTANCES: &str = "strata/instances.ini";
+
+/// The engine a row of Strata's record names (`engine` of an `Instances` row).
+const STRATA_ENGINE: &str = "strata";
+
 /// The key the retired create named, before an instance was bound by an
 /// instance profile: a create body that still carries it is refused, never read
 /// as the instance profile that supersedes it (IP4, `ARCHITECTURE.md`).
@@ -353,9 +359,18 @@ async fn set_address(
     let Some(write) = address_write(&json_body(&headers, &body)) else {
         return error(StatusCode::BAD_REQUEST, "address-malformed", &[]);
     };
-    let record = |client: &dyn ManagerClient| {
+    // The revision is the record of the id's own engine: Strata's file for a
+    // Strata row, llama.cpp's otherwise (and when the rows cannot be read).
+    let record_id = id.clone();
+    let record = move |client: &dyn ManagerClient| {
+        let strata = client
+            .instances()
+            .unwrap_or_default()
+            .iter()
+            .any(|row| row.id.eq_ignore_ascii_case(&record_id) && row.engine == STRATA_ENGINE);
+        let name = if strata { STRATA_INSTANCES } else { INSTANCES };
         client
-            .read_file(INSTANCES)
+            .read_file(name)
             .map(|file| file.map(|file| file.text).unwrap_or_default())
     };
     match write {

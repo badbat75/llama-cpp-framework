@@ -3639,9 +3639,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
-    /// Replaces the `Tags` key of the instance's own section of the record:
-    /// the record's tags, which the web UI shows beside the tags of the
-    /// server profile the instance points at. Guarded as a write of a served
+    /// Replaces the `Tags` key of the instance's own section of its engine's
+    /// record (`instance_engine`, S6d2): the record's tags, which the web UI
+    /// shows beside the tags of the server profile the instance points at. Guarded as a write of a served
     /// file is: the principal and the `configure` gate, the `writing` lock, and one
     /// action record for the whole call, done or refused. The rule is
     /// `pai_core::checks::tags_rule`, applied to the list before the record is
@@ -3659,7 +3659,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             valid_id(instance)?;
             pai_core::checks::tags_rule(tags).map_err(ManagerError::Invalid)?;
-            let dir = crate::paths::engine_config_dir();
+            let dir = crate::paths::engine_config_dir_of(instance_engine(instance)?);
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             if !pai_core::ini::parse_sections(&record)
@@ -3759,8 +3759,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         )
     }
 
-    /// Replaces the `Label` key of the instance's own section of the record:
-    /// the text the web UI shows beside the id (IL1). Guarded as
+    /// Replaces the `Label` key of the instance's own section of its engine's
+    /// record (`instance_engine`, S6d2): the text the web UI shows beside the
+    /// id (IL1). Guarded as
     /// `set_instance_tags` is: the principal and the `configure` gate, the
     /// `writing` lock, and one action record for the whole call, done or
     /// refused. The rule is `pai_core::checks::instance_label`, applied before
@@ -3769,10 +3770,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// trim, REMOVES the key (never an empty key), so the reader sees no label
     /// and the UI falls back to the engine and the port. A label equal to
     /// ANOTHER instance's, ignoring letter case, is refused
-    /// `instance-label-taken` naming who holds it, judged under the write
-    /// lock; the section being written is never the one the rule compares
-    /// against, so an instance changing the letter case of its own label
-    /// relabels itself. The label is nothing the engine reads: a running
+    /// `instance-label-taken` naming who holds it, in either engine's record
+    /// (S6d2), judged under the write lock; the section being written, in
+    /// both records, is never the one the rule compares against, so an
+    /// instance changing the letter case of its own label relabels itself. The label is nothing the engine reads: a running
     /// instance is relabelled without a stop, and nothing is rendered.
     pub fn set_instance_label<W: AsRequester>(
         &self,
@@ -3789,33 +3790,39 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             valid_id(instance)?;
             pai_core::checks::instance_label(label).map_err(ManagerError::Invalid)?;
             let label = label.trim_matches([' ', '\t']);
-            let dir = crate::paths::engine_config_dir();
+            let dir = crate::paths::engine_config_dir_of(instance_engine(instance)?);
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
             let sections = pai_core::ini::parse_sections(&record);
             if !sections.iter().any(|section| section.id == instance) {
                 return Err(ManagerError::NoInstance);
             }
-            // Unique on the node, ignoring letter case: two rows with one
-            // name defeat the point of a name. Not judged against the
-            // fallback text, nor against ids. The section being written is
-            // never one of the ones compared: an instance changing the letter
-            // case of its own label relabels itself, it does not clash with
-            // the text it already carries, and that text stays taken for every
-            // other instance.
+            // Unique on the node, ignoring letter case, in both engines' records (S6d2): two
+            // rows with one name defeat the point of a name. Not judged against the fallback
+            // text, nor against ids. The section being written, in both records, is never one of
+            // the ones compared: an instance changing the letter case of its own label relabels
+            // itself, it does not clash with the text it already carries, and that text stays
+            // taken for every other instance.
+            let (llama, strata) = self.node_records_locked()?;
             if !label.is_empty() {
                 let taken = label.to_lowercase();
-                if let Some(other) = sections.iter().find(|section| {
-                    section.id != instance
-                        && section
-                            .keys
-                            .get("Label")
-                            .is_some_and(|held| held.trim().to_lowercase() == taken)
-                }) {
-                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                        key: "instance-label-taken",
-                        values: vec![label.to_string(), other.id.clone()],
-                    }));
+                for text in [&llama, &strata] {
+                    if let Some(other) =
+                        pai_core::ini::parse_sections(text)
+                            .into_iter()
+                            .find(|section| {
+                                section.id != instance
+                                    && section
+                                        .keys
+                                        .get("Label")
+                                        .is_some_and(|held| held.trim().to_lowercase() == taken)
+                            })
+                    {
+                        return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                            key: "instance-label-taken",
+                            values: vec![label.to_string(), other.id],
+                        }));
+                    }
                 }
             }
             let text = if label.is_empty() {
@@ -5628,7 +5635,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(instance)?;
-            let record = self.read_record_locked()?;
+            let engine = instance_engine(instance)?;
+            let (llama, strata) = self.node_records_locked()?;
+            let record = match engine {
+                Engine::LlamaCpp => llama.clone(),
+                Engine::Strata => strata.clone(),
+            };
             if !pai_core::ini::parse_sections(&record)
                 .iter()
                 .any(|section| section.id == instance)
@@ -5662,7 +5674,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // `Hostname` and `Port` this verb writes over it. An empty host
             // removes the record's key, leaving the profile's bind.
             let mut cfg = crate::server_cfg::from_text(
-                &profile_file(instance)
+                &profile_file_of(engine, instance)
                     .and_then(|file| std::fs::read_to_string(file).ok())
                     .unwrap_or_default(),
             );
@@ -5680,7 +5692,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // range check above bounds the port to what a socket carries, so a
             // port that does not convert is no address of this node.
             if let Ok(given) = u16::try_from(port) {
-                self.port_taken_by_engine(&record, instance, given)?;
+                self.port_taken_by_engine(&llama, instance, given)?;
             }
             let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
             let text = if host.is_empty() {
@@ -5695,11 +5707,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // `DynamicPort`).
             let text = pai_core::ini::text::remove_key(&text, instance, "Bind");
             let text = pai_core::ini::text::remove_key(&text, instance, "DynamicPort");
+            let moved = address_keys(&record, instance) != address_keys(&text, instance);
             // The record carries the instance profile and the address of every
             // instance, so the write re-renders them all: the answer is the
             // states it left (IP3c), read from the pass it ran.
-            self.write_record(&text)
-                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
+            self.write_record_in(engine, &text)
+                .and_then(|pass| self.affected_of_record(engine, &pass, instance, moved))
         };
         let answer = run();
         self.record_action("set_instance_address", instance, Some(&who), &answer);
@@ -5742,7 +5755,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             self.rekeying_check(instance)?;
-            let record = self.read_record_locked()?;
+            let engine = instance_engine(instance)?;
+            let (llama, strata) = self.node_records_locked()?;
+            let record = match engine {
+                Engine::LlamaCpp => llama.clone(),
+                Engine::Strata => strata.clone(),
+            };
             if !pai_core::ini::parse_sections(&record)
                 .iter()
                 .any(|section| section.id == instance)
@@ -5764,7 +5782,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // with no typed port keeps the section's own port, a port the
             // caller never names moving no address.
             let (port, given) = if dynamic {
-                let drawn = dynamic_draw(&record, instance, current_port(&record, instance))?;
+                let drawn = dynamic_draw(
+                    &[&llama, &strata],
+                    instance,
+                    current_port(&record, instance),
+                )?;
                 (i32::from(drawn), Some(drawn))
             } else if port.trim().is_empty() {
                 let kept = current_port(&record, instance).ok_or_else(|| {
@@ -5806,7 +5828,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The port of an engine belongs to one instance of the node,
             // whatever the host (UL1b): as `set_instance_address` judges it.
             if let Some(given) = given {
-                self.port_taken_by_engine(&record, instance, given)?;
+                self.port_taken_by_engine(&llama, instance, given)?;
             }
             let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
             let text = pai_core::ini::text::set_key(
@@ -5826,8 +5848,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // A bind write removes the section's `Hostname`: the choice is
             // the address now.
             let text = pai_core::ini::text::remove_key(&text, instance, "Hostname");
-            self.write_record(&text)
-                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
+            let moved = address_keys(&record, instance) != address_keys(&text, instance);
+            self.write_record_in(engine, &text)
+                .and_then(|pass| self.affected_of_record(engine, &pass, instance, moved))
         };
         let answer = run();
         self.record_action("set_instance_bind", instance, Some(&who), &answer);
@@ -5841,6 +5864,46 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn read_record_locked(&self) -> Result<String, ManagerError> {
         read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE))
             .map_err(|e| ManagerError::Io(e.kind()))
+    }
+
+    /// The texts of llama.cpp's `instances.ini` and Strata's, both read under the `writing` lock
+    /// (S6d2): a verb acts on its instance's engine's record, and the node-wide checks walk both.
+    fn node_records_locked(&self) -> Result<(String, String), ManagerError> {
+        let strata =
+            read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
+                .map_err(|e| ManagerError::Io(e.kind()))?;
+        Ok((self.read_record_locked()?, strata))
+    }
+
+    /// The state a write of `engine`'s record left (IP3c). llama.cpp's record renders the
+    /// instances. Strata's has no render (S6 decision 2): the one instance `id` whose address
+    /// moved (`moved`) is answered `running` when its unit is Active (S6d2), and nothing else.
+    fn affected_of_record(
+        &self,
+        engine: Engine,
+        pass: &[(String, pai_core::checks::Refusal)],
+        id: &str,
+        moved: bool,
+    ) -> Result<Affected, ManagerError> {
+        match engine {
+            Engine::LlamaCpp => Ok(self.affected_of(pass, self.drift_running()?)),
+            Engine::Strata => {
+                // A status that cannot be read answers not Active, as `drift_running` reads it: the
+                // save has landed, and a failed read of the unit must not turn it into an error.
+                let active = self
+                    .service
+                    .status(Engine::Strata, id)
+                    .is_ok_and(|state| state == UnitState::Active);
+                Ok(Affected {
+                    running: if moved && active {
+                        vec![id.to_string()]
+                    } else {
+                        Vec::new()
+                    },
+                    not_converged: Vec::new(),
+                })
+            }
+        }
     }
 
     /// The re-key refusal of `instance`, judged on the record as it stands. The
@@ -8460,12 +8523,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         // S6d1 (`ARCHITECTURE.md`, "S6d decisions" 5): Strata's sections hold their `Bind` on their
         // `Port` too; an id llama.cpp's record holds is llama.cpp's row, so its section holds nothing.
+        // The `skip` answers the instance a check is about, out of this walk as out of the other.
         let strata =
             read_record(&crate::paths::engine_config_dir_of(Engine::Strata).join(INSTANCES_FILE))
                 .map_err(|e| ManagerError::Io(e.kind()))?;
         let llama_ids = crate::paths::instance_ids();
         for section in pai_core::ini::parse_sections(&strata) {
-            if !crate::paths::valid_instance_id(&section.id) || llama_ids.contains(&section.id) {
+            if skip(&section.id)
+                || !crate::paths::valid_instance_id(&section.id)
+                || llama_ids.contains(&section.id)
+            {
                 continue;
             }
             let Some(theirs) = self.strata_binding(&section) else {
@@ -9251,6 +9318,24 @@ fn profile_file(id: &str) -> Option<std::path::PathBuf> {
     crate::paths::instance_ini(&crate::paths::instance_server_profile(id)?)
 }
 
+/// The address keys of section `id` of the record `text` (S6d2): its `Bind`, `Port` and
+/// `Hostname`. Two records that differ in these moved the instance's address.
+fn address_keys(text: &str, id: &str) -> [Option<String>; 3] {
+    ["Bind", "Port", "Hostname"].map(|key| record_key(text, id, key))
+}
+
+/// The server profile file of the instance `id` of `engine` (S6d2): [`profile_file`] for
+/// llama.cpp, and the file Strata's pool names for Strata's instance.
+fn profile_file_of(engine: Engine, id: &str) -> Option<std::path::PathBuf> {
+    match engine {
+        Engine::LlamaCpp => profile_file(id),
+        Engine::Strata => {
+            let name = crate::paths::instance_server_profile_of(Engine::Strata, id)?;
+            server_profile_path(&crate::paths::engine_config_dir_of(Engine::Strata), &name)
+        }
+    }
+}
+
 /// The server config of the instance `id`, as its launch reads it: the text of
 /// the server profile its instance profile names, with the `Hostname` and
 /// `Port` of its section of the record over it (`ARCHITECTURE.md`, "Instance
@@ -9497,7 +9582,11 @@ fn current_port(record: &str, instance: &str) -> Option<u16> {
 /// the draw, never at a start); a node holding every port of it is refused
 /// `no-free-port`, naming the two ends of the range it walked, and the caller
 /// writes nothing.
-fn dynamic_draw(record: &str, instance: &str, current: Option<u16>) -> Result<u16, ManagerError> {
+fn dynamic_draw(
+    records: &[&str],
+    instance: &str,
+    current: Option<u16>,
+) -> Result<u16, ManagerError> {
     let node = match std::fs::read_to_string(crate::paths::manager_ini()) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -9505,21 +9594,24 @@ fn dynamic_draw(record: &str, instance: &str, current: Option<u16>) -> Result<u1
     };
     let mut range = pai_core::node_config::engine_ports(&node).map_err(ManagerError::Invalid)?;
     let mut held: Vec<u16> = Vec::new();
-    for section in pai_core::ini::parse_sections(record) {
-        // The instance's own section is left out: it moves its own port.
-        if section.id == instance {
-            continue;
-        }
-        if let Some(held_port) = record_key(record, &section.id, "Port") {
-            if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT) {
-                if let Ok(port) = u16::try_from(port) {
-                    held.push(port);
+    for record in records {
+        for section in pai_core::ini::parse_sections(record) {
+            // The instance's own section is left out: it moves its own port.
+            if section.id == instance {
+                continue;
+            }
+            if let Some(held_port) = record_key(record, &section.id, "Port") {
+                if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT)
+                {
+                    if let Ok(port) = u16::try_from(port) {
+                        held.push(port);
+                    }
                 }
             }
-        }
-        if let Some(cfg) = instance_cfg(&section.id) {
-            if let Ok(port) = u16::try_from(cfg.port_or_default()) {
-                held.push(port);
+            if let Some(cfg) = instance_cfg(&section.id) {
+                if let Ok(port) = u16::try_from(cfg.port_or_default()) {
+                    held.push(port);
+                }
             }
         }
     }

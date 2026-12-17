@@ -29596,3 +29596,523 @@ pub(crate) fn s6d1_d2_the_unit_reads_of_a_strata_id_ask_strata_e2e() {
         "S6d1.d2: the state read (units) and the run read (invocation) both ask Strata's unit"
     );
 }
+
+// ── S6d2: the instance verbs and the node-wide address checks see a Strata instance ──
+// ARCHITECTURE.md "S6d decisions" 3 to 5. Strata's section `aaaaaaaa` runs Strata's server profile
+// `srv`; llama.cpp's record holds `bbbbbbbb`. Each phase is an isolated data-root phase, as S6d1's.
+
+/// S6d2: Strata's record holds `aaaaaaaa` (Port 23620, Bind localhost, Label Swift Lab) and
+/// llama.cpp's holds `bbbbbbbb` (profile `lp`, served by `llama1`), no port of its own.
+#[cfg(test)]
+fn s6d2_tree() -> tempfile::TempDir {
+    let tree = s6c_tree(true);
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n\
+Label = Swift Lab\n",
+    );
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nInstanceProfile = lp\n",
+    )
+    .expect("S6d2: llama.cpp's record");
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCE_PROFILES_FILE),
+        "[lp]\nServerProfile = llama1\n",
+    )
+    .expect("S6d2: llama.cpp's pool");
+    tree
+}
+
+/// S6d2.a: `set_instance_tags` of a Strata id writes Strata's section and leaves llama.cpp's record.
+#[cfg(test)]
+pub(crate) fn s6d2_a_tags_of_a_strata_id_write_its_section_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let llama_before = std::fs::read(&llama).expect("S6d2.a: llama.cpp's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_tags(&who, "aaaaaaaa", &["gpu".to_string()]),
+        Ok(()),
+        "S6d2.a: the tags of a Strata instance are set"
+    );
+    let text = std::fs::read_to_string(&strata).expect("S6d2.a: Strata's record");
+    assert_eq!(
+        super::record_key(&text, "aaaaaaaa", "Tags").as_deref(),
+        Some("gpu"),
+        "S6d2.a: Strata's section holds the tags"
+    );
+    assert_eq!(
+        std::fs::read(&llama).expect("S6d2.a: llama.cpp's record"),
+        llama_before,
+        "S6d2.a: llama.cpp's record is untouched"
+    );
+}
+
+/// S6d2.b: `set_instance_label` of a Strata id writes Strata's section and leaves llama.cpp's record.
+#[cfg(test)]
+pub(crate) fn s6d2_b_label_of_a_strata_id_writes_its_section_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let llama_before = std::fs::read(&llama).expect("S6d2.b: llama.cpp's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_label(&who, "aaaaaaaa", "Swift Renamed"),
+        Ok(()),
+        "S6d2.b: the label of a Strata instance is set"
+    );
+    let text = std::fs::read_to_string(&strata).expect("S6d2.b: Strata's record");
+    assert_eq!(
+        super::record_key(&text, "aaaaaaaa", "Label").as_deref(),
+        Some("Swift Renamed"),
+        "S6d2.b: Strata's section holds the label"
+    );
+    assert_eq!(
+        std::fs::read(&llama).expect("S6d2.b: llama.cpp's record"),
+        llama_before,
+        "S6d2.b: llama.cpp's record is untouched"
+    );
+}
+
+/// S6d2.c: `set_instance_address` of a Strata id on a free port writes Strata's `Port`, revision
+/// checked against Strata's record, and leaves llama.cpp's record.
+#[cfg(test)]
+pub(crate) fn s6d2_c_address_of_a_strata_id_writes_its_section_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let llama_before = std::fs::read(&llama).expect("S6d2.c: llama.cpp's record");
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.c: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23650", &revision)
+            .is_ok(),
+        "S6d2.c: the address of a Strata instance is set"
+    );
+    let text = std::fs::read_to_string(&strata).expect("S6d2.c: Strata's record");
+    assert_eq!(
+        super::record_key(&text, "aaaaaaaa", "Port").as_deref(),
+        Some("23650"),
+        "S6d2.c: Strata's section holds the port"
+    );
+    assert_eq!(
+        std::fs::read(&llama).expect("S6d2.c: llama.cpp's record"),
+        llama_before,
+        "S6d2.c: llama.cpp's record is untouched"
+    );
+}
+
+/// S6d2.d: `set_instance_bind` of a Strata id on a free port writes Strata's `Bind` and `Port`,
+/// revision checked against Strata's record, and leaves llama.cpp's record.
+#[cfg(test)]
+pub(crate) fn s6d2_d_bind_of_a_strata_id_writes_its_section_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let llama_before = std::fs::read(&llama).expect("S6d2.d: llama.cpp's record");
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.d: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert!(
+        m.set_instance_bind(&who, "aaaaaaaa", "localhost", "23650", false, &revision)
+            .is_ok(),
+        "S6d2.d: the bind of a Strata instance is set"
+    );
+    let text = std::fs::read_to_string(&strata).expect("S6d2.d: Strata's record");
+    assert_eq!(
+        super::record_key(&text, "aaaaaaaa", "Port").as_deref(),
+        Some("23650"),
+        "S6d2.d: Strata's section holds the port"
+    );
+    assert_eq!(
+        std::fs::read(&llama).expect("S6d2.d: llama.cpp's record"),
+        llama_before,
+        "S6d2.d: llama.cpp's record is untouched"
+    );
+}
+
+/// S6d2.e: `set_instance_address` of a Strata id on the port llama.cpp's `bbbbbbbb` holds is
+/// `AddressInUse` naming that instance's label, and Strata's record is unchanged.
+#[cfg(test)]
+pub(crate) fn s6d2_e_address_of_a_strata_id_on_a_llama_port_is_refused_e2e() {
+    let _tree = s6d2_tree();
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nInstanceProfile = lp\nPort = 23640\nBind = localhost\nLabel = Llama Lab\n",
+    )
+    .expect("S6d2.e: llama.cpp's record");
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.e: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23640", &revision)
+            .err(),
+        Some(ManagerError::AddressInUse("Llama Lab".to_string())),
+        "S6d2.e: the Strata address is refused by llama.cpp's section, named by its label"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&strata).expect("S6d2.e: Strata's record"),
+        revision,
+        "S6d2.e: Strata's record is unchanged"
+    );
+}
+
+/// S6d2.f: `set_instance_bind` of a Strata id on the port llama.cpp's `bbbbbbbb` holds is
+/// `AddressInUse` naming that instance's label, and Strata's record is unchanged.
+#[cfg(test)]
+pub(crate) fn s6d2_f_bind_of_a_strata_id_on_a_llama_port_is_refused_e2e() {
+    let _tree = s6d2_tree();
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nInstanceProfile = lp\nPort = 23640\nBind = localhost\nLabel = Llama Lab\n",
+    )
+    .expect("S6d2.f: llama.cpp's record");
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.f: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_bind(&who, "aaaaaaaa", "localhost", "23640", false, &revision)
+            .err(),
+        Some(ManagerError::AddressInUse("Llama Lab".to_string())),
+        "S6d2.f: the Strata bind is refused by llama.cpp's section, named by its label"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&strata).expect("S6d2.f: Strata's record"),
+        revision,
+        "S6d2.f: Strata's record is unchanged"
+    );
+}
+
+/// S6d2.g: `write_file_if` of the unprefixed `server@<id>.ini` whose id Strata's folder holds is
+/// `ServerProfileExists`, and writes nothing (the compare is not reached).
+#[cfg(test)]
+pub(crate) fn s6d2_g_a_llama_compare_write_of_a_strata_profile_id_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let strata_file =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let before = std::fs::read(&strata_file).expect("S6d2.g: Strata's profile");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.write_file_if(
+            &who,
+            "server@srv.ini",
+            "[Server]\nName = Lama\nPort = 23630\n",
+            ""
+        )
+        .err(),
+        Some(ManagerError::ServerProfileExists("srv".to_string())),
+        "S6d2.g: the llama.cpp compare-and-swap of a Strata profile id is refused"
+    );
+    assert!(
+        !crate::paths::engine_config_dir()
+            .join("server@srv.ini")
+            .exists(),
+        "S6d2.g: llama.cpp's folder is unchanged"
+    );
+    assert_eq!(
+        std::fs::read(&strata_file).expect("S6d2.g: Strata's profile"),
+        before,
+        "S6d2.g: Strata's profile is unchanged"
+    );
+}
+
+/// S6d2.h: a `strata/server@<id>.ini` save passes when llama.cpp's folder holds the same id, and
+/// the save lands in Strata's folder.
+#[cfg(test)]
+pub(crate) fn s6d2_h_a_strata_profile_save_passes_when_llama_holds_the_id_e2e() {
+    let _tree = s6c_tree(true);
+    let llama_file = crate::paths::engine_config_dir().join("server@srv.ini");
+    std::fs::write(&llama_file, "[Server]\nName = Lama\nPort = 23630\n")
+        .expect("S6d2.h: llama.cpp's profile");
+    let strata_file =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.write_file(
+            &who,
+            "strata/server@srv.ini",
+            "[Server]\nName = Swift\nBackend = hip\nParallel = 3\n",
+            false
+        ),
+        Ok(()),
+        "S6d2.h: the Strata save passes despite llama.cpp's same id"
+    );
+    assert!(
+        std::fs::read_to_string(&strata_file)
+            .expect("S6d2.h: Strata's profile")
+            .contains("Parallel = 3"),
+        "S6d2.h: the save lands in Strata's folder"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&llama_file).expect("S6d2.h: llama.cpp's profile"),
+        "[Server]\nName = Lama\nPort = 23630\n",
+        "S6d2.h: llama.cpp's profile is unchanged"
+    );
+}
+
+/// S6d2.i: a llama.cpp write that renders writes `models@<llama id>.ini` in llama.cpp's folder
+/// and never `models@<strata id>.ini` there.
+#[cfg(test)]
+pub(crate) fn s6d2_i_the_render_never_writes_a_strata_id_into_llama_folder_e2e() {
+    let _tree = s6d2_tree();
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.write_file(
+            &who,
+            "server@llama1.ini",
+            "[Server]\nName = Lama\nPort = 23660\n",
+            false
+        ),
+        Ok(()),
+        "S6d2.i: the llama.cpp write is answered"
+    );
+    let folder = crate::paths::engine_config_dir();
+    assert!(
+        folder.join("models@bbbbbbbb.ini").is_file(),
+        "S6d2.i: the render writes llama.cpp's instance (positive control)"
+    );
+    assert!(
+        !folder.join("models@aaaaaaaa.ini").exists(),
+        "S6d2.i: no render writes Strata's instance into llama.cpp's folder"
+    );
+}
+
+/// S6d2 review: the record texts of `s6d2_tree` with llama.cpp's `bbbbbbbb` labelled `Llama Lab`.
+#[cfg(test)]
+fn s6d2_labelled_llama_tree() -> tempfile::TempDir {
+    let tree = s6d2_tree();
+    std::fs::write(
+        crate::paths::engine_config_dir().join(INSTANCES_FILE),
+        "[bbbbbbbb]\nInstanceProfile = lp\nLabel = Llama Lab\n",
+    )
+    .expect("S6d2 review: llama.cpp's record");
+    tree
+}
+
+/// S6d2.j: a Strata id relabelled to a label llama.cpp's instance holds is `instance-label-taken`
+/// naming that holder, and Strata's record is unchanged.
+#[cfg(test)]
+pub(crate) fn s6d2_j_relabel_of_a_strata_id_to_a_llama_label_is_refused_e2e() {
+    let _tree = s6d2_labelled_llama_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let before = std::fs::read(&strata).expect("S6d2.j: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_label(&who, "aaaaaaaa", "Llama Lab").err(),
+        Some(ip3fix_refusal(
+            "instance-label-taken",
+            &["Llama Lab", "bbbbbbbb"]
+        )),
+        "S6d2.j: the Strata relabel is refused by the llama.cpp holder"
+    );
+    assert_eq!(
+        std::fs::read(&strata).expect("S6d2.j: Strata's record"),
+        before,
+        "S6d2.j: Strata's record is unchanged"
+    );
+}
+
+/// S6d2.k: a llama.cpp id relabelled to a label Strata's instance holds is `instance-label-taken`
+/// naming that holder, and llama.cpp's record is unchanged.
+#[cfg(test)]
+pub(crate) fn s6d2_k_relabel_of_a_llama_id_to_a_strata_label_is_refused_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let before = std::fs::read(&llama).expect("S6d2.k: llama.cpp's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_label(&who, "bbbbbbbb", "Swift Lab").err(),
+        Some(ip3fix_refusal(
+            "instance-label-taken",
+            &["Swift Lab", "aaaaaaaa"]
+        )),
+        "S6d2.k: the llama.cpp relabel is refused by the Strata holder"
+    );
+    assert_eq!(
+        std::fs::read(&llama).expect("S6d2.k: llama.cpp's record"),
+        before,
+        "S6d2.k: llama.cpp's record is unchanged"
+    );
+}
+
+/// S6d2.l: moving a Strata instance's address while its unit is Active answers it in `running`.
+#[cfg(test)]
+pub(crate) fn s6d2_l_address_of_an_active_strata_id_answers_it_running_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.l: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Active);
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23650", &revision)
+            .map(|affected| affected.running),
+        Ok(vec!["aaaaaaaa".to_string()]),
+        "S6d2.l: the moved Strata instance is answered running"
+    );
+}
+
+/// S6d2.m: moving a Strata instance's bind while its unit is Active answers it in `running`.
+#[cfg(test)]
+pub(crate) fn s6d2_m_bind_of_an_active_strata_id_answers_it_running_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.m: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Active);
+    assert_eq!(
+        m.set_instance_bind(&who, "aaaaaaaa", "localhost", "23650", false, &revision)
+            .map(|affected| affected.running),
+        Ok(vec!["aaaaaaaa".to_string()]),
+        "S6d2.m: the moved Strata instance is answered running"
+    );
+}
+
+/// S6d2.n: moving a Strata instance's address while its unit is stopped answers nothing running.
+#[cfg(test)]
+pub(crate) fn s6d2_n_address_of_a_stopped_strata_id_answers_nothing_running_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.n: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = s6c_manager(&bff, UnitState::Inactive);
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23650", &revision)
+            .map(|affected| affected.running),
+        Ok(Vec::new()),
+        "S6d2.n: a stopped Strata instance is answered nothing running"
+    );
+}
+
+/// S6d2.o: a Strata address re-set to its own current port is Ok (the instance skips its own
+/// section in the node-wide walk).
+#[cfg(test)]
+pub(crate) fn s6d2_o_address_of_a_strata_id_on_its_own_port_is_ok_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.o: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23620", &revision)
+            .is_ok(),
+        "S6d2.o: the instance keeps its own port"
+    );
+}
+
+/// S6d2.p: a Strata address on the port of another Strata instance is `AddressInUse` naming it.
+#[cfg(test)]
+pub(crate) fn s6d2_p_address_of_a_strata_id_on_another_strata_port_is_refused_e2e() {
+    let _tree = s6d2_tree();
+    s6c_record(
+        "[aaaaaaaa]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n\
+Label = Swift Lab\n[cccccccc]\nInstanceProfile = sp\nPort = 23630\nBind = localhost\n\
+Engine = strata\nLabel = Other Lab\n",
+    );
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.p: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23630", &revision)
+            .err(),
+        Some(ManagerError::AddressInUse("Other Lab".to_string())),
+        "S6d2.p: the Strata address is refused by the other Strata instance"
+    );
+}
+
+/// S6d2.q: a Strata address write with a revision that is not Strata's record is `Changed`, and
+/// nothing is written.
+#[cfg(test)]
+pub(crate) fn s6d2_q_address_of_a_strata_id_with_a_stale_revision_is_changed_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let before = std::fs::read_to_string(&strata).expect("S6d2.q: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23650", "[aaaaaaaa]\nPort = 1\n")
+            .err(),
+        Some(ManagerError::Changed),
+        "S6d2.q: a stale revision of Strata's record is Changed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&strata).expect("S6d2.q: Strata's record"),
+        before,
+        "S6d2.q: Strata's record is unchanged"
+    );
+}
+
+/// S6d2 review: a moved Strata address whose unit status read fails still saves: the record is
+/// written, and the answer lists no running instance (as llama.cpp's drift read tolerates a failed
+/// status by listing nothing).
+#[cfg(test)]
+pub(crate) fn s6d2_r_a_failed_status_read_does_not_fail_a_strata_address_save_e2e() {
+    let _tree = s6d2_tree();
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let revision = std::fs::read_to_string(&strata).expect("S6d2.r: Strata's record");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let mut service = fakes::FakeService::new();
+    service.failing = vec!["aaaaaaaa".to_string()];
+    let m = Manager::new(
+        service,
+        fakes::FakeAuthority::new(true).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new());
+    assert_eq!(
+        m.set_instance_address(&who, "aaaaaaaa", "", "23650", &revision)
+            .map(|affected| affected.running),
+        Ok(Vec::new()),
+        "S6d2.r: the save is Ok and lists no running instance"
+    );
+    assert!(
+        std::fs::read_to_string(&strata)
+            .expect("S6d2.r: Strata's record")
+            .contains("Port = 23650"),
+        "S6d2.r: the record is written"
+    );
+}
