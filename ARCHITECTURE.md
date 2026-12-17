@@ -7725,6 +7725,117 @@ stopped one does not).
   13f applied-address rule yet" goes. With it, optionally, the `O_NOFOLLOW` read for both engines: an `applied` that is
   a symbolic link answers the record's address.
 
+### (11) Brief 109 decisions: a Strata entry's model facts and card numbers (designed 2026-12-18, not built)
+
+Brief 109 (`fe/briefs/109-strata-gpu-split.md`, user 2026-12-17) turns a Strata Shadow's `gpu`, `layer-split` and
+`expert-cache` into checkboxes and sliders. The page needs two things the backend does not give today; the user asked us
+to decide (2026-12-17, away). Read 2026-12-18: the manager (`service.rs` `Manager::model_info`), the bff route
+(`model_profiles.rs` `model_info`, a relay), the fe (`InstanceProfileModelEntry.tsx` `readAll`: a Shadow already asks the
+facts of its original, `shadowOf.id`), Strata 0.1.83 (`/opt/strata/hip/terminal/0.1.83/`, the engine's usage text read
+with `strings` from `/opt/strata/hip/engine/strata`), llama.cpp's `ggml-cuda.cu` (the clone `xtask configure` recorded),
+and this node's real Strata model profile `5e1a6831` (its `native` header only).
+
+**Decision 1: the facts of a Strata model profile come from the existing `ModelInfo` verb, widened to Strata's pool.**
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. `ModelInfo`/`ModelInfoAs` looks the id up in llama.cpp's pool pair, then in Strata's `models.ini`; a Strata section's file is its `native`** | one branch in `Manager::model_info` choosing the path; the read of the header, the shard cap, the reasons and the tensor list are the existing code; no bff or client change, the route and the reply shape unchanged | none new: the same gate (`authorize_quietly`, `control`), the same reader, the same reasons | **Chosen** |
+| B. A new verb `StrataModelInfoAs` and route | a pipe arm, a bus method, the client trait, a bff route, an fe read: five places for the same reply | two paths that can drift | Rejected: ids are unique across engines (section (1), "Rules that become node-wide"), so the verb finds the engine from the pool that holds the id, as every verb on an existing profile does |
+
+- **Lookup.** llama.cpp's `models.ini`, then `models.ini.disabled` (as today), then `engine_dir(Engine::Strata)/models.ini`.
+  No `[*]` cascade and no fetch keys on the Strata side (Strata's render reads the section's own keys only,
+  `strata_cfg::render_run`). A Shadow id is not a section of `models.ini` (Shadows live in `instance-profiles.ini`), so
+  it answers `no-model-profile-named`, as today; the page asks the original.
+- **The file is `native`**, the header Strata itself reads (`--native`, `strata_cfg` `FLAGS`; required by the render).
+  Its value is used only when absolute: a relative one is `model-info-unreadable` naming the value, with no file opened
+  (Strata would resolve it against the Terminal's folder, which the manager does not guess; the scan already refuses a
+  relative path, `strata_scan.rs` `strata-model-path-bad`). No `native` key, or a blank one: a new keyed reason
+  `model-info-no-native` with `[profile]` (`model-profile-no-model`'s text names a `model` path, wrong for Strata), its
+  text in `cli.toml`. A missing file is `model-info-missing`, a non-file or a header the reader refuses
+  `model-info-unreadable`, a shard set past `MAX_MODEL_SHARDS` the same, all as for llama.cpp. Every outcome but an
+  unknown id is a success with `info` null and a `reason`, as today.
+- **The layer count L the page uses is `blockCount - mtpHeads`.** The engine treats `<arch>.nextn_predict_layers` as
+  layers inside `block_count` that are not trunk layers (its usage text: "qwen35moe.nextn_predict_layers is not smaller
+  than qwen35moe.block_count", the same for `hy_v4_flash`), and a split boundary must stay below the last trunk layer
+  ("--layer-split: layer %lld is past the last (%lld)"). Checked on this node, read-only, header only:
+  `5e1a6831`'s `native` (`trunk40.gguf`) has `general.architecture = qwen4exp`, `qwen4exp.block_count = 40`, no
+  `nextn_predict_layers` key, tensors `blk.0` to `blk.39` and no `nextn` tensor (the MTP head is the separate `mtp`
+  file), so L = 40 either way here; the subtraction matters only for a native that carries its MTP layers. The
+  manager sends both counts (it already does, M36a); the page subtracts. Not checked: the Swift 27B model of the brief's
+  question 3 (no such Strata model profile on this node).
+- **Experts per layer: `expertCount`**, the header's `<arch>.expert_count` (256 here), already in the reply. The expert
+  cache counts blobs over the whole model ("--expert-cache N: keep N expert blobs resident in VRAM ... DEFAULT 0";
+  per-layer slots are the separate opt-in `--expert-cache-per-layer`), so the slider's max is L x `expertCount` (10240
+  here), which turns the brief's "inferred" into read in the engine's usage text. `moe` false or `expertCount` 0: no
+  slider (SG109.13).
+- **Security.** The trust boundary is the one `ModelInfo` already crosses: a `pai` member (or the bff vouching for one)
+  asks the manager, which runs as root, to read the header of a path a `pai` member wrote. What the reply carries is
+  counts, tensor names and sizes, and a reason naming the path the caller wrote; never the file's bytes or the reader's
+  text. A member can tell "missing" from "unreadable" for any absolute path, as with llama.cpp's `model` since L1:
+  accepted then, nothing new. Fails closed: unknown id refused, relative path not resolved, reader errors become a
+  reason. Note for step 14 (the manager without root): `/var/lib/strata` is `0750 private-ai` on this node, so a
+  non-root manager reads a Strata `native` only if its account can enter that folder, the same question as llama.cpp's
+  models folder.
+- **PROTOCOL 24 to 25**: no reply changes its shape, but `ModelInfo` answers facts for an id that version 24 refused
+  (`no-model-profile-named`); bumped for the record, as 18 was for the Strata reads. No client asks the version first:
+  an older manager's refusal is the page's "no facts" state (SG109.9, SG109.13).
+
+**Decision 2: Strata's card N is the node's `ROCm<N>` (hip) or `CUDA<N>` (cuda) of the probe, with one guard on cuda.**
+
+- **hip, the same number.** Strata's `gpu` on hip becomes `HIP_VISIBLE_DEVICES` for the engine (`serve/server.py`
+  `child_env` and `hip_visible`: "numbered as HIP numbers them"; "On Linux setup's KFD order is HIP's order"). pai renders
+  `gpu` as the run config's `gpu` and sets none of `hip_ordinal`, `gpu_roles`, `env`, `HIP_VISIBLE_DEVICES` or
+  `ROCR_VISIBLE_DEVICES` (`strata_cfg.rs`; no unit or launch of either engine sets them, grep of `crates/` and
+  `xtask/src/`). llama.cpp names its devices `ROCm<i>` with i the HIP runtime ordinal
+  (`ggml-cuda.cu`: `dev_ctx->name = GGML_CUDA_NAME + std::to_string(i)`, one device per physical one unless
+  `GGML_CUDA_DEVICES` is set). Both are the HIP runtime's ordinal in an environment that filters nothing, so they are the
+  same card. Checked on this node 2026-12-18: the KFD topology's GPU nodes are 1 (`location_id` 0x300, bus 03, R9700),
+  2 (0x700, bus 07, R9700), 3 (0x8000, bus 80, the integrated Radeon, gfx 10.3.6); `llama-server --list-devices` lists
+  `ROCm0` R9700, `ROCm1` R9700, `ROCm2` AMD Radeon Graphics, the same order. Not checkable here without starting Strata
+  on a card: which of the two identical R9700s each side calls 0 (same ordinal source, so the same card; not run).
+- **cuda, the same number only when it cannot matter.** Strata numbers NVIDIA cards by PCI bus: it sets
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID` and `CUDA_VISIBLE_DEVICES` (`child_env`; the engine's `--gpu` usage: "nvidia-smi/PCI
+  indices"). llama.cpp's `CUDA<i>` is the CUDA runtime ordinal in its own environment, where nothing sets
+  `CUDA_DEVICE_ORDER`, whose default is `FASTEST_FIRST`
+  ([CUDA environment variables](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html)).
+  On a node whose NVIDIA cards differ the two numberings can differ. Options: (a) map by number and accept a wrong label
+  on mixed NVIDIA nodes; (b) set `CUDA_DEVICE_ORDER=PCI_BUS_ID` for llama.cpp's probe and instances: renumbers every
+  existing `CUDA<i>` a llama.cpp profile names on such a node, a silent move of running placements; (c) **map by number,
+  and when the backend is cuda and the probe's CUDA rows do not all carry the same product name, draw the rows as
+  "Card N" with no name and no memory line** (chosen): identical cards cannot be told apart by either order, so the label
+  is right whenever it is shown. No NVIDIA node runs Strata today (this node is AMD); a later probe of PCI ids can lift
+  the guard.
+- **Which list.** The rows come from the probe the page already reads (`GET /api/node/devices`, the manager's
+  `--list-devices`), filtered to the backend's prefix (`ROCm` for hip, `CUDA` for cuda), the number N the suffix of the
+  id, the label "Card N" then the probe's name and memory. No new read, no Strata probe: the package ships no
+  `strata-device` beside the engine (`/opt/strata/hip/engine/`), and a second enumeration would cost a cold start for
+  the same ordinals. A probe with no row of the backend (no llama.cpp HIP or CUDA runtime installed): no checkbox rows;
+  the field falls back to the number list it is today (the designer words it), so a node with Strata but without
+  llama.cpp's runtime still saves `gpu`.
+- **For the designer, from the same reading.** (i) Strata's hip engine 0.1.83 is built for gfx1030 to gfx1201
+  (`/opt/strata/hip/engine/BUILD.json` `archs`), not gfx1036: on this node `ROCm2`, the integrated Radeon, is listed and
+  a start on it fails; the probe gives no architecture, so the page cannot hide it (not filtered in this design). (ii)
+  Unset `gpu` on this node runs on HIP device 0: the "first card that can run it" pick asks `strata-device`, which the
+  package does not ship (`hip_auto_devices` returns None without it), so `strata-entry-gpu-default`'s "the first one that
+  can run it" is device 0 here.
+
+**Slices** (each test first):
+
+- **SG1 (manager, pai-manager; before the fe slice that pins sliders on real facts, after nothing).** `model_info` finds a
+  Strata model profile in `<data root>/strata-config/models.ini` and reads its `native`. Done when, in
+  `service_tests.rs` beside the L1 tests, with a fixture GGUF written by the existing test writer: a Strata section whose
+  `native` is that file answers `model` = the path, `info` with its `block_count`, `expert_count`, `moe` and `mtp_heads`;
+  a section with no `native` answers reason `model-info-no-native` `[id]`; a relative `native` answers
+  `model-info-unreadable` naming the value (a relative file of that name present in the test's cwd is not read); a
+  missing `native` answers `model-info-missing`; a directory answers `model-info-unreadable`; an id in neither engine's
+  pool is `no-model-profile-named`; a llama.cpp id still answers from llama.cpp's pool (unchanged L1 tests); a caller
+  outside `pai` is refused before any file is read (as L1's gate test); `PROTOCOL` is 25 (`pipe_tests.rs`). The key
+  `model-info-no-native` is in `cli.toml` (`strings_lint`). No bff or client test changes: the reply shape is the same.
+- **SG2 (fe, brief 109; may land before SG1, its tests stub the facts).** L = `blockCount - mtpHeads`; the expert cache
+  max = L x `expertCount`; the rows from the probe by prefix and suffix; the cuda name guard of decision 2 (a cuda probe
+  with two different names draws "Card 0" and "Card 1" with no name; two equal names draw the names); no row of the
+  backend falls back to the number field. The brief's SG109 criteria otherwise.
+
 ### Trust boundaries and what fails closed
 
 | Boundary | Who authenticates whom | What the attacker on the outer side can do | Fails closed |
