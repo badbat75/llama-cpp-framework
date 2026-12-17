@@ -118,6 +118,10 @@ mod s8d2_strata_scan;
 // test in `s8d3_strata_prepare.rs`.
 #[cfg(unix)]
 mod s8d3_strata_prepare;
+// S8d4 of the Strata engine: the cancel of a running prepare and the discard of a Strata row. One
+// isolated phase per test in `s8d4_strata_cancel.rs`.
+#[cfg(unix)]
+mod s8d4_strata_cancel;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
@@ -7241,5 +7245,186 @@ fn s8d3_35_a_failed_profile_write_writes_no_shadow() {
     isolated(
         "tests::s8d3_35_a_failed_profile_write_writes_no_shadow",
         s8d3_strata_prepare::s8d3_35_a_failed_profile_write_writes_no_shadow,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_1_cancel_and_discard_of_an_unknown_job_are_refused() {
+    isolated(
+        "tests::s8d4_1_cancel_and_discard_of_an_unknown_job_are_refused",
+        s8d4_strata_cancel::s8d4_1_cancel_and_discard_of_an_unknown_job_are_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_2_a_non_member_cannot_cancel_or_discard_over_the_pipe() {
+    isolated(
+        "tests::s8d4_2_a_non_member_cannot_cancel_or_discard_over_the_pipe",
+        s8d4_strata_cancel::s8d4_2_a_non_member_cannot_cancel_or_discard_over_the_pipe,
+    );
+}
+
+#[cfg(unix)]
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d4_3_dbus_a_non_member_cannot_cancel_or_discard() {
+    isolated(
+        "tests::s8d4_3_dbus_a_non_member_cannot_cancel_or_discard",
+        s8d4_strata_cancel::s8d4_3_dbus_a_non_member_cannot_cancel_or_discard,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_4_a_cancel_of_a_running_prepare_ends_the_row_cancelled() {
+    isolated(
+        "tests::s8d4_4_a_cancel_of_a_running_prepare_ends_the_row_cancelled",
+        s8d4_strata_cancel::s8d4_4_a_cancel_of_a_running_prepare_ends_the_row_cancelled,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_5_a_cancel_ends_the_child_and_its_child_within_the_bound() {
+    isolated(
+        "tests::s8d4_5_a_cancel_ends_the_child_and_its_child_within_the_bound",
+        s8d4_strata_cancel::s8d4_5_a_cancel_ends_the_child_and_its_child_within_the_bound,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_6_a_cancel_removes_the_job_folder_and_writes_no_pool() {
+    isolated(
+        "tests::s8d4_6_a_cancel_removes_the_job_folder_and_writes_no_pool",
+        s8d4_strata_cancel::s8d4_6_a_cancel_removes_the_job_folder_and_writes_no_pool,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_7_a_cancel_of_a_done_row_changes_nothing() {
+    isolated(
+        "tests::s8d4_7_a_cancel_of_a_done_row_changes_nothing",
+        s8d4_strata_cancel::s8d4_7_a_cancel_of_a_done_row_changes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_8_a_new_prepare_starts_after_a_cancel() {
+    isolated(
+        "tests::s8d4_8_a_new_prepare_starts_after_a_cancel",
+        s8d4_strata_cancel::s8d4_8_a_new_prepare_starts_after_a_cancel,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_9_a_discard_of_a_cancelled_row_removes_its_partials() {
+    isolated(
+        "tests::s8d4_9_a_discard_of_a_cancelled_row_removes_its_partials",
+        s8d4_strata_cancel::s8d4_9_a_discard_of_a_cancelled_row_removes_its_partials,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_10_a_discard_of_a_failed_row_removes_the_partial_files() {
+    isolated(
+        "tests::s8d4_10_a_discard_of_a_failed_row_removes_the_partial_files",
+        s8d4_strata_cancel::s8d4_10_a_discard_of_a_failed_row_removes_the_partial_files,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_11_a_discard_keeps_a_whole_file_and_a_links_target() {
+    isolated(
+        "tests::s8d4_11_a_discard_keeps_a_whole_file_and_a_links_target",
+        s8d4_strata_cancel::s8d4_11_a_discard_keeps_a_whole_file_and_a_links_target,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_12_a_discard_removes_a_leftover_prepare_folder() {
+    isolated(
+        "tests::s8d4_12_a_discard_removes_a_leftover_prepare_folder",
+        s8d4_strata_cancel::s8d4_12_a_discard_removes_a_leftover_prepare_folder,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_13_a_linked_subfolder_keeps_its_targets_partial() {
+    isolated(
+        "tests::s8d4_13_a_linked_subfolder_keeps_its_targets_partial",
+        s8d4_strata_cancel::s8d4_13_a_linked_subfolder_keeps_its_targets_partial,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_14_a_prepare_entry_that_links_a_folder_keeps_the_folder() {
+    isolated(
+        "tests::s8d4_14_a_prepare_entry_that_links_a_folder_keeps_the_folder",
+        s8d4_strata_cancel::s8d4_14_a_prepare_entry_that_links_a_folder_keeps_the_folder,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_15_a_child_ignoring_term_is_gone_within_the_exit_bound() {
+    isolated(
+        "tests::s8d4_15_a_child_ignoring_term_is_gone_within_the_exit_bound",
+        s8d4_strata_cancel::s8d4_15_a_child_ignoring_term_is_gone_within_the_exit_bound,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_16_a_linked_strata_folder_is_refused_and_keeps_the_targets_partial() {
+    isolated(
+        "tests::s8d4_16_a_linked_strata_folder_is_refused_and_keeps_the_targets_partial",
+        s8d4_strata_cancel::s8d4_16_a_linked_strata_folder_is_refused_and_keeps_the_targets_partial,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_17_a_cancel_after_the_done_line_ends_cancelled_and_writes_no_pool() {
+    isolated(
+        "tests::s8d4_17_a_cancel_after_the_done_line_ends_cancelled_and_writes_no_pool",
+        s8d4_strata_cancel::s8d4_17_a_cancel_after_the_done_line_ends_cancelled_and_writes_no_pool,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_18_a_tree_deeper_than_the_cap_is_refused_and_the_row_stays() {
+    isolated(
+        "tests::s8d4_18_a_tree_deeper_than_the_cap_is_refused_and_the_row_stays",
+        s8d4_strata_cancel::s8d4_18_a_tree_deeper_than_the_cap_is_refused_and_the_row_stays,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_19_a_tree_within_the_cap_is_cleaned() {
+    isolated(
+        "tests::s8d4_19_a_tree_within_the_cap_is_cleaned",
+        s8d4_strata_cancel::s8d4_19_a_tree_within_the_cap_is_cleaned,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully() {
+    isolated(
+        "tests::s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully",
+        s8d4_strata_cancel::s8d4_20_a_folder_with_300_subfolders_is_cleaned_fully,
     );
 }

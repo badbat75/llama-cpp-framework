@@ -57,9 +57,10 @@ blocking = "1.7"
 # models-dir probe's `O_NOFOLLOW` flag (manager/models_dir_probe.rs). The
 # `socket` feature is the observer's `SO_PEERCRED` (observer/runtime.rs, LV2).
 # The `process` and `signal` features are the Strata scan's own session and group
-# (manager/strata_scan.rs: `setsid`, `waitid`, `killpg`).
+# (manager/strata_scan.rs: `setsid`, `waitid`, `killpg`). The `dir` feature is the
+# discard's walk of Strata's partials by directory descriptors (strata_prepare.rs).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["user", "fs", "socket", "process", "signal"] }
+nix = { version = "0.31", features = ["user", "fs", "socket", "process", "signal", "dir"] }
 
 # The Windows services (manager/windows/scm.rs, manager/windows/serve.rs):
 # the SCM's dispatcher, control handler and service configuration, and the

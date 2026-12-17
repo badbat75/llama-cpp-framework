@@ -224,6 +224,12 @@ impl Job {
         self.inner.cancel.store(true, Ordering::SeqCst);
     }
 
+    /// S8d4: whether a cancel was asked of this job; a Strata prepare ends `Cancelled` on it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.inner.cancel.load(Ordering::SeqCst)
+    }
+
     pub(super) fn fail(&self, text: &str) {
         *self.inner.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(text.to_string());
         self.set_state(JobState::Failed);
@@ -839,7 +845,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // NS6a: the staging is the folder the job started in, kept on the
             // job: a discard after a models-folder change drops the old
             // folder's partial, never the new folder's.
-            let staging = {
+            let (models_dir, engine) = {
                 let found = jobs
                     .iter()
                     .find(|j| j.inner.id == job)
@@ -852,12 +858,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         values: Vec::new(),
                     }));
                 }
-                found.inner.models_dir.join(PARTIALS_DIR)
+                (found.inner.models_dir.clone(), found.inner.engine)
             };
-            match (self.staging_remover)(&staging, &self.download_jobs) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(ManagerError::Io(e.kind())),
+            // S8d4 (decision 6): a Strata row removes its own partials and job folders; a
+            // llama.cpp row drops the staging folder as before.
+            if engine == "strata" {
+                super::strata_prepare::discard_strata_leftovers(&models_dir)?;
+            } else {
+                match (self.staging_remover)(&models_dir.join(PARTIALS_DIR), &self.download_jobs) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(ManagerError::Io(e.kind())),
+                }
             }
             // CM6m 3: every stopped job that is not done leaves the list with
             // its partials; a done job stays listed, naming the profile it

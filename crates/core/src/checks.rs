@@ -150,6 +150,7 @@ pub const KEYS: &[&str] = &[
     "strata-build-unknown",
     "strata-instance-profile-unknown",
     "strata-files-missing",
+    "strata-discard-unsafe",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -376,6 +377,7 @@ impl Refusal {
             "strata-line-bad" => strings::t("strata-line-bad"),
             "strata-build-unknown" => strings::fill("strata-build-unknown", &[&v(0)]),
             "strata-files-missing" => strings::t("strata-files-missing"),
+            "strata-discard-unsafe" => strings::t("strata-discard-unsafe"),
             "strata-instance-profile-unknown" => {
                 strings::fill("strata-instance-profile-unknown", &[&v(0)])
             }

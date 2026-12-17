@@ -998,3 +998,5 @@ strata-build-unknown = "The Strata scan has no build {0} for this model: no mode
 strata-instance-profile-unknown = "Strata has no instance profile {0}: no model profile was created"
 # The build the prepare was asked for lists a required file as missing in the fresh scan: no job is started.
 strata-files-missing = "Strata lists a file of this build as missing: download it first, no model profile was created"
+# A discard of a Strata row that refuses to walk its folder: the folder under the node's models folder is a link, or is nested deeper than the walk allows. Nothing more is removed; the row stays listed.
+strata-discard-unsafe = "The Strata partials of this download are not removed: their folder is a link or nested too deep to walk safely, so the row stays listed"

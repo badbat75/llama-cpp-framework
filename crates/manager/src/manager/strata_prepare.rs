@@ -8,7 +8,7 @@
 //! the job folder are S8d2's, in `strata_scan.rs`.
 
 #[cfg(target_os = "linux")]
-use super::download::{failure_text, AccountDrop, Job, JobEndsRunning};
+use super::download::{failure_text, AccountDrop, Job, JobEndsRunning, JobState};
 #[cfg(target_os = "linux")]
 use super::service::one_value_refusal;
 use super::service::Action;
@@ -58,6 +58,9 @@ const EXIT_BOUND: Duration = Duration::from_secs(30);
 /// hangs would otherwise hold the node's one job slot until the manager restarts.
 #[cfg(target_os = "linux")]
 const PREPARE_IDLE: Duration = Duration::from_secs(30 * 60);
+/// How often the stream loop looks at the cancel flag and the silence bound while the child is quiet.
+#[cfg(target_os = "linux")]
+const TICK: Duration = Duration::from_millis(50);
 
 /// One prepare as the client asks it: the llama.cpp model profile the scan reads, the index of the
 /// build in its fresh scan, the Strata model profile's name, the Strata instance profile whose
@@ -116,6 +119,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     #[cfg(test)]
     pub fn with_prepare_idle_bound(mut self, bound: std::time::Duration) -> Self {
         self.prepare_idle_bound = Some(bound);
+        self
+    }
+
+    /// The longest a cancelled child's leader may take to end after SIGTERM: decision 6's
+    /// `EXIT_BOUND`, or a test's.
+    #[cfg(all(test, target_os = "linux"))]
+    fn prepare_exit_bound(&self) -> Duration {
+        self.prepare_exit_bound.unwrap_or(EXIT_BOUND)
+    }
+
+    #[cfg(all(not(test), target_os = "linux"))]
+    fn prepare_exit_bound(&self) -> Duration {
+        EXIT_BOUND
+    }
+
+    /// Only for a test: the cancelled child's leader is given `bound` to end, not 30 s.
+    #[cfg(test)]
+    pub fn with_prepare_exit_bound(mut self, bound: std::time::Duration) -> Self {
+        self.prepare_exit_bound = Some(bound);
         self
     }
 
@@ -292,6 +314,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _ends = JobEndsRunning { job: &job };
             match run_prepare(&this, &job, plan, drop) {
                 Ok((profile, shadow)) => job.succeed(profile, shadow),
+                Err(_) if job.is_cancelled() => job.set_state(JobState::Cancelled),
                 Err(text) => job.fail(&text),
             }
         });
@@ -316,9 +339,15 @@ fn run_prepare<S: ServiceControl, A: Authority, R: Resolver>(
     )
     .map_err(|e| failure_text(&e))?;
     let mut running = spawn_child(&folder, &plan, drop).map_err(|e| failure_text(&e))?;
-    let finished = stream(job, &mut running, this.prepare_idle()).map_err(|e| failure_text(&e))?;
+    let finished = stream(
+        job,
+        &mut running,
+        this.prepare_idle(),
+        this.prepare_exit_bound(),
+    )
+    .map_err(|e| failure_text(&e))?;
     if finished.is_some() {
-        wait_for_exit(&running);
+        wait_for_exit(&running, this.prepare_exit_bound(), Some(job));
     }
     running.stop();
     let finished = finished.ok_or_else(no_result)?;
@@ -327,7 +356,31 @@ fn run_prepare<S: ServiceControl, A: Authority, R: Resolver>(
     }
     let run_config = finished.run_config.ok_or_else(no_result)?;
     let keys = read_run_config(&folder, &run_config, &plan).map_err(|e| failure_text(&e))?;
-    write_profile(this, &plan, &keys).map_err(|e| failure_text(&e))
+    finish_done(
+        this,
+        job,
+        &plan.name,
+        plan.instance_profile.as_deref(),
+        &keys,
+    )
+}
+
+/// The end of a done run, once its run config is read (S8d4): a cancel that came after the `done`
+/// line ends the job with nothing written; otherwise the Strata model profile `name` and, for an
+/// instance profile named, its Shadow are written from `keys`. It takes no child, so a test calls
+/// it with the values directly.
+#[cfg(target_os = "linux")]
+pub(crate) fn finish_done<S: ServiceControl, A: Authority, R: Resolver>(
+    this: &Manager<S, A, R>,
+    job: &Job,
+    name: &str,
+    instance_profile: Option<&str>,
+    keys: &[(String, String)],
+) -> Result<(String, Option<String>), String> {
+    if job.is_cancelled() {
+        return Err(no_result());
+    }
+    write_profile(this, name, instance_profile, keys).map_err(|e| failure_text(&e))
 }
 
 /// The child: Strata's Terminal python on `setup.py --setup <options>`, cwd the Terminal folder,
@@ -365,17 +418,33 @@ fn stream(
     job: &Job,
     running: &mut Running,
     idle: Duration,
+    exit_bound: Duration,
 ) -> Result<Option<Finished>, ManagerError> {
     let (tx, rx) = channel::<Msg>();
     if let Some(stdout) = running.child.stdout.take() {
         std::thread::spawn(move || read_lines(stdout, tx));
     }
     let mut error = None;
+    let mut quiet_since = Instant::now();
     loop {
-        let msg = match rx.recv_timeout(idle) {
-            Ok(msg) => msg,
+        if job.is_cancelled() {
+            // Decision 6: SIGTERM to the group now; the caller kills the group once the leader is gone.
+            terminate_group(running.pid);
+            wait_for_exit(running, exit_bound, None);
+            return Ok(None);
+        }
+        let msg = match rx.recv_timeout(TICK) {
+            Ok(msg) => {
+                quiet_since = Instant::now();
+                msg
+            }
             Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => return Err(failed(&["strata-scan-why-bound"])),
+            Err(RecvTimeoutError::Timeout) => {
+                if quiet_since.elapsed() >= idle {
+                    return Err(failed(&["strata-scan-why-bound"]));
+                }
+                continue;
+            }
         };
         let line = match msg {
             Msg::Line(line) => line,
@@ -410,6 +479,14 @@ fn stream(
     Ok(None)
 }
 
+/// Sends SIGTERM to the child's process group: the first step of a cancel (decision 6).
+#[cfg(target_os = "linux")]
+fn terminate_group(pid: i32) {
+    use nix::sys::signal::{killpg, Signal};
+    use nix::unistd::Pid;
+    let _ = killpg(Pid::from_raw(pid), Signal::SIGTERM);
+}
+
 /// The stdout reader: each line up to the cap, and `Over` for a line past it. It is never joined:
 /// a grandchild holding the pipe cannot hold the job.
 #[cfg(target_os = "linux")]
@@ -437,11 +514,15 @@ fn read_lines(stdout: ChildStdout, tx: Sender<Msg>) {
 }
 
 /// Waits, bounded, for the leader to end after its `done` line, so the group is killed once it
-/// has finished its own writes.
+/// has finished its own writes. A cancel that lands while `cut_short` is given ends the wait at
+/// once (S8d4: a cancel after the `done` line does not wait out the bound).
 #[cfg(target_os = "linux")]
-fn wait_for_exit(running: &Running) {
+fn wait_for_exit(running: &Running, bound: Duration, cut_short: Option<&Job>) {
     let started = Instant::now();
-    while exit_of(running.pid).is_none() && started.elapsed() < EXIT_BOUND {
+    while exit_of(running.pid).is_none() && started.elapsed() < bound {
+        if cut_short.is_some_and(|job| job.is_cancelled()) {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -502,31 +583,30 @@ fn read_run_config(
 #[cfg(target_os = "linux")]
 fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     this: &Manager<S, A, R>,
-    plan: &Plan,
+    name: &str,
+    instance_profile: Option<&str>,
     keys: &[(String, String)],
 ) -> Result<(String, Option<String>), ManagerError> {
     use pai_core::ini::text::section_text;
     // A poisoned lock is taken over: it guards no data of its own.
     let _writing = this.writing.lock().unwrap_or_else(|e| e.into_inner());
-    let all = this.judge_strata_model_profile(&plan.name, keys)?;
-    let before = match &plan.instance_profile {
+    let all = this.judge_strata_model_profile(name, keys)?;
+    let before = match instance_profile {
         Some(_) => strata_pool_text()?,
         None => String::new(),
     };
-    if let Some(ip) = &plan.instance_profile {
+    if let Some(ip) = instance_profile {
         if !profile_rows(&before).iter().any(|row| row.id == *ip) {
             return Err(one_value_refusal("strata-instance-profile-unknown", ip));
         }
     }
     let taken_shadow = |id: &str| {
-        plan.instance_profile
-            .as_deref()
-            .is_some_and(|ip| section_text(&before, &format!("{ip}/{id}")).is_some())
+        instance_profile.is_some_and(|ip| section_text(&before, &format!("{ip}/{id}")).is_some())
     };
     let id = this.draw_model_profile_id_also(taken_shadow)?;
     // The Shadow is named by the model's own id: its section is `<profile>/<id>` and its
     // `same-as` the model (the id is a name no other Shadow of the profile holds).
-    let shadow = plan.instance_profile.as_ref().map(|ip| {
+    let shadow = instance_profile.map(|ip| {
         (
             format!("{ip}/{id}"),
             shadow_text(&before, ip, &id, &id, &id, Engine::Strata),
@@ -583,3 +663,232 @@ fn child_text(message: Option<String>) -> String {
         text
     }
 }
+
+/// The deepest folder the discard walks under `<models_dir>/strata` (the folder itself is level 0):
+/// a folder deeper than this is refused, so the walk keeps a bounded number of descriptors open.
+#[cfg(not(windows))]
+const DISCARD_DEPTH: usize = 32;
+
+/// Why a walk stopped: a refusal (`strata-discard-unsafe`) or an OS failure, with its errno.
+#[cfg(not(windows))]
+enum Walk {
+    Unsafe,
+    Os(nix::errno::Errno),
+}
+
+#[cfg(not(windows))]
+impl From<nix::errno::Errno> for Walk {
+    fn from(e: nix::errno::Errno) -> Self {
+        Walk::Os(e)
+    }
+}
+
+/// The keyed refusal of a discard that will not walk a Strata folder (S8d4 review 2).
+#[cfg(not(windows))]
+fn unsafe_refusal() -> ManagerError {
+    ManagerError::Invalid(pai_core::checks::Refusal {
+        key: "strata-discard-unsafe",
+        values: Vec::new(),
+    })
+}
+
+/// An OS failure of the discard, as its I/O kind.
+#[cfg(not(windows))]
+fn io_failure(e: nix::errno::Errno) -> ManagerError {
+    ManagerError::Io(std::io::Error::from_raw_os_error(e as i32).kind())
+}
+
+/// The discard of a Strata row (S8d4, decision 6): every `*.part` and `*.part.chunks` entry under
+/// `<models_dir>/strata` goes (a link named so is removed itself, never followed; a whole file and
+/// a folder stay), and every `prepare-*` folder a manager left under the scan's parent. A linked
+/// `strata` folder, or a tree nested past `DISCARD_DEPTH`, is refused before anything is removed:
+/// the first pass reads the whole tree, and only the second pass removes.
+#[cfg(not(windows))]
+pub(super) fn discard_strata_leftovers(models_dir: &std::path::Path) -> Result<(), ManagerError> {
+    let top = models_dir.join("strata");
+    for remove in [false, true] {
+        let Some(folder) = open_strata_top(&top)? else {
+            break;
+        };
+        walk_partials(folder, remove).map_err(|walk| match walk {
+            Walk::Unsafe => unsafe_refusal(),
+            Walk::Os(e) => io_failure(e),
+        })?;
+    }
+    remove_prepare_folders(&crate::paths::strata_scan_parent())
+        .map_err(|e| ManagerError::Io(e.kind()))
+}
+
+/// The descriptor of `<models_dir>/strata`, or `None` when there is nothing to walk. A link is
+/// refused: on Linux `O_DIRECTORY | O_NOFOLLOW` answers ENOTDIR for it, so the link is also looked
+/// for by its own metadata, before and after the open.
+#[cfg(not(windows))]
+fn open_strata_top(top: &std::path::Path) -> Result<Option<std::os::fd::OwnedFd>, ManagerError> {
+    use nix::errno::Errno;
+    use nix::fcntl::{open, OFlag};
+    use nix::sys::stat::Mode;
+    let is_link = || std::fs::symlink_metadata(top).is_ok_and(|meta| meta.file_type().is_symlink());
+    if is_link() {
+        return Err(unsafe_refusal());
+    }
+    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    match open(top, flags, Mode::empty()) {
+        Ok(folder) => Ok(Some(folder)),
+        Err(Errno::ENOENT | Errno::ENOTDIR) if is_link() => Err(unsafe_refusal()),
+        Err(Errno::ENOENT | Errno::ENOTDIR) => Ok(None),
+        Err(Errno::ELOOP) => Err(unsafe_refusal()),
+        Err(e) => Err(io_failure(e)),
+    }
+}
+
+/// One folder of the walk: its descriptor, the names still to visit (names only, no descriptors)
+/// and its level under `<models_dir>/strata`.
+#[cfg(not(windows))]
+struct Frame {
+    dir: nix::dir::Dir,
+    names: std::vec::IntoIter<std::ffi::CString>,
+    depth: usize,
+}
+
+/// What one entry asks of the walk: nothing more, or a folder to open and visit next.
+#[cfg(not(windows))]
+enum Step {
+    Done,
+    Descend(std::os::fd::OwnedFd),
+}
+
+/// The partials under the folder `top`, walked with an explicit stack. Each folder keeps one
+/// descriptor while it is being visited; a subfolder is opened only when its turn comes, so the
+/// descriptors open at once are bounded by `DISCARD_DEPTH`. With `remove` false the walk only
+/// reads and judges (the first pass). A child is judged by `fstatat` without following a link; an
+/// entry that vanishes meanwhile is skipped and the walk goes on.
+#[cfg(not(windows))]
+fn walk_partials(top: std::os::fd::OwnedFd, remove: bool) -> Result<(), Walk> {
+    use nix::dir::Dir;
+    let mut dir = Dir::from_fd(top)?;
+    let names = list(&mut dir)?;
+    let mut stack = vec![Frame {
+        dir,
+        names: names.into_iter(),
+        depth: 0,
+    }];
+    while let Some(frame) = stack.last_mut() {
+        let Some(name) = frame.names.next() else {
+            stack.pop();
+            continue;
+        };
+        let depth = frame.depth;
+        if let Step::Descend(child) = step(&frame.dir, depth, name.as_c_str(), remove)? {
+            let mut dir = Dir::from_fd(child)?;
+            let names = list(&mut dir)?;
+            stack.push(Frame {
+                dir,
+                names: names.into_iter(),
+                depth: depth + 1,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The names of a folder, without `.` and `..`.
+#[cfg(not(windows))]
+fn list(dir: &mut nix::dir::Dir) -> Result<Vec<std::ffi::CString>, nix::errno::Errno> {
+    let mut names = Vec::new();
+    for entry in dir.iter() {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_bytes() != b"." && name.to_bytes() != b".." {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// One entry of a folder: a subfolder to descend into (opened here, at its turn), or a partial to
+/// unlink when `remove` is set. A partial-named link is unlinked itself, never followed.
+#[cfg(not(windows))]
+fn step(
+    dir: &nix::dir::Dir,
+    depth: usize,
+    name: &std::ffi::CStr,
+    remove: bool,
+) -> Result<Step, Walk> {
+    use nix::errno::Errno;
+    use nix::fcntl::{openat, AtFlags, OFlag};
+    use nix::sys::stat::{fstatat, Mode, SFlag};
+    let kind_of = |mode: u32| SFlag::from_bits_truncate(mode) & SFlag::S_IFMT;
+    let stat = match fstatat(dir, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
+        Ok(stat) => stat,
+        Err(Errno::ENOENT) => return Ok(Step::Done),
+        Err(e) => return Err(e.into()),
+    };
+    let kind = kind_of(stat.st_mode);
+    let lossy = name.to_string_lossy();
+    let partial = lossy.ends_with(".part") || lossy.ends_with(".part.chunks");
+    if kind == SFlag::S_IFDIR {
+        if depth + 1 > DISCARD_DEPTH {
+            return Err(Walk::Unsafe);
+        }
+        let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        return match openat(dir, name, flags, Mode::empty()) {
+            Ok(child) => Ok(Step::Descend(child)),
+            // A folder swapped for a link is never followed.
+            Err(Errno::ENOENT | Errno::ELOOP) => Ok(Step::Done),
+            // Swapped for a file between the two calls: judged once more, and removed only if it
+            // is now a regular partial file.
+            Err(Errno::ENOTDIR) if partial && remove => {
+                if let Ok(now) = fstatat(dir, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
+                    if kind_of(now.st_mode) == SFlag::S_IFREG {
+                        unlink_partial(dir, name)?;
+                    }
+                }
+                Ok(Step::Done)
+            }
+            Err(Errno::ENOTDIR) => Ok(Step::Done),
+            Err(e) => Err(e.into()),
+        };
+    }
+    if remove && partial && (kind == SFlag::S_IFREG || kind == SFlag::S_IFLNK) {
+        unlink_partial(dir, name)?;
+    }
+    Ok(Step::Done)
+}
+
+/// Unlinks one partial from its folder's descriptor; an entry already gone is no failure.
+#[cfg(not(windows))]
+fn unlink_partial(dir: &nix::dir::Dir, name: &std::ffi::CStr) -> Result<(), Walk> {
+    use nix::errno::Errno;
+    use nix::unistd::{unlinkat, UnlinkatFlags};
+    match unlinkat(dir, name, UnlinkatFlags::NoRemoveDir) {
+        Ok(()) | Err(Errno::ENOENT) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The `prepare-*` folders a manager left under `parent` (its job folders, removed on every path
+/// of a job; this takes the ones a dead manager did not). A link is never followed.
+#[cfg(not(windows))]
+fn remove_prepare_folders(parent: &std::path::Path) -> std::io::Result<()> {
+    let parent_meta = match std::fs::symlink_metadata(parent) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if !parent_meta.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(parent)? {
+        let path = entry?.path();
+        let meta = std::fs::symlink_metadata(&path)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if meta.is_dir() && name.starts_with("prepare-") {
+            std::fs::remove_dir_all(&path)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "strata_prepare_tests.rs"]
+mod tests;

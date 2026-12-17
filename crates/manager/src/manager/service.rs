@@ -1469,6 +1469,10 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// S8d3, tests only: the longest a prepare's child may stay silent in place of the 30 minutes.
     #[cfg(test)]
     pub(super) prepare_idle_bound: Option<std::time::Duration>,
+    /// S8d4, tests only: the longest a cancelled prepare's leader may take to end after SIGTERM,
+    /// in place of decision 6's 30 s.
+    #[cfg(test)]
+    pub(super) prepare_exit_bound: Option<std::time::Duration>,
     /// CM3: the download jobs, in the order they started, each with its state,
     /// its progress in bytes, the profile a done job created and the error of
     /// a failed one. Memory only, like [`Self::warnings`]: one job at a time
@@ -1545,6 +1549,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             scan_bound: None,
             #[cfg(test)]
             prepare_idle_bound: None,
+            #[cfg(test)]
+            prepare_exit_bound: None,
             #[cfg(not(windows))]
             download_jobs: std::sync::Mutex::new(Vec::new()),
             #[cfg(not(windows))]
