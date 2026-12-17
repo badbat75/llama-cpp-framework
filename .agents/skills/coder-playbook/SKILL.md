@@ -138,3 +138,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - `.notice` is a flex row: a sentence with links inside it goes in one span; a single-cell `td colSpan` row in a table whose `td:last-child` is nowrap/1% needs its own class, never a bare `td[colspan]` rule (it also hits ConfirmRow and DuplicateRow) (86c).
 - A new stub key set by a UX state also goes into check.js load()'s default `/__set` reset string, or it leaks into every later state (86e copygone).
 - A separator between inline-block parts: a no-break space on both sides of the dot, inside the part before it (a plain trailing space collapses to 0 px at the end of an inline-block); a UX probe runs in the browser, so pass any Node value (width) as an argument (87a).
+- When a helper's signature is pinned by a `*_tests.rs` sibling (remove_files.rs `select`), add the new rule as a step in the caller instead of changing the helper.
