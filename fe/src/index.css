@@ -1830,6 +1830,12 @@ tr:last-child td {
   overflow-wrap: anywhere;
 }
 
+/* 105.10: the Discard's status line under the summary stays rendered (its live
+   region keeps announcing) and takes no space while it is empty. */
+.model-profile-summary + p[role='status']:empty {
+  margin-block: 0;
+}
+
 /* The model profile page's jump list (196, DESIGN.md D5.1, drawn as an index
  * by 08-hearth-h9-jump.md H9a): the page's TOC, one entry per card in reading
  * order, a column with the decorative --line rule at its left. The entries are

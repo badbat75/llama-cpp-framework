@@ -2708,11 +2708,11 @@ function Content({
           file name wraps in the column). It says nothing on its own: it is
           none of the page's live regions. */}
       <p className="model-profile-summary">{summaryLine}</p>
-      {prepStatus.text !== '' && prepStatus.count === prepSignal.count && (
-        <p role="status" className="save-status" aria-live="polite">
-          {prepStatus.text}
-        </p>
-      )}
+      {/* 105.9, 105.10: always in the page, so the Discard's words land in a
+          node that was already there; emptied, not unmounted, by a new prepare. */}
+      <p role="status" className="save-status">
+        {prepStatus.count === prepSignal.count ? prepStatus.text : ''}
+      </p>
       {/* Brief 99 (S8d6a): the prepare for Strata, on a node that runs two
           engines (98.11), and the Download panel that shows its progress. */}
       {prepareOffered && (

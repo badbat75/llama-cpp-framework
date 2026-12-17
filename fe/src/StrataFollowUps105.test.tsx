@@ -11,6 +11,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { instanceProfileHref, modelProfileHref } from './route.ts'
@@ -527,14 +529,33 @@ async function discardPage(options: BffOptions = {}) {
   return { bff, main, panel }
 }
 
-test('105 105.10 (guard): the line under the summary is not an empty status at load', async () => {
+/** Rules whose selector holds :empty and takes no space (page level). */
+function emptyCollapseRules(): string[] {
+  const css = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(
+      ([, sel, body]) =>
+        sel.includes(':empty') &&
+        !sel.trim().startsWith('.assets-card') &&
+        /status/.test(sel) &&
+        /display:\s*none|margin(-block)?:\s*0/.test(body),
+    )
+    .map(([, sel]) => sel.trim())
+}
+
+test('105 105.10: the status paragraph is in the page from load, empty, and takes no visible space', async () => {
   jobs = [cancelledRow()]
   const { main } = await discardPage({ downloadDiscard: () => reply(204) })
-  const next = summaryOf(main).nextElementSibling
+  const next = summaryOf(main).nextElementSibling as HTMLElement | null
   expect(
-    next?.getAttribute('role') === 'status' && (next.textContent ?? '') === '',
-    'no empty status line under the summary',
-  ).toBe(false)
+    next?.getAttribute('role'),
+    'a status paragraph under the summary',
+  ).toBe('status')
+  expect(next?.textContent).toBe('')
+  expect(
+    next?.hasAttribute('hidden') || emptyCollapseRules().length > 0,
+    'hidden while empty: the hidden attribute or a page-level :empty rule',
+  ).toBe(true)
 })
 
 test('105 105.9: a 204 on Discard says the discard in the status paragraph under the summary line', async () => {
@@ -580,9 +601,14 @@ test('105 105.10: a new prepare after the discard takes the discard line away', 
     within(main).getByRole('button', { name: en('prepare-start') }),
   )
   await waitFor(() => expect(discardLines(main)).toHaveLength(0))
+  // emptied, not unmounted
+  expect(summaryOf(main).nextElementSibling?.getAttribute('role')).toBe(
+    'status',
+  )
+  expect(summaryOf(main).nextElementSibling?.textContent).toBe('')
 })
 
-test('105 105.10: after the discard the sentence lives in one role=status element only', async () => {
+test('105 105.10: after the discard the sentence lives in exactly one element', async () => {
   jobs = [cancelledRow()]
   const { main, panel } = await discardPage({
     downloadDiscard: () => reply(204),

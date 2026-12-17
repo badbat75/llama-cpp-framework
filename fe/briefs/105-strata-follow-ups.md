@@ -71,7 +71,7 @@ move alone does not announce that something was removed.
   "The partial files of {0} were discarded." (existing key). Focus still goes to the heading (existing 48.16).
 - **105.10** The line is empty at load and after a later start of a prepare (the panel's start count), is not
   shown while empty (no blank gap), and is the same paragraph the Save's own words use when the page already has one:
-  never two `role="status"` regions on the page.
+  no sentence in two regions.
 - **105.11** The same wiring for the Strata Add form's panel is out of scope if it already passes a real `onStatus`.
   UX check: the existing prepare-row Discard state on the model page ends with the sentence visible and in
   the live region, at 1280 and 320 px.
