@@ -670,6 +670,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'instance-profile-shadow-of',
     // Brief 95 (95.3): the MoE cache row is editable, so its "stays as the file has it" note leaves.
     'model-profile-moe-later',
+    // Brief 101 (101.1): the read-only ple row and its note variant leave for the text field.
+    'model-profile-assets-read-only-ple',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

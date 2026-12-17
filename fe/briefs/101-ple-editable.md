@@ -25,7 +25,7 @@ draft of this brief had them; the user cut them). Brief 100's read-only `ple` ro
 | key | English text |
 |---|---|
 | `model-profile-ple` | `Per-layer n-gram table` (exists from brief 100; now the field's label) |
-| `model-profile-ple-hint` | `Optional. The path of a file that holds only the model's per-layer n-gram table, which replaces the one inside the model file, so one table can serve several quantizations of the same model. Several files: separate the paths with commas. The paths are not checked here.` |
+| `model-profile-ple-hint` | `Optional. Extra GGUF files for the model, such as a per-layer n-gram table, separated by commas (llama.cpp's --ple). The paths are not checked here.` (reworded to the source: llama.cpp's `--ple` help says only "extra GGUF shards for the model, comma separated; paths may live anywhere") |
 | `model-profile-assets-read-only` | its original text; remove `model-profile-assets-read-only-ple` if brief 100 added it |
 
 The field's absent value, changed mark and errors use the strings the other text fields use.
@@ -53,8 +53,7 @@ text on the field (`aria-invalid`, `aria-describedby` to it) and moves focus to 
 kept. A comma list with spaces after commas is accepted as typed. Any other refusal on `ple` (the manager's
 whole-section check) is shown the same way. 409 and the rest as the page already does for a text key.
 
-**101.6** The field is switched off with the rest of the card's fields while a save runs or the session has
-ended (`FieldsOff`), as its neighbours.
+**101.6** While a save runs the field is switched off (`disabled`), so the text cannot change under the request. The page's other fields are not switched off during a save (`FieldsOff` follows only the engine being unavailable), so this is the one field that is, on purpose (as coded in `PleField`). Ended session and the rest as the page does for a text key.
 
 ## 3. Accessibility and 320 px
 

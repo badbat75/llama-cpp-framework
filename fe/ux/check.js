@@ -2856,7 +2856,7 @@ const STATES = [
   },
   {
     // Brief 100 (M36b review): the model's own MTP head checked at arrival, the
-    // Draft group on, and a long `ple` row; a refused save focuses the radio.
+    // Draft group on, and the `ple` field; a refused save focuses the radio.
     name: 'model-profile-mtp-head',
     set: 'session=admin&draft=mtp&mtp=1&ple=1&draftput=model-profile-bad-source',
     narrowHeight: 568,
@@ -2868,7 +2868,7 @@ const STATES = [
         then: `main fieldset:has(> legend :text-is("Draft model")) input[type="radio"]:checked`,
       },
       { wait: `main p.after-radios:has-text("${(S['draft-mtp-hint'] ?? 'draft-mtp-hint').slice(0, 30)}")` },
-      { wait: `main dt:has-text("${S['model-profile-ple'] ?? 'model-profile-ple'}")` },
+      { wait: 'main input#model-profile-ple-control' },
     ],
   },
   {

@@ -1308,10 +1308,10 @@ export const EN: Record<string, string> = {
     'Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.',
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
-  // Brief 100, section 3: the read-only `ple` row and the intro that names it.
+  // Brief 101 (101.1): `ple` is a plain text field in the Assets card; its label and hint.
   'model-profile-ple': 'Per-layer n-gram table',
-  'model-profile-assets-read-only-ple':
-    'The Project URL and the Per-layer n-gram table cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
+  'model-profile-ple-hint':
+    "Optional. Extra GGUF files for the model, such as a per-layer n-gram table, separated by commas (llama.cpp's --ple). The paths are not checked here.",
   'model-profile-assets-read-only':
     'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.',
   'api-model-profile-projector-off':

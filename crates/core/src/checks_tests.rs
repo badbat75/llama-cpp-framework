@@ -3854,18 +3854,18 @@ fn b94_5_the_share_out_of_range_text_names_the_key_and_the_value() {
 /// PLE1 1: `ple` is a file key that stays in the model profile, off the web
 /// (read-only there until a control enables it), and is not an entry key.
 #[test]
-fn ple1_1_ple_is_a_stay_file_key_off_the_web() {
+fn ple1_1_ple_is_a_stay_file_key_on_the_web() {
     assert!(
         MODEL_PROFILE_STAY_KEYS.contains(&"ple"),
         "ple is not a stay key"
     );
     assert!(
-        MODEL_PROFILE_KEYS_NOT_ON_WEB.contains(&"ple"),
-        "ple is not listed as off the web"
+        WEB_MODEL_PROFILE_KEYS.contains(&"ple"),
+        "ple is not a web key (brief 101, section 4)"
     );
     assert!(
-        !WEB_MODEL_PROFILE_KEYS.contains(&"ple"),
-        "ple is still a web key"
+        !MODEL_PROFILE_KEYS_NOT_ON_WEB.contains(&"ple"),
+        "ple is still listed as off the web"
     );
     assert!(!PLACEMENT_KEYS.contains(&"ple"), "ple moved to the entry");
 }

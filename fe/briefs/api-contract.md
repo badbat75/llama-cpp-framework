@@ -659,6 +659,11 @@ The answers come in this order: 401 `session-required`; 413 `payload-too-large`;
 then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404; the revision
 (409); the write (409, 422 from the manager's checks, 403, 504, 502); 200.
 
+- **Proposed, brief 101** (`ple`, fe/briefs/101-ple-editable.md, section 4): `ple` moves from
+  `MODEL_PROFILE_KEYS_NOT_ON_WEB` to `WEB_MODEL_PROFILE_KEYS`. The value is written as sent, trimmed of
+  spaces and tabs at both ends (no split, no re-join, no path check); `null` removes the `ple` line; an empty
+  value (blank after trimming) is 400 `model-profiles-malformed`; `;` or `#` is 422 `comment-markers` with
+  `field` `ple`, answered by the bff with no manager call. No manager change.
 - **Edited in place, not re-rendered.** Only the changed keys' lines are written; an edited line is
   rewritten whole (`key = value`), so an inline comment on that line is lost; a line that already
   spells the key and holds the value is left byte for byte. Every other line of both files stays
@@ -674,7 +679,7 @@ then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404
   `spec-type` (Assets, until 2i), `n-cpu-moe`, `moe-cache-mib` (MoE, until 2g), `device`,
   `split-mode`, `tensor-split` (GPU distribution, until 2f), `override-tensor` (Tensor placement,
   until 2j). **From bff slice G1** `device`, `split-mode` and `tensor-split` move to the
-  accepted list (68 keys, seven left out), for the GPU distribution card (`fe/briefs/14-gpu-distribution.md`); `n-cpu-moe` (0 to 4096) from L3 (4cfa909) and `override-tensor` from J1 (6570557): 70 keys, five left out. From M3b (b1e52c8) the model's source joins it, `model`, `hf-repo` and `hf-file`: **73** keys, four left out (`mmproj`, `model-draft`, `spec-type`, `moe-cache-mib`). A slice that makes one editable moves it to the list in the same commit. From brief 94 (49f6f740) `moe-cache-cpu-share` is in `MODEL_PROFILE_KEYS_NOT_ON_WEB` too, beside `moe-cache-mib`: a model profile save carrying it is 400, and it is a placement key, written only by the entry route (`PUT /api/profiles/instance/{p}/models/{m}`, below). Brief 95 edits `moe-cache-mib` on the entry page; it stays in this list, so a model profile save carrying it is still 400. **Body keys
+  accepted list (68 keys, seven left out), for the GPU distribution card (`fe/briefs/14-gpu-distribution.md`); `n-cpu-moe` (0 to 4096) from L3 (4cfa909) and `override-tensor` from J1 (6570557): 70 keys, five left out. From M3b (b1e52c8) the model's source joins it, `model`, `hf-repo` and `hf-file`: **73** keys, four left out (`mmproj`, `model-draft`, `spec-type`, `moe-cache-mib`). A slice that makes one editable moves it to the list in the same commit. From brief 101 `ple` joins the accepted list (`checks::WEB_MODEL_PROFILE_KEYS`, 80 keys in the file now, two left out: `moe-cache-mib` and `moe-cache-cpu-share`; the counts above before this are the ones of their own slices). From brief 94 (49f6f740) `moe-cache-cpu-share` is in `MODEL_PROFILE_KEYS_NOT_ON_WEB` too, beside `moe-cache-mib`: a model profile save carrying it is 400, and it is a placement key, written only by the entry route (`PUT /api/profiles/instance/{p}/models/{m}`, below). Brief 95 edits `moe-cache-mib` on the entry page; it stays in this list, so a model profile save carrying it is still 400. **Body keys
   match in exact case** (`CTX-SIZE` is 400): the fe sends each key as 02e's tables spell it.
 - **The source is checked by the bff, before the write** (M3b, b1e52c8), on the section as the save
   leaves it, and only where the body changed it: exactly one of `model` and `hf-repo`, and `hf-file`

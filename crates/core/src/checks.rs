@@ -547,6 +547,8 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
     "no-mmproj",
     "model-draft",
     "hf-repo-draft",
+    // The extra GGUF shards (llama.cpp `--ple`): one text field of the Assets card.
+    "ple",
     // Resource and context card.
     "ctx-size",
     "parallel",
@@ -641,8 +643,6 @@ pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
     // The MoE keys: entry keys, edited on the configuration page.
     "moe-cache-mib",
     "moe-cache-cpu-share",
-    // The extra GGUF shards (llama.cpp `--ple`): read-only on the web for now.
-    "ple",
 ];
 
 /// The model profile keys that MOVE into the instance profile's entry

@@ -47,11 +47,6 @@ const FILE = 'A model file'
 const MTP = "The model's own MTP head"
 const HINT =
   'Uses the draft layers built into the model file, so no separate drafter file is needed. It is not always faster than no drafter: compare the speed with and without it.'
-const PLE = 'Per-layer n-gram table'
-const PLE_VALUE = 'qwen/Qwen3-27B-00002-of-00002.gguf, qwen/aux-table.gguf'
-const INTRO_PLE =
-  'The Project URL and the Per-layer n-gram table cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above, and the N-gram drafters follow the boxes beside their names under Speculative decoding.'
-
 /** The model-info answer of a good file: `mtpHeads` is the file's heads. */
 function info(mtpHeads: unknown): ModelInfo {
   return {
@@ -531,63 +526,6 @@ test('100.11: with the MTP radio checked, the Speculative card Draft n-max, n-mi
     expect(el, `${label}: its control is on the page`).toBeDefined()
     expect(el!.disabled, `${label} open`).toBe(false)
   }
-})
-
-// ── 100.12 to 100.14: the read-only ple row ──────────────────────────────
-
-test('100.13: a profile with an empty ple, or only spaces in it, shows no ple row', async () => {
-  for (const ple of ['', '   ']) {
-    const { main } = await page({ ple })
-    expect(assetValue(PLE), `ple ${JSON.stringify(ple)}: no row`).toBeNull()
-    void main
-    cleanup()
-    startAt('')
-  }
-})
-
-test('100.13: a profile with no ple key shows no ple row, and the intro keeps its original text', async () => {
-  const { main } = await page()
-  expect(assetValue(PLE), 'no row').toBeNull()
-  expect(
-    main.querySelector('.assets-card > .intro')?.textContent,
-    'the original intro',
-  ).toBe(en('model-profile-assets-read-only'))
-})
-
-test('100.12: a held ple shows a read-only row after the N-gram drafters row, holding the value as a path', async () => {
-  const { main } = await page({ ple: PLE_VALUE })
-  expect(assetValue(PLE), 'the row holds the value').toBe(PLE_VALUE)
-  const labels = Array.from(body().querySelectorAll('dt')).map(
-    (d) => d.textContent,
-  )
-  expect(labels.indexOf(PLE), 'after the N-gram drafters row').toBe(
-    labels.indexOf('N-gram drafters') + 1,
-  )
-  void main
-})
-
-test('100.13: the ple row has no control, and Save never sends ple', async () => {
-  const { bff, main } = await page({ ple: PLE_VALUE, 'spec-type': 'ngram-mod' })
-  const dt = Array.from(body().querySelectorAll('dt')).find(
-    (d) => d.textContent === PLE,
-  )
-  expect(dt, 'the row is on the page').toBeDefined()
-  expect(
-    dt!.nextElementSibling?.querySelectorAll('input,select,textarea,button')
-      .length,
-    'no control in the row',
-  ).toBe(0)
-  fireEvent.click(radio(MTP)!)
-  await save(main, bff)
-  expect('ple' in sentValues(bff), 'ple is not sent').toBe(false)
-})
-
-test('100.14: with a held ple, the intro names the Per-layer n-gram table too', async () => {
-  const { main } = await page({ ple: PLE_VALUE })
-  expect(
-    main.querySelector('.assets-card > .intro')?.textContent,
-    'the intro with the ple row',
-  ).toBe(INTRO_PLE)
 })
 
 // ── Review pins: Reload, and a repo-held draft ───────────────────────────

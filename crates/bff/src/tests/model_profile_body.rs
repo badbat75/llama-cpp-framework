@@ -408,6 +408,26 @@ fn model_profile_body_saves_n_cpu_moe() {
     }
 }
 
+/// 101.9 of "`ple` as a plain text field" (brief 101): `ple` is the web's to write,
+/// so a body carrying the list rewrites its one line of `[main]` as sent, commas
+/// and spaces unchanged, and the body's `null` removes it.
+#[test]
+fn model_profile_body_saves_ple_as_sent() {
+    let file_text = "; the presets\n[main]\nple=old\n";
+    let out = text_of(
+        &body(Some(REV), &[("ple", Some("qwen/a.gguf, qwen/b.gguf"))]),
+        file_text,
+        "main",
+        REV,
+    );
+    assert_eq!(
+        out,
+        "; the presets\n[main]\nple = qwen/a.gguf, qwen/b.gguf\n"
+    );
+    let out = text_of(&body(Some(REV), &[("ple", None)]), file_text, "main", REV);
+    assert_eq!(out, "; the presets\n[main]\n");
+}
+
 #[test]
 fn model_profile_body_key_in_another_case_is_malformed() {
     for nl in ["\n", "\r\n"] {

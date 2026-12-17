@@ -1191,7 +1191,7 @@ profile page (`fe/briefs/14-gpu-distribution.md`); `n-cpu-moe` at 4cfa909 (L3, a
 integer 0 to 4096, `checks::MODEL_PROFILE_INT_KEYS`) and `override-tensor` at 6570557 (J1). The model's
 source, `model`, `hf-repo` and `hf-file`, joined at b1e52c8 (M3b, [below](#the-source-a-save-carries)).
 `mmproj` and `model-draft` joined at 8f0fb69e (38K), `hf-repo-draft` with them, and `mmproj-url`, `no-mmproj`
-and `spec-type` at d00f28c7 (19c-K1). Only `moe-cache-mib` and, since brief 94 (49f6f740), `moe-cache-cpu-share` are still refused
+and `spec-type` at d00f28c7 (19c-K1). `ple` joined at brief 101 (a plain text field of the Assets card). Only `moe-cache-mib` and, since brief 94 (49f6f740), `moe-cache-cpu-share` are still refused
 (`checks::MODEL_PROFILE_KEYS_NOT_ON_WEB`: both are entry keys, the cache edited on the entry page since brief 95); the repo assets are checked [below](#the-source-a-save-carries). The page sends no placement key (`checks::PLACEMENT_KEYS`) since IP5
 (0d855368): it owns none of them ([above](#the-model-profile-page)), and a body that carried one is refused by
 the manager on a tree its migration has written (`checks::model_profile_placement`, run at the write in

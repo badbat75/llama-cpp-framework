@@ -5138,3 +5138,101 @@ async fn cm4b_a_save_with_a_model_file_is_unchanged_and_fetches_nothing() {
     rep.assert_saved(&rev(MODELS, ON_MODEL_LISTED, ALPHA), &[], &[]);
     assert!(app.hf_asked().is_empty(), "{:?}", app.hf_asked());
 }
+
+// ── `ple` on the web (brief 101, PLE2, section 4: 101.9) ─────────────────────
+//
+// The key moves from `checks::MODEL_PROFILE_KEYS_NOT_ON_WEB` to
+// `WEB_MODEL_PROFILE_KEYS`: the save writes a string as sent (no split, no
+// re-join, no path check), `null` removes the line, a value empty after trimming
+// is 400, and `;` or `#` is 422 `comment-markers` with `field` `ple`, refused by
+// the bff with no manager call. Today `ple` is in the NOT_ON_WEB list, so each
+// test below is red at its first save with 400 (the key is not on the web).
+
+/// `FILE_ON` with `ple` set in `[alpha]`, after its last real line, as `ON_NCPU`
+/// does for `n-cpu-moe`.
+const ON_PLE: &str = "\
+; The presets llama-server is offered (--models-preset).\r\n\
+[alpha]\r\n\
+model = C:\\Models\\alpha.gguf\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+n-gpu-layers = 99\r\n\
+ple = qwen/a.gguf, qwen/b.gguf\r\n\
+\r\n\
+[Qwen]\r\n\
+model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
+load-on-startup = 1\r\n\
+temp = 0.7\r\n\
+";
+
+/// 101.9: the save accepts `ple` and writes the string as sent: the line lands
+/// in `[alpha]` with the list as typed, commas and spaces unchanged.
+#[tokio::test]
+async fn ple_101_9_save_writes_the_list_as_sent() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(ALPHA, json!({ "ple": "qwen/a.gguf, qwen/b.gguf" }))
+        .await
+        .assert_saved(&rev(MODELS, ON_PLE, ALPHA), &[], &[]);
+    assert_eq!(
+        app.file_text(MODELS).as_deref(),
+        Some(ON_PLE),
+        "the line lands inside [alpha], the list as sent"
+    );
+}
+
+/// 101.9: `null` removes the `ple` line of the section and nothing else moves.
+#[tokio::test]
+async fn ple_101_9_null_clears_the_line() {
+    let app = app_holding(ON_PLE, FILE_OFF);
+    app.save_on_revision(ALPHA, &rev(MODELS, ON_PLE, ALPHA), json!({ "ple": null }))
+        .await
+        .assert_saved(&rev(MODELS, FILE_ON, ALPHA), &[], &[]);
+    assert_eq!(
+        app.file_text(MODELS).as_deref(),
+        Some(FILE_ON),
+        "the ple line is gone, the rest is as it was"
+    );
+}
+
+/// 101.9: an empty string (blank after trimming) is 400 and reaches no manager.
+/// The first save is the positive control: a `ple` the bff accepts is 200, so
+/// the 400 below is the empty value's refusal and not the key's.
+#[tokio::test]
+async fn ple_101_9_empty_string_is_400_and_reaches_no_manager() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(ALPHA, json!({ "ple": "qwen/a.gguf, qwen/b.gguf" }))
+        .await
+        .assert_saved(&rev(MODELS, ON_PLE, ALPHA), &[], &[]);
+    let app = app_holding(FILE_ON, FILE_OFF);
+    for blank in ["", " \t "] {
+        let rep = app.save_on(ALPHA, json!({ "ple": blank })).await;
+        rep.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed");
+    }
+    assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
+    assert!(app.no_write_asked(), "nothing written");
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// 101.9: `;` or `#` in `ple` is 422 `comment-markers` with `field` `ple`, the
+/// bff refuses it with no manager call and no write. Positive control first: a
+/// clean list is accepted, so the 422 is the marker's refusal.
+#[tokio::test]
+async fn ple_101_9_comment_marker_is_422_with_field_ple() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(ALPHA, json!({ "ple": "qwen/a.gguf, qwen/b.gguf" }))
+        .await
+        .assert_saved(&rev(MODELS, ON_PLE, ALPHA), &[], &[]);
+    let app = app_holding(FILE_ON, FILE_OFF);
+    for value in ["qwen/a.gguf; note", "qwen/a.gguf # note"] {
+        let rep = app.save_on(ALPHA, json!({ "ple": value })).await;
+        rep.assert_refused("comment-markers", &["ple"], "ple");
+    }
+    assert_eq!(
+        app.connects.load(Ordering::SeqCst),
+        0,
+        "the bff answers this itself: {:?}",
+        app.calls()
+    );
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+    assert!(app.no_write_asked(), "nothing written");
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}

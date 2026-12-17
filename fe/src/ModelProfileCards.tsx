@@ -1681,9 +1681,25 @@ export function pageNumberRows(): NumberRow[] {
 
 /** The text rows the form edits (2h.5's 166), in the page's order. */
 export function pageTextRows(): TextRow[] {
-  return pageFieldRows().filter(
-    (one): one is TextRow => one.kind === 'text' && one.editable === true,
-  )
+  return [
+    pleRow(),
+    ...pageFieldRows().filter(
+      (one): one is TextRow => one.kind === 'text' && one.editable === true,
+    ),
+  ]
+}
+
+/** Brief 101 (101.1 to 101.9): `ple`, the one text field of the Assets card. The page draws
+ * it there, not in a card, and it is an editable text row like the others: the save sends it,
+ * the changed mark follows it, and the field's refusal lands on it. */
+export function pleRow(): TextRow {
+  return {
+    kind: 'text',
+    key: 'ple',
+    label: t('model-profile-ple'),
+    hint: t('model-profile-ple-hint'),
+    editable: true,
+  }
 }
 
 /** The rows the save checks (157, 166, and 2h.8's 185 for a checkbox whose
@@ -1694,7 +1710,7 @@ export function pageTextRows(): TextRow[] {
  * checked by the entry that shows it, and a failure marks no control the page
  * does not draw. */
 export function checkRows(): (NumberRow | TextRow | CheckboxRow)[] {
-  return rowsOf(pageCards()).filter(
+  return [pleRow(), ...rowsOf(pageCards())].filter(
     (one): one is NumberRow | TextRow | CheckboxRow =>
       (one.kind === 'number' ||
         one.kind === 'text' ||

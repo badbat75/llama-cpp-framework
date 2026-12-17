@@ -55,7 +55,14 @@ import {
   useDeleteFiles,
   type DeletedFiles,
 } from './DeleteFiles.tsx'
-import { ChangedText, FieldsOff, type ElsewhereProp } from './Field.tsx'
+import {
+  ChangedText,
+  FieldError,
+  FieldsOff,
+  fieldClass,
+  useFieldsOff,
+  type ElsewhereProp,
+} from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import StrataModelForm from './StrataModelForm.tsx'
@@ -109,6 +116,7 @@ import ModelProfileCards, {
   ngramBoxKeyOf,
   deviceSend,
   deviceState,
+  fieldId,
   fieldPlace,
   numberError,
   numberSend,
@@ -209,6 +217,15 @@ type Answer =
     }
   | 'signed-out'
   | 'revoked'
+
+/** Brief 101 (101.2): the `ple` the page holds is the file's list trimmed of spaces and tabs, at
+ * arrival, so the field, the changed mark and the save compare the same text. */
+function trimmedPle(doc: ModelProfileDoc): ModelProfileDoc {
+  const ple = doc.values['ple']
+  return ple === undefined
+    ? doc
+    : { ...doc, values: { ...doc.values, ple: ple.trim() } }
+}
 
 function isModelProfileDoc(value: unknown): value is ModelProfileDoc {
   return (
@@ -316,21 +333,68 @@ function AssetItem(row: AssetRow) {
 function assetRows(doc: ModelProfileDoc): AssetRow[] {
   const values = doc.values
   const specType = values['spec-type'] ?? ''
-  const rows = [
+  return [
     { label: t('model-profile-engine'), value: engineOption(doc), path: false },
     pathRow(t('model-profile-project-url'), doc.projectUrl ?? ''),
     pathRow(t('model-profile-drafter'), specTypeDrafter(specType)),
     pathRow(t('model-profile-ngram-drafters'), specTypeNgrams(specType)),
   ]
-  // 100.12, 100.13: the read-only per-layer table, only when the file holds one.
-  const ple = pleOf(doc)
-  if (ple !== '') rows.push(pathRow(t('model-profile-ple'), ple))
-  return rows
 }
 
-/** The `ple` the profile holds, trimmed: '' when it holds none (brief 100). */
-function pleOf(doc: ModelProfileDoc): string {
-  return (doc.values['ple'] ?? '').trim()
+/** Brief 101 (101.1 to 101.8): `ple`, one plain text field of the Assets card: its label,
+ * its hint always shown under it and named by the input, the changed mark and a refusal's
+ * text. The save and the check read it as an editable text row (`pleRow`). */
+function PleField({
+  off,
+  value,
+  changed,
+  error,
+  onEdit,
+}: {
+  /** The save runs: the field is off until it answers (101.6). */
+  off: boolean
+  value: string
+  changed: boolean
+  error: string | undefined
+  onEdit: (text: string) => void
+}) {
+  const disabled = useFieldsOff(off)
+  const id = fieldId('ple')
+  const described = [
+    `${id}-hint`,
+    error === undefined ? undefined : `${id}-error`,
+    changed ? `${id}-changed` : undefined,
+  ]
+    .filter((one) => one !== undefined)
+    .join(' ')
+  return (
+    <div className={fieldClass(changed)}>
+      <div className="field-label">
+        <label htmlFor={`${id}-control`}>{t('model-profile-ple')}</label>
+      </div>
+      <div className="field-control">
+        <input
+          id={`${id}-control`}
+          type="text"
+          className="mono"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          value={value}
+          disabled={disabled}
+          aria-invalid={error === undefined ? undefined : true}
+          aria-describedby={described}
+          onChange={(e) => onEdit(e.target.value)}
+        />
+      </div>
+      <p className="muted" id={`${id}-hint`}>
+        {t('model-profile-ple-hint')}
+      </p>
+      {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
+      {changed && <ChangedText id={id} />}
+    </div>
+  )
 }
 
 /** The tags a document carries (31 A.4): a list of strings, else none. */
@@ -402,7 +466,7 @@ async function readModelProfile(id: string): Promise<Answer> {
       }
     }
     return isModelProfileDoc(reply.body)
-      ? { doc: reply.body }
+      ? { doc: trimmedPle(reply.body) }
       : { error: 'failed' }
   } catch {
     return { error: 'failed' }
@@ -1318,7 +1382,8 @@ function Content({
   )
   /** Opens the card holding a field before the focus goes to it (23 K.6). */
   function reveal(key: string) {
-    const card = cardIdOfKey(pageCards(), key)
+    // Brief 101: the Assets card holds `ple`, which no card of the table has.
+    const card = key === 'ple' ? 'assets' : cardIdOfKey(pageCards(), key)
     if (card !== undefined) memory.open(card)
   }
   // The field a save refusal marked (142).
@@ -2867,7 +2932,10 @@ function Content({
                   <span>{t('model-profile-assets')}</span>
                   <ChangedCount
                     count={
-                      (pickerDirty || anyPickerDirty || otherPending) &&
+                      (pickerDirty ||
+                        anyPickerDirty ||
+                        otherPending ||
+                        'ple' in changes) &&
                       !memory.isOpen('assets')
                         ? 1
                         : 0
@@ -2880,11 +2948,7 @@ function Content({
               </h3>
               {/* The read-only note of 195 stays outside the body: a closed card
               hides the rows, not the words that say why. */}
-              <p className="intro">
-                {pleOf(doc) !== ''
-                  ? t('model-profile-assets-read-only-ple')
-                  : t('model-profile-assets-read-only')}
-              </p>
+              <p className="intro">{t('model-profile-assets-read-only')}</p>
               <div
                 id="model-profile-assets-body"
                 hidden={!memory.isOpen('assets')}
@@ -2986,6 +3050,13 @@ function Content({
                     askSignIn.open()
                   }}
                   openSignIn={() => askSignIn.open()}
+                />
+                <PleField
+                  off={phase === 'saving'}
+                  value={draft['ple'] ?? ''}
+                  changed={'ple' in changes}
+                  error={fields.errors['ple']}
+                  onEdit={(text) => edit('ple', text)}
                 />
                 <dl className="assets">
                   {assetRows(assetDoc).slice(1).map(AssetItem)}

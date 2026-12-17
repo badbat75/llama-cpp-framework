@@ -129,15 +129,13 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
   ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
   `can_start` false and nothing missing. The card says it cannot start; whether to tell why is the designer's call.
 
-### 37. `ple` editable in the web UI (user, 2026-12-17)
+### 37. The brief 101 designer's advice on the `ple` field, waiting the user's ruling (designer, 2026-12-17)
 
-PLE1 made `ple` (llama.cpp's --ple / --shard, a comma list of GGUF shards) a model file key, read-only on the
-web. The user wants to set it from the page, since one engram (per-layer n-gram) table can serve several
-quantizations of the same model (e.g. `ukisai/Swift-Qwen4-35B-A3B-GGUF`'s `engram/` IQ4_NL, Q5_1, Q8_0 tables
-beside the quant files, whose second split bundles one). The user narrowed it (2026-12-17: "attiva solo ple e
-basta per ora"): one text field on the model profile page, no file picker, no shared-folder logic, no download;
-brief 101 (fe/briefs/101-ple-editable.md). Done when a profile saves and clears `ple` from the page, pinned by
-tests.
+Brief 101 made `ple` one text field on the model profile page (done). The designer's review advises, beyond the
+brief: (1) a long path is cut at the field's right edge, so the file name, the part that tells shards apart, is
+never seen: a two-row growing textarea, or the paths listed wrapped under the field, one per comma part; (2) a
+shorter hint (4 lines at 1280 px, 6 at 320); (3) a Browse button, as MMProj and Draft model have. Done when the user
+has ruled and the slices he keeps are done.
 
 ### 38. The UX check's six standing failures (designer, 2026-12-17)
 

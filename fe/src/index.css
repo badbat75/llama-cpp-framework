@@ -2566,6 +2566,12 @@ p[role='status']:has(+ dl.assets),
   margin-bottom: var(--space-3);
 }
 
+/* The field before the Assets list (brief 101, PleField) keeps no bottom padding:
+   the list's own top margin is the one --space-3 between them (24 px in all). */
+.field:has(+ dl.assets) {
+  padding-bottom: 0;
+}
+
 /* A picker's Repo file list names its clash or error with the room a radio
    list gives its last line (40 F.16). */
 .source-picker fieldset.hf-quants > .field-error {
