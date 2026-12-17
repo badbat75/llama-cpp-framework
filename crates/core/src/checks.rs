@@ -151,6 +151,7 @@ pub const KEYS: &[&str] = &[
     "strata-instance-profile-unknown",
     "strata-files-missing",
     "strata-discard-unsafe",
+    "strata-expert-profile-save-twice",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -381,6 +382,7 @@ impl Refusal {
             "strata-instance-profile-unknown" => {
                 strings::fill("strata-instance-profile-unknown", &[&v(0)])
             }
+            "strata-expert-profile-save-twice" => strings::t("strata-expert-profile-save-twice"),
             other => other.to_string(),
         }
     }

@@ -1855,3 +1855,281 @@ fn s7m1_20_an_unchanged_section_with_a_repeated_key_still_stops_the_save() {
         vec!["a1b2c3d4".to_string(), "top-k".to_string()]
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// S8a (`ARCHITECTURE.md`, "Import of a `strata.conf`", (9) decision 6 and the S8a slice): the two
+// Shadow keys `ple-io` and `expert-profile-learn`, their values, their render and the refusal
+// `strata-expert-profile-save-twice`.
+// ---------------------------------------------------------------------------------------------
+
+/// The arguments of a render, in order.
+fn args_of(text: &str) -> Vec<String> {
+    json_of(text)["args"]
+        .as_array()
+        .expect("args is an array")
+        .iter()
+        .map(|arg| arg.as_str().expect("an argument is text").to_string())
+        .collect()
+}
+
+/// The value written after `flag` in a render's args, `None` when the flag is absent.
+fn value_after(text: &str, flag: &str) -> Option<String> {
+    let args = args_of(text);
+    let at = args.iter().position(|arg| arg == flag)?;
+    Some(args[at + 1].clone())
+}
+
+/// The render of the Swift fixture with `expert-profile-learn = learn`. The state folder exists,
+/// as it does on a running instance, so the save path can be checked.
+fn render_learn(
+    root: &Path,
+    profile: &BTreeMap<String, String>,
+    shadow_extra: &[(&str, &str)],
+) -> Result<String, crate::checks::Refusal> {
+    std::fs::create_dir_all(root.join("state")).expect("state folder");
+    let install = install_tree(root, "hip");
+    let mut shadow = swift_shadow();
+    for (key, value) in shadow_extra {
+        shadow.insert(key.to_string(), value.to_string());
+    }
+    render_with(
+        root,
+        &install,
+        SERVER,
+        &["hip"],
+        profile,
+        &shadow,
+        "swift-profile",
+    )
+}
+
+/// The state file the learn writes and reads: `state/<id>/expert-profile.bin`, here `state/`.
+fn learn_file(root: &Path) -> String {
+    root.join("state")
+        .join("expert-profile.bin")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// S8a.1: a `ple-io` value the engine does not take is refused, and the refusal names the key.
+#[test]
+fn s8a_1_an_unknown_ple_io_value_is_refused_by_name() {
+    let refusal = check_shadow_value("ple-io", "fast").expect_err("ple-io = fast is refused");
+    assert_eq!(refusal.key, "not-one-of");
+    assert_eq!(refusal.values[0], "ple-io", "the key is named");
+}
+
+/// S8a.2: `ple-io` is a Shadow key, and `direct`, `mmap` and `ram` are its values (section (9)'s
+/// list of S8a: `ple-io` takes these three).
+#[test]
+fn s8a_2_ple_io_is_a_shadow_key_taking_direct_mmap_or_ram() {
+    assert!(check_shadow_key("ple-io").is_ok(), "ple-io is a Shadow key");
+    for value in ["direct", "mmap", "ram"] {
+        assert!(
+            check_shadow_value("ple-io", value).is_ok(),
+            "ple-io = {value} is accepted"
+        );
+    }
+}
+
+/// S8a.3: an `expert-profile-learn` value other than `on` or `off` is refused, naming the key.
+#[test]
+fn s8a_3_an_expert_profile_learn_value_other_than_on_or_off_is_refused_by_name() {
+    for value in ["yes", "true", ""] {
+        let refusal = check_shadow_value("expert-profile-learn", value)
+            .expect_err("a learn value outside on and off is refused");
+        assert_eq!(refusal.key, "not-one-of", "the value `{value}`");
+        assert_eq!(
+            refusal.values[0], "expert-profile-learn",
+            "the key is named"
+        );
+    }
+}
+
+/// S8a.4: `expert-profile-learn` is a Shadow key, and `on` and `off` are its values.
+#[test]
+fn s8a_4_expert_profile_learn_is_a_shadow_key_taking_on_or_off() {
+    assert!(
+        check_shadow_key("expert-profile-learn").is_ok(),
+        "expert-profile-learn is a Shadow key"
+    );
+    for value in ["on", "off"] {
+        assert!(
+            check_shadow_value("expert-profile-learn", value).is_ok(),
+            "expert-profile-learn = {value} is accepted"
+        );
+    }
+}
+
+/// S8a.5: learning on with a model profile that also sets `expert-profile-save` is refused at the
+/// render, as `strata-expert-profile-save-twice`: two writers of one learnt file.
+#[test]
+fn s8a_5_learning_on_with_a_model_expert_profile_save_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile-save".to_string(),
+        root.path()
+            .join("state/saved.bin")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let refusal = render_learn(root.path(), &profile, &[("expert-profile-learn", "on")])
+        .expect_err("learning on beside a model save is refused");
+    assert_eq!(refusal.key, "strata-expert-profile-save-twice");
+}
+
+/// S8a.6 (guard): with `expert-profile-learn` unset (off), a model profile's `expert-profile-save`
+/// renders as before, so the refusal of S8a.5 applies only when learning is on.
+#[test]
+fn s8a_6_guard_learning_off_keeps_a_model_expert_profile_save() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let saved = root
+        .path()
+        .join("state/saved.bin")
+        .to_string_lossy()
+        .into_owned();
+    let mut profile = swift_profile();
+    profile.insert("expert-profile-save".to_string(), saved.clone());
+    // No `expert-profile-learn` key: learning is off by default.
+    let text = render_learn(root.path(), &profile, &[]).expect("learning off renders");
+    assert_eq!(value_after(&text, "--expert-profile-save"), Some(saved));
+}
+
+/// S8a.7: `ple-io = direct` renders `--ple-io direct` after `--conversation-cache-slots`.
+#[test]
+fn s8a_7_ple_io_direct_renders_after_the_conversation_cache_slots() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let text = render_learn(
+        root.path(),
+        &swift_profile(),
+        &[("conversation-cache-slots", "4"), ("ple-io", "direct")],
+    )
+    .expect("the render");
+    let args = args_of(&text);
+    assert!(
+        args.ends_with(&[
+            "--conversation-cache-slots".to_string(),
+            "4".to_string(),
+            "--ple-io".to_string(),
+            "direct".to_string(),
+        ]),
+        "the args end with the slots then ple-io: {args:?}"
+    );
+}
+
+/// S8a.8: learning on with no state file renders the save into `state/expert-profile.bin` and
+/// keeps the model's `expert-profile` as the seed.
+#[test]
+fn s8a_8_learning_on_without_a_state_file_saves_there_and_keeps_the_seed() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let text =
+        render_learn(root.path(), &profile, &[("expert-profile-learn", "on")]).expect("the render");
+    assert_eq!(
+        value_after(&text, "--expert-profile-save"),
+        Some(learn_file(root.path()))
+    );
+    assert_eq!(
+        value_after(&text, "--expert-profile"),
+        Some("/models/swift/seed.bin".to_string()),
+        "the seed stays while the state file is missing"
+    );
+}
+
+/// S8a.9: learning on with a regular file at `state/expert-profile.bin` passes that file back as
+/// `--expert-profile`, in place of the seed.
+#[test]
+fn s8a_9_learning_on_with_a_state_file_seeds_from_it() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(root.path().join("state")).expect("state folder");
+    std::fs::write(learn_file(root.path()), "learnt").expect("the learnt file");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let text =
+        render_learn(root.path(), &profile, &[("expert-profile-learn", "on")]).expect("the render");
+    assert_eq!(
+        value_after(&text, "--expert-profile"),
+        Some(learn_file(root.path())),
+        "the learnt file is the seed"
+    );
+    assert_eq!(
+        value_after(&text, "--expert-profile-save"),
+        Some(learn_file(root.path()))
+    );
+}
+
+/// S8a.10: a symlink at `state/expert-profile.bin` is refused at the render (`strata-write-path`),
+/// fail closed: the engine writes the learnt file through it as `private-ai`, so a link there would
+/// redirect that write. (No `pai` member can plant it: `state/<id>` is under `/var/lib/private-ai`,
+/// 0751 `private-ai`; the check is for the path itself.)
+#[cfg(unix)]
+#[test]
+fn s8a_10_learning_on_with_a_symlink_state_file_is_refused() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(root.path().join("state")).expect("state folder");
+    let outside = root.path().join("outside.bin");
+    std::fs::write(&outside, "elsewhere").expect("the target");
+    std::os::unix::fs::symlink(&outside, learn_file(root.path())).expect("the planted link");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let refusal = render_learn(root.path(), &profile, &[("expert-profile-learn", "on")])
+        .expect_err("a symlink at the learn file is refused");
+    assert_eq!(refusal.key, "strata-write-path");
+}
+
+/// S8a.12: a directory at `state/expert-profile.bin` is not a regular file, so it is no state file:
+/// the model's seed stays and the save goes to the learn path. (`check_write_path` refuses only a
+/// symlink, a relative path, `..` or a path outside the folders; a directory passes it.)
+#[test]
+fn s8a_12_learning_on_with_a_directory_at_the_state_file_seeds_from_the_model() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(learn_file(root.path())).expect("a directory at the learn path");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let text =
+        render_learn(root.path(), &profile, &[("expert-profile-learn", "on")]).expect("the render");
+    assert_eq!(
+        value_after(&text, "--expert-profile"),
+        Some("/models/swift/seed.bin".to_string()),
+        "a directory is no state file, the seed stays"
+    );
+    assert_eq!(
+        value_after(&text, "--expert-profile-save"),
+        Some(learn_file(root.path()))
+    );
+}
+
+/// S8a.11: with learning off the state file is ignored: `--expert-profile` is the seed and no
+/// save flag is written.
+#[test]
+fn s8a_11_learning_off_ignores_the_state_file() {
+    let root = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(root.path().join("state")).expect("state folder");
+    std::fs::write(learn_file(root.path()), "learnt").expect("the learnt file");
+    let mut profile = swift_profile();
+    profile.insert(
+        "expert-profile".to_string(),
+        "/models/swift/seed.bin".to_string(),
+    );
+    let text = render_learn(root.path(), &profile, &[("expert-profile-learn", "off")])
+        .expect("the render");
+    assert_eq!(
+        value_after(&text, "--expert-profile"),
+        Some("/models/swift/seed.bin".to_string())
+    );
+    assert_eq!(value_after(&text, "--expert-profile-save"), None);
+}

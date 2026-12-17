@@ -66,7 +66,7 @@ const MODEL_KEYS: [&str; 21] = [
 
 /// The keys a Strata Shadow (an entry of the instance profile) may name. `same-as` is the reserved
 /// name key of the original model profile; the render never writes it.
-const SHADOW_KEYS: [&str; 17] = [
+const SHADOW_KEYS: [&str; 19] = [
     "display-name",
     "same-as",
     "gpu",
@@ -84,6 +84,8 @@ const SHADOW_KEYS: [&str; 17] = [
     "replicas",
     "adapt-every",
     "adapt-swaps",
+    "ple-io",
+    "expert-profile-learn",
 ];
 
 /// The model keys that become engine flags, in strata-start's `FLAGS` order.
@@ -102,11 +104,12 @@ const FLAGS: [(&str, &str); 11] = [
 ];
 
 /// The keys that become engine flags with a value, after `FLAGS`, in the live run config's order.
-const FLAGS_AFTER: [(&str, &str); 4] = [
+const FLAGS_AFTER: [(&str, &str); 5] = [
     ("native-dense-gguf", "--native-dense-gguf"),
     ("vram-reserve-mib", "--vram-reserve-mib"),
     ("conversation-cache-mib", "--conversation-cache-mib"),
     ("conversation-cache-slots", "--conversation-cache-slots"),
+    ("ple-io", "--ple-io"),
 ];
 
 /// The keys that become engine flags with a value, last of the flags before `--vision`.
@@ -307,6 +310,8 @@ pub fn check_shadow_value(key: &str, value: &str) -> Result<(), Refusal> {
         },
         "vision" => checks::one_of(key, value, &["off", "cpu", "gpu"]),
         "mmap-experts" => checks::one_of(key, value, &["true", "false"]),
+        "ple-io" => checks::one_of(key, value, &["direct", "mmap", "ram"]),
+        "expert-profile-learn" => checks::one_of(key, value, &["on", "off"]),
         "gpu" => gpu_indices(value)
             .map(|_| ())
             .ok_or_else(|| refusal("strata-gpu-list", &[&value])),
@@ -508,6 +513,24 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
             .or_else(|| profile.get(key))
             .map(String::as_str)
     };
+    // Learning on (S8a): the instance saves into its own state folder, and the model profile may
+    // not also name a save, so there is one writer of the learnt file.
+    let learning = shadow.get("expert-profile-learn").map(String::as_str) == Some("on");
+    if learning && profile.contains_key("expert-profile-save") {
+        return Err(refusal("strata-expert-profile-save-twice", &[]));
+    }
+    let learn_path = text(&inputs.state.join("expert-profile.bin"));
+    // The engine writes the learnt file, so a link planted there is refused, not followed.
+    if learning {
+        check_write_path("expert-profile-learn", &learn_path, &[inputs.state])?;
+    }
+    // A learnt file that is a regular file seeds the run; anything else seeds from the model.
+    let learnt = learning && std::fs::symlink_metadata(&learn_path).is_ok_and(|m| m.is_file());
+    let seed = if learnt {
+        Some(learn_path.as_str())
+    } else {
+        get("expert-profile")
+    };
     let pack = required(profile, "pack")?;
     let native = required(profile, "native")?;
     let vision = shadow.get("vision").map_or("off", String::as_str);
@@ -529,16 +552,28 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
 
     let mut args: Vec<String> = Vec::new();
     for (key, flag) in FLAGS.into_iter().chain(FLAGS_AFTER) {
-        push_flag(&mut args, flag, get(key));
+        let value = if key == "expert-profile" {
+            seed
+        } else {
+            get(key)
+        };
+        push_flag(&mut args, flag, value);
     }
     if get("mmap-experts") == Some("true") {
         args.push("--mmap-experts".to_string());
     }
-    if let Some(path) = get("expert-profile-save") {
-        check_save_path(path, inputs.models, inputs.state)?;
+    if !learning {
+        if let Some(path) = get("expert-profile-save") {
+            check_save_path(path, inputs.models, inputs.state)?;
+        }
     }
     for (key, flag) in FLAGS_LAST {
-        push_flag(&mut args, flag, get(key));
+        let value = if key == "expert-profile-save" && learning {
+            Some(learn_path.as_str())
+        } else {
+            get(key)
+        };
+        push_flag(&mut args, flag, value);
     }
     if vision != "off" {
         args.push("--vision".to_string());
