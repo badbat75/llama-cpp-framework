@@ -48,7 +48,7 @@ file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release 
 - `<release>` is `git describe --tags` of the clone, which prefers the annotated release tag over
   the nightly on the same commit. On every OS `xtask package` refuses a clone that is not on an
   exact `vX.Y.Z` release (on Windows also one beyond an MSI ProductVersion, 255.255.65535).
-- `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs` (1), raised
+- `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs` (3), raised
   for any change that is not llama.cpp's code on the same release (the patches, the build options,
   the package's scripts or files) and back to 1 at every new llama.cpp release (user, 2026-11-14).
 - `<sdk version>` is the version of the SDK in the dist layout. An SDK outside the layout takes the
