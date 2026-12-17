@@ -324,3 +324,46 @@ fn m3_each_range_spans_its_duration() {
         assert_eq!(step * buckets, span, "{range}");
     }
 }
+
+/// OB1: the History answer buckets the samples by their wall time, the time
+/// the sampler stepped with, never the monotonic clock of `Deps` (seconds
+/// since the process started). A sampler stepped at a real epoch second,
+/// answered by a clock that reads 900, counts that sample's bucket.
+#[test]
+fn ob1_history_buckets_by_the_wall_time_of_the_steps_not_the_monotonic_clock() {
+    const WALL: u64 = 1_797_508_000;
+    let reader: Reader = Box::new(|_, _| Sample {
+        gpus: Vec::new(),
+        ram: Err("no-source"),
+        cpu: Ok(42),
+    });
+    let sampler = Sampler::with_reader(std::path::PathBuf::new(), reader);
+    sampler.step(SystemTime::UNIX_EPOCH + Duration::from_secs(WALL));
+    let clock = FakeClock(AtomicU64::new(900));
+    let members = FakeMembers::always();
+    let journal = FakeJournal::default();
+    let mut s = Duplex::with(&req(json!("1h")));
+    let deps = Deps {
+        journal: &journal,
+        members: &members,
+        clock: &clock,
+        sampler: &sampler,
+    };
+    let _ = serve_connection(&mut s, BFF, BFF, &deps);
+    let frames = s.frames();
+    let cpu = flat(&frames)
+        .into_iter()
+        .find(|(_, s)| s["name"] == "cpu")
+        .expect("a cpu series")
+        .1;
+    let step = TIERS[0].step_s;
+    let counted: Vec<&Value> = cpu["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b[4] != 0)
+        .collect();
+    assert_eq!(counted.len(), 1, "{cpu:?}");
+    assert_eq!(counted[0][4], 1, "{cpu:?}");
+    assert_eq!(counted[0][0], WALL / step * step, "{cpu:?}");
+}

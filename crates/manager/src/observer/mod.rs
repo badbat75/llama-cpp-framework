@@ -701,7 +701,7 @@ fn serve_live<S: Write>(stream: &mut S, deps: &Deps) -> Result<(), ObserverError
 /// frame, the last frame carrying `done`, then the connection ends
 /// (ARCHITECTURE.md, "The wire").
 fn serve_history<S: Write>(stream: &mut S, tier: usize, deps: &Deps) -> Result<(), ObserverError> {
-    let now = deps.clock.now_secs();
+    let now = deps.sampler.history_now();
     // The sampler's lock is shared with the 1 s step and `Live`, so it is
     // held for the plain copy alone; the JSON is built after it is released.
     let (step, rows) = deps.sampler.with_history(|h| {

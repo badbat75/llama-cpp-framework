@@ -27,6 +27,8 @@ pub fn next_deadline(prev: Instant, now: Instant) -> Instant {
 
 struct State {
     newest: Option<(u64, Sample)>,
+    /// The wall second of the last step (0 for a stamp before the epoch).
+    wall: Option<u64>,
     history: History,
 }
 
@@ -60,6 +62,7 @@ impl Sampler {
             root,
             state: Mutex::new(State {
                 newest: None,
+                wall: None,
                 history: History::new(),
             }),
             cpu: Mutex::new(None),
@@ -103,7 +106,20 @@ impl Sampler {
                 state.history.add(&series, secs.as_secs(), value);
             }
         }
-        state.newest = Some((stamp.map_or(0, |d| d.as_secs()), sample));
+        let secs = stamp.map_or(0, |d| d.as_secs());
+        state.wall = Some(secs);
+        state.newest = Some((secs, sample));
+    }
+
+    /// The wall second the history is keyed by: the last step's, or the
+    /// current wall time before the first step (a fresh observer answers the
+    /// history it loaded). The monotonic clock is no part of it.
+    pub fn history_now(&self) -> u64 {
+        lock(&self.state).wall.unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+        })
     }
 
     /// The `Live` answer's body: the newest sample in the wire shape, null
