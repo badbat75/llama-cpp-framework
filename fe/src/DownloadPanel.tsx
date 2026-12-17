@@ -122,6 +122,17 @@ export function offerStart(start: Start) {
   offered = start
 }
 
+/** The Strata jobs this page load has drawn as a done row (106.11): a done job
+ *  not in it is drawn the first time a panel reads it, once per load. Never
+ *  written to storage; a reload empties it. Tests empty it with
+ *  `resetDrawnDone` between tests. */
+const drawnDone = new Set<string>()
+
+/** For tests only (106.13): forgets the done rows this load has drawn. */
+export function resetDrawnDone() {
+  drawnDone.clear()
+}
+
 /** What the reads keep: the jobs seen running (id to name and engine) and the watch. */
 type Pool = {
   seen: Record<string, { name: string; engine: string }>
@@ -156,7 +167,12 @@ function nextPool(prev: Pool, jobs: Job[]): Pool {
   const last = jobs[jobs.length - 1]
   if (last !== undefined && ACTIVE.has(last.state))
     return { seen, watch: { kind: 'job', job: last } }
-  if (last !== undefined && last.state === 'done' && last.job in seen)
+  if (
+    last !== undefined &&
+    last.state === 'done' &&
+    (last.job in seen ||
+      (isPrepare(last) && last.profile !== null && !drawnDone.has(last.job)))
+  )
     return { seen, watch: { kind: 'done', job: last } }
   for (const id of Object.keys(seen))
     if (!jobs.some((j) => j.job === id))
@@ -304,6 +320,8 @@ export default function DownloadPanel({
     null,
   )
   const [asking, setAsking] = useState(false)
+  /** Grows at each sign-in of the dialog: the done row's offer reads again (106.14). */
+  const [signIns, setSignIns] = useState(0)
   /** The button a refused action's Sign in returns the focus to (48.19). */
   const refused = useRef<HTMLElement | null>(null)
   // The stale-state line (brief 63 SL.10): the last good answer's moment and
@@ -442,6 +460,13 @@ export default function DownloadPanel({
   // read again in place (48.17). The busy of a Cancel answered 204 does not go
   // here: the read that answers it clears it in the same update that shows the
   // state's change (D2, DP1), so no commit shows Discard while a busy is set.
+  // A done Strata row on screen is recorded, so a panel mounting later in this
+  // load does not draw the same job again (106.11).
+  useEffect(() => {
+    if (shown.kind === 'done' && isPrepare(shown.job))
+      drawnDone.add(shown.job.job)
+  }, [shown])
+
   const before = useRef(shown)
   useEffect(() => {
     const prev = before.current
@@ -602,6 +627,7 @@ export default function DownloadPanel({
     flushSync(() => {
       setAsking(false)
       setAlert(null)
+      setSignIns((n) => n + 1)
     })
     if (pollStopped) {
       setPollStopped(false)
@@ -751,6 +777,7 @@ export default function DownloadPanel({
           <PrepareDone
             row={shown.job}
             rereadRows={rereadRows}
+            signedIn={signIns}
             onSignIn={() => setAsking(true)}
           />
           <StaleLine since={stale} />

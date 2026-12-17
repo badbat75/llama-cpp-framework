@@ -26,11 +26,14 @@ const LINK = '\u0001'
 export default function PrepareDone({
   row,
   rereadRows,
+  signedIn,
   onSignIn,
 }: {
   row: Job
   /** Reads the list's rows and names again (48.17), after a delete. */
   rereadRows: () => void
+  /** Grows at each sign-in of the panel's dialog (106.14). */
+  signedIn: number
   /** Opens the panel's sign-in dialog (a 401 of a read or a delete). */
   onSignIn: () => void
 }) {
@@ -69,6 +72,7 @@ export default function PrepareDone({
           key={row.job}
           source={row.source}
           rereadRows={rereadRows}
+          signedIn={signedIn}
           onSignIn={onSignIn}
         />
       )}
@@ -130,10 +134,12 @@ async function readCopy(source: string): Promise<Read> {
 function CopyOffer({
   source,
   rereadRows,
+  signedIn,
   onSignIn,
 }: {
   source: string
   rereadRows: () => void
+  signedIn: number
   onSignIn: () => void
 }) {
   const names = useNames()
@@ -155,12 +161,25 @@ function CopyOffer({
   const goneRef = useRef<HTMLParagraphElement>(null)
   // Where the focus goes once a re-read has landed and the button may be gone
   // (D1): the alert or the gone line. Null when nothing waits for a read.
-  const pending = useRef<'alert' | 'gone' | null>(null)
+  const pending = useRef<'alert' | 'gone' | 'offer' | null>(null)
+  // A sign-in of the panel's dialog (106.14): the alert and its button go at
+  // once, the reads repeat below, and the offer takes the focus.
+  const [signedSeen, setSignedSeen] = useState(signedIn)
+  if (signedIn !== signedSeen) {
+    setSignedSeen(signedIn)
+    setAlert(null)
+    setAlertSignIn(false)
+  }
+  const signedRead = useRef(signedIn)
 
   // The reads run on mount and again only after a refusal says the copy has
   // changed (99b.2): a poll of the panel does not repeat them.
   useEffect(() => {
     let live = true
+    if (signedRead.current !== signedIn) {
+      signedRead.current = signedIn
+      pending.current = 'offer'
+    }
     void readCopy(source).then((next) => {
       if (!live) return
       if (next.kind === 'ended') {
@@ -172,7 +191,7 @@ function CopyOffer({
     return () => {
       live = false
     }
-  }, [source, again])
+  }, [source, again, signedIn])
 
   // The focus never falls to the body (D1): a re-read that removed the focused
   // button moves the focus to the line that replaced it.
@@ -180,6 +199,10 @@ function CopyOffer({
     const want = pending.current
     if (want === null) return
     pending.current = null
+    if (want === 'offer') {
+      offer.current?.focus()
+      return
+    }
     if (offer.current?.isConnected === true) return
     ;(want === 'gone' ? goneRef : alertRef).current?.focus()
   }, [read])
@@ -311,7 +334,9 @@ function CopyOffer({
             {tail}
           </p>
         ) : (
-          <p>{t('prepare-copy-offer', name, fileSize(copy.file.size))}</p>
+          !asking && (
+            <p>{t('prepare-copy-offer', name, fileSize(copy.file.size))}</p>
+          )
         )}
         {asking && !blocked ? (
           <div
@@ -322,7 +347,9 @@ function CopyOffer({
               if (e.key === 'Escape' && !busy) close()
             }}
           >
-            <p id={questionId}>{t('prepare-copy-question', name)}</p>
+            <p id={questionId}>
+              {t('prepare-copy-question', name, fileSize(copy.file.size))}
+            </p>
             {copy.also.length > 0 && (
               <p className="muted">
                 {t('prepare-copy-also-kept', copy.also.join(', '))}

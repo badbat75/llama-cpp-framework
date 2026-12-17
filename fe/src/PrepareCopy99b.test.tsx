@@ -213,7 +213,7 @@ function deletesOf(bff: ReturnType<typeof fakeBff>): string[] {
 async function openConfirm(main: HTMLElement, panel: HTMLElement) {
   press(offerButton(panel))
   return within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME),
+    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
   })
 }
 
@@ -301,7 +301,7 @@ test('99b.8: a 409 model-profile-assigned on Delete (raced) shows the alert, and
   })
   press(offerButton(panel))
   const group = await within(main).findByRole('group', {
-    name: en('prepare-copy-question', LLAMA_NAME),
+    name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
   })
   press(within(group).getByRole('button', { name: en('confirm-delete') }))
   const alert = await within(panel).findByRole('alert')
@@ -351,7 +351,7 @@ test('99b.8: a 5xx on Delete shows the generic alert, closes the confirm and lea
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME),
+        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
       }),
     ).toBeNull(),
   )
@@ -419,12 +419,10 @@ test('99b.5: a copy outside the models folder draws no button, and the kept line
 
 // ── 99b.6: the confirm in place ─────────────────────────────────────────
 
-test('99b.6: the offer opens a labelled confirm in its place, focus on Delete, the offer kept above it', async () => {
+test('99b.6 (amended by 106.17): the offer opens a labelled confirm in its place, focus on Delete, the offer sentence not drawn while it is open', async () => {
   const { main, panel } = await doneOffer()
-  const offer = await paragraphOf(
-    panel,
-    en('prepare-copy-offer', LLAMA_NAME, fileSize(GIB2)),
-  )
+  const offerText = en('prepare-copy-offer', LLAMA_NAME, fileSize(GIB2))
+  await paragraphOf(panel, offerText)
   const group = await openConfirm(main, panel)
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -434,10 +432,10 @@ test('99b.6: the offer opens a labelled confirm in its place, focus on Delete, t
   expect(
     within(group).getByRole('button', { name: en('confirm-cancel') }),
   ).toBeTruthy()
-  expect(offer.isConnected).toBe(true)
   expect(
-    offer.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy()
+    [...panel.querySelectorAll('p')].some((p) => p.textContent === offerText),
+    'the offer sentence is removed, not hidden (106.17)',
+  ).toBe(false)
 })
 
 test('99b.6: Cancel closes the confirm and returns focus to the offer button', async () => {
@@ -447,7 +445,7 @@ test('99b.6: Cancel closes the confirm and returns focus to the offer button', a
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME),
+        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
       }),
     ).toBeNull(),
   )
@@ -466,7 +464,7 @@ test('99b.6: Escape closes the confirm and returns focus to the offer button', a
   await waitFor(() =>
     expect(
       within(main).queryByRole('group', {
-        name: en('prepare-copy-question', LLAMA_NAME),
+        name: en('prepare-copy-question', LLAMA_NAME, fileSize(GIB2)),
       }),
     ).toBeNull(),
   )

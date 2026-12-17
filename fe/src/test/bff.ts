@@ -2533,7 +2533,7 @@ export const EN: Record<string, string> = {
     'The llama.cpp copy cannot be deleted yet: {0} still lists {1}. Remove it from there first.',
   'prepare-copy-kept': 'The llama.cpp copy stays: {0}',
   'prepare-copy-question':
-    'Delete the llama.cpp model profile {0} and its model file? {0} will then run only on Strata. This cannot be undone.',
+    'Delete the llama.cpp model profile {0} and its model file, up to {1}? {0} will then run only on Strata. This cannot be undone.',
   'prepare-copy-also-kept': 'Also kept on disk: {0}.',
   'prepare-copy-deleted': 'The llama.cpp copy of {0} was deleted. {1} freed.',
   'prepare-copy-strata-kept': 'Kept, because Strata uses them: {0}.',

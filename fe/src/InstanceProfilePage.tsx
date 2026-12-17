@@ -613,7 +613,9 @@ export default function InstanceProfilePage({
 
   // The Download panel's Strata discard says so on the page's status line (99.16),
   // and a done Strata prepare re-reads the Configurations table and the names (99.18).
-  const [panelStatus, setPanelStatus] = useState('')
+  // Kept with the start count it was said at: a later start of a prepare empties
+  // it, the paragraph staying mounted (106.10, as 105.10 on the model page).
+  const [panelStatus, setPanelStatus] = useState({ text: '', count: 0 })
   const namesRead = names.read
   const rereadRows = useCallback(() => {
     void reread()
@@ -726,7 +728,7 @@ export default function InstanceProfilePage({
           signal={prepSignal}
           onRenewed={onRenewed}
           onReread={quietly}
-          onStatus={setPanelStatus}
+          onStatus={(text) => setPanelStatus({ text, count: prepSignal.count })}
           rereadRows={rereadRows}
         />
       )}
@@ -739,7 +741,11 @@ export default function InstanceProfilePage({
       <p role="status">
         {readFailed
           ? t('instance-profiles-failed')
-          : statusWithNames(panelStatus, namesUnread, names.reading)}
+          : statusWithNames(
+              panelStatus.count === prepSignal.count ? panelStatus.text : '',
+              namesUnread,
+              names.reading,
+            )}
       </p>
       {namesUnread && (
         <button

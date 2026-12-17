@@ -645,6 +645,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - The instance list's unit reads (PR1, decision PR): each bff poll now reads every unit's state three times
   (`Instances` and `InstanceStates` each run `instances()`, then the bff's own `status` per row); fine today, a short
   cache or a lighter `InstanceStates` if the polling ever shows on the node.
+- Brief 106b advice (designer, 2026-12-17): the copy delete question's "This cannot be undone." on its own line, in
+  strong; the done row's "Added to <profile> as a1b2c3d4" shows a bare id: show the configuration's name or label when
+  the bff has one; the done row on the Models list stays for the whole visit and pushes the table down: a Dismiss
+  control that also records the job as drawn.
 - Brief 106a advice (designer, 2026-12-17): inside the prepare card the two switch fields sit in the `.field` label
   column (280 px from the left at 1280 px) while the sentences start at the card's edge: make them single-column so
   the card has one left edge; the writes sentence lists the `what` words bare ("Strata writes trunk view, draft

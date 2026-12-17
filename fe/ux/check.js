@@ -447,6 +447,54 @@ const STRATA_STATES = [
       { selector: 'main section.download-panel a[href="#/profiles/instance/strata-ip/models/a1b2c3d4"]', message: 'link to the configuration' },
     ],
   },
+  // Brief 106b (106.11, 106.12, 106.19): a Strata prepare that finished while the user was away
+  // (stub `downloads=spdone`: done on the first read) is drawn as the done row once per page load:
+  // on the first mount, and not on the second (hash to the Instance profiles list and back).
+  {
+    name: 'prepare-row-done-return',
+    set: 'session=admin&engines=two&downloads=spdone',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel p[role="status"]', text: S['prepare-done'].replace('{0}', 'Qwen3-27B') },
+      { selector: 'main section.download-panel a[href="#/profiles/model/strata-a"]', message: 'link to the profile' },
+    ],
+    opens: [
+      { script: "location.hash = '#/profiles/instance'" },
+      { gone: 'main section.download-panel' },
+      { script: "location.hash = '#/profiles/model'" },
+      { click: 'main h1', then: 'main table' },
+      { gone: 'main section.download-panel' },
+    ],
+  },
+  {
+    name: 'prepare-row-done-return-instance',
+    set: 'session=admin&engines=two&downloads=spdone',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [
+      { selector: 'main section.download-panel h2', text: S['prepare-panel-title'] },
+      { selector: 'main section.download-panel p[role="status"]', text: S['prepare-done'].replace('{0}', 'Qwen3-27B') },
+      { selector: 'main section.download-panel a[href="#/profiles/model/strata-a"]', message: 'link to the profile' },
+    ],
+  },
+  // Brief 106b (106.10, 106.19): a Discard says its sentence in the instance page's status; a prepare
+  // started from the Add form takes it away (the paragraph stays mounted, empty).
+  {
+    name: 'instance-prepare-discard-clears',
+    set: 'session=admin&engines=two&downloads=spcancelled&scan=ready&discard=ok',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main section.download-panel h2', text: S['prepare-panel-title'] }],
+    opens: [
+      {
+        click: `main section.download-panel button:text-is("${S['prepare-discard']}")`,
+        then: `main p[role="status"]:text-is("${S['prepare-discarded'].replace('{0}', 'Qwen3-27B')}")`,
+      },
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form button:text-is("${S['prepare-start']}")` },
+      { click: `main form button:text-is("${S['prepare-start']}")`, then: 'main :text("Qwen3-27B")' },
+      { gone: `main p[role="status"]:text-is("${S['prepare-discarded'].replace('{0}', 'Qwen3-27B')}")` },
+    ],
+  },
   {
     name: 'prepare-row-discard-unsafe',
     set: 'session=admin&engines=two&downloads=spdiscard&discard=unsafe',
@@ -2531,7 +2579,9 @@ const STATES = [
     hash: '#/profiles/model',
     expect: [{ selector: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, text: S['prepare-copy-delete'] }],
     opens: [
-      { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: 'main section.download-panel div[role="group"]' },
+      // 106.16, 106.17: the question (up to its {0}) is in the group, and the offer sentence is gone.
+      { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: `main section.download-panel div[role="group"] p:has-text("${S['prepare-copy-question']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-question'}")` },
+      { gone: `main section.download-panel p:has-text("${S['prepare-copy-offer']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-offer'}")` },
     ],
   },
   {
