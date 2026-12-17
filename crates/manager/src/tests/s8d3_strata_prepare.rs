@@ -1261,12 +1261,12 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
     );
 }
 
-/// S8d3.21: the protocol is 20, the version that carries `StartStrataPrepareAs`.
+/// S8d3.21: the protocol is 20 (superseded by S8d8: 21), the version that carries `StartStrataPrepareAs`.
 #[cfg(unix)]
 pub(crate) fn s8d3_21_protocol_is_20() {
     assert_eq!(
         crate::manager::pipe::PROTOCOL,
-        20,
+        21,
         "StartStrataPrepareAs bumps the protocol"
     );
 }

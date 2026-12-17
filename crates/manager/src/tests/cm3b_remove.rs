@@ -652,3 +652,330 @@ pub(crate) fn cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s
         "CM3b 15 (review S1): the origin row of a file the delete did not ask for stays"
     );
 }
+
+// ── S8d8: a file a Strata model profile names is kept, never removed nor refused ─
+
+/// The two shards of a split model, as the llama.cpp profile `ALPHA` names shard 1.
+const SHARD1_REL: &str =
+    "models/ggml-org/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf";
+const SHARD2_REL: &str =
+    "models/ggml-org/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf";
+const SHARD2_NAME: &str = "Qwen4-35B-A3B-UD-Q8_K_XL-00002-of-00002.gguf";
+/// The Strata model profile the phases name the files of.
+const STRATA: &str = "swift";
+
+/// Strata's pool folder under the redirected data root.
+fn strata_pool_dir() -> PathBuf {
+    crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata)
+}
+
+/// Writes Strata's model pool text.
+fn write_strata_pool(text: &str) {
+    let dir = strata_pool_dir();
+    std::fs::create_dir_all(&dir).expect("Strata's folder");
+    std::fs::write(dir.join("models.ini"), text).expect("Strata's pool");
+}
+
+/// Places a split model (both shards) and its projector; `ALPHA` names shard 1 and the
+/// projector. Returns the three paths.
+fn seed_split(h: &Harness) -> (PathBuf, PathBuf, PathBuf) {
+    let shard1 = h.models.join(SHARD1_REL);
+    let shard2 = h.models.join(SHARD2_REL);
+    let mmproj = h.models.join(MMPROJ_REL);
+    for file in [&shard1, &shard2, &mmproj] {
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(file, "gguf").expect("place");
+    }
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!(
+            "[{ALPHA}]\nmodel = {}\nmmproj = {}\n",
+            shard1.display(),
+            mmproj.display()
+        ),
+    )
+    .expect("pool");
+    (shard1, shard2, mmproj)
+}
+
+/// E2E phase: S8d8.1 (failure). A Strata pool that cannot be read (a directory in its
+/// place) refuses the delete before anything goes: no file is removed and the child is
+/// never asked. Fail closed: the manager cannot tell which files Strata names.
+pub(crate) fn s8d8_1_an_unreadable_strata_pool_refuses_and_removes_nothing() {
+    let h = harness(None);
+    let (shard1, shard2, mmproj) = seed_split(&h);
+    std::fs::create_dir_all(strata_pool_dir().join("models.ini"))
+        .expect("a directory in the pool's place");
+    let r = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false);
+    assert!(
+        r.is_err(),
+        "S8d8.1: an unreadable Strata pool refuses the delete: {r:?}"
+    );
+    assert!(
+        shard1.is_file() && shard2.is_file() && mmproj.is_file(),
+        "S8d8.1: no file is removed when the Strata pool cannot be read"
+    );
+    assert!(
+        h.asked.lock().expect("asked").is_empty(),
+        "S8d8.1: the child is never asked"
+    );
+}
+
+/// E2E phase: S8d8.2. A Strata profile naming shard 2 (`ple-gguf`) and the projector
+/// (`mmproj`): the delete removes shard 1 only, and names shard 2 and the projector back
+/// in `kept`.
+pub(crate) fn s8d8_2_a_strata_named_shard_and_projector_are_kept_and_the_rest_removed() {
+    let h = harness(None);
+    let (shard1, shard2, mmproj) = seed_split(&h);
+    write_strata_pool(&format!(
+        "[{STRATA}]\nple-gguf = {}\nmmproj = {}\n",
+        shard2.display(),
+        mmproj.display()
+    ));
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false)
+        .expect("S8d8.2: the delete answers");
+    assert!(
+        !shard1.exists(),
+        "S8d8.2: shard 1, named by no Strata profile, is removed"
+    );
+    assert!(
+        shard2.is_file() && mmproj.is_file(),
+        "S8d8.2: the Strata-named shard 2 and projector stay on disk"
+    );
+    assert_eq!(
+        d.outcome
+            .removed
+            .iter()
+            .map(|(f, _)| f.clone())
+            .collect::<Vec<_>>(),
+        vec![shard1.clone()],
+        "S8d8.2: only shard 1 is reported removed: {d:?}"
+    );
+    assert_eq!(
+        d.kept.len(),
+        2,
+        "S8d8.2: shard 2 and the projector are kept: {:?}",
+        d.kept
+    );
+    assert!(
+        d.kept.iter().any(|k| k.contains(SHARD2_NAME)),
+        "S8d8.2: shard 2 is named back in kept: {:?}",
+        d.kept
+    );
+    assert!(
+        d.kept.iter().any(|k| k.contains(MMPROJ_NAME)),
+        "S8d8.2: the projector is named back in kept: {:?}",
+        d.kept
+    );
+}
+
+/// E2E phase: S8d8.3. A file a Strata profile names under any file key (`native`) is never
+/// refused and never removed, even when the Strata profile spells the path differently
+/// (a `..` step that resolves to the same file): the delete answers and both files stay.
+pub(crate) fn s8d8_3_a_strata_name_under_any_key_is_kept_and_never_refuses() {
+    let h = harness(None);
+    seed(&h, false);
+    let model = h.models.join(MODEL_REL);
+    let mmproj = h.models.join(MMPROJ_REL);
+    let spelt_model = h
+        .models
+        .join("models/ggml-org/Qwen4-35B-A3B-GGUF/../Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0.gguf");
+    write_strata_pool(&format!(
+        "[{STRATA}]\nnative = {}\nmmproj = {}\n",
+        spelt_model.display(),
+        mmproj.display()
+    ));
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false)
+        .expect("S8d8.3: a Strata-named file never makes the delete refuse");
+    assert!(
+        model.is_file() && mmproj.is_file(),
+        "S8d8.3: the files a Strata profile names under any key stay on disk"
+    );
+    assert!(
+        d.outcome.removed.is_empty(),
+        "S8d8.3: nothing is removed: {:?}",
+        d.outcome.removed
+    );
+    assert_eq!(
+        d.kept.len(),
+        2,
+        "S8d8.3: both are named back in kept: {:?}",
+        d.kept
+    );
+}
+
+/// E2E phase: S8d8.4. The refusal of a llama.cpp instance profile listing the profile
+/// (`model-profile-assigned`) comes first even with a Strata profile naming its files:
+/// nothing is removed and the pool is unchanged.
+pub(crate) fn s8d8_4_a_strata_name_does_not_lift_the_assigned_refusal() {
+    let h = harness(None);
+    let (shard1, shard2, mmproj) = seed_split(&h);
+    write_strata_pool(&format!(
+        "[{STRATA}]\nple-gguf = {}\nmmproj = {}\n",
+        shard2.display(),
+        mmproj.display()
+    ));
+    std::fs::write(
+        h.sys.join("instance-profiles.ini"),
+        format!("[a0b1c2d3]\nServerProfile = 5d2e3f40\n\n[a0b1c2d3/{ALPHA}]\nsame-as = {ALPHA}\n"),
+    )
+    .expect("the instance profile that lists the model");
+    let pool_before = pool(&h);
+    let r = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false);
+    assert!(
+        matches!(&r, Err(ManagerError::Invalid(k)) if k.key == "model-profile-assigned"),
+        "S8d8.4: a listed profile is refused model-profile-assigned: {r:?}"
+    );
+    assert!(
+        shard1.is_file() && shard2.is_file() && mmproj.is_file(),
+        "S8d8.4: the refused delete removes no file"
+    );
+    assert_eq!(pool(&h), pool_before, "S8d8.4: the pool is unchanged");
+}
+
+/// E2E phase: S8d8.5. A node with no Strata pool: every shard of the split model is removed
+/// as today, and `kept` is empty.
+pub(crate) fn s8d8_5_without_a_strata_pool_every_shard_is_removed_and_kept_is_empty() {
+    let h = harness(None);
+    let (shard1, shard2, mmproj) = seed_split(&h);
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &alpha_roles(), false)
+        .expect("S8d8.5: the delete answers");
+    assert!(
+        !shard1.exists() && !shard2.exists(),
+        "S8d8.5: both shards are removed when no Strata profile names them"
+    );
+    assert!(!mmproj.exists(), "S8d8.5: the projector is removed");
+    assert!(d.kept.is_empty(), "S8d8.5: kept is empty: {:?}", d.kept);
+}
+
+/// E2E phase: S8d8.6. A file a Strata profile names that sits outside the four subfolders
+/// is named in `kept` only, never in `outside`; it stays on disk.
+pub(crate) fn s8d8_6_a_strata_named_file_outside_the_subfolders_is_kept_not_outside() {
+    let h = harness(None);
+    let root_file = h.models.join(ROOT_REL);
+    std::fs::write(&root_file, "gguf").expect("the model at the folder's root");
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!("[{ALPHA}]\nmodel = {}\n", root_file.display()),
+    )
+    .expect("pool");
+    write_strata_pool(&format!("[{STRATA}]\nnative = {}\n", root_file.display()));
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false)
+        .expect("S8d8.6: the delete answers");
+    assert!(
+        root_file.is_file(),
+        "S8d8.6: the Strata-named file stays on disk"
+    );
+    assert!(
+        d.outside.is_empty(),
+        "S8d8.6: a Strata-named file is not also reported outside: {:?}",
+        d.outside
+    );
+    assert_eq!(d.kept.len(), 1, "S8d8.6: it is named in kept: {:?}", d.kept);
+    assert!(
+        d.kept[0].contains(ROOT_REL),
+        "S8d8.6: kept names the file: {:?}",
+        d.kept
+    );
+}
+
+/// The nine file keys of the Strata pool a Strata profile may name a file under.
+const STRATA_KEYS: [&str; 9] = [
+    "pack",
+    "native",
+    "ple-gguf",
+    "native-dense-gguf",
+    "mtp",
+    "expert-profile",
+    "expert-profile-save",
+    "tokenizer",
+    "mmproj",
+];
+
+/// E2E phase: S8d8.7. Each of the nine Strata file keys, naming the llama.cpp model file, keeps
+/// it: the file stays on disk and is named in `kept`, whichever key holds it.
+pub(crate) fn s8d8_7_every_strata_file_key_keeps_the_file() {
+    for key in STRATA_KEYS {
+        let h = harness(None);
+        seed(&h, false);
+        let model = h.models.join(MODEL_REL);
+        write_strata_pool(&format!("[{STRATA}]\n{key} = {}\n", model.display()));
+        let d = h
+            .mgr
+            .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false)
+            .expect("S8d8.7: the delete answers");
+        assert!(
+            model.is_file(),
+            "S8d8.7: key `{key}` keeps the file on disk"
+        );
+        assert_eq!(
+            d.kept.len(),
+            1,
+            "S8d8.7: key `{key}` names the file in kept: {:?}",
+            d.kept
+        );
+    }
+}
+
+/// E2E phase: S8d8.8. A Strata pool entry that is a symlink to the llama.cpp model file keeps
+/// the file: the Strata name and the file resolve to the same place.
+#[cfg(unix)]
+pub(crate) fn s8d8_8_a_strata_symlink_to_the_file_keeps_it() {
+    let h = harness(None);
+    seed(&h, false);
+    let model = h.models.join(MODEL_REL);
+    let link = h.models.join("strata-link.gguf");
+    std::os::unix::fs::symlink(&model, &link).expect("the symlink");
+    write_strata_pool(&format!("[{STRATA}]\nnative = {}\n", link.display()));
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false)
+        .expect("S8d8.8: the delete answers");
+    assert!(
+        model.is_file(),
+        "S8d8.8: the file a Strata symlink names stays on disk"
+    );
+    assert_eq!(d.kept.len(), 1, "S8d8.8: it is named in kept: {:?}", d.kept);
+}
+
+/// E2E phase: S8d8.9. A llama.cpp path that is a symlink to a file a Strata profile names keeps
+/// the real file: the delete never removes through the link.
+#[cfg(unix)]
+pub(crate) fn s8d8_9_a_llama_symlink_to_a_strata_named_file_keeps_it() {
+    let h = harness(None);
+    seed(&h, false);
+    let model = h.models.join(MODEL_REL);
+    let link = h.models.join("llama-link.gguf");
+    std::os::unix::fs::symlink(&model, &link).expect("the symlink");
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!("[{ALPHA}]\nmodel = {}\n", link.display()),
+    )
+    .expect("pool");
+    write_strata_pool(&format!("[{STRATA}]\nnative = {}\n", model.display()));
+    let d = h
+        .mgr
+        .delete_model_profile_with_files(&alice(), ALPHA, &[Role::Model], false)
+        .expect("S8d8.9: the delete answers");
+    assert!(
+        model.is_file(),
+        "S8d8.9: the real file, named by Strata, stays on disk"
+    );
+    assert!(
+        d.kept.len() == 1,
+        "S8d8.9: it is named in kept: {:?}",
+        d.kept
+    );
+}

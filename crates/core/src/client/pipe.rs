@@ -1840,7 +1840,8 @@ fn linked_files_of(v: Value) -> Result<Vec<LinkedFileRow>, ClientError> {
 /// child's report as four lists (each removed and failed file with its size or
 /// message, each kept entry with the profiles that hold it, the folders
 /// emptied after them) and the names of the files kept outside the models
-/// folder. A key missing or a value of no shape of it is no answer.
+/// folder, and the paths a Strata model profile names (`kept`, S8d8). A key
+/// missing or a value of no shape of it is no answer.
 fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
     let bad = || ClientError::Other(v.to_string());
     let obj = v.as_object().ok_or_else(&bad)?;
@@ -1909,6 +1910,7 @@ fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
             dirs_removed,
         },
         outside: strings(obj.get("outside").ok_or_else(&bad)?)?,
+        kept: strings(obj.get("kept").ok_or_else(&bad)?)?,
     })
 }
 

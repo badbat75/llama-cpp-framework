@@ -423,15 +423,16 @@ fn linked_file_rows(rows: Vec<super::remove_files::LinkedRow>) -> Vec<LinkedFile
 }
 
 /// The `DeleteModelProfileWithFiles` reply as the bus answers it:
-/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)`:
+/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside, as strata_kept)`:
 /// the child's report as four lists (each removed and failed file with its
 /// size or message, each kept entry with the profiles that hold it, the
-/// folders emptied after them) and the names of the files kept outside the
-/// models folder.
+/// folders emptied after them), the names of the files kept outside the
+/// models folder and the paths a Strata model profile names (S8d8).
 type DeletedFilesBusRow = (
     Vec<(String, u64)>,
     Vec<(String, Vec<String>)>,
     Vec<(String, String)>,
+    Vec<String>,
     Vec<String>,
     Vec<String>,
 );
@@ -463,6 +464,7 @@ fn deleted_files_row(deleted: super::remove_files::Deleted) -> DeletedFilesBusRo
             .map(|dir| dir.display().to_string())
             .collect(),
         deleted.outside,
+        deleted.kept,
     )
 }
 

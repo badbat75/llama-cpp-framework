@@ -13,6 +13,20 @@ use std::fmt::Display;
 use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
 
+/// The keys a model profile names a file by: a file any Strata model profile names is kept by
+/// the llama.cpp delete (ARCHITECTURE.md, (8) decision 12).
+pub const FILE_KEYS: [&str; 9] = [
+    "pack",
+    "native",
+    "ple-gguf",
+    "native-dense-gguf",
+    "mtp",
+    "expert-profile",
+    "expert-profile-save",
+    "tokenizer",
+    "mmproj",
+];
+
 /// The keys a `[Server]` section of a Strata server profile may name.
 const SERVER_KEYS: [&str; 8] = [
     "Name",

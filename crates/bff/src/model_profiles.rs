@@ -646,8 +646,9 @@ pub(crate) async fn remove(
 /// `DELETE /api/profiles/model/{id}?files=<roles>` (CM6): the delete of the profile
 /// with the files of the asked roles, `even_if_shared` always false, so a file
 /// another profile still links stops the delete with 409 `model-profile-file-shared`.
-/// The answer is 200 `{running, notConverged, removed, kept, failed, outside}`,
-/// the lists of what the manager's delete reported. `query` is the raw query
+/// The answer is 200 `{running, notConverged, removed, kept, failed, outside, strataKept}`,
+/// the lists of what the manager's delete reported (`strataKept`: the paths a Strata model
+/// profile names, kept, S8d8). `query` is the raw query
 /// text: [`files_query`] takes its roles, and any other parameter is 400
 /// `model-profiles-malformed` with no manager asked. A limit that runs out once
 /// the delete was sent is 504 `client-timeout`, its outcome unknown.
@@ -730,6 +731,7 @@ fn deleted_json(deleted: &DeletedFiles) -> Value {
             .map(|(path, _)| json!({ "path": path.display().to_string() }))
             .collect::<Vec<_>>(),
         "outside": deleted.outside,
+        "strataKept": deleted.kept,
     })
 }
 

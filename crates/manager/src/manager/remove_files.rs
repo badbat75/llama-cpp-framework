@@ -53,6 +53,9 @@ pub struct Deleted {
     /// The names of the files the profile linked outside the four subfolders:
     /// kept on disk, with their origin rows.
     pub outside: Vec<String>,
+    /// The paths of the files a Strata model profile names, kept on disk: the
+    /// delete never removes them and never refuses for them (S8d8, decision 12).
+    pub kept: Vec<String>,
 }
 
 /// What a delete takes of a section's files: the paths inside the models folder
@@ -253,8 +256,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }));
             }
         }
+        // S8d8: the Strata pool is read before anything goes, so an unreadable pool refuses here.
+        let strata = strata_named()?;
         let models_dir = PathBuf::from(self.models_dir());
-        let picked = select(&linked, roles, &models_dir);
+        let mut picked = select(&linked, roles, &models_dir);
+        // S8d8 (decision 12): judged shard by shard; a shard a Strata profile names is kept, and an
+        // entry all of whose shards are named is no outside file either.
+        let mut kept = Vec::new();
+        for lf in linked.iter().filter(|lf| roles.contains(&lf.role)) {
+            let named: Vec<&PathBuf> = lf
+                .files
+                .iter()
+                .filter(|file| strata.contains(&canonical(file)))
+                .collect();
+            if named.is_empty() {
+                continue;
+            }
+            kept.extend(named.iter().map(|file| file.display().to_string()));
+            picked.remove.retain(|file| !named.contains(&file));
+            if named.len() == lf.files.len() && !contained(&lf.path, &models_dir) {
+                picked.outside.retain(|name| *name != lf.name());
+            }
+        }
         if !picked.remove.is_empty() {
             // The child is looked up before the section goes (CM3 D2): a
             // refused delete leaves the profile where it was.
@@ -293,6 +316,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             return Ok(Deleted {
                 outcome,
                 outside: picked.outside,
+                kept,
             });
         }
         // No file of an asked role to remove: the section goes and every file
@@ -301,8 +325,40 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(Deleted {
             outcome: Outcome::default(),
             outside: picked.outside,
+            kept,
         })
     }
+}
+
+/// The canonical paths of every file Strata's model pool names under a file key (S8d8). A pool
+/// that cannot be read is the read's error: the delete refuses before anything goes, since the
+/// manager cannot tell which files Strata names (fail closed). A pool the install has none of
+/// names nothing.
+#[cfg_attr(windows, allow(dead_code))]
+fn strata_named() -> Result<Vec<PathBuf>, ManagerError> {
+    let pool =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("models.ini");
+    let text = match std::fs::read_to_string(&pool) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(ManagerError::Io(e.kind())),
+    };
+    Ok(pai_core::ini::parse_sections(&text)
+        .iter()
+        .flat_map(|section| {
+            pai_core::strata_cfg::FILE_KEYS
+                .iter()
+                .filter_map(move |key| section.keys.get(*key))
+        })
+        .map(|value| canonical(Path::new(value)))
+        .collect())
+}
+
+/// `path` resolved as far as the disk knows it, so a spelling with `..` or a link names the same
+/// file; a path not on disk is compared as written.
+#[cfg_attr(windows, allow(dead_code))]
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The first file of an asked role another profile still links, its name for

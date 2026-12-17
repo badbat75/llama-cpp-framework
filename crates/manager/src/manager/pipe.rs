@@ -111,7 +111,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 20 carries the S8d3 verb `StartStrataPrepareAs` (ARCHITECTURE.md "Strata as the second engine",
 /// (7) S8d3): the prepare of a Strata model build, a download job of the Strata kind; the
 /// `Downloads` rows gain `engine`, `phase` and `shadow`, additive fields (`null` for none).
-pub const PROTOCOL: u32 = 20;
+/// 21 carries the S8d8 change of `DeleteModelProfileWithFiles` and its `As` form (ARCHITECTURE.md
+/// "Strata as the second engine", (8) decision 12): a file a Strata model profile names is kept,
+/// never removed nor refused, and named back in a new `kept` list (the pipe's top-level `kept`,
+/// the bus's sixth `as` row); the reply's other fields are unchanged.
+pub const PROTOCOL: u32 = 21;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1258,7 +1262,8 @@ where
         // The delete with its files (CM3b): the child's report, the files it
         // removed, kept and failed with their sizes, messages and the profiles
         // that hold them, and the folders it emptied, beside the names of the
-        // files kept outside the models folder. A file the child failed is
+        // files kept outside the models folder, and the paths a Strata model
+        // profile names (`kept`, S8d8). A file the child failed is
         // reported here and does not bring the section back.
         Request::DeleteModelProfileWithFiles(profile, roles, even_if_shared, principal) => {
             requester(caller, principal)
@@ -1282,6 +1287,7 @@ where
                                 .collect::<Vec<_>>(),
                         },
                         "outside": deleted.outside,
+                        "kept": deleted.kept,
                     })
                 })
         }

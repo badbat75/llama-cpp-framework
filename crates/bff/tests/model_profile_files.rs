@@ -76,6 +76,9 @@ struct Fixture {
     delete: Result<Affected, ClientError>,
     /// How long the delete with files takes before it answers.
     delete_files_delay: Duration,
+    /// The names the delete keeps for a Strata model profile (S8d8), in the answer when
+    /// `delete_files` is None.
+    strata_kept: Vec<String>,
 }
 
 impl Default for Fixture {
@@ -85,6 +88,7 @@ impl Default for Fixture {
             delete_files: None,
             delete: Ok(Affected::default()),
             delete_files_delay: Duration::ZERO,
+            strata_kept: Vec::new(),
         }
     }
 }
@@ -100,6 +104,7 @@ fn sample_delete() -> DeletedFiles {
             dirs_removed: Vec::new(),
         },
         outside: vec!["/elsewhere/x.gguf".to_string()],
+        kept: Vec::new(),
     }
 }
 
@@ -146,7 +151,10 @@ impl ManagerClient for FakeManager {
         std::thread::sleep(self.fixture.delete_files_delay);
         match &self.fixture.delete_files {
             Some(refused) => Err(refused.clone()),
-            None => Ok(sample_delete()),
+            None => Ok(DeletedFiles {
+                kept: self.fixture.strata_kept.clone(),
+                ..sample_delete()
+            }),
         }
     }
     fn delete_model_profile(&self, profile: &str) -> Result<Affected, ClientError> {
@@ -562,7 +570,8 @@ async fn a_delete_with_files_answers_what_it_removed_kept_failed_and_left() {
             "removed": [{ "path": "/m/a.gguf", "size": 100 }],
             "kept": [{ "path": "other.gguf", "usedBy": ["b"] }],
             "failed": [{ "path": "/m/c.gguf" }],
-            "outside": ["/elsewhere/x.gguf"]
+            "outside": ["/elsewhere/x.gguf"],
+            "strataKept": []
         }),
         "{}",
         reply.body
@@ -572,6 +581,37 @@ async fn a_delete_with_files_answers_what_it_removed_kept_failed_and_left() {
         vec![format!(
             "delete-files {ID} roles=model,mmproj,draft even=false"
         )]
+    );
+}
+
+/// S8d8: the names the delete keeps for a Strata model profile are answered beside
+/// `outside`, under `strataKept` (the name the answer's in-use `kept` leaves free).
+#[tokio::test]
+async fn a_delete_with_files_names_the_strata_kept_files_beside_outside() {
+    let app = app_for(Fixture {
+        strata_kept: vec!["shard2.gguf".to_string(), "mmproj.gguf".to_string()],
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    let reply = app
+        .send(
+            Method::DELETE,
+            &delete_uri("files=model,mmproj"),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["strataKept"],
+        json!(["shard2.gguf", "mmproj.gguf"]),
+        "S8d8 bff: the Strata-kept names are answered: {}",
+        reply.body
+    );
+    assert_eq!(
+        reply.json()["outside"],
+        json!(["/elsewhere/x.gguf"]),
+        "S8d8 bff: outside is unchanged: {}",
+        reply.body
     );
 }
 

@@ -891,7 +891,12 @@ bff calls `DeleteModelProfileWithFilesAs` with `even_if_shared` **always false**
      "removed": [{"path": string, "size": number}],
      "kept": [{"path": string, "usedBy": [string]}],
      "failed": [{"path": string}],
-     "outside": [string]}
+     "outside": [string],
+     "strataKept": [string]}
+
+`strataKept` is the paths of the files a Strata model profile names (the file keys of its pool), kept and
+never removed nor refused: distinct from the in-use `kept`. A split model's named shard is listed there while
+its unnamed shards follow the usual rules.
 
 Without `files` the route is the plain delete (204, `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` above). Errors: the plain
 delete's, plus 409 `model-profile-file-shared` `[path]` (nothing removed) and 422 `not-on-this-os`. The

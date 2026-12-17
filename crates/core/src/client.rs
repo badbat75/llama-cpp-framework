@@ -559,6 +559,8 @@ pub struct LinkedFileRow {
 pub struct DeletedFiles {
     pub outcome: crate::linked_files::Outcome,
     pub outside: Vec<String>,
+    /// The paths a Strata model profile names, kept on disk (S8d8).
+    pub kept: Vec<String>,
 }
 
 /// The role's word on the wire: the role of a `LinkedFiles` row and the roles

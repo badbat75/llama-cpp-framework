@@ -52,7 +52,7 @@
 //!                                          that link it, deletable)
 //! LinkedFilesAs(s principal, s profile)   (the same reply)
 //! DeleteModelProfileWithFiles(s profile, as roles, b even_if_shared)
-//!   -> (a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)
+//!   -> (a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside, as strata_kept)
 //! DeleteModelProfileWithFilesAs(s principal, s profile, as roles,
 //!                               b even_if_shared)   (the same reply)
 //! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
@@ -208,15 +208,16 @@ type ModelInfoRow = (
 type LinkedFileBusRow = (String, String, Vec<String>, u64, Vec<String>, bool);
 
 /// The `DeleteModelProfileWithFiles` reply as the bus answers it:
-/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)`:
+/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside, as strata_kept)`:
 /// the child's report as four lists (each removed and failed file with its
 /// size or message, each kept entry with the profiles that hold it, the
-/// folders emptied after them) and the names of the files kept outside the
-/// models folder.
+/// folders emptied after them), the names of the files kept outside the
+/// models folder and the paths a Strata model profile names (S8d8).
 type DeletedFilesBusRow = (
     Vec<(String, u64)>,
     Vec<(String, Vec<String>)>,
     Vec<(String, String)>,
+    Vec<String>,
     Vec<String>,
     Vec<String>,
 );
@@ -1272,24 +1273,25 @@ impl ManagerClient for DbusClient {
         even_if_shared: bool,
     ) -> Result<DeletedFiles, ClientError> {
         // `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as
-        // outside)`: the child's report as four lists and the names of the
-        // files kept outside the models folder. The roles go as the wire words
-        // of `pai_core::client::role_word`.
+        // outside, as strata_kept)`: the child's report as four lists, the
+        // names of the files kept outside the models folder and the paths a
+        // Strata model profile names. The roles go as the wire words of
+        // `pai_core::client::role_word`.
         let words = roles
             .iter()
             .map(|role| role_word(*role).to_string())
             .collect::<Vec<_>>();
-        let (removed, kept, failed, dirs_removed, outside): DeletedFilesBusRow = match self.acting()
-        {
-            Some(principal) => body(self.call(
-                "DeleteModelProfileWithFilesAs",
-                &(principal, profile, words.as_slice(), even_if_shared),
-            )?)?,
-            None => body(self.call(
-                "DeleteModelProfileWithFiles",
-                &(profile, words.as_slice(), even_if_shared),
-            )?)?,
-        };
+        let (removed, kept, failed, dirs_removed, outside, strata_kept): DeletedFilesBusRow =
+            match self.acting() {
+                Some(principal) => body(self.call(
+                    "DeleteModelProfileWithFilesAs",
+                    &(principal, profile, words.as_slice(), even_if_shared),
+                )?)?,
+                None => body(self.call(
+                    "DeleteModelProfileWithFiles",
+                    &(profile, words.as_slice(), even_if_shared),
+                )?)?,
+            };
         Ok(DeletedFiles {
             outcome: Outcome {
                 removed: removed
@@ -1304,6 +1306,7 @@ impl ManagerClient for DbusClient {
                 dirs_removed: dirs_removed.into_iter().map(PathBuf::from).collect(),
             },
             outside,
+            kept: strata_kept,
         })
     }
     fn start_download(

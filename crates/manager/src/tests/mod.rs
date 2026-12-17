@@ -61,6 +61,101 @@ mod cm3_download;
 // root, so each runs as an isolated test at the end of this file.
 mod cm3b_remove;
 
+// S8d8 phases (see cm3b_remove.rs, "S8d8").
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_1_an_unreadable_strata_pool_refuses_and_removes_nothing() {
+    isolated(
+        "tests::s8d8_1_an_unreadable_strata_pool_refuses_and_removes_nothing",
+        cm3b_remove::s8d8_1_an_unreadable_strata_pool_refuses_and_removes_nothing,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_2_a_strata_named_shard_and_projector_are_kept_and_the_rest_removed() {
+    isolated(
+        "tests::s8d8_2_a_strata_named_shard_and_projector_are_kept_and_the_rest_removed",
+        cm3b_remove::s8d8_2_a_strata_named_shard_and_projector_are_kept_and_the_rest_removed,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_3_a_strata_name_under_any_key_is_kept_and_never_refuses() {
+    isolated(
+        "tests::s8d8_3_a_strata_name_under_any_key_is_kept_and_never_refuses",
+        cm3b_remove::s8d8_3_a_strata_name_under_any_key_is_kept_and_never_refuses,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_4_a_strata_name_does_not_lift_the_assigned_refusal() {
+    isolated(
+        "tests::s8d8_4_a_strata_name_does_not_lift_the_assigned_refusal",
+        cm3b_remove::s8d8_4_a_strata_name_does_not_lift_the_assigned_refusal,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_5_without_a_strata_pool_every_shard_is_removed_and_kept_is_empty() {
+    isolated(
+        "tests::s8d8_5_without_a_strata_pool_every_shard_is_removed_and_kept_is_empty",
+        cm3b_remove::s8d8_5_without_a_strata_pool_every_shard_is_removed_and_kept_is_empty,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_6_a_strata_named_file_outside_the_subfolders_is_kept_not_outside() {
+    isolated(
+        "tests::s8d8_6_a_strata_named_file_outside_the_subfolders_is_kept_not_outside",
+        cm3b_remove::s8d8_6_a_strata_named_file_outside_the_subfolders_is_kept_not_outside,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn s8d8_wire_dbus_kept() {
+    isolated("tests::s8d8_wire_dbus_kept", cm3_wire::s8d8_wire_dbus_kept);
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d8_wire_pipe_kept() {
+    isolated("tests::s8d8_wire_pipe_kept", cm3_wire::s8d8_wire_pipe_kept);
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_7_every_strata_file_key_keeps_the_file() {
+    isolated(
+        "tests::s8d8_7_every_strata_file_key_keeps_the_file",
+        cm3b_remove::s8d8_7_every_strata_file_key_keeps_the_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_8_a_strata_symlink_to_the_file_keeps_it() {
+    isolated(
+        "tests::s8d8_8_a_strata_symlink_to_the_file_keeps_it",
+        cm3b_remove::s8d8_8_a_strata_symlink_to_the_file_keeps_it,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn s8d8_9_a_llama_symlink_to_a_strata_named_file_keeps_it() {
+    isolated(
+        "tests::s8d8_9_a_llama_symlink_to_a_strata_named_file_keeps_it",
+        cm3b_remove::s8d8_9_a_llama_symlink_to_a_strata_named_file_keeps_it,
+    );
+}
+
 // CM3 and CM3b wiring (ARCHITECTURE.md "An instance serves only its own model profiles", decision 8):
 // the download and linked-files verbs over D-Bus, the stream and pai-core's two clients. Every phase
 // redirects the data root and runs as an isolated test at the end of this file.

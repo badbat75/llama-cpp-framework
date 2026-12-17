@@ -43,6 +43,7 @@ const GGUF_LEN: u64 = 4;
 const MODEL_NAME: &str = "Qwen4-35B-A3B-Q8_0.gguf";
 const MODEL_REL: &str = "models/ggml-org/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0.gguf";
 const MMPROJ_REL: &str = "mmprojs/ggml-org/Qwen4-35B-A3B-GGUF/mmproj-Qwen4-35B-A3B-Q8_0.gguf";
+const MMPROJ_NAME: &str = "mmproj-Qwen4-35B-A3B-Q8_0.gguf";
 
 /// A download child that holds its job until it is cancelled, recording the request
 /// it was started with (the bounded hold keeps a failed test from hanging).
@@ -312,6 +313,7 @@ fn files_scenario(
                 ..Outcome::default()
             },
             outside: Vec::new(),
+            kept: Vec::new(),
         },
         "the child's report crosses whole: the projector removed, nothing kept outside"
     );
@@ -447,6 +449,89 @@ pub(crate) fn cm3b_wire_pipe_files() {
     let bob = bff.acting_for("bob");
     let stranger = other.acting_for("alice");
     files_scenario(&bff, &alice, &bob, &stranger, &model, &mmproj);
+}
+
+// ── S8d8: the Strata-named file in `kept` crosses both transports ───────────
+
+/// The pools of the S8d8 wire phases: llama.cpp's `alpha` links the projector, and Strata's
+/// `swift` names it under `mmproj`. Returns the projector's path.
+fn seed_kept(models: &Path, sys: &Path) -> PathBuf {
+    let mmproj = models.join(MMPROJ_REL);
+    std::fs::create_dir_all(mmproj.parent().expect("parent")).expect("folder");
+    std::fs::write(&mmproj, vec![b'g'; GGUF_LEN as usize]).expect("file");
+    std::fs::create_dir_all(sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("models.ini"),
+        format!("[alpha]\nmmproj = {}\n", mmproj.display()),
+    )
+    .expect("models.ini");
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    std::fs::create_dir_all(&strata).expect("Strata's folder");
+    std::fs::write(
+        strata.join("models.ini"),
+        format!("[swift]\nmmproj = {}\n", mmproj.display()),
+    )
+    .expect("Strata's pool");
+    mmproj
+}
+
+/// S8d8 wire: the delete of the projector names it in `kept` (the Strata profile names it),
+/// removes nothing, reports nothing `outside`, and the answer crosses the transport whole.
+fn kept_scenario(alice: &dyn ManagerClient, mmproj: &Path) {
+    let answer = alice
+        .delete_model_profile_with_files("alpha", &[Role::Mmproj], false)
+        .expect("DeleteModelProfileWithFilesAs of the projector named by Strata");
+    assert!(
+        mmproj.is_file(),
+        "S8d8 wire: the Strata-named projector stays on disk"
+    );
+    assert!(
+        answer.outcome.removed.is_empty(),
+        "S8d8 wire: nothing removed: {answer:?}"
+    );
+    assert!(
+        answer.outside.is_empty(),
+        "S8d8 wire: not outside: {answer:?}"
+    );
+    assert_eq!(
+        answer.kept.len(),
+        1,
+        "S8d8 wire: kept carries the projector: {answer:?}"
+    );
+    assert!(
+        answer.kept[0].contains(MMPROJ_NAME),
+        "S8d8 wire: kept names the projector: {answer:?}"
+    );
+}
+
+/// S8d8 over D-Bus: the sixth element of the reply carries `kept`.
+#[cfg(target_os = "linux")]
+pub(crate) fn s8d8_wire_dbus_kept() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let mmproj = seed_kept(
+        &crate::paths::default_models_dir(),
+        &crate::paths::engine_config_dir(),
+    );
+    let c = core(None, true);
+    let (_bff_server, bff) = serve_dbus(&c, BFF);
+    let alice = bff.acting_for("alice");
+    kept_scenario(&alice, &mmproj);
+}
+
+/// S8d8 over the stream: the answer's `kept` key carries the names.
+#[cfg(unix)]
+pub(crate) fn s8d8_wire_pipe_kept() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let mmproj = seed_kept(
+        &crate::paths::default_models_dir(),
+        &crate::paths::engine_config_dir(),
+    );
+    let c = core(None, true);
+    let (_bff_server, bff) = serve_pipe(&c, BFF);
+    let alice = bff.acting_for("alice");
+    kept_scenario(&alice, &mmproj);
 }
 
 // ── Windows ────────────────────────────────────────────────────────────────
