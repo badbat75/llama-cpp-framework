@@ -8,7 +8,13 @@
 // width, and the table's scroll box neither clips it nor counts it. The Save
 // bar's Delete tips its reason the same way (92.10, SaveBar.tsx), and so does
 // the instance page's Remove (92.1, InstancePage.tsx).
-import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 
 /** The room the tip keeps from the viewport's edges, and the gap it never
  *  leaves between itself and the − (22 D4.17). */
@@ -172,5 +178,51 @@ export function HintTip({
     <span ref={tipRef} className="hint-tip" aria-hidden="true">
       {reason}
     </span>
+  )
+}
+
+/** The box that owns a hint's pointer and focus handlers (22 D4.13): one wrapper
+ *  for the list rows' minus, the Save bar's verbs and the one-model switch.
+ *  `tap` adds the click that opens the tip on a touch; `gate` says whether an
+ *  event's target is the control the hint belongs to (the Save bar's box holds
+ *  other verbs too); `as` is the element the box is. */
+export function HintBox({
+  as: Tag = 'span',
+  className = 'hint-box',
+  boxRef,
+  tipRef,
+  hint,
+  tap = false,
+  gate,
+  children,
+}: {
+  as?: 'span' | 'div'
+  className?: string
+  boxRef: RefObject<HTMLElement | null>
+  tipRef: RefObject<HTMLElement | null>
+  hint: ReturnType<typeof useHint>
+  tap?: boolean
+  gate?: (target: EventTarget | null) => boolean
+  children: ReactNode
+}) {
+  const show = (target: EventTarget | null) => {
+    if (gate === undefined || gate(target)) hint.show()
+  }
+  return (
+    <Tag
+      ref={boxRef as RefObject<never>}
+      className={className}
+      onMouseOver={(e) => show(e.target)}
+      onMouseOut={(e) => hint.leave(e, tipRef)}
+      onMouseLeave={hint.hide}
+      onClick={tap ? hint.tap : undefined}
+      onFocus={(e) => show(e.target)}
+      onBlur={hint.hide}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') hint.hide()
+      }}
+    >
+      {children}
+    </Tag>
   )
 }

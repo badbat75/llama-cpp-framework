@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { HintTip, useHint } from './Hint.tsx'
+import { HintBox, HintTip, useHint } from './Hint.tsx'
 import { t } from './strings.ts'
 
 /** What the status line says. `saving` while a save runs; `unsaved` while
@@ -400,21 +400,13 @@ export function SaveBar({
           pointer crosses no gap on the way to it and Escape closes it with the
           focus on the verb (22 D4.3). The row holds Discard and Save too, so a
           show asks whether the pointer or the focus is on the Delete. */}
-      <div
-        ref={box}
+      <HintBox
+        as="div"
         className="save-actions hint-box"
-        onMouseOver={(e) => {
-          if (onVerb(e.target)) hint.show()
-        }}
-        onMouseOut={(e) => hint.leave(e, tip)}
-        onMouseLeave={hint.hide}
-        onFocus={(e) => {
-          if (onVerb(e.target)) hint.show()
-        }}
-        onBlur={hint.hide}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') hint.hide()
-        }}
+        boxRef={box}
+        tipRef={tip}
+        hint={hint}
+        gate={onVerb}
       >
         <button
           type="button"
@@ -467,7 +459,7 @@ export function SaveBar({
         {deleteReason === undefined || !hint.shown ? null : (
           <HintTip tipRef={tip} anchorRef={anchor} reason={deleteReason} />
         )}
-      </div>
+      </HintBox>
       {/* The reason the Delete cannot act (22 D4.14, as 22 L2.B2 reads it): the
           element the verb describes itself with, kept out of the eye by the
           sheet, and shown as the tip above. The bar shows no line of it, so the

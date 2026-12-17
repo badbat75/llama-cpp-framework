@@ -27,7 +27,7 @@ import {
   sessionRevoked,
 } from './api.ts'
 import { FieldError, Hint } from './Field.tsx'
-import { HintTip, useHint } from './Hint.tsx'
+import { HintBox, HintTip, useHint } from './Hint.tsx'
 import { Icon } from './Icon.tsx'
 import {
   NamesFailed,
@@ -505,24 +505,12 @@ function OneModelHint({
   const tip = useRef<HTMLSpanElement>(null)
   const hint = useHint(held, box)
   return (
-    <span
-      ref={box}
-      className="hint-box"
-      onMouseOver={hint.show}
-      onMouseOut={(e) => hint.leave(e, tip)}
-      onMouseLeave={hint.hide}
-      onClick={hint.tap}
-      onFocus={hint.show}
-      onBlur={hint.hide}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') hint.hide()
-      }}
-    >
+    <HintBox boxRef={box} tipRef={tip} hint={hint} tap>
       {children}
       {held && hint.shown && (
         <HintTip tipRef={tip} anchorRef={box} reason={reason} />
       )}
-    </span>
+    </HintBox>
   )
 }
 

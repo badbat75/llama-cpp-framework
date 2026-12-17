@@ -17,7 +17,8 @@ import {
   useFieldsOff,
 } from './Field.tsx'
 import { DiscardDialog } from './Dialog.tsx'
-import { SelectRow, described, sendSave } from './StrataServerForm.tsx'
+import { SelectRow, described } from './StrataServerForm.tsx'
+import { FrozenDelete, sendSave } from './serverSave.tsx'
 import { DECIMAL_TEXT, decimalText } from './ModelProfileCards.tsx'
 import { Icon } from './Icon.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
@@ -34,7 +35,7 @@ import {
   useWarnOnLeave,
   type SaveStatus,
 } from './SaveBar.tsx'
-import { type PageDelete, FrozenDelete } from './ServerForm.tsx'
+import type { PageDelete } from './ServerForm.tsx'
 import type { Session } from './session.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import { t } from './strings.ts'

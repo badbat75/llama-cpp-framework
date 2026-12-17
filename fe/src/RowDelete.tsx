@@ -22,7 +22,7 @@ import {
   type Reply,
 } from './api.ts'
 import { baseName } from './DeleteFiles.tsx'
-import { HintTip, useHint } from './Hint.tsx'
+import { HintBox, HintTip, useHint } from './Hint.tsx'
 import { Icon, type IconName } from './Icon.tsx'
 import { useNames } from './names.ts'
 import { t } from './strings.ts'
@@ -198,18 +198,7 @@ export function RowDelete({
   const hint = useHint(disabled, box)
   const inert = disabled || busy
   return (
-    <span
-      ref={box}
-      className="hint-box"
-      onMouseOver={hint.show}
-      onMouseOut={(e) => hint.leave(e, tip)}
-      onMouseLeave={hint.hide}
-      onFocus={hint.show}
-      onBlur={hint.hide}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') hint.hide()
-      }}
-    >
+    <HintBox boxRef={box} tipRef={tip} hint={hint}>
       <button
         type="button"
         id={domId}
@@ -231,7 +220,7 @@ export function RowDelete({
       {reason !== null && hint.shown && (
         <HintTip tipRef={tip} anchorRef={anchor} reason={reason} />
       )}
-    </span>
+    </HintBox>
   )
 }
 

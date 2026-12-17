@@ -7,32 +7,26 @@
 // Save (98b.7).
 import { useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { call } from './api.ts'
 import { boxedFrom, type Boxed } from './boxed.ts'
 import { DefaultBoxField, FieldsOff, GroupField } from './Field.tsx'
-import { DiscardDialog } from './Dialog.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
-import { NotConvergedBar } from './NotConverged.tsx'
 import { sameFileValues } from './NameEdit.tsx'
-import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
-import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
+import { useRestartOffer } from './RestartOffer.tsx'
 import {
-  SaveBar,
-  useAsk,
   useDirtyReport,
   useSaveAlert,
-  useSaveBarPadding,
   useWarnOnLeave,
   type SaveStatus,
 } from './SaveBar.tsx'
 import {
-  FrozenDelete,
-  serverKey,
-  type PageDelete,
-  type ServerDoc,
-} from './ServerForm.tsx'
+  ServerFormBar,
+  reportUnsaved,
+  savedPhase,
+  sendSave,
+  useBarWiring,
+} from './serverSave.tsx'
+import { serverKey, type PageDelete, type ServerDoc } from './ServerForm.tsx'
 import type { Session } from './session.ts'
-import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import { t } from './strings.ts'
 import type { NotConvergedRow } from './unfit.ts'
 
@@ -137,30 +131,6 @@ const REFUSALS: RefusalTable = {
         return undefined
     }
   },
-}
-
-/** Writes the changed rows of a Strata profile to its `url` (the server's or the
- * model profile's), and reads the answer by the page's own keys and table. The
- * model profile's form shares it. */
-export async function sendSave(
-  url: string,
-  revision: unknown,
-  values: Record<string, string | null>,
-  own: (key: string) => SaveAnswer | undefined,
-  refusals: RefusalTable,
-): Promise<SaveAnswer> {
-  let reply
-  try {
-    reply = await call(url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, values }),
-    })
-  } catch (e) {
-    // A timeout may have written the file (4.8, 47d).
-    return { kind: 'failed', text: sendFailure(e) }
-  }
-  return saveAnswer(reply, own, refusals)
 }
 
 function backendName(build: string): string {
@@ -291,12 +261,6 @@ export default function StrataServerForm({
   const offer = useRestartOffer()
   // A second Save while one runs sends nothing.
   const saving = useRef(false)
-  const bar = useSaveBarPadding()
-  const signInId = `${fid}-sign-in`
-  const saveId = `${fid}-save`
-  const askSignIn = useSignInDialog(signInId)
-  // The restart offer's button that asked for the sign-in gets the focus back.
-  const offerControl = useRef<string | null>(null)
 
   const sent = sendOf(draft)
   const was = sendOf(fromValues(loaded.values, doc.defaults))
@@ -314,7 +278,7 @@ export default function StrataServerForm({
   )
   const element = (suffix: string) =>
     document.getElementById(`${fid}-${suffix}`)
-  const askReload = useAsk(dirty, onReload, () => element('reload')?.focus())
+  const wiring = useBarWiring(fid, dirty, onReload, onRenewed, alerts)
 
   /** Focus on a row: its control, else its default box. */
   function focusField(key: Key) {
@@ -384,52 +348,18 @@ export default function StrataServerForm({
       setDraft((d) => (d === sentDraft ? fromValues(next, doc.defaults) : d))
       offer.answer(answer.restart)
       setUnfit(answer.unfit)
-      setPhase(
-        answer.restart.length > 0
-          ? 'saved-restart-ids'
-          : answer.running
-            ? 'saved-restart'
-            : answer.unfit.length > 0
-              ? 'saved-unfit'
-              : 'saved',
-      )
+      setPhase(savedPhase(answer))
       return
     }
     setPhase('idle')
-    switch (answer.kind) {
-      case 'signed-out':
-        alerts.sessionEnded(false)
-        return
-      case 'revoked':
-        alerts.sessionEnded(true)
-        return
-      case 'changed-elsewhere':
-        alerts.setAlert({
-          text: t('api-server-changed-elsewhere'),
-          action: 'reload',
-        })
-        return
-      case 'refused': {
-        const field = KEYS.find((key) => key === answer.field)
-        flushSync(() => {
-          alerts.setAlert({ text: t('save-refused', answer.text) })
-          if (field !== undefined) setErrors({ [field]: answer.text })
-        })
-        if (field !== undefined) focusField(field)
-        return
-      }
-      case 'failed':
-        alerts.setAlert({ text: answer.text })
-    }
-  }
-
-  /** A sign-in in the bar's dialog: the page stays only for the same user. */
-  function signedIn(session: Session) {
-    if (!onRenewed(session)) return
-    alerts.setAlert(null)
-    const control = offerControl.current
-    offerControl.current = null
-    askSignIn.close(control ?? saveId)
+    reportUnsaved(answer, alerts, (refused) => {
+      const field = KEYS.find((key) => key === refused.field)
+      flushSync(() => {
+        alerts.setAlert({ text: t('save-refused', refused.text) })
+        if (field !== undefined) setErrors({ [field]: refused.text })
+      })
+      if (field !== undefined) focusField(field)
+    })
   }
 
   // While the offer stands and nothing is edited, its sentence names the
@@ -566,61 +496,23 @@ export default function StrataServerForm({
           disabled={frozen}
         />
       </section>
-      {frozen ? (
-        <FrozenDelete pageDelete={pageDelete} />
-      ) : (
-        <SaveBar
-          bar={bar}
-          status={status}
-          alert={alerts.alert}
-          dirty={dirty}
-          saving={phase === 'saving'}
-          reloadId={`${fid}-reload`}
-          onReload={
-            alerts.alert?.action === 'reload' ? askReload.press : undefined
-          }
-          signInId={signInId}
-          onSignIn={
-            alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
-          }
-          saveId={saveId}
-          onDiscard={discard}
-          onSave={save}
-          deleteId={pageDelete?.id}
-          deleteLabel={pageDelete?.label}
-          onDelete={pageDelete?.onOpen}
-          deleteDisabled={pageDelete?.disabled}
-          deleteExpanded={pageDelete?.expanded}
-          deleteHint={pageDelete?.reason}
-          deleteReasonId={pageDelete?.reasonId}
-          restartNames={offer.pending.map((one) => nameOf(one)).join(', ')}
-        >
-          {phase.startsWith('saved') && (
-            <NotConvergedBar rows={unfit} nameOf={nameOf} />
-          )}
-          {!dirty && offer.ids.length > 0 && (
-            <RestartOffer
-              ids={offer.ids}
-              sent={offer.sent}
-              nameOf={nameOf}
-              renewals={renewals}
-              onChanged={onInstances}
-              onSent={offer.sentOne}
-              onSignIn={(control) => {
-                offerControl.current = control
-                askSignIn.open()
-              }}
-            />
-          )}
-          {pageDelete?.children}
-        </SaveBar>
-      )}
-      {askReload.asking && (
-        <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
-      )}
-      {askSignIn.asking && (
-        <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
-      )}
+      <ServerFormBar
+        fid={fid}
+        wiring={wiring}
+        status={status}
+        alerts={alerts}
+        dirty={dirty}
+        phase={phase}
+        unfit={unfit}
+        offer={offer}
+        frozen={frozen}
+        pageDelete={pageDelete}
+        nameOf={nameOf}
+        renewals={renewals}
+        onInstances={onInstances}
+        onDiscard={discard}
+        onSave={save}
+      />
     </FieldsOff.Provider>
   )
 }

@@ -15,12 +15,11 @@ import {
   type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { call, isRecord } from './api.ts'
+import { isRecord } from './api.ts'
 import { BindLine, type BindInterface, ifaceLine } from './BindChoice.tsx'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import { CardControls, useCardMemory } from './CardControls.tsx'
-import { DiscardDialog } from './Dialog.tsx'
 import {
   FieldsOff,
   ChangedText,
@@ -35,20 +34,18 @@ import {
 } from './Field.tsx'
 import { type GpuDevice, type GpuProbe, type GpuRead } from './GpuSplit.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
-import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
-import { NotConvergedBar } from './NotConverged.tsx'
+import { useRestartOffer } from './RestartOffer.tsx'
 import type { NotConvergedRow } from './unfit.ts'
-import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
+import type { SaveAnswer } from './save.ts'
+import { useDirtyReport, useSaveAlert, useWarnOnLeave } from './SaveBar.tsx'
 import {
-  SaveBar,
-  useAsk,
-  useDirtyReport,
-  useSaveAlert,
-  useSaveBarPadding,
-  useWarnOnLeave,
-} from './SaveBar.tsx'
+  ServerFormBar,
+  reportUnsaved,
+  savedPhase,
+  sendSave,
+  useBarWiring,
+} from './serverSave.tsx'
 import type { Session } from './session.ts'
-import { SignInDialog, useSignInDialog } from './SignIn.tsx'
 import { sameFileValues } from './NameEdit.tsx'
 import { t } from './strings.ts'
 
@@ -508,44 +505,26 @@ export function serverKey(key: string): SaveAnswer | undefined {
   }
 }
 
-async function sendSave(
-  id: string,
-  revision: unknown,
-  values: Keys,
-  nameOf: (id: string) => string,
-): Promise<SaveAnswer> {
-  let reply
-  try {
-    reply = await call(`/api/profiles/server/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision, values }),
-    })
-  } catch (e) {
-    // A timeout may have written the file (4.8, 47d).
-    return { kind: 'failed', text: sendFailure(e) }
-  }
-  return saveAnswer(
-    reply,
-    (key, args) => {
-      if (key === 'model-profile-over-memory') {
-        // R3's refusal of a model profile that no longer fits the GPU memory:
-        // the name it carries is a model profile, so no control of this form
-        // is marked (16 17a.7).
-        return {
-          kind: 'refused',
-          text: t(
-            'api-model-profile-over-memory',
-            args[0] ?? '',
-            nameOf(args[1] ?? ''),
-            ...args.slice(2),
-          ),
-        }
+/** The keys of this page beside the shared ones: the model profile that no
+ * longer fits the GPU memory is named by `nameOf`. */
+function ownKeys(nameOf: (id: string) => string) {
+  return (key: string, args: string[]): SaveAnswer | undefined => {
+    if (key === 'model-profile-over-memory') {
+      // R3's refusal of a model profile that no longer fits the GPU memory:
+      // the name it carries is a model profile, so no control of this form
+      // is marked (16 17a.7).
+      return {
+        kind: 'refused',
+        text: t(
+          'api-model-profile-over-memory',
+          args[0] ?? '',
+          nameOf(args[1] ?? ''),
+          ...args.slice(2),
+        ),
       }
-      return serverKey(key)
-    },
-    REFUSALS,
-  )
+    }
+    return serverKey(key)
+  }
 }
 
 /**
@@ -668,14 +647,6 @@ export default function ServerForm({
   const offer = useRestartOffer()
   // A second Save while one runs sends nothing.
   const saving = useRef(false)
-  const bar = useSaveBarPadding()
-  // The bar's Sign in, and the dialog it opens (36, 43a).
-  const signInId = `${fid}-sign-in`
-  const saveId = `${fid}-save`
-  const askSignIn = useSignInDialog(signInId)
-  // The restart offer's button that asked for the sign-in (17d review D1): the
-  // dialog gives the focus back to it, not to Save changes.
-  const offerControl = useRef<string | null>(null)
   // The host's GPUs, read by the page (27 R5.4): undefined while the first read
   // runs, null when it answered nothing (a session end is the page's to show).
   const probe: GpuProbe | null | undefined =
@@ -730,7 +701,8 @@ export default function ServerForm({
   // back to the button when the answer is kept (35, 38). A clean form has
   // nothing to lose, so it reads at once, as the preset page's does (145,
   // 2h.4b's 198c).
-  const askReload = useAsk(dirty, onReload, () => element('reload')?.focus())
+  // The bar's Reload and Sign in, and the dialogs they open (35, 36, 38, 43a).
+  const wiring = useBarWiring(fid, dirty, onReload, onRenewed, alerts)
 
   // 23 K.13: the cards fold, all open on a first arrival, and the last layout is
   // remembered for the page kind; a save keeps it as it is.
@@ -833,7 +805,13 @@ export default function ServerForm({
     // move does today; the answer sets a fresh one.
     offer.answer([])
     const sent = draft
-    const answer = await sendSave(id, loaded.revision, values, nameOf)
+    const answer = await sendSave(
+      `/api/profiles/server/${encodeURIComponent(id)}`,
+      loaded.revision,
+      values,
+      ownKeys(nameOf),
+      REFUSALS,
+    )
     saving.current = false
     if (answer.kind === 'saved') {
       setLoaded({ revision: answer.revision, values })
@@ -847,63 +825,25 @@ export default function ServerForm({
       // list offers nothing. An answer with no ids keeps the words of today.
       offer.answer(answer.restart)
       setUnfit(answer.unfit)
-      setPhase(
-        answer.restart.length > 0
-          ? 'saved-restart-ids'
-          : answer.running
-            ? 'saved-restart'
-            : answer.unfit.length > 0
-              ? 'saved-unfit'
-              : 'saved',
-      )
+      setPhase(savedPhase(answer))
       setRestartAt(runs.started)
       return
     }
     setPhase('idle')
-    switch (answer.kind) {
-      // The session's answers: the bar's alert with Sign in after it (36, 36b).
-      case 'signed-out':
-        alerts.sessionEnded(false)
-        return
-      case 'revoked':
-        alerts.sessionEnded(true)
-        return
-      case 'changed-elsewhere':
-        alerts.setAlert({
-          text: t('api-server-changed-elsewhere'),
-          action: 'reload',
-        })
-        return
-      case 'refused': {
-        const field =
-          answer.field !== undefined && Object.hasOwn(draft, answer.field)
-            ? answer.field
-            : undefined
-        flushSync(() => {
-          alerts.setAlert({ text: t('save-refused', answer.text) })
-          if (field !== undefined) {
-            setErrors({ [field]: answer.text })
-            if (field === 'NcclSocketIfname') setIfnameRevealed(true)
-          }
-        })
-        if (field !== undefined) focusField(field)
-        return
-      }
-      case 'failed':
-        alerts.setAlert({ text: answer.text })
-    }
-  }
-
-  /** A sign-in in the bar's dialog: the page stays only for the same user;
-   * the dialog closes, the alert goes, focus on Save changes (36). The
-   * restart offer's Sign in is the one exception: the focus goes back to the
-   * button whose restart was refused (17d review D1). */
-  function signedIn(session: Session) {
-    if (!onRenewed(session)) return
-    alerts.setAlert(null)
-    const offer = offerControl.current
-    offerControl.current = null
-    askSignIn.close(offer ?? saveId)
+    reportUnsaved(answer, alerts, (refused) => {
+      const field =
+        refused.field !== undefined && Object.hasOwn(draft, refused.field)
+          ? refused.field
+          : undefined
+      flushSync(() => {
+        alerts.setAlert({ text: t('save-refused', refused.text) })
+        if (field !== undefined) {
+          setErrors({ [field]: refused.text })
+          if (field === 'NcclSocketIfname') setIfnameRevealed(true)
+        }
+      })
+      if (field !== undefined) focusField(field)
+    })
   }
 
   const v = draft
@@ -1514,93 +1454,23 @@ export default function ServerForm({
           />
         </div>
       </Card>
-      {/* 22 D2.5 with the user's L2.B1 of 2026-11-26: the bar is the form's last
-          element, after every card, and the sheet sticks it to the viewport's
-          bottom edge, so Tab walks the fields before the bar and the bar floats
-          over the end of the form. 22 D4.30 with L2.A2 orders its group
-          Discard, Save changes, Delete; 22 D4.11 keeps the confirm in the bar,
-          so it outlives the cards and the bar grows for it. */}
-      {frozen ? (
-        <FrozenDelete pageDelete={pageDelete} />
-      ) : (
-        <SaveBar
-          bar={bar}
-          status={status}
-          alert={alerts.alert}
-          dirty={dirty}
-          saving={phase === 'saving'}
-          reloadId={`${fid}-reload`}
-          onReload={
-            alerts.alert?.action === 'reload' ? askReload.press : undefined
-          }
-          signInId={signInId}
-          onSignIn={
-            alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
-          }
-          saveId={saveId}
-          onDiscard={discard}
-          onSave={save}
-          deleteId={pageDelete?.id}
-          deleteLabel={pageDelete?.label}
-          onDelete={pageDelete?.onOpen}
-          deleteDisabled={pageDelete?.disabled}
-          deleteExpanded={pageDelete?.expanded}
-          deleteHint={pageDelete?.reason}
-          deleteReasonId={pageDelete?.reasonId}
-          restartNames={offer.pending.map((one) => nameOf(one)).join(', ')}
-        >
-          {phase.startsWith('saved') && (
-            <NotConvergedBar rows={unfit} nameOf={nameOf} />
-          )}
-          {/* 16 17d.3a: the restart the save left to make, a row of the bar under
-            its buttons, the bar being sticky so the offer stays in reach. An
-            edit answers it, as it answers the status line; 56 RO.5 keeps it
-            across an edit while it is mid-flight, and 56 RO.3 lets it leave
-            one paragraph once every instance has restarted. */}
-          {!dirty && offer.ids.length > 0 && (
-            <RestartOffer
-              ids={offer.ids}
-              sent={offer.sent}
-              nameOf={nameOf}
-              renewals={renewals}
-              onChanged={onInstances}
-              onSent={offer.sentOne}
-              onSignIn={(control) => {
-                offerControl.current = control
-                askSignIn.open()
-              }}
-            />
-          )}
-          {pageDelete?.children}
-        </SaveBar>
-      )}
-      {askReload.asking && (
-        <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
-      )}
-      {askSignIn.asking && (
-        <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
-      )}
+      <ServerFormBar
+        fid={fid}
+        wiring={wiring}
+        status={status}
+        alerts={alerts}
+        dirty={dirty}
+        phase={phase}
+        unfit={unfit}
+        offer={offer}
+        frozen={frozen}
+        pageDelete={pageDelete}
+        nameOf={nameOf}
+        renewals={renewals}
+        onInstances={onInstances}
+        onDiscard={discard}
+        onSave={save}
+      />
     </FieldsOff.Provider>
-  )
-}
-
-/** The Delete of a profile whose engine is not installed (98.10): the bar's
- * Save is not drawn, the Delete and its confirm are. */
-export function FrozenDelete({ pageDelete }: { pageDelete?: PageDelete }) {
-  if (pageDelete === undefined) return null
-  return (
-    <div className="save-actions">
-      <button
-        id={pageDelete.id}
-        type="button"
-        className="secondary save-bar-delete"
-        aria-disabled={pageDelete.disabled ? 'true' : undefined}
-        aria-expanded={pageDelete.expanded ? 'true' : 'false'}
-        onClick={pageDelete.disabled ? undefined : pageDelete.onOpen}
-      >
-        {pageDelete.label}
-      </button>
-      {pageDelete.children}
-    </div>
   )
 }
