@@ -31,3 +31,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Review a `+` adjacency CSS rule against every DOM state between the two elements, not just the resting one: an optional FieldError that renders between them silently drops the rule out in the error state (S20b-5, defect 3).
 - A shared web UI panel wired with a no-op callback (`quietly`) on one page hides a missed per-page criterion: for each callback prop, check the brief's requirement on every page that mounts it.
 - A verb whose answer gains a key: check its shape in the bff route's doc comment, crates/bff/README.md and fe/briefs/api-contract.md in the same diff.
+- A rule switched by a name prefix: find every `format!` that produces names of that kind and check no other producer, and no client input, can reach the prefix.
