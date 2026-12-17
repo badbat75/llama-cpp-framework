@@ -141,6 +141,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- A deploy is installed only when `xtask install` says `installed (reinstall)` and `/usr/libexec/private-ai/pai-manager` has the new time: a llama-server outside the services makes it stop with `ERROR: stop them first`, while the chained command still ends with the services active (2026-12-17).
 
 - A key added to a `checks.rs` key list (PLACEMENT_KEYS, the web lists) is also read by `pai-app`'s `ModelProfile` and `render_section`: brief the tester and coder for `pai-app` too, or the full suite reds after the commit (brief 94, 49f6f740).
 - Every Bash tool command line starts with the harness preamble, which holds `while :; do`, so a `ps | grep 'until \|while '` hunt for wait loops matches every background shell, the coders' launchers included: find a wait loop by its own text (`until ! pgrep`), and check a PID's children (`ps --ppid`) before killing it (2026-12-12: two coders' launchers killed, the coders survived but sent no exit line).
