@@ -113,6 +113,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
 
 ## Pitfalls
+- A fixture puts files where the packages install them, one folder per package: one versions folder holding both engines' files hid that the bff read only llama.cpp's (2026-12-17); pin a node reader through the shipped router under the redirect (`<root>/versions/<package>`), serialised by a static Mutex with a TempDir per test.
 - `TempDir::keep()` anywhere in any crate's tests turns pai-core's `redirect_lint` red: hand paths that exist nowhere (`fakes::handed`) or hold the TempDir; after any Rust test edit run `cargo test -p pai-core` whole.
 - A bare `setTimeout(0)` flush before an absence or "answer landed" assertion flakes under load: wait with `quiet(bff)` (real time only: never under `vi.useFakeTimers()`, and it times out on a page that polls; there use a bounded `advanceTimersByTimeAsync` loop).
 - A shell-script fake that must leave no process behind `exec`s its long command (`exec sleep 120`): killing the `sh` leaves its child running.

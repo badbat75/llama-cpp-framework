@@ -142,6 +142,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- Services active and web 200 after a deploy do not show the bff sees the installed engines: Strata was invisible on the node for days (2026-12-17); after a deploy that touches engines, also open a Strata page in the web UI or read the bff's engines through a test, not only the unit states.
 - A test-only slice still needs `cargo clippy -p <crate> --all-targets -- -D warnings` in its report (an unused test binding broke pai-core's clippy on main, 0a8d4d81, fixed in c228bd42): ask the tester for it when no coder runs.
 - pai-core's `redirect_lint` scans every crate's tests (a `TempDir::keep` in pai-manager turned pai-core red twice: 66be66c5, and 2b82ad9d's seam helper): EVERY Rust test slice, in any crate, ends with `cargo test -p pai-core` whole in the tester's rerun, named in the brief; a filtered pai-core run does not count.
 - A deploy is installed only when `xtask install` says `installed (reinstall)` and `/usr/libexec/private-ai/pai-manager` has the new time: a llama-server outside the services makes it stop with `ERROR: stop them first`, while the chained command still ends with the services active (2026-12-17).
