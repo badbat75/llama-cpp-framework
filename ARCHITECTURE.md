@@ -7566,8 +7566,7 @@ and the web UI need no change for it.
    Options for the gate: (a) **Active alone (chosen)**: one condition, no new drift rule; (b) a Strata "address moved"
    compare (record resolved against `applied`): the same answer with one more read and one more rule; (c) a Strata
    `pending_restart` from the address lines: would also light the row's `pendingRestart`, which the web UI does not read,
-   and would claim a drift Strata's profile edits do not feed (`strata_running_touched` is their signal): later, with
-   a Strata drift read.
+   and the drift read built later (SD) measures the inputs, not the address.
 4. **The removal.** `remove_instance` deletes `applied_file(id)` for a Strata instance too (today only in the llama.cpp
    branch, `service.rs` "The whole pair"), so no stale record outlives its instance.
 5. **What does not change.** The bff, the web UI, `pai`, the observer (it reads the unit's journal, not the address),
@@ -7588,7 +7587,7 @@ Accepted limits (reviewer, 2026-12-17): a failed write leaves the previous launc
 may route the old address until the next launch that writes; `O_NOFOLLOW` guards the last path component only (the
 folders above it are the 0750 state root of the same account).
 
-#### The drift read of a Strata row (SD; designed 2026-12-17, built in SD1 and SD2; SD3 not built)
+#### The drift read of a Strata row (SD; designed 2026-12-17, built in SD1 to SD3, de628eca)
 
 The ask: a Strata row reads `pendingRestart` true when what a start would run is not what the running engine started
 with (the tester's red pin `sd1_a_strata_row_reads_pending_restart_when_its_inputs_moved`, a Shadow `prefill` moved
@@ -7622,13 +7621,13 @@ after the launch). Today `pending_restart` false is set on every Strata row (sec
 4. **Where it is exposed: the Strata rows of `Manager::instances()` only**, through `strata_pending_restart(id)`.
    `Manager::pending_restart(id)` stays llama.cpp's: its callers (the gateway's llama.cpp loop, `drift_running`, the
    llama.cpp rows) are llama.cpp paths, and an engine lookup there would add a record read per call for nothing.
-5. **`Affected.running` of a Strata write (SD3): the drift read with a record required, Active.** Today the address
-   write answers "moved and Active" and the pool and server profile writes `strata_running_touched` (a changed section
-   an enabled Shadow serves, or a changed server profile text). With SD1 the exact answer exists: an instance is
-   offered a restart when its unit is Active and its `applied` digest differs from the inputs' digest, a record
-   required (llama.cpp's `pair_moved` rule: an instance that never recorded applied nothing, so no write moved it). It
-   stops a restart offer for a write the engine never sees (a `Tags` or a comment) and gives one for a write
-   `strata_running_touched` misses. The gateway's address rule does not change: Active alone (item 3 above), since the
+5. **`Affected.running` of a Strata write (SD3, built de628eca): the drift read with a record required, Active.**
+   The pool and server profile writes answer `strata_running_touched`, which lists a Strata instance only when its unit
+   is Active, its `applied` is present and its digest differs from the inputs' digest now (`strata_inputs_now`, the
+   one function the row read shares); llama.cpp's `pair_moved` rule, an instance that never recorded applied nothing,
+   so no write moved it. The earlier text-diff and Shadow heuristic is gone: a write the engine never sees (a `Tags` or
+   a comment) offers no restart. The address write keeps "address keys moved and Active" (`affected_of_record`): the
+   same answer, since the host and port are inputs of the digest. The gateway's address rule does not change: Active alone (item 3 above), since the
    launched address is right whether or not the inputs moved.
 6. **Cost.** Per Strata row and `instances()` call: the files `strata_gather` reads (Strata's record, its instance
    profile pool, its model pool, one `server@<id>.ini`, `manager.ini`, the install folder's listing) and one SHA-256 of
