@@ -111,13 +111,13 @@ The environment narrows the run; unset selects everything, the full run:
 - `UX_STATES`: state names, comma separated; `name*` selects every state whose
   name starts with `name`. Example: `UX_STATES=overview,picker*`.
 - `UX_BROWSERS`: any of `chromium`, `firefox`, `webkit`, comma separated.
-- `UX_SHARDS`: workers per browser (default 4, at most 16). The states are dealt
+- `UX_SHARDS`: workers per browser (default 4, at most 32). The states are dealt
   round-robin over them; each worker has its own stub and its own browser. A
   full run starts browsers x shards browsers at once (12 with the defaults), so
   a shard count above the machine's memory is the user's call.
 
 A name that matches no state, an unknown browser or a count that is not a
-whole number from 1 to 16 ends the run before any browser or stub starts, naming
+whole number from 1 to 32 ends the run before any browser or stub starts, naming
 the item or the variable. A browser that does not start, or a stub that does
 not answer, is a failing line and exits 1, like any other finding.
 

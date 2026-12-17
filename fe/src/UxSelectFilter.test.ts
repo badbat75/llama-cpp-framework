@@ -117,12 +117,12 @@ describe('UXF selectShards (UX_SHARDS)', () => {
     expect(select.selectShards('2')).toBe(2)
   })
 
-  test('UXF.3: the cap of 16 workers is accepted', () => {
-    expect(select.selectShards('16')).toBe(16)
+  test('UXF.3: the cap of 32 workers is accepted', () => {
+    expect(select.selectShards('32')).toBe(32)
   })
 
-  test('UXF.3: above the cap of 16 workers throws, naming UX_SHARDS', () => {
-    expect(() => select.selectShards('17')).toThrow(/UX_SHARDS/)
+  test('UXF.3: above the cap of 32 workers throws, naming UX_SHARDS', () => {
+    expect(() => select.selectShards('33')).toThrow(/UX_SHARDS/)
   })
 })
 

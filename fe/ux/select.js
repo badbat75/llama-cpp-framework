@@ -6,7 +6,7 @@
 
 const BROWSERS = ['chromium', 'firefox', 'webkit']
 const SHARDS = 4
-const SHARDS_MAX = 16
+const SHARDS_MAX = 32
 
 // The comma-separated items of a spec, trimmed; null when the spec is unset or
 // empty. A spec of separators only is an error, never an empty selection.
