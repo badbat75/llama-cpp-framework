@@ -97,6 +97,7 @@ pub fn isolated(test_path: &str, body: impl FnOnce()) {
     let base = tempfile::tempdir().expect("the child's base dir");
     // `tempfile` makes it with the process umask (002 here): 0775. A scan refuses a parent with
     // a group- or world-writable component, so the base is private before the child runs in it.
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(base.path(), std::fs::Permissions::from_mode(0o700))

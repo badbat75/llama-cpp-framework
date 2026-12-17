@@ -985,7 +985,7 @@ strata-scan-nothing-reason = "Strata gave no reason"
 # More than one Strata backend is installed, so a scan names none of them: {0} lists them.
 strata-backend-ambiguous = "More than one Strata backend is installed ({0}), so the scan cannot choose one"
 # A Strata model profile names no model file.
-strata-profile-no-model = "The Strata model profile {0} names no model file"
+strata-profile-no-model = "The model profile {0} names no model file, so Strata cannot scan it"
 # A Strata model profile's model file is not an absolute path: {0} is the path as written.
 strata-model-path-bad = "The Strata model file `{0}` is not an absolute path"
 # The reason of a scan whose folder would be written through a link, or under a folder the account owns (`strata-scan-failed`'s reason).

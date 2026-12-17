@@ -124,7 +124,16 @@ fn setup_pool(model: Option<&str>) -> Fixture {
         ),
         None => "[swift]\ndisplay-name = Swift\n".to_string(),
     };
-    std::fs::write(strata_dir().join("models.ini"), pool).expect("Strata's model pool");
+    // The scan reads the model profile of llama.cpp's pool (S8d2b); Strata's pool holds one
+    // profile of its own, with no `model` key, which the scan must not read.
+    let llama = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&llama).expect("llama.cpp's folder");
+    std::fs::write(llama.join("models.ini"), pool).expect("llama.cpp's model pool");
+    std::fs::write(
+        strata_dir().join("models.ini"),
+        "[strata-only]\ndisplay-name = Strata only\n",
+    )
+    .expect("Strata's model pool");
     fx
 }
 
@@ -783,6 +792,36 @@ pub(crate) fn s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason() {
             vec!["strata-scan-why-bound".to_string()]
         ),
     );
+}
+
+/// S8d2.32 (failure): a Strata model profile id, which only Strata's pool holds, is
+/// `no-model-profile-named`: the scan reads llama.cpp's pool alone.
+#[cfg(unix)]
+pub(crate) fn s8d2_32_pipe_a_strata_profile_is_not_a_model_profile() {
+    let _fx = setup(Some(Fake::new(ANSWER, 0)));
+    let (_server, bff) = serve_pipe(&core(), BFF);
+    let alice = bff.acting_for("alice");
+    assert_eq!(
+        refusal_of(alice.strata_scan("strata-only")).0,
+        "no-model-profile-named"
+    );
+}
+
+/// S8d2.33 (failure): a llama.cpp model profile with no `model` key is `strata-profile-no-model`.
+#[cfg(unix)]
+pub(crate) fn s8d2_33_pipe_a_llama_profile_without_a_model_is_refused() {
+    let fx = setup_pool(None);
+    install(&fx, &Fake::new(ANSWER, 0));
+    let (_server, bff) = serve_pipe(&core(), BFF);
+    let alice = bff.acting_for("alice");
+    assert_eq!(
+        refusal_of(alice.strata_scan("swift")),
+        (
+            "strata-profile-no-model".to_string(),
+            vec!["swift".to_string()]
+        ),
+    );
+    assert!(runs(&fx).is_empty(), "no child is started");
 }
 
 // ── D-Bus (linux) ───────────────────────────────────────────────────────────

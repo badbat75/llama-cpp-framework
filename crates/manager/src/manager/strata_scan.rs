@@ -13,7 +13,6 @@ use crate::manager::service::{
 };
 #[cfg(target_os = "linux")]
 use pai_core::checks::Refusal;
-use pai_core::engine::Engine;
 #[cfg(target_os = "linux")]
 use pai_core::strata_prepare::parse_scan;
 use std::path::Path;
@@ -213,7 +212,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<String, ManagerError> {
         let who = who.as_requester();
         self.authorize_as(&who, Action::Configure)?;
-        let pool = crate::paths::engine_config_dir_of(Engine::Strata).join("models.ini");
+        // S8d2b: the profile is a llama.cpp model profile (its `model` names the file); a Strata
+        // model profile holds no `model` key.
+        let pool = crate::paths::engine_config_dir().join("models.ini");
         let section = pai_core::ini::read_all(&pool)
             .into_iter()
             .find(|s| s.id.eq_ignore_ascii_case(profile));

@@ -3945,6 +3945,24 @@ fn s8d2_30_pipe_an_over_cap_answer_gives_the_cap_reason() {
 
 #[cfg(unix)]
 #[test]
+fn s8d2_32_pipe_a_strata_profile_is_not_a_model_profile() {
+    isolated(
+        "tests::s8d2_32_pipe_a_strata_profile_is_not_a_model_profile",
+        s8d2_strata_scan::s8d2_32_pipe_a_strata_profile_is_not_a_model_profile,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn s8d2_33_pipe_a_llama_profile_without_a_model_is_refused() {
+    isolated(
+        "tests::s8d2_33_pipe_a_llama_profile_without_a_model_is_refused",
+        s8d2_strata_scan::s8d2_33_pipe_a_llama_profile_without_a_model_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason() {
     isolated(
         "tests::s8d2_31_pipe_a_child_past_the_bound_gives_the_bound_reason",
