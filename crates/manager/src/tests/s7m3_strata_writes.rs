@@ -29,7 +29,8 @@ const POOL_WARMER: &str = "[swift]\ndisplay-name = Swift\ntemperature = 0.9\n";
 /// Strata's instance profile pool: `sp` serves `srv`, and its Shadow `swift-27b` is on.
 const INSTANCE_PROFILES: &str = "[sp]\nServerProfile = srv\n\n[sp/swift-27b]\nsame-as = swift\n";
 /// Strata's record: one instance running `sp`.
-const RECORD: &str = "[5a7a0001]\nInstanceProfile = sp\nPort = 23620\nEngine = strata\n";
+const RECORD: &str =
+    "[5a7a0001]\nInstanceProfile = sp\nPort = 23620\nBind = localhost\nEngine = strata\n";
 /// Strata's server profile `srv`, held with the name `Swift`.
 const SERVER: &str = "[Server]\nName = Swift\nBackend = hip\nParallel = 2\n";
 
@@ -71,6 +72,15 @@ fn seed_strata() {
     std::fs::write(strata_dir().join("instances.ini"), RECORD).expect("Strata's record");
     std::fs::write(strata_dir().join("server@srv.ini"), SERVER).expect("Strata's server profile");
     install_backend("hip");
+    // SD3: the instance launched once, with inputs that are not today's, so a save judged by the
+    // drift read finds `applied` and a digest that differs.
+    let applied = crate::manager::service::applied_file(STRATA_RUNNING).expect("a valid id");
+    std::fs::create_dir_all(applied.parent().expect("a parent")).expect("state folder");
+    std::fs::write(
+        applied,
+        crate::manager::service::applied_text(&"0".repeat(64), "127.0.0.1", "23620"),
+    )
+    .expect("applied");
 }
 
 /// The manager whose service answers `service` for every unit, the bff's account, with the

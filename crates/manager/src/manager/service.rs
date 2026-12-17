@@ -2302,7 +2302,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             match std::fs::read_to_string(file_path(&self.dirs(), name)?) {
                 Ok(text) if text == expected => {
                     if engine == Engine::Strata {
-                        return self.strata_save(file, name, contents, expected);
+                        return self.strata_save(file, name, contents);
                     }
                     self.check_and_write(file, name, contents, MODEL_FILES_JUDGE, PLACEMENT_JUDGE)
                         // The compare-and-swap answers the states it left: its
@@ -2465,23 +2465,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// Strata's save of `strata/models.ini` or `strata/server@<id>.ini` (S7m3, ARCHITECTURE.md
     /// "Strata as the second engine", (8) decision 4): the checks and the write of
     /// [`Self::check_and_write_strata`], then the answer, the active Strata instances the save
-    /// touched. `before` is the text the compare has just matched: the file's text before the write.
+    /// moved.
     fn strata_save(
         &self,
         file: &ConfigFile,
         name: &str,
         contents: &str,
-        before: &str,
     ) -> Result<Affected, ManagerError> {
         // Read before anything is written: a record that cannot be read refuses the save with
         // nothing written (S7m3.12), so no save lands that cannot name its running instances.
         read_record(&self.engine_dir(Engine::Strata).join(INSTANCES_FILE))
             .map_err(|e| ManagerError::Io(e.kind()))?;
         self.check_and_write_strata(file, name, contents)?;
-        let after = std::fs::read_to_string(file_path(&self.dirs(), name)?)
-            .map_err(|e| ManagerError::Io(e.kind()))?;
         Ok(Affected {
-            running: self.strata_running_touched(file, before, &after)?,
+            running: self.strata_running_touched()?,
             not_converged: Vec::new(),
         })
     }
@@ -2542,60 +2539,26 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         )
     }
 
-    /// The active Strata instances a save of Strata's file touched (S7m3, decision 4), in the
-    /// record's order, read from the files the save left: for a server profile, the instances whose
-    /// instance profile runs it, when the text changed; for the pool, the instances whose instance
-    /// profile has an enabled Shadow serving a section the save changed. `notConverged` has no
-    /// Strata twin: Strata has no fit check.
-    fn strata_running_touched(
-        &self,
-        file: &ConfigFile,
-        before: &str,
-        after: &str,
-    ) -> Result<Vec<String>, ManagerError> {
-        let dir = self.engine_dir(Engine::Strata);
-        // The save has landed when this runs: an unreadable record or pool lists no running
-        // instance, as `strata_server_rows` reads them, never failing the answer.
-        let record = read_record(&dir.join(INSTANCES_FILE)).unwrap_or_default();
-        let pool = read_pool_of(&self.dirs(), Engine::Strata).unwrap_or_default();
-        let profiles = pai_core::instance_profiles::parse(&pool);
-        let old = pai_core::ini::parse_sections(before);
-        let changed: Vec<String> = pai_core::ini::parse_sections(after)
+    /// The active Strata instances a save of Strata's file moved (`ARCHITECTURE.md` (10), "The
+    /// drift read of a Strata row", item 5), in the record's order, read from the files the save
+    /// left: those whose unit is Active and whose `applied` digest differs from the digest of the
+    /// inputs now. `notConverged` has no Strata twin: Strata has no fit check.
+    fn strata_running_touched(&self) -> Result<Vec<String>, ManagerError> {
+        // The save has landed when this runs: an unreadable record lists no running instance, as
+        // `strata_server_rows` reads it, never failing the answer.
+        let record =
+            read_record(&self.engine_dir(Engine::Strata).join(INSTANCES_FILE)).unwrap_or_default();
+        let interfaces = bind_interfaces(&(self.interfaces)());
+        Ok(pai_core::ini::parse_sections(&record)
             .into_iter()
-            .filter(|s| {
-                !old.iter()
-                    .any(|o| o.id.eq_ignore_ascii_case(&s.id) && o.keys == s.keys)
-            })
-            .map(|s| s.id)
-            .collect();
-        let touched = |profile: &pai_core::instance_profiles::Profile| match file {
-            ConfigFile::ServerProfile(id) => {
-                before != after && profile.server_profile.as_deref() == Some(id.as_str())
-            }
-            ConfigFile::Models => profile.entries.iter().any(|entry| {
-                let served = entry.same_as.as_deref().unwrap_or(&entry.model);
-                entry.enabled && changed.iter().any(|c| c.eq_ignore_ascii_case(served))
-            }),
-            ConfigFile::ModelsDisabled => false,
-        };
-        let mut running = Vec::new();
-        for section in pai_core::ini::parse_sections(&record) {
-            let Some(profile_id) = instance_profile_of(&record, &section.id) else {
-                continue;
-            };
-            let Some(profile) = profiles.iter().find(|p| p.id == profile_id) else {
-                continue;
-            };
-            if touched(profile)
-                && self
-                    .service
-                    .status(Engine::Strata, &section.id)
+            .map(|section| section.id)
+            .filter(|id| {
+                self.service
+                    .status(Engine::Strata, id)
                     .is_ok_and(|state| state == UnitState::Active)
-            {
-                running.push(section.id);
-            }
-        }
-        Ok(running)
+                    && strata_moved(id, &interfaces)
+            })
+            .collect())
     }
 
     /// Whether instance `id` starts when the system starts. No authorization,
@@ -3684,7 +3647,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     values: vec![model_label(&text, profile), holders.join(", ")],
                 }));
             }
-            let before = text.clone();
             let mut after = text;
             while let Some(text) = pai_core::ini::text::delete_section(&after, profile) {
                 after = text;
@@ -3692,7 +3654,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if engine == Engine::Strata {
                 self.write_strata_pool(&after)?;
                 return Ok(Affected {
-                    running: self.strata_running_touched(&ConfigFile::Models, &before, &after)?,
+                    running: self.strata_running_touched()?,
                     not_converged: Vec::new(),
                 });
             }
@@ -4037,7 +3999,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 pai_core::strata_cfg::models_file(&text, &before).map_err(ManagerError::Invalid)?;
                 self.write_strata_pool(&text)?;
                 return Ok(Affected {
-                    running: self.strata_running_touched(&ConfigFile::Models, &before, &text)?,
+                    running: self.strata_running_touched()?,
                     not_converged: Vec::new(),
                 });
             }
@@ -11687,31 +11649,21 @@ pub(super) fn read_applied(id: &str) -> Option<String> {
     }
 }
 
-/// Whether a start of Strata instance `id` would run other inputs than the running engine started
-/// with (`ARCHITECTURE.md` (10), "The drift read of a Strata row"): the digest on line 1 of
-/// `applied` against `inputs_digest` of the inputs gathered now, by the launch's own gather and
-/// host resolution over `interfaces`, with no wait. No `applied` reads true; a gather that
-/// misses (no install folder, a file that does not read, a backend not installed, a `Bind`
-/// resolving to no address) reads false.
-fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
+/// The digest of the inputs a start of Strata instance `id` would run with now
+/// (`ARCHITECTURE.md` (10), "The drift read of a Strata row"): `inputs_digest` of what the launch's
+/// own gather reads, the host resolved over `interfaces` as the launch resolves it, with no wait.
+/// `None` when the gather misses (no install folder, a file that does not read, a backend not
+/// installed, a `Bind` resolving to no address): a row the manager cannot judge.
+fn strata_inputs_now(id: &str, interfaces: &[pai_core::bind::Interface]) -> Option<String> {
     use pai_core::{bind, strata_cfg};
-    let Ok(gathered) = super::strata_gather(id) else {
-        return false;
-    };
-    let Ok(choice) = bind::parse(&gathered.bind_text) else {
-        return false;
-    };
-    if strata_cfg::check_one_address(&gathered.bind_text, interfaces).is_err() {
-        return false;
-    }
-    let Some(host) = bind::resolve(&choice, interfaces)
+    let gathered = super::strata_gather(id).ok()?;
+    let choice = bind::parse(&gathered.bind_text).ok()?;
+    strata_cfg::check_one_address(&gathered.bind_text, interfaces).ok()?;
+    let host = bind::resolve(&choice, interfaces)
         .first()
-        .map(ToString::to_string)
-    else {
-        return false;
-    };
+        .map(ToString::to_string)?;
     let state = crate::paths::instance_state_dir().join(id);
-    let digest = strata_cfg::inputs_digest(&strata_cfg::RunInputs {
+    Some(strata_cfg::inputs_digest(&strata_cfg::RunInputs {
         id,
         server: &gathered.server,
         host: &host,
@@ -11722,8 +11674,23 @@ fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) ->
         models: &gathered.models,
         install: &gathered.install,
         state: &state,
-    });
-    applied_digest(id).is_none_or(|applied| applied != digest)
+    }))
+}
+
+/// Whether a start of Strata instance `id` would run other inputs than the running engine started
+/// with: the digest on line 1 of `applied` against [`strata_inputs_now`]. No `applied` reads true;
+/// a gather that misses reads false.
+fn strata_pending_restart(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
+    strata_inputs_now(id, interfaces)
+        .is_some_and(|now| applied_digest(id).is_none_or(|applied| applied != now))
+}
+
+/// [`strata_pending_restart`] with a record required: an instance that never recorded `applied`
+/// applied nothing, so no write moved it.
+fn strata_moved(id: &str, interfaces: &[pai_core::bind::Interface]) -> bool {
+    strata_inputs_now(id, interfaces)
+        .zip(applied_digest(id))
+        .is_some_and(|(now, applied)| applied != now)
 }
 
 /// The digest of the pair instance `id` applies: the bytes of `models@<id>.ini`

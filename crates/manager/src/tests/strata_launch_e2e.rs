@@ -638,3 +638,83 @@ pub(crate) fn sd2_a_bind_all_instance_unchanged_reads_no_drift_phase() {
         "SD2: Bind = all, launched and unchanged, reads no drift"
     );
 }
+
+/// The manager of the SD3 phases: the bff's account vouching for `alice`, every unit Active.
+fn sd3_save(file: &str, new: &str, old: &str) -> Vec<String> {
+    use crate::manager::service::{Principal, Requester};
+    let caller = Caller(":1.9".into());
+    let alice = Requester {
+        caller: caller.clone(),
+        principal: Some(Principal("alice".into())),
+    };
+    let mgr = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true).bff(&caller),
+        FakeResolver::lan(),
+    )
+    .with_group(crate::manager::service::fakes::FakeGroup::new())
+    .with_passwords(crate::manager::service::fakes::FakePasswords::new());
+    mgr.write_file_if(&alice, file, new, old)
+        .unwrap_or_else(|e| panic!("SD3: the save lands: {e:?}"))
+        .running
+}
+
+const SD3_SERVER: &str = "[Server]\nName = Swift\nBackend = hip\nParallel = 2\n";
+
+/// SD3.1: a `Tags`-only save of the server profile of an Active, launched instance is a write the
+/// engine never sees: no running row. The second save, a `Parallel` move, is the positive control.
+pub(crate) fn sd3_1_a_tags_only_server_save_lists_no_running_instance_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23650), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let tagged = format!("{SD3_SERVER}Tags = fast\n");
+    let running = sd3_save("strata/server@srv.ini", &tagged, SD3_SERVER);
+    assert!(
+        running.is_empty(),
+        "SD3: a Tags-only save moves no input, so no restart is offered: {running:?}"
+    );
+    let moved = tagged.replace("Parallel = 2", "Parallel = 3");
+    let running = sd3_save("strata/server@srv.ini", &moved, &tagged);
+    assert_eq!(
+        running,
+        vec!["default".to_string()],
+        "SD3 control: a Parallel move after the launch is offered"
+    );
+}
+
+/// SD3.2: a pool save that moves an input of the Shadow's model profile lists the Active,
+/// launched instance. A day-one green guard: today's rule also lists it.
+pub(crate) fn sd3_2_a_save_that_moves_an_input_lists_the_running_instance_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23651), PROFILES);
+    let (_exe, _cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let pool_file = dir.path().join("strata-config").join("models.ini");
+    let old = std::fs::read_to_string(&pool_file).expect("pool");
+    let new = format!("{old}temperature = 0.9\n");
+    let running = sd3_save("strata/models.ini", &new, &old);
+    assert_eq!(
+        running,
+        vec!["default".to_string()],
+        "SD3: a model profile key the render carries moved after the launch"
+    );
+}
+
+/// SD3.3: an Active instance with no `applied` (the engine started outside the launch) is not
+/// offered a restart by a save: a record is required, as llama.cpp's `pair_moved` requires one.
+pub(crate) fn sd3_3_an_active_instance_with_no_applied_is_not_listed_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23652), PROFILES);
+    assert!(
+        !applied_file("default").expect("a valid id").exists(),
+        "SD3 control: the instance never recorded a launch"
+    );
+    let moved = SD3_SERVER.replace("Parallel = 2", "Parallel = 3");
+    let running = sd3_save("strata/server@srv.ini", &moved, SD3_SERVER);
+    assert!(
+        running.is_empty(),
+        "SD3: no applied means no write moved the instance: {running:?}"
+    );
+}

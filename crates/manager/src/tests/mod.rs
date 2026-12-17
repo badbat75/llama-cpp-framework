@@ -6183,6 +6183,33 @@ fn sd2_a_symlinked_applied_reads_pending_restart_for_llama_cpp() {
 
 #[cfg(unix)]
 #[test]
+fn sd3_1_a_tags_only_server_save_lists_no_running_instance() {
+    isolated(
+        "tests::sd3_1_a_tags_only_server_save_lists_no_running_instance",
+        strata_launch_e2e::sd3_1_a_tags_only_server_save_lists_no_running_instance_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd3_2_a_save_that_moves_an_input_lists_the_running_instance() {
+    isolated(
+        "tests::sd3_2_a_save_that_moves_an_input_lists_the_running_instance",
+        strata_launch_e2e::sd3_2_a_save_that_moves_an_input_lists_the_running_instance_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sd3_3_an_active_instance_with_no_applied_is_not_listed() {
+    isolated(
+        "tests::sd3_3_an_active_instance_with_no_applied_is_not_listed",
+        strata_launch_e2e::sd3_3_an_active_instance_with_no_applied_is_not_listed_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder() {
     isolated(
         "tests::sx1_1_removing_a_stopped_strata_instance_removes_its_state_folder",

@@ -665,9 +665,6 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   xtask, and split every phase by three product arguments: `llama.cpp`, `strata` and `pai` (today's
   `framework`). The design decides the backend argument, the package names, Strata's licence in the packages
   and the fate of the strata-framework repo.
-- SD3 (ARCHITECTURE.md (10), "The drift read of a Strata row"): `Affected.running` for a Strata write from the
-  drift read (Active, applied present, its digest moved), so a Tags-only save offers no restart and a moved input
-  does. After SD1/SD2 deploy, strata@0f902a3d reads pending restart until its next start (no applied yet).
 - OOM1 deploy: llama.cpp's instance unit carries `ManagedOOMPreference=avoid` from the next llama.cpp package; it
   reaches this node with a llama.cpp install, which restarts the instances: the user's go-ahead.
 
