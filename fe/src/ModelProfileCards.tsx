@@ -1791,10 +1791,10 @@ const FLOAT_KEYS: string[] = [
  * turned into `.`: an optional sign, digits with at most one `.`, an optional
  * exponent such as `e-3`. A regular expression on the text, because `Number()`
  * and `parseFloat` accept `Infinity`, hex and trailing junk. */
-const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+export const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
 /** A float field's text as the check reads it and as the save sends it (165). */
-function decimalText(text: string): string {
+export function decimalText(text: string): string {
   return text.trim().replace(/,/g, '.')
 }
 

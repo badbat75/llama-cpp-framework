@@ -52,6 +52,8 @@ import {
 import { ChangedText, FieldsOff, type ElsewhereProp } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
+import StrataModelForm from './StrataModelForm.tsx'
+import type { PageDelete } from './ServerForm.tsx'
 import {
   fileSize,
   hfRepoHref,
@@ -169,7 +171,7 @@ type ModelProfileDoc = {
   /** The profile's tags (31 MT2): a list of strings, or absent. */
   tags?: unknown
   values: Record<string, string>
-  projectUrl: string
+  projectUrl: string | null
   revision: string
   /** Where the profile was downloaded from (brief 48, CM7d): the repo, its
    *  tag and the commit, absent for a profile made from a local file. Read
@@ -205,7 +207,8 @@ function isModelProfileDoc(value: unknown): value is ModelProfileDoc {
     typeof value.engineAvailable === 'boolean' &&
     (value.usedBy === undefined || Array.isArray(value.usedBy)) &&
     (value.shadows === undefined || Array.isArray(value.shadows)) &&
-    typeof value.projectUrl === 'string' &&
+    (typeof value.projectUrl === 'string' ||
+      (value.engine === 'strata' && value.projectUrl === null)) &&
     typeof value.revision === 'string' &&
     isRecord(value.values) &&
     Object.values(value.values).every((v) => typeof v === 'string')
@@ -304,7 +307,7 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   const specType = values['spec-type'] ?? ''
   return [
     { label: t('model-profile-engine'), value: engineOption(doc), path: false },
-    pathRow(t('model-profile-project-url'), doc.projectUrl),
+    pathRow(t('model-profile-project-url'), doc.projectUrl ?? ''),
     pathRow(t('model-profile-drafter'), specTypeDrafter(specType)),
     pathRow(t('model-profile-ngram-drafters'), specTypeNgrams(specType)),
   ]
@@ -2442,6 +2445,54 @@ function Content({
       )}
     </>
   )
+  // 31 A.2: the tags card, open with nothing stored, before Assets. Its field
+  // saves each change at once: it is no part of the form. Both forms draw it.
+  const tagsCard = (
+    <Card
+      title={t('model-profile-tags')}
+      headingId={cardHeadingId('tags')}
+      open={memory.isOpen('tags')}
+      onToggle={() => memory.toggle('tags')}
+      bodyId={`${cardHeadingId('tags')}-body`}
+    >
+      <TagsField
+        fieldId={tagsId}
+        label={t('model-profile-tags-own')}
+        hint={t('model-profile-tags-hint')}
+        own={tagsOf(doc.tags)}
+        write={(tags) => writeModelTags(doc.id, tags)}
+        shownText={(tag) => t('model-profile-tag-shown', tag)}
+        refusalText={modelTagRefusalText}
+        renewals={renewals}
+        onSignIn={() => askTags.open()}
+        onTimeout={readTags}
+        onDirty={tagsDirty}
+        suggest={{ read: () => store.read() }}
+      />
+    </Card>
+  )
+  // The page's Delete for the Strata form (98c.7): the Save bar's Delete, its
+  // reason and its confirm, as the llama.cpp form's bar holds them.
+  const strataDelete: PageDelete = {
+    id: 'model-profile-delete',
+    label: t('model-profile-delete'),
+    disabled: !canDelete,
+    expanded: confirming,
+    reason:
+      doc.name === null
+        ? t('names-failed')
+        : shadows.length > 0
+          ? t('model-profile-delete-blocked')
+          : (modelProfileInUseReason(doc.usedBy) ?? ''),
+    reasonId:
+      doc.name === null
+        ? 'model-profile-names-status'
+        : shadows.length > 0
+          ? 'model-profile-delete-blocked'
+          : undefined,
+    onOpen: openDelete,
+    children: barBody,
+  }
   return (
     <>
       {/* H11a.1: the summary line is the first thing under the h1: the engine
@@ -2559,331 +2610,346 @@ function Content({
           </>
         )}
       </section>
-      <FieldsOff.Provider value={frozen}>
-        <section>
-          {/* 22 D4.32: the heading is for the outline, so the page keeps one
+      {doc.engine === 'strata' ? (
+        <FieldsOff.Provider value={frozen}>
+          <section>
+            <h2 className="visually-hidden">
+              {t('model-profile-settings-title')}
+            </h2>
+            {dropped && (
+              <p role="alert" className="alert">
+                {t('server-edits-dropped')}
+              </p>
+            )}
+            {tagsCard}
+            {!doc.engineAvailable && (
+              <p className="notice">
+                <Icon name="triangle-alert" />
+                {t('model-profile-engine-unavailable', engineName(doc.engine))}
+              </p>
+            )}
+            <StrataModelForm
+              id={doc.id}
+              doc={doc}
+              renewals={renewals}
+              renames={renames}
+              pageDelete={strataDelete}
+              onDirty={formDirty}
+              onReload={onReload}
+              onRenewed={onRenewed}
+              nameOf={nameOf}
+              onInstances={onInstances}
+            />
+          </section>
+        </FieldsOff.Provider>
+      ) : (
+        <FieldsOff.Provider value={frozen}>
+          <section>
+            {/* 22 D4.32: the heading is for the outline, so the page keeps one
             title above the form; the eye sees the cards' own headings. */}
-          <h2 className="visually-hidden">
-            {t('model-profile-settings-title')}
-          </h2>
-          {dropped && (
-            <p role="alert" className="alert">
-              {t('server-edits-dropped')}
-            </p>
-          )}
-          {/* 196: the jump list is the page's TOC, between the heading and the
+            <h2 className="visually-hidden">
+              {t('model-profile-settings-title')}
+            </h2>
+            {dropped && (
+              <p role="alert" className="alert">
+                {t('server-edits-dropped')}
+              </p>
+            )}
+            {/* 196: the jump list is the page's TOC, between the heading and the
             engine Notice (or the Engine field when there is none), a list of
             buttons that move the focus. H10.1: the list is labelled by its own
             p, which names the nav too (the one text of H10.5, shown as the
             label and as the disclosure's), and below 1280 px the label is
             hidden and the disclosure opens and closes the list. */}
-          <nav className="jump" aria-labelledby="model-profile-jump-label">
-            <p id="model-profile-jump-label" className="jump-label">
-              {t('model-profile-jump-label')}
-            </p>
-            {/* H10.3: a native button, so Enter and Space come with it. The focus
+            <nav className="jump" aria-labelledby="model-profile-jump-label">
+              <p id="model-profile-jump-label" className="jump-label">
+                {t('model-profile-jump-label')}
+              </p>
+              {/* H10.3: a native button, so Enter and Space come with it. The focus
               it is pressed with is kept: the list it opens and closes holds
               nothing the user needs to be moved to. */}
-            <button
-              type="button"
-              id="model-profile-jump-toggle"
-              className="jump-toggle secondary"
-              aria-controls="model-profile-jump-list"
-              aria-expanded={jumpOpen}
-              onClick={(e) => {
-                e.currentTarget.focus()
-                setJumpOpen((open) => !open)
-              }}
-            >
-              {t('model-profile-jump-label')}
-              {/* Section 0 of the brief: the chevron follows the text, and the
+              <button
+                type="button"
+                id="model-profile-jump-toggle"
+                className="jump-toggle secondary"
+                aria-controls="model-profile-jump-list"
+                aria-expanded={jumpOpen}
+                onClick={(e) => {
+                  e.currentTarget.focus()
+                  setJumpOpen((open) => !open)
+                }}
+              >
+                {t('model-profile-jump-label')}
+                {/* Section 0 of the brief: the chevron follows the text, and the
                 stylesheet turns it with the state. */}
-              <Icon name="chevron-down" />
-            </button>
-            {/* H10.1: a closed list carries the class, and the stylesheet hides it
+                <Icon name="chevron-down" />
+              </button>
+              {/* H10.1: a closed list carries the class, and the stylesheet hides it
               by that class, never by hidden: the 1280 px rail shows it
               whatever the state is. */}
-            <ul
-              id="model-profile-jump-list"
-              className={jumpOpen ? undefined : 'collapsed'}
-            >
-              {[
-                { id: cardHeadingId('tags'), title: t('model-profile-tags') },
-                {
-                  id: cardHeadingId('assets'),
-                  title: t('model-profile-assets'),
-                },
-                ...cardJumps(),
-              ].map(({ id, title }) => (
-                <li key={title}>
-                  {/* H9a.1: no class, so .jump ul button owns the look of the
+              <ul
+                id="model-profile-jump-list"
+                className={jumpOpen ? undefined : 'collapsed'}
+              >
+                {[
+                  { id: cardHeadingId('tags'), title: t('model-profile-tags') },
+                  {
+                    id: cardHeadingId('assets'),
+                    title: t('model-profile-assets'),
+                  },
+                  ...cardJumps(),
+                ].map(({ id, title }) => (
+                  <li key={title}>
+                    {/* H9a.1: no class, so .jump ul button owns the look of the
                     index entry and no .secondary declaration is overridden. */}
-                  <button type="button" onClick={() => jump(id)}>
-                    {title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          {/* 194: the Notice of 2h.1 is gone: the read-only fields say so where
+                    <button type="button" onClick={() => jump(id)}>
+                      {title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {/* 194: the Notice of 2h.1 is gone: the read-only fields say so where
             they sit; only the engine Notice of 72 stays. */}
-          {!doc.engineAvailable && (
-            <p className="notice">
-              <Icon name="triangle-alert" />
-              {t('model-profile-engine-unavailable', engineName(doc.engine))}
-            </p>
-          )}
-          {/* H11a.3: the Assets card is the page's one disclosure: its heading
+            {!doc.engineAvailable && (
+              <p className="notice">
+                <Icon name="triangle-alert" />
+                {t('model-profile-engine-unavailable', engineName(doc.engine))}
+              </p>
+            )}
+            {/* H11a.3: the Assets card is the page's one disclosure: its heading
             holds the button that opens and closes the body, so the h3 stays a
             heading (a details summary would lose the role, section 0) and the
             jump target of 196 keeps its id. The body carries hidden, not a
             class: it has no rail of the 1280 px kind (section 0). */}
-          <CardControls memory={memory} />
-          {/* 31 A.2: the tags card, open with nothing stored, before Assets. Its
-            field saves each change at once: it is no part of the form. */}
-          <Card
-            title={t('model-profile-tags')}
-            headingId={cardHeadingId('tags')}
-            open={memory.isOpen('tags')}
-            onToggle={() => memory.toggle('tags')}
-            bodyId={`${cardHeadingId('tags')}-body`}
-          >
-            <TagsField
-              fieldId={tagsId}
-              label={t('model-profile-tags-own')}
-              hint={t('model-profile-tags-hint')}
-              own={tagsOf(doc.tags)}
-              write={(tags) => writeModelTags(doc.id, tags)}
-              shownText={(tag) => t('model-profile-tag-shown', tag)}
-              refusalText={modelTagRefusalText}
-              renewals={renewals}
-              onSignIn={() => askTags.open()}
-              onTimeout={readTags}
-              onDirty={tagsDirty}
-              suggest={{ read: () => store.read() }}
-            />
-          </Card>
-          <section className="card assets-card">
-            {/* H11a.5: a native button, so Enter and Space come with it, and the
+            <CardControls memory={memory} />
+            {tagsCard}
+            <section className="card assets-card">
+              {/* H11a.5: a native button, so Enter and Space come with it, and the
               focus it is pressed with stays on it: the body holds nothing
               focusable, so closing strands nothing. */}
-            <h3 id={cardHeadingId('assets')} tabIndex={-1}>
-              <button
-                type="button"
-                id="model-profile-assets-toggle"
-                aria-controls="model-profile-assets-body"
-                aria-expanded={memory.isOpen('assets')}
-                onClick={(e) => {
-                  e.currentTarget.focus()
-                  memory.toggle('assets')
-                }}
-              >
-                <span>{t('model-profile-assets')}</span>
-                <ChangedCount
-                  count={
-                    (pickerDirty || anyPickerDirty || otherPending) &&
-                    !memory.isOpen('assets')
-                      ? 1
-                      : 0
-                  }
-                />
-                {/* Section 0 of the brief: the chevron follows the text, and the
+              <h3 id={cardHeadingId('assets')} tabIndex={-1}>
+                <button
+                  type="button"
+                  id="model-profile-assets-toggle"
+                  aria-controls="model-profile-assets-body"
+                  aria-expanded={memory.isOpen('assets')}
+                  onClick={(e) => {
+                    e.currentTarget.focus()
+                    memory.toggle('assets')
+                  }}
+                >
+                  <span>{t('model-profile-assets')}</span>
+                  <ChangedCount
+                    count={
+                      (pickerDirty || anyPickerDirty || otherPending) &&
+                      !memory.isOpen('assets')
+                        ? 1
+                        : 0
+                    }
+                  />
+                  {/* Section 0 of the brief: the chevron follows the text, and the
                   stylesheet turns it with the state. */}
-                <Icon name="chevron-down" />
-              </button>
-            </h3>
-            {/* The read-only note of 195 stays outside the body: a closed card
+                  <Icon name="chevron-down" />
+                </button>
+              </h3>
+              {/* The read-only note of 195 stays outside the body: a closed card
               hides the rows, not the words that say why. */}
-            <p className="intro">{t('model-profile-assets-read-only')}</p>
-            <div
-              id="model-profile-assets-body"
-              hidden={!memory.isOpen('assets')}
-            >
-              <dl className="assets">
-                {assetRows(doc).slice(0, 1).map(AssetItem)}
-              </dl>
-              {/* 22 E.1, brief 49 (49.1): the Model file row is the source
+              <p className="intro">{t('model-profile-assets-read-only')}</p>
+              <div
+                id="model-profile-assets-body"
+                hidden={!memory.isOpen('assets')}
+              >
+                <dl className="assets">
+                  {assetRows(doc).slice(0, 1).map(AssetItem)}
+                </dl>
+                {/* 22 E.1, brief 49 (49.1): the Model file row is the source
                 picker, right after the Engine row; the other rows stay
                 read-only. */}
-              {/* 39 DL1.2: the picker's box, marked when changed, holds its
+                {/* 39 DL1.2: the picker's box, marked when changed, holds its
                 field, its status line and its alert, and first the notice of
                 a held download key or source (49.4, 49.9). */}
-              <div
-                className={
-                  pickerChanged ? 'source-picker changed' : 'source-picker'
-                }
-              >
-                {heldNotice !== null && (
-                  <p className="notice" id={heldNotice.id}>
-                    {heldNotice.text}
-                  </p>
-                )}
-                {/* Brief 51 (51.1, 51.2, design choice 1): the Remove of the
+                <div
+                  className={
+                    pickerChanged ? 'source-picker changed' : 'source-picker'
+                  }
+                >
+                  {heldNotice !== null && (
+                    <p className="notice" id={heldNotice.id}>
+                      {heldNotice.text}
+                    </p>
+                  )}
+                  {/* Brief 51 (51.1, 51.2, design choice 1): the Remove of the
                   held source, right after the notice and outside it, on its
                   own line; a pending removal leaves no button (51.3, 51.4). */}
-                {otherSource !== null && !otherPending && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={removeOther}
-                  >
-                    {t('model-source-other-remove', otherSource[0])}
-                  </button>
-                )}
-                {pickerChanged && <ChangedText id={pickId} />}
-                <ModelSourceFields
-                  elsewhere={pickElsewhere}
-                  ctl={ctl}
-                  source="file"
-                  noHf
-                  errors={pickErrors}
-                  fileNote={fileKept ? t('model-file-kept') : undefined}
-                  hideCount={fileKept && ctl.folder.state === 'ready'}
-                  fileDescribed={
-                    [
-                      heldNotice?.id,
-                      pickerChanged ? `${pickId}-changed` : undefined,
-                    ]
-                      .filter((one) => one !== undefined)
-                      .join(' ') || undefined
-                  }
+                  {otherSource !== null && !otherPending && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={removeOther}
+                    >
+                      {t('model-source-other-remove', otherSource[0])}
+                    </button>
+                  )}
+                  {pickerChanged && <ChangedText id={pickId} />}
+                  <ModelSourceFields
+                    elsewhere={pickElsewhere}
+                    ctl={ctl}
+                    source="file"
+                    noHf
+                    errors={pickErrors}
+                    fileNote={fileKept ? t('model-file-kept') : undefined}
+                    hideCount={fileKept && ctl.folder.state === 'ready'}
+                    fileDescribed={
+                      [
+                        heldNotice?.id,
+                        pickerChanged ? `${pickId}-changed` : undefined,
+                      ]
+                        .filter((one) => one !== undefined)
+                        .join(' ') || undefined
+                    }
+                    onSignIn={() => {
+                      signInTo.current = 'folder'
+                      askSignIn.open()
+                    }}
+                  />
+                  <p role="status" className="save-status" aria-live="polite">
+                    {pickStatus}
+                  </p>
+                  {pickAlert !== null && (
+                    <p role="alert" className="save-alert">
+                      {pickAlert.text}
+                    </p>
+                  )}
+                  {pickAlert?.signIn && (
+                    <button
+                      type="button"
+                      id={`${pickIds.hf}-sign-in`}
+                      className="secondary"
+                      onClick={() => askSignIn.open()}
+                    >
+                      {t('session-sign-in')}
+                    </button>
+                  )}
+                </div>
+                {/* 38 F: the projector, then the draft model. */}
+                <OptionalPickerView
+                  picker={mm}
+                  label={MMPROJ}
+                  fileLabel={t('model-profile-mmproj-file')}
+                  elsewhere={mmElsewhere}
                   onSignIn={() => {
                     signInTo.current = 'folder'
+                    signInFor.current = 'mmproj'
                     askSignIn.open()
                   }}
+                  openSignIn={() => askSignIn.open()}
                 />
-                <p role="status" className="save-status" aria-live="polite">
-                  {pickStatus}
-                </p>
-                {pickAlert !== null && (
-                  <p role="alert" className="save-alert">
-                    {pickAlert.text}
-                  </p>
-                )}
-                {pickAlert?.signIn && (
-                  <button
-                    type="button"
-                    id={`${pickIds.hf}-sign-in`}
-                    className="secondary"
-                    onClick={() => askSignIn.open()}
-                  >
-                    {t('session-sign-in')}
-                  </button>
-                )}
+                <OptionalPickerView
+                  picker={draftPick}
+                  label={t('model-profile-draft-model')}
+                  fileLabel={t('model-profile-draft-model-file')}
+                  fileWords={t('model-profile-model-file')}
+                  elsewhere={draftElsewhere}
+                  onSignIn={() => {
+                    signInTo.current = 'folder'
+                    signInFor.current = 'draft'
+                    askSignIn.open()
+                  }}
+                  openSignIn={() => askSignIn.open()}
+                />
+                <dl className="assets">
+                  {assetRows(assetDoc).slice(1).map(AssetItem)}
+                </dl>
               </div>
-              {/* 38 F: the projector, then the draft model. */}
-              <OptionalPickerView
-                picker={mm}
-                label={MMPROJ}
-                fileLabel={t('model-profile-mmproj-file')}
-                elsewhere={mmElsewhere}
-                onSignIn={() => {
-                  signInTo.current = 'folder'
-                  signInFor.current = 'mmproj'
-                  askSignIn.open()
-                }}
-                openSignIn={() => askSignIn.open()}
-              />
-              <OptionalPickerView
-                picker={draftPick}
-                label={t('model-profile-draft-model')}
-                fileLabel={t('model-profile-draft-model-file')}
-                fileWords={t('model-profile-model-file')}
-                elsewhere={draftElsewhere}
-                onSignIn={() => {
-                  signInTo.current = 'folder'
-                  signInFor.current = 'draft'
-                  askSignIn.open()
-                }}
-                openSignIn={() => askSignIn.open()}
-              />
-              <dl className="assets">
-                {assetRows(assetDoc).slice(1).map(AssetItem)}
-              </dl>
-            </div>
-          </section>
-          {/* 196: the jump targets are the card headings: every card of the page
+            </section>
+            {/* 196: the jump targets are the card headings: every card of the page
             gives its heading the id a jump button reaches it by, and the
             tabindex -1 that keeps it out of the Tab path. */}
-          <ModelProfileCards
-            values={draft}
-            loaded={gateValues}
-            onEdit={edit}
-            boxed={boxed}
-            onTick={tickBoxed}
-            onBoxText={textBoxed}
-            errors={fields.errors}
-            cards={memory}
-            changes={{ ...changes, ...boxChanges }}
-            elsewhere={{ fresh: clashes, onUse: useElsewhere }}
-            ngram={{ on: ngramOn, tick: tickNgram, unknown: unknownHeld }}
-          />
-          {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
+            <ModelProfileCards
+              values={draft}
+              loaded={gateValues}
+              onEdit={edit}
+              boxed={boxed}
+              onTick={tickBoxed}
+              onBoxText={textBoxed}
+              errors={fields.errors}
+              cards={memory}
+              changes={{ ...changes, ...boxChanges }}
+              elsewhere={{ fresh: clashes, onUse: useElsewhere }}
+              ngram={{ on: ngramOn, tick: tickNgram, unknown: unknownHeld }}
+            />
+            {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
             D2.6): the Save bar is the settings section's last child, after
             every card, and the sheet sticks it to the viewport's bottom edge,
             so Tab walks the fields before the bar and the bar floats over the
             end of the form. 22 D4.30 with L2.A2 orders its group Discard, Save
             changes, Delete; 22 D4.11 keeps the confirm and a refusal in the
             bar, so both outlive the cards and the bar grows for them. */}
-          {frozen ? null : (
-            <SaveBar
-              bar={bar}
-              status={status}
-              alert={alerts.alert}
-              dirty={dirty && !rebasing}
-              saving={phase === 'saving'}
-              reloadId={reloadId}
-              onReload={
-                alerts.alert?.action === 'reload' ? askReload.press : undefined
-              }
-              signInId={signInId}
-              onSignIn={
-                alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
-              }
-              saveId={saveId}
-              onDiscard={discard}
-              onSave={save}
-              deleteId="model-profile-delete"
-              deleteLabel={t('model-profile-delete')}
-              onDelete={openDelete}
-              deleteDisabled={!canDelete}
-              deleteExpanded={confirming}
-              deleteHint={
-                doc.name === null
-                  ? t('names-failed')
-                  : shadows.length > 0
-                    ? t('model-profile-delete-blocked')
-                    : (modelProfileInUseReason(doc.usedBy) ?? undefined)
-              }
-              deleteReasonId={
-                doc.name === null
-                  ? 'model-profile-names-status'
-                  : shadows.length > 0
-                    ? 'model-profile-delete-blocked'
+            {frozen ? null : (
+              <SaveBar
+                bar={bar}
+                status={status}
+                alert={alerts.alert}
+                dirty={dirty && !rebasing}
+                saving={phase === 'saving'}
+                reloadId={reloadId}
+                onReload={
+                  alerts.alert?.action === 'reload'
+                    ? askReload.press
                     : undefined
-              }
-              restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
-            >
-              {barBody}
-            </SaveBar>
-          )}
-          {frozen && (
-            <div className="save-actions">
-              <button
-                id="model-profile-delete"
-                type="button"
-                className="secondary save-bar-delete"
-                aria-disabled={canDelete ? undefined : 'true'}
-                aria-expanded={confirming ? 'true' : 'false'}
-                onClick={openDelete}
+                }
+                signInId={signInId}
+                onSignIn={
+                  alerts.alert?.action === 'sign-in'
+                    ? askSignIn.open
+                    : undefined
+                }
+                saveId={saveId}
+                onDiscard={discard}
+                onSave={save}
+                deleteId="model-profile-delete"
+                deleteLabel={t('model-profile-delete')}
+                onDelete={openDelete}
+                deleteDisabled={!canDelete}
+                deleteExpanded={confirming}
+                deleteHint={
+                  doc.name === null
+                    ? t('names-failed')
+                    : shadows.length > 0
+                      ? t('model-profile-delete-blocked')
+                      : (modelProfileInUseReason(doc.usedBy) ?? undefined)
+                }
+                deleteReasonId={
+                  doc.name === null
+                    ? 'model-profile-names-status'
+                    : shadows.length > 0
+                      ? 'model-profile-delete-blocked'
+                      : undefined
+                }
+                restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
               >
-                {t('model-profile-delete')}
-              </button>
-              {barBody}
-            </div>
-          )}
-        </section>
-      </FieldsOff.Provider>
+                {barBody}
+              </SaveBar>
+            )}
+            {frozen && (
+              <div className="save-actions">
+                <button
+                  id="model-profile-delete"
+                  type="button"
+                  className="secondary save-bar-delete"
+                  aria-disabled={canDelete ? undefined : 'true'}
+                  aria-expanded={confirming ? 'true' : 'false'}
+                  onClick={openDelete}
+                >
+                  {t('model-profile-delete')}
+                </button>
+                {barBody}
+              </div>
+            )}
+          </section>
+        </FieldsOff.Provider>
+      )}
       {askReload.asking && (
         <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
       )}

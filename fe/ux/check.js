@@ -297,6 +297,35 @@ const STRATA_STATES = [
     ],
   },
   {
+    // Brief 98c.8 (S7wc): the Strata model profile page, one profile in the stub
+    // (`strata-a`, its Strata document): the summary and the Model files card, then
+    // the Speculation card opened by its toggle (the folded cards read by aria-expanded).
+    name: 'model-profile-strata',
+    set: 'session=admin&engines=two',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: 'main', text: S['strata-model-files'] },
+      { selector: 'main', text: S['strata-model-speculation'] },
+    ],
+    opens: [
+      {
+        click: `main button[aria-expanded="false"]:has(> span:text-is("${S['strata-model-speculation']}"))`,
+        then: `main button[aria-expanded="true"]:has(> span:text-is("${S['strata-model-speculation']}"))`,
+      },
+    ],
+  },
+  {
+    // Brief 98c.3 (S7wc): the Strata model profile without a pack: the Notice stands
+    // above the first card (`strpack=empty` drops `pack` from the stub's document).
+    name: 'model-profile-strata-empty-pack',
+    set: 'session=admin&engines=two&strpack=empty',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: 'main', text: S['strata-model-incomplete'] },
+      { selector: 'main', text: S['strata-model-files'] },
+    ],
+  },
+  {
     name: 'instance-strata-note',
     set: 'session=admin&engines=two&instengine=strata',
     hash: '#/instances/default',
@@ -8660,7 +8689,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

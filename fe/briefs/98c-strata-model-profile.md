@@ -76,15 +76,19 @@ A value is a text; a path is a `TextField` (mono, not spell-checked: the field's
   `strata-model-key-missing`, which the instance page already shows as a start refusal with `api-strata-model-key-missing`).
 - **98c.4** A refusal keyed to a row (`field` the key) shows under it with focus and `aria-invalid`, as 98b.4; a
   `strata-write-path` on `expert-profile-save` names the two folders the manager allows in its text; the draft is kept.
-- **98c.5** A path row has a visible label, an About toggle, a placeholder that says what empty means, no browse
+- **98c.5** A path row has a visible label, an About toggle, a placeholder that says what empty means (the keys of section 4, never `option-default`), no browse
   button, no autocomplete, no spelling aids (the TextField rule); a path is sent trimmed of spaces and tabs.
 - **98c.6** The numeric rows: a ticked box disables the input, so the box takes the focus (the page's 5.2 rule); an
-  unticked row with text that is not a number shows the page's `field-error-number` on the client and sends nothing;
-  ranges are the manager's, shown by 98c.4.
+  unticked row with text that is not a number shows the page's client text under it and sends nothing; ranges are the
+  manager's, shown by 98c.4. The float rows follow the page's convention (a decimal comma is accepted and sent as a
+  point): `temperature`, `presence-penalty`, `repetition-penalty` show `field-error-decimal`; `top-p`, `min-p`,
+  `spec-min-p` show `field-error-share`. The whole rows, `spec` and `top-k`, keep `field-error-number-min` (`spec`) and
+  `field-error-number` (`top-k`, 1 to 64). (Reviewer, 2026-12-17: `field-error-number` is worded "whole number", wrong for a decimal.)
 - **98c.7** The Shadows list shows the profile's configurations as for llama.cpp (name, enabled, link to its page),
   and Delete is disabled with its existing tip while any exists.
 - **98c.8** Keyboard, screen reader, 320 px, 200 %, dark, forced colours: as 98b.7 and 98b.8; the three cards fold
-  and open as the others (a `<details>`-free button with `aria-expanded`, the page's own). The UX check gains the page.
+  and open as the others (a `<details>`-free button with `aria-expanded`, the page's own, `Card` and `useCardMemory`).
+  The llama.cpp page's `CardControls` (open all, close all) and jump list are NOT drawn: three cards need neither. The UX check gains the page: state `model-profile-strata` (`strata-a`, both files named, Speculation opened), and a second state `model-profile-strata-incomplete` on a Strata fixture with an empty `pack` (the stub's `strata-b`), whose `expect` is the text of `strata-model-incomplete` and whose `pack` row shows its placeholder `not set`.
 
 ## 4. Strings
 
@@ -109,12 +113,22 @@ A value is a text; a path is a `TextField` (mono, not spell-checked: the field's
 "strata-model-mtp-hint": "The multi-token prediction head: for some models the path of its file, for others a number from 1 to 3. Empty turns it off for a model that has none.\nKey: mtp (flag --mtp)",
 "strata-model-expert": "Expert profile",
 "strata-model-expert-hint": "The file listing a mixture-of-experts model's hot experts, so the engine keeps those on the card. Empty for a dense model.\nKey: expert-profile (flag --expert-profile)",
-"strata-model-expert-save": "Save the learnt expert profile to",
+"strata-model-expert-save": "Expert profile output",
 "strata-model-expert-save-hint": "When set, the engine writes the expert profile it learns here. The path must be absolute and under the node's models folder or the instance's state folder.\nKey: expert-profile-save (flag --expert-profile-save)",
 "strata-model-tokenizer": "Tokenizer folder",
 "strata-model-tokenizer-hint": "The tokenizer's folder.\nEmpty = the tokenizer folder inside the pack.\nKey: tokenizer",
 "strata-model-mmproj": "Picture projector file",
 "strata-model-mmproj-hint": "The multimodal projector the picture reader needs. Set it to turn vision on in a configuration.\nKey: mmproj",
+"strata-model-arch-placeholder": "none",
+"strata-model-pack-placeholder": "not set",
+"strata-model-native-placeholder": "not set",
+"strata-model-ple-placeholder": "none",
+"strata-model-dense-placeholder": "none",
+"strata-model-mtp-placeholder": "off",
+"strata-model-expert-placeholder": "none",
+"strata-model-expert-save-placeholder": "not saved",
+"strata-model-tokenizer-placeholder": "the pack's tokenizer",
+"strata-model-mmproj-placeholder": "no picture reader",
 "strata-model-spec": "Draft window",
 "strata-model-spec-hint": "How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = the model's own setting.\nKey: spec (flag --spec)",
 "strata-model-spec-min-p": "Draft confidence",

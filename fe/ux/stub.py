@@ -112,6 +112,9 @@ STATE = {
     # engineAvailable false); `instengine` is the engine of the instance page.
     "engines": "one",
     "instengine": "llama.cpp",
+    # Brief 98c (the Strata model profile states of check.js): `strpack=empty` answers
+    # the Strata model profile `strata-a` with no `pack` (the Notice of 98c.3).
+    "strpack": "set",
     # Brief 41 (the states `model-profile-rebased` and
     # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
     # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
@@ -762,6 +765,27 @@ def strata_profile():
 # Brief 98b.8 (the Strata server profile state of check.js): the document of
 # `strata-edge` as GET /api/profiles/server/<id> answers it: the Strata keys the
 # file holds, the defaults the page names, the one installed build.
+# Brief 98c (the Strata model profile state of check.js): the document of
+# `strata-a` as GET /api/profiles/model/<id> answers it: the Strata keys the file
+# holds (the pack and the model file named), no llama.cpp field.
+def strata_model_doc():
+    values = {"native": "/var/lib/private-ai/strata/models/qwen.gguf"}
+    if STATE["strpack"] != "empty":
+        values["pack"] = "/var/lib/private-ai/strata/packs/qwen"
+    return {
+        "id": "strata-a",
+        "name": "strata-a",
+        "engine": "strata",
+        "engineAvailable": engine_available(),
+        "values": values,
+        "projectUrl": None,
+        "revision": "r-strata-m1",
+        "usedBy": [],
+        "tags": [],
+        "shadows": [],
+    }
+
+
 def strata_doc():
     return {
         "id": "strata-edge",
@@ -2336,6 +2360,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
+            if pid == "strata-a" and strata_on():
+                return self.json(200, strata_model_doc())
             if pid == MODEL_PROFILE_DOC["id"]:
                 doc = dict(MODEL_PROFILE_DOC)
                 doc["origin"] = MODEL_ORIGIN[STATE["origin"]]

@@ -139,14 +139,19 @@ const REFUSALS: RefusalTable = {
   },
 }
 
-async function sendSave(
-  id: string,
+/** Writes the changed rows of a Strata profile to its `url` (the server's or the
+ * model profile's), and reads the answer by the page's own keys and table. The
+ * model profile's form shares it. */
+export async function sendSave(
+  url: string,
   revision: unknown,
   values: Record<string, string | null>,
+  own: (key: string) => SaveAnswer | undefined,
+  refusals: RefusalTable,
 ): Promise<SaveAnswer> {
   let reply
   try {
-    reply = await call(`/api/profiles/server/${encodeURIComponent(id)}`, {
+    reply = await call(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision, values }),
@@ -155,7 +160,7 @@ async function sendSave(
     // A timeout may have written the file (4.8, 47d).
     return { kind: 'failed', text: sendFailure(e) }
   }
-  return saveAnswer(reply, serverKey, REFUSALS)
+  return saveAnswer(reply, own, refusals)
 }
 
 function backendName(build: string): string {
@@ -168,7 +173,7 @@ function backendName(build: string): string {
 
 /** The ids a row's controls name last in their description: its hint, its
  * error and its changed text, as they are drawn. */
-function described(
+export function described(
   id: string,
   error: string | undefined,
   changed: boolean,
@@ -183,7 +188,7 @@ function described(
 }
 
 /** A row of one select, named by its label. */
-function SelectRow({
+export function SelectRow({
   id,
   label,
   hint,
@@ -359,7 +364,13 @@ export default function StrataServerForm({
     offer.answer([])
     const sentDraft = draft
     const body = Object.fromEntries(changedKeys.map((key) => [key, sent[key]]))
-    const answer = await sendSave(id, loaded.revision, body)
+    const answer = await sendSave(
+      `/api/profiles/server/${encodeURIComponent(id)}`,
+      loaded.revision,
+      body,
+      serverKey,
+      REFUSALS,
+    )
     saving.current = false
     if (answer.kind === 'saved') {
       const next: Keys = { ...loaded.values }
