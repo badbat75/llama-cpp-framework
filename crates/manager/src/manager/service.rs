@@ -5727,7 +5727,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // `Hostname` and `Port` this verb writes over it. An empty host
             // removes the record's key, leaving the profile's bind.
             let mut cfg = crate::server_cfg::from_text(
-                &profile_file_of(engine, instance)
+                &profile_file_in(&self.engine_dir(engine), instance)
                     .and_then(|file| std::fs::read_to_string(file).ok())
                     .unwrap_or_default(),
             );
@@ -7707,10 +7707,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // already holds its text is rewritten.
         let migrated = record_is_migrated(&record);
         let mut failures = Vec::new();
-        for id in crate::paths::instance_ids() {
+        let ids: std::collections::BTreeSet<String> = pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| crate::paths::valid_instance_id(id))
+            .collect();
+        for id in ids {
             let (path, launch_path) = match (
-                crate::paths::instance_models(&id),
-                crate::launch::instance_launch_ini(&id),
+                crate::paths::instance_models_in(&dir, &id),
+                crate::launch::instance_launch_ini_in(&dir, &id),
             ) {
                 (Some(path), Some(launch_path)) => (path, launch_path),
                 _ => continue,
@@ -7719,14 +7724,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // record naming no server profile the engine has a file for gives no
             // launch: the pass writes no launch file, and the launch reads the
             // profile itself, as it did before the first render.
-            let pair = (render_of_id(&id, &record), launch_render(&id));
+            let pair = (
+                render_of_id(&dir, &id, &record),
+                launch_render_in(&dir, &id),
+            );
             // A pair that already holds the text the pass gives stands where it
             // is: the start renders every instance every time, and a start of a
             // migrated install changes no byte and no mtime (IP2 review D1). The
             // launch file is part of the pair, so it is part of that rule. A
             // tree the migration has not written is rendered as the manager
             // always rendered it (IP2 review D4b).
-            let same = pair_stands(&id, &pair);
+            let same = pair_stands(&dir, &id, &pair);
             if migrated && same {
                 continue;
             }
@@ -7741,7 +7749,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 std::fs::read_to_string(&path).unwrap_or_default(),
                 std::fs::read_to_string(&launch_path).ok(),
             );
-            if let Err(refusal) = self.pair_fit(&id, &pair, &today, &names) {
+            if let Err(refusal) = self.pair_fit(&dir, &id, &pair, &today, &names) {
                 failures.push((id, ManagerError::Invalid(refusal)));
                 continue;
             }
@@ -7840,6 +7848,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// nothing.
     fn pair_fit(
         &self,
+        dir: &std::path::Path,
         id: &str,
         pair: &(String, Option<String>),
         today: &(String, Option<String>),
@@ -7850,23 +7859,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &today.0,
             id,
             &*self.gpus,
-            &pair_devices(today, id),
-            &pair_devices(pair, id),
+            &pair_devices(dir, today, id),
+            &pair_devices(dir, pair, id),
             names,
         )?;
         check_pair_startup_count(
             &pair.0,
             &today.0,
-            pair_cap(pair, id),
-            pair_cap(today, id),
+            pair_cap(dir, pair, id),
+            pair_cap(dir, today, id),
             id,
         )?;
         check_pair_devices(
             &pair.0,
             &today.0,
             id,
-            &pair_devices(today, id),
-            &pair_devices(pair, id),
+            &pair_devices(dir, today, id),
+            &pair_devices(dir, pair, id),
             names,
         )
     }
@@ -9389,26 +9398,15 @@ fn node_models_dir() -> Option<pai_core::node_config::NodeModelsDir> {
 
 /// The file of the server profile the instance `id` names:
 /// `server@<profile>.ini`, `None` when the section names no profile.
-fn profile_file(id: &str) -> Option<std::path::PathBuf> {
-    crate::paths::instance_ini(&crate::paths::instance_server_profile(id)?)
+/// Read from the record and the instance profile pool of the config folder `dir`.
+fn profile_file_in(dir: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    server_profile_path(dir, &crate::paths::instance_server_profile_in(dir, id)?)
 }
 
 /// The address keys of section `id` of the record `text` (S6d2): its `Bind`, `Port` and
 /// `Hostname`. Two records that differ in these moved the instance's address.
 fn address_keys(text: &str, id: &str) -> [Option<String>; 3] {
     ["Bind", "Port", "Hostname"].map(|key| record_key(text, id, key))
-}
-
-/// The server profile file of the instance `id` of `engine` (S6d2): [`profile_file`] for
-/// llama.cpp, and the file Strata's pool names for Strata's instance.
-fn profile_file_of(engine: Engine, id: &str) -> Option<std::path::PathBuf> {
-    match engine {
-        Engine::LlamaCpp => profile_file(id),
-        Engine::Strata => {
-            let name = crate::paths::instance_server_profile_of(Engine::Strata, id)?;
-            server_profile_path(&crate::paths::engine_config_dir_of(Engine::Strata), &name)
-        }
-    }
 }
 
 /// The server config of the instance `id`, as its launch reads it: the text of
@@ -9419,8 +9417,14 @@ fn profile_file_of(engine: Engine, id: &str) -> Option<std::path::PathBuf> {
 /// instance names no profile, names one that builds no path, or that file
 /// cannot be read.
 pub(super) fn instance_cfg(id: &str) -> Option<ServerConfig> {
-    let cfg = crate::server_cfg::from_text(&std::fs::read_to_string(profile_file(id)?).ok()?);
-    Some(crate::launch::with_record_address(cfg, id))
+    instance_cfg_in(&crate::paths::engine_config_dir(), id)
+}
+
+/// [`instance_cfg`] over the config folder `dir`.
+fn instance_cfg_in(dir: &std::path::Path, id: &str) -> Option<ServerConfig> {
+    let cfg =
+        crate::server_cfg::from_text(&std::fs::read_to_string(profile_file_in(dir, id)?).ok()?);
+    Some(crate::launch::with_record_address_in(cfg, dir, id))
 }
 
 /// The server config the instance `instance` would launch with once it runs
@@ -9448,9 +9452,9 @@ fn switch_cfg(pool: &str, instance: &str, profile: &str) -> Option<ServerConfig>
 /// memory check measures the instance's cards: `""` when the section names no
 /// profile, names one the engine has no file for, or that file cannot be read:
 /// every card of the node, the measure of a profile that carries no `Devices`.
-fn instance_devices(id: &str) -> String {
+fn instance_devices(dir: &std::path::Path, id: &str) -> String {
     // A profile that cannot be read reads as every card, like a missing one.
-    profile_file(id)
+    profile_file_in(dir, id)
         .and_then(|file| std::fs::read_to_string(file).ok())
         .map(|contents| crate::server_cfg::from_text(&contents).devices)
         .unwrap_or_default()
@@ -10524,7 +10528,7 @@ fn check_contents(
             // them (`pair_fit`): a node whose model folder loses a file while the
             // instance runs converges to the pair it has.
             if judge_model_files {
-                check_model_files(&assignments_all(), &enabled, &disabled, &old, &off)?;
+                check_model_files(&assignments_all(&dir), &enabled, &disabled, &old, &off)?;
             }
             Ok(())
         }
@@ -10534,7 +10538,13 @@ fn check_contents(
             checks::model_profile_ids_free(contents, &old, &enabled_file)?;
             // The model files, as the model profile pool's save judges them.
             if judge_model_files {
-                check_model_files(&assignments_all(), &enabled, &disabled, &enabled_file, &old)?;
+                check_model_files(
+                    &assignments_all(&dir),
+                    &enabled,
+                    &disabled,
+                    &enabled_file,
+                    &old,
+                )?;
             }
             Ok(())
         }
@@ -11015,6 +11025,7 @@ fn entry_models(profiles: &str, profile: &str) -> Vec<String> {
 /// (GT5a), added by [`with_rocm_load_mode`]. `devices` is the instance's server
 /// profile's `Devices`, the GPU bound every model section's `device` carries
 /// ([`with_devices`]).
+#[cfg(test)]
 fn render_instance(
     id: &str,
     pool: &str,
@@ -11022,8 +11033,27 @@ fn render_instance(
     profile: &str,
     devices: Option<&str>,
 ) -> String {
+    render_instance_in(
+        &crate::paths::engine_config_dir(),
+        id,
+        pool,
+        profiles,
+        profile,
+        devices,
+    )
+}
+
+/// [`render_instance`] with the ROCm rule read over the config folder `dir`.
+fn render_instance_in(
+    dir: &std::path::Path,
+    id: &str,
+    pool: &str,
+    profiles: &str,
+    profile: &str,
+    devices: Option<&str>,
+) -> String {
     let rendered = pai_core::assign::render_profile(pool, profiles, profile);
-    let rendered = with_rocm_load_mode(id, rendered);
+    let rendered = with_rocm_load_mode(dir, id, rendered);
     with_devices(&rendered, devices)
 }
 
@@ -11267,9 +11297,15 @@ fn server_profile_names() -> Vec<String> {
 /// instance carries the load rule of `ARCHITECTURE.md` "ROCm instances load
 /// models with `load-mode = none`" (GT5a), added by [`with_rocm_load_mode`].
 fn render_of(id: &str, enabled: &str, disabled: &str) -> String {
+    render_of_in(&crate::paths::engine_config_dir(), id, enabled, disabled)
+}
+
+/// [`render_of`] over the config folder `dir`.
+fn render_of_in(dir: &std::path::Path, id: &str, enabled: &str, disabled: &str) -> String {
     with_rocm_load_mode(
+        dir,
         id,
-        pai_core::assign::render(enabled, disabled, assignment_of(id).as_deref()),
+        pai_core::assign::render(enabled, disabled, assignment_of(dir, id).as_deref()),
     )
 }
 
@@ -11294,8 +11330,7 @@ fn assignment_text(record: &str, profiles: &str, assignments: &str, id: &str) ->
 
 /// The three files the model lists are read from: the record, the instance
 /// profile pool, and `assignments.ini`. A file that is not there is an empty one.
-fn assignment_files() -> (String, String, String) {
-    let dir = crate::paths::engine_config_dir();
+fn assignment_files(dir: &std::path::Path) -> (String, String, String) {
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     (
         read(INSTANCES_FILE),
@@ -11304,9 +11339,9 @@ fn assignment_files() -> (String, String, String) {
     )
 }
 
-/// [`assignment_text`] over the files on disk.
-fn assignment_of(id: &str) -> Option<String> {
-    let (record, profiles, assignments) = assignment_files();
+/// [`assignment_text`] over the files of the config folder `dir`.
+fn assignment_of(dir: &std::path::Path, id: &str) -> Option<String> {
+    let (record, profiles, assignments) = assignment_files(dir);
     assignment_text(&record, &profiles, &assignments, id)
 }
 
@@ -11315,8 +11350,8 @@ fn assignment_of(id: &str) -> Option<String> {
 /// every instance's render take the model list in this shape, so they read the
 /// entry sections of the instance profiles from the migration on, and the file
 /// itself before it.
-fn assignments_all() -> String {
-    let (record, profiles, assignments) = assignment_files();
+fn assignments_all(dir: &std::path::Path) -> String {
+    let (record, profiles, assignments) = assignment_files(dir);
     let mut text = String::new();
     for section in pai_core::ini::parse_sections(&record) {
         if let Some(assignment) = assignment_text(&record, &profiles, &assignments, &section.id) {
@@ -11339,8 +11374,8 @@ fn assignments_all() -> String {
 /// never overrides a profile's choice). Linux only: every other system's
 /// render is unchanged.
 #[cfg(target_os = "linux")]
-fn with_rocm_load_mode(id: &str, text: String) -> String {
-    if !instance_is_rocm(id) || render_has_load_mode(&text) {
+fn with_rocm_load_mode(dir: &std::path::Path, id: &str, text: String) -> String {
+    if !instance_is_rocm(dir, id) || render_has_load_mode(&text) {
         return text;
     }
     if pai_core::ini::text::section_text(&text, "*").is_some() {
@@ -11361,7 +11396,7 @@ fn with_rocm_load_mode(id: &str, text: String) -> String {
 /// The same render on the other systems, unchanged
 /// (`ARCHITECTURE.md`, the section above): the rule is Linux's.
 #[cfg(not(target_os = "linux"))]
-fn with_rocm_load_mode(_id: &str, text: String) -> String {
+fn with_rocm_load_mode(_dir: &std::path::Path, _id: &str, text: String) -> String {
     text
 }
 
@@ -11390,10 +11425,10 @@ fn render_has_load_mode(text: &str) -> bool {
 /// cards are not. The engine's own device probe is not asked: it spawns the
 /// engine at every render, for an answer these two files already give.
 #[cfg(target_os = "linux")]
-fn instance_is_rocm(id: &str) -> bool {
-    let devices = instance_devices(id);
+fn instance_is_rocm(dir: &std::path::Path, id: &str) -> bool {
+    let devices = instance_devices(dir, id);
     if devices.is_empty() {
-        return engine_has_rocm();
+        return engine_has_rocm(dir);
     }
     devices
         .split(',')
@@ -11407,9 +11442,8 @@ fn instance_is_rocm(id: &str) -> bool {
 /// folder (a tree build, and a test redirecting the data root) the files are
 /// read beside the pool files.
 #[cfg(target_os = "linux")]
-fn engine_has_rocm() -> bool {
-    let dir = pai_core::bff_cfg::versions_dir()
-        .unwrap_or_else(|| crate::paths::engine_config_dir().join("versions"));
+fn engine_has_rocm(config: &std::path::Path) -> bool {
+    let dir = pai_core::bff_cfg::versions_dir().unwrap_or_else(|| config.join("versions"));
     pai_core::versions::installed(&dir)
         .into_iter()
         .filter(|engine| engine.engine == "llama.cpp")
@@ -11493,8 +11527,7 @@ pub(super) fn shadows_of_model(text: &str, model: &str) -> Vec<(String, String, 
 /// The render of instance `id` over the record `record`: the entry sections of
 /// the instance profile the record names, once the migration has written one,
 /// and the pool pair cut by `assignments.ini` before that.
-fn render_of_id(id: &str, record: &str) -> String {
-    let dir = crate::paths::engine_config_dir();
+fn render_of_id(dir: &std::path::Path, id: &str, record: &str) -> String {
     let pool = std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default();
     match instance_profile_of(record, id) {
         Some(profile) => {
@@ -11503,10 +11536,11 @@ fn render_of_id(id: &str, record: &str) -> String {
             // resolves, its `[Server] Devices` as `server_cfg` reads it (a
             // blank or missing key is unset). The render writes it as every
             // model section's `device` bound ([`with_devices`]).
-            let devices = profile_file(id)
+            let devices = profile_file_in(dir, id)
                 .and_then(|file| std::fs::read_to_string(file).ok())
                 .and_then(|contents| crate::server_cfg::from_text(&contents).devices);
-            render_instance(
+            render_instance_in(
+                dir,
                 id,
                 &pool,
                 &std::fs::read_to_string(dir.join(INSTANCE_PROFILES_FILE)).unwrap_or_default(),
@@ -11514,7 +11548,8 @@ fn render_of_id(id: &str, record: &str) -> String {
                 devices.as_deref(),
             )
         }
-        None => render_of(
+        None => render_of_in(
+            dir,
             id,
             &pool,
             &std::fs::read_to_string(dir.join(MODELS_DISABLED_FILE)).unwrap_or_default(),
@@ -11576,10 +11611,15 @@ fn rekey_copy(group: &dyn FileGroup, old: &str, new: &str) -> std::io::Result<()
 /// section with no `Bind` renders as it always did. `None` when the record
 /// names no profile, or names one the engine has no readable file for: the
 /// pass writes no launch for that instance.
+#[cfg(test)]
 fn launch_render(id: &str) -> Option<String> {
-    let text = crate::server_cfg::render_for(&instance_cfg(id)?, true);
-    let record =
-        read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE)).unwrap_or_default();
+    launch_render_in(&crate::paths::engine_config_dir(), id)
+}
+
+/// [`launch_render`] over the config folder `dir`.
+fn launch_render_in(dir: &std::path::Path, id: &str) -> Option<String> {
+    let text = crate::server_cfg::render_for(&instance_cfg_in(dir, id)?, true);
+    let record = read_record(&dir.join(INSTANCES_FILE)).unwrap_or_default();
     match record_key(&record, id, "Bind") {
         Some(bind) => {
             // The canonical spelling of the choice; a value the grammar
@@ -11601,11 +11641,11 @@ fn launch_render(id: &str) -> Option<String> {
 /// no byte and no mtime, and is the instance converged (IP3c). A launch with
 /// nothing to write, and an id with no file of its own, put nothing of
 /// themselves into the pair.
-fn pair_stands(id: &str, pair: &(String, Option<String>)) -> bool {
+fn pair_stands(dir: &std::path::Path, id: &str, pair: &(String, Option<String>)) -> bool {
     let on_disk =
         |path: Option<std::path::PathBuf>| path.and_then(|path| std::fs::read_to_string(path).ok());
-    let launch = on_disk(crate::launch::instance_launch_ini(id));
-    on_disk(crate::paths::instance_models(id)).as_deref() == Some(pair.0.as_str())
+    let launch = on_disk(crate::launch::instance_launch_ini_in(dir, id));
+    on_disk(crate::paths::instance_models_in(dir, id)).as_deref() == Some(pair.0.as_str())
         && match &pair.1 {
             Some(want) => launch.as_deref() == Some(want.as_str()),
             None => true,
@@ -11925,12 +11965,12 @@ fn check_pair_startup_count(
 /// pair with no launch half, and a launch whose server profile the record
 /// cannot be read for, name every card, as the launch and `instance_devices`
 /// read them.
-fn pair_devices(pair: &(String, Option<String>), id: &str) -> String {
+fn pair_devices(dir: &std::path::Path, pair: &(String, Option<String>), id: &str) -> String {
     match &pair.1 {
         Some(text) => crate::server_cfg::from_text(text)
             .devices
             .unwrap_or_default(),
-        None => instance_devices(id),
+        None => instance_devices(dir, id),
     }
 }
 
@@ -11938,10 +11978,10 @@ fn pair_devices(pair: &(String, Option<String>), id: &str) -> String {
 /// the cap the launch carries, `None` when the pair has no launch half and the
 /// record names no readable server profile, or the key is commented (the
 /// unlimited pool): the instance has nothing to be judged on.
-fn pair_cap(pair: &(String, Option<String>), id: &str) -> Option<i32> {
+fn pair_cap(dir: &std::path::Path, pair: &(String, Option<String>), id: &str) -> Option<i32> {
     match &pair.1 {
         Some(text) => crate::server_cfg::from_text(text).models_max,
-        None => profile_file(id)
+        None => profile_file_in(dir, id)
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|text| crate::server_cfg::from_text(&text).models_max),
     }

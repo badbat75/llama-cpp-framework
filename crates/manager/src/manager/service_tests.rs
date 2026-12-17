@@ -30416,3 +30416,162 @@ pub(crate) fn s6d2_r_a_failed_status_read_does_not_fail_a_strata_address_save_e2
         "S6d2.r: the record is written"
     );
 }
+
+/// The handed llama.cpp folder of the render seam pins: one fresh instance `7c7c7c7c` on the
+/// instance profile `seamp`, serving the model profile `seamqwen` with the server profile
+/// `seamsrv` (`Threads = 13`). The id is fresh, so the production record never holds it.
+#[cfg(test)]
+fn seam_render_folder() -> tempfile::TempDir {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let put = |name: &str, text: &str| std::fs::write(llama.path().join(name), text).expect(name);
+    put(
+        "instances.ini",
+        "[7c7c7c7c]\nInstanceProfile = seamp\nPort = 23640\n",
+    );
+    put(
+        "instance-profiles.ini",
+        "[seamp]\nServerProfile = seamsrv\n[seamp/seamqwen]\nsame-as = seamqwen\n",
+    );
+    put(
+        "models.ini",
+        "[seamqwen]\nmodel = /models/seamqwen.gguf\ndisplay-name = SeamQwen\n",
+    );
+    put(
+        "server@seamsrv.ini",
+        "[Server]\nHostname = 127.0.0.1\nThreads = 13\n",
+    );
+    llama
+}
+
+/// The manager of the render seam pins, over the handed folders and no data-root redirect, and the
+/// pass it runs. The production folders are not writable by the test user, so a pass that wrote
+/// them would fail rather than land; nothing here touches `/etc`.
+#[cfg(test)]
+fn seam_render_pass(llama: &tempfile::TempDir) -> Vec<(String, ManagerError)> {
+    let strata = tempfile::tempdir().expect("Strata folder");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    m.render_all_locked()
+}
+
+/// SEAM, the render pass: the instances it renders are the sections of the handed record, and it
+/// writes `models@<id>.ini` and `launch@<id>.ini` into the handed folder, never the production one.
+#[test]
+fn seam_render_pass_writes_the_handed_pair() {
+    let llama = seam_render_folder();
+    let failures = seam_render_pass(&llama);
+    assert!(
+        llama.path().join("models@7c7c7c7c.ini").is_file(),
+        "SEAM: the instance's model list is written in the handed folder (pass answered {failures:?})"
+    );
+    assert!(
+        llama.path().join("launch@7c7c7c7c.ini").is_file(),
+        "SEAM: the instance's launch ini is written in the handed folder (pass answered {failures:?})"
+    );
+}
+
+/// SEAM, the ids: a record with a second valid id and a section whose name is no instance id
+/// renders the two valid ids into the handed folder and gives the invalid one no file.
+#[test]
+fn seam_render_pass_renders_every_valid_handed_id_and_skips_an_invalid_one() {
+    let llama = seam_render_folder();
+    let record = llama.path().join("instances.ini");
+    let mut text = std::fs::read_to_string(&record).expect("record");
+    text.push_str("[7d7d7d7d]\nInstanceProfile = seamp\nPort = 23642\n");
+    text.push_str("[NOT/AN/ID]\nInstanceProfile = seamp\nPort = 23643\n");
+    std::fs::write(&record, text).expect("record");
+    let failures = seam_render_pass(&llama);
+    for id in ["7c7c7c7c", "7d7d7d7d"] {
+        for prefix in ["models@", "launch@"] {
+            assert!(
+                llama.path().join(format!("{prefix}{id}.ini")).is_file(),
+                "SEAM: {prefix}{id}.ini is written in the handed folder (pass answered {failures:?})"
+            );
+        }
+    }
+    let written: Vec<String> = std::fs::read_dir(llama.path())
+        .expect("folder")
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("models@") || name.starts_with("launch@"))
+        .collect();
+    assert_eq!(
+        written.len(),
+        4,
+        "SEAM: the invalid section name gets no pair: {written:?}"
+    );
+}
+
+/// SEAM, the model list: the render reads the model profile pool and the instance profile
+/// pool of the handed folder (`render_of_id`).
+#[test]
+fn seam_render_reads_the_handed_model_profiles() {
+    let llama = seam_render_folder();
+    let _ = seam_render_pass(&llama);
+    let models = std::fs::read_to_string(llama.path().join("models@7c7c7c7c.ini"))
+        .unwrap_or_else(|e| panic!("SEAM: the model list is written in the handed folder: {e}"));
+    assert!(
+        models.contains("SeamQwen") || models.contains("seamqwen"),
+        "SEAM: the list is cut from the handed pool: {models:?}"
+    );
+}
+
+/// SEAM, the launch ini: it carries the handed server profile (`Threads = 13`, read by
+/// `profile_file`/`instance_cfg`) and the handed record's port (`launch_render`).
+#[test]
+fn seam_render_reads_the_handed_server_profile_and_record() {
+    let llama = seam_render_folder();
+    let _ = seam_render_pass(&llama);
+    let launch = std::fs::read_to_string(llama.path().join("launch@7c7c7c7c.ini"))
+        .unwrap_or_else(|e| panic!("SEAM: the launch ini is written in the handed folder: {e}"));
+    assert!(
+        launch.contains("Threads = 13"),
+        "SEAM: the launch carries the handed server profile: {launch:?}"
+    );
+    assert!(
+        launch.contains("23640"),
+        "SEAM: the launch carries the handed record's port: {launch:?}"
+    );
+}
+
+/// SEAM, `profile_file_of` for Strata: the address verb judges the binding the instance would
+/// have from Strata's server profile in the handed folder. That profile names a host the resolver
+/// does not know, so the save is refused `UnresolvableHost`; read from the production `/etc/strata`
+/// (no such profile), the save lands.
+#[test]
+fn seam_set_instance_address_reads_the_handed_strata_server_profile() {
+    let llama = tempfile::tempdir().expect("llama.cpp folder");
+    let strata = tempfile::tempdir().expect("Strata folder");
+    let record =
+        "[7b7b7b7b]\nInstanceProfile = seamsp\nPort = 23641\nBind = localhost\nEngine = strata\n";
+    std::fs::write(strata.path().join("instances.ini"), record).expect("Strata record");
+    std::fs::write(
+        strata.path().join("instance-profiles.ini"),
+        "[seamsp]\nServerProfile = seamsrv\n",
+    )
+    .expect("Strata instance profiles");
+    std::fs::write(
+        strata.path().join("server@seamsrv.ini"),
+        "[Server]\nBackend = hip\nHostname = no-such-host.invalid\n",
+    )
+    .expect("Strata server profile");
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = Manager::new(
+        fakes::FakeService::new(),
+        fakes::FakeAuthority::new(true).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(fakes::FakeGroup::new())
+    .with_passwords(fakes::FakePasswords::new())
+    .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf());
+    let answer = m.set_instance_address(&who, "7b7b7b7b", "", "23642", record);
+    assert!(
+        matches!(answer, Err(ManagerError::UnresolvableHost(_))),
+        "SEAM: the handed server profile's host is judged, got {answer:?}"
+    );
+}

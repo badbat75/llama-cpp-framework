@@ -289,8 +289,13 @@ pub const LAUNCH_PREFIX: &str = "launch@";
 /// instance's pair, the launch reads it in place of resolving
 /// `server@<profile>.ini`. None for an invalid id.
 pub fn instance_launch_ini(instance: &str) -> Option<std::path::PathBuf> {
+    instance_launch_ini_in(&crate::paths::engine_config_dir(), instance)
+}
+
+/// [`instance_launch_ini`] in the config folder `dir`.
+pub fn instance_launch_ini_in(dir: &std::path::Path, instance: &str) -> Option<std::path::PathBuf> {
     crate::paths::valid_instance_id(instance)
-        .then(|| crate::paths::engine_config_dir().join(format!("{LAUNCH_PREFIX}{instance}.ini")))
+        .then(|| dir.join(format!("{LAUNCH_PREFIX}{instance}.ini")))
 }
 
 /// The llama-server launch of instance `instance`: the section `instance` of
@@ -464,7 +469,16 @@ pub fn with_record_address(
     cfg: crate::server_cfg::ServerConfig,
     instance: &str,
 ) -> crate::server_cfg::ServerConfig {
-    let (host, port) = crate::paths::instance_address(instance);
+    with_record_address_in(cfg, &crate::paths::engine_config_dir(), instance)
+}
+
+/// [`with_record_address`] over the record of the config folder `dir`.
+pub fn with_record_address_in(
+    cfg: crate::server_cfg::ServerConfig,
+    dir: &std::path::Path,
+    instance: &str,
+) -> crate::server_cfg::ServerConfig {
+    let (host, port) = crate::paths::instance_address_in(dir, instance);
     let mut cfg = cfg;
     if host.is_some() {
         cfg.hostname = host;

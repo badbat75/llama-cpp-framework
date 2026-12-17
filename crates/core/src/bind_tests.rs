@@ -371,7 +371,7 @@ fn bl1_open_listeners_ipv6_loopback_is_v6_only() {
 fn bl1_a_failed_open_releases_the_listeners_already_opened() {
     // A port free on BOTH loopback addresses, then taken on the second only:
     // another process may hold the first address's copy of an ephemeral port.
-    let (taken, port) = (0..50)
+    let (_taken, port) = (0..50)
         .find_map(|_| {
             let probe = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
             let port = probe.local_addr().ok()?.port();

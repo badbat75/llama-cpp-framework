@@ -364,7 +364,12 @@ pub fn instance_ini(id: &str) -> Option<PathBuf> {
 /// [`instance_profiles_ini`] per model profile. The manager writes it, the
 /// instance's launch reads it. None for an invalid id.
 pub fn instance_models(id: &str) -> Option<PathBuf> {
-    valid_instance_id(id).then(|| engine_config_dir().join(format!("models@{id}.ini")))
+    instance_models_in(&engine_config_dir(), id)
+}
+
+/// [`instance_models`] in the config folder `dir`.
+pub fn instance_models_in(dir: &std::path::Path, id: &str) -> Option<PathBuf> {
+    valid_instance_id(id).then(|| dir.join(format!("models@{id}.ini")))
 }
 
 /// The record of the instances: `instances.ini`, in the engine's config
@@ -451,7 +456,12 @@ pub fn instance_server_profile_in(dir: &std::path::Path, id: &str) -> Option<Str
 /// install the migration has not written, sets nothing and leaves the server
 /// profile to answer.
 pub fn instance_address(id: &str) -> (Option<String>, Option<i32>) {
-    let Some(section) = crate::ini::read_all(&instances_ini())
+    instance_address_in(&engine_config_dir(), id)
+}
+
+/// [`instance_address`] over the record of the config folder `dir`.
+pub fn instance_address_in(dir: &std::path::Path, id: &str) -> (Option<String>, Option<i32>) {
+    let Some(section) = crate::ini::read_all(&dir.join("instances.ini"))
         .into_iter()
         .find(|s| s.id == id)
     else {
