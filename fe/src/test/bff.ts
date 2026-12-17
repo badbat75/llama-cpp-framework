@@ -2331,6 +2331,72 @@ export const EN: Record<string, string> = {
     'Enter a whole number of seconds from 1 to 300 ({0} was refused).',
   'api-gateway-keepalive-count-invalid':
     'Enter a whole number of probes from 1 to 127 ({0} was refused).',
+  // Brief 98d (S7wd, fe/briefs/98d-strata-configuration.md section 4): the Strata
+  // configuration page and the one-model rule.
+  'entry-strata-intro':
+    "This sets how Strata runs the model here: GPUs, context, memory and cache. The model's files and sampling are in the linked model profile.",
+  'instance-profile-strata-one-model':
+    'A Strata instance serves one model, so only one configuration of this profile can be on at a time.',
+  'strata-one-model-tip':
+    '{0} is on. Switch it off first to switch this one on.',
+  'instance-profile-strata-added-off':
+    '{0} was added switched off, because {1} is on. Switch {1} off, then {0} on, to serve it.',
+  'api-strata-one-model':
+    'A Strata instance serves one model: switch off the configuration that is on before switching another on.',
+  'strata-entry-placement': 'Placement',
+  'strata-entry-gpu': 'GPUs',
+  'strata-entry-gpu-placeholder': 'the engine chooses',
+  'strata-entry-gpu-hint':
+    "The cards the engine uses, as numbers separated by commas, such as 0,1. Several cards split the model's layers between them.\nEmpty = the engine chooses.\nKey: gpu",
+  'strata-entry-layer-split': 'Layer split',
+  'strata-entry-layer-split-hint':
+    "How the model's layers are split between the cards.\nEmpty = unset.\nKey: layer-split",
+  'strata-entry-replicas': 'Replicas',
+  'strata-entry-replicas-hint':
+    'Data-parallel replicas of the model.\ndefault = off.\nKey: replicas',
+  'strata-entry-memory': 'Context and memory',
+  'strata-entry-context': 'Context size',
+  'strata-entry-context-hint':
+    "The largest context the engine holds, in tokens.\ndefault = the size the model's setup chose.\nKey: max-context (flag --max-context)",
+  'strata-entry-kv': 'KV cache format',
+  'strata-entry-kv-hint':
+    'The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = int8.\nKey: kv (flag --kv)',
+  'strata-entry-prefill': 'Prompt chunk',
+  'strata-entry-prefill-hint':
+    'How many prompt tokens are read at a time, a number or auto.\nKey: prefill (flag --prefill)',
+  'strata-entry-expert-cache': 'Expert cache',
+  'strata-entry-expert-cache-hint':
+    'How many experts of a mixture-of-experts model stay on the card, a number or auto.\nKey: expert-cache (flag --expert-cache)',
+  'strata-entry-reserve': 'Card memory kept free',
+  'strata-entry-reserve-hint':
+    "Memory left unused on each card, in MiB, for the system and the engine's working buffers. The picture reader on a card adds 700 unless this is set.\ndefault = the engine's own figure.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
+  'strata-entry-conv-mib': 'Conversation cache size',
+  'strata-entry-conv-mib-hint':
+    "The size of the engine's conversation cache, in RAM.\ndefault = sized from the RAM free when the instance starts.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
+  'strata-entry-conv-slots': 'Conversation cache slots',
+  'strata-entry-conv-slots-hint':
+    'How many conversation snapshots the cache holds.\nKey: conversation-cache-slots (flag --conversation-cache-slots)',
+  'strata-entry-mmap': 'Read experts from the file',
+  'strata-entry-mmap-hint':
+    'Map the experts from the model file instead of loading them into memory.\ndefault = the engine decides. on = map them. off = load them.\nKey: mmap-experts (flag --mmap-experts)',
+  'strata-entry-vision': 'Picture reader',
+  'strata-entry-vision-label': 'Run the picture reader on',
+  'strata-vision-off': 'off',
+  'strata-vision-cpu': 'the CPU',
+  'strata-vision-gpu': 'the GPU',
+  'strata-entry-vision-hint':
+    'Lets the model read pictures with a separate reader process. Needs the picture projector file set in the model profile.\nKey: vision',
+  'strata-entry-vision-needs':
+    'Set the picture projector in the model profile first.',
+  'strata-entry-adaptive': 'Adaptive experts',
+  'strata-entry-adapt-every': 'Rebalance every',
+  'strata-entry-adapt-every-hint':
+    "How often the engine re-balances which experts stay on the card, in steps; the engine's tuner uses 1 to 4.\nKey: adapt-every (flag --adapt-every)",
+  'strata-entry-adapt-swaps': 'Swaps per rebalance',
+  'strata-entry-adapt-swaps-hint':
+    "How many experts it may swap each time; the engine's tuner uses 80 to 160.\nKey: adapt-swaps (flag --adapt-swaps)",
+  'api-strata-gpu-list':
+    'gpu = `{0}` is not a comma list of card numbers, such as 0,1.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */

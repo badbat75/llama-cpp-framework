@@ -228,7 +228,7 @@ function modelKey(key: string): SaveAnswer | undefined {
 
 /** A text row: a group with its input, marked as the shared text field marks
  * its input (no autocomplete, no spelling aids: 98c.5). */
-function TextRow({
+export function TextRow({
   id,
   label,
   hint,

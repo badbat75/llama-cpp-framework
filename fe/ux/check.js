@@ -334,6 +334,27 @@ const STRATA_STATES = [
       { selector: 'main a[href="#/settings/gateway"]', text: S['instance-strata-gateway-link'] },
     ],
   },
+  // Brief 98d (S7wd): the configuration page of a Strata entry (`stratacfg=one`
+  // answers the entry `a1b2c3d4`, `Qwen-fast`, on), and the Configurations table
+  // of the profile with one on and one off (the one-model rule, 98d.4).
+  {
+    name: 'strata-configuration-entry',
+    set: 'session=admin&engines=two&stratacfg=one',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main p:text-is("${S['entry-strata-intro']}")`, text: S['entry-strata-intro'] },
+      { selector: `main button:has(> span:text-is("${S['strata-entry-placement']}"))`, text: S['strata-entry-placement'] },
+      { selector: `main button:has(> span:text-is("${S['strata-entry-memory']}"))`, text: S['strata-entry-memory'] },
+      { selector: `main button:has(> span:text-is("${S['strata-entry-vision']}"))`, text: S['strata-entry-vision'] },
+      { selector: `main button:has(> span:text-is("${S['strata-entry-adaptive']}"))`, text: S['strata-entry-adaptive'] },
+    ],
+  },
+  {
+    name: 'strata-configuration-table',
+    set: 'session=admin&engines=two&stratacfg=one',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: `main p:text-is("${S['instance-profile-strata-one-model']}")`, text: S['instance-profile-strata-one-model'] }],
+  },
 ]
 
 const STATES = [
@@ -8689,7 +8710,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -91,7 +91,7 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
-import { engineName, LLAMA, useEngines } from './engines.ts'
+import { engineName, LLAMA, STRATA, useEngines } from './engines.ts'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
@@ -146,6 +146,12 @@ import {
 } from './TensorPlacement.tsx'
 import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
 import { GPU_DEVICES_ID } from './GpuSplit.tsx'
+import StrataEntryCards, {
+  STRATA_CARDS,
+  strataBoxedOf,
+  strataCardOf,
+  strataChanged,
+} from './StrataEntryCards.tsx'
 import { t } from './strings.ts'
 
 /** A configuration's name: the manager's rule for a model profile id (checks::model_profile_id),
@@ -955,6 +961,8 @@ const REFUSALS: RefusalTable = {
       // fieldset.
       case 'model-profile-device-outside':
         return t('api-model-profile-device-outside', ...args)
+      case 'strata-gpu-list':
+        return t('api-strata-gpu-list', ...args)
       default:
         return undefined
     }
@@ -1093,6 +1101,17 @@ async function sendEntrySave(
     : failed
 }
 
+/** The number boxes of a page's rows: the llama.cpp rows, and the Strata rows of a
+ * Strata entry (98d.2). */
+function boxedOf(
+  values: Record<string, string>,
+  strata: boolean,
+): Record<string, Boxed> {
+  return strata
+    ? { ...numberStates(values), ...strataBoxedOf(values) }
+    : numberStates(values)
+}
+
 /** A number field left blank is the key cleared (26.11: null for a cleared key),
  * the same as its Default box ticked. */
 function blankIsDefault(b: Boxed | undefined): Boxed | undefined {
@@ -1140,6 +1159,9 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
+  // A Strata configuration draws its own cards (98d); the save, the name and the
+  // copy are the page's.
+  const strata = doc.engine === STRATA
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
@@ -1148,7 +1170,7 @@ function Content({
   const [draft, setDraft] = useState<Record<string, string>>(doc.values)
   // The box state of the number fields the form edits (156).
   const [boxed, setBoxed] = useState<Record<string, Boxed>>(() =>
-    numberStates(doc.values),
+    boxedOf(doc.values, strata),
   )
   const [phase, setPhase] = useState<
     | 'idle'
@@ -1307,8 +1329,18 @@ function Content({
   // 23 K.18: the cards fold, all open on a first arrival, and the last layout
   // is remembered for the page kind; a save keeps it as it is.
   const memory = useCardMemory('instance-profile-entry', cardIds(), [])
+  const strataMemory = useCardMemory(
+    'instance-profile-entry-strata',
+    STRATA_CARDS,
+    ['strata-entry-adaptive'],
+  )
   /** Opens the card holding a field before the focus goes to it (23 K.6). */
   function reveal(key: string) {
+    if (strata) {
+      const card = strataCardOf(key)
+      if (card !== undefined) strataMemory.open(card)
+      return
+    }
     const card = cardOf(key)
     if (card !== undefined) memory.open(card)
   }
@@ -1739,6 +1771,8 @@ function Content({
     // 21 T.8: the rules of `override-tensor`, sent when the rows no longer render
     // the loaded ones; no rule left is the key's removal.
     if (otChanged()) values['override-tensor'] = rowsValue(otRows)
+    if (strata)
+      Object.assign(values, strataChanged(draft, boxed, loaded.values))
     return values
   }
 
@@ -1830,11 +1864,11 @@ function Content({
     const sentDraft = nameDraft
     // 91.2: the name is sent with the other values only when it differs.
     const sentName = nameDirtyNow ? nameTrimmed : undefined
-    // The entry's whole value set: what the read held, with the changes on it.
-    const values: Record<string, string | null> = {
-      ...loaded.values,
-      ...changes,
-    }
+    // The entry's whole value set: what the read held, with the changes on it. A
+    // Strata entry sends its changed rows alone (98d.2).
+    const values: Record<string, string | null> = strata
+      ? { ...changes }
+      : { ...loaded.values, ...changes }
     if (sentName !== undefined) values['display-name'] = sentName
     saving.current = true
     writes.current += 1
@@ -1861,7 +1895,7 @@ function Content({
       // What was sent is the clean state now. An edit made during the PUT stays
       // on screen, dirty against the new loaded values (01's 33b).
       setDraft((d) => (d === sent ? next.values : d))
-      setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
+      setBoxed((b) => (b === sentBoxed ? boxedOf(next.values, strata) : b))
       setClashes({})
       offer.answer(answer.restart)
       setUnfit(answer.unfit)
@@ -1963,7 +1997,7 @@ function Content({
     if (saving.current || !dirty) return
     setDraft(loaded.values)
     setNameDraft(loaded.name)
-    setBoxed(numberStates(loaded.values))
+    setBoxed(boxedOf(loaded.values, strata))
     setWeights(
       gpuFileWeights(
         loaded.values['tensor-split'] ?? null,
@@ -1992,7 +2026,7 @@ function Content({
    * edits on it, as Discard builds it from the read (brief 41). */
   function reinit(values: Record<string, string>) {
     setDraft(values)
-    setBoxed(numberStates(values))
+    setBoxed(boxedOf(values, strata))
     setWeights(
       gpuFileWeights(
         values['tensor-split'] ?? null,
@@ -2324,62 +2358,65 @@ function Content({
             </div>
           </div>
         )}
+        {strata && <p>{t('entry-strata-intro')}</p>}
         {/* 96.14: the configuration's switch, after the name it selects the
           configuration by, before the split sentence. */}
-        <div className="field">
-          <div className="field-label">
-            <label htmlFor={switchId}>
-              {t('instance-profile-entry-enabled-label')}
-            </label>
-          </div>
-          <div className="field-control">
-            <span className="check">
-              <input
-                id={switchId}
-                type="checkbox"
-                role="switch"
-                aria-label={t(
-                  'instance-profile-model-enabled-switch',
-                  loaded.name || modelName,
-                )}
-                checked={on}
-                aria-disabled={switching || undefined}
-                aria-describedby={`${switchId}-state ${switchId}-hint ${switchId}-note`}
-                onChange={(e) => void toggle(e.target.checked)}
-              />
-              <span id={`${switchId}-state`} aria-hidden="true">
-                {on
-                  ? t('instance-profile-model-enabled-on')
-                  : t('instance-profile-model-enabled-off')}
+        {!strata && (
+          <div className="field">
+            <div className="field-label">
+              <label htmlFor={switchId}>
+                {t('instance-profile-entry-enabled-label')}
+              </label>
+            </div>
+            <div className="field-control">
+              <span className="check">
+                <input
+                  id={switchId}
+                  type="checkbox"
+                  role="switch"
+                  aria-label={t(
+                    'instance-profile-model-enabled-switch',
+                    loaded.name || modelName,
+                  )}
+                  checked={on}
+                  aria-disabled={switching || undefined}
+                  aria-describedby={`${switchId}-state ${switchId}-hint ${switchId}-note`}
+                  onChange={(e) => void toggle(e.target.checked)}
+                />
+                <span id={`${switchId}-state`} aria-hidden="true">
+                  {on
+                    ? t('instance-profile-model-enabled-on')
+                    : t('instance-profile-model-enabled-off')}
+                </span>
               </span>
-            </span>
-            <p id={`${switchId}-hint`} className="field-hint">
-              {t('instance-profile-model-enabled-hint')}
-            </p>
-            <p id={`${switchId}-note`} className="field-hint">
-              {t('instance-profile-entry-enabled-note')}
-            </p>
-            <p role="status">{switchStatus}</p>
-            {switchOffer.ids.length > 0 && (
-              <RestartOffer
-                ids={switchOffer.ids}
-                sent={switchOffer.sent}
-                nameOf={nameOf}
-                renewals={renewals}
-                onChanged={onInstances}
-                onSent={switchOffer.sentOne}
-                onSignIn={(control) => {
-                  offerControl.current = control
-                  askSignIn.open()
-                }}
-              />
-            )}
+              <p id={`${switchId}-hint`} className="field-hint">
+                {t('instance-profile-model-enabled-hint')}
+              </p>
+              <p id={`${switchId}-note`} className="field-hint">
+                {t('instance-profile-entry-enabled-note')}
+              </p>
+              <p role="status">{switchStatus}</p>
+              {switchOffer.ids.length > 0 && (
+                <RestartOffer
+                  ids={switchOffer.ids}
+                  sent={switchOffer.sent}
+                  nameOf={nameOf}
+                  renewals={renewals}
+                  onChanged={onInstances}
+                  onSent={switchOffer.sentOne}
+                  onSignIn={(control) => {
+                    offerControl.current = control
+                    askSignIn.open()
+                  }}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        )}
         {/* 85.3: the paragraph says what this page sets and what the model
           profile holds, and duplicates the entry from the instance profile.
           Nothing while the first names read is awaited (28 V2a.3). */}
-        {names.names !== null && (
+        {!strata && names.names !== null && (
           <p id="instance-profile-entry-split">
             <Sentence
               text={t('instance-profile-entry-split')}
@@ -2433,57 +2470,77 @@ function Content({
           {/* The jump list of the cards the page draws: a list of buttons that
             move the focus to a card's heading, opened below 1280 px by its
             disclosure (H10). */}
-          <nav
-            className="jump"
-            aria-labelledby="instance-profile-entry-jump-label"
-          >
-            <p id="instance-profile-entry-jump-label" className="jump-label">
-              {t('model-profile-jump-label')}
-            </p>
-            <button
-              type="button"
-              id="instance-profile-entry-jump-toggle"
-              className="jump-toggle secondary"
-              aria-controls="instance-profile-entry-jump-list"
-              aria-expanded={jumpOpen}
-              onClick={(e) => {
-                e.currentTarget.focus()
-                setJumpOpen((open) => !open)
-              }}
+          {!strata && (
+            <nav
+              className="jump"
+              aria-labelledby="instance-profile-entry-jump-label"
             >
-              {t('model-profile-jump-label')}
-              <Icon name="chevron-down" />
-            </button>
-            <ul
-              id="instance-profile-entry-jump-list"
-              className={jumpOpen ? undefined : 'collapsed'}
-            >
-              {cardJumps().map(({ id, title }) => (
-                <li key={title}>
-                  <button type="button" onClick={() => jump(id)}>
-                    {title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <CardControls memory={memory} />
-          <EntryCards
-            cards={memory}
-            changes={changes}
-            elsewhere={{ fresh: clashes, onUse: useElsewhere }}
-            values={shownValues}
-            loaded={loadedValues}
-            onEdit={edit}
-            boxed={boxed}
-            onTick={tickBoxed}
-            onBoxText={textBoxed}
-            errors={fields.errors}
-            gpu={gpu}
-            tensor={tensor}
-            devicesOf={serverName}
-            gpuCommon={gpuCommon}
-          />
+              <p id="instance-profile-entry-jump-label" className="jump-label">
+                {t('model-profile-jump-label')}
+              </p>
+              <button
+                type="button"
+                id="instance-profile-entry-jump-toggle"
+                className="jump-toggle secondary"
+                aria-controls="instance-profile-entry-jump-list"
+                aria-expanded={jumpOpen}
+                onClick={(e) => {
+                  e.currentTarget.focus()
+                  setJumpOpen((open) => !open)
+                }}
+              >
+                {t('model-profile-jump-label')}
+                <Icon name="chevron-down" />
+              </button>
+              <ul
+                id="instance-profile-entry-jump-list"
+                className={jumpOpen ? undefined : 'collapsed'}
+              >
+                {cardJumps().map(({ id, title }) => (
+                  <li key={title}>
+                    <button type="button" onClick={() => jump(id)}>
+                      {title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+          {!strata && <CardControls memory={memory} />}
+          {strata ? (
+            <StrataEntryCards
+              values={draft}
+              boxed={boxed}
+              changes={changes}
+              errors={fields.errors}
+              projector={
+                fromModel.mmproj !== undefined && fromModel.mmproj !== ''
+              }
+              modelName={modelName}
+              modelHref={modelProfileHref(originalId)}
+              cards={strataMemory}
+              onEdit={edit}
+              onTick={tickBoxed}
+              onBoxText={textBoxed}
+            />
+          ) : (
+            <EntryCards
+              cards={memory}
+              changes={changes}
+              elsewhere={{ fresh: clashes, onUse: useElsewhere }}
+              values={shownValues}
+              loaded={loadedValues}
+              onEdit={edit}
+              boxed={boxed}
+              onTick={tickBoxed}
+              onBoxText={textBoxed}
+              errors={fields.errors}
+              gpu={gpu}
+              tensor={tensor}
+              devicesOf={serverName}
+              gpuCommon={gpuCommon}
+            />
+          )}
           {frozen ? null : (
             <SaveBar
               bar={bar}

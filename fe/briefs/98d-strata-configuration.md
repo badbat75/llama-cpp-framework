@@ -102,6 +102,10 @@ refusals `not-one-of`).
   its description; the status of 98d.5 is announced once (4.1.3). The UX check gains the entry page and the
   Configurations table with one on and one off.
 
+- **Review 2026-12-17, decisions accepted.** A Strata entry page does not draw the entry's own enabled switch (96.14): the
+  Configurations table holds the one-model rule and its switches. CardControls (expand/collapse all) and the jump list
+  are not drawn on a Strata entry page (four cards only).
+
 ## 4. Strings
 
 ```json
@@ -115,14 +119,14 @@ refusals `not-one-of`).
 "strata-entry-gpu-placeholder": "the engine chooses",
 "strata-entry-gpu-hint": "The cards the engine uses, as numbers separated by commas, such as 0,1. Several cards split the model's layers between them.\nEmpty = the engine chooses.\nKey: gpu",
 "strata-entry-layer-split": "Layer split",
-"strata-entry-layer-split-hint": "How the layers are shared between two cards, such as 26 for 26 layers on the first card. Empty lets the engine decide.\nKey: layer-split",
+"strata-entry-layer-split-hint": "How the model's layers are split between the cards.\nEmpty = unset.\nKey: layer-split",
 "strata-entry-replicas": "Replicas",
-"strata-entry-replicas-hint": "Run this many copies of the model, each on its own cards, to serve more requests at once.\ndefault = one copy.\nKey: replicas",
+"strata-entry-replicas-hint": "Data-parallel replicas of the model.\ndefault = off.\nKey: replicas",
 "strata-entry-memory": "Context and memory",
 "strata-entry-context": "Context size",
 "strata-entry-context-hint": "The largest context the engine holds, in tokens.\ndefault = the size the model's setup chose.\nKey: max-context (flag --max-context)",
 "strata-entry-kv": "KV cache format",
-"strata-entry-kv-hint": "How the conversation memory is stored: int8 (the default), q4_0 and k8v4 are smaller, fp16 is the largest.\nKey: kv (flag --kv)",
+"strata-entry-kv-hint": "The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = int8.\nKey: kv (flag --kv)",
 "strata-entry-prefill": "Prompt chunk",
 "strata-entry-prefill-hint": "How many prompt tokens are read at a time, a number or auto.\nKey: prefill (flag --prefill)",
 "strata-entry-expert-cache": "Expert cache",
@@ -130,9 +134,9 @@ refusals `not-one-of`).
 "strata-entry-reserve": "Card memory kept free",
 "strata-entry-reserve-hint": "Memory left unused on each card, in MiB, for the system and the engine's working buffers. The picture reader on a card adds 700 unless this is set.\ndefault = the engine's own figure.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
 "strata-entry-conv-mib": "Conversation cache size",
-"strata-entry-conv-mib-hint": "Memory in RAM where the engine parks the state of recent conversations, so a returning conversation does not read its prompt again.\ndefault = sized from the RAM free when the instance starts.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
+"strata-entry-conv-mib-hint": "The size of the engine's conversation cache, in RAM.\ndefault = sized from the RAM free when the instance starts.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
 "strata-entry-conv-slots": "Conversation cache slots",
-"strata-entry-conv-slots-hint": "How many conversations the cache holds.\nKey: conversation-cache-slots (flag --conversation-cache-slots)",
+"strata-entry-conv-slots-hint": "How many conversation snapshots the cache holds.\nKey: conversation-cache-slots (flag --conversation-cache-slots)",
 "strata-entry-mmap": "Read experts from the file",
 "strata-entry-mmap-hint": "Map the experts from the model file instead of loading them into memory.\ndefault = the engine decides. on = map them. off = load them.\nKey: mmap-experts (flag --mmap-experts)",
 "strata-entry-vision": "Picture reader",
@@ -150,11 +154,13 @@ refusals `not-one-of`).
 "api-strata-gpu-list": "gpu = `{0}` is not a comma list of card numbers, such as 0,1."
 ```
 
-Hints to source before shipping (read in the inventory but their wording interpretive): `kv` sizes (inventory: "int8
-(default), q4_0, k8v4, fp16", `strata launch --help`; "smaller/largest" is the designer's reading of the names),
-`replicas` ("Data-parallel replicas", off by default), the 700 MiB picture-reader reserve (S5 decision 4: `gpu` vision
-adds `--vram-reserve-mib 700` unless set), the conversation cache (findings.md 107, 203). The coder or tester that
-cannot confirm one cuts its hint to the first sentence plus the "Key:" line.
+Sources of the hints (checked 2026-12-17): `kv` formats and the int8 default, `layer-split` ("Per-card layer split") and
+the conversation cache size ("sized from the RAM free at the start", findings.md 107 and 203) are in
+`build/linux/strata-params.md` lines 89 and 40 and `strata-framework/docs/findings.md`. Their interpretive wording
+("smaller/largest", "two cards, 26 layers", "parks the state, so a returning conversation...") was cut as unsourced. Still
+unsourced: none. `replicas` is strata-params.md line 61 ("Data-parallel replicas", off), cut to that; the slots hint is
+findings.md line 646 ("the 12 GiB pool held at most 2 snapshots (`--conversation-cache-slots 2`)"). The 700 MiB
+reserve is strata-params.md line 12.
 
 ## 5. For a next slice (designer's advice, not asked)
 

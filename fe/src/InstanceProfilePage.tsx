@@ -27,6 +27,7 @@ import {
   sessionRevoked,
 } from './api.ts'
 import { FieldError, Hint } from './Field.tsx'
+import { HintTip, useHint } from './Hint.tsx'
 import { Icon } from './Icon.tsx'
 import {
   NamesFailed,
@@ -47,7 +48,7 @@ import {
   type PoolRow,
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
-import { LLAMA, useEngines } from './engines.ts'
+import { LLAMA, STRATA, useEngines } from './engines.ts'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import {
   instanceProfileModelHref,
@@ -469,6 +470,43 @@ async function readModelPool(): Promise<Pool> {
 /** The DOM id prefix of one entry's row: after an add or a remove the focus
  *  moves to a row's link, and a row's − keeps its own (26.8). */
 const rowId = (model: string) => `model-${encodeURIComponent(model)}`
+
+/** The switch of a Strata configuration the one-model rule holds (98d.4): a
+ *  focusable control that shows its reason on hover, on focus and on a tap, as a
+ *  row's minus does (Hint.tsx). The reason is the switch's description. */
+function OneModelHint({
+  held,
+  reason,
+  children,
+}: {
+  held: boolean
+  reason: string
+  children: ReactNode
+}) {
+  const box = useRef<HTMLSpanElement>(null)
+  const tip = useRef<HTMLSpanElement>(null)
+  const hint = useHint(held, box)
+  return (
+    <span
+      ref={box}
+      className="hint-box"
+      onMouseOver={hint.show}
+      onMouseOut={(e) => hint.leave(e, tip)}
+      onMouseLeave={hint.hide}
+      onClick={hint.tap}
+      onFocus={hint.show}
+      onBlur={hint.hide}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') hint.hide()
+      }}
+    >
+      {children}
+      {held && hint.shown && (
+        <HintTip tipRef={tip} anchorRef={box} reason={reason} />
+      )}
+    </span>
+  )
+}
 
 /** The DOM id of the add: the focus lands on it when the last row goes (26.8). */
 const ADD_ID = 'instance-profile-models-add'
@@ -1224,6 +1262,7 @@ function ModelSection({
   const writing = deleting || sending || anotherBusy
 
   const listed = models.map((entry) => entry.id)
+  const strata = engine === STRATA
   // The add lists every named model profile (88.2: a model this profile serves
   // is offered again, as a Shadow), in the pool's order; a profile with no name
   // is not offered (28 V2b.3).
@@ -1338,6 +1377,8 @@ function ModelSection({
       return
     }
     const model = chosen
+    // The configuration a Strata add finds on, which the status names (98d.5).
+    const holding = strata ? models.find(counted) : undefined
     inFlight.current = true
     setSending(true)
     setAlert(null)
@@ -1396,10 +1437,22 @@ function ModelSection({
       { needId: true, refused503: true },
     )
     if (result.ok) {
+      // A Strata add answers switched off while a configuration is on (98d.5): the
+      // status names the new one and the one on, and the row shows switched off.
+      const made =
+        isRecord(result.body) && typeof result.body.name === 'string'
+          ? result.body.name
+          : sent
+      const addedOff =
+        holding !== undefined &&
+        isRecord(result.body) &&
+        result.body.enabled === false
       setStatus(
-        copyFrom === null
-          ? t('instance-profile-model-added', sent)
-          : t('instance-profile-model-added-copied', sent, copyFrom.name),
+        addedOff
+          ? t('instance-profile-strata-added-off', made, rowName(holding))
+          : copyFrom === null
+            ? t('instance-profile-model-added', sent)
+            : t('instance-profile-model-added-copied', sent, copyFrom.name),
       )
       setTyped(false)
       setName('')
@@ -1721,11 +1774,21 @@ function ModelSection({
   const [switching, setSwitching] = useState<string[]>([])
   const switchInFlight = useRef(new Set<string>())
   const shownOn = (entry: Entry) => flips[entry.id] ?? entry.enabled
+  // The one-model rule of a Strata profile (98d.4): the configuration this page
+  // counts as on holds the others. A turn-on whose write is out is not counted
+  // yet (the rule takes hold when the write answers); a turn-off counts at once.
+  const counted = (entry: Entry) =>
+    shownOn(entry) &&
+    !(switching.includes(entry.id) && flips[entry.id] === true)
+  const holder = strata ? models.find(counted) : undefined
+  const held = (entry: Entry) => holder !== undefined && !counted(entry)
+  const holderName = holder === undefined ? '' : rowName(holder)
 
   /** One switch's write (96.4): the asked state shows at once, the answer
    *  leaves it, and a refusal puts back the state the row showed before. */
   const toggle = async (entry: Entry, on: boolean) => {
     if (switchInFlight.current.has(entry.id)) return
+    if (on && held(entry)) return
     const was = shownOn(entry)
     const name = rowName(entry)
     switchInFlight.current.add(entry.id)
@@ -1751,6 +1814,13 @@ function ModelSection({
           'instance-profile-model-several': {
             words: () => t('api-instance-profile-model-several'),
             field: '',
+          },
+          // 98d.6: a second configuration on, from another tab or a file: the
+          // page reads the profile again, and the switches are as read.
+          'strata-one-model': {
+            words: () => t('api-strata-one-model'),
+            field: '',
+            reread: true,
           },
         }),
       () => ({ ok: false as const, ...FAILED }),
@@ -1783,6 +1853,31 @@ function ModelSection({
     setSwitching((ids) => ids.filter((id) => id !== entry.id))
   }
 
+  /** A row's switch (96.4, brief 96); a Strata row's is held by the rule (98d.4). */
+  const switchOf = (entry: Entry) => (
+    <span className="check">
+      <input
+        type="checkbox"
+        role="switch"
+        id={`${rowId(entry.id)}-enabled`}
+        aria-label={t('instance-profile-model-enabled-switch', rowName(entry))}
+        checked={shownOn(entry)}
+        aria-disabled={
+          switching.includes(entry.id) || (strata && held(entry)) || undefined
+        }
+        aria-describedby={
+          strata && held(entry) ? `${rowId(entry.id)}-one-model` : undefined
+        }
+        onChange={(e) => void toggle(entry, e.target.checked)}
+      />
+      <span aria-hidden="true">
+        {shownOn(entry)
+          ? t('instance-profile-model-enabled-on')
+          : t('instance-profile-model-enabled-off')}
+      </span>
+    </span>
+  )
+
   const showTable = models.length > 0
 
   return (
@@ -1791,6 +1886,15 @@ function ModelSection({
         {t('instance-profile-models-title')}
       </h2>
       <p className="intro">{t('instance-profile-models-intro')}</p>
+      {strata && (
+        <p className="muted">{t('instance-profile-strata-one-model')}</p>
+      )}
+      {strata && models.filter(counted).length > 1 && (
+        <p className="notice">
+          <Icon name="triangle-alert" />
+          {t('api-strata-one-model')}
+        </p>
+      )}
       {/* With no entry the section says so in place of a table (26.7), the add
           following the line. The row of a remove leaving goes with the read, so
           an emptied list leaves this line and no table of heads over nothing
@@ -1856,27 +1960,25 @@ function ModelSection({
                     </td>
                     <td>{placementCell(entry)}</td>
                     <td>
-                      <span className="check">
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          id={`${rowId(entry.id)}-enabled`}
-                          aria-label={t(
-                            'instance-profile-model-enabled-switch',
-                            rowName(entry),
-                          )}
-                          checked={shownOn(entry)}
-                          aria-disabled={
-                            switching.includes(entry.id) || undefined
-                          }
-                          onChange={(e) => void toggle(entry, e.target.checked)}
-                        />
-                        <span aria-hidden="true">
-                          {shownOn(entry)
-                            ? t('instance-profile-model-enabled-on')
-                            : t('instance-profile-model-enabled-off')}
+                      {strata ? (
+                        <OneModelHint
+                          held={held(entry)}
+                          reason={t('strata-one-model-tip', holderName)}
+                        >
+                          {switchOf(entry)}
+                        </OneModelHint>
+                      ) : (
+                        switchOf(entry)
+                      )}
+                      {strata && held(entry) && (
+                        <span
+                          id={`${rowId(entry.id)}-one-model`}
+                          className="visually-hidden"
+                          hidden
+                        >
+                          {t('strata-one-model-tip', holderName)}
                         </span>
-                      </span>
+                      )}
                     </td>
                     <td>
                       <button

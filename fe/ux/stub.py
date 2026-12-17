@@ -115,6 +115,10 @@ STATE = {
     # Brief 98c (the Strata model profile states of check.js): `strpack=empty` answers
     # the Strata model profile `strata-a` with no `pack` (the Notice of 98c.3).
     "strpack": "set",
+    # Brief 98d (the Strata configuration states of check.js): `stratacfg=one` lists
+    # two configurations of the profile `strata-ip`, `Qwen-fast` on and `Qwen-slow`
+    # off (98d.4), and answers the entry of `a1b2c3d4` as a Strata entry.
+    "stratacfg": "none",
     # Brief 41 (the states `model-profile-rebased` and
     # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
     # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
@@ -750,6 +754,40 @@ def strata_server():
     }
 
 
+# Brief 98d (the Strata configuration states of check.js): the configurations
+# `stratacfg` lists under `strata-ip` (the one-model rule of 98d.4, the entry of
+# 98d.1 to 98d.3). They are Shadows of `strata-a`, on `Qwen-fast` only.
+STRATA_CFGS = [
+    {"id": "a1b2c3d4", "profile": "strata-ip", "model": "strata-a", "name": "Qwen-fast"},
+    {"id": "b2c3d4e5", "profile": "strata-ip", "model": "strata-a", "name": "Qwen-slow"},
+]
+
+
+def strata_cfgs(pid):
+    if pid != "strata-ip" or STATE["stratacfg"] == "none" or not strata_on():
+        return []
+    return STRATA_CFGS
+
+
+def strata_cfg(pid, eid):
+    return next((x for x in strata_cfgs(pid) if x["id"] == eid), None)
+
+
+def strata_entry_doc(cfg):
+    return {
+        "profile": "strata-ip",
+        "server": "strata-edge",
+        "model": cfg["id"],
+        "engine": "strata",
+        "engineAvailable": engine_available(),
+        "name": cfg["name"],
+        "shadowOf": {"id": "strata-a", "name": "strata-a"},
+        "enabled": cfg["id"] == "a1b2c3d4",
+        "values": {"gpu": "0,1", "kv": "q4_0", "max-context": "8192", "vision": "cpu"},
+        "revision": "r-98d-" + cfg["id"],
+    }
+
+
 def strata_profile():
     return {
         "id": "strata-ip",
@@ -857,6 +895,8 @@ def shadow_of(pid, sid):
 # Brief 96 (the `enabled` flag of an entry): absent in a reply means on; the
 # states of `disabled` switch entries off (see STATE).
 def entry_enabled(pid, eid):
+    if STATE["stratacfg"] != "none" and pid == "strata-ip":
+        return eid == "a1b2c3d4"
     if STATE["disabled"] == "all":
         return pid not in ("default", "coder")
     if STATE["disabled"] == "one":
@@ -2045,12 +2085,17 @@ class Handler(SimpleHTTPRequestHandler):
             models = {r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES}
             if STATE["placement"] == "long":
                 models[LONG_LABEL] = PLACEMENT_LONG_NAME
+            if strata_on():
+                # Brief 98d: the Strata profile, its configurations' original and
+                # the server name the Strata states read (not in the names store
+                # otherwise, so the page would show its names-unread state).
+                models.setdefault("strata-a", "strata-a")
             return self.json(
                 200,
                 {
                     "server": {r["id"]: r.get("name", r["id"]) for r in rows},
                     "instance": {
-                        r["id"]: r.get("name", r["id"]) for r in INSTANCE_PROFILES
+                        r["id"]: r.get("name", r["id"]) for r in instance_profiles()
                     },
                     "model": models,
                 },
@@ -2097,7 +2142,8 @@ class Handler(SimpleHTTPRequestHandler):
                         }
                         for m in profile_models(row)
                     ]
-                    + [shadow_row(x) for x in SHADOWS if x["profile"] == pid],
+                    + [shadow_row(x) for x in SHADOWS if x["profile"] == pid]
+                    + [shadow_row(x) for x in strata_cfgs(pid)],
                     "usedBy": row["usedBy"],
                     "revision": "rev-" + row["id"],
                 },
@@ -2118,11 +2164,16 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             model = unquote(p.split("/")[6])
             row = next((r for r in instance_profiles() if r["id"] == pid), None)
+            if row is not None and strata_cfg(pid, model) is not None:
+                return self.json(200, strata_entry_doc(strata_cfg(pid, model)))
             shadow = shadow_of(pid, model)
             if row is None or (shadow is None and model not in profile_models(row)):
                 return self.json(
                     404, {"key": "no-instance-profile-model", "args": [model]}
                 )
+            cfg = strata_cfg(pid, model)
+            if cfg is not None:
+                return self.json(200, strata_entry_doc(cfg))
             # The entry's own id is `model` (the bff's held.model); a Shadow's
             # original is its shadowOf.id. `entry_id` keeps the address's id.
             entry_id = model
