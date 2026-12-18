@@ -8,7 +8,6 @@ import { en, stubDialog } from './test/bff.ts'
 import {
   addCard,
   build,
-  hintOf,
   scanBody,
   type Found,
   type Missing,
@@ -78,7 +77,7 @@ test('112 SA112.7: one div.notice holds a p with prepare-outside-catalog, then a
   expect(notice.getAttribute('role'), 'static text, not an alert').toBeNull()
 })
 
-test('112 SA112.7/9: the notice sits after the title and before Found, and is the description of Prepare', async () => {
+test('113 RA113.5: the notice sits after the title and before Found; no button is described by it and the row holds only Cancel', async () => {
   const { main } = await outsideCard()
   const notice = within(main)
     .getByText(en('prepare-outside-catalog'))
@@ -88,13 +87,21 @@ test('112 SA112.7/9: the notice sits after the title and before Found, and is th
     notice.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING,
     'Found comes after the notice',
   ).toBeTruthy()
-  const start = startOf(main)
-  expect(start.getAttribute('aria-disabled')).toBe('true')
-  const ids = (start.getAttribute('aria-describedby') ?? '').split(/\s+/)
+  for (const el of main.querySelectorAll('[aria-describedby]')) {
+    const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/)
+    expect(
+      ids.some((id) => id !== '' && document.getElementById(id) === notice),
+      'no element is described by the notice',
+    ).toBe(false)
+  }
+  const row = main.querySelector('.save-actions')
   expect(
-    ids.some((id) => id !== '' && document.getElementById(id) === notice),
-  ).toBe(true)
-  expect(hintOf(start)).toContain(en('prepare-outside-catalog'))
+    Array.from(row!.querySelectorAll('button')).map((b) => b.textContent),
+    'the row holds Cancel alone',
+  ).toEqual([en('confirm-cancel')])
+  expect(
+    within(main).queryByRole('button', { name: en('prepare-start') }),
+  ).toBeNull()
 })
 
 test('112 SA112.8: the card draws no MTP or picture reader switch, no size line, no name field and no adds-to line; Found stays', async () => {
@@ -111,11 +118,11 @@ test('112 SA112.8: the card draws no MTP or picture reader switch, no size line,
   expect(within(main).getByText('qwen.gguf')).toBeDefined()
 })
 
-test('112 SA112.8: Prepare sends nothing, and Cancel is enabled and closes the card', async () => {
-  const { bff, main } = await outsideCard()
-  fireEvent.click(startOf(main))
-  await new Promise((r) => setTimeout(r, 0))
-  expect(bff.to('POST', '/api/strata/prepare')).toEqual([])
+test('113 RA113.5: no Prepare button is drawn; Cancel is enabled and closes the card', async () => {
+  const { main } = await outsideCard()
+  expect(
+    within(main).queryByRole('button', { name: en('prepare-start') }),
+  ).toBeNull()
   const cancel = within(main).getByRole('button', {
     name: en('confirm-cancel'),
   })
@@ -136,14 +143,36 @@ test('112 SA112.8: with several builds the status stays prepare-scanned-many, an
   expect(
     within(main).queryByRole('switch', { name: en('prepare-mtp') }),
   ).toBeNull()
-  fireEvent.click(
-    within(main)
-      .getAllByRole('radio')
-      .find((r) => r.closest('label')?.textContent?.includes('Qwen 3 8B'))!,
-  )
+  expect(
+    within(main).queryByRole('button', { name: en('prepare-start') }),
+    'Prepare absent with the outside build picked',
+  ).toBeNull()
+  const pick = within(main)
+    .getAllByRole('radio')
+    .find((r) => r.closest('label')?.textContent?.includes('Qwen 3 8B'))!
+  pick.focus()
+  fireEvent.click(pick)
   await within(main).findByRole('switch', { name: en('prepare-mtp') })
   expect(within(main).queryByText(en('prepare-outside-catalog'))).toBeNull()
   expect(within(main).getByLabelText(en('prepare-name'))).toBeDefined()
+  // 113 RA113.4: Prepare is back, enabled, and the focus stays on the radio picked.
+  const start = startOf(main)
+  expect(start.getAttribute('aria-disabled')).not.toBe('true')
+  const second = within(main)
+    .getAllByRole('radio')
+    .find((r) => r.closest('label')?.textContent?.includes('Qwen 3 8B'))!
+  expect(document.activeElement).toBe(second)
+  // Picking the outside build takes it away again.
+  const first = within(main)
+    .getAllByRole('radio')
+    .find((r) => r.closest('label')?.textContent?.includes('Qwen 3 27B'))!
+  first.focus()
+  fireEvent.click(first)
+  await within(main).findByText(en('prepare-outside-catalog'))
+  expect(
+    within(main).queryByRole('button', { name: en('prepare-start') }),
+  ).toBeNull()
+  expect(document.activeElement).toBe(first)
 })
 
 test("112 SA112.6 (guard): a build with missing files keeps today's card: prepare-scanned, prepare-custom, the missing notice", async () => {

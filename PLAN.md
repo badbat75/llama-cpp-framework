@@ -108,14 +108,6 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 320 px each Placement GPU id takes its own line and the configurations' name column is narrow; (4) a Strata tile
 mark besides the engine word on the Overview.
 
-### 40. Brief 112's review advice (designer, 2026-12-18; the coordinator's call)
-
-(1) The delete confirm's in-use line joins `usedBy` with ", " (a name holding ", " reads as two): a list, or each
-name quoted (web only, the data is an array). (2) The outside-catalog card still draws a disabled Prepare: Cancel
-only there. (3) Names-failed branch: Read again (or Sign in) moves into the `.save-actions` row before Cancel.
-(4) The shared-file alert's words around the list ("Nothing was removed: {0} is also used by these model
-profiles:", list, "Its box is now unavailable: delete again without it.").
-
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles

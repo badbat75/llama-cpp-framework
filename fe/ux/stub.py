@@ -64,9 +64,18 @@ def copy_profile_doc():
             "usedBy": usedBy, "tags": []}
 
 
+def copy_users():
+    # Brief 113 (RA113.2): `copy=kept` one user, `copy=keptmany` two (one name holds a comma).
+    if STATE["copy"] == "kept":
+        return ["other-profile"]
+    if STATE["copy"] == "keptmany":
+        return ["other-profile", "embed, test"]
+    return []
+
+
 def copy_files():
     model = {"role": "model", "path": COPY_MODEL, "shards": 2, "size": 38000000000,
-             "usedBy": ["other-profile"] if STATE["copy"] == "kept" else [], "deletable": True}
+             "usedBy": copy_users(), "deletable": True}
     mmproj = {"role": "mmproj", "path": "/var/lib/private-ai/models/llama.cpp/mmproj-F16.gguf",
               "shards": 1, "size": 899678208, "usedBy": [], "deletable": True}
     return [model, mmproj]
@@ -111,7 +120,7 @@ LINKED_FILES = {
             "path": "/var/lib/llama.cpp/models/qwen4-35b/mmproj-Qwen4.gguf",
             "shards": 1,
             "size": 899678208,
-            "usedBy": ["qwen4-35b-vision", "embed-test"],
+            "usedBy": ["qwen4-35b-vision", "embed, test"],
             "deletable": True,
         },
         {

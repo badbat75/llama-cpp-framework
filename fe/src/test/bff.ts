@@ -479,7 +479,13 @@ export const EN: Record<string, string> = {
     'Engine {0}: set a pack folder or a native model file to serve it',
   // Brief 112 (SA112.14): replaces `api-model-profile-file-shared-with`.
   'api-model-profile-file-shared-by':
-    '{0} is also used by the model profiles below, so nothing was removed. Its box is now unavailable: delete again without it.',
+    'Nothing was removed. {0} is also used by these model profiles:',
+  // Brief 113 (RA113.8, RA113.1, RA113.2).
+  'api-model-profile-file-shared-next':
+    'Its box is now unavailable: delete again without it.',
+  'delete-file-in-use-many': 'In use by the model profiles below: kept.',
+  'prepare-copy-kept-many':
+    'The llama.cpp copy stays: the model profiles below use it.',
   'instance-profile-models-empty':
     'This instance profile serves no model yet. An instance running it cannot start until it serves one.',
   'instance-profile-models-add': 'Add a model profile',

@@ -409,6 +409,22 @@ test('99b.5: a copy another profile keeps draws no button, and the kept line giv
   ).toBeNull()
 })
 
+test('113 RA113.2: a copy two profiles keep says prepare-copy-kept-many in a p, then a list of the names, one a name with a comma', async () => {
+  const { panel } = await doneOffer({
+    modelProfileFiles: () =>
+      files([{ ...MODEL_ROW, usedBy: ['embed, test', 'coder'] }]),
+  })
+  const line = await paragraphOf(panel, en('prepare-copy-kept-many'))
+  const list = line.nextElementSibling as HTMLElement
+  expect(list?.tagName).toBe('UL')
+  expect(
+    Array.from(list.querySelectorAll('li')).map((li) => li.textContent),
+  ).toEqual(['embed, test', 'coder'])
+  expect(
+    within(panel).queryByRole('button', { name: en('prepare-copy-delete') }),
+  ).toBeNull()
+})
+
 test('99b.5: a copy outside the models folder draws no button, and the kept line gives the reason', async () => {
   const { panel } = await doneOffer({
     modelProfileFiles: () => files([{ ...MODEL_ROW, deletable: false }]),
@@ -645,6 +661,8 @@ test('112 SA112.15: the copy delete 409 with the other profiles focuses the aler
   const alert = await within(panel).findByRole('alert')
   expect(alert.tagName).toBe('DIV')
   expect(alert.getAttribute('tabindex')).toBe('-1')
+  // 113 RA113.8: the copy delete has no box, so p and ul only.
+  expect(Array.from(alert.children).map((c) => c.tagName)).toEqual(['P', 'UL'])
   expect(alert.querySelector('p')?.textContent).toBe(
     en('api-model-profile-file-shared-by', 'qwen.gguf'),
   )

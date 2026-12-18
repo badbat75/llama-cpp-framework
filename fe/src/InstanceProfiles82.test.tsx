@@ -281,11 +281,14 @@ const BRANCHES: [
       const readAgain = within(form).getByRole('button', {
         name: en('read-again'),
       })
-      const buttons = Array.from(form.querySelectorAll('button'))
-      expect(
-        buttons[buttons.indexOf(row!.querySelector('button')!) - 1],
-        'Read again is the last button before the row',
-      ).toBe(readAgain)
+      const inRow = Array.from(row!.querySelectorAll('button'))
+      expect(inRow[0], 'Read again is the first button in the row').toBe(
+        readAgain,
+      )
+      expect(inRow[1]?.textContent, 'Cancel is the second').toBe(
+        en('confirm-cancel'),
+      )
+      expect(inRow).toHaveLength(2)
     },
   ],
 ]

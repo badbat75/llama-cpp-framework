@@ -468,7 +468,7 @@ export default function StrataPrepare({
         <p className="muted">{t('prepare-custom')}</p>
       )}
       {outside && (
-        <div className="notice" id={cannotId}>
+        <div className="notice">
           <div>
             <p>{t('prepare-outside-catalog')}</p>
             <p>
@@ -668,7 +668,7 @@ export default function StrataPrepare({
         </button>
       )}
       <div className="save-actions">
-        {build !== null && (
+        {build !== null && !outside && (
           <button
             type="button"
             ref={startButton}

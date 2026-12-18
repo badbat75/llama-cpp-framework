@@ -131,6 +131,8 @@ type Branch = {
   wait: (form: HTMLElement) => Promise<unknown>
   /** The names of the tab stops of the form, in order (SA112.3). */
   tabs: string[]
+  /** The buttons of the .save-actions row, in order (113 RA113.6). */
+  row: string[]
 }
 
 function branches(): Branch[] {
@@ -141,12 +143,14 @@ function branches(): Branch[] {
       options: () => ({ modelProfiles: [] }),
       wait: (f) => within(f).findByText(en('instance-profile-models-add-none')),
       tabs: [en('nav-model-profiles'), CANCEL()],
+      row: [CANCEL()],
     },
     {
       name: 'names-failed',
       options: () => ({ modelProfiles: [poolRow(UNNAMED)] }),
       wait: (f) => within(f).findByText(en('names-failed')),
       tabs: [en('read-again'), CANCEL()],
+      row: [en('read-again'), CANCEL()],
     },
     {
       name: 'loading',
@@ -154,6 +158,7 @@ function branches(): Branch[] {
       settle: () => gate.resolve(reply(200, [])),
       wait: (f) => within(f).findByText(en('instance-models-loading')),
       tabs: [CANCEL()],
+      row: [CANCEL()],
     },
     {
       name: 'read failed, session ended',
@@ -162,6 +167,7 @@ function branches(): Branch[] {
       }),
       wait: (f) => within(f).findByText(en('session-ended-retry')),
       tabs: [en('session-sign-in'), CANCEL()],
+      row: [en('session-sign-in'), CANCEL()],
     },
     {
       name: 'read failed, other',
@@ -171,6 +177,7 @@ function branches(): Branch[] {
       wait: (f) =>
         within(f).findByText('The model profiles could not be read.'),
       tabs: [CANCEL()],
+      row: [CANCEL()],
     },
   ]
 }
@@ -186,10 +193,17 @@ branches().forEach((first, i) => {
     expect(row, 'a .save-actions row').not.toBeNull()
     expect(form.lastElementChild, 'the row is the last element child').toBe(row)
     const buttons = Array.from(row!.querySelectorAll('button'))
-    expect(buttons.map((x) => x.textContent)).toEqual([CANCEL()])
-    expect(buttons[0]!.getAttribute('type')).toBe('button')
-    expect(buttons[0]!.classList.contains('secondary')).toBe(true)
-    expect(buttons[0]!.disabled).toBe(false)
+    // 113 RA113.6: the branch's own button joins the row, before Cancel.
+    expect(buttons.map((x) => x.textContent)).toEqual(b.row)
+    const cancel = buttons[buttons.length - 1]!
+    expect(cancel.getAttribute('type')).toBe('button')
+    expect(cancel.classList.contains('secondary')).toBe(true)
+    expect(cancel.disabled).toBe(false)
+    for (const own of buttons.slice(0, -1))
+      expect(
+        own.classList.contains('secondary'),
+        'own button keeps secondary',
+      ).toBe(true)
     expect(
       within(form).queryByRole('button', {
         name: en('instance-profile-models-add-button'),

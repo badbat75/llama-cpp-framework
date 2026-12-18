@@ -2183,22 +2183,15 @@ function ModelSection({
           <p role="status">
             {statusWithNames('', left.length === 0 && unnamedLeft)}
           </p>
-          <NamesFailed unread={left.length === 0 && unnamedLeft} />
+          {/* The prepare card has no row: Read again stays above it. */}
+          {choosingPrepare && (
+            <NamesFailed unread={left.length === 0 && unnamedLeft} />
+          )}
           {pool === null ? (
             <LoadingText text={t('instance-models-loading')} />
           ) : 'failed' in pool ? (
             <>
               <p>{pool.failed}</p>
-              {pool.signIn && (
-                <button
-                  type="button"
-                  id={`${fieldId}-add-sign-in`}
-                  className="secondary"
-                  onClick={() => signIn.ask(`${fieldId}-add-sign-in`)}
-                >
-                  {t('session-sign-in')}
-                </button>
-              )}
             </>
           ) : left.length === 0 && prepareIds.length === 0 ? (
             // No named model profile exists in the pool: the form says so,
@@ -2393,6 +2386,18 @@ function ModelSection({
               (112 SA112.1). */}
           {!choosingPrepare && (
             <div className="save-actions">
+              {/* The branch's own button, before Cancel (113 RA113.6). */}
+              <NamesFailed unread={left.length === 0 && unnamedLeft} />
+              {pool !== null && 'failed' in pool && pool.signIn && (
+                <button
+                  type="button"
+                  id={`${fieldId}-add-sign-in`}
+                  className="secondary"
+                  onClick={() => signIn.ask(`${fieldId}-add-sign-in`)}
+                >
+                  {t('session-sign-in')}
+                </button>
+              )}
               {left.length > 0 && (
                 <button
                   type="button"

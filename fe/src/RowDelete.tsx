@@ -357,6 +357,7 @@ export function RowConfirm({
           <div role="alert">
             <p>{alert.text}</p>
             <ProfileList profiles={alert.profiles} />
+            <p>{t('api-model-profile-file-shared-next')}</p>
           </div>
         ))}
       {alert?.signIn && (

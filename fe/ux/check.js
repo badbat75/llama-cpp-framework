@@ -2944,6 +2944,16 @@ const STATES = [
     expect: [{ selector: `main section.download-panel p:has-text("${S['prepare-copy-kept'].slice(0, 26)}")`, text: S['prepare-copy-kept'].slice(0, 26) }],
   },
   {
+    // Brief 113 (RA113.2): two profiles keep the copy: the sentence, then a list of the names.
+    name: 'prepare-copy-kept-many',
+    set: 'session=admin&engines=two&downloads=copyfinish&copy=keptmany',
+    hash: '#/profiles/model',
+    expect: [{ selector: `main section.download-panel p:has-text("${S['prepare-copy-kept-many']?.slice(0, 26)}")`, text: S['prepare-copy-kept-many']?.slice(0, 26) }],
+    opens: [
+      { wait: `main section.download-panel ul li:text-is("embed, test")` },
+    ],
+  },
+  {
     name: 'prepare-copy-deleted',
     set: 'session=admin&engines=two&downloads=copyfinish&copy=deletedkept',
     hash: '#/profiles/model',
@@ -3555,6 +3565,7 @@ const STATES = [
     // the question and the buttons. The check measures the confirm row in the
     // table's scroll box at 320 px.
     name: 'model-profiles-delete-files',
+    probe: 'in-use-list',
     set: 'session=admin&linked=mixed',
     hash: '#/profiles/model',
     expect: [
@@ -3692,6 +3703,7 @@ const STATES = [
     // the Save bar's confirm with the linked files. The check measures the bar
     // at 320 px, where it is not sticky below 512 px of height.
     name: 'model-profile-delete-files',
+    probe: 'in-use-list',
     set: 'session=admin&linked=mixed',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [
@@ -9641,15 +9653,26 @@ async function pleField(page, width) {
 /** Brief 112 (SA112.1, SA112.3): the add form's last element child is its .save-actions row, whose
  *  Cancel is at least 40 px tall and sits --space-3 (12 px) under the item above it. */
 async function addFormCancel(page, width) {
-  return page.evaluate((w) => {
+  return page.evaluate(([w, names, cancelText, readAgain]) => {
     const form = document.querySelector('main form')
     if (!form) return [`add form: missing at ${w} px (112)`]
     const row = form.querySelector('.save-actions')
     if (!row || form.lastElementChild !== row) return [`add form: the .save-actions row is not the last child at ${w} px (SA112.1)`]
     const found = []
-    const cancel = row.querySelector('button')
-    if (!cancel || row.querySelectorAll('button').length !== 1) found.push(`add form: the row does not hold exactly one Cancel at ${w} px (SA112.1)`)
+    // 113 RA113.7: Cancel is the row's last button, and the row holds no other button than the branch's own
+    // (Read again in the names-failed branch, none in add-none).
+    const buttons = [...row.querySelectorAll('button')]
+    const own = form.textContent.includes(names) ? 1 : 0
+    const cancel = buttons[buttons.length - 1]
+    if (!cancel || cancel.textContent.trim() !== cancelText) found.push(`add form: Cancel is not the row's last button at ${w} px (RA113.7)`)
+    else if (buttons.length !== own + 1) found.push(`add form: the row holds ${buttons.length} buttons, wanted ${own + 1} at ${w} px (RA113.7)`)
+    else if (own === 1 && buttons[0].textContent.trim() !== readAgain) found.push(`add form: the row's own button is not Read again at ${w} px (RA113.6)`)
     else if (cancel.getBoundingClientRect().height < 40) found.push(`add form: Cancel under 40 px tall at ${w} px (SA112.3)`)
+    if (own === 1 && buttons.length === 2) {
+      const gap = buttons[1].getBoundingClientRect().left - buttons[0].getBoundingClientRect().right
+      const below = buttons[1].getBoundingClientRect().top - buttons[0].getBoundingClientRect().bottom
+      if (below < 1 && Math.abs(gap - 8) > 1) found.push(`add form: ${gap.toFixed(1)} px between the row's buttons, wanted 8 at ${w} px (RA113.6)`)
+    }
     const above = row.previousElementSibling
     if (above) {
       const gap = row.getBoundingClientRect().top - above.getBoundingClientRect().bottom
@@ -9657,7 +9680,38 @@ async function addFormCancel(page, width) {
     }
     if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`add form: the page scrolls sideways at ${w} px (SA112.3)`)
     return found
-  }, width)
+  }, [width, S['names-failed'] ?? 'MISSING names-failed', S['confirm-cancel'], S['read-again']])
+}
+
+/** Brief 113 (RA113.1): the in-use file's names are a list right after its label (the stub's vision row:
+ *  `qwen4-35b-vision` and `embed, test`), the list's left edge the reason's, its top 4 px under the label,
+ *  muted, and no sideways scroll. */
+async function inUseList(page, width) {
+  return page.evaluate(([w, many]) => {
+    const found = []
+    const reason = [...document.querySelectorAll('fieldset.delete-files label.check span')].find((s) => s.textContent.trim() === many)
+    if (!reason) return [`in-use list: no reason "${many}" at ${w} px (RA113.1)`]
+    const label = reason.closest('label')
+    const list = label.nextElementSibling
+    if (!list || list.tagName !== 'UL') return [`in-use list: no ul right after the label at ${w} px (RA113.1)`]
+    const items = [...list.querySelectorAll('li')].map((li) => li.textContent)
+    if (items.length !== 2 || items[1] !== 'embed, test') found.push(`in-use list: items ${JSON.stringify(items)} at ${w} px (RA113.1)`)
+    // The first item's left edge (the ul's own box includes its padding for the markers).
+    if (Math.abs(list.querySelector('li').getBoundingClientRect().left - reason.getBoundingClientRect().left) > 1)
+      found.push(`in-use list: the first item's left edge is not the reason's at ${w} px (RA113.1)`)
+    if (getComputedStyle(list).listStyleType !== 'disc') found.push(`in-use list: list-style-type is ${getComputedStyle(list).listStyleType}, wanted disc at ${w} px (RA113.1)`)
+    // --space-2 (8 px) to the next file row, when there is one.
+    const nextRow = list.nextElementSibling
+    if (nextRow) {
+      const below = nextRow.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+      if (Math.abs(below - 8) > 1) found.push(`in-use list: ${below.toFixed(1)} px above the next file row, wanted 8 at ${w} px (RA113.1)`)
+    }
+    const gap = list.getBoundingClientRect().top - label.getBoundingClientRect().bottom
+    if (Math.abs(gap - 4) > 1) found.push(`in-use list: ${gap.toFixed(1)} px under the label, wanted 4 at ${w} px (RA113.1)`)
+    if (getComputedStyle(list).color !== getComputedStyle(reason).color) found.push(`in-use list: not the reason's muted colour at ${w} px (RA113.1)`)
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`in-use list: the page scrolls sideways at ${w} px (RA113.1)`)
+    return found
+  }, [width, S['delete-file-in-use-many'] ?? 'MISSING delete-file-in-use-many'])
 }
 
 /** Brief 112 (SA112.16): the shared-file alert lists six profiles as six items. */
@@ -9831,6 +9885,7 @@ const PROBES = {
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'add-form-cancel': addFormCancel,
+  'in-use-list': inUseList,
   'shared-alert-items': sharedAlertItems,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-entry-rename-ask': instanceProfileEntryRenameAsk,

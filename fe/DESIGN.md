@@ -1434,6 +1434,10 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
   (`instance-profile-shadow-*`) and the briefs; only the English values say configuration (brief 90b).
   The model profile is the "model" or "model profile", the template; never call it a configuration.
 - **Which name clients select** (brief 91): the configuration's, never the model profile's. A model profile's name labels the template in lists; a text about clients and names speaks of the configuration's name, and a model profile rename carries no warning and no restart.
+- **Several profile names are a list, never a joined string** (briefs 112, 113): a name may hold `, `,
+  so two or more names show as a `ul` that keeps its disc markers, one name per item, after a sentence that introduces them ("used by
+  these model profiles:"); one name stays in its sentence. Inside a `label` (phrasing content only) the list
+  goes right after the label and is the control's `aria-describedby`.
 - **Errors from the API** arrive as `{"key": "<strings key>", "args": [...]}`, the key reusing the
   configurator's where a check exists (bff contract). The fe shows the text of `api-<key>` filled with
   `args` by position, its English copied from `crates/core/strings/en_US.toml` (or `cli.toml`) so the

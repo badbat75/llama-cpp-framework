@@ -706,7 +706,15 @@ test('105 105.12 (112 SA112.16): a 409 with the other profiles shows a p and a l
   expect(alert.tagName).toBe('DIV')
   const p = alert.querySelector('p')
   expect(p?.textContent).toBe(
-    'mmproj-Qwen4.gguf is also used by the model profiles below, so nothing was removed. Its box is now unavailable: delete again without it.',
+    'Nothing was removed. mmproj-Qwen4.gguf is also used by these model profiles:',
+  )
+  expect(Array.from(alert.children).map((c) => c.tagName)).toEqual([
+    'P',
+    'UL',
+    'P',
+  ])
+  expect(alert.lastElementChild?.textContent).toBe(
+    'Its box is now unavailable: delete again without it.',
   )
   const ul = alert.querySelector('ul')
   expect(ul, 'a ul right after the p').not.toBeNull()

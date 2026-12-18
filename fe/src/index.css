@@ -3195,6 +3195,16 @@ fieldset.delete-files label.check > span + span {
   grid-column: 2;
 }
 
+/* The names of the profiles using a kept file, after its label (113 RA113.1):
+   the list's items start at the label's text column, the markers hanging in
+   its padding, and sit in the fieldset's own gap under it; --space-1 more
+   below makes the 8 px to the next row. */
+fieldset.delete-files label.check + ul {
+  margin: 0 0 var(--space-1);
+  padding: 0 0 0 calc(1.5rem + var(--space-2));
+  color: var(--muted);
+}
+
 .field-control.devices-control {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -4125,6 +4135,11 @@ html:has(.save-bar) {
    leaves before the control after it (DESIGN.md 9: --space-3). */
 .names-again {
   margin-bottom: var(--space-3);
+}
+
+/* In an action row the button sits on the row's line, with no gap below it. */
+.save-actions > .names-again {
+  margin-bottom: 0;
 }
 
 .save-alert {

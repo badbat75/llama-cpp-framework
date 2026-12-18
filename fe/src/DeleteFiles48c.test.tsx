@@ -335,7 +335,7 @@ for (const s of SURFACES) {
     })
     const group = await confirm(s, main)
     const fs = await fileList(group)
-    const reason = en('delete-file-in-use', 'qwen4-35b-vision, embed-test')
+    const reason = en('delete-file-in-use-many')
     const vision = await fileBox(group, VISION_BASE)
     expect((vision as HTMLInputElement).disabled).toBe(true)
     const line = within(fs).getByText(reason)
@@ -343,6 +343,15 @@ for (const s of SURFACES) {
     expect(
       within(fs).getByRole('checkbox', { name: (n) => n.includes(reason) }),
     ).toBe(vision)
+    // 113 RA113.1: the names are a list right after the label, the box's description.
+    const list = vision.closest('label')!.nextElementSibling as HTMLElement
+    expect(list?.tagName, 'a ul right after the label').toBe('UL')
+    expect(list.id).not.toBe('')
+    expect(vision.getAttribute('aria-describedby')).toContain(list.id)
+    expect(
+      Array.from(list.querySelectorAll('li')).map((li) => li.textContent),
+    ).toEqual(['qwen4-35b-vision', 'embed-test'])
+    expect(within(list).queryByText(/qwen4-35b-vision, embed-test/)).toBeNull()
     expect(
       (
         within(fs).getByRole('checkbox', {
@@ -675,6 +684,15 @@ for (const s of SURFACES) {
     expect(
       Array.from(alert.querySelectorAll('li')).map((li) => li.textContent),
     ).toEqual(['coder', 'c-three, d'])
+    // 113 RA113.8: p, ul, then a second p with the next step (a confirm with boxes).
+    expect(Array.from(alert.children).map((c) => c.tagName)).toEqual([
+      'P',
+      'UL',
+      'P',
+    ])
+    expect(alert.lastElementChild?.textContent).toBe(
+      en('api-model-profile-file-shared-next'),
+    )
   })
 
   test(`112 SA112.14 (${s.name}): one other profile is a list of one`, async () => {
@@ -792,12 +810,33 @@ test('48.25 (list): the in-use reason is part of the checkbox name in the list, 
     modelProfileFiles: files([VISION_IN_USE]),
   })
   const group = await confirm(LIST, main)
-  const reason = en('delete-file-in-use', 'qwen4-35b-vision, embed-test')
+  const reason = en('delete-file-in-use-many')
   const vision = await fileBox(group, VISION_BASE)
   expect(
     within(group).getByRole('checkbox', { name: (n) => n.includes(reason) }),
   ).toBe(vision)
   expect(vision.closest('label')?.textContent ?? '').toContain(reason)
+})
+
+test('113 RA113.1 (list): one user keeps the line in the label with no list; a name holding a comma is one item of the list', async () => {
+  const one = await start(LIST, {
+    modelProfileFiles: files([VISION_IN_USE_OUTSIDE]),
+  })
+  const g1 = await confirm(LIST, one.main)
+  await fileBox(g1, VISION_BASE)
+  expect(g1.querySelector('fieldset ul'), 'one user: no list').toBeNull()
+  cleanup()
+  const many = await start(LIST, {
+    modelProfileFiles: files([
+      { ...VISION_ROW, usedBy: ['embed, test', 'coder'] },
+    ]),
+  })
+  const g2 = await confirm(LIST, many.main)
+  const box = await fileBox(g2, VISION_BASE)
+  const list = box.closest('label')!.nextElementSibling as HTMLElement
+  expect(
+    Array.from(list.querySelectorAll('li')).map((li) => li.textContent),
+  ).toEqual(['embed, test', 'coder'])
 })
 
 test('48.33 (page): while the Save bar holds the file list, the bar carries save-bar-files (brief 48 designer review D3)', async () => {

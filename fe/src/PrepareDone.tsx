@@ -323,6 +323,13 @@ function CopyOffer({
    *  button is disabled, with the reason, when another profile lists the copy
    *  (99b.4), and whose confirm opens in its place (99b.6). */
   function offerOf(copy: Copy) {
+    if (copy.file.usedBy.length > 1)
+      return (
+        <>
+          <p>{t('prepare-copy-kept-many')}</p>
+          <ProfileList profiles={copy.file.usedBy} />
+        </>
+      )
     if (copy.file.usedBy.length > 0 || !copy.file.deletable)
       return (
         <p>

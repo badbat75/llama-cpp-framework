@@ -5,7 +5,7 @@
 // The list's confirm row (RowDelete.tsx) and the page's Save bar
 // (ModelProfilePage.tsx) both use this; every word is a key of the strings
 // file.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { apiError, call, type Reply } from './api.ts'
 import { fileSize } from './ModelSource.tsx'
 import { t } from './strings.ts'
@@ -234,29 +234,45 @@ function roleWords(role: string): string {
  *  (48.24 to 48.26). The reason is part of the box's accessible name. */
 function FileRow({ file, files }: { file: LinkedFile; files: DeleteFiles }) {
   const kept = !file.deletable || file.usedBy.length > 0
+  // Two or more users: the reason says so and the names follow the label as a
+  // list, the box described by it (113 RA113.1).
+  const many = file.usedBy.length > 1
+  const listId = `${useId()}-used-by`
   const reason =
     file.usedBy.length > 0
-      ? t('delete-file-in-use', file.usedBy.join(', '))
+      ? many
+        ? t('delete-file-in-use-many')
+        : t('delete-file-in-use', file.usedBy.join(', '))
       : file.deletable
         ? null
         : t('delete-file-outside')
   const parts =
     file.shards > 1 ? `, ${t('model-file-parts', String(file.shards))}` : ''
   return (
-    <label className="check">
-      <input
-        type="checkbox"
-        checked={files.ticked.includes(file.role)}
-        disabled={kept}
-        onChange={() => files.toggle(file.role)}
-      />
-      <span>
-        {roleWords(file.role)}
-        <span className="mono">{baseName(file.path)}</span>
-        {parts}
-        {`, ${fileSize(file.size)}`}
-      </span>
-      {reason !== null && <span className="muted">{reason}</span>}
-    </label>
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={files.ticked.includes(file.role)}
+          disabled={kept}
+          aria-describedby={many ? listId : undefined}
+          onChange={() => files.toggle(file.role)}
+        />
+        <span>
+          {roleWords(file.role)}
+          <span className="mono">{baseName(file.path)}</span>
+          {parts}
+          {`, ${fileSize(file.size)}`}
+        </span>
+        {reason !== null && <span className="muted">{reason}</span>}
+      </label>
+      {many && (
+        <ul id={listId}>
+          {file.usedBy.map((name, i) => (
+            <li key={i}>{name}</li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
