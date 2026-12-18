@@ -175,7 +175,9 @@ today's `models.ini`.
 - Slices, in order (the design's): NB1 pai-core vocabulary, split and view (done, see the commit; untested: a `[*]` line's inline comment through the view); NB2 the render through the view
   (`same_preset`, done, see the commit: stricter than llama-server's reader, which keeps a repeated key's last value
   and resets a repeated section; untested through the golden pool: a comment line, a repeated key like `lora`); NB3 the readers through the view (done, see the commit; the bff and `pai` still read the raw models.ini, switched in NB7
-  and NB9); NB4 the start-time migration with the re-stamp; NB5 the writers
+  and NB9); NB4 the start-time migration with the re-stamp (coordinator, 2026-12-18: built
+  behind one constant, off until NB9, since the bff and `pai` read the raw models.ini until then and a migrated node
+  would hide names and sampling in the web UI); NB5 the writers
   and PROTOCOL 27; NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
   web UI (designer brief first); NB9 `pai` and macOS; then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
