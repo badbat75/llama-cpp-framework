@@ -7203,7 +7203,8 @@ Qwen4. It stays the fallback if S8d's node check (slice S8d7) shows the CONTROL 
    or outside Strata's Control, which the job never runs). Every path value must be absolute, pass
    `writable_result_text` (no control character, no bracket), and resolve canonically to a regular file or folder under
    `<ModelsDir>/strata/` or be exactly one of the GGUF files the job was given: else the job fails
-   `download-placed-path-refused` with the path, nothing written. No other key of the run config is carried (no `args`
+   `strata-placed-path-refused` with the path (`pai_core::strata_prepare`; renamed from the design's
+   `download-placed-path-refused` to the code's key, DM6, 2026-12-18), nothing written. No other key of the run config is carried (no `args`
    tuning, no `env`, no `sampling`: the user sets those on the profile and its Shadows; setup's context and KV choices
    are for its own start, which the framework never runs). Then, under `writing`, the Strata model profile is drawn and
    written with S5's checks (`model-profile-unknown-key` and the rest), named by the request (`model-profile-name-taken`
@@ -7415,7 +7416,10 @@ S5's checks exist and are pure (`strata_cfg.rs`: `check_model_key`/`value`, `che
    `instance_profile_engine(id)` (the same over `instance-profiles.ini`), beside `server_profile_engine` and
    `instance_engine`, all four in `pai-core` `engine.rs` so the bff and `pai-app` read the same rule. On a clash (only a
    hand edit can make one, decision 2) llama.cpp's folder wins, as `server_profile_engine` already decides, so no
-   llama.cpp behaviour moves. Options weighed:
+   llama.cpp behaviour moves. **One exception, the server profile rename** (`SetServerProfileName`,
+   `service.rs` `server_profile_home`): an id both folders hold is refused `ServerProfileExists`, nothing written
+   (pinned by `s6c_25c`). It is a write that names no engine, so on a clash refusing is safer than renaming
+   llama.cpp's file when the user meant Strata's (coordinator, 2026-12-18, DM3). Options weighed:
 
    | Option | Cost | Risk | Verdict |
    | --- | --- | --- | --- |

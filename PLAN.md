@@ -717,15 +717,14 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   - DM2 done (see the commit); its reviewer's notes left: fe/src/PrepareDone.tsx's fallback label reads the
     entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`
     `place_of` not checked against Shadows with their own ids.
-  - DM3: the server profile rename refuses an id both folders hold (`server_profile_home`); llama.cpp's folder wins,
-    as every other lookup (ARCHITECTURE (8) decision 1).
+  - DM3 done the other way (see the commit): the rename keeps refusing a clashing id (s6c_25c), recorded as
+    the exception to "llama.cpp's folder wins".
   - DM4: an instance create checks labels in its own engine's record only (`create_named`); it checks both, as
     `SetInstanceLabel` does (UL1b).
   - DM5: the M8 instance re-key draws against llama.cpp's record only (`rekey_instance.rs` `intent`); it draws
     node-wide (S4).
-  - DM6: ARCHITECTURE (7) decision 7 names `download-placed-path-refused`; the code's `strata-placed-path-refused`
-    stands (architect edits the record); the tmpfiles comment in `xtask/src/common/strata_package.rs` still says
-    /etc/strata holds the render (it is `/run/strata-<id>/`).
+  - DM6: the record now names the code's `strata-placed-path-refused` (done); left: the tmpfiles comment in
+    `xtask/src/common/strata_package.rs` still says /etc/strata holds the render (it is `/run/strata-<id>/`).
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the

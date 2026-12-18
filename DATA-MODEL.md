@@ -95,7 +95,9 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
   `instance_engine`; the manager's `server_profile_engine`): llama.cpp's when its folder holds it,
   else Strata's when that holds it, else llama.cpp's, so a hand-made clash goes to llama.cpp. One
   exception: the server profile rename (`set_server_profile_name`, `server_profile_home`) refuses an id
-  both folders hold (`ServerProfileExists`) rather than pick one.
+  both folders hold (`ServerProfileExists`, pinned by `s6c_25c`) rather than pick one: a write that
+  names no engine, so refusing is safer than renaming llama.cpp's file when the user meant Strata's
+  (coordinator, 2026-12-18; ARCHITECTURE.md "Strata as the second engine" (8) decision 1).
 
 **What each draw checks.** There is no single id set for the whole node; the profile ids of the pools
 share one, the server profile and instance ids have their own. Every draw of a profile, Shadow, server
