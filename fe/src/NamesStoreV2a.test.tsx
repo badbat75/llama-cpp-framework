@@ -645,10 +645,12 @@ test('28 V2a.4 (round 3): the names Read again under names-failed, once it clear
   )
   await waitFor(
     () =>
+      // A plain query: getByRole recomputes the accessibility tree on every
+      // poll, which is what stalled under the whole suite's load.
       expect(document.activeElement, 'the focus is on the h1 (as A9.2)').toBe(
-        within(main).getByRole('heading', { level: 1 }),
+        main.querySelector('h1'),
       ),
-    { timeout: 5000 },
+    { timeout: 6000 },
   )
 })
 

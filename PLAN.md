@@ -128,12 +128,6 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
   the names unread on a configuration page (only `profiles-names-failed`, on the server profiles list).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
 
-### 31b. A load-flaky web UI test (tester, 2026-12-18)
-
-`NamesStoreV2a.test.tsx` `28 V2a.4 (round 3)` waits for the focus on the h1 with an explicit 5 s bound (lines
-646-652) and timed out at 5061 ms once under the whole suite's load; it passed solo 3 of 3. Done when the bound
-no longer fails under load (a longer bound, or a wait on the condition that precedes the focus move).
-
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
