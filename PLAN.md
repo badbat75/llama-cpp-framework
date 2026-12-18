@@ -114,9 +114,9 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
     `xtask package llama.cpp` writes `architectures.txt` (one name per line, `LLM_ARCH_NAMES` of the clone's
     `src/llama-arch.cpp` in file order, `(unknown)` dropped) into the engine's packages on every OS (Linux `/usr/share/private-ai/llama.cpp/architectures.txt`, elsewhere
     `<engine install dir>/share/architectures.txt`), with its DATA-MODEL.md row; LA2 done (2026-12-18: the path
-    helpers and `architecture_known`); LA3 (an absent architecture is null, never an empty name) manager `ModelInfo` gains `architecture` and
-    `architectureKnown` (PROTOCOL 26, both transports; missing or unreadable list: null); LA4 bff model-info relays
-    them; LA5 web UI (designer brief) warns only on `false`. The llama.cpp +pai4 package: the user approved building it
+    helpers and `architecture_known`); LA3 and LA4 done (2026-12-18: manager `ModelInfo` `architecture` and
+    `architectureKnown`, PROTOCOL 26; a name trimmed, at most 64 bytes, no control character, else both null; a
+    Strata profile's verdict null; the bff's model-info relays both); LA5 web UI (designer brief) warns only on `false`. The llama.cpp +pai4 package: the user approved building it
     (2026-12-18) and is asked again before it is installed on this node (instances restart).
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)

@@ -41,7 +41,8 @@
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
 //!                                    t expert_count, t expert_used,
 //!                                    t mtp_heads, a(st) tensors,
-//!                                    b tensors_truncated),
+//!                                    b tensors_truncated,
+//!                                    s architecture, i architecture_known),
 //!                          (s key, as args))
 //! ModelInfoAs(s principal, s profile)    (the same reply)
 //! NodeInfo() -> (s name, s version, s kernel, s vulkan, a(sssssbss) gpus)
@@ -193,13 +194,25 @@ type DeviceRow = (String, String, String, u64, u64);
 
 /// The `ModelInfo` reply as the bus answers it:
 /// `(s model, (b has_info, t block_count, b moe, t expert_count,
-/// t expert_used, t mtp_heads), (s key, as args))`. The bus has no null, so
+/// t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated, s architecture,
+/// i architecture_known), (s key, as args))`. The bus has no null, so
 /// the path is the empty string when the profile names none, `has_info` says
 /// the counts are there, and a non-empty `key` is the keyed why. The half of the
 /// reply that is not there carries zeros and the empty strings.
 type ModelInfoRow = (
     String,
-    (bool, u64, bool, u64, u64, u64, Vec<(String, u64)>, bool),
+    (
+        bool,
+        u64,
+        bool,
+        u64,
+        u64,
+        u64,
+        Vec<(String, u64)>,
+        bool,
+        String,
+        i32,
+    ),
     (String, Vec<String>),
 );
 
@@ -1233,12 +1246,21 @@ impl ManagerClient for DbusClient {
             mtp_heads,
             tensors,
             tensors_truncated,
+            architecture,
+            architecture_known,
         ) = facts;
         let (key, args) = reason;
         Ok(ModelInfoReply {
             model: (!model.is_empty()).then_some(model),
             info: has_info.then_some(ModelFacts {
                 mtp_heads,
+                // The bus has no null: the empty name is none, -1 unknown, 0 false, 1 true (LA3).
+                architecture: (!architecture.is_empty()).then_some(architecture),
+                architecture_known: match architecture_known {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                },
                 block_count,
                 moe,
                 expert_count,

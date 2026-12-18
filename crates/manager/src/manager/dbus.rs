@@ -255,7 +255,8 @@ fn affected_answer(affected: Affected) -> AffectedAnswer {
 
 /// The `ModelInfo` reply as the bus answers it:
 /// `(s model, (b has_info, t block_count, b moe, t expert_count,
-/// t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated), (s key, as args))`.
+/// t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated, s architecture,
+/// i architecture_known), (s key, as args))`.
 /// `model` is the path the read opened, the empty string when the profile names
 /// none; `has_info` is the facts' part, `key` the keyed why's. The bus has no
 /// null, so the flag says which half of the reply is there, and the half that
@@ -263,7 +264,18 @@ fn affected_answer(affected: Affected) -> AffectedAnswer {
 /// stream's nulls say.
 type ModelInfoRow = (
     String,
-    (bool, u64, bool, u64, u64, u64, Vec<(String, u64)>, bool),
+    (
+        bool,
+        u64,
+        bool,
+        u64,
+        u64,
+        u64,
+        Vec<(String, u64)>,
+        bool,
+        String,
+        i32,
+    ),
     (String, Vec<String>),
 );
 
@@ -280,9 +292,26 @@ fn model_info_row(reply: pai_core::client::ModelInfoReply) -> ModelInfoRow {
                 f.mtp_heads,
                 f.tensors.into_iter().map(|t| (t.name, t.bytes)).collect(),
                 f.tensors_truncated,
+                f.architecture.unwrap_or_default(),
+                match f.architecture_known {
+                    Some(true) => 1,
+                    Some(false) => 0,
+                    None => -1,
+                },
             )
         })
-        .unwrap_or((false, 0, false, 0, 0, 0, Vec::new(), false));
+        .unwrap_or((
+            false,
+            0,
+            false,
+            0,
+            0,
+            0,
+            Vec::new(),
+            false,
+            String::new(),
+            -1,
+        ));
     let reason = reply.reason.map(|r| (r.key, r.args)).unwrap_or_default();
     (reply.model.unwrap_or_default(), facts, reason)
 }
@@ -736,7 +765,8 @@ where
 
     /// `ModelInfo`: the layer facts of one saved model profile's `model` file,
     /// `(s model, (b has_info, t block_count, b moe, t expert_count,
-    /// t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated), (s key, as args))`,
+    /// t expert_used, t mtp_heads, a(st) tensors, b tensors_truncated, s architecture,
+    /// i architecture_known), (s key, as args))`,
     /// the parts of `model_info_row`. The
     /// gate of reading `models.ini`: `control` asked of polkit WITHOUT
     /// interaction, and a refused read opens nothing. An id the pool has no

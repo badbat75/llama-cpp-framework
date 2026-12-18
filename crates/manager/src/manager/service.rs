@@ -8199,7 +8199,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 if !std::path::Path::new(native).is_absolute() {
                     return Ok(reason("model-info-unreadable", vec![native.to_string()]));
                 }
-                return read_model_facts(std::path::Path::new(native));
+                // Strata does not run through llama.cpp: its architecture is not judged by
+                // llama.cpp's list.
+                let mut reply = read_model_facts(std::path::Path::new(native))?;
+                if let Some(info) = reply.info.as_mut() {
+                    info.architecture_known = None;
+                }
+                return Ok(reply);
             }
         }
         let (sections, section) = match llama_found {
@@ -12128,6 +12134,9 @@ fn read_model_facts(
                     model: Some(path.to_string_lossy().into_owned()),
                     info: Some(ModelFacts {
                         mtp_heads: shape.mtp_heads,
+                        architecture: architecture_name(&shape.arch).map(str::to_string),
+                        architecture_known: architecture_name(&shape.arch)
+                            .and_then(architecture_known_of),
                         block_count: shape.block_count,
                         moe: shape.moe,
                         expert_count: shape.expert_count,
@@ -12155,6 +12164,20 @@ fn read_model_facts(
             vec![path.to_string_lossy().into_owned()],
         )),
     }
+}
+
+/// The architecture a reply relays and judges (LA3): the header's name trimmed, when it is
+/// non-empty, at most 64 bytes and holds no control character; anything else is no name.
+fn architecture_name(arch: &str) -> Option<&str> {
+    let arch = arch.trim();
+    (!arch.is_empty() && arch.len() <= 64 && !arch.chars().any(char::is_control)).then_some(arch)
+}
+
+/// Whether the installed llama.cpp lists `arch` (LA3): its list file read for this request;
+/// `None` for no file or a list that says nothing.
+fn architecture_known_of(arch: &str) -> Option<bool> {
+    let text = std::fs::read_to_string(pai_core::paths::llama_architectures_file()?).ok()?;
+    pai_core::engine::architecture_known(&text, arch)
 }
 
 /// The pool's section of the model profile `profile`, None when the pool has

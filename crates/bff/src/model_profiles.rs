@@ -1316,6 +1316,8 @@ fn model_info_document(reply: &ModelInfoReply) -> Value {
                         .map(|row| json!({"name": row.name, "bytes": row.bytes}))
                         .collect::<Vec<_>>(),
                     "tensorsTruncated": facts.tensors_truncated,
+                    "architecture": facts.architecture,
+                    "architectureKnown": facts.architecture_known,
                 })
             })
             .unwrap_or(Value::Null),

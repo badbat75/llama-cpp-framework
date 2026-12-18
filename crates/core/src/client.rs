@@ -445,6 +445,10 @@ pub struct ModelFacts {
     pub tensors_truncated: bool,
     /// `<arch>.nextn_predict_layers`: the MTP heads the file embeds, 0 for none.
     pub mtp_heads: u64,
+    /// The GGUF's `general.architecture`, `None` when the reply carries none (LA3).
+    pub architecture: Option<String>,
+    /// Whether the installed llama.cpp lists that architecture; `None` when unknown (LA3).
+    pub architecture_known: Option<bool>,
 }
 
 /// Why a model profile answers no facts, as the page shows it: a key of the

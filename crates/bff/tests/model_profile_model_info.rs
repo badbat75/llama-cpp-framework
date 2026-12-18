@@ -85,6 +85,8 @@ fn moe_facts() -> ModelInfoReply {
         model: Some("/var/lib/llama.cpp/models/Qwen3-27B-Q8_0.gguf".into()),
         info: Some(ModelFacts {
             mtp_heads: 0,
+            architecture: None,
+            architecture_known: None,
             block_count: 64,
             moe: true,
             expert_count: 128,
@@ -112,6 +114,8 @@ fn moe_facts_document() -> Value {
     json!({
         "model": "/var/lib/llama.cpp/models/Qwen3-27B-Q8_0.gguf",
         "info": {
+            "architecture": null,
+            "architectureKnown": null,
             "blockCount": 64,
             "moe": true,
             "expertCount": 128,
@@ -530,6 +534,8 @@ async fn a_dense_model_answers_moe_false_and_zero_experts_as_numbers() {
         model: Some("/models/llama-8b.f16.gguf".into()),
         info: Some(ModelFacts {
             mtp_heads: 0,
+            architecture: None,
+            architecture_known: None,
             block_count: 32,
             moe: false,
             expert_count: 0,
@@ -547,6 +553,8 @@ async fn a_dense_model_answers_moe_false_and_zero_experts_as_numbers() {
         json!({
             "model": "/models/llama-8b.f16.gguf",
             "info": {
+                "architecture": null,
+                "architectureKnown": null,
                 "blockCount": 32,
                 "moe": false,
                 "expertCount": 0,
@@ -641,6 +649,8 @@ async fn the_reply_is_the_managers_fields_and_nothing_else() {
     assert_eq!(
         info,
         [
+            "architecture",
+            "architectureKnown",
             "blockCount",
             "expertCount",
             "expertUsed",
@@ -665,6 +675,8 @@ async fn the_tensor_list_and_its_truncated_flag_are_relayed_inside_info() {
         model: Some("/models/many.gguf".into()),
         info: Some(ModelFacts {
             mtp_heads: 0,
+            architecture: None,
+            architecture_known: None,
             block_count: 64,
             moe: true,
             expert_count: 0,
@@ -865,6 +877,8 @@ async fn m36a_3_the_route_answers_info_mtp_heads_as_a_number() {
             expert_count: 0,
             expert_used: 0,
             mtp_heads: 1,
+            architecture: None,
+            architecture_known: None,
             tensors: vec![row("token_embd.weight", 4096)],
             tensors_truncated: false,
         }),
@@ -896,4 +910,36 @@ async fn m36a_3b_a_model_without_heads_answers_mtp_heads_zero() {
         "M36a 3: no heads is 0, never absent: {}",
         rep.body
     );
+}
+
+/// LA4: `info.architecture` and `info.architectureKnown` are the manager's, relayed as
+/// they are: true, false, and null for each (never left out).
+#[tokio::test]
+async fn la4_the_route_relays_the_architecture_and_whether_llama_cpp_knows_it() {
+    for (architecture, known, want_name, want_known) in [
+        (Some("qwen3moe"), Some(true), json!("qwen3moe"), json!(true)),
+        (Some("newarch"), Some(false), json!("newarch"), json!(false)),
+        (Some("llama"), None, json!("llama"), Value::Null),
+        (None, None, Value::Null, Value::Null),
+    ] {
+        let app = app(Fixture::facts());
+        let mut reply = moe_facts();
+        let info = reply.info.as_mut().expect("facts");
+        info.architecture = architecture.map(str::to_string);
+        info.architecture_known = known;
+        app.fixture.set(Ok(reply));
+        let cookie = app.sign_in().await;
+        let rep = app.model_info("Qwen3-27B", Some(&cookie)).await;
+        assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+        let info = &rep.json()["info"];
+        assert_eq!(info["architecture"], want_name, "{}", rep.body);
+        assert_eq!(info["architectureKnown"], want_known, "{}", rep.body);
+        assert!(
+            info.as_object().is_some_and(
+                |o| o.contains_key("architecture") && o.contains_key("architectureKnown")
+            ),
+            "both keys are always there: {}",
+            rep.body
+        );
+    }
 }

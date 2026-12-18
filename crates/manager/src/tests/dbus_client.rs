@@ -1298,7 +1298,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 25,
+            protocol: 26,
         })),
         "the version this manager answers"
     );
@@ -1856,6 +1856,8 @@ pub(crate) fn manager_dbus_client_principal_e2e() {
         }
         let facts = ModelFacts {
             mtp_heads: 0,
+            architecture: Some("qwen3moe".into()),
+            architecture_known: None,
             block_count: 40,
             moe: true,
             expert_count: 128,
@@ -1907,6 +1909,33 @@ pub(crate) fn manager_dbus_client_principal_e2e() {
             Some(1),
             "M36a 2: the bus carries the header's nextn_predict_layers as mtp_heads"
         );
+
+        // LA3: the same list rule on the bus row: true, false, and null for no file.
+        {
+            let share = dir.path().join("llama-share");
+            let list = share.join("architectures.txt");
+            let known = |text: Option<&str>| {
+                match text {
+                    Some(t) => {
+                        std::fs::create_dir_all(&share).expect("share dir");
+                        std::fs::write(&list, t).expect("the list");
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(&list);
+                    }
+                }
+                let info = on("model_info la3", &client, |c| c.model_info("bus"))
+                    .expect("the read")
+                    .info
+                    .expect("facts");
+                assert_eq!(info.architecture.as_deref(), Some("qwen3moe"));
+                info.architecture_known
+            };
+            assert_eq!(known(Some("qwen3moe\n")), Some(true), "listed");
+            assert_eq!(known(Some("llama\n")), Some(false), "unlisted");
+            assert_eq!(known(Some("two words\n")), None, "a malformed list");
+            assert_eq!(known(None), None, "no list file");
+        }
         let member = Arc::new(client.acting_for("alice"));
         assert_eq!(
             on("model_info as alice", &member, |c| c.model_info("bus")).map(|got| got.info),

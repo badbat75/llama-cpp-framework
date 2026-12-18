@@ -1507,6 +1507,8 @@ pub(crate) fn manager_pipe_client_e2e() {
         }
         let facts = ModelFacts {
             mtp_heads: 0,
+            architecture: Some("qwen3moe".into()),
+            architecture_known: None,
             block_count: 40,
             moe: true,
             expert_count: 128,
@@ -1557,6 +1559,71 @@ pub(crate) fn manager_pipe_client_e2e() {
             Some(1),
             "M36a 2: the stream carries the header's nextn_predict_layers as mtp_heads"
         );
+
+        // LA3: `architectureKnown` follows the installed llama.cpp's list, read at the
+        // path the redirect gives: listed true, unlisted false, and null whenever the
+        // list is missing, empty or malformed (never a false "unknown").
+        {
+            let share = dir.path().join("llama-share");
+            let list = share.join("architectures.txt");
+            let known = |text: Option<&str>| {
+                match text {
+                    Some(t) => {
+                        std::fs::create_dir_all(&share).expect("share dir");
+                        std::fs::write(&list, t).expect("the list");
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(&list);
+                    }
+                }
+                let info = client
+                    .model_info("stream")
+                    .expect("the read")
+                    .info
+                    .expect("facts");
+                assert_eq!(info.architecture.as_deref(), Some("qwen3moe"));
+                info.architecture_known
+            };
+            assert_eq!(known(Some("llama\nqwen3moe\n")), Some(true), "listed");
+            assert_eq!(known(Some("llama\nmamba\n")), Some(false), "unlisted");
+            assert_eq!(known(Some("")), None, "an empty list");
+            assert_eq!(
+                known(Some("two words\nqwen3moe\n")),
+                None,
+                "a malformed list"
+            );
+            assert_eq!(known(None), None, "no list file");
+            // D1, S2: a header whose architecture is empty, blank, over 64 bytes or holds a
+            // control character is no name to look up, and none is relayed: both fields null,
+            // never `Some(false)`, with the list present.
+            std::fs::create_dir_all(&share).expect("share dir");
+            std::fs::write(&list, "llama\n").expect("the list");
+            let long_arch = "a".repeat(65);
+            let cases: [(&str, &str); 4] = [
+                ("emptyarch", ""),
+                ("wsarch", "  "),
+                ("longarch", long_arch.as_str()),
+                ("ctlarch", "ab\u{7}c"),
+            ];
+            for (id, arch) in cases {
+                let file = models.join(format!("{id}.gguf"));
+                write_gguf_kv(&file, arch, &[], &[("token_embd.weight", 1 << 20)]);
+                let mut text = std::fs::read_to_string(sys.join("models.ini")).expect("models.ini");
+                text.push_str(&format!("\n[{id}]\nmodel = {}\n", file.display()));
+                std::fs::write(sys.join("models.ini"), text).expect("models.ini");
+                let info = client
+                    .model_info(id)
+                    .expect("the read")
+                    .info
+                    .unwrap_or_else(|| panic!("{id}: facts"));
+                assert_eq!(
+                    (info.architecture, info.architecture_known),
+                    (None, None),
+                    "{id}: an unusable architecture is relayed as null and never asked"
+                );
+            }
+            let _ = std::fs::remove_file(&list);
+        }
         assert_eq!(
             client
                 .acting_for("alice")
@@ -3939,7 +4006,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 25,
+            protocol: 26,
         })),
         "the protocol the pipe client reads"
     );

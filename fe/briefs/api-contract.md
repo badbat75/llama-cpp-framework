@@ -1448,6 +1448,10 @@ Open now:
     `model-profile-bad-value`, `field` `all`, for any other word). Nothing answers `all` now: the
     models an instance renders are its instance profile's entries.
 
+### `GET /api/profiles/model/{id}/model-info`: `info.architecture`, `info.architectureKnown` (LA4)
+
+`info` gains `architecture`: the GGUF's `general.architecture`, relayed trimmed, a string or `null` (blank, over 64 bytes or with a control character), and `architectureKnown`: `true` or `false` when the installed llama.cpp's architecture list says so, `null` when it cannot (no list, a Strata model profile, no name). Both keys are always present.
+
 ### `GET /api/profiles/model/{id}/model-info`: `info.mtpHeads` (brief 100, proposed)
 
 `info` gains `mtpHeads`: a whole number of 0 or more, the GGUF's `<arch>.nextn_predict_layers` (0 when the key is absent). Additive: the fe reads an absent or malformed value as 0. The page offers "The model's own MTP head" as a draft only when it is above 0. The manager's `ModelInfoAs` answers it (`pai-app` `gguf.rs` already reads the key; the bff links `pai-core` only).

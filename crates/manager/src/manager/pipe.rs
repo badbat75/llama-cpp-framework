@@ -127,7 +127,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 25 carries the SG1 change of `ModelInfo` (ARCHITECTURE.md (11) Brief 109, decision 1): it also
 /// answers the facts of a Strata model profile, read from its absolute `native`; no reply changes
 /// its shape.
-pub const PROTOCOL: u32 = 25;
+/// 26 carries the LA3 change of `ModelInfo`: `info` gains `architecture`, the file's
+/// `general.architecture` (null for none), and `architecture_known`, whether the installed
+/// llama.cpp lists it (null when unknown); the bus's facts gain `s architecture` and
+/// `i architecture_known` (-1 unknown, 0 false, 1 true) after `tensors_truncated`; no verb changes.
+pub const PROTOCOL: u32 = 26;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1618,6 +1622,8 @@ where
                             .map(|t| json!({"name": t.name, "bytes": t.bytes}))
                             .collect::<Vec<_>>(),
                         "tensors_truncated": f.tensors_truncated,
+                        "architecture": f.architecture,
+                        "architecture_known": f.architecture_known,
                     })),
                     "reason": reply
                         .reason

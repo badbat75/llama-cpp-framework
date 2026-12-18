@@ -1339,10 +1339,11 @@ manager answered none:
 
     {"model": "<the resolved path>",
      "info": {"blockCount", "moe", "expertCount", "expertUsed", "mtpHeads",
-              "tensors": [{"name", "bytes"}], "tensorsTruncated"} | null,
+              "tensors": [{"name", "bytes"}], "tensorsTruncated",
+              "architecture": <string> | null, "architectureKnown": <bool> | null} | null,
      "reason": {"key", "args"} | null}
 
-`mtpHeads` is the file's `<arch>.nextn_predict_layers` as a number, 0 for none (M36a, the manager's `mtp_heads`). `reason` is the why of a read that found no facts (`model-info-fetched`, `model-profile-no-model`,
+`mtpHeads` is the file's `<arch>.nextn_predict_layers` as a number, 0 for none (M36a, the manager's `mtp_heads`). `architecture` is the GGUF's `general.architecture`, relayed trimmed (null when it is blank, longer than 64 bytes or holds a control character) and `architectureKnown` whether the installed llama.cpp lists it (null when unknown: no list file, an unreadable list, a Strata model profile, or no name); both keys are always there (LA3, LA4). `reason` is the why of a read that found no facts (`model-info-fetched`, `model-profile-no-model`,
 `model-info-missing`, `model-info-unreadable`, and for a Strata model profile with a blank `native` `model-info-no-native`; a Strata profile's file is its absolute `native`, protocol 25, SG1 5afdc1ec). `tensors` is every tensor of every shard, each shard's
 in data-offset order, shard after shard, `bytes` the span from its data offset to the next one's; the
 manager cuts the list at the first row past 20 000 rows or 917 504 bytes of the rows' JSON

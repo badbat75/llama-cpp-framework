@@ -1492,6 +1492,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         Some(tensors_truncated),
                     ) => Ok(ModelFacts {
                         mtp_heads,
+                        // The newer keys: a reply without them reads as none (LA3).
+                        architecture: o
+                            .get("architecture")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        architecture_known: o.get("architecture_known").and_then(Value::as_bool),
                         block_count,
                         moe,
                         expert_count,

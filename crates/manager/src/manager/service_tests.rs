@@ -12275,6 +12275,8 @@ pub(crate) fn manager_model_info_e2e() {
     );
     let moe_facts = pai_core::client::ModelFacts {
         mtp_heads: 0,
+        architecture: Some("qwen3moe".into()),
+        architecture_known: None,
         block_count: 40,
         moe: true,
         expert_count: 128,
@@ -12307,6 +12309,8 @@ pub(crate) fn manager_model_info_e2e() {
     );
     let plain_facts = pai_core::client::ModelFacts {
         mtp_heads: 0,
+        architecture: Some("llama".into()),
+        architecture_known: None,
         block_count: 5,
         moe: false,
         expert_count: 0,
@@ -12388,6 +12392,8 @@ pub(crate) fn manager_model_info_e2e() {
     }
     let cap_facts = pai_core::client::ModelFacts {
         mtp_heads: 0,
+        architecture: Some("llama".into()),
+        architecture_known: None,
         block_count: 3,
         moe: false,
         expert_count: 0,
@@ -30972,6 +30978,39 @@ pub(crate) fn sg1_strata_model_info_e2e() {
         got.model.as_deref().is_some_and(|p| same_path(p, &good)),
         "`model` is the native path: {got:?}"
     );
+
+    // D2: a Strata profile's file is no llama.cpp architecture to look up: the facts carry
+    // `architecture` but `architecture_known` stays null though the llama.cpp list is there
+    // and does not name it. The control: a llama.cpp profile on the same list is `false`.
+    {
+        let share = dir.path().join("llama-share");
+        std::fs::create_dir_all(&share).expect("share dir");
+        std::fs::write(share.join("architectures.txt"), "mamba\n").expect("the list");
+        let strata_info = m
+            .model_info(&member, "s-abs")
+            .expect("a Strata profile")
+            .info
+            .expect("facts");
+        assert_eq!(
+            (
+                strata_info.architecture.as_deref(),
+                strata_info.architecture_known
+            ),
+            (Some("qwen4exp"), None),
+            "D2: Strata's architecture is not judged by llama.cpp's list"
+        );
+        let llama_info = m
+            .model_info(&member, "llama-only")
+            .expect("a llama.cpp profile")
+            .info
+            .expect("facts");
+        assert_eq!(
+            llama_info.architecture_known,
+            Some(false),
+            "D2 control: the list is read for the llama.cpp profile"
+        );
+        std::fs::remove_file(share.join("architectures.txt")).expect("the list goes");
+    }
 
     // No `native`: absent, blank, only a `model`, and `[*]`'s native never stands in.
     for id in ["s-none", "s-blank", "s-model-only"] {

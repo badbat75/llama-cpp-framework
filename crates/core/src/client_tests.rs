@@ -883,6 +883,8 @@ fn model_info_is_a_verb_of_the_manager() {
         model: Some("/var/lib/llama.cpp/models/m.gguf".into()),
         info: Some(ModelFacts {
             mtp_heads: 0,
+            architecture: None,
+            architecture_known: None,
             block_count: 64,
             moe: true,
             expert_count: 128,

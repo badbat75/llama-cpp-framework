@@ -985,6 +985,8 @@ fn the_model_info_reply_is_the_facts_or_the_reason_the_manager_answered() {
             model: Some("/var/lib/llama.cpp/models/m.gguf".into()),
             info: Some(ModelFacts {
                 mtp_heads: 0,
+                architecture: None,
+                architecture_known: None,
                 block_count: 40,
                 moe: true,
                 expert_count: 128,
