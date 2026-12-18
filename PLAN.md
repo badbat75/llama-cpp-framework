@@ -119,9 +119,9 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
 - DL1 done: under the manager (Linux) `pai model-profile download` starts the manager's download job, so the files are
   fetched as `private-ai` and the job writes the `model-origins.ini` row. Open from DL1: under the manager
   `--instance-profile` adds the model to the entry with no fit placement (the fit needs the local download result; the
-  estimate is wrong on this node anyway, below); the local path (macOS, a Windows manager) still answers "download
-  completed successfully" when the downloader cannot write its staging folder: say "the staging folder is not
-  writable" instead. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
+  estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it);
+  its reviewer's two optional pins left: the probe skipped when every file is in place, and no probe file left
+  after a clean run. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
 - Strata prepares only the builds of its own catalog (Unsloth UD-*, ISTA-DASLab, SC117 and UkisAI GSQ-RCO): the
   ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with

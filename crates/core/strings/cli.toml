@@ -84,6 +84,7 @@ download-job-created = "Created model profile [{0}] (the download job created it
 download-job-done = "Downloaded into {0}"
 download-job-entry-added = "Instance profile [{0}] lists model profile [{1}]"
 download-job-progress = "\r  {0} / {1}"
+download-staging-not-writable = "the staging folder {0} is not writable"
 download-folder-not-writable = "Cannot write to {0}: run as administrator, or set ModelsDir to a folder you can write."
 download-progress = "\r  {0} / {1}  ({2}/{3} files)  {4}"
 download-protocol-error = "llama-server download protocol error: {0}"

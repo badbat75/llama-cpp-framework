@@ -289,13 +289,8 @@ pub struct DownloadJob {
 /// instance's folder for a user who is not elevated) before any child starts:
 /// the folder is created when missing, then a probe file is created and
 /// removed.
-fn check_writable(dir: &Path) -> Result<(), HfError> {
-    let refused = || {
-        HfError::Io(strings::fill(
-            "download-folder-not-writable",
-            &[&dir.display()],
-        ))
-    };
+fn check_writable(dir: &Path, key: &str) -> Result<(), HfError> {
+    let refused = || HfError::Io(strings::fill(key, &[&dir.display()]));
     std::fs::create_dir_all(dir).map_err(|_| refused())?;
     let probe = dir.join(format!(".pai-write-probe-{}", std::process::id()));
     let file = std::fs::OpenOptions::new()
@@ -365,7 +360,7 @@ impl DownloadJob {
                 return Err(HfError::SidecarMissing { what: s.label() });
             }
         }
-        check_writable(&models_dir)?;
+        check_writable(&models_dir, "download-folder-not-writable")?;
         Ok(DownloadJob {
             repo: listing.repo.clone(),
             commit: listing.commit.clone(),
@@ -1181,6 +1176,9 @@ pub fn run_download(
         .collect::<Result<Vec<bool>, HfError>>()?;
     let mut tracker = Tracker::new(&placements, &present);
     on_progress(&tracker.progress());
+    if !present.iter().all(|p| *p) {
+        check_writable(&job.staging(), "download-staging-not-writable")?;
+    }
 
     let mut fetched_any = false;
     for group in groups(&placements) {

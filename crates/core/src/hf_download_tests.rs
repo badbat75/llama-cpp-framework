@@ -938,3 +938,45 @@ fn find_staged_uses_the_ref_then_any_snapshot() {
     std::fs::write(dir.path().join("refs").join("main"), &other).unwrap();
     assert_eq!(cached_commit(dir.path()), Some(other));
 }
+
+/// DL2: a child that reports `download_finished` while the staging folder
+/// cannot be written (here a FILE sits where the folder belongs, so root is
+/// refused too) must fail the download with the staging folder named, not
+/// complete it. The fake child needs no network and writes nothing.
+#[cfg(unix)]
+#[test]
+fn dl2_an_unwritable_staging_folder_fails_the_download_naming_it() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::AtomicBool;
+    let tmp = tempfile::tempdir().unwrap();
+    let models = tmp.path().join("models");
+    std::fs::create_dir(&models).unwrap();
+    let staging = models.join(STAGING_DIR);
+    std::fs::write(&staging, b"not a folder").unwrap();
+    let server = tmp.path().join("fake-llama-server");
+    std::fs::write(
+        &server,
+        format!(
+            "#!/bin/sh\necho '{CHILD_STATE_PREFIX}{{\"state\":\"downloading\",\"payload\":{{\"result\":\"download_finished\"}}}}'\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut j = job(&models, 0, false, None);
+    j.server_exe = server;
+
+    let r = run_download(&j, &AtomicBool::new(false), &mut |_| {});
+
+    let text = match r {
+        Ok(d) => panic!("the download completed with an unwritable staging folder: {d:?}"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        text.contains(&staging.display().to_string()),
+        "the error names the staging folder: {text}"
+    );
+    assert!(
+        text.contains("is not writable"),
+        "the error says the staging folder is not writable: {text}"
+    );
+}
