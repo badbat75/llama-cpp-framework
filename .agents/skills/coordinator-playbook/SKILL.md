@@ -31,6 +31,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Bigger slices (user, 2026-11-19): one slice is one useful piece whole (a model profile's estimate,
   manager check and real probe in one tester/coder round), not a chain of sub-slices each with its full
   cycle.
+- A new task starts a fresh agent (Agent tool, empty context, a full brief); resume one with SendMessage only for
+  work tied to the task it just closed: its slice's rerun, review fixes, the next piece of the same step (user, 2026-12-18).
 - Lighter reruns (user, 2026-11-19): the tester's rerun is incremental; `cargo clean -p` and a full rerun only once, when the slice closes. The end-of-task clean names workspace members only and cleans `CARGO_TARGET_DIR` (here `~/.cache/private-ai/cargo-target`), removing those crates' debug artifacts only: the third-party deps, the release build, the clone, the CMake tree and sccache stay (the user keeps sccache, 2026-11-30).
 - Mutants only for security code (the manager's checks and permissions, the bff's guards and sessions,
   what root reads); elsewhere the red-before-green proof is enough. Never accept "mutant equivalent"
