@@ -43,16 +43,16 @@ export const EN: Record<string, string> = {
   'strata-backend-cuda': 'NVIDIA (CUDA)',
   'strata-server-backend': 'Backend',
   'strata-server-backend-hint':
-    'The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\nWith one build installed the instance uses it even when the file names none; with two you must choose.\nKey: Backend',
+    "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
   'strata-server-parallel': 'Parallel requests',
   'strata-server-parallel-hint':
-    'How many requests the engine works on at once (its slots).\ndefault = the engine fits the number to the card.\nKey: Parallel',
+    "How many requests the engine works on at once (its slots).\ndefault = 1, one request at a time, per Strata's Terminal.\nKey: Parallel",
   'strata-server-shutdown': 'Stop wait',
   'strata-server-shutdown-hint':
-    'How long a stop waits for requests in progress to finish before the engine is stopped, from 0 to 300 seconds. 0 stops at once.\ndefault = 30 seconds.\nKey: ShutdownTimeout',
+    "How long a stop waits for requests in progress to finish before the engine is stopped, from 0 to 300 seconds. 0 stops at once.\ndefault = 30 seconds, the framework's (Strata's Terminal also waits 30).\nKey: ShutdownTimeout",
   'strata-server-hosts': 'Allowed host names',
   'strata-server-hosts-hint':
-    "The host names the server accepts in a request's Host header, separated by commas. Without a key the server accepts only localhost and IP addresses, which is what the gateway uses, so this stays empty unless a client calls the instance by a name.\nKey: AllowedHosts",
+    "The host names the server accepts in a request's Host header, separated by commas. It stays empty unless a client calls the instance by a name.\ndefault = localhost, names ending in .localhost and IP addresses only, per Strata's Terminal; that is what the gateway uses.\nKey: AllowedHosts",
   'strata-server-answer-room': 'Keep room for the answer',
   'strata-server-answer-room-hint':
     'When a model thinks before it answers and the client caps the reply, the engine closes the thinking early enough to leave the answer a share of the cap.\ndefault and on = keep the room. off = the thinking may use the whole cap, and the answer may be cut off.\nKey: AnswerRoom',
@@ -72,12 +72,18 @@ export const EN: Record<string, string> = {
   'strata-model-incomplete':
     'This model profile cannot start an instance until its pack and its model file are named.',
   'strata-model-shape': 'Shape',
+  'field-default-words-hosts': 'localhost and IP addresses',
+  'field-default-words-off': 'off',
+  'field-default-words-engine': 'the engine decides',
+  'field-default-words-conv-mib': 'from free RAM, up to 8192',
+  'field-default-words-card': "the model card's",
+  'field-default-words-llama': 'llama.cpp chooses',
   'strata-model-shape-general': 'general',
   'strata-model-shape-hint':
-    'Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine.\nKey: shape',
+    "Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine, the framework's.\nKey: shape",
   'strata-model-arch': 'Architecture',
   'strata-model-arch-hint':
-    "The model family, such as qwen35moe, which selects the model card's sampling defaults. Leave empty unless the model's setup names it.\nKey: arch",
+    "The model family, such as qwen35moe, which selects the model card's sampling defaults. Leave empty unless the model's setup names it.\ndefault = Qwen3.8-Flash-Next's card (qwen4exp), per Strata's Terminal.\nKey: arch",
   'strata-model-pack': 'Pack folder',
   'strata-model-pack-hint':
     "Required to start. The folder of Strata's repacked weights, with the tokenizer inside it.\nKey: pack (flag --pack)",
@@ -101,7 +107,7 @@ export const EN: Record<string, string> = {
     "When set, the engine writes the expert profile it learns here. The path must be absolute and under the node's models folder or the instance's state folder.\nKey: expert-profile-save (flag --expert-profile-save)",
   'strata-model-tokenizer': 'Tokenizer folder',
   'strata-model-tokenizer-hint':
-    "The tokenizer's folder.\nEmpty = the tokenizer folder inside the pack.\nKey: tokenizer",
+    "The tokenizer's folder.\ndefault = the tokenizer folder inside the pack, the framework's.\nKey: tokenizer",
   'strata-model-mmproj': 'Picture projector file',
   'strata-model-mmproj-hint':
     'The multimodal projector the picture reader needs. Set it to turn vision on in a configuration.\nKey: mmproj',
@@ -118,10 +124,10 @@ export const EN: Record<string, string> = {
   'strata-model-mmproj-placeholder': 'no picture reader',
   'strata-model-spec': 'Draft window',
   'strata-model-spec-hint':
-    "How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = the model's own setting.\nKey: spec (flag --spec)",
+    'How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = the engine decides; Strata states no value (its setup writes 4).\nKey: spec (flag --spec)',
   'strata-model-spec-min-p': 'Draft confidence',
   'strata-model-spec-min-p-hint':
-    'The least confidence, from 0 to 1, a drafted token needs to be proposed.\nKey: spec-min-p (flag --spec-min-p)',
+    'The least confidence, from 0 to 1, a drafted token needs to be proposed.\ndefault = the engine decides; Strata states no value (its setup writes 0.5).\nKey: spec-min-p (flag --spec-min-p)',
   'strata-model-temperature': 'Temperature',
   'strata-model-top-p': 'Top-p',
   'strata-model-top-k': 'Top-k',
@@ -129,11 +135,11 @@ export const EN: Record<string, string> = {
   'strata-model-presence': 'Presence penalty',
   'strata-model-repetition': 'Repetition penalty',
   'strata-model-sampling-hint':
-    "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
+    "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value for the model family (Arch; Qwen3.8-Flash-Next's card when Arch is empty), per Strata's Terminal; min-p 0, repetition penalty 1 and presence penalty 0 where the card names none.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
   'strata-model-effort': 'Reasoning effort',
   'strata-model-effort-placeholder': "the engine's default",
   'strata-model-effort-hint':
-    "The reasoning level for a request that names none, in the engine's own words, such as low.\nKey: reasoning-effort",
+    "The reasoning level for a request that names none, in the engine's own words, such as low.\ndefault = none: the chat template's own behaviour, per Strata's Terminal.\nKey: reasoning-effort",
   'api-strata-model-key-missing':
     'This Strata model profile has no {0}, which its settings need.',
   'api-strata-shape-engine':
@@ -697,7 +703,7 @@ export const EN: Record<string, string> = {
   'server-api-key': 'API key',
   'server-cpu-threads': 'CPU threads',
   'server-cpu-threads-hint':
-    "How many CPU threads generate tokens. More won't help once the GPU is the limit.\nDefault: llama.cpp uses the physical core count. Maximum = the logical processors of the computer running the server.\nFlag: --threads",
+    "How many CPU threads generate tokens. More won't help once the GPU is the limit.\ndefault = the physical core count (llama.cpp's own); on Linux with a hybrid Intel CPU, the performance cores only. Maximum = the logical processors of the computer running the server.\nFlag: --threads",
   'server-batch-threads': 'Batch threads',
   'server-batch-threads-hint':
     'How many CPU threads read the prompt (prefill).\nDefault: the same as CPU threads. Maximum = the logical processors of the computer running the server.\nFlag: --threads-batch',
@@ -711,7 +717,7 @@ export const EN: Record<string, string> = {
   'server-mcp-proxy-toggle': "serve the web UI's MCP proxy endpoint",
   'server-log-level': 'Log level',
   'server-log-level-hint':
-    "How much llama-server writes to its log. Each level includes the ones below it: OUTPUT:0 writes almost nothing, DEBUG:5 everything.\nDefault: TRACE:4, which records each request in the instance's log. DEBUG:5 also logs the per-tensor lines tools\\report-memory.ps1 reads.\nFlag: --log-verbosity",
+    "How much llama-server writes to its log. Each level includes the ones below it: OUTPUT:0 writes almost nothing, DEBUG:5 everything.\ndefault = TRACE:4, the framework's (llama.cpp's own is INFO:3); it records each request in the instance's log. DEBUG:5 also logs the per-tensor lines tools\\report-memory.ps1 reads.\nFlag: --log-verbosity",
   'server-save-on-shutdown': 'Save on shutdown',
   'server-save-on-shutdown-toggle':
     'snapshot the KV cache on stop and restore it on start',
@@ -1360,7 +1366,7 @@ export const EN: Record<string, string> = {
   'model-profile-resource-context': 'Resource / context',
   'model-profile-context-size': 'Context size',
   'model-profile-context-size-hint':
-    "How many tokens of conversation the model can hold. Bigger = longer history, more VRAM for the KV cache. It can be divided among requests: see Parallel slots.\nDefault: 0 (llama.cpp's own), meaning the context the model was trained with.\nFlag: --ctx-size",
+    "How many tokens of conversation the model can hold. Bigger = longer history, more VRAM for the KV cache. It can be divided among requests: see Parallel slots.\ndefault = the context the model was trained with (llama.cpp's own); with Fit to VRAM on, cut down to what fits, never below Fit min context. 0 asks for the full trained context and turns that cut off.\nFlag: --ctx-size",
   'model-profile-parallel-slots': 'Parallel slots',
   'model-profile-parallel-slots-hint':
     "How many requests can run at once. A number you set DIVIDES the context among them: 2 leaves each request half of Context size.\nDefault: auto (llama-server's own), 4 slots sharing one KV cache, so one request can use the WHOLE context. Leave it at default to give one request the model's full context.\nFlag: --parallel",
@@ -1402,7 +1408,7 @@ export const EN: Record<string, string> = {
     "A faster attention method: faster prefill and less KV memory.\nDefault: auto (llama.cpp's own): on wherever the backend supports it.\non forces it. off disables it, which loses most of the gain of a quantized K cache and stops a quantized V cache from loading.\nFlag: --flash-attn",
   'model-profile-cache-ram': 'Cache RAM',
   'model-profile-cache-ram-hint':
-    "How much RAM may hold past prompts for reuse, in MiB, so they need not be read again. Context checkpoints count against it: on a large hybrid model with long prompts and several slots, old prompts are dropped sooner than their KV size suggests.\nDefault: 8192 MiB (llama.cpp's own). 0 = off, -1 = no limit.\nFlag: --cache-ram",
+    "How much RAM may hold past prompts for reuse, in MiB, so they need not be read again. Context checkpoints count against it: on a large hybrid model with long prompts and several slots, old prompts are dropped sooner than their KV size suggests.\ndefault = 8192 MiB (llama.cpp's own), 0 on a decision model. 0 = off, -1 = no limit.\nFlag: --cache-ram",
   'model-profile-cache-reuse': 'Cache reuse',
   'model-profile-cache-reuse-hint':
     "Lets a new prompt reuse matching pieces of the cached one by shifting the KV cache, instead of reading them again. The value is the smallest piece worth reusing, in tokens.\nDefault: 0, off (llama.cpp's own). llama.cpp also turns it off, with a warning in the log, on a model with an mmproj and on one whose cache cannot shift.\nFlag: --cache-reuse",
@@ -1521,7 +1527,7 @@ export const EN: Record<string, string> = {
   'model-profile-hardware-config': 'Hardware config',
   'model-profile-gpu-layers': 'GPU layers',
   'model-profile-gpu-layers-hint':
-    "How many of the model's layers run on the GPU. The rest stay on the CPU: less VRAM, slower.\nSlider maximum = all layers, once the model file is read.\nDefault: all layers on the GPU. A model too big for it fails to load, unless Fit to VRAM is on.\nFlag: --n-gpu-layers",
+    "How many of the model's layers run on the GPU. The rest stay on the CPU: less VRAM, slower.\nSlider maximum = all layers, once the model file is read.\ndefault = auto (llama.cpp's own): with Fit to VRAM on, as many layers as fit; with it off, all layers, and a model too big for the GPU fails to load.\nFlag: --n-gpu-layers",
   'model-profile-moe-cpu-layers': 'MoE CPU layers',
   'model-profile-moe-cpu-layers-hint':
     "Frees VRAM by keeping the experts of this many layers on the CPU; generation gets slower. Only for MoE models: on a dense model use 'Dense FFN CPU layers' below.\nSlider maximum = the model's layer count, once the model file is read.\nDefault: 0, every expert stays on the GPU with its layer.\nFlag: --n-cpu-moe",
@@ -1547,7 +1553,7 @@ export const EN: Record<string, string> = {
   'model-profile-load-mode-default':
     'Unset: none on a ROCm instance on Linux, auto elsewhere.',
   'model-profile-load-mode-hint':
-    "How this model's weights get into memory. Pick one: the modes do not combine.\nDefault: none on an instance that runs on ROCm GPUs (Linux), auto everywhere else. A value in the models file's [*] section wins over both.\nWhy none on ROCm: memory-mapped weights are pinned by the ROCm runtime, and the driver evicts them now and then, which stalls the model; read into RAM up front, they are not.\nThe cost: layers kept on the CPU (n-cpu-moe, or override-tensor to CPU) then sit in RAM the system cannot drop or share, and the load reads the whole file. A profile that keeps many layers on the CPU can set mmap here.\nauto: memory-maps the file (reads it on demand) unless a device can't; fastest to load.\nnone: reads the weights into RAM up front: slower, uses the model's size in RAM, but nothing can be dropped back to the file.\nmmap: always memory-maps.\nmlock: locks the weights in physical RAM WITHOUT memory-mapping: steady latency, needs room for the whole model.\nmmap+mlock: memory-maps and locks what it maps.\ndio: Direct I/O where the platform offers it.\nLazy tensors stay mapped whatever this says.\nFlag: --load-mode",
+    "How this model's weights get into memory. Pick one: the modes do not combine.\nDefault: none on an instance that runs on ROCm GPUs (Linux), the framework's; auto everywhere else (llama.cpp's own). A value in the models file's [*] section wins over both.\nWhy none on ROCm: memory-mapped weights are pinned by the ROCm runtime, and the driver evicts them now and then, which stalls the model; read into RAM up front, they are not.\nThe cost: layers kept on the CPU (n-cpu-moe, or override-tensor to CPU) then sit in RAM the system cannot drop or share, and the load reads the whole file. A profile that keeps many layers on the CPU can set mmap here.\nauto: memory-maps the file (reads it on demand) unless a device can't; fastest to load.\nnone: reads the weights into RAM up front: slower, uses the model's size in RAM, but nothing can be dropped back to the file.\nmmap: always memory-maps.\nmlock: locks the weights in physical RAM WITHOUT memory-mapping: steady latency, needs room for the whole model.\nmmap+mlock: memory-maps and locks what it maps.\ndio: Direct I/O where the platform offers it.\nLazy tensors stay mapped whatever this says.\nFlag: --load-mode",
   'model-profile-fit-to-vram': 'Fit to VRAM',
   'model-profile-fit-to-vram-hint':
     'Lets llama.cpp pick the context size and GPU layers that fit your GPU memory, leaving about 1 GiB free on each GPU.\nOn by default, as in llama.cpp. For a full fit, leave Context size and GPU layers at default.\nWhen on, also leave tensor-split, Tensor placement, MoE CPU layers and Dense FFN CPU layers empty: with any of them llama.cpp fits only the context (the log warns), which can over-fill one card.\nFlag: -fit',
@@ -2437,17 +2443,17 @@ export const EN: Record<string, string> = {
     'The file holds layer-split = {0}, which does not fit these cards: Strata would refuse it. Move a slider to replace it.',
   'strata-entry-replicas': 'Replicas',
   'strata-entry-replicas-hint':
-    'Data-parallel replicas of the model.\ndefault = off.\nKey: replicas',
+    "Data-parallel replicas of the model.\ndefault = off, per Strata's Terminal.\nKey: replicas",
   'strata-entry-memory': 'Context and memory',
   'strata-entry-context': 'Context size',
   'strata-entry-context-hint':
-    "The largest context the engine holds, in tokens.\ndefault = the size the model's setup chose.\nKey: max-context (flag --max-context)",
+    "The largest context the engine holds, in tokens.\ndefault = 4096 (the engine's own).\nKey: max-context (flag --max-context)",
   'strata-entry-kv': 'KV cache format',
   'strata-entry-kv-hint':
-    'The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = int8.\nKey: kv (flag --kv)',
+    "The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = fp16 (the engine's own); Strata's Terminal writes int8 when it sets a model up.\nKey: kv (flag --kv)",
   'strata-entry-prefill': 'Prompt chunk',
   'strata-entry-prefill-hint':
-    'How many prompt tokens are read at a time, a number or auto.\nKey: prefill (flag --prefill)',
+    'How many prompt tokens are read at a time: a number, auto, auto:16384 or auto:32768.\ndefault = the engine decides; Strata states no value.\nKey: prefill (flag --prefill)',
   'strata-entry-expert-cache': 'Expert cache',
   'strata-entry-expert-cache-hint':
     "How many experts the card keeps, counted over every layer, or auto: what is left of the card's memory after everything else. More is faster and takes more graphics memory.\ndefault = 0, no expert cache (the engine's own).\nKey: expert-cache (flag --expert-cache)",
@@ -2456,32 +2462,32 @@ export const EN: Record<string, string> = {
   'strata-entry-expert-auto': 'auto: Strata sizes it when it starts',
   'strata-entry-reserve': 'Card memory kept free',
   'strata-entry-reserve-hint':
-    "Memory left unused on each card, in MiB, for the system and the engine's working buffers. The picture reader on a card adds 700 unless this is set.\ndefault = the engine's own figure.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
+    "Memory left unused on each card, in MiB, for the system and the engine's working buffers.\ndefault = 700 MiB, per Strata's Terminal (the engine states no value); the framework also writes 700 when the picture reader shares the card.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
   'strata-entry-conv-mib': 'Conversation cache size',
   'strata-entry-conv-mib-hint':
-    "The size of the engine's conversation cache, in RAM.\ndefault = sized from the RAM free when the instance starts.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
+    "The size of the engine's conversation cache, in RAM, in MiB.\ndefault = 40% of the RAM free after the model loads, at most 8192 (the engine's own); on a computer with much RAM, Strata's Terminal passes a larger budget. 0 = off.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
   'strata-entry-conv-slots': 'Conversation cache slots',
   'strata-entry-conv-slots-hint':
-    'How many conversation snapshots the cache holds.\nKey: conversation-cache-slots (flag --conversation-cache-slots)',
+    "How many conversation snapshots the cache holds.\ndefault = 4 (the engine's own).\nKey: conversation-cache-slots (flag --conversation-cache-slots)",
   'strata-entry-mmap': 'Read experts from the file',
   'strata-entry-mmap-hint':
-    'Map the experts from the model file instead of loading them into memory.\ndefault = the engine decides. on = map them. off = load them.\nKey: mmap-experts (flag --mmap-experts)',
+    "Read the experts from the model file as needed, instead of loading them into RAM.\ndefault = off (the engine's own): the experts are loaded into RAM, and read from the file when RAM is short. on = read them from the file. off = load them into RAM.\nKey: mmap-experts (flag --mmap-experts)",
   'strata-entry-vision': 'Picture reader',
   'strata-entry-vision-label': 'Run the picture reader on',
   'strata-vision-off': 'off',
   'strata-vision-cpu': 'the CPU',
   'strata-vision-gpu': 'the GPU',
   'strata-entry-vision-hint':
-    'Lets the model read pictures with a separate reader process. Needs the picture projector file set in the model profile.\nKey: vision',
+    "Lets the model read pictures with a separate reader process. Needs the picture projector file set in the model profile.\ndefault = off, the framework's.\nKey: vision",
   'strata-entry-vision-needs':
     'Set the picture projector in the model profile first.',
   'strata-entry-adaptive': 'Adaptive experts',
   'strata-entry-adapt-every': 'Rebalance every',
   'strata-entry-adapt-every-hint':
-    "How often the engine re-balances which experts stay on the card, in steps; the engine's tuner uses 1 to 4.\nKey: adapt-every (flag --adapt-every)",
+    "How often the engine re-balances which experts stay on the card, in steps; the engine's tuner uses 1 to 4.\ndefault = the engine's own rule, per Strata's Terminal.\nKey: adapt-every (flag --adapt-every)",
   'strata-entry-adapt-swaps': 'Swaps per rebalance',
   'strata-entry-adapt-swaps-hint':
-    "How many experts it may swap each time; the engine's tuner uses 80 to 160.\nKey: adapt-swaps (flag --adapt-swaps)",
+    "How many experts it may swap each time; the engine's tuner uses 80 to 160.\ndefault = the engine's own rule, per Strata's Terminal.\nKey: adapt-swaps (flag --adapt-swaps)",
   'api-strata-gpu-list':
     'gpu = `{0}` is not a comma list of card numbers, such as 0,1.',
   // Brief 99 (S8d6a, fe/briefs/99-strata-prepare.md section C): the strings of the

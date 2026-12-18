@@ -336,13 +336,15 @@ test('DB108c.2: a file with mmap-experts on shows the box unticked at on; tickin
 
 // ── DB108c.3: Prompt chunk (prefill) ────────────────────────────────────
 
-test('DB108c.3: Prompt chunk takes the box; ticked, the input is disabled, empty and has no auto placeholder', async () => {
+test('DB108c.3: Prompt chunk takes the box; ticked, the input is disabled and shows the default words, not auto (108d)', async () => {
   const { main } = await page({})
   expect(boxOf(main, PREFILL).checked).toBe(true)
   const input = textOf(main, PREFILL)
   expect(input.disabled).toBe(true)
   expect(input.value).toBe('')
-  expect(input.getAttribute('placeholder') ?? '').toBe('')
+  expect(input.getAttribute('placeholder')).toBe(
+    en('field-default-words-engine'),
+  )
 })
 
 test('DB108c.3: a file prefill shows the box unticked and the value; ticking empties the input and Save sends null', async () => {

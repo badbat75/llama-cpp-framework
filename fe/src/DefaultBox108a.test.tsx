@@ -599,7 +599,7 @@ test('DB108a.6: ticking a set Answer room and Close retry sends null for both', 
   })
 })
 
-test('DB108a.6: Allowed hosts takes the text box: unset is ticked, disabled, empty and without a placeholder', async () => {
+test('DB108a.6: Allowed hosts takes the text box: unset is ticked, disabled, with the default words as its placeholder (108d)', async () => {
   const { main } = await strata({})
   const box = boxIn(main, HOSTS)
   const input = textIn(main, HOSTS)
@@ -607,7 +607,9 @@ test('DB108a.6: Allowed hosts takes the text box: unset is ticked, disabled, emp
   expect(box.checked).toBe(true)
   expect(input.disabled).toBe(true)
   expect(input.value).toBe('')
-  expect(input.getAttribute('placeholder') ?? '', 'no placeholder').toBe('')
+  expect(input.getAttribute('placeholder')).toBe(
+    en('field-default-words-hosts'),
+  )
 })
 
 test('DB108a.6: a set Allowed hosts is unticked and editable; ticking empties and disables the input, unticking brings the value back, Save sends null when ticked', async () => {

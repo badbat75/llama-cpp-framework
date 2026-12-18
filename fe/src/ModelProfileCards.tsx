@@ -127,6 +127,12 @@ type RowBase = {
    * by CSS, so one read of the whole text reaches it. Absent: one paragraph per
    * line, as every other row writes it. */
   hintSingle?: true
+  /** Brief 108d: the default the ticked box shows, a number's text or a
+   * select's option value; an untick starts at it. Display only: a ticked row
+   * sends nothing. */
+  known?: string
+  /** Brief 108d: the default as words, for a default that is a behaviour. */
+  words?: string
 }
 
 /** A number: the default box and a text input showing the string as it is. The
@@ -590,6 +596,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'n-gpu-layers',
+        words: t('field-default-words-llama'),
         label: t('model-profile-gpu-layers'),
         hint: t('model-profile-gpu-layers-hint'),
         editable: true,
@@ -639,6 +646,7 @@ export const CARDS: CardFields[] = [
         kind: 'text',
         fraction: true,
         key: 'moe-cache-cpu-share',
+        known: '0',
         box: true,
         label: t('model-profile-moe-cache-share'),
         hint: t('model-profile-moe-cache-share-hint'),
@@ -655,6 +663,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'op-offload',
+        known: 'true',
         reading: 'flag',
         options: TRISTATE,
         absent: '',
@@ -666,6 +675,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'repack',
+        known: 'true',
         reading: 'flag',
         options: TRISTATE,
         absent: '',
@@ -687,6 +697,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'lazy-mode',
+        known: 'auto',
         options: LAZY_MODES,
         absent: '',
         box: true,
@@ -735,6 +746,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'fit-ctx',
+        known: '4096',
         label: t('model-profile-fit-min-context'),
         hint: t('model-profile-fit-min-context-hint'),
         editable: true,
@@ -744,6 +756,7 @@ export const CARDS: CardFields[] = [
         kind: 'text',
         unit: 'MiB',
         key: 'fit-target',
+        known: '1024',
         box: true,
         label: t('model-profile-fit-free-vram'),
         hint: t('model-profile-fit-free-vram-hint'),
@@ -786,6 +799,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'ctx-size',
+        words: t('field-default-words-llama'),
         label: t('model-profile-context-size'),
         hint: t('model-profile-context-size-hint'),
         editable: true,
@@ -801,6 +815,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'kv-unified',
+        known: 'false',
         reading: 'flag',
         options: TRISTATE,
         absent: '',
@@ -822,6 +837,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'batch-size',
+        known: '2048',
         label: t('model-profile-batch-size'),
         hint: t('model-profile-batch-size-hint'),
         editable: true,
@@ -830,6 +846,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'ubatch-size',
+        known: '512',
         label: t('model-profile-u-batch-size'),
         hint: t('model-profile-u-batch-size-hint'),
         editable: true,
@@ -877,6 +894,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'cache-type-k',
+        known: 'f16',
         options: CACHE_TYPES,
         absent: '',
         box: true,
@@ -887,6 +905,7 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'cache-type-v',
+        known: 'f16',
         options: CACHE_TYPES,
         absent: '',
         box: true,
@@ -897,8 +916,9 @@ export const CARDS: CardFields[] = [
       {
         kind: 'select',
         key: 'flash-attn',
+        known: 'auto',
         reading: 'valued',
-        options: TRISTATE,
+        options: [...TRISTATE, { value: 'auto', text: t('option-auto') }],
         absent: '',
         box: true,
         label: t('model-profile-flash-attention'),
@@ -910,6 +930,7 @@ export const CARDS: CardFields[] = [
         integer: true,
         unit: 'MiB',
         key: 'cache-ram',
+        known: '8192',
         label: t('model-profile-cache-ram'),
         hint: t('model-profile-cache-ram-hint'),
         editable: true,
@@ -926,6 +947,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'ctx-checkpoints',
+        known: '32',
         label: t('model-profile-context-checkpoints'),
         hint: t('model-profile-context-checkpoints-hint'),
         editable: true,
@@ -934,6 +956,7 @@ export const CARDS: CardFields[] = [
         kind: 'number',
         integer: true,
         key: 'checkpoint-min-step',
+        known: '8192',
         label: t('model-profile-checkpoint-step'),
         hint: t('model-profile-checkpoint-step-hint'),
         editable: true,
@@ -1252,6 +1275,7 @@ export const CARDS: CardFields[] = [
           {
             kind: 'select',
             key: 'spec-draft-type-k',
+            known: 'f16',
             options: CACHE_TYPES,
             absent: '',
             box: true,
@@ -1262,6 +1286,7 @@ export const CARDS: CardFields[] = [
           {
             kind: 'select',
             key: 'spec-draft-type-v',
+            known: 'f16',
             options: CACHE_TYPES,
             absent: '',
             box: true,
@@ -2342,6 +2367,13 @@ function ModelProfileField({
   changes?: Changes
   elsewhere?: Elsewhere
 }) {
+  /** A box's tick; unticking from no text starts at the default number the
+   * row shows (108d). */
+  const tickKnown = (r: RowBase, b: Boxed, ticked: boolean) => {
+    onTick(r.key, ticked)
+    if (!ticked && b.text === '' && r.known !== undefined)
+      onBoxText(r.key, r.known)
+  }
   if (row.kind === 'note') {
     // 177: a note that speaks for a rule sits only while the rule is not met.
     if (
@@ -2516,7 +2548,8 @@ function ModelProfileField({
           unit={row.unit}
           range={range}
           ticked={b.ticked}
-          text={text}
+          text={b.ticked ? (row.known ?? text) : text}
+          words={row.words}
           full={disabled ? fullValue(row, text) : undefined}
           after={
             row.tensorNote === true ? (
@@ -2530,7 +2563,7 @@ function ModelProfileField({
             ) : undefined
           }
           sectionNoteId={showTensorNote ? tensorNoteId : undefined}
-          onTick={(ticked) => onTick(row.key, ticked)}
+          onTick={(ticked) => tickKnown(row, b, ticked)}
           onText={(text) => onBoxText(row.key, text)}
         />
       )
@@ -2625,6 +2658,7 @@ function ModelProfileField({
         box={t('field-default')}
         ticked={b.ticked}
         value={b.text}
+        known={row.known}
         options={options}
         full={disabled && !b.ticked ? fullValue(row, text) : undefined}
         written={
@@ -2639,7 +2673,7 @@ function ModelProfileField({
         }
         onTick={(ticked) =>
           !ticked && b.text === ''
-            ? onBoxText(row.key, row.options[0]!.value)
+            ? onBoxText(row.key, row.known ?? row.options[0]!.value)
             : onTick(row.key, ticked)
         }
         onChange={(value) =>
@@ -2666,7 +2700,7 @@ function ModelProfileField({
         decimal={row.fraction === true}
         unit={row.unit}
         ticked={b.ticked}
-        text={text}
+        text={b.ticked ? (row.known ?? text) : text}
         error={common.error ?? (editable ? textError(row, text) : undefined)}
         full={disabled ? fullValue(row, text) : undefined}
         after={
@@ -2677,7 +2711,7 @@ function ModelProfileField({
           ) : undefined
         }
         sectionNoteId={off ? noteId : undefined}
-        onTick={(ticked) => onTick(row.key, ticked)}
+        onTick={(ticked) => tickKnown(row, b, ticked)}
         onText={(text) => onBoxText(row.key, text)}
       />
     )

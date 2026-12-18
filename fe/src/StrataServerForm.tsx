@@ -306,8 +306,12 @@ export default function StrataServerForm({
 
   /** A default box's tick and text (98b.2): the text stays while ticked. */
   type BoxKey = 'Parallel' | 'ShutdownTimeout' | 'AllowedHosts'
-  const tick = (key: BoxKey) => (ticked: boolean) =>
-    edit(key, { ...draft[key], ticked })
+  const tick = (key: BoxKey, known?: string) => (ticked: boolean) =>
+    edit(key, {
+      ticked,
+      // Unticking from no value starts at the default the row shows (108d).
+      text: !ticked && draft[key].text === '' ? (known ?? '') : draft[key].text,
+    })
   const text = (key: BoxKey) => (value: string) =>
     edit(key, { ...draft[key], text: value })
   /** A select's default box (brief 108): unticking from no value keeps the
@@ -448,9 +452,9 @@ export default function StrataServerForm({
           changed={isChanged('Parallel')}
           box={t('field-default')}
           ticked={v.Parallel.ticked}
-          text={v.Parallel.ticked ? '' : v.Parallel.text}
+          text={v.Parallel.ticked ? '1' : v.Parallel.text}
           numeric
-          onTick={tick('Parallel')}
+          onTick={tick('Parallel', '1')}
           onText={text('Parallel')}
         />
         <DefaultBoxField
@@ -466,7 +470,7 @@ export default function StrataServerForm({
           }
           numeric
           unit="s"
-          onTick={tick('ShutdownTimeout')}
+          onTick={tick('ShutdownTimeout', defaultShutdown)}
           onText={text('ShutdownTimeout')}
         />
         <DefaultBoxField
@@ -478,6 +482,7 @@ export default function StrataServerForm({
           box={t('field-default')}
           ticked={v.AllowedHosts.ticked}
           text={v.AllowedHosts.ticked ? '' : v.AllowedHosts.text}
+          words={t('field-default-words-hosts')}
           onTick={tick('AllowedHosts')}
           onText={text('AllowedHosts')}
         />

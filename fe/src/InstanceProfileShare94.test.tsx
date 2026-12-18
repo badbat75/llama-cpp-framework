@@ -283,9 +283,9 @@ test("94.2: the share shows the entry's moe-cache-cpu-share", async () => {
   expect(share(main).value).toBe('0.25')
 })
 
-test('94.2: the share is blank when the entry has no moe-cache-cpu-share', async () => {
+test('94.2 (amended by 108d): the share shows the default 0 when the entry has no moe-cache-cpu-share', async () => {
   const { main } = await loaded()
-  expect(share(main).value).toBe('')
+  expect(share(main).value).toBe('0')
 })
 
 // ── 94.3: the hint ───────────────────────────────────────────────────────

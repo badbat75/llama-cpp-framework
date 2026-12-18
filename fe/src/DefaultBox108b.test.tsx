@@ -172,6 +172,8 @@ type Row = {
   shownAs: string
   first: string
   sent: string
+  /** What the select shows while ticked: the engine's known default (DB108d.3), else the empty option. */
+  ticked: string
 }
 
 const ON = en('option-on')
@@ -184,16 +186,18 @@ const ENTRY_ROWS: Row[] = [
     label: en('model-profile-k-cache-type'),
     file: 'q8_0',
     shownAs: 'q8_0',
-    first: 'f32',
-    sent: 'f32',
+    first: 'f16',
+    sent: 'f16',
+    ticked: 'f16',
   },
   {
     key: 'cache-type-v',
     label: en('model-profile-v-cache-type'),
     file: 'q8_0',
     shownAs: 'q8_0',
-    first: 'f32',
-    sent: 'f32',
+    first: 'f16',
+    sent: 'f16',
+    ticked: 'f16',
   },
   {
     key: 'op-offload',
@@ -202,6 +206,7 @@ const ENTRY_ROWS: Row[] = [
     shownAs: OFF,
     first: ON,
     sent: 'true',
+    ticked: ON,
   },
   {
     key: 'repack',
@@ -210,30 +215,34 @@ const ENTRY_ROWS: Row[] = [
     shownAs: OFF,
     first: ON,
     sent: 'true',
+    ticked: ON,
   },
   {
     key: 'kv-unified',
     label: en('model-profile-unified-kv'),
     file: 'false',
     shownAs: OFF,
-    first: ON,
-    sent: 'true',
+    first: OFF,
+    sent: 'false',
+    ticked: OFF,
   },
   {
     key: 'flash-attn',
     label: en('model-profile-flash-attention'),
     file: 'false',
     shownAs: OFF,
-    first: ON,
-    sent: 'true',
+    first: en('option-auto'),
+    sent: 'auto',
+    ticked: en('option-auto'),
   },
   {
     key: 'lazy-mode',
     label: en('model-profile-lazy-tensors'),
     file: 'auto',
     shownAs: en('option-auto'),
-    first: ON,
-    sent: 'on',
+    first: en('option-auto'),
+    sent: 'auto',
+    ticked: en('option-auto'),
   },
   {
     key: 'load-mode',
@@ -242,22 +251,25 @@ const ENTRY_ROWS: Row[] = [
     shownAs: 'mmap',
     first: en('option-auto'),
     sent: 'auto',
+    ticked: '',
   },
   {
     key: 'spec-draft-type-k',
     label: en('model-profile-draft-k-cache-type'),
     file: 'q8_0',
     shownAs: 'q8_0',
-    first: 'f32',
-    sent: 'f32',
+    first: 'f16',
+    sent: 'f16',
+    ticked: 'f16',
   },
   {
     key: 'spec-draft-type-v',
     label: en('model-profile-draft-v-cache-type'),
     file: 'q8_0',
     shownAs: 'q8_0',
-    first: 'f32',
-    sent: 'f32',
+    first: 'f16',
+    sent: 'f16',
+    ticked: 'f16',
   },
 ]
 
@@ -270,6 +282,7 @@ const MODEL_ROWS: Row[] = [
     shownAs: en('option-last'),
     first: en('option-none'),
     sent: 'none',
+    ticked: '',
   },
   {
     key: 'reasoning-effort',
@@ -278,6 +291,7 @@ const MODEL_ROWS: Row[] = [
     shownAs: en('option-high'),
     first: en('option-minimal'),
     sent: 'minimal',
+    ticked: '',
   },
   {
     key: 'reasoning-preserve',
@@ -286,6 +300,7 @@ const MODEL_ROWS: Row[] = [
     shownAs: OFF,
     first: ON,
     sent: 'true',
+    ticked: '',
   },
   {
     key: 'backend-sampling',
@@ -294,6 +309,7 @@ const MODEL_ROWS: Row[] = [
     shownAs: OFF,
     first: ON,
     sent: 'true',
+    ticked: '',
   },
 ]
 
@@ -448,7 +464,7 @@ for (const page of PAGES) {
     }
   })
 
-  test(`DB108b.1 (DB108a.2): on ${page.name} page ticked, the select is disabled and empty with the other options listed; unticked it is enabled, the empty option is gone and the held value returns`, async () => {
+  test(`DB108b.1 (DB108a.2): on ${page.name} page ticked, the select is disabled at the engine default (else empty) with the other options listed; unticked it is enabled, the empty option is gone and the held value returns`, async () => {
     const { main } = await page.open(true)
     for (const r of page.rows) {
       const box = boxIn(main, r.label)
@@ -458,7 +474,7 @@ for (const page of PAGES) {
       fireEvent.click(box)
       expect(box.checked, `${r.key}: ticked`).toBe(true)
       expect(select.disabled, `${r.key}: disabled`).toBe(true)
-      expect(shown(select), `${r.key}: the empty option`).toBe('')
+      expect(shown(select), `${r.key}: the default, else empty`).toBe(r.ticked)
       expect(texts(select), `${r.key}: ${r.shownAs} stays`).toContain(r.shownAs)
       fireEvent.click(box)
       expect(select.disabled, `${r.key}: enabled`).toBe(false)
@@ -467,14 +483,14 @@ for (const page of PAGES) {
     }
   })
 
-  test(`DB108b.1 (DB108a.2): on ${page.name} page a field loaded unset is ticked over the empty option, and unticking shows the first option, marked changed`, async () => {
+  test(`DB108b.1 (DB108a.2): on ${page.name} page a field loaded unset is ticked over the engine default (else empty), and unticking shows the default (else the first option), marked changed`, async () => {
     const { main } = await page.open(false)
     for (const r of page.rows) {
       const box = boxIn(main, r.label)
       const select = selectIn(main, r.label)
       expect(box.checked, `${r.key}: ticked`).toBe(true)
       expect(select.disabled).toBe(true)
-      expect(shown(select), `${r.key}: empty`).toBe('')
+      expect(shown(select), `${r.key}: default or empty`).toBe(r.ticked)
       expect(changedMark(main, r.label), `${r.key}: not marked`).toBeNull()
       fireEvent.click(box)
       expect(shown(select), `${r.key}: the first option`).toBe(r.first)
@@ -589,7 +605,7 @@ test('DB108b.3: a file value the select does not list is the extra last option, 
   expect(texts(select).at(-1), 'the extra option is last').toBe('q9_9')
   expect(texts(select), 'no empty option').not.toContain('')
   fireEvent.click(box)
-  expect(shown(select), 'ticked: empty').toBe('')
+  expect(shown(select), 'ticked: the default').toBe(row.ticked)
 })
 
 test('DB108b.3: the written-as line stands while the box is unticked and goes with the tick', async () => {
@@ -635,8 +651,20 @@ test('DB108b.4: Fit free VRAM with Fit off has its box and input disabled, the b
 // ── DB108b.5: the two text rows ─────────────────────────────────────────
 
 const TEXTS = [
-  { key: 'moe-cache-cpu-share', label: SHARE, file: '0.5', typed: '0.25' },
-  { key: 'fit-target', label: FIT_TARGET, file: '2048', typed: '1536' },
+  {
+    key: 'moe-cache-cpu-share',
+    label: SHARE,
+    file: '0.5',
+    typed: '0.25',
+    dflt: '0',
+  },
+  {
+    key: 'fit-target',
+    label: FIT_TARGET,
+    file: '2048',
+    typed: '1536',
+    dflt: '1024',
+  },
 ]
 
 test.each(TEXTS)(
@@ -654,13 +682,13 @@ test.each(TEXTS)(
 )
 
 test.each(TEXTS)(
-  'DB108b.5: $key loaded unset is ticked with a disabled, empty input; unticking enables it and marks the field changed',
+  'DB108b.5: $key loaded unset is ticked with a disabled input showing its default number (DB108d.4); unticking enables it and marks the field changed',
   async (f) => {
     const { main } = await entry(true, { [f.key]: null })
     const input = textIn(main, f.label)
     expect(boxIn(main, f.label).checked, 'ticked').toBe(true)
     expect(input.disabled, 'disabled').toBe(true)
-    expect(input.value, 'empty').toBe('')
+    expect(input.value, 'the default').toBe(f.dflt)
     expect(changedMark(main, f.label)).toBeNull()
     fireEvent.click(boxIn(main, f.label))
     expect(input.disabled, 'enabled').toBe(false)
@@ -669,12 +697,12 @@ test.each(TEXTS)(
 )
 
 test.each(TEXTS)(
-  'DB108b.5: $key ticked from a set value empties and disables the input',
+  'DB108b.5: $key ticked from a set value disables the input, which shows the default number',
   async (f) => {
     const { main } = await entry(true, { [f.key]: f.file })
     fireEvent.click(boxIn(main, f.label))
     expect(textIn(main, f.label).disabled).toBe(true)
-    expect(textIn(main, f.label).value).toBe('')
+    expect(textIn(main, f.label).value).toBe(f.dflt)
   },
 )
 
@@ -704,7 +732,7 @@ test('DB108b.6: on the configuration page every row ticked from a set value send
   for (const r of ENTRY_ROWS) expect(values[r.key], r.key).toBeNull()
 })
 
-test('DB108b.6: on the configuration page every row unticked from unset sends its first option', async () => {
+test('DB108b.6: on the configuration page every row unticked from unset sends its default (else its first option)', async () => {
   const { bff, main } = await entry(false)
   for (const r of ENTRY_ROWS) fireEvent.click(boxIn(main, r.label))
   fireEvent.click(saveButton(main))
@@ -869,14 +897,14 @@ test('DB108b.6: on the model profile page an unchanged boxed select, ticked or u
 })
 
 test.each(TEXTS)(
-  'DB108b.5: $key unset on the configuration page, unticked and left blank, is marked changed and its save sends null',
+  'DB108b.5: $key unset on the configuration page, unticked, starts at its default number, is marked changed and its save sends it (the 108d.6 rule, assumed here too)',
   async (f) => {
     const { bff, main } = await entry(true, { [f.key]: null })
     fireEvent.click(boxIn(main, f.label))
-    expect(textIn(main, f.label).value).toBe('')
+    expect(textIn(main, f.label).value).toBe(f.dflt)
     expect(changedMark(main, f.label), 'marked').not.toBeNull()
     fireEvent.click(saveButton(main))
-    expect((await sent(bff, ENTRY))[f.key]).toBeNull()
+    expect((await sent(bff, ENTRY))[f.key]).toBe(f.dflt)
   },
 )
 

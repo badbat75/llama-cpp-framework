@@ -659,6 +659,7 @@ export default function StrataModelForm({
           ticked={v.spec.ticked}
           text={boxText(v.spec)}
           numeric
+          words={t('field-default-words-engine')}
           onTick={tick('spec')}
           onText={text('spec')}
         />
@@ -672,6 +673,7 @@ export default function StrataModelForm({
           ticked={v['spec-min-p'].ticked}
           text={boxText(v['spec-min-p'])}
           numeric
+          words={t('field-default-words-engine')}
           onTick={tick('spec-min-p')}
           onText={text('spec-min-p')}
         />
@@ -692,6 +694,7 @@ export default function StrataModelForm({
           ticked={v.temperature.ticked}
           text={boxText(v.temperature)}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('temperature')}
           onText={text('temperature')}
         />
@@ -705,6 +708,7 @@ export default function StrataModelForm({
           ticked={v['top-p'].ticked}
           text={boxText(v['top-p'])}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('top-p')}
           onText={text('top-p')}
         />
@@ -718,6 +722,7 @@ export default function StrataModelForm({
           ticked={v['top-k'].ticked}
           text={boxText(v['top-k'])}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('top-k')}
           onText={text('top-k')}
         />
@@ -731,6 +736,7 @@ export default function StrataModelForm({
           ticked={v['min-p'].ticked}
           text={boxText(v['min-p'])}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('min-p')}
           onText={text('min-p')}
         />
@@ -744,6 +750,7 @@ export default function StrataModelForm({
           ticked={v['presence-penalty'].ticked}
           text={boxText(v['presence-penalty'])}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('presence-penalty')}
           onText={text('presence-penalty')}
         />
@@ -757,6 +764,7 @@ export default function StrataModelForm({
           ticked={v['repetition-penalty'].ticked}
           text={boxText(v['repetition-penalty'])}
           numeric
+          words={t('field-default-words-card')}
           onTick={tick('repetition-penalty')}
           onText={text('repetition-penalty')}
         />

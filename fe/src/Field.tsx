@@ -481,6 +481,7 @@ export function DefaultBoxField({
   numeric = false,
   decimal = false,
   narrow = false,
+  words,
   unit,
   range,
   disabled: disabledProp,
@@ -499,6 +500,8 @@ export function DefaultBoxField({
   decimal?: boolean
   /** The number width without the numeric keyboard (a text that may be a word). */
   narrow?: boolean
+  /** The default as words, shown muted in the disabled input while ticked; display only. */
+  words?: string
   unit?: string
   /** Omitted: the field has no slider. */
   range?: FieldRange
@@ -583,6 +586,7 @@ export function DefaultBoxField({
         inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
         aria-labelledby={`${id}-label`}
         value={text}
+        placeholder={ticked ? words : undefined}
         disabled={disabled || ticked}
         onChange={(e) => onText(e.target.value)}
         {...describes(id, {

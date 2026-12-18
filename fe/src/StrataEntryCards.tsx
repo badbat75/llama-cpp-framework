@@ -74,6 +74,21 @@ const SELECT_DEFAULT: Record<string, string> = {
   'mmap-experts': 'false',
 }
 
+/** The default number a ticked number row shows, and an untick starts at (108d). */
+const NUMBER_DEFAULT: Record<string, string> = {
+  'max-context': '4096',
+  'vram-reserve-mib': '700',
+  'conversation-cache-slots': '4',
+}
+
+/** The words a ticked row shows where its default is a behaviour (108d). */
+const DEFAULT_WORDS: Record<string, () => string> = {
+  replicas: () => t('field-default-words-off'),
+  'conversation-cache-mib': () => t('field-default-words-conv-mib'),
+  'adapt-every': () => t('field-default-words-engine'),
+  'adapt-swaps': () => t('field-default-words-engine'),
+}
+
 /** The card a row sits on: a focus move opens it first (23 K.6). */
 export function strataCardOf(key: string): string | undefined {
   return STRATA_CARDS.find((card) => CARD_ROWS[card]!.includes(key))
@@ -239,6 +254,13 @@ export default function StrataEntryCards({
     />
   )
 
+  /** Unticking from no text starts at the default number the row shows (108d). */
+  const tickRow = (key: string, ticked: boolean) => {
+    onTick(key, ticked)
+    if (!ticked && box(key).text === '' && NUMBER_DEFAULT[key] !== undefined)
+      onBoxText(key, NUMBER_DEFAULT[key])
+  }
+
   const numberRow = (
     key: string,
     label: string,
@@ -253,10 +275,11 @@ export default function StrataEntryCards({
       changed={key in changes}
       box={t('option-default')}
       ticked={box(key).ticked}
-      text={boxText(box(key))}
+      text={box(key).ticked ? (NUMBER_DEFAULT[key] ?? '') : box(key).text}
+      words={DEFAULT_WORDS[key]?.()}
       numeric
       unit={unit}
-      onTick={(ticked) => onTick(key, ticked)}
+      onTick={(ticked) => tickRow(key, ticked)}
       onText={(text) => onBoxText(key, text)}
     />
   )
@@ -344,6 +367,7 @@ export default function StrataEntryCards({
           box={t('field-default')}
           ticked={box('prefill').ticked}
           text={boxText(box('prefill'))}
+          words={t('field-default-words-engine')}
           narrow
           onTick={(ticked) => onTick('prefill', ticked)}
           onText={(text) => onBoxText('prefill', text)}
