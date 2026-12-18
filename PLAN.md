@@ -714,8 +714,9 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - DM1 done (see the commit). The contradictions it found with ARCHITECTURE.md, each a small slice (coordinator,
   overnight: the code follows the design and the user's rulings):
-  - DM2: the Strata prepare's Shadow takes its model profile's id (`strata_prepare.rs` `write_profile`, pinned by
-    `s8d3_18`); it draws its own id, as the add does (user 2026-12-15: ids unique on the node).
+  - DM2 done (see the commit); its reviewer's notes left: fe/src/PrepareDone.tsx's fallback label reads the
+    entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`
+    `place_of` not checked against Shadows with their own ids.
   - DM3: the server profile rename refuses an id both folders hold (`server_profile_home`); llama.cpp's folder wins,
     as every other lookup (ARCHITECTURE (8) decision 1).
   - DM4: an instance create checks labels in its own engine's record only (`create_named`); it checks both, as

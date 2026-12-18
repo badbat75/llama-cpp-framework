@@ -590,7 +590,6 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     instance_profile: Option<&str>,
     keys: &[(String, String)],
 ) -> Result<(String, Option<(String, String)>), ManagerError> {
-    use pai_core::ini::text::section_text;
     // A poisoned lock is taken over: it guards no data of its own.
     let _writing = this.writing.lock().unwrap_or_else(|e| e.into_inner());
     let all = this.judge_strata_model_profile(name, keys)?;
@@ -603,24 +602,29 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
             return Err(one_value_refusal("strata-instance-profile-unknown", ip));
         }
     }
-    let taken_shadow = |id: &str| {
-        instance_profile.is_some_and(|ip| section_text(&before, &format!("{ip}/{id}")).is_some())
+    let id = this.draw_model_profile_id_also(|_| false)?;
+    // The Shadow draws its own id, apart from every model profile and Shadow id of both engines
+    // and the new profile's; its section is `<profile>/<shadow id>` and its `same-as` the model.
+    // Its name is the job's `name`, else the first free `<name>_cp01` to `_cp99` among the
+    // profile's Shadow names (judged under this `writing` hold), else the Shadow's own drawn id: the job never
+    // fails on a name (SD107).
+    let shadow = match instance_profile {
+        Some(ip) => {
+            let shadow_id = this.draw_model_profile_id_also(|taken| taken == id)?;
+            let taken = profile_shadow_names(&before, ip, None);
+            let shadow_name = pai_core::instance_profiles::shadow_name_candidates(name)
+                .find(|candidate| {
+                    pai_core::profile_ids::check_names_unique(candidate, &taken).is_ok()
+                })
+                .unwrap_or_else(|| shadow_id.clone());
+            Some((
+                format!("{ip}/{shadow_id}"),
+                shadow_text(&before, ip, &shadow_id, &id, &shadow_name, Engine::Strata),
+                shadow_name,
+            ))
+        }
+        None => None,
     };
-    let id = this.draw_model_profile_id_also(taken_shadow)?;
-    // The Shadow's section is `<profile>/<id>` and its `same-as` the model. Its name is the job's
-    // `name`, else the first free `<name>_cp01` to `_cp99` among the profile's Shadow names (judged
-    // under this `writing` hold), else the drawn id: the job never fails on a name (SD107).
-    let shadow = instance_profile.map(|ip| {
-        let taken = profile_shadow_names(&before, ip, None);
-        let shadow_name = pai_core::instance_profiles::shadow_name_candidates(name)
-            .find(|candidate| pai_core::profile_ids::check_names_unique(candidate, &taken).is_ok())
-            .unwrap_or_else(|| id.clone());
-        (
-            format!("{ip}/{id}"),
-            shadow_text(&before, ip, &id, &id, &shadow_name, Engine::Strata),
-            shadow_name,
-        )
-    });
     // The profile goes first, so a crash between the writes leaves at most an orphan profile, never
     // a Shadow naming a missing one. A write that fails puts Strata's models pool back to its text
     // before the job; a pool that cannot be put back fails the job as a rollback failure, its error

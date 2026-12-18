@@ -117,9 +117,8 @@ profile or created instance id reads both engines' folders (S7m decision 2, S6c)
 So a Shadow id the add or copy draws never equals a model profile id, an instance profile id or another
 Shadow's id, which is the user's ruling of 2026-12-15 ("unique on the node"); a model profile id never
 equals an instance profile or Shadow id, nor an instance profile id a model profile id (checked by both
-draws). **Not met by the Strata prepare** (S8d3, `strata_prepare.rs` `write_profile`; pinned by
-`tests/s8d3_strata_prepare.rs` `s8d3_18`): the Shadow it adds takes the model profile's own id, so in
-Strata's pool that Shadow id equals its `same-as`. Not checked: a server profile or instance id equal to
+draws). The Strata prepare's Shadow draws its own id the same way, skipping the new model profile's
+(DM2, `strata_prepare.rs` `write_profile`, `tests/s8d3_strata_prepare.rs` `s8d3_18`). Not checked: a server profile or instance id equal to
 any profile id, and an M8 re-key's id equal to a Strata instance id. No file or reader confuses them (each
 sits in its own file or header shape), so a clash only makes a log line name two things; at 2^32 values
 it is rare.
@@ -430,8 +429,8 @@ silently by the reader.
    the `strata` package ships none. The one instance file not the manager's is Strata's render
    `run@<id>.json`, written by `run-instance strata` as `private-ai` in the instance's runtime folder.
 2. **Ids follow section 1.** Each draw skips the ids listed there, in both engines' folders; a Shadow
-   id is none of a model profile's, an instance profile's or another Shadow's, except the Shadow a
-   Strata prepare adds, which takes its model profile's id (section 1, not met). A generated id is 8
+   id is none of a model profile's, an instance profile's or another Shadow's, the Shadow a Strata
+   prepare adds included. A generated id is 8
    lowercase hex digits.
 3. **Names are unique** ignoring case: per kind per engine for profiles, on the node for instance
    labels (judged in both records by a rename, in the create's own record by a create), per instance

@@ -1251,11 +1251,19 @@ pub(crate) fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
     let id = row.profile.clone().expect("a done row names its profile");
-    assert_eq!(
-        row.shadow.as_deref(),
-        Some(format!("{IP}/{id}").as_str()),
-        "the row names the Shadow entry the job added"
+    let entry = row.shadow.clone().expect("a done row names its Shadow");
+    let shadow_id = entry
+        .strip_prefix(&format!("{IP}/"))
+        .expect("the row names an entry of the instance profile")
+        .to_string();
+    assert!(
+        shadow_id.len() == 8
+            && shadow_id
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "the Shadow has its own 8 lowercase hex digit id: {shadow_id}"
     );
+    assert_ne!(shadow_id, id, "the Shadow's id is not the model profile's");
     assert!(
         id.len() == 8
             && id
@@ -1283,8 +1291,21 @@ pub(crate) fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {
     let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
     let shadow = instances
         .iter()
-        .find(|s| s.id == format!("{IP}/{id}"))
+        .find(|s| s.id == entry)
         .expect("the Shadow of the instance profile");
+    assert_eq!(
+        shadow.keys.get("same-as").map(String::as_str),
+        Some(id.as_str()),
+        "the Shadow's same-as is the model profile's id"
+    );
+    // No other section of Strata's two files carries the Shadow's id.
+    for file in ["models.ini", "instance-profiles.ini"] {
+        let elsewhere = pai_core::ini::read_all(&fx.strata_dir().join(file))
+            .into_iter()
+            .filter(|s| s.id != entry && s.id != id)
+            .any(|s| s.id.rsplit('/').next() == Some(shadow_id.as_str()));
+        assert!(!elsewhere, "{file} holds the Shadow id elsewhere");
+    }
     assert_ne!(
         shadow.keys.get("enabled").map(String::as_str),
         Some("false"),
@@ -1350,11 +1371,11 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
-    let id = row.profile.expect("the profile");
+    let entry = row.shadow.expect("the row names its Shadow");
     let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
     let shadow = instances
         .iter()
-        .find(|s| s.id == format!("{IP}/{id}"))
+        .find(|s| s.id == entry)
         .expect("the new Shadow");
     assert_eq!(
         shadow.keys.get("enabled").map(String::as_str),
@@ -1487,10 +1508,17 @@ pub(crate) fn s8d3_24_dbus_row_names_the_shadow() {
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
     let id = row.profile.expect("the profile");
-    assert_eq!(
-        row.shadow.as_deref(),
-        Some(format!("{IP}/{id}").as_str()),
-        "the row names the Shadow entry"
+    let entry = row.shadow.expect("the row names its Shadow");
+    let shadow_id = entry
+        .strip_prefix(&format!("{IP}/"))
+        .expect("an entry of the instance profile");
+    assert!(
+        shadow_id.len() == 8
+            && shadow_id
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && shadow_id != id,
+        "the row names the Shadow by its own id, not the model's: {entry}"
     );
 }
 
@@ -1716,11 +1744,11 @@ pub(crate) fn sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_na
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
-    let id = row.profile.clone().expect("a done row names its profile");
+    let entry = row.shadow.clone().expect("a done row names its Shadow");
     let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
     let shadow = instances
         .iter()
-        .find(|s| s.id == format!("{IP}/{id}"))
+        .find(|s| s.id == entry)
         .expect("the Shadow of the instance profile");
     assert_eq!(
         shadow.keys.get("display-name").map(String::as_str),
@@ -1795,7 +1823,9 @@ pub(crate) fn sd107_4_the_dbus_client_reads_the_shadow_name() {
 /// a section `[<IP>/e<n>]`, then prepares `NAME` into `IP` and answers the written Shadow's
 /// `display-name` and the row's `shadow_name`.
 #[cfg(unix)]
-fn prepare_beside_shadows_named(names: &[String]) -> (Option<String>, Option<String>, String) {
+fn prepare_beside_shadows_named(
+    names: &[String],
+) -> (Option<String>, Option<String>, (String, String)) {
     let mut pool = format!("[{IP}]\n");
     for (n, name) in names.iter().enumerate() {
         pool.push_str(&format!(
@@ -1807,7 +1837,9 @@ fn prepare_beside_shadows_named(names: &[String]) -> (Option<String>, Option<Str
 
 /// [`prepare_beside_shadows_named`] over the instance profile pool text `pool` as it stands.
 #[cfg(unix)]
-fn prepare_over_instance_profiles(pool: &str) -> (Option<String>, Option<String>, String) {
+fn prepare_over_instance_profiles(
+    pool: &str,
+) -> (Option<String>, Option<String>, (String, String)) {
     let fx = setup();
     std::fs::write(
         fx.strata_dir().join("models.ini"),
@@ -1826,15 +1858,17 @@ fn prepare_over_instance_profiles(pool: &str) -> (Option<String>, Option<String>
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
     let id = row.profile.clone().expect("the profile");
+    let entry = row.shadow.clone().expect("the row names its Shadow");
     let instances = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"));
     let written = instances
         .iter()
-        .find(|s| s.id == format!("{IP}/{id}"))
+        .find(|s| s.id == entry)
         .expect("the new Shadow")
         .keys
         .get("display-name")
         .cloned();
-    (written, row.shadow_name, id)
+    let shadow_id = entry.rsplit('/').next().unwrap_or_default().to_string();
+    (written, row.shadow_name, (id, shadow_id))
 }
 
 /// SD107.5: an instance profile already holding a Shadow named like the job gets the first free
@@ -1861,13 +1895,18 @@ pub(crate) fn sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix() {
 pub(crate) fn sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id() {
     let names: Vec<String> = pai_core::instance_profiles::shadow_name_candidates(NAME).collect();
     assert_eq!(names.len(), 100, "SD107 control: the hundred candidates");
-    let (written, named, id) = prepare_beside_shadows_named(&names);
+    let (written, named, (model_id, shadow_id)) = prepare_beside_shadows_named(&names);
+    assert_ne!(shadow_id, model_id, "the Shadow has its own id");
     assert_eq!(
         written.as_deref(),
-        Some(id.as_str()),
-        "SD107: the drawn id is the name"
+        Some(shadow_id.as_str()),
+        "SD107: the Shadow's own drawn id is the name"
     );
-    assert_eq!(named.as_deref(), Some(id.as_str()), "SD107: the row's name");
+    assert_eq!(
+        named.as_deref(),
+        Some(shadow_id.as_str()),
+        "SD107: the row's name"
+    );
 }
 
 /// SD107.7: a taken name that differs only in letter case (`SWIFT-QWEN4` for the job `swift-qwen4`)
