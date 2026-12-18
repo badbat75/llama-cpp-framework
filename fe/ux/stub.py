@@ -895,6 +895,12 @@ def strata_entry_doc(cfg):
         values = dict(values, **STRATA_SPLIT_VALUES[STATE["stratasplit"]])
         if not values.get("gpu"):
             values.pop("gpu", None)
+    # Brief 108c: `stratacfg=nokv` is `one` with no `kv` key (the KV cache format's Default box ticked).
+    if STATE["stratacfg"] == "nokv":
+        values.pop("kv", None)
+    # `stratacfg=badkv` is `one` with a kv the select does not list (the extra last option, DB108c.1).
+    if STATE["stratacfg"] == "badkv":
+        values["kv"] = "int4"
     return {
         "profile": "strata-ip",
         "server": "strata-edge",

@@ -10,7 +10,7 @@ import { useId } from 'react'
 import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
-import { DefaultBoxField, useFieldsOff } from './Field.tsx'
+import { DefaultBoxField, DefaultBoxSelect, useFieldsOff } from './Field.tsx'
 import type { ModelFacts } from './api.ts'
 import type { GpuProbe } from './GpuSplit.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
@@ -21,7 +21,6 @@ import {
   evenSplit,
   layerCount,
 } from './StrataPlacement.tsx'
-import { TextRow } from './StrataModelForm.tsx'
 import { SelectRow } from './StrataServerForm.tsx'
 import { t } from './strings.ts'
 
@@ -48,12 +47,15 @@ export const STRATA_CARDS = Object.keys(CARD_ROWS)
 /** Every row of the page, in card order. */
 export const STRATA_ROWS: string[] = Object.values(CARD_ROWS).flat()
 
-/** The rows with a Default box and a number (98d.2): unticked, their text is sent. */
+/** The rows with a Default box (98d.2, 108c): unticked, their text is sent. */
 const NUMBER_ROWS = [
   'layer-split',
   'replicas',
   'expert-cache',
   'max-context',
+  'kv',
+  'prefill',
+  'mmap-experts',
   'vram-reserve-mib',
   'conversation-cache-mib',
   'conversation-cache-slots',
@@ -61,9 +63,16 @@ const NUMBER_ROWS = [
   'adapt-swaps',
 ]
 
-/** What a row shows when the file has no key for it: the engine's default word
- * (the KV cache format's int8, the Picture reader's off); any other is ''. */
-const SHOWN_DEFAULT: Record<string, string> = { kv: 'int8', vision: 'off' }
+/** What a row shows when the file has no key for it: the Picture reader's off;
+ * any other is ''. */
+const SHOWN_DEFAULT: Record<string, string> = { vision: 'off' }
+
+/** The engine's own default of a select row behind a Default box (108c): what
+ * the select shows while ticked, and holds when unticked with no text. */
+const SELECT_DEFAULT: Record<string, string> = {
+  kv: 'fp16',
+  'mmap-experts': 'false',
+}
 
 /** The card a row sits on: a focus move opens it first (23 K.6). */
 export function strataCardOf(key: string): string | undefined {
@@ -115,7 +124,9 @@ function sendOf(
 ): string | null {
   if (NUMBER_ROWS.includes(key)) {
     const b = boxed[key]
-    return b === undefined || b.ticked ? null : b.text.trim() || null
+    return b === undefined || b.ticked
+      ? null
+      : b.text.trim() || SELECT_DEFAULT[key] || null
   }
   const shown = shownOf(key, values).trim()
   // The Picture reader's default is off, which the file leaves out (98d.3).
@@ -133,7 +144,11 @@ export function strataChanged(
   const out: Record<string, string | null> = {}
   for (const key of STRATA_ROWS) {
     const sent = sendOf(key, draft, boxed)
-    if (sent !== sendOf(key, loaded, loadedBoxed)) out[key] = sent
+    // An unticked text box left empty is a change from a key the file lacks
+    // (108b): it marks the field and sends the key's removal.
+    const flipped =
+      key === 'prefill' && boxed[key]?.ticked !== loadedBoxed[key]?.ticked
+    if (flipped || sent !== sendOf(key, loaded, loadedBoxed)) out[key] = sent
   }
   return out
 }
@@ -181,24 +196,6 @@ export default function StrataEntryCards({
   const off = useFieldsOff(undefined)
   const box = (key: string): Boxed => boxed[key] ?? boxedFrom(undefined)
 
-  const textRow = (
-    key: string,
-    label: string,
-    hint: string,
-    placeholder: string,
-  ) => (
-    <TextRow
-      id={fieldId(key)}
-      label={label}
-      hint={hint}
-      error={errors[key]}
-      changed={key in changes}
-      value={shownOf(key, values)}
-      placeholder={placeholder}
-      onChange={(value) => onEdit(key, value)}
-    />
-  )
-
   const selectRow = (
     key: string,
     label: string,
@@ -216,6 +213,29 @@ export default function StrataEntryCards({
       options={options}
       onChange={(value) => onEdit(key, value)}
       disabled={off || disabled}
+    />
+  )
+
+  const boxedSelect = (
+    key: string,
+    label: string,
+    hint: string,
+    options: { value: string; text: string }[],
+  ) => (
+    <DefaultBoxSelect
+      id={fieldId(key)}
+      label={label}
+      hint={hint}
+      error={errors[key]}
+      changed={key in changes}
+      box={t('field-default')}
+      ticked={box(key).ticked}
+      value={box(key).text || SELECT_DEFAULT[key]!}
+      known={SELECT_DEFAULT[key]}
+      options={options}
+      disabled={off || undefined}
+      onTick={(ticked) => onTick(key, ticked)}
+      onChange={(text) => onBoxText(key, text)}
     />
   )
 
@@ -309,19 +329,25 @@ export default function StrataEntryCards({
           t('strata-entry-context-hint'),
           'tokens',
         )}
-        {selectRow('kv', t('strata-entry-kv'), t('strata-entry-kv-hint'), [
-          { value: '', text: t('option-default') },
+        {boxedSelect('kv', t('strata-entry-kv'), t('strata-entry-kv-hint'), [
           { value: 'int8', text: 'int8' },
           { value: 'q4_0', text: 'q4_0' },
           { value: 'k8v4', text: 'k8v4' },
           { value: 'fp16', text: 'fp16' },
         ])}
-        {textRow(
-          'prefill',
-          t('strata-entry-prefill'),
-          t('strata-entry-prefill-hint'),
-          'auto',
-        )}
+        <DefaultBoxField
+          id={fieldId('prefill')}
+          label={t('strata-entry-prefill')}
+          hint={t('strata-entry-prefill-hint')}
+          error={errors.prefill}
+          changed={'prefill' in changes}
+          box={t('field-default')}
+          ticked={box('prefill').ticked}
+          text={boxText(box('prefill'))}
+          narrow
+          onTick={(ticked) => onTick('prefill', ticked)}
+          onText={(text) => onBoxText('prefill', text)}
+        />
         <DefaultBoxField
           id={fieldId('expert-cache')}
           label={t('strata-entry-expert-cache')}
@@ -373,12 +399,11 @@ export default function StrataEntryCards({
           t('strata-entry-conv-slots'),
           t('strata-entry-conv-slots-hint'),
         )}
-        {selectRow(
+        {boxedSelect(
           'mmap-experts',
           t('strata-entry-mmap'),
           t('strata-entry-mmap-hint'),
           [
-            { value: '', text: t('option-default') },
             { value: 'true', text: t('option-on') },
             { value: 'false', text: t('option-off') },
           ],

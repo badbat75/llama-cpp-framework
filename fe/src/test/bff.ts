@@ -72,6 +72,7 @@ export const EN: Record<string, string> = {
   'strata-model-incomplete':
     'This model profile cannot start an instance until its pack and its model file are named.',
   'strata-model-shape': 'Shape',
+  'strata-model-shape-general': 'general',
   'strata-model-shape-hint':
     'Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine.\nKey: shape',
   'strata-model-arch': 'Architecture',

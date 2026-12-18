@@ -480,6 +480,7 @@ export function DefaultBoxField({
   text,
   numeric = false,
   decimal = false,
+  narrow = false,
   unit,
   range,
   disabled: disabledProp,
@@ -496,6 +497,8 @@ export function DefaultBoxField({
   numeric?: boolean
   /** A decimal keyboard (a fraction). */
   decimal?: boolean
+  /** The number width without the numeric keyboard (a text that may be a word). */
+  narrow?: boolean
   unit?: string
   /** Omitted: the field has no slider. */
   range?: FieldRange
@@ -576,7 +579,7 @@ export function DefaultBoxField({
       <input
         id={`${id}-control`}
         type="text"
-        className={numeric ? 'number' : 'mono'}
+        className={numeric || narrow ? 'number' : 'mono'}
         inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
         aria-labelledby={`${id}-label`}
         value={text}
@@ -656,6 +659,12 @@ export function DefaultBoxSelect({
   const disabled = useFieldsOff(disabledProp)
   const shown = ticked ? (known ?? '') : value
   const noteShown = ticked ? note : undefined
+  // A value the file holds that no option names stays visible, as written, as
+  // the last option (DESIGN "Select").
+  const listed =
+    ticked || value === '' || options.some((o) => o.value === value)
+      ? options
+      : [...options, { value, text: value }]
   return (
     <GroupField
       id={id}
@@ -697,7 +706,7 @@ export function DefaultBoxSelect({
         })}
       >
         {ticked && known === undefined && <option value=""></option>}
-        {options.map((o) => (
+        {listed.map((o) => (
           <option key={o.value} value={o.value}>
             {o.text}
           </option>

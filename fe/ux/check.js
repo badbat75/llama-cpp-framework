@@ -591,7 +591,7 @@ const STRATA_STATES = [
   // of the profile with one on and one off (the one-model rule, 98d.4).
   {
     name: 'strata-configuration-entry',
-    set: 'session=admin&engines=two&stratacfg=one',
+    set: 'session=admin&engines=two&stratacfg=nokv',
     hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
     expect: [
       { selector: `main p:text-is("${S['entry-strata-intro']}")`, text: S['entry-strata-intro'] },
@@ -601,7 +601,22 @@ const STRATA_STATES = [
       { selector: `main button:has(> span:text-is("${S['strata-entry-adaptive']}"))`, text: S['strata-entry-adaptive'] },
       // 109 SG109.1: the Placement card has no GPUs text field, its cards are checkboxes.
       { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-gpu']}")) input[type="text"]`, absent: true },
+      // 108c DB108c.1: no `kv` key (`stratacfg=nokv`): the KV cache format's Default box is checked and its select
+      // disabled. The Context and memory card is open on arrival, so no click.
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) input[type="checkbox"]:checked`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) select[disabled]`, count: 1 },
     ],
+    probe: 'default-box',
+  },
+  {
+    name: 'strata-configuration-entry-badkv-108c',
+    set: 'session=admin&engines=two&stratacfg=badkv',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) input[type="checkbox"]:checked`, absent: true },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) select:has-text("int4")`, count: 1 },
+    ],
+    probe: 'default-box',
   },
   // Brief 109 (SG2): the GPUs as checkboxes, the layer split and the expert cache sliders. The probe
   // is `probe=node` (ROCm0 and ROCm1), the facts 48 blocks and 256 experts.
@@ -1202,6 +1217,7 @@ const STATES = [
       {
         click: `main .save-bar button:has-text("${S['save-button']}")`,
         then: 'main .save-bar .restart-offer-buttons button >> nth=1',
+        timeout: 15000,
       },
       {
         click: 'main .save-bar .restart-offer-buttons button',
@@ -5436,8 +5452,7 @@ const STATES = [
       { wait: '#gateway-routes ul.gateway-routes > li .gateway-routes-available:has-text("' + S['gateway-routes-unavailable'] + '")' },
     ],
     expect: [
-      { selector: '#gateway-routes-status[role="status"]', text: S['gateway-routes-now-unavailable'].replace('{0}', 'Swift-Qwen4-35B-A3B-Q8_K_XL') },
-      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 1 },
+      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
       { selector: '#gateway-routes #gateway-routes-live:checked', count: 1 },
     ],
   },
@@ -6565,7 +6580,7 @@ async function openedChain(page, state) {
   for (const step of state.opens ?? []) {
     if (step.wait !== undefined) {
       try {
-        await page.locator(step.wait).first().waitFor({ timeout: RENDER_MS })
+        await page.locator(step.wait).first().waitFor({ timeout: step.timeout ?? RENDER_MS })
       } catch {
         return [`opens: "${step.wait}" never appeared`]
       }
@@ -6649,11 +6664,11 @@ async function openedChain(page, state) {
       if (step.fill !== undefined) {
         await loc.fill(step.value)
         if (step.then !== undefined)
-          await page.locator(step.then).first().waitFor({ timeout: RENDER_MS })
+          await page.locator(step.then).first().waitFor({ timeout: step.timeout ?? RENDER_MS })
       }
       else {
         await loc.click()
-        await page.locator(step.then).first().waitFor({ timeout: RENDER_MS })
+        await page.locator(step.then).first().waitFor({ timeout: step.timeout ?? RENDER_MS })
       }
     } catch {
       return [

@@ -12,12 +12,13 @@ import Card from './Card.tsx'
 import { useCardMemory, type CardMemory } from './CardControls.tsx'
 import {
   DefaultBoxField,
+  DefaultBoxSelect,
   FieldsOff,
   GroupField,
   useFieldsOff,
 } from './Field.tsx'
 import { DiscardDialog } from './Dialog.tsx'
-import { SelectRow, described } from './StrataServerForm.tsx'
+import { described } from './StrataServerForm.tsx'
 import { FrozenDelete, sendSave } from './serverSave.tsx'
 import { DECIMAL_TEXT, decimalText } from './ModelProfileCards.tsx'
 import { Icon } from './Icon.tsx'
@@ -51,7 +52,6 @@ export type StrataModelDoc = {
 
 /** The text rows: a path, a name or a text, '' is the row's default (absent). */
 const TEXT_KEYS = [
-  'shape',
   'arch',
   'pack',
   'native',
@@ -65,8 +65,10 @@ const TEXT_KEYS = [
   'reasoning-effort',
 ] as const
 
-/** The numeric rows, each a default box beside its text (98c.6). */
+/** The rows with a default box beside their text (98c.6); Shape (108c) is a
+ * select behind its box, its text one of `SHAPES`. */
 const NUMBER_KEYS = [
+  'shape',
   'spec',
   'spec-min-p',
   'temperature',
@@ -76,6 +78,9 @@ const NUMBER_KEYS = [
   'presence-penalty',
   'repetition-penalty',
 ] as const
+
+/** The Shapes the select lists, and the one an untick from no key shows. */
+const SHAPES = ['q4_lite', 'hy4', 'inkling2']
 
 type TextKey = (typeof TEXT_KEYS)[number]
 type NumberKey = (typeof NUMBER_KEYS)[number]
@@ -381,6 +386,11 @@ export default function StrataModelForm({
     edit(key, { ...draft[key], ticked })
   const text = (key: NumberKey) => (value: string) =>
     edit(key, { ...draft[key], text: value })
+  const tickShape = (ticked: boolean) =>
+    edit('shape', {
+      ticked,
+      text: !ticked && draft.shape.text === '' ? SHAPES[0]! : draft.shape.text,
+    })
 
   function discard() {
     if (!dirty || saving.current) return
@@ -511,21 +521,26 @@ export default function StrataModelForm({
         onToggle={() => cards.toggle('strata-model-files')}
         bodyId={`${fid}-files`}
       >
-        <SelectRow
+        <DefaultBoxSelect
           id={`${fid}-shape`}
           label={t('strata-model-shape')}
           hint={t('strata-model-shape-hint')}
           error={errors.shape}
           changed={isChanged('shape')}
-          value={v.shape}
+          box={t('field-default')}
+          ticked={v.shape.ticked}
+          value={v.shape.text}
           options={[
-            { value: '', text: t('option-default') },
-            { value: 'q4_lite', text: 'q4_lite' },
-            { value: 'hy4', text: 'hy4' },
-            { value: 'inkling2', text: 'inkling2' },
+            // Display only while ticked: the general engine, never sent.
+            ...(v.shape.ticked
+              ? [{ value: '', text: t('strata-model-shape-general') }]
+              : []),
+            ...SHAPES.map((value) => ({ value, text: value })),
           ]}
-          onChange={(value) => edit('shape', value)}
+          known=""
           disabled={frozen}
+          onTick={tickShape}
+          onChange={text('shape')}
         />
         <TextRow
           id={`${fid}-arch`}

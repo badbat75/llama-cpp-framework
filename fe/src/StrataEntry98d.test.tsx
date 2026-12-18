@@ -389,10 +389,11 @@ test('98 98d.2: a row shows the value the file has, as the file spells it', asyn
   expect(textOf(main, 'max-context').value).toBe('8192')
 })
 
-test('98 98d.2: an absent KV cache format reads int8, the default', async () => {
+test('98 98d.2: an absent KV cache format reads fp16, the engine default, its box ticked (108c)', async () => {
   const { main } = await strata(strataEntry({}))
   openCard(main, CARDS[1])
-  expect(selectedText(selectOf(main, 'kv'))).toBe('int8')
+  expect(boxOf(main, 'kv').checked).toBe(true)
+  expect(selectedText(selectOf(main, 'kv'))).toBe('fp16')
 })
 
 test('98 98d.2: an absent max-context reads as the default: its box ticked', async () => {
@@ -496,6 +497,7 @@ test('98 98d.2: a 422 not-one-of on Read experts from the file shows its text un
       }),
   })
   openCard(main, CARDS[1])
+  untickRow(main, 'mmap-experts')
   choose(selectOf(main, 'mmap-experts'), en('option-on'))
   fireEvent.click(saveButton(main))
   const text = en('api-not-one-of', 'mmap-experts', 'maybe', 'on, off')

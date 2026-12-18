@@ -183,13 +183,6 @@ function untickRow(main: HTMLElement, key: RowKey) {
   if (box.checked) fireEvent.click(box)
 }
 
-/** Chooses the option of a select whose text is the words of `key`. */
-function choose(select: HTMLSelectElement, key: string) {
-  const option = [...select.options].find((o) => o.textContent === en(key))
-  expect(option, `the option ${key}`).toBeDefined()
-  fireEvent.change(select, { target: { value: option!.value } })
-}
-
 /** The text of a select's selected option. */
 function selectedText(select: HTMLSelectElement): string {
   return select.options[select.selectedIndex]?.textContent ?? ''
@@ -310,14 +303,15 @@ test('98 98c.1: a llama.cpp model profile keeps its page: the Assets card is dra
 
 // ── 98c.2: the read and the save ────────────────────────────────────────
 
-test('98 98c.2: a row shows the value the file has: the path as written, Shape absent reads "default"', async () => {
+test('98 98c.2: a row shows the value the file has: the path as written, Shape absent is its box ticked (108c)', async () => {
   const { main } = await strata(
     strataDoc({ ...BASE_VALUES, arch: 'qwen35moe' }),
   )
   expect(textOf(main, 'strata-model-arch').value).toBe('qwen35moe')
   expect(textOf(main, 'strata-model-pack').value).toBe(BASE_VALUES.pack)
+  expect(boxOf(main, 'strata-model-shape').checked).toBe(true)
   expect(selectedText(selectOf(main, 'strata-model-shape'))).toBe(
-    en('option-default'),
+    en('strata-model-shape-general'),
   )
 })
 
@@ -343,7 +337,7 @@ test('98 98c.2: a Shape put back to default sends null for its key', async () =>
   const { bff, main } = await strata(
     strataDoc({ ...BASE_VALUES, shape: 'q4_lite' }),
   )
-  choose(selectOf(main, 'strata-model-shape'), 'option-default')
+  fireEvent.click(boxOf(main, 'strata-model-shape'))
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   const body = saves(bff)[0]!.body as { values: Record<string, unknown> }
