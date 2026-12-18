@@ -160,7 +160,12 @@ in that engine's terms, and that engine's render joins it with the neutral profi
 it first: the neutral vocabulary, the mapping per engine, what happens to a key one engine lacks, and the migration of
 today's `models.ini`.
 
-- Done when: the design is accepted and built, today's profiles migrate with an unchanged llama-server render.
+- The user's rulings (2026-12-18, on the architect's first design): ONE model profile serves both engines (a
+  neutral record plus a section per engine, the architect's option B, not two pools with shared names); the neutral
+  spelling `temperature`, `repetition-penalty`; a save naming `temp` or `repeat-penalty` is refused naming the new
+  key; neutral names on macOS too (a translation step before llama-server starts there). The architect redesigns
+  on B (ARCHITECTURE.md "Engine-neutral model profiles").
+- Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
 
