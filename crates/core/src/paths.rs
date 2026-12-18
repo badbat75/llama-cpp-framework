@@ -1252,6 +1252,34 @@ pub fn strata_install_dir() -> Option<PathBuf> {
     }
 }
 
+/// The list of architectures the installed llama.cpp supports (LA2).
+///
+/// Under the redirect `<data root>/llama-share/architectures.txt`, else
+/// [`llama_architectures_file_in`] of llama.cpp's install folder ([`engine_install_dir`]).
+pub fn llama_architectures_file() -> Option<PathBuf> {
+    if let Some(p) = data_root_override() {
+        return Some(p.join("llama-share").join("architectures.txt"));
+    }
+    llama_architectures_file_in(engine_install_dir().as_deref())
+}
+
+/// The list's real path for a given llama.cpp install folder (LA2): on Linux the engine's
+/// shared file `/usr/share/private-ai/llama.cpp/architectures.txt`, whatever the folder;
+/// elsewhere `share/architectures.txt` under the folder, `None` without an engine.
+pub fn llama_architectures_file_in(engine_install_dir: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = engine_install_dir;
+        Some(PathBuf::from(
+            "/usr/share/private-ai/llama.cpp/architectures.txt",
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        engine_install_dir.map(|dir| dir.join("share").join("architectures.txt"))
+    }
+}
+
 /// The render `run-instance strata <id>` writes at start (`ARCHITECTURE.md`, "S6 decisions" 2):
 /// `/run/strata-<id>/run@<id>.json` on Linux, under the redirect `<data root>/strata-run/<id>/`.
 pub fn strata_run_config(id: &str) -> PathBuf {

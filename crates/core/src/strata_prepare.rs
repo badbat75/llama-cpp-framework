@@ -44,6 +44,8 @@ const RESERVED: [&str; 8] = [
 pub struct ScanAnswer {
     pub builds: Vec<ScanBuild>,
     pub problems: Vec<String>,
+    /// The titles of Strata's catalog, as the scan lists them (CA1).
+    pub catalog: Vec<String>,
 }
 
 /// One build the scan found.
@@ -143,7 +145,29 @@ pub fn parse_scan(text: &str) -> Result<ScanAnswer, Refusal> {
             })
             .ok_or_else(|| refusal("strata-scan-failed"))?,
     };
-    Ok(ScanAnswer { builds, problems })
+    Ok(ScanAnswer {
+        builds,
+        problems,
+        catalog: catalog_titles(&value),
+    })
+}
+
+/// The titles of the top-level `catalog` array, in order; any other shape is an empty list
+/// (the catalog is advice, never a reason to fail the scan).
+fn catalog_titles(value: &Value) -> Vec<String> {
+    value
+        .get("catalog")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| text_of(item, "title"))
+                .collect::<Option<Vec<String>>>()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|title| !title.trim().is_empty())
+        .collect()
 }
 
 fn refusal(key: &'static str) -> Refusal {

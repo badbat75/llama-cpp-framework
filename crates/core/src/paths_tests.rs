@@ -1,6 +1,7 @@
 use super::{
-    installed_share_candidates, installed_share_dir, llama_bin_from, llama_bin_with_engine,
-    macos_engine_install_dir, newest_version, valid_instance_id, windows_machine_dirs,
+    installed_share_candidates, installed_share_dir, llama_architectures_file_in, llama_bin_from,
+    llama_bin_with_engine, macos_engine_install_dir, newest_version, valid_instance_id,
+    windows_machine_dirs,
 };
 use std::path::{Path, PathBuf};
 
@@ -610,4 +611,30 @@ fn instance_cache_dir_is_a_fixed_folder_under_the_machine_data_root() {
         Some(program_data.join("private-ai").as_path()),
         "the parent is the machine data root (SYSTEM and Administrators only)"
     );
+}
+
+/// LA2: on Linux the list is the engine's shared file, whatever the install folder says.
+#[cfg(target_os = "linux")]
+#[test]
+fn la2_the_linux_list_is_in_the_engines_share_folder() {
+    let want = Some(PathBuf::from(
+        "/usr/share/private-ai/llama.cpp/architectures.txt",
+    ));
+    assert_eq!(llama_architectures_file_in(None), want);
+    assert_eq!(llama_architectures_file_in(Some(Path::new("/x"))), want);
+}
+
+/// LA2: elsewhere the list is `<install dir>/share/architectures.txt`, none without an engine.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn la2_the_list_is_under_the_install_folders_share() {
+    assert_eq!(
+        llama_architectures_file_in(Some(Path::new("/opt/llama.cpp"))),
+        Some(
+            Path::new("/opt/llama.cpp")
+                .join("share")
+                .join("architectures.txt")
+        )
+    );
+    assert_eq!(llama_architectures_file_in(None), None);
 }

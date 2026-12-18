@@ -110,6 +110,25 @@ pub fn instance_profile_engine(id: &str) -> std::io::Result<Engine> {
     )
 }
 
+/// Whether `arch` is in the installed llama.cpp's architecture list (LA2): one name
+/// per line. `None` when the list holds no name.
+pub fn architecture_known(list_text: &str, arch: &str) -> Option<bool> {
+    let names: Vec<&str> = list_text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    // A list with no name, a NUL or a name of several words is no list.
+    if names.is_empty()
+        || names
+            .iter()
+            .any(|n| n.contains('\0') || n.contains(char::is_whitespace))
+    {
+        return None;
+    }
+    Some(names.contains(&arch.trim()))
+}
+
 #[cfg(test)]
 #[path = "engine_tests.rs"]
 mod tests;

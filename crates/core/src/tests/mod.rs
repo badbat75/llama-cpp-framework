@@ -14,6 +14,7 @@
 use crate::isolated::isolated;
 
 mod gui_gone_lint;
+mod la2_architectures;
 mod node_models_dir;
 mod redirect_lint;
 mod s4_engines;
@@ -484,5 +485,13 @@ fn s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_
     isolated(
         "tests::s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_id",
         crate::tests::s7m1_engines::s7m1_l10_an_unreadable_llama_cpp_pool_is_an_error_even_when_strata_holds_the_id_e2e,
+    );
+}
+
+#[test]
+fn la2_architectures_file_under_the_redirect() {
+    isolated(
+        "tests::la2_architectures_file_under_the_redirect",
+        crate::tests::la2_architectures::la2_architectures_file_under_the_redirect_e2e,
     );
 }

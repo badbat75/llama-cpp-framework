@@ -715,3 +715,44 @@ fn s8d1_scan_wrong_typed_fields_fail_closed() {
         assert_eq!(err.key, "strata-scan-failed", "field: {case}");
     }
 }
+
+/// CA1: a top-level `catalog` of `{title, repo}` entries is read into the titles, in order.
+#[test]
+fn ca1_the_catalog_titles_are_read_in_order() {
+    let text = r#"{"builds":[],"catalog":[{"title":"Qwen4-35B-A3B","repo":"a/b"},{"title":"Gemma-4","repo":"c/d"}]}"#;
+    assert_eq!(
+        parse_scan(text).expect("parses").catalog,
+        ["Qwen4-35B-A3B", "Gemma-4"]
+    );
+}
+
+/// CA1: no `catalog`, a catalog of the wrong type, or malformed entries give an empty list and
+/// the scan still parses (`builds` stays read-closed). The control proves the builds still read.
+#[test]
+fn ca1_a_missing_or_malformed_catalog_is_empty_and_never_fails_the_scan() {
+    let control = parse_scan(SCAN_UNSLOTH).expect("parses");
+    assert_eq!(control.builds.len(), 1, "control: the builds read");
+    assert!(control.catalog.is_empty(), "absent: empty");
+    for catalog in [
+        r#""x""#,
+        "7",
+        "null",
+        r#"{"title":"a"}"#,
+        r#"[1,2]"#,
+        r#"[{"repo":"a/b"}]"#,
+        r#"[{"title":5}]"#,
+        r#"[{"title":"ok"},{"title":5}]"#,
+    ] {
+        let text = format!(r#"{{"builds":[],"catalog":{catalog}}}"#);
+        let answer = parse_scan(&text).unwrap_or_else(|_| panic!("{catalog}: the scan fails"));
+        assert!(answer.catalog.is_empty(), "{catalog}: {:?}", answer.catalog);
+    }
+}
+
+/// CA1: an entry whose title is empty or only blanks is dropped, the others kept in order.
+#[test]
+fn ca1_an_empty_or_blank_title_is_dropped_and_the_rest_kept() {
+    let text =
+        r#"{"builds":[],"catalog":[{"title":"A"},{"title":""},{"title":"  \t"},{"title":"B"}]}"#;
+    assert_eq!(parse_scan(text).expect("parses").catalog, ["A", "B"]);
+}

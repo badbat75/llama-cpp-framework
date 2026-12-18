@@ -106,6 +106,7 @@ fn one_build_missing_a_shard() -> ScanAnswer {
             ..ScanBuild::default()
         }],
         problems: Vec::new(),
+        catalog: Vec::new(),
     }
 }
 
@@ -788,6 +789,7 @@ async fn a_scan_build_carries_every_field_the_contract_names_in_camel_case() {
             }],
         }],
         problems: vec!["a problem".to_string()],
+        catalog: Vec::new(),
     };
     let app = app_for(Fixture {
         scan: Ok(scan),
