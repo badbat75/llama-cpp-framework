@@ -148,6 +148,24 @@ export const EN: Record<string, string> = {
     'This Strata model profile has no {0}, which its settings need.',
   'api-strata-shape-engine':
     'The shape {0} has no single engine program in the installed {1} build.',
+  'api-strata-shape-key':
+    'The shape {1} does not take the key {0}. Clear it, or choose another shape.',
+  'api-strata-kv-value':
+    'The shape {1} does not take kv = {0}. Choose one of its formats.',
+  'strata-model-tokenizer-hint-own':
+    "The tokenizer's folder. Required to start: the {0} program reads no pack, so it needs this folder named.\nKey: tokenizer",
+  'strata-model-incomplete-own':
+    'This model profile cannot start an instance until its model file and its tokenizer folder are named.',
+  'strata-model-pack-hint-shape':
+    "The folder of Strata's repacked weights. The {0} program reads no pack: clear it.\nKey: pack (flag --pack)",
+  'strata-shape-fewer':
+    'The {0} program takes fewer settings: only those are shown.',
+  'strata-shape-not-taken':
+    'The {0} program does not take this setting. Clear it before saving.',
+  'strata-shape-kv-not-taken':
+    'The {0} program does not take the format {1}. Choose one of its formats, or tick default.',
+  'strata-shape-unknown':
+    "The model profile could not be read, so this page cannot tell the model's shape: every setting is shown, and a start refuses those the shape does not take.",
   'api-strata-write-path':
     "{0} = `{1}` must be an absolute path with no .., inside the node's models folder or the instance's state folder.",
   'api-strata-sampling-out-of-range':

@@ -15,10 +15,17 @@ import {
   DefaultBoxSelect,
   FieldsOff,
   GroupField,
+  UnsetNote,
   useFieldsOff,
 } from './Field.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import { described } from './StrataServerForm.tsx'
+import {
+  shapeFewer,
+  shapeNamed,
+  shapeTakes,
+  useMarkedOpen,
+} from './strataShape.ts'
 import { FrozenDelete, sendSave } from './serverSave.tsx'
 import { DECIMAL_TEXT, decimalText } from './ModelProfileCards.tsx'
 import { Icon } from './Icon.tsx'
@@ -90,6 +97,18 @@ type Key = TextKey | NumberKey
 type Draft = Record<TextKey, string> & Record<NumberKey, Boxed>
 
 const KEYS: Key[] = [...TEXT_KEYS, ...NUMBER_KEYS]
+
+/** The rows a shape may refuse, in page order (SH2c.8). */
+const SHAPE_ORDER: Key[] = [
+  'pack',
+  'ple-gguf',
+  'native-dense-gguf',
+  'mtp',
+  'expert-profile',
+  'expert-profile-save',
+  'spec',
+  'spec-min-p',
+]
 
 /** The whole-number rows and their range (98c.6): the refusal names the range,
  * a row with no `max` names its minimum alone. */
@@ -184,6 +203,10 @@ const REFUSALS: RefusalTable = {
         return t('api-strata-model-key-missing', ...args)
       case 'strata-shape-engine':
         return t('api-strata-shape-engine', ...args)
+      case 'strata-shape-key':
+        return t('api-strata-shape-key', ...args)
+      case 'strata-kv-value':
+        return t('api-strata-kv-value', ...args)
       case 'strata-write-path':
         return t('api-strata-write-path', ...args)
       case 'strata-sampling-out-of-range':
@@ -213,7 +236,10 @@ const REFUSALS: RefusalTable = {
       case 'not-a-number':
       case 'share-out-of-range':
       case 'model-profile-unknown-key':
+      case 'strata-shape-key':
         return args[0]
+      case 'strata-kv-value':
+        return 'shape'
       default:
         return undefined
     }
@@ -242,6 +268,7 @@ export function TextRow({
   changed,
   value,
   placeholder,
+  notice,
   onChange,
 }: {
   id: string
@@ -251,6 +278,8 @@ export function TextRow({
   changed: boolean
   value: string
   placeholder: string
+  /** A line under the input, named by it (the shape's refusal, brief 109s). */
+  notice?: { id: string; text: string }
   onChange: (value: string) => void
 }) {
   const disabled = useFieldsOff(undefined)
@@ -261,6 +290,11 @@ export function TextRow({
       hint={hint}
       error={error}
       changed={changed}
+      after={
+        notice === undefined ? undefined : (
+          <UnsetNote id={notice.id} text={notice.text} />
+        )
+      }
     >
       <input
         id={`${id}-control`}
@@ -272,7 +306,9 @@ export function TextRow({
         autoComplete="off"
         aria-labelledby={`${id}-label`}
         aria-invalid={error === undefined ? undefined : 'true'}
-        aria-describedby={described(id, error, changed)}
+        aria-describedby={[described(id, error, changed), notice?.id]
+          .filter((one) => one !== undefined && one !== '')
+          .join(' ')}
         placeholder={placeholder}
         value={value}
         disabled={disabled}
@@ -342,11 +378,45 @@ export default function StrataModelForm({
   const offerControl = useRef<string | null>(null)
   // The folding cards (98c.8): Model files open on a first arrival, the others
   // closed.
-  const cards: CardMemory = useCardMemory(
+  const cardMemory: CardMemory = useCardMemory(
     'model-profile-strata',
     ['strata-model-files', 'strata-model-speculation', 'strata-model-sampling'],
     ['strata-model-speculation', 'strata-model-sampling'],
   )
+
+  // The rows the shape does not take stay drawn while they held a value when the
+  // shape last changed or the file was read, so clearing one keeps its row for
+  // the next render (SH2c.1, SH2c.4).
+  const shape = shapeNamed(draft.shape.ticked ? '' : draft.shape.text)
+  const [basis, setBasis] = useState({ shape, draft })
+  if (basis.shape !== shape) setBasis({ shape, draft })
+  const held = (d: Draft, key: Key) => {
+    const value = d[key]
+    return typeof value === 'string'
+      ? value.trim() !== ''
+      : !value.ticked && value.text.trim() !== ''
+  }
+  /** Whether a row is drawn: the shape takes it, or it held a value. */
+  const shown = (key: Key) => shapeTakes(shape, key) || held(basis.draft, key)
+  /** The rows the shape refuses that hold a value now, in page order. */
+  const marked = SHAPE_ORDER.filter(
+    (key) => !shapeTakes(shape, key) && held(draft, key),
+  )
+  /** The card a row sits on. */
+  const cardOf = (key: Key) =>
+    key === 'spec' || key === 'spec-min-p'
+      ? 'strata-model-speculation'
+      : 'strata-model-files'
+  // A card holding a marked row is open (SH2c.4a).
+  const cards = useMarkedOpen(cardMemory, [...new Set(marked.map(cardOf))])
+  // The error replaces the notice while the row is invalid (SH2c.14).
+  const noticeOf = (key: Key) =>
+    marked.includes(key) && errors[key] === undefined
+      ? {
+          id: `${fid}-${key}-shape`,
+          text: t('strata-shape-not-taken', shape),
+        }
+      : undefined
 
   const sent = sendOf(draft)
   const was = sendOf(fromValues(loaded.values))
@@ -366,8 +436,10 @@ export default function StrataModelForm({
     document.getElementById(`${fid}-${suffix}`)
   const askReload = useAsk(dirty, onReload, () => element('reload')?.focus())
 
-  /** Focus on a row: its control, else its default box. */
+  /** Focus on a row: its control, else its default box; its card opens first,
+   * as a refusal may name a row in a folded card. */
   function focusField(key: Key) {
+    cardMemory.open(cardOf(key))
     const control = element(`${key}-control`) as
       HTMLInputElement | HTMLSelectElement | null
     if (control !== null && !control.disabled) control.focus()
@@ -395,6 +467,10 @@ export default function StrataModelForm({
   function discard() {
     if (!dirty || saving.current) return
     setDraft(fromValues(loaded.values))
+    setBasis({
+      shape: shapeNamed(loaded.values.shape),
+      draft: fromValues(loaded.values),
+    })
     setErrors({})
     setPhase('idle')
     offer.discarded()
@@ -403,6 +479,15 @@ export default function StrataModelForm({
   async function save() {
     if (!dirty || saving.current) return
     const failures = checks(draft)
+    const refused = marked[0]
+    if (refused !== undefined && failures.length === 0) {
+      flushSync(() => {
+        setErrors({ [refused]: t('api-strata-shape-key', refused, shape) })
+        alerts.setAlert({ text: t('save-invalid') })
+      })
+      focusField(refused)
+      return
+    }
     if (failures.length > 0) {
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
@@ -437,6 +522,7 @@ export default function StrataModelForm({
       setLoaded({ revision: answer.revision, values: next })
       // What the user typed while it ran is kept (33b).
       setDraft((d) => (d === sentDraft ? fromValues(next) : d))
+      setBasis({ shape: shapeNamed(next.shape), draft: fromValues(next) })
       offer.answer(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
@@ -465,7 +551,14 @@ export default function StrataModelForm({
         })
         return
       case 'refused': {
-        const field = KEYS.find((key) => key === answer.field)
+        // A key the shape refuses that this page draws no row for marks the
+        // Shape row (SH2c.10).
+        const named = KEYS.find((key) => key === answer.field)
+        const field =
+          answer.key === 'strata-shape-key' &&
+          (named === undefined || !shown(named))
+            ? 'shape'
+            : named
         flushSync(() => {
           alerts.setAlert({ text: t('save-refused', answer.text) })
           if (field !== undefined) setErrors({ [field]: answer.text })
@@ -501,7 +594,10 @@ export default function StrataModelForm({
           : phase
   // The pack and the model file are what an instance cannot start without
   // (98c.3): the notice stands while either is unnamed, as the draft says.
-  const incomplete = draft.pack.trim() === '' || draft.native.trim() === ''
+  const own = shapeFewer(shape)
+  const incomplete = own
+    ? draft.native.trim() === '' || draft.tokenizer.trim() === ''
+    : draft.pack.trim() === '' || draft.native.trim() === ''
   // An engine no longer installed (98.10): every field reads, none changes, and
   // the Save bar is not drawn; Delete stays.
   const frozen = doc.engineAvailable === false
@@ -512,7 +608,9 @@ export default function StrataModelForm({
       {incomplete && (
         <p className="notice">
           <Icon name="triangle-alert" />
-          {t('strata-model-incomplete')}
+          {own
+            ? t('strata-model-incomplete-own')
+            : t('strata-model-incomplete')}
         </p>
       )}
       <Card
@@ -538,6 +636,14 @@ export default function StrataModelForm({
             ...SHAPES.map((value) => ({ value, text: value })),
           ]}
           known=""
+          notice={
+            shapeFewer(shape)
+              ? {
+                  id: `${fid}-shape-fewer`,
+                  text: t('strata-shape-fewer', shape),
+                }
+              : undefined
+          }
           disabled={frozen}
           onTick={tickShape}
           onChange={text('shape')}
@@ -552,16 +658,23 @@ export default function StrataModelForm({
           placeholder={t('strata-model-arch-placeholder')}
           onChange={(value) => edit('arch', value)}
         />
-        <TextRow
-          id={`${fid}-pack`}
-          label={t('strata-model-pack')}
-          hint={t('strata-model-pack-hint')}
-          error={errors.pack}
-          changed={isChanged('pack')}
-          value={v.pack}
-          placeholder={t('strata-model-pack-placeholder')}
-          onChange={(value) => edit('pack', value)}
-        />
+        {shown('pack') && (
+          <TextRow
+            id={`${fid}-pack`}
+            label={t('strata-model-pack')}
+            hint={
+              own
+                ? t('strata-model-pack-hint-shape', shape)
+                : t('strata-model-pack-hint')
+            }
+            error={errors.pack}
+            changed={isChanged('pack')}
+            value={v.pack}
+            placeholder={t('strata-model-pack-placeholder')}
+            notice={noticeOf('pack')}
+            onChange={(value) => edit('pack', value)}
+          />
+        )}
         <TextRow
           id={`${fid}-native`}
           label={t('strata-model-native')}
@@ -572,64 +685,83 @@ export default function StrataModelForm({
           placeholder={t('strata-model-native-placeholder')}
           onChange={(value) => edit('native', value)}
         />
-        <TextRow
-          id={`${fid}-ple-gguf`}
-          label={t('strata-model-ple')}
-          hint={t('strata-model-ple-hint')}
-          error={errors['ple-gguf']}
-          changed={isChanged('ple-gguf')}
-          value={v['ple-gguf']}
-          placeholder={t('strata-model-ple-placeholder')}
-          onChange={(value) => edit('ple-gguf', value)}
-        />
-        <TextRow
-          id={`${fid}-native-dense-gguf`}
-          label={t('strata-model-dense')}
-          hint={t('strata-model-dense-hint')}
-          error={errors['native-dense-gguf']}
-          changed={isChanged('native-dense-gguf')}
-          value={v['native-dense-gguf']}
-          placeholder={t('strata-model-dense-placeholder')}
-          onChange={(value) => edit('native-dense-gguf', value)}
-        />
-        <TextRow
-          id={`${fid}-mtp`}
-          label={t('strata-model-mtp')}
-          hint={t('strata-model-mtp-hint')}
-          error={errors.mtp}
-          changed={isChanged('mtp')}
-          value={v.mtp}
-          placeholder={t('strata-model-mtp-placeholder')}
-          onChange={(value) => edit('mtp', value)}
-        />
-        <TextRow
-          id={`${fid}-expert-profile`}
-          label={t('strata-model-expert')}
-          hint={t('strata-model-expert-hint')}
-          error={errors['expert-profile']}
-          changed={isChanged('expert-profile')}
-          value={v['expert-profile']}
-          placeholder={t('strata-model-expert-placeholder')}
-          onChange={(value) => edit('expert-profile', value)}
-        />
-        <TextRow
-          id={`${fid}-expert-profile-save`}
-          label={t('strata-model-expert-save')}
-          hint={t('strata-model-expert-save-hint')}
-          error={errors['expert-profile-save']}
-          changed={isChanged('expert-profile-save')}
-          value={v['expert-profile-save']}
-          placeholder={t('strata-model-expert-save-placeholder')}
-          onChange={(value) => edit('expert-profile-save', value)}
-        />
+        {shown('ple-gguf') && (
+          <TextRow
+            id={`${fid}-ple-gguf`}
+            label={t('strata-model-ple')}
+            hint={t('strata-model-ple-hint')}
+            error={errors['ple-gguf']}
+            changed={isChanged('ple-gguf')}
+            value={v['ple-gguf']}
+            placeholder={t('strata-model-ple-placeholder')}
+            notice={noticeOf('ple-gguf')}
+            onChange={(value) => edit('ple-gguf', value)}
+          />
+        )}
+        {shown('native-dense-gguf') && (
+          <TextRow
+            id={`${fid}-native-dense-gguf`}
+            label={t('strata-model-dense')}
+            hint={t('strata-model-dense-hint')}
+            error={errors['native-dense-gguf']}
+            changed={isChanged('native-dense-gguf')}
+            value={v['native-dense-gguf']}
+            placeholder={t('strata-model-dense-placeholder')}
+            notice={noticeOf('native-dense-gguf')}
+            onChange={(value) => edit('native-dense-gguf', value)}
+          />
+        )}
+        {shown('mtp') && (
+          <TextRow
+            id={`${fid}-mtp`}
+            label={t('strata-model-mtp')}
+            hint={t('strata-model-mtp-hint')}
+            error={errors.mtp}
+            changed={isChanged('mtp')}
+            value={v.mtp}
+            placeholder={t('strata-model-mtp-placeholder')}
+            notice={noticeOf('mtp')}
+            onChange={(value) => edit('mtp', value)}
+          />
+        )}
+        {shown('expert-profile') && (
+          <TextRow
+            id={`${fid}-expert-profile`}
+            label={t('strata-model-expert')}
+            hint={t('strata-model-expert-hint')}
+            error={errors['expert-profile']}
+            changed={isChanged('expert-profile')}
+            value={v['expert-profile']}
+            placeholder={t('strata-model-expert-placeholder')}
+            notice={noticeOf('expert-profile')}
+            onChange={(value) => edit('expert-profile', value)}
+          />
+        )}
+        {shown('expert-profile-save') && (
+          <TextRow
+            id={`${fid}-expert-profile-save`}
+            label={t('strata-model-expert-save')}
+            hint={t('strata-model-expert-save-hint')}
+            error={errors['expert-profile-save']}
+            changed={isChanged('expert-profile-save')}
+            value={v['expert-profile-save']}
+            placeholder={t('strata-model-expert-save-placeholder')}
+            notice={noticeOf('expert-profile-save')}
+            onChange={(value) => edit('expert-profile-save', value)}
+          />
+        )}
         <TextRow
           id={`${fid}-tokenizer`}
           label={t('strata-model-tokenizer')}
-          hint={t('strata-model-tokenizer-hint')}
+          hint={
+            own
+              ? t('strata-model-tokenizer-hint-own', shape)
+              : t('strata-model-tokenizer-hint')
+          }
           error={errors.tokenizer}
           changed={isChanged('tokenizer')}
           value={v.tokenizer}
-          placeholder={t('strata-model-tokenizer-placeholder')}
+          placeholder={own ? '' : t('strata-model-tokenizer-placeholder')}
           onChange={(value) => edit('tokenizer', value)}
         />
         <TextRow
@@ -643,41 +775,65 @@ export default function StrataModelForm({
           onChange={(value) => edit('mmproj', value)}
         />
       </Card>
-      <Card
-        title={t('strata-model-speculation')}
-        open={cards.isOpen('strata-model-speculation')}
-        onToggle={() => cards.toggle('strata-model-speculation')}
-        bodyId={`${fid}-speculation`}
-      >
-        <DefaultBoxField
-          id={`${fid}-spec`}
-          label={t('strata-model-spec')}
-          hint={t('strata-model-spec-hint')}
-          error={errors.spec}
-          changed={isChanged('spec')}
-          box={t('option-default')}
-          ticked={v.spec.ticked}
-          text={boxText(v.spec)}
-          numeric
-          words={t('field-default-words-engine')}
-          onTick={tick('spec')}
-          onText={text('spec')}
-        />
-        <DefaultBoxField
-          id={`${fid}-spec-min-p`}
-          label={t('strata-model-spec-min-p')}
-          hint={t('strata-model-spec-min-p-hint')}
-          error={errors['spec-min-p']}
-          changed={isChanged('spec-min-p')}
-          box={t('option-default')}
-          ticked={v['spec-min-p'].ticked}
-          text={boxText(v['spec-min-p'])}
-          numeric
-          words={t('field-default-words-engine')}
-          onTick={tick('spec-min-p')}
-          onText={text('spec-min-p')}
-        />
-      </Card>
+      {(shown('spec') || shown('spec-min-p')) && (
+        <Card
+          title={t('strata-model-speculation')}
+          open={cards.isOpen('strata-model-speculation')}
+          onToggle={() => cards.toggle('strata-model-speculation')}
+          bodyId={`${fid}-speculation`}
+        >
+          {shown('spec') && (
+            <DefaultBoxField
+              id={`${fid}-spec`}
+              label={t('strata-model-spec')}
+              hint={t('strata-model-spec-hint')}
+              error={errors.spec}
+              changed={isChanged('spec')}
+              box={t('option-default')}
+              ticked={v.spec.ticked}
+              text={boxText(v.spec)}
+              numeric
+              words={t('field-default-words-engine')}
+              after={
+                noticeOf('spec') === undefined ? undefined : (
+                  <UnsetNote
+                    id={noticeOf('spec')!.id}
+                    text={noticeOf('spec')!.text}
+                  />
+                )
+              }
+              sectionNoteId={noticeOf('spec')?.id}
+              onTick={tick('spec')}
+              onText={text('spec')}
+            />
+          )}
+          {shown('spec-min-p') && (
+            <DefaultBoxField
+              id={`${fid}-spec-min-p`}
+              label={t('strata-model-spec-min-p')}
+              hint={t('strata-model-spec-min-p-hint')}
+              error={errors['spec-min-p']}
+              changed={isChanged('spec-min-p')}
+              box={t('option-default')}
+              ticked={v['spec-min-p'].ticked}
+              text={boxText(v['spec-min-p'])}
+              numeric
+              words={t('field-default-words-engine')}
+              after={
+                noticeOf('spec-min-p') === undefined ? undefined : (
+                  <UnsetNote
+                    id={noticeOf('spec-min-p')!.id}
+                    text={noticeOf('spec-min-p')!.text}
+                  />
+                )
+              }
+              sectionNoteId={noticeOf('spec-min-p')?.id}
+              onTick={tick('spec-min-p')}
+              onText={text('spec-min-p')}
+            />
+          )}
+        </Card>
+      )}
       <Card
         title={t('strata-model-sampling')}
         open={cards.isOpen('strata-model-sampling')}

@@ -731,6 +731,13 @@ Each is one React component, reused by every page.
     (`build/ux-review/sg2/`, 2026-12-18).
   - **Dependent field** (enabled only when another is on, e.g. Snapshot folder under Save on
     shutdown): disabled, value kept and written, as in the GUI.
+  - **Field the engine variant does not take** (a Strata shape's program, brief 109s SH2c): empty, it
+    is not drawn, and a muted line under the choice that decides it (and under the page's intro where
+    that choice lives elsewhere) says fewer settings are shown; holding a value, it stays visible and
+    enabled, marked by a notice under its control (in its `aria-describedby`), its card opened; the
+    page refuses Save until it is cleared, the field error replacing the notice. A select's value the
+    variant does not take is a last extra option, marked the same way. The page never clears a value
+    on its own.
 - **Text input**: `type="text"`, numbers with `inputmode="numeric"` (no `type="number"`: it accepts
   `1e3` and changes on the wheel **(preference)**), except a number that can be negative, which gets
   no `inputmode`: a phone's numeric keyboard may have no minus key

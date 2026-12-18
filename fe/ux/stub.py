@@ -144,6 +144,11 @@ STATE = {
     # the facts of `strata-a` (48 blocks, 256 experts): `two` (gpu 1,0, layer-split 26, expert-cache
     # 5000), `auto` (gpu 0,1, no layer-split, no expert-cache) or `default` (no gpu); `none` = no facts.
     "stratasplit": "none",
+    # Brief 109s (SH2c): `stratashape` gives `strata-a` a shape: `q4_lite`, `hy4` or `inkling2` (the model
+    # holds `native` and `tokenizer` only on the last two, and with `stratacfg=one` the entry holds
+    # `gpu` and `max-context` only), or `hy4keys` (hy4 with `pack` and `spec = 4`; the entry is `one` as
+    # it is, `kv = q4_0` and `vision = cpu`, so both pages hold values the shape refuses). `none` = today.
+    "stratashape": "none",
     # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
     "scan": "ready",
     # Brief 41 (the states `model-profile-rebased` and
@@ -895,6 +900,9 @@ def strata_entry_doc(cfg):
         values = dict(values, **STRATA_SPLIT_VALUES[STATE["stratasplit"]])
         if not values.get("gpu"):
             values.pop("gpu", None)
+    # Brief 109s (SH2c): hy4 and inkling2 hold the two keys they take, and nothing else.
+    if STATE["stratashape"] in ("hy4", "inkling2"):
+        values = {"gpu": "0,1", "max-context": "8192"}
     # Brief 108c: `stratacfg=nokv` is `one` with no `kv` key (the KV cache format's Default box ticked).
     if STATE["stratacfg"] == "nokv":
         values.pop("kv", None)
@@ -937,6 +945,15 @@ def strata_model_doc():
     values = {"native": "/var/lib/private-ai/strata/models/qwen.gguf"}
     if STATE["strpack"] != "empty":
         values["pack"] = "/var/lib/private-ai/strata/packs/qwen"
+    # Brief 109s (SH2c): the shape of `strata-a`.
+    shape = STATE["stratashape"]
+    if shape in ("q4_lite", "hy4", "inkling2"):
+        values["shape"] = shape
+    if shape in ("hy4", "inkling2"):
+        values = {"native": values["native"], "tokenizer": "/var/lib/private-ai/strata/packs/qwen/tokenizer", "shape": shape}
+    if shape == "hy4keys":
+        values["shape"] = "hy4"
+        values["spec"] = "4"
     return {
         "id": "strata-a",
         "name": "strata-a",

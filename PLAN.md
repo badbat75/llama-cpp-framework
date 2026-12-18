@@ -701,9 +701,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
     values; q4_lite renders `arch = qwen4exp_q4_lite`.
   - SH2b done (see the commit); the `--vision FILE` form is read from the shape programs' usage text, unverified
     until a start.
-  - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
-    values: brief fe/briefs/109-strata-shapes.md. The page follows `shape_kv` (one source); unverified: the
-    Terminal's HIP launcher allows only fp16 and fp8 for inkling2 while `shape_kv` also takes `auto`.
+  - SH2c done (see the commit); unverified: the Terminal's HIP launcher allows only fp16 and fp8 for inkling2
+    while `shape_kv` (the page's one source) also takes `auto`.
   - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
   - SH2d done (see the commit); its reviewer's optional pins left: a hy4 import with only its own keys reaches the
     create; an unknown shape folder holding `strata` is refused; a default-shape import with kv fp8 is refused at

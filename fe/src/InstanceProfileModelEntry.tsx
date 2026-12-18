@@ -149,9 +149,11 @@ import {
 } from './TensorPlacement.tsx'
 import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
 import { GPU_DEVICES_ID } from './GpuSplit.tsx'
+import { shapeFewer, shapeNamed } from './strataShape.ts'
 import StrataEntryCards, {
   STRATA_CARDS,
   strataBoxedOf,
+  strataShapeMarks,
   strataCardOf,
   strataChanged,
   strataDropped,
@@ -335,6 +337,9 @@ type Beside = {
   probe: GpuProbe | null
   modelInfo: ModelInfoRead
   fromModel: Record<string, string>
+  /** The Strata model's shape, `default` for none; null when its profile could
+   * not be read, or the entry is no Strata one (brief 109s). */
+  shape: string | null
   devices: ServerGpus
   /** The Strata server profile's build, hip or cuda: its `Backend`, else the
    * only one installed; '' when unknown or not a Strata entry (brief 109). */
@@ -355,15 +360,19 @@ const FROM_MODEL = [
   'hf-repo',
   'no-mmproj',
   'spec-type',
+  'shape',
 ]
 
-/** The two keys of the model profile document, `{}` when it cannot be read: the
- * rules that follow them then read the file as without them. */
-async function readFromModel(model: string): Promise<Record<string, string>> {
+/** The keys of the model profile document that the entry's rules follow
+ * (`FROM_MODEL`), `null` when it cannot be read: the rules that follow them
+ * then read the file as without them, and a Strata entry cannot tell the shape. */
+async function readFromModel(
+  model: string,
+): Promise<Record<string, string> | null> {
   try {
     const reply = await call(modelPath(model))
     const body = reply.body
-    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return {}
+    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return null
     const values: Record<string, string> = {}
     for (const key of FROM_MODEL) {
       const value = body.values[key]
@@ -379,7 +388,7 @@ async function readFromModel(model: string): Promise<Record<string, string>> {
       values.mmproj = values['hf-repo']
     return values
   } catch {
-    return {}
+    return null
   }
 }
 
@@ -470,7 +479,7 @@ async function readAll(profile: string, model: string): Promise<Answer> {
   // A Shadow's file, sampling and speculation are its model profile's: the
   // reads that follow ask the original (88.19).
   const original = entry.doc.shadowOf?.id ?? model
-  const [probe, modelInfo, fromModel, devices, models, backend] =
+  const [probe, modelInfo, modelRead, devices, models, backend] =
     await Promise.all([
       readGpuProbe(),
       readModelInfo(original),
@@ -481,12 +490,17 @@ async function readAll(profile: string, model: string): Promise<Answer> {
         ? readStrataBackend(entry.doc.server)
         : Promise.resolve(''),
     ])
+  const fromModel = modelRead ?? {}
   return {
     doc: entry.doc,
     beside: {
       probe,
       modelInfo,
       fromModel,
+      shape:
+        entry.doc.engine === STRATA && modelRead !== null
+          ? shapeNamed(modelRead.shape)
+          : null,
       devices,
       models,
       backend,
@@ -1066,6 +1080,10 @@ const REFUSALS: RefusalTable = {
         return t('api-strata-gpu-list', ...args)
       case 'strata-spec-needs-prefill':
         return t('api-strata-spec-needs-prefill', ...args)
+      case 'strata-shape-key':
+        return t('api-strata-shape-key', ...args)
+      case 'strata-kv-value':
+        return t('api-strata-kv-value', ...args)
       default:
         return undefined
     }
@@ -1098,6 +1116,10 @@ const REFUSALS: RefusalTable = {
         return 'device'
       case 'strata-spec-needs-prefill':
         return 'prefill'
+      case 'strata-shape-key':
+        return args[0]
+      case 'strata-kv-value':
+        return 'kv'
       // The card owns the key, and the page answers on the rule the args point
       // at (brief 21, 21 T.12).
       case 'override-no-pattern':
@@ -2004,8 +2026,11 @@ function Content({
       splitRefused(draft.gpu, boxed['layer-split'], gpuFacts(modelInfo))
         ? t('strata-entry-split-rising')
         : undefined
+    // SH2c.8: a row the shape's program refuses that holds a value.
+    const shapeMarks = strata ? strataShapeMarks(beside.shape, boxed) : []
     if (
       failures.length > 0 ||
+      shapeMarks.length > 0 ||
       splitMark !== undefined ||
       weightsBad ||
       Object.keys(otMarks).length > 0 ||
@@ -2022,6 +2047,7 @@ function Content({
       }
       Object.assign(marked, otMarks)
       if (splitMark !== undefined) marked['layer-split'] = splitMark
+      for (const [key, text] of shapeMarks) marked[key] ??= text
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
@@ -2034,7 +2060,10 @@ function Content({
       if (nameMark !== undefined) {
         focusControl(document.getElementById(nameId))
       } else if (first === undefined) {
-        if (weightsBad) {
+        if (shapeMarks.length > 0 && !weightsBad) {
+          reveal(shapeMarks[0]![0])
+          focusField(shapeMarks[0]![0])
+        } else if (weightsBad) {
           reveal('tensor-split')
           focusField('tensor-split')
         } else if (splitMark !== undefined) {
@@ -2182,7 +2211,13 @@ function Content({
         flushSync(() => {
           alerts.setAlert(
             field === undefined
-              ? { text: t('save-refused', answer.text) }
+              ? {
+                  text:
+                    answer.key === 'strata-shape-key' ||
+                    answer.key === 'strata-kv-value'
+                      ? answer.text
+                      : t('save-refused', answer.text),
+                }
               : at === null
                 ? null
                 : { text: at },
@@ -2579,6 +2614,12 @@ function Content({
           </div>
         )}
         {strata && <p>{t('entry-strata-intro')}</p>}
+        {strata && beside.shape !== null && shapeFewer(beside.shape) && (
+          <p className="field-hint">{t('strata-shape-fewer', beside.shape)}</p>
+        )}
+        {strata && beside.shape === null && (
+          <p className="field-hint">{t('strata-shape-unknown')}</p>
+        )}
         {/* 96.14: the configuration's switch, after the name it selects the
           configuration by, before the split sentence. */}
         {!strata && (
@@ -2736,6 +2777,8 @@ function Content({
               projector={
                 fromModel.mmproj !== undefined && fromModel.mmproj !== ''
               }
+              shape={beside.shape}
+              loaded={loaded.values}
               probe={probe}
               backend={beside.backend}
               facts={gpuFacts(modelInfo)}

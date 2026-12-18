@@ -26,6 +26,8 @@ const { selectStates, selectBrowsers, selectShards, deal } = require('./select.j
 // The pages' own words, read from the strings file so a state's expect is what
 // the app shows.
 const S = require('../src/strings/en_US.json')
+// A string of the file with its {0}, {1} filled; the key itself while the file lacks it.
+const fillS = (key, ...args) => args.reduce((t, a, i) => t.replace(`{${i}}`, a), S[key] ?? key)
 
 const DIST = path.resolve(__dirname, '..', 'dist')
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']
@@ -619,6 +621,82 @@ const STRATA_STATES = [
       { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) select:has-text("int4")`, count: 1 },
     ],
     probe: 'default-box',
+  },
+  // Brief 109s (SH2c): the Strata pages offer only what the shape takes (`stratashape=`: hy4, inkling2,
+  // hy4keys). An expect is read before the opens, so what a click brings is a `then` or a `wait`.
+  {
+    name: 'strata-model-shape-hy4-sh2c',
+    set: 'session=admin&engines=two&stratacfg=one&stratashape=hy4',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-model-native']}"))`, count: 1 },
+      { selector: `main :text-is("${fillS('strata-shape-fewer', 'hy4')}")`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}"))`, absent: true },
+      { selector: `main button:has(> span:text-is("${S['strata-model-speculation']}"))`, absent: true },
+      // SH2c.12: native and tokenizer are named, so no Notice; no tokenizer placeholder on this shape.
+      { selector: `main :text-is("${fillS('strata-model-incomplete-own')}")`, absent: true },
+      { selector: `main input[placeholder="${S['strata-model-tokenizer-placeholder']}"]`, absent: true },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-model-shape-keys-sh2c',
+    set: 'session=admin&engines=two&stratacfg=one&stratashape=hy4keys',
+    hash: '#/profiles/model/strata-a',
+    expect: [
+      // SH2c.4a: the Speculation card opens itself, so both notices are there on arrival.
+      { selector: `main :text-is("${fillS('strata-shape-not-taken', 'hy4')}")`, count: 2 },
+      // SH2c.12: the hy4keys profile names no tokenizer.
+      { selector: `main :text-is("${fillS('strata-model-incomplete-own')}")`, count: 1 },
+    ],
+    opens: [
+      { fill: `main fieldset:has(> legend :text-is("${S['strata-model-native']}")) input[type="text"]`, value: '/var/lib/private-ai/strata/models/other.gguf', then: `main .save-bar button:has-text("${S['save-button']}")` },
+      { click: `main .save-bar button:has-text("${S['save-button']}")`, then: `main .save-bar [role="alert"]:has-text("${S['save-invalid']}")` },
+      { wait: `main fieldset:has(> legend :text-is("${S['strata-model-pack']}")) .field-error:has-text("${fillS('api-strata-shape-key', 'pack', 'hy4')}")` },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-configuration-hy4-sh2c',
+    set: 'session=admin&engines=two&stratacfg=one&stratashape=hy4',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-context']}"))`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}"))`, count: 1 },
+      // SH2c.15: the line sits under the intro.
+      { selector: `main :text-is("${fillS('strata-shape-fewer', 'hy4')}")`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-prefill']}"))`, absent: true },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-reserve']}"))`, absent: true },
+    ],
+    opens: [
+      { wait: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) select:has-text("q8")` },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-configuration-inkling2-sh2c',
+    set: 'session=admin&engines=two&stratacfg=one&stratashape=inkling2',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-reserve']}"))`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-prefill']}"))`, absent: true },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
+  },
+  {
+    name: 'strata-configuration-keys-sh2c',
+    set: 'session=admin&engines=two&stratacfg=one&stratashape=hy4keys',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main :text-is("${fillS('strata-shape-kv-not-taken', 'hy4', 'q4_0')}")`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-vision-label']}")) :text-is("${fillS('strata-shape-not-taken', 'hy4')}")`, absent: true },
+    ],
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
   },
   // Brief 109 (SG2): the GPUs as checkboxes, the layer split and the expert cache sliders. The probe
   // is `probe=node` (ROCm0 and ROCm1), the facts 48 blocks and 256 experts.
@@ -9780,7 +9858,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

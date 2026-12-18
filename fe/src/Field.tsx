@@ -654,6 +654,8 @@ export function DefaultBoxSelect({
   known,
   options,
   note,
+  notice,
+  emptyText,
   disabled: disabledProp,
   onTick,
   onChange,
@@ -668,6 +670,11 @@ export function DefaultBoxSelect({
   options: { value: string; text: string }[]
   /** The words the unset state means, under the select while it is ticked. */
   note?: { id: string; text: string }
+  /** A line under the select, shown ticked or not, named by the select (the
+   * shape's refusal, brief 109s). */
+  notice?: { id: string; text: string }
+  /** The words of the empty option the ticked select shows (108d). */
+  emptyText?: string
   /** Omitted: the box is enabled and the select follows it. */
   disabled?: boolean
   onTick: (ticked: boolean) => void
@@ -693,8 +700,15 @@ export function DefaultBoxSelect({
       changed={changed}
       elsewhere={elsewhere}
       after={
-        noteShown === undefined ? undefined : (
-          <UnsetNote id={noteShown.id} text={noteShown.text} />
+        noteShown === undefined && notice === undefined ? undefined : (
+          <>
+            {noteShown !== undefined && (
+              <UnsetNote id={noteShown.id} text={noteShown.text} />
+            )}
+            {notice !== undefined && (
+              <UnsetNote id={notice.id} text={notice.text} />
+            )}
+          </>
         )
       }
     >
@@ -718,11 +732,12 @@ export function DefaultBoxSelect({
         {...describes(id, {
           error: !ticked || disabled === true ? error : undefined,
           note: noteShown?.id,
+          extra: notice === undefined ? undefined : [notice.id],
           written: written?.id,
           changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
         })}
       >
-        {ticked && known === undefined && <option value=""></option>}
+        {ticked && known === undefined && <option value="">{emptyText}</option>}
         {listed.map((o) => (
           <option key={o.value} value={o.value}>
             {o.text}

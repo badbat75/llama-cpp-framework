@@ -111,6 +111,30 @@ Which rows each page offers (rows not listed are always offered):
   `api-strata-kv-value` on the KV cache format row. Focus as DESIGN 5.2.
 - **SH2c.11 What is sent.** Hidden rows send nothing (they are empty); a row the user cleared sends its
   removal as today; the page never removes a key on its own.
+- **SH2c.4a A marked row is never folded away** (review of SH2c, 2026-12-18: Draft window's notice sat
+  in the Speculation card, folded by default, `StrataModelForm.tsx` 379). A card holding a marked row
+  (SH2c.4, SH2c.6) is open on arrival, whatever the stored card layout says, and opens when a Shape
+  change marks a row in it (the card memory's `show`, as a focus move does, 23 K.6). The user's own
+  toggle still folds it afterwards.
+- **SH2c.12 Tokenizer on hy4 and inkling2.** These programs read no pack, and the render requires
+  `tokenizer` (`strata_cfg.rs` ~699, `required(profile, "tokenizer")` when the shape has its own
+  flags). On these shapes the Tokenizer folder row has no placeholder (today "the pack's tokenizer"),
+  and its hint is `strata-model-tokenizer-hint-own` filled with the shape. The page today does **not**
+  refuse Save for a missing required key: it shows the Notice `strata-model-incomplete` above the
+  cards while `pack` or `native` is empty (98c.3, `StrataModelForm.tsx` 582-594), and the profile
+  saves. This slice matches that: on hy4 and inkling2 the Notice is `strata-model-incomplete-own`,
+  shown while `native` or `tokenizer` is empty, and `pack` no longer counts (it is not taken there);
+  on `default` and `q4_lite` the Notice is unchanged. No Save refusal for a missing key.
+- **SH2c.13 A row the shape does not take drops its "Required" words.** On hy4 and inkling2 the Pack
+  folder's hint is `strata-model-pack-hint-shape` filled with the shape (no "Required to start"); the
+  other refused rows' hints state no requirement and stay as they are.
+- **SH2c.14 The error replaces the notice.** While a marked row is `aria-invalid` (after SH2c.8's
+  refusal, or a 422, SH2c.10), its notice (`strata-shape-not-taken`, `strata-shape-kv-not-taken`) is
+  not rendered and its `aria-describedby` names the error and the hint, not the notice; once the row
+  is changed (the error cleared) and it still holds a value the shape does not take, the notice is back.
+- **SH2c.15 The configuration says why it is short.** On a configuration whose model's shape is hy4 or
+  inkling2, the muted line `strata-shape-fewer` filled with the shape sits right under the intro
+  (`entry-strata-intro`); none on `default`, `q4_lite`, or an unknown shape (SH2c.9's line instead).
 
 ## 4. Strings (`fe/src/strings/en_US.json`)
 
@@ -120,7 +144,10 @@ Which rows each page offers (rows not listed are always offered):
 "strata-shape-kv-not-taken": "The {0} program does not take the format {1}. Choose one of its formats, or tick default.",
 "strata-shape-unknown": "The model profile could not be read, so this page cannot tell the model's shape: every setting is shown, and a start refuses those the shape does not take.",
 "api-strata-shape-key": "The shape {1} does not take the key {0}. Clear it, or choose another shape.",
-"api-strata-kv-value": "The shape {1} does not take kv = {0}. Choose one of its formats."
+"api-strata-kv-value": "The shape {1} does not take kv = {0}. Choose one of its formats.",
+"strata-model-tokenizer-hint-own": "The tokenizer's folder. Required to start: the {0} program reads no pack, so it needs this folder named.\nKey: tokenizer",
+"strata-model-incomplete-own": "This model profile cannot start an instance until its model file and its tokenizer folder are named.",
+"strata-model-pack-hint-shape": "The folder of Strata's repacked weights. The {0} program reads no pack: clear it.\nKey: pack (flag --pack)"
 ```
 
 `{0}` and `{1}` in the `api-` keys follow the manager's args (`[key, shape]`, `[value, shape]`); the
@@ -130,7 +157,9 @@ not strings.
 ## 5. UX check (`fe/ux/check.js`) and stub (`fe/ux/stub.py`)
 
 Stub: a new `stratashape` setting (default `none`, today's documents):
-- `q4_lite`, `hy4`, `inkling2`: `strata_model_doc` gets `shape` = that value; for `hy4` and `inkling2`
+- `q4_lite`, `hy4`, `inkling2`: `strata_model_doc` gets `shape` = that value (stub fix after the
+  first run: `stub.py` ~953 rebuilt `values` for hy4 and inkling2 and dropped `shape`; the rebuilt
+  dict keeps `"shape": shape`); for `hy4` and `inkling2`
   its values are `native` and `tokenizer` only (no `pack`, no `mmproj`); with `stratacfg=one` the
   entry's values are `gpu = 0,1`, `max-context = 8192` only (no `kv`, `vision` off).
 - `hy4keys`: `strata_model_doc` with `shape = hy4` plus `pack` and `spec = 4`; with `stratacfg=one`
@@ -139,12 +168,16 @@ Stub: a new `stratashape` setting (default `none`, today's documents):
 
 New states (`session=admin&engines=two&stratacfg=one&stratashape=...`):
 - `strata-model-shape-hy4-sh2c` (`hy4`), `#/profiles/model/strata-a`: expect the Model file row and the
-  `strata-shape-fewer` line; absent: the Pack folder row and the Speculation card's toggle.
+  `strata-shape-fewer` line; absent: the Pack folder row, the Speculation card's toggle, the Notice
+  `strata-model-incomplete-own` (native and tokenizer are named) and any input with the placeholder
+  `strata-model-tokenizer-placeholder` (SH2c.12).
 - `strata-model-shape-keys-sh2c` (`hy4keys`), same page: expect `strata-shape-not-taken` under the Pack
-  folder row and under the Draft window row (count 2). Opens: fill the model name or any taken field,
+  folder row and under the Draft window row (count 2: the Speculation card opens itself, SH2c.4a), and
+  the Notice `strata-model-incomplete-own` (the `hy4keys` stub profile names no `tokenizer`). Opens: fill the model name or any taken field,
   click Save, `then` the Save bar's alert holding `api-strata-shape-key` filled with `pack`, `hy4`.
 - `strata-configuration-hy4-sh2c` (`hy4`), `#/profiles/instance/strata-ip/models/a1b2c3d4`: expect the
-  Context size and KV cache format groups; absent: the Prompt chunk and Card memory kept free groups. The KV options: a `script` step sets the select to `q8` and a `wait`
+  Context size and KV cache format groups and the `strata-shape-fewer` line (SH2c.15); absent: the
+  Prompt chunk and Card memory kept free groups. The KV options: a `script` step sets the select to `q8` and a `wait`
   for `select:has-text("q8")` (the playbook's select rule).
 - `strata-configuration-inkling2-sh2c` (`inkling2`): expect the Card memory kept free group; absent:
   Prompt chunk.

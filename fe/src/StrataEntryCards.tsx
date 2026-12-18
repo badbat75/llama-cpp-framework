@@ -10,7 +10,12 @@ import { useId } from 'react'
 import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
-import { DefaultBoxField, DefaultBoxSelect, useFieldsOff } from './Field.tsx'
+import {
+  DefaultBoxField,
+  DefaultBoxSelect,
+  UnsetNote,
+  useFieldsOff,
+} from './Field.tsx'
 import type { ModelFacts } from './api.ts'
 import type { GpuProbe } from './GpuSplit.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
@@ -22,6 +27,12 @@ import {
   layerCount,
 } from './StrataPlacement.tsx'
 import { SelectRow } from './StrataServerForm.tsx'
+import {
+  shapeEmits,
+  shapeKv,
+  shapeTakes,
+  useMarkedOpen,
+} from './strataShape.ts'
 import { t } from './strings.ts'
 
 /** The cards, each with the rows it holds in the brief's table order (98d.2). */
@@ -131,6 +142,43 @@ export function strataDropped(
     : {}
 }
 
+/** The text a row holds now that would be sent: an unticked box's text (a
+ * select with no text holds its default), '' for a ticked box. */
+function heldText(key: string, boxed: Record<string, Boxed>): string {
+  const b = boxed[key]
+  return b === undefined || b.ticked ? '' : b.text.trim()
+}
+
+/** The refusal of a row the shape's program does not take that holds a value
+ * (SH2c.8): the row, its words in the manager's order of args. Null while the
+ * shape is unknown. */
+function shapeRefusal(
+  key: string,
+  shape: string | null,
+  boxed: Record<string, Boxed>,
+): string | undefined {
+  if (shape === null) return undefined
+  const value = heldText(key, boxed)
+  if (key === 'kv')
+    return value !== '' && !shapeKv(shape).includes(value)
+      ? t('api-strata-kv-value', value, shape)
+      : undefined
+  return !shapeTakes(shape, key) && shapeEmits(key, value)
+    ? t('api-strata-shape-key', key, shape)
+    : undefined
+}
+
+/** The refusals of the page's own check, by row in page order (SH2c.8). */
+export function strataShapeMarks(
+  shape: string | null,
+  boxed: Record<string, Boxed>,
+): [string, string][] {
+  return STRATA_ROWS.flatMap((key) => {
+    const text = shapeRefusal(key, shape, boxed)
+    return text === undefined ? [] : [[key, text] as [string, string]]
+  })
+}
+
 /** What a row sends: null for a row at its default, else its text (trimmed). */
 function sendOf(
   key: string,
@@ -177,12 +225,14 @@ export default function StrataEntryCards({
   changes,
   errors,
   projector,
+  shape,
+  loaded,
   probe,
   backend,
   facts,
   modelName,
   modelHref,
-  cards,
+  cards: cardMemory,
   onEdit,
   onTick,
   onBoxText,
@@ -194,6 +244,10 @@ export default function StrataEntryCards({
   errors: Partial<Record<string, string>>
   /** Whether the model profile sets its projector file (`mmproj`). */
   projector: boolean
+  /** The model's shape, `default` for none; null: the read failed (SH2c.9). */
+  shape: string | null
+  /** What the file holds: a row the shape refuses stays while it held a value. */
+  loaded: Record<string, string>
   /** The node's probe (null: the read failed), the server profile's backend
    * ('' unknown) and the model file's facts (null: none): brief 109. */
   probe: GpuProbe | null
@@ -209,7 +263,34 @@ export default function StrataEntryCards({
 }) {
   const fid = useId()
   const off = useFieldsOff(undefined)
+  // A card holding a marked row is open (SH2c.4a).
+  const cards = useMarkedOpen(cardMemory, [
+    ...new Set(
+      strataShapeMarks(shape, boxed).map(([key]) => strataCardOf(key)!),
+    ),
+  ])
   const box = (key: string): Boxed => boxed[key] ?? boxedFrom(undefined)
+  /** Whether a row is drawn: the shape takes it, or the file held a value. */
+  const shown = (key: string) =>
+    shape === null ||
+    shapeTakes(shape, key) ||
+    shapeEmits(key, loaded[key] ?? '')
+  /** The notice of a row the shape refuses that holds a value (SH2c.4, SH2c.6). */
+  // The error replaces the notice while the row is invalid (SH2c.14).
+  const notice = (key: string) =>
+    shapeRefusal(key, shape, boxed) === undefined || errors[key] !== undefined
+      ? undefined
+      : {
+          id: `${fieldId(key)}-shape`,
+          text:
+            key === 'kv'
+              ? t('strata-shape-kv-not-taken', shape!, heldText(key, boxed))
+              : t('strata-shape-not-taken', shape!),
+        }
+  const noticeLine = (key: string) => {
+    const n = notice(key)
+    return n === undefined ? undefined : <UnsetNote id={n.id} text={n.text} />
+  }
 
   const selectRow = (
     key: string,
@@ -246,7 +327,13 @@ export default function StrataEntryCards({
       box={t('field-default')}
       ticked={box(key).ticked}
       value={box(key).text || SELECT_DEFAULT[key]!}
-      known={SELECT_DEFAULT[key]}
+      known={
+        key === 'kv' && shape !== 'default' && shape !== null
+          ? undefined
+          : SELECT_DEFAULT[key]
+      }
+      emptyText={t('field-default-words-engine')}
+      notice={notice(key)}
       options={options}
       disabled={off || undefined}
       onTick={(ticked) => onTick(key, ticked)}
@@ -277,6 +364,8 @@ export default function StrataEntryCards({
       ticked={box(key).ticked}
       text={box(key).ticked ? (NUMBER_DEFAULT[key] ?? '') : box(key).text}
       words={DEFAULT_WORDS[key]?.()}
+      after={noticeLine(key)}
+      sectionNoteId={notice(key)?.id}
       numeric
       unit={unit}
       onTick={(ticked) => tickRow(key, ticked)}
@@ -352,86 +441,98 @@ export default function StrataEntryCards({
           t('strata-entry-context-hint'),
           'tokens',
         )}
-        {boxedSelect('kv', t('strata-entry-kv'), t('strata-entry-kv-hint'), [
-          { value: 'int8', text: 'int8' },
-          { value: 'q4_0', text: 'q4_0' },
-          { value: 'k8v4', text: 'k8v4' },
-          { value: 'fp16', text: 'fp16' },
-        ])}
-        <DefaultBoxField
-          id={fieldId('prefill')}
-          label={t('strata-entry-prefill')}
-          hint={t('strata-entry-prefill-hint')}
-          error={errors.prefill}
-          changed={'prefill' in changes}
-          box={t('field-default')}
-          ticked={box('prefill').ticked}
-          text={boxText(box('prefill'))}
-          words={t('field-default-words-engine')}
-          narrow
-          onTick={(ticked) => onTick('prefill', ticked)}
-          onText={(text) => onBoxText('prefill', text)}
-        />
-        <DefaultBoxField
-          id={fieldId('expert-cache')}
-          label={t('strata-entry-expert-cache')}
-          hint={t('strata-entry-expert-cache-hint')}
-          error={errors['expert-cache']}
-          changed={'expert-cache' in changes}
-          box={t('option-default')}
-          ticked={box('expert-cache').ticked}
-          text={box('expert-cache').ticked ? '0' : box('expert-cache').text}
-          numeric
-          range={
-            expertMax > 0
-              ? {
-                  max: expertMax,
-                  atDefault: 0,
-                  idle: Math.round(expertMax / 2),
-                  park: 'auto',
-                  ends: true,
-                  valueText: (value, state) =>
-                    state === 'default'
-                      ? t('strata-entry-expert-none')
-                      : state === 'parked'
-                        ? t('strata-entry-expert-auto')
-                        : t(
-                            'strata-entry-expert-valuetext',
-                            `${value}`,
-                            `${expertMax}`,
-                          ),
-                }
-              : undefined
-          }
-          onTick={(ticked) => onTick('expert-cache', ticked)}
-          onText={(text) => onBoxText('expert-cache', text)}
-        />
-        {numberRow(
-          'vram-reserve-mib',
-          t('strata-entry-reserve'),
-          t('strata-entry-reserve-hint'),
-          'MiB',
-        )}
-        {numberRow(
-          'conversation-cache-mib',
-          t('strata-entry-conv-mib'),
-          t('strata-entry-conv-mib-hint'),
-          'MiB',
-        )}
-        {numberRow(
-          'conversation-cache-slots',
-          t('strata-entry-conv-slots'),
-          t('strata-entry-conv-slots-hint'),
-        )}
         {boxedSelect(
-          'mmap-experts',
-          t('strata-entry-mmap'),
-          t('strata-entry-mmap-hint'),
-          [
-            { value: 'true', text: t('option-on') },
-            { value: 'false', text: t('option-off') },
-          ],
+          'kv',
+          t('strata-entry-kv'),
+          t('strata-entry-kv-hint'),
+          shapeKv(shape ?? 'default').map((value) => ({ value, text: value })),
         )}
+        {shown('prefill') && (
+          <DefaultBoxField
+            id={fieldId('prefill')}
+            label={t('strata-entry-prefill')}
+            hint={t('strata-entry-prefill-hint')}
+            error={errors.prefill}
+            changed={'prefill' in changes}
+            box={t('field-default')}
+            ticked={box('prefill').ticked}
+            text={boxText(box('prefill'))}
+            words={t('field-default-words-engine')}
+            after={noticeLine('prefill')}
+            sectionNoteId={notice('prefill')?.id}
+            narrow
+            onTick={(ticked) => onTick('prefill', ticked)}
+            onText={(text) => onBoxText('prefill', text)}
+          />
+        )}
+        {shown('expert-cache') && (
+          <DefaultBoxField
+            id={fieldId('expert-cache')}
+            label={t('strata-entry-expert-cache')}
+            hint={t('strata-entry-expert-cache-hint')}
+            error={errors['expert-cache']}
+            changed={'expert-cache' in changes}
+            box={t('option-default')}
+            ticked={box('expert-cache').ticked}
+            text={box('expert-cache').ticked ? '0' : box('expert-cache').text}
+            after={noticeLine('expert-cache')}
+            sectionNoteId={notice('expert-cache')?.id}
+            numeric
+            range={
+              expertMax > 0
+                ? {
+                    max: expertMax,
+                    atDefault: 0,
+                    idle: Math.round(expertMax / 2),
+                    park: 'auto',
+                    ends: true,
+                    valueText: (value, state) =>
+                      state === 'default'
+                        ? t('strata-entry-expert-none')
+                        : state === 'parked'
+                          ? t('strata-entry-expert-auto')
+                          : t(
+                              'strata-entry-expert-valuetext',
+                              `${value}`,
+                              `${expertMax}`,
+                            ),
+                  }
+                : undefined
+            }
+            onTick={(ticked) => onTick('expert-cache', ticked)}
+            onText={(text) => onBoxText('expert-cache', text)}
+          />
+        )}
+        {shown('vram-reserve-mib') &&
+          numberRow(
+            'vram-reserve-mib',
+            t('strata-entry-reserve'),
+            t('strata-entry-reserve-hint'),
+            'MiB',
+          )}
+        {shown('conversation-cache-mib') &&
+          numberRow(
+            'conversation-cache-mib',
+            t('strata-entry-conv-mib'),
+            t('strata-entry-conv-mib-hint'),
+            'MiB',
+          )}
+        {shown('conversation-cache-slots') &&
+          numberRow(
+            'conversation-cache-slots',
+            t('strata-entry-conv-slots'),
+            t('strata-entry-conv-slots-hint'),
+          )}
+        {shown('mmap-experts') &&
+          boxedSelect(
+            'mmap-experts',
+            t('strata-entry-mmap'),
+            t('strata-entry-mmap-hint'),
+            [
+              { value: 'true', text: t('option-on') },
+              { value: 'false', text: t('option-off') },
+            ],
+          )}
       </Card>
       <Card
         title={t('strata-entry-vision')}
@@ -457,23 +558,27 @@ export default function StrataEntryCards({
           </p>
         )}
       </Card>
-      <Card
-        title={t('strata-entry-adaptive')}
-        open={cards.isOpen('strata-entry-adaptive')}
-        onToggle={() => cards.toggle('strata-entry-adaptive')}
-        bodyId={`${fid}-adaptive`}
-      >
-        {numberRow(
-          'adapt-every',
-          t('strata-entry-adapt-every'),
-          t('strata-entry-adapt-every-hint'),
-        )}
-        {numberRow(
-          'adapt-swaps',
-          t('strata-entry-adapt-swaps'),
-          t('strata-entry-adapt-swaps-hint'),
-        )}
-      </Card>
+      {(shown('adapt-every') || shown('adapt-swaps')) && (
+        <Card
+          title={t('strata-entry-adaptive')}
+          open={cards.isOpen('strata-entry-adaptive')}
+          onToggle={() => cards.toggle('strata-entry-adaptive')}
+          bodyId={`${fid}-adaptive`}
+        >
+          {shown('adapt-every') &&
+            numberRow(
+              'adapt-every',
+              t('strata-entry-adapt-every'),
+              t('strata-entry-adapt-every-hint'),
+            )}
+          {shown('adapt-swaps') &&
+            numberRow(
+              'adapt-swaps',
+              t('strata-entry-adapt-swaps'),
+              t('strata-entry-adapt-swaps-hint'),
+            )}
+        </Card>
+      )}
     </>
   )
 }
