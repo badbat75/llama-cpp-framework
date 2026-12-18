@@ -860,15 +860,69 @@ pub fn pool_with_texts<C: ManagerClient + ?Sized>(
 /// names the originals, so a profile is an owner by its text alone.
 pub fn shadow_owners(pool: &[InstanceProfileInfo], model: &str) -> Vec<String> {
     let mut owners: Vec<String> = Vec::new();
-    for profile in pool {
-        let holds = instance_profiles::shadows_of(&profile.revision, model)
-            .iter()
-            .any(|(id, _)| id.eq_ignore_ascii_case(&profile.id));
-        if holds && !owners.contains(&profile.id) {
-            owners.push(profile.id.clone());
+    for shadow in pool_shadows(pool, model) {
+        if !owners.contains(&shadow.owner) {
+            owners.push(shadow.owner);
         }
     }
     owners
+}
+
+/// One Shadow of a model profile in the instance profile pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolShadow {
+    /// The pool entry's id, as the list gives it.
+    pub owner: String,
+    /// The instance profile's id as its section spells it.
+    pub profile: String,
+    /// The Shadow's entry id.
+    pub id: String,
+    pub name: Option<String>,
+    pub enabled: bool,
+}
+
+/// The Shadows of `model` in `pool` (any letter case of `same-as`), in the pool's
+/// order: only the entries of the profile's own section count. A text shared by
+/// several profiles (the pool's text is every profile's revision) is parsed once.
+pub fn pool_shadows(pool: &[InstanceProfileInfo], model: &str) -> Vec<PoolShadow> {
+    let mut parsed: Vec<(&str, Vec<instance_profiles::Profile>)> = Vec::new();
+    let mut shadows = Vec::new();
+    for profile in pool {
+        let at = match parsed
+            .iter()
+            .position(|(text, _)| *text == profile.revision)
+        {
+            Some(at) => at,
+            None => {
+                parsed.push((
+                    &profile.revision,
+                    instance_profiles::parse(&profile.revision),
+                ));
+                parsed.len() - 1
+            }
+        };
+        for found in parsed[at]
+            .1
+            .iter()
+            .filter(|found| found.id.eq_ignore_ascii_case(&profile.id))
+        {
+            for entry in found.entries.iter().filter(|entry| {
+                entry
+                    .same_as
+                    .as_deref()
+                    .is_some_and(|same| same.eq_ignore_ascii_case(model))
+            }) {
+                shadows.push(PoolShadow {
+                    owner: profile.id.clone(),
+                    profile: found.id.clone(),
+                    id: entry.model.clone(),
+                    name: entry.name.clone(),
+                    enabled: entry.enabled,
+                });
+            }
+        }
+    }
+    shadows
 }
 
 /// What the configurator asks the manager.

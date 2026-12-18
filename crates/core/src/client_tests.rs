@@ -1772,3 +1772,25 @@ fn sg1_the_no_native_reason_text_names_the_profile() {
     assert!(text.contains("5e1a6831"), "the id is in the text: {text}");
     assert!(!text.contains("{0}"), "no unfilled placeholder: {text}");
 }
+
+/// The pool's id and the section's spelling may differ in case: the owner is
+/// the pool's spelling, the row's `profile` the section's.
+#[test]
+fn pool_shadows_an_id_differing_in_case_keeps_the_pool_owner_and_the_section_profile() {
+    let revision = "[Gpu]\nServerProfile = default\n\
+                    [Gpu/c1]\nsame-as = Qwen3-27B\n";
+    let pool = vec![InstanceProfileInfo {
+        id: "gpu".to_string(),
+        server_profile: "default".to_string(),
+        entries: vec!["c1".to_string()],
+        revision: revision.to_string(),
+    }];
+    let found = pool_shadows(&pool, "qwen3-27b");
+    assert_eq!(found.len(), 1, "the Shadow is found: {found:?}");
+    assert_eq!(found[0].owner, "gpu", "the owner is the pool's spelling");
+    assert_eq!(
+        found[0].profile, "Gpu",
+        "the profile is the section's spelling"
+    );
+    assert_eq!(found[0].id, "c1");
+}

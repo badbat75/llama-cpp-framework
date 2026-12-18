@@ -139,9 +139,8 @@ Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
   is named shows a blank or name-unread row label with no names-failed line (`modelUnread` checks the
   original only; the bff always sends the name and the add form refuses an empty one). Fix: treat a missing
   own name as unread, with a pin. The 90.29 probe compares a constant 40 px, not the several-profile boxes.
-- Left after 93 (2026-12-16), minor: `shadow_owners` and `shadows_of_model` parse the pool text once per
-  profile, and the model profile page reads the pool twice (usedBy, then its Shadows): one read and one parse
-  would do (reviewer). The 90.12 fold pair in fe/src/index.css (min-width 640 / max-width 639.98) leaves a
+- Left after 93 (2026-12-16), minor: the pool read once and parsed once per model page is done (2026-12-18).
+  The 90.12 fold pair in fe/src/index.css (min-width 640 / max-width 639.98) leaves a
   sub-pixel gap where both the column and the inline line show; 93 fixed its own pair by hiding the line in the
   base rule (reviewer). Designer's advice: a bottom margin under `table.used-by` (the Expand all row hugs it),
   and a narrower table at 1280 px (`width: auto` or a max width).

@@ -68,8 +68,9 @@ use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::{
-    pool_with_texts, role_of_word, role_word, shadow_owners, Affected, ClientError, DeletedFiles,
-    LinkedFileRow, ManagerClient, ManagerFile, ModelInfoReply, ModelOrigin, ModelProfileSource,
+    pool_shadows, pool_with_texts, role_of_word, role_word, shadow_owners, Affected, ClientError,
+    DeletedFiles, InstanceProfileInfo, LinkedFileRow, ManagerClient, ManagerFile, ModelInfoReply,
+    ModelOrigin, ModelProfileSource,
 };
 use pai_core::linked_files::Role;
 use pai_core::{checks, ini, model_tags};
@@ -1124,10 +1125,21 @@ pub(crate) async fn read(
                     strata_document(client)
                 };
             };
-            document["usedBy"] = json!(client.used_by(&name)?);
+            // The pool is read once for `usedBy` and the Shadows. A read that
+            // fails here goes to `used_by`, whose answer (a transport's own, or
+            // the same failure) the page has always had.
+            let pool = pool_with_texts(client);
+            document["usedBy"] = match &pool {
+                Ok(pool) => json!(shadow_owners(pool, &name)),
+                Err(_) => json!(client.used_by(&name)?),
+            };
             // Only a model with Shadows says so: the answer of a model none of
             // the profiles holds through a Shadow is the document it always was.
-            let shadows = shadows_of_model(client, &name)?;
+            let shadows = match pool {
+                Ok(pool) => shadows_of_model(&pool, &name),
+                Err(ClientError::Other(_) | ClientError::Invalid(_)) => Vec::new(),
+                Err(failure) => return Err(failure),
+            };
             if !shadows.is_empty() {
                 document["shadows"] = json!(shadows);
             }
@@ -1169,41 +1181,22 @@ pub(crate) async fn read(
 }
 
 /// The Shadows of the model profile `model` (STEP 31): one `{profile, id, name}`
-/// per entry of each instance profile whose `same-as` names it, in the pool's
-/// order. The pool is read by [`pool_with_texts`], so a manager that answers no
-/// revision with the list still shows them, and a profile deleted between the
-/// list and its read is left out.
-fn shadows_of_model(client: &dyn ManagerClient, model: &str) -> Result<Vec<Value>, ClientError> {
-    let mut shadows = Vec::new();
-    // A transport with no instance profile verb answers none (as `used_by`
-    // answers an empty list through the same read); a refusal of the user or a
-    // manager that is gone still fails the read.
-    let profiles = match pool_with_texts(client) {
-        Ok(profiles) => profiles,
-        Err(ClientError::Other(_) | ClientError::Invalid(_)) => return Ok(shadows),
-        Err(failure) => return Err(failure),
-    };
-    for profile in profiles {
-        for found in pai_core::instance_profiles::parse(&profile.revision)
-            .into_iter()
-            .filter(|found| found.id.eq_ignore_ascii_case(&profile.id))
-        {
-            for entry in found.entries.iter().filter(|entry| {
-                entry
-                    .same_as
-                    .as_deref()
-                    .is_some_and(|same| same.eq_ignore_ascii_case(model))
-            }) {
-                shadows.push(json!({
-                    "profile": found.id,
-                    "id": entry.model,
-                    "name": entry.name,
-                    "enabled": entry.enabled,
-                }));
-            }
-        }
-    }
-    Ok(shadows)
+/// per entry of each instance profile of `pool` whose `same-as` names it, in the
+/// pool's order. The pool is read by [`pool_with_texts`], so a manager that
+/// answers no revision with the list still shows them, and a profile deleted
+/// between the list and its read is left out.
+fn shadows_of_model(pool: &[InstanceProfileInfo], model: &str) -> Vec<Value> {
+    pool_shadows(pool, model)
+        .into_iter()
+        .map(|shadow| {
+            json!({
+                "profile": shadow.profile,
+                "id": shadow.id,
+                "name": shadow.name,
+                "enabled": shadow.enabled,
+            })
+        })
+        .collect()
 }
 
 /// The document of `id` in the two files, the enabled one first: a section in

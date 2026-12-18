@@ -2040,3 +2040,18 @@ async fn s35c_the_shadows_of_a_model_carry_enabled() {
     assert_eq!(shadows[0]["enabled"], json!(false), "{shadows}");
     assert_eq!(shadows[1]["enabled"], json!(true), "{shadows}");
 }
+
+/// The refactor's point: the read of a model with Shadows reads the pool once.
+#[tokio::test]
+async fn the_read_of_a_model_with_shadows_reads_the_pool_once() {
+    let pool = format!("{POOL}\n[beta/5a1b2c3d]\nsame-as = alpha\ndisplay-name = Alpha tuned\n");
+    let app = app_holding_pool(FILE_ALPHA, "", &pool);
+    let doc = app.read("alpha").await.document();
+    assert!(doc.get("shadows").is_some(), "positive control: {doc}");
+    let reads = app
+        .calls()
+        .iter()
+        .filter(|call| *call == "instance-profiles")
+        .count();
+    assert_eq!(reads, 1, "{:?}", app.calls());
+}
