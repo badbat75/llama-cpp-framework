@@ -101,7 +101,9 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 - Brief 112 (SA112.6-9) done: a scan of a build outside Strata's catalog says why it cannot start. The catalog names
   live in the strings file (`prepare-outside-catalog`) and go stale when Strata's catalog grows. The user ruled
   (2026-12-18): the bff serves the catalog as data, read from the installed Strata, and the notice names it; the
-  fixed list in the strings file goes. Open, a slice (architect checks where Strata publishes its catalog).
+  fixed list in the strings file goes. The same for llama.cpp (user, 2026-12-18): the bff serves the architectures
+  the installed llama.cpp supports, read from the engine, and the web UI says so when a model profile's GGUF has an
+  architecture outside it. One design for both engines (architect), then the slices.
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 
