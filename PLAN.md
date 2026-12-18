@@ -179,7 +179,7 @@ today's `models.ini`.
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 
-### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
+### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order; on hold: the user, 2026-12-18, "stop at steps 39 and 38, try to close everything else")
 
 Settings > Gateway shows a synopsis, near real-time (user, 2026-12-18): each path the gateway offers (its routes, e.g. `/v1`), the models available
 on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
@@ -794,7 +794,7 @@ Slices:
 Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`, and the
 estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
-### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17: at the end of the plan)
+### 38. Strata on Windows (S10) and archiving strata-framework (S11) (user, 2026-12-17: at the end of the plan; on hold, user 2026-12-18)
 
 S10: the Strata instance on Windows (ARCHITECTURE.md "Strata as the second engine"; today `not-on-this-os` there,
 `strata_install_dir` None, no Windows Strata record). S11: archive the strata-framework repo once nothing is read
