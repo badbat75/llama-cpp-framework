@@ -144,7 +144,7 @@ import {
   modelProfileInUseReason,
 } from './modelProfileDelete.ts'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
-import { deleteRow } from './RowDelete.tsx'
+import { deleteRow, ProfileList, type AlertWords } from './RowDelete.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { reasonWords, type NotConvergedRow } from './unfit.ts'
@@ -1739,10 +1739,7 @@ function Content({
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteStatus, setDeleteStatus] = useState('')
-  const [deleteAlert, setDeleteAlert] = useState<{
-    text: string
-    signIn: boolean
-  } | null>(null)
+  const [deleteAlert, setDeleteAlert] = useState<AlertWords | null>(null)
   // The refusal of a delete whose read again takes the delete and its group
   // with it: its words go on living in a paragraph of their own, in the place
   // the delete had (22 D.4, 17b review D2).
@@ -2518,7 +2515,11 @@ function Content({
     }
     if (answer.kind === 'group') {
       // The group keeps the words and the verb stays active (22 D.5).
-      setDeleteAlert({ text: answer.text, signIn: answer.signIn })
+      setDeleteAlert({
+        text: answer.text,
+        signIn: answer.signIn,
+        profiles: answer.profiles,
+      })
       // A Shadow added since the read (88.23): the read again shows it.
       if (answer.reread === true) onReread()
       // A file shared meanwhile: the files are read again, its box disabled,
@@ -3262,7 +3263,7 @@ function ConfirmDelete({
    *  and the buttons. */
   files: ReactNode
   status: string
-  alert: { text: string; signIn: boolean } | null
+  alert: AlertWords | null
   /** True while the delete runs: both buttons go inactive, Escape is inert. */
   running: boolean
   onConfirm: () => void
@@ -3311,7 +3312,15 @@ function ConfirmDelete({
       <p role="status" className="save-status" aria-live="polite">
         {status}
       </p>
-      {alert !== null && <p role="alert">{alert.text}</p>}
+      {alert !== null &&
+        (alert.profiles === undefined || alert.profiles.length === 0 ? (
+          <p role="alert">{alert.text}</p>
+        ) : (
+          <div role="alert">
+            <p>{alert.text}</p>
+            <ProfileList profiles={alert.profiles} />
+          </div>
+        ))}
       {alert?.signIn && (
         <button
           type="button"

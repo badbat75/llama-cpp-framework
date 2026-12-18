@@ -1051,9 +1051,14 @@ pub(crate) fn cm3b_16b_the_shared_refusal_names_every_other_profile() {
     write_pool_with_holders(&h, &[("c3d4e5f6", Some("Gamma")), (BETA, Some("Beta"))]);
     let refusal = shared_refusal(&h);
     assert_eq!(
-        refusal.values.get(1).map(String::as_str),
-        Some("Beta, Gamma"),
-        "CM3b 16b: both other profiles are named, by name, sorted: {refusal:?}"
+        refusal
+            .values
+            .iter()
+            .skip(1)
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        vec!["Beta", "Gamma"],
+        "CM3b 16b (112 SA112.13): one value per other profile, by name, sorted: {refusal:?}"
     );
 }
 

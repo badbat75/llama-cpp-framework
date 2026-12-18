@@ -90,30 +90,6 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 20. A visible close for the add form's no-model branches (open question, designer, 2026-12-14)
-
-The rest of this step is built and closed: S20a (the add form's flag and the listed-models block,
-brief fe/briefs/82, 2026-12-14) and S20b (create from a source carries the selected model
-profiles, S20b-1 to S20b-6, 2026-12-15; the design is in ARCHITECTURE.md "The instance profile
-copy carries the chosen model profiles"); the record is `git log`. What is left is the designer's
-advice from the S20a review: the add form's add-none and unnamedLeft branches close on Escape
-only, no visible close (pre-existing since 26.8). If the user wants a visible close for mouse
-users, a Cancel-only `.save-actions` row is the smallest fix; it is a new state shape, so its
-own slice.
-
-### 23. The S22 designer's advice, waiting the user's ruling (designer, 2026-12-15)
-
-Two pieces of advice from the S22 design review; each changes a pinned text or the select's
-options, so both wait the user's ruling before a brief. (1) The add-none text misdescribes
-its state since S22: `instance-profile-models-add-none` reads "Every model profile is
-already listed. Create one on the Model profiles page.", but the branch now fires when the
-pool holds no named model at all; the proposal is "No named model profile to add. Create one
-on the Model profiles page." (2) A duplicate add is a dead end the user learns about only
-after pressing Add (the refusal lands on the section's line, the ruling of record); the
-proposal is a "(listed)" suffix on the listed options of the add form's select, the model
-staying selectable, reusing the UI's own "listed" word. Advice 2 became step 25 (the user's
-screenshot of the live dead end, 2026-12-15); advice 1 still waits.
-
 ### 35. Download defects the user met on 2026-12-17
 
 - DL1 done: under the manager (Linux) `pai model-profile download` starts the manager's download job, so the files are
@@ -122,28 +98,32 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
   estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it), its two
   optional pins added. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
-- Strata prepares only the builds of its own catalog (Unsloth UD-*, ISTA-DASLab, SC117 and UkisAI GSQ-RCO): the
-  ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
-  `can_start` false and nothing missing. The card says it cannot start; whether to tell why is the designer's call.
+- Brief 112 (SA112.6-9) done: a scan of a build outside Strata's catalog says why it cannot start. The catalog names
+  live in the strings file (`prepare-outside-catalog`) and go stale when Strata's catalog grows: a bff field serving
+  the catalog as data is the alternative (the user's call).
 
-### 37. The designer's advice from briefs 102 to 104, waiting the user's ruling (designer, 2026-12-17)
+### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 
-Beyond the briefs (all built and pinned, full UX check 0 failing): (1) the `ple` textarea is 248 px wide at
-1280 px with Browse beside it, while Model file, MMProj and Draft model put Browse under a ~340 px input: give
-the four one shape; (2) the 8-row cap: the hint could say it scrolls after 8 rows; (3) at 320 px each Placement
-GPU id takes its own line and the configurations' name column is narrow; (4) a Strata tile mark besides the
-engine word on the Overview. Done when the user has ruled and the kept ones are built.
+(1) and (2) done by brief 112 (coordinator's overnight ruling, 2026-12-18). Left, waiting the user's ruling: (3) at
+320 px each Placement GPU id takes its own line and the configurations' name column is narrow; (4) a Strata tile
+mark besides the engine word on the Overview.
+
+### 40. Brief 112's review advice (designer, 2026-12-18; the coordinator's call)
+
+(1) The delete confirm's in-use line joins `usedBy` with ", " (a name holding ", " reads as two): a list, or each
+name quoted (web only, the data is an array). (2) The outside-catalog card still draws a disabled Prepare: Cancel
+only there. (3) Names-failed branch: Read again (or Sign in) moves into the `.save-actions` row before Cancel.
+(4) The shared-file alert's words around the list ("Nothing was removed: {0} is also used by these model
+profiles:", list, "Its box is now unavailable: delete again without it.").
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
 and the manager alone judges a shared file; its refusal names the file and the other profiles (`[path, profiles]`).
 Open: (1) Windows: the manager answers `not-on-this-os`, so the command refuses there (with the Windows file delete,
-planned with the download job); (2) the web UI's delete alert (fe/src/RowDelete.tsx ~133) shows `args[0]` only: show
-the profiles too; (3) found in review, pre-existing: a profile name may contain ", " (only control characters are
-refused, `profile_ids::display_name`), so a joined list reads as more profiles; two profiles of the same name show as
-one holder (`linked_files::users` dedups by name); only the first shared asked file is named. Done when (1) and (2)
-are built and pinned and (3) is decided.
+planned with the download job). (2) and (3) done by brief 112 (SA112.13-16: the refusal carries one value per profile
+and the web lists them); decided to keep: two profiles of the same name show as one holder (`linked_files::users`
+dedups by name) and only the first shared asked file is named. Done when (1) is built and pinned.
 
 ### 27. The S25 designer's advice, waiting the user's ruling (designer, 2026-12-15)
 

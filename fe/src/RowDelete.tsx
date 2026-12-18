@@ -43,6 +43,8 @@ export type DeleteAnswer =
       text: string
       signIn: boolean
       shared?: boolean
+      /** The other profiles that link the shared file, one name each. */
+      profiles?: string[]
       /** The read again shows what the refusal names (88.23). */
       reread?: boolean
     }
@@ -52,6 +54,24 @@ export type DeleteAnswer =
       provisional: boolean
       focus: 'row' | 'gone'
     }
+
+/** The words of a group's alert, and the profiles a shared-file refusal lists. */
+export type AlertWords = {
+  text: string
+  signIn: boolean
+  profiles?: string[]
+}
+
+/** The other profiles that link a shared file, one item each (112 SA112.14). */
+export function ProfileList({ profiles }: { profiles: string[] }) {
+  return (
+    <ul>
+      {profiles.map((name, i) => (
+        <li key={i}>{name}</li>
+      ))}
+    </ul>
+  )
+}
 
 /** The refusals that keep the row and disable its −: the read again shows why
  *  (22 D.4, 22 D4.7). IP5.0 took the model profile's switch out, so the manager
@@ -130,20 +150,21 @@ export async function deleteRow(
   // CM7c (brief 48, 48.31): a file another profile links meanwhile: the group
   // keeps the words, and the confirm's file list is read again, that file's
   // box disabled.
-  if (key === 'model-profile-file-shared')
+  if (key === 'model-profile-file-shared') {
+    // The values after the file are the other profiles, one each (112
+    // SA112.14); an older manager sends none, or one joined string.
+    const profiles = args.slice(1).filter((name) => name !== '')
     return {
       kind: 'group',
       text:
-        args[1] !== undefined && args[1] !== ''
-          ? t(
-              'api-model-profile-file-shared-with',
-              baseName(args[0] ?? ''),
-              args[1],
-            )
+        profiles.length > 0
+          ? t('api-model-profile-file-shared-by', baseName(args[0] ?? ''))
           : t('api-model-profile-file-shared', baseName(args[0] ?? '')),
       signIn: false,
       shared: true,
+      profiles,
     }
+  }
   if (key === 'client-unavailable')
     return { kind: 'group', text: t('api-client-unavailable'), signIn: false }
   return {
@@ -272,7 +293,7 @@ export function RowConfirm({
    *  the question (1.3.1). A confirm that passes none renders as before. */
   notice?: string
   status: string
-  alert: { text: string; signIn: boolean } | null
+  alert: AlertWords | null
   /** The delete runs: both buttons go inactive, Escape is inert (22 D4.5). */
   running: boolean
   onConfirm: () => void
@@ -329,7 +350,15 @@ export function RowConfirm({
       <p role="status" className="save-status" aria-live="polite">
         {status}
       </p>
-      {alert !== null && <p role="alert">{alert.text}</p>}
+      {alert !== null &&
+        (alert.profiles === undefined || alert.profiles.length === 0 ? (
+          <p role="alert">{alert.text}</p>
+        ) : (
+          <div role="alert">
+            <p>{alert.text}</p>
+            <ProfileList profiles={alert.profiles} />
+          </div>
+        ))}
       {alert?.signIn && (
         <button
           type="button"
@@ -411,9 +440,7 @@ export function useRowDelete(host: RowDeleteHost) {
   const [confirming, setConfirming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [status, setStatus] = useState('')
-  const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
-    null,
-  )
+  const [alert, setAlert] = useState<AlertWords | null>(null)
   // The delete in flight, read by the close: a ref, so the handles stay the
   // same object from render to render (the rows are memoised).
   const running = useRef(false)
@@ -492,7 +519,11 @@ export function useRowDelete(host: RowDeleteHost) {
       return
     }
     if (answer.kind === 'group') {
-      setAlert({ text: answer.text, signIn: answer.signIn })
+      setAlert({
+        text: answer.text,
+        signIn: answer.signIn,
+        profiles: answer.profiles,
+      })
       // A file shared meanwhile: the confirm's file list is read again, its
       // box disabled, the focus stays on the verb (48.31).
       if (answer.shared === true) h.files?.shared()

@@ -650,6 +650,51 @@ for (const s of SURFACES) {
   })
 }
 
+// ── 112 SA112.14, SA112.15: the refusal lists the profiles ──────────────
+
+for (const s of SURFACES) {
+  test(`112 SA112.15 (${s.name}): a 409 with the other profiles one per value draws a p and a list of one li per profile, a name with a comma whole, an empty value skipped`, async () => {
+    const { main } = await start(s, {
+      modelProfileFiles: files([MODEL_ROW, VISION_ROW]),
+      modelProfileDeleteWithFiles: () =>
+        reply(409, {
+          key: 'model-profile-file-shared',
+          args: [VISION_PATH, 'coder', '', 'c-three, d'],
+        }),
+    })
+    const group = await confirm(s, main)
+    fireEvent.click(await fileBox(group, VISION_BASE))
+    fireEvent.click(confirmIn(group, 'confirm-delete'))
+    const alert = await within(group).findByRole('alert')
+    expect(alert.tagName).toBe('DIV')
+    const p = alert.querySelector('p')
+    expect(p?.textContent).toBe(
+      en('api-model-profile-file-shared-by', VISION_BASE),
+    )
+    expect(p?.nextElementSibling?.tagName).toBe('UL')
+    expect(
+      Array.from(alert.querySelectorAll('li')).map((li) => li.textContent),
+    ).toEqual(['coder', 'c-three, d'])
+  })
+
+  test(`112 SA112.14 (${s.name}): one other profile is a list of one`, async () => {
+    const { main } = await start(s, {
+      modelProfileFiles: files([MODEL_ROW, VISION_ROW]),
+      modelProfileDeleteWithFiles: () =>
+        reply(409, {
+          key: 'model-profile-file-shared',
+          args: [VISION_PATH, 'coder'],
+        }),
+    })
+    const group = await confirm(s, main)
+    fireEvent.click(await fileBox(group, VISION_BASE))
+    fireEvent.click(confirmIn(group, 'confirm-delete'))
+    const alert = await within(group).findByRole('alert')
+    expect(alert.querySelectorAll('li')).toHaveLength(1)
+    expect(alert.querySelector('li')?.textContent).toBe('coder')
+  })
+}
+
 // ── 48.32: the other answers are unchanged ──────────────────────────────
 
 for (const s of SURFACES) {

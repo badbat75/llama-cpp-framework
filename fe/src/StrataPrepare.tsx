@@ -327,6 +327,10 @@ export default function StrataPrepare({
   ].filter((bytes): bytes is number => bytes !== null)
   const missing = build?.missing ?? []
   const blocked = build !== null && (missing.length > 0 || !build.canStart)
+  // A build outside Strata's catalog: nothing to choose for a start that cannot
+  // happen (112 SA112.6).
+  const outside =
+    build !== null && build.custom && !build.canStart && missing.length === 0
   const missingId = `${uid}-missing`
   const cannotId = `${uid}-cannot`
   const mtpHintId = `${uid}-mtp-hint`
@@ -338,6 +342,9 @@ export default function StrataPrepare({
   const [missingBefore, missingAfter] = t('prepare-missing-next').split(
     t('prepare-models-link'),
   )
+  const [outsideBefore, outsideAfter] = t('prepare-outside-catalog-next').split(
+    t('prepare-models-link'),
+  )
 
   let statusText = ''
   if (scan.kind === 'loading') statusText = t('prepare-scanning', name)
@@ -346,7 +353,9 @@ export default function StrataPrepare({
       builds.length === 0
         ? t('prepare-nothing')
         : builds.length === 1
-          ? t('prepare-scanned', builds[0]!.title)
+          ? outside
+            ? t('prepare-scanned-outside', builds[0]!.title)
+            : t('prepare-scanned', builds[0]!.title)
           : t('prepare-scanned-many', String(builds.length))
 
   async function start() {
@@ -455,8 +464,20 @@ export default function StrataPrepare({
           ))}
         </fieldset>
       )}
-      {build !== null && build.custom && (
+      {build !== null && build.custom && !outside && (
         <p className="muted">{t('prepare-custom')}</p>
+      )}
+      {outside && (
+        <div className="notice" id={cannotId}>
+          <div>
+            <p>{t('prepare-outside-catalog')}</p>
+            <p>
+              {outsideBefore}
+              <a href="#/profiles/model">{t('prepare-models-link')}</a>
+              {outsideAfter ?? ''}
+            </p>
+          </div>
+        </div>
       )}
       {build !== null && build.files.length > 0 && (
         <>
@@ -518,7 +539,7 @@ export default function StrataPrepare({
           </div>
         </div>
       )}
-      {build !== null && (
+      {build !== null && !outside && (
         <>
           <div className="field">
             <div className="field-control">

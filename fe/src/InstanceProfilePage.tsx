@@ -2387,20 +2387,23 @@ function ModelSection({
             />
           )}
           {/* The buttons stay last whatever the choice shows (brief 81
-              1.1), the create forms' place for them; the add-none state shows
-              no row: there the form has no action to take, every named action
-              is a link (the designer's ruling (a), 82.3). */}
-          {left.length > 0 && !choosingPrepare && (
+              1.1), the create forms' place for them. Every branch but the
+              prepare card ends with a row: the select branch's Add and
+              Cancel, the others' Cancel alone, which does what Escape does
+              (112 SA112.1). */}
+          {!choosingPrepare && (
             <div className="save-actions">
-              <button
-                type="button"
-                id={`${fieldId}-add-button`}
-                className="primary"
-                aria-disabled={writing ? 'true' : undefined}
-                onClick={() => void add()}
-              >
-                {t('instance-profile-models-add-button')}
-              </button>
+              {left.length > 0 && (
+                <button
+                  type="button"
+                  id={`${fieldId}-add-button`}
+                  className="primary"
+                  aria-disabled={writing ? 'true' : undefined}
+                  onClick={() => void add()}
+                >
+                  {t('instance-profile-models-add-button')}
+                </button>
+              )}
               <button
                 type="button"
                 className="secondary"

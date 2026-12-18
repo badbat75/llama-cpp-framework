@@ -2647,10 +2647,10 @@ input[type='radio'] {
 }
 
 /* The `ple` textarea (brief 103, 103.2): it takes its content's height from two rows up
-   to eight, then scrolls inside; a long path breaks anywhere; no resize handle. Its width
-   is the row's, beside Browse, and below 45em Browse goes under it (103.6). */
+   to eight, then scrolls inside; a long path breaks anywhere; no resize handle. It takes the
+   row's whole width and Browse wraps under it at every width (103.6, 112 SA112.10). */
 .field-control > textarea {
-  flex: 1 1 20rem;
+  flex: 1 1 100%;
   max-width: 100%;
   font-size: var(--fs-body);
   line-height: inherit;
@@ -2664,21 +2664,6 @@ input[type='radio'] {
   overflow-y: auto;
   overflow-wrap: anywhere;
   resize: none;
-}
-
-.field-control:has(> textarea) {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-}
-
-@media (max-width: 45em) {
-  .field-control:has(> textarea) {
-    flex-wrap: wrap;
-  }
-
-  .field-control:has(> textarea) > button {
-    flex: 1 1 100%;
-  }
 }
 
 /* The `ple` hint and its status line share one cell: the hint keeps its own --space-3 under

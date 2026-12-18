@@ -12,7 +12,7 @@ import { baseName, removedFiles, type LinkedFile } from './DeleteFiles.tsx'
 import type { Job } from './DownloadPanel.tsx'
 import { fileSize } from './ModelSource.tsx'
 import { useNames } from './names.ts'
-import { deleteRow } from './RowDelete.tsx'
+import { deleteRow, ProfileList } from './RowDelete.tsx'
 import {
   instanceProfileHref,
   instanceProfileModelHref,
@@ -158,11 +158,12 @@ function CopyOffer({
   const [busy, setBusy] = useState(false)
   const [alert, setAlert] = useState<string | null>(null)
   const [alertSignIn, setAlertSignIn] = useState(false)
+  const [alertProfiles, setAlertProfiles] = useState<string[]>([])
   const [freed, setFreed] = useState<Freed | null>(null)
   const offer = useRef<HTMLButtonElement>(null)
   const confirm = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
-  const alertRef = useRef<HTMLParagraphElement>(null)
+  const alertRef = useRef<HTMLElement>(null)
   const goneRef = useRef<HTMLParagraphElement>(null)
   // Where the focus goes once a re-read has landed and the button may be gone
   // (D1): the alert or the gone line. Null when nothing waits for a read.
@@ -174,6 +175,7 @@ function CopyOffer({
     setSignedSeen(signedIn)
     setAlert(null)
     setAlertSignIn(false)
+    setAlertProfiles([])
   }
   const signedRead = useRef(signedIn)
 
@@ -189,6 +191,7 @@ function CopyOffer({
       if (!live) return
       if (next.kind === 'ended') {
         setAlert(t('session-ended-retry'))
+        setAlertProfiles([])
         setAlertSignIn(true)
       }
       setRead(next)
@@ -245,13 +248,22 @@ function CopyOffer({
 
   /** A refusal: its words, the confirm closed, the focus on the button, and the
    *  reads again when the refusal says the copy has changed (99b.8). */
-  function refused(text: string, reread: boolean, signIn = false) {
+  function refused(
+    text: string,
+    reread: boolean,
+    signIn = false,
+    profiles: string[] = [],
+  ) {
     flushSync(() => {
       setAsking(false)
       setAlert(text)
       setAlertSignIn(signIn)
+      setAlertProfiles(profiles)
     })
-    offer.current?.focus()
+    // The alert that lists profiles takes the focus, so its whole content is
+    // read (112 SA112.15).
+    if (profiles.length > 0) alertRef.current?.focus()
+    else offer.current?.focus()
     if (reread) {
       pending.current = 'alert'
       setAgain((n) => n + 1)
@@ -290,6 +302,7 @@ function CopyOffer({
         answer.text,
         answer.reread === true || answer.shared === true,
         answer.signIn,
+        answer.profiles,
       )
       return
     }
@@ -416,11 +429,29 @@ function CopyOffer({
         </p>
       )}
       {read?.kind === 'copy' && offerOf(read.copy)}
-      {alert !== null && (
-        <p role="alert" tabIndex={-1} ref={alertRef}>
-          {alert}
-        </p>
-      )}
+      {alert !== null &&
+        (alertProfiles.length === 0 ? (
+          <p
+            role="alert"
+            tabIndex={-1}
+            ref={(el) => {
+              alertRef.current = el
+            }}
+          >
+            {alert}
+          </p>
+        ) : (
+          <div
+            role="alert"
+            tabIndex={-1}
+            ref={(el) => {
+              alertRef.current = el
+            }}
+          >
+            <p>{alert}</p>
+            <ProfileList profiles={alertProfiles} />
+          </div>
+        ))}
       {alert !== null && alertSignIn && (
         <button type="button" className="secondary" onClick={onSignIn}>
           {t('session-sign-in')}

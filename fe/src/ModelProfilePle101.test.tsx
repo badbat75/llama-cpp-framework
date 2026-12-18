@@ -31,7 +31,7 @@ const LISTED = `${MODELS_DIR}/qwen/Qwen3-27B-Q8_0.gguf`
 const LABEL = 'Per-layer n-gram table'
 /** The brief's hint text (103.5 replaces 101.1's long one). */
 const HINT =
-  'Extra GGUF shards for the model, comma separated; paths may live anywhere.'
+  'Extra GGUF shards for the model, comma separated; paths may live anywhere. The box grows to eight rows, then scrolls.'
 const SAVED = 'qwen/Qwen3-27B-00002-of-00002.gguf, qwen/aux-table.gguf'
 const KWARGS = en('model-profile-chat-kwargs')
 

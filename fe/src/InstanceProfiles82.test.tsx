@@ -241,24 +241,26 @@ const BRANCHES: [
       const linkPara = within(form)
         .getByRole('link', { name: en('nav-model-profiles') })
         .closest('p')
+      const row = form.querySelector('.save-actions')
       expect(
         form.lastElementChild,
-        'the link paragraph ends the form, the ul no more',
-      ).toBe(linkPara)
-      // Ruling (a) of 82.3 stands: the add-none state has no action to take.
+        'the .save-actions row ends the form (112 SA112.1)',
+      ).toBe(row)
+      expect(row, 'add-none: a .save-actions row').not.toBeNull()
       expect(
-        form.querySelector('.save-actions'),
-        'add-none: the form holds no .save-actions row',
-      ).toBeNull()
+        row!.previousElementSibling,
+        'the link paragraph is the row previous sibling',
+      ).toBe(linkPara)
+      // Ruling (a) of 82.3 is superseded by 112 SA112.1.
+      expect(
+        Array.from(row!.querySelectorAll('button')).map((b) => b.textContent),
+        'add-none: the row holds exactly one button, Cancel',
+      ).toEqual([en('confirm-cancel')])
       expect(
         within(form).queryByRole('button', {
           name: en('instance-profile-models-add-button'),
         }),
         'add-none: no Add button',
-      ).toBeNull()
-      expect(
-        within(form).queryByRole('button', { name: en('confirm-cancel') }),
-        'add-none: no Cancel button',
       ).toBeNull()
     },
   ],
@@ -270,10 +272,20 @@ const BRANCHES: [
       within(form).getByRole('button', { name: en('read-again') })
     },
     async (form) => {
+      const row = form.querySelector('.save-actions')
       expect(
         form.lastElementChild,
-        'the Read again button ends the form, the block no more',
-      ).toBe(within(form).getByRole('button', { name: en('read-again') }))
+        'the .save-actions row ends the form (112 SA112.1)',
+      ).toBe(row)
+      expect(row, 'names-failed: a .save-actions row').not.toBeNull()
+      const readAgain = within(form).getByRole('button', {
+        name: en('read-again'),
+      })
+      const buttons = Array.from(form.querySelectorAll('button'))
+      expect(
+        buttons[buttons.indexOf(row!.querySelector('button')!) - 1],
+        'Read again is the last button before the row',
+      ).toBe(readAgain)
     },
   ],
 ]

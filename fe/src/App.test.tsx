@@ -674,6 +674,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'model-profile-moe-later',
     // Brief 101 (101.1): the read-only ple row and its note variant leave for the text field.
     'model-profile-assets-read-only-ple',
+    // Brief 112 (SA112.16): the refusal lists the profiles, one per value.
+    'api-model-profile-file-shared-with',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

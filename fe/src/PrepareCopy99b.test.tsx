@@ -632,6 +632,28 @@ test('99b.8: a 409 model-profile-file-shared whose re-read turns the copy kept m
   await waitFor(() => expect([kept, alert]).toContain(document.activeElement))
 })
 
+test('112 SA112.15: the copy delete 409 with the other profiles focuses the alert div, which holds the p and the list', async () => {
+  const { main, panel } = await doneOffer({
+    modelProfileDeleteWithFiles: () =>
+      reply(409, {
+        key: 'model-profile-file-shared',
+        args: [MODEL_PATH, 'coder', 'Qwen4, vision'],
+      }),
+  })
+  const group = await openConfirm(main, panel)
+  press(within(group).getByRole('button', { name: en('confirm-delete') }))
+  const alert = await within(panel).findByRole('alert')
+  expect(alert.tagName).toBe('DIV')
+  expect(alert.getAttribute('tabindex')).toBe('-1')
+  expect(alert.querySelector('p')?.textContent).toBe(
+    en('api-model-profile-file-shared-by', 'qwen.gguf'),
+  )
+  expect(
+    Array.from(alert.querySelectorAll('li')).map((li) => li.textContent),
+  ).toEqual(['coder', 'Qwen4, vision'])
+  await waitFor(() => expect(document.activeElement).toBe(alert))
+})
+
 test('99b.7: after a successful delete the Models list rows and the names are read again', async () => {
   const { bff, main, panel } = await doneOffer({
     modelProfileDeleteWithFiles: () =>

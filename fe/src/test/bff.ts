@@ -477,8 +477,9 @@ export const EN: Record<string, string> = {
   'model-profile-summary-strata-native': 'Engine {0}, model file {1}',
   'model-profile-summary-strata-none':
     'Engine {0}: set a pack folder or a native model file to serve it',
-  'api-model-profile-file-shared-with':
-    '{0} is also used by {1}, so nothing was removed. Its box is now unavailable: delete again without it.',
+  // Brief 112 (SA112.14): replaces `api-model-profile-file-shared-with`.
+  'api-model-profile-file-shared-by':
+    '{0} is also used by the model profiles below, so nothing was removed. Its box is now unavailable: delete again without it.',
   'instance-profile-models-empty':
     'This instance profile serves no model yet. An instance running it cannot start until it serves one.',
   'instance-profile-models-add': 'Add a model profile',
@@ -1363,7 +1364,7 @@ export const EN: Record<string, string> = {
   // Brief 103 (103.5, 103.8): the hint is shorter; Browse's file name and its two statuses.
   'model-profile-ple': 'Per-layer n-gram table',
   'model-profile-ple-hint':
-    'Extra GGUF shards for the model, comma separated; paths may live anywhere.',
+    'Extra GGUF shards for the model, comma separated; paths may live anywhere. The box grows to eight rows, then scrolls.',
   'model-profile-ple-file': 'Per-layer table file',
   'browse-title-ple': 'Choose a per-layer table file',
   'model-profile-ple-listed': '{0} is already in the list.',
@@ -2523,6 +2524,11 @@ export const EN: Record<string, string> = {
   'prepare-title': 'Prepare {0} for Strata',
   'prepare-scanning': 'Scanning {0} with Strata…',
   'prepare-scanned': 'Strata found {0} to prepare.',
+  'prepare-scanned-outside': 'Strata found {0}, a build outside its catalog.',
+  'prepare-outside-catalog':
+    "Strata prepares only the builds in its catalog: Unsloth's UD builds, ISTA-DASLab's, SC117's and UkisAI's GSQ-RCO builds. This file is not one of them, so Strata cannot prepare it.",
+  'prepare-outside-catalog-next':
+    'Download one of those builds with the llama.cpp download on the Model profiles page, then prepare that model profile.',
   'prepare-scanned-many': 'Strata found {0} models in this file. Choose one.',
   'prepare-nothing': 'Strata found no model in this file.',
   'prepare-scan-again': 'Scan again',

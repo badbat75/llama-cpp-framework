@@ -918,7 +918,7 @@ never removed nor refused: distinct from the in-use `kept`. A split model's name
 its unnamed shards follow the usual rules.
 
 Without `files` the route is the plain delete (204, `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` above). Errors: the plain
-delete's, plus 409 `model-profile-file-shared` `[path, profiles]` (nothing removed) and 422 `not-on-this-os`. The
+delete's, plus 409 `model-profile-file-shared` `[path, profile...]` (one value per other profile) (nothing removed) and 422 `not-on-this-os`. The
 write's 15 s limit.
 
 ### `GET /api/profiles/model/{id}`: `origin` (CM6, additive)

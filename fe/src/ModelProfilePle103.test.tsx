@@ -42,7 +42,7 @@ const BROWSE = 'Browse files for Per-layer table file'
 const DIALOG = 'Choose a per-layer table file'
 /** The brief's hint text (103.5, section 1). */
 const HINT =
-  'Extra GGUF shards for the model, comma separated; paths may live anywhere.'
+  'Extra GGUF shards for the model, comma separated; paths may live anywhere. The box grows to eight rows, then scrolls.'
 
 let dialogs: ReturnType<typeof stubDialog>
 /** The held saves of this test, resolved after it so no promise is left open. */
@@ -417,15 +417,22 @@ test('103.2: a padding rule of the rendered textarea gives it the card padding (
   )
 })
 
-test('103.6: below 45em the row of the textarea and Browse wraps: a rule of the rendered row sets flex-wrap: wrap in that media query', async () => {
+test('103.6 (112 SA112.10): no rule of the textarea row sets flex-wrap: nowrap at any width, and one wraps it', async () => {
   await page()
   const row = field().parentElement!
-  const wraps = rulesMatching(row).find(
-    (h) =>
-      decl(h.rule.body, 'flex-wrap') === 'wrap' &&
-      inMedia(h.rule.at, '(max-width: 45em)'),
-  )
-  expect(wraps, 'a wrapping rule for the row below 45em').toBeDefined()
+  const hits = rulesMatching(row)
+  expect(
+    hits.filter((h) => decl(h.rule.body, 'flex-wrap') === 'nowrap'),
+    'no nowrap rule for the row',
+  ).toEqual([])
+  expect(
+    hits.find(
+      (h) =>
+        decl(h.rule.body, 'flex-wrap') === 'wrap' &&
+        !inMedia(h.rule.at, '(max-width: 45em)'),
+    ),
+    'a base (not media-scoped) wrapping rule for the row',
+  ).toBeDefined()
 })
 
 // ── 103.4 and 103.5: the saved text, the marks in order, the hint ──────────

@@ -151,6 +151,10 @@ STATE = {
     "stratashape": "none",
     # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
     "scan": "ready",
+    # Brief 112 (SA112.1, the states `instance-profile-add-none` and `instance-profile-add-unnamed`
+    # of check.js): `modelpool` chooses GET /api/profiles/model: rows (default), empty (`[]`),
+    # unnamed (one llama.cpp row, id 0badc0de, which /api/profiles/names does not name).
+    "modelpool": "rows",
     # Brief 41 (the states `model-profile-rebased` and
     # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
     # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
@@ -267,7 +271,7 @@ STATE = {
     "linked": "none",
     # Brief 105 (105.14, the state `model-profile-shared-alert-105` of check.js): `sharedfile=six`
     # refuses the model profile's delete with the manager's shared-file answer, the projector and six
-    # other profiles in one list (the list is shown whole).
+    # other profiles, one value each (brief 112 SA112.16: one is `c-three, d`, a comma inside a name).
     "sharedfile": "none",
     # Brief 48, CM7d (the states `model-profile-origin` and
     # `model-profile-origin-long` of check.js): `origin=` chooses the origin
@@ -2554,6 +2558,9 @@ class Handler(SimpleHTTPRequestHandler):
                         "prepared": [{"what": "trunk view", "name": "qwen3-27b.native", "bytes": 24_000_000_000},
                                      {"what": "draft view", "name": "qwen3-27b.draft", "bytes": 2_000_000_000}]}
             builds = [build("Qwen3 27B", "qwen3", mode == "missing")]
+            if mode == "custom":
+                # Brief 112 (SA112.6): a build outside the catalog: custom, cannot start, nothing missing.
+                builds[0].update(custom=True, canStart=False, missing=[])
             if mode == "two":
                 builds.append(build("Qwen3 27B Instruct", "qwen3", False))
             return self.json(200, {"builds": builds, "problems": []})
@@ -2565,6 +2572,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if STATE["usedby"] == "long"
                 else MODEL_PROFILES
             )
+            if STATE["modelpool"] == "empty":
+                return self.json(200, [])
+            if STATE["modelpool"] == "unnamed":
+                return self.json(200, [{"id": "0badc0de", "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": "/m/0badc0de.gguf", "tags": []}])
             if STATE["stratamodels"] == "one":
                 rows = rows + [{"id": "strata-a", "engine": "strata", "engineAvailable": True, "usedBy": [], "model": ""}]
             return self.json(
@@ -3354,7 +3365,7 @@ class Handler(SimpleHTTPRequestHandler):
                 strata_kept = [COPY_NEXT] if STATE["copy"] == "deletedkept" else []
                 return self.json(200, {"running": [], "notConverged": [], "removed": [{"path": COPY_MODEL, "size": 38000000000}], "kept": [], "failed": [], "outside": [], "strataKept": strata_kept})
             if pid == MODEL_PROFILE_DOC["id"] and STATE["sharedfile"] == "six":
-                return self.json(409, {"key": "model-profile-file-shared", "args": ["/var/lib/llama.cpp/models/qwen4-35b/mmproj-Qwen4.gguf", "a-one, b-two, c-three, d-four, e-five, f-six"]})
+                return self.json(409, {"key": "model-profile-file-shared", "args": ["/var/lib/llama.cpp/models/qwen4-35b/mmproj-Qwen4.gguf", "a-one", "b-two", "c-three, d", "d-four", "e-five", "f-six"]})
             if pid == MODEL_PROFILE_DOC["id"]:
                 self.send_response(204)
                 self.end_headers()

@@ -3912,6 +3912,21 @@ fn the_file_shared_refusal_text_names_the_other_profiles() {
     );
 }
 
+/// 112 SA112.13: the refusal now carries one value per other profile (index 1 on);
+/// the command line's text joins them with `, ` as it did when one value held them all.
+#[test]
+fn sa112_13_the_file_shared_text_joins_one_value_per_other_profile() {
+    let text = refusal(
+        "model-profile-file-shared",
+        &["Qwen4.gguf", "Beta", "Gamma, x", "Delta"],
+    )
+    .text();
+    assert_eq!(
+        text,
+        "Qwen4.gguf is linked by Beta, Gamma, x, Delta: nothing was removed"
+    );
+}
+
 /// STEP 31, stale text: `model-profile-assigned` is produced with the model
 /// profile's label and the instance profiles that hold a Shadow of it, each as
 /// `<label> (<shadow name>)`, joined with `, `. Its text says so: it names the

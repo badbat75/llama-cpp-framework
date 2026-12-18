@@ -775,7 +775,21 @@ const STRATA_STATES = [
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
     opens: [
       { click: '#model-profile-delete', then: '.save-bar fieldset.delete-files' },
-      { click: '.save-bar #confirm-delete', then: '.save-bar [role="alert"]:text("a-one, b-two, c-three, d-four, e-five, f-six")' },
+      { click: '.save-bar #confirm-delete', then: '.save-bar [role="alert"] li:text-is("c-three, d")' },
+    ],
+    // Brief 112 (SA112.16): six profiles, six items, one of them with a comma in its name.
+    probe: 'shared-alert-items',
+  },
+  // Brief 112 (SA112.9): a build outside Strata's catalog: the short card.
+  {
+    name: 'prepare-add-custom',
+    probe: 'prepare-card-geometry',
+    set: 'session=admin&engines=two&scan=custom',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-outside-catalog']?.slice(0, 20)}")` },
     ],
   },
 ]
@@ -2189,6 +2203,34 @@ const STATES = [
         then: `main form:has-text("${S['field-error-choose']}")`,
       },
     ],
+  },
+  {
+    // Brief 112 (SA112.1): the add form with no model profile to add: its one Cancel closes it.
+    name: 'instance-profile-add-none',
+    set: 'session=admin&modelpool=empty',
+    hash: '#/profiles/instance/office',
+    expect: [
+      { selector: '#page-heading', text: 'office' },
+      { selector: IP_ADD, message: 'the section has its add (112)' },
+    ],
+    opens: [
+      { click: IP_ADD, then: `main form .save-actions button:text-is("${S['confirm-cancel']}")` },
+    ],
+    probe: 'add-form-cancel',
+  },
+  {
+    // Brief 112 (SA112.1): the pool holds one profile the names store does not name.
+    name: 'instance-profile-add-unnamed',
+    set: 'session=admin&modelpool=unnamed',
+    hash: '#/profiles/instance/office',
+    expect: [
+      { selector: '#page-heading', text: 'office' },
+      { selector: IP_ADD, message: 'the section has its add (112)' },
+    ],
+    opens: [
+      { click: IP_ADD, then: `main form .save-actions button:text-is("${S['confirm-cancel']}")` },
+    ],
+    probe: 'add-form-cancel',
   },
   {
     // Brief 81 (S17e, section 5): the add form's copy radio checked, so the
@@ -9544,11 +9586,10 @@ async function instanceProfileEntryRenameAsk(page) {
 
 /** Brief 103 (103.2, 103.10, 103.11): the `ple` textarea grows with its text, from two rows
  *  up to eight and then scrolls inside itself; it never scrolls sideways; Browse sits beside
- *  it at 1280 px, its top edge level with the textarea's, and under it at 320 px, as wide as
- *  the row; both are at least 40 px tall. Element boxes only, line height from the computed style. */
+ *  it at every width (112 SA112.10: under it, 8 px below, at its own width); both are at least 40 px tall. Element boxes only, line height from the computed style. */
 async function pleField(page, width) {
   return page.evaluate(
-    ([w, browse]) => {
+    ([w, browse, mmprojLabel]) => {
       const el = document.getElementById('model-profile-ple-control')
       if (!el) return [`ple field: no textarea#model-profile-ple-control at ${w} px (103.11)`]
       const row = el.closest('.field-control')
@@ -9576,22 +9617,57 @@ async function pleField(page, width) {
         found.push(`ple field: scrolls at ${er.height.toFixed(0)} px, before eight rows, at ${w} px (103.2)`)
       if (br.height < 40 || er.height < 40)
         found.push(`ple field: textarea or Browse under 40 px tall at ${w} px (103.10)`)
-      if (w >= 1280) {
-        if (Math.abs(br.top - er.top) > 1)
-          found.push(`ple field: Browse's top ${(br.top - er.top).toFixed(1)} px off the textarea's at ${w} px (103.6)`)
-        if (br.left < er.right - 1)
-          found.push(`ple field: Browse sits over the textarea at ${w} px (103.6)`)
-      } else {
-        if (br.top < er.bottom - 1)
-          found.push(`ple field: Browse sits beside the textarea at ${w} px (103.6)`)
-        const rowWidth = row.getBoundingClientRect().width
-        if (Math.abs(br.width - rowWidth) > 2)
-          found.push(`ple field: Browse is ${br.width.toFixed(0)} px, not the row's ${rowWidth.toFixed(0)} px at ${w} px (103.6)`)
-      }
+      // 112 SA112.10: at every width Browse sits under the textarea, 8 px below, at its own width
+      // (the MMProj Browse's), left-aligned; the textarea takes the row's full width.
+      const mmField = [...document.querySelectorAll('.field')].find((f) => f.querySelector('label')?.textContent.trim() === mmprojLabel)
+      const mm = mmField && [...mmField.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(browse))
+      if (Math.abs(br.top - (er.bottom + 8)) > 1)
+        found.push(`ple field: Browse's top is ${(br.top - er.bottom).toFixed(1)} px under the textarea, wanted 8 at ${w} px (SA112.10)`)
+      if (Math.abs(br.left - er.left) > 1)
+        found.push(`ple field: Browse's left is ${(br.left - er.left).toFixed(1)} px off the textarea's at ${w} px (SA112.10)`)
+      const rowWidth = row.getBoundingClientRect().width
+      if (Math.abs(er.width - rowWidth) > 1)
+        found.push(`ple field: the textarea is ${er.width.toFixed(0)} px, not the row's ${rowWidth.toFixed(0)} px at ${w} px (SA112.10)`)
+      if (mm && Math.abs(br.width - mm.getBoundingClientRect().width) > 1)
+        found.push(`ple field: Browse is ${br.width.toFixed(0)} px, the MMProj Browse ${mm.getBoundingClientRect().width.toFixed(0)} px at ${w} px (SA112.10)`)
+      if (btn.scrollWidth > btn.clientWidth)
+        found.push(`ple field: the word on Browse overflows its box at ${w} px (SA112.10)`)
       return found
     },
-    [width, S['file-browse']],
+    [width, S['file-browse'], S['model-profile-mmproj-file'] ?? 'MMProj file'],
   )
+}
+
+/** Brief 112 (SA112.1, SA112.3): the add form's last element child is its .save-actions row, whose
+ *  Cancel is at least 40 px tall and sits --space-3 (12 px) under the item above it. */
+async function addFormCancel(page, width) {
+  return page.evaluate((w) => {
+    const form = document.querySelector('main form')
+    if (!form) return [`add form: missing at ${w} px (112)`]
+    const row = form.querySelector('.save-actions')
+    if (!row || form.lastElementChild !== row) return [`add form: the .save-actions row is not the last child at ${w} px (SA112.1)`]
+    const found = []
+    const cancel = row.querySelector('button')
+    if (!cancel || row.querySelectorAll('button').length !== 1) found.push(`add form: the row does not hold exactly one Cancel at ${w} px (SA112.1)`)
+    else if (cancel.getBoundingClientRect().height < 40) found.push(`add form: Cancel under 40 px tall at ${w} px (SA112.3)`)
+    const above = row.previousElementSibling
+    if (above) {
+      const gap = row.getBoundingClientRect().top - above.getBoundingClientRect().bottom
+      if (Math.abs(gap - 12) > 1) found.push(`add form: ${gap.toFixed(1)} px above the row, wanted 12 at ${w} px (SA112.3)`)
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`add form: the page scrolls sideways at ${w} px (SA112.3)`)
+    return found
+  }, width)
+}
+
+/** Brief 112 (SA112.16): the shared-file alert lists six profiles as six items. */
+async function sharedAlertItems(page, width) {
+  return page.evaluate((w) => {
+    const n = document.querySelectorAll('.save-bar [role="alert"] li').length
+    const found = n === 6 ? [] : [`shared alert: ${n} items, wanted 6 at ${w} px (SA112.16)`]
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`shared alert: the page scrolls sideways at ${w} px (SA112.15)`)
+    return found
+  }, width)
 }
 
 /** Brief 106.9: the prepare card's measured look: a 1 px border and 16 px padding, 12 px gaps between
@@ -9754,6 +9830,8 @@ const PROBES = {
   'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
+  'add-form-cancel': addFormCancel,
+  'shared-alert-items': sharedAlertItems,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
   'instance-profile-entry-rename-ask': instanceProfileEntryRenameAsk,
   'instance-profile-switch': instanceProfileSwitch,
@@ -9858,7 +9936,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

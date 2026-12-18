@@ -1169,7 +1169,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   ([APG Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)) reveals right after it a
   `form` named by its heading: the fields, Create (primary) and Cancel, a status line and the alert
   place. Opening moves the focus to the first field; Cancel or the opener closes it, clears it and puts
-  the focus on the opener. A create that succeeds reads the names, then goes to the new thing's page
+  the focus on the opener. An in-place form that Escape closes shows a visible Cancel in every state,
+  a Cancel-only `.save-actions` row where it has nothing else to do (brief 112, SA112.1). A create that succeeds reads the names, then goes to the new thing's page
   (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
   A create whose answer is a secret (an API key, brief 61) does not go to a page: its 201 opens
   **Shown once** in the form's place, and every other answer but a sign-out reads the list again.
@@ -1301,7 +1302,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   the Model file combobox. In the label column a legend sits on the first radio line (the radio row
   padded to `--control-h`). A control names what it holds and the legend the question: `MMProj` over
   `MMProj file`, `Draft model` over `Model file`, whose name adds `Draft model` in a visually hidden
-  span (brief 39). Each file choice has **Browse** `--space-2` under its combobox, and the create
+  span (brief 39). Each file choice has **Browse** `--space-2` under its control, at its own width, at
+  every width, the Per-layer table textarea included (brief 112, SA112.10), and the create
   form's Hugging Face choice **Search Hugging Face** after Show quants, each opening a wide Dialog; a
   choice there fills the field as the manual path would, with no second request.
 - **Section save** (one setting written on its own, outside a Save bar: the instance page's Address, the

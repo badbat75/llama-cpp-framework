@@ -700,13 +700,20 @@ async function sharedDelete(args: unknown[]) {
   return { bff, main, group, reads: () => reads }
 }
 
-test('105 105.12: a 409 with the other profiles names them in the alert, as the manager sends them', async () => {
-  const { group } = await sharedDelete([VISION_PATH, 'coder, Qwen4 vision'])
+test('105 105.12 (112 SA112.16): a 409 with the other profiles shows a p and a list of exactly those profiles, a name with a comma one item', async () => {
+  const { group } = await sharedDelete([VISION_PATH, 'coder', 'Qwen4, vision'])
+  const alert = await within(group).findByRole('alert')
+  expect(alert.tagName).toBe('DIV')
+  const p = alert.querySelector('p')
+  expect(p?.textContent).toBe(
+    'mmproj-Qwen4.gguf is also used by the model profiles below, so nothing was removed. Its box is now unavailable: delete again without it.',
+  )
+  const ul = alert.querySelector('ul')
+  expect(ul, 'a ul right after the p').not.toBeNull()
+  expect(p?.nextElementSibling).toBe(ul)
   expect(
-    await within(group).findByText(
-      'mmproj-Qwen4.gguf is also used by coder, Qwen4 vision, so nothing was removed. Its box is now unavailable: delete again without it.',
-    ),
-  ).toBeDefined()
+    Array.from(ul!.querySelectorAll('li')).map((li) => li.textContent),
+  ).toEqual(['coder', 'Qwen4, vision'])
 })
 
 test('105 105.12 (guard): a 409 with one argument (an older manager) keeps the old alert text', async () => {

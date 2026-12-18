@@ -57,6 +57,37 @@ fn mmproj_file() -> LinkedFile {
 
 // ── The shared-file refusal: a shared file asked is named ────────────────────
 
+/// 112 SA112.13: the refusal's values are the file, then one value per other
+/// profile in `used_by` order sorted, never joined: a name holding `, ` is one value.
+#[test]
+fn sa112_13_the_shared_file_refusal_carries_one_value_per_other_profile() {
+    let shared = linked(
+        Role::Mmproj,
+        root().join("mmprojs/ggml-org/Qwen4/mmproj-Q8_0.gguf"),
+        &["coder", "Qwen4, vision", "b"],
+    );
+    let files = [model_file(), shared.clone()];
+    let name = shared_file(&files, &[Role::Mmproj]).expect("the shared file is named");
+    let values = shared_refusal_values(name.clone(), shared_others(&files, &[Role::Mmproj]));
+    assert_eq!(
+        values,
+        vec![
+            name,
+            "Qwen4, vision".to_string(),
+            "b".to_string(),
+            "coder".to_string()
+        ],
+        "[file, profile1, profile2, ...] sorted, one value each"
+    );
+}
+
+/// 112 SA112.13: one other profile is one value after the file.
+#[test]
+fn sa112_13_one_other_profile_is_one_value() {
+    let values = shared_refusal_values("f.gguf".to_string(), vec!["only, one".to_string()]);
+    assert_eq!(values, vec!["f.gguf".to_string(), "only, one".to_string()]);
+}
+
 #[test]
 fn cm3b_shared_file_names_the_shared_file_when_its_role_is_asked() {
     let shared = linked(

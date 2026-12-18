@@ -252,7 +252,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if let Some(name) = shared_file(&linked, roles) {
                 return Err(ManagerError::Invalid(Refusal {
                     key: "model-profile-file-shared",
-                    values: vec![name, shared_others(&linked, roles).join(", ")],
+                    values: shared_refusal_values(name, shared_others(&linked, roles)),
                 }));
             }
         }
@@ -371,6 +371,13 @@ fn shared_file(listed: &[files::LinkedFile], roles: &[Role]) -> Option<String> {
         .iter()
         .find(|lf| roles.contains(&lf.role) && lf.in_use())
         .map(files::LinkedFile::name)
+}
+
+/// The refusal's values: the file, then one value per other profile, never joined
+/// (a profile name may hold `", "`).
+#[cfg_attr(windows, allow(dead_code))]
+fn shared_refusal_values(name: String, others: Vec<String>) -> Vec<String> {
+    std::iter::once(name).chain(others).collect()
 }
 
 /// The other profiles linking the file [`shared_file`] names, by their display
