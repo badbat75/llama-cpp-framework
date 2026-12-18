@@ -368,13 +368,11 @@ fn shape_kv(shape: &str) -> &'static [&'static str] {
     }
 }
 
-/// Whether a key with this value becomes an engine flag (the switches only when on, `vision` only
-/// when not `off`).
+/// Whether a key with this value becomes an engine flag (the switches only when on).
 fn emits_flag(key: &str, value: &str) -> bool {
     match key {
         "mmap-experts" => value == "true",
         "expert-profile-learn" => value == "on",
-        "vision" => value != "off",
         _ => FLAGS
             .iter()
             .chain(&FLAGS_AFTER)
@@ -733,8 +731,12 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     }
     if vision != "off" {
         args.push("--vision".to_string());
+        // A shape with its own program takes the picture reader's file, no run-config object.
+        if own_flags {
+            args.push(required(profile, "mmproj")?.to_string());
+        }
     }
-    if vision == "gpu" && get("vram-reserve-mib").is_none() {
+    if vision == "gpu" && !own_flags && get("vram-reserve-mib").is_none() {
         args.push("--vram-reserve-mib".to_string());
         args.push("700".to_string());
     }
@@ -805,7 +807,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     if let Some(effort) = profile.get("reasoning-effort") {
         entries.push(("reasoning_effort", js(effort.as_str())));
     }
-    if vision != "off" {
+    if vision != "off" && !own_flags {
         let mmproj = required(profile, "mmproj")?;
         entries.push((
             "vision",

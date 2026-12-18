@@ -2987,16 +2987,6 @@ fn assert_shape_key(out: Result<String, crate::checks::Refusal>, key: &str, shap
     assert_eq!(refusal.values, strs(&[key, shape]));
 }
 
-/// SH2a review 1: `vision` cpu or gpu on hy4 and inkling2 is refused until SH2b.
-#[test]
-fn sh2a_r1_vision_is_refused_on_hy4_and_inkling2() {
-    for shape in ["hy4", "inkling2"] {
-        for vision in ["cpu", "gpu"] {
-            assert_shape_key(own_render(shape, &[("vision", vision)]), "vision", shape);
-        }
-    }
-}
-
 /// SH2a review 1 guard: `vision = off` renders on hy4 with no vision flag.
 #[test]
 fn sh2a_r1b_vision_off_renders_on_hy4() {
@@ -3056,4 +3046,108 @@ fn sh2a_r3_models_file_refuses_a_hy4_section_with_spec() {
     let refusal = models_file(&new, &old).expect_err("spec is not hy4's");
     assert_eq!(refusal.key, "strata-shape-key");
     assert_eq!(refusal.values, strs(&["spec", "hy4"]));
+}
+
+/// SH2b source of the flag form (`strings -n 6` of the installed engines, 0.1.83): hy4 prints
+/// `--vision FILE is required with --image` and `(--vision Hy4-Flash-Vision.strata)`; inkling2
+/// prints `--serve --native PATH [--vision VISION] [--vision-reader auto|gpu|cpu] ...`. So the flag
+/// takes the shard's path, and no engine takes a bare `--vision`.
+const SHARD: &str = "/m/Vision.strata";
+
+fn vision_args(shape: &str, vision: &str, extra: &[(&str, &str)]) -> Vec<String> {
+    let mut shadow = vec![("vision", vision)];
+    shadow.extend_from_slice(extra);
+    sh2_args(own_render(shape, &shadow))
+}
+
+fn vision_pair(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|a| a == "--vision")?;
+    args.get(at + 1).map(String::as_str)
+}
+
+/// SH2b.1: hy4 with `vision` on renders `--vision <mmproj path>`, no bare flag, no reserve flag.
+#[test]
+fn sh2b_1_hy4_vision_renders_the_shard_path() {
+    for vision in ["cpu", "gpu"] {
+        let profile = [
+            ("native", "/m/n.strata"),
+            ("tokenizer", "/m/tok"),
+            ("mmproj", SHARD),
+        ];
+        let args = sh2_args(sh2_render(
+            "hy4",
+            "strata-hy4",
+            &profile,
+            &[("vision", vision)],
+        ));
+        assert_eq!(vision_pair(&args), Some(SHARD), "{vision}: {args:?}");
+        assert_eq!(args.iter().filter(|a| *a == "--vision").count(), 1);
+        assert!(
+            !args.contains(&"--vram-reserve-mib".to_string()),
+            "{args:?}"
+        );
+    }
+}
+
+/// SH2b.2: inkling2 likewise, and it sends no run-config `vision` object.
+#[test]
+fn sh2b_2_inkling2_vision_renders_the_shard_path() {
+    let out = own_render("inkling2", &[("vision", "gpu")]);
+    let json = json_of(&out.expect("renders"));
+    let args: Vec<String> = json["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|a| a.as_str().expect("arg").to_string())
+        .collect();
+    assert_eq!(vision_pair(&args), Some("/m/mm.gguf"), "{args:?}");
+    assert!(
+        !args.contains(&"--vram-reserve-mib".to_string()),
+        "{args:?}"
+    );
+    assert!(json.get("vision").is_none(), "{json}");
+}
+
+/// SH2b.3: an inkling2 `vram-reserve-mib` the user set stays, once, beside `--vision <path>`.
+#[test]
+fn sh2b_3_a_set_reserve_stays_beside_the_vision_path() {
+    let args = vision_args("inkling2", "gpu", &[("vram-reserve-mib", "512")]);
+    assert_eq!(vision_pair(&args), Some("/m/mm.gguf"), "{args:?}");
+    assert_eq!(
+        args.iter().filter(|a| *a == "--vram-reserve-mib").count(),
+        1
+    );
+}
+
+/// SH2b.4 (guard, green today): vision on with no `mmproj` is refused `strata-model-key-missing`
+/// [mmproj] on hy4. The shadow's `vision` is judged at the render, which sees the profile.
+#[test]
+fn sh2b_4_hy4_vision_without_an_mmproj_is_refused() {
+    let refusal = sh2_render(
+        "hy4",
+        "strata-hy4",
+        &[("native", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("vision", "cpu")],
+    )
+    .expect_err("an mmproj is needed");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, strs(&["mmproj"]));
+}
+
+/// SH2b.5 (regression): the default shape keeps a bare `--vision` and the automatic reserve.
+#[test]
+fn sh2b_5_default_vision_is_unchanged() {
+    let args = sh2_args(sh2_render(
+        "default",
+        "strata",
+        &[
+            ("pack", "/m/pack"),
+            ("native", "/m/n.gguf"),
+            ("mmproj", SHARD),
+        ],
+        &[("vision", "gpu")],
+    ));
+    let at = args.iter().position(|a| a == "--vision").expect("--vision");
+    assert_eq!(args[at + 1], "--vram-reserve-mib");
+    assert_eq!(args[at + 2], "700");
 }

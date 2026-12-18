@@ -698,11 +698,12 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   only its program's keys and any other key is refused when saved, never dropped silently; no `--engram` key until
   a start shows it is needed. Slices:
   - SH2a (done, see the commit): the render and the model profile saves take only each shape's keys and `kv`
-    values; q4_lite renders `arch = qwen4exp_q4_lite`; vision on hy4 and inkling2 is refused until SH2b.
-  - SH2b: pictures on hy4 and inkling2 take `--vision <shard>.strata` from the profile's `mmproj`, not a bare
-    `--vision` with the run-config object nor the automatic `--vram-reserve-mib 700`.
+    values; q4_lite renders `arch = qwen4exp_q4_lite`.
+  - SH2b done (see the commit); the `--vision FILE` form is read from the shape programs' usage text, unverified
+    until a start.
   - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
-    values (on HIP inkling2's launcher allows fp16 and fp8 only).
+    values: brief fe/briefs/109-strata-shapes.md. The page follows `shape_kv` (one source); unverified: the
+    Terminal's HIP launcher allows only fp16 and fp8 for inkling2 while `shape_kv` also takes `auto`.
   - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
   - SH2d done (see the commit); its reviewer's optional pins left: a hy4 import with only its own keys reaches the
     create; an unknown shape folder holding `strata` is refused; a default-shape import with kv fp8 is refused at
