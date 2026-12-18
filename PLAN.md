@@ -132,7 +132,7 @@ Built and deployed (step 31 commit): every instance profile entry is a Shadow of
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
 - Done (2026-12-18): 90f (brief 114), the 90.12 fold pair, the Used by table's margin and width, and the pool read
-  once per model page. Left: the 90.29 probe compares a constant 40 px, not the several-profile boxes.
+  once per model page. The 90.29 probe compares the several-profile boxes (2026-12-18).
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not

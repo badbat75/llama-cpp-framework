@@ -7846,12 +7846,62 @@ async function instanceProfileSwitchDone(page, width) {
   )
 }
 
+/** Brief 90f (90.29), the several-profile comparison: the select's and the switch button's
+ *  boxes of a section, read with the pool of one (the state's) and again with several
+ *  profiles (`pool=short`, the page reloaded), then the pool put back. The boxes must be the
+ *  same: heights and the button's width (the select's width follows its options and is not
+ *  compared). Returns the findings. */
+async function switchBoxesMatchSeveral(page, title, label, button, kind) {
+  const read = () =>
+    page.evaluate(
+      ([title, label, button]) => {
+        const head = [...document.querySelectorAll('main h2')].find((h) => (h.textContent ?? '').trim() === title)
+        const section = head?.closest('section')
+        if (!section) return null
+        const sel = label === null
+          ? section.querySelector('select')
+          : [...section.querySelectorAll('select')].find((x) => (x.labels?.[0]?.textContent ?? '').trim() === label)
+        const btn = [...section.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === button)
+        if (!sel || !btn) return null
+        const s = sel.getBoundingClientRect()
+        const b = btn.getBoundingClientRect()
+        return { options: sel.options.length, selHeight: s.height, btnHeight: b.height, btnWidth: b.width }
+      },
+      [title, label, button],
+    )
+  const reload = async (pool) => {
+    await page.evaluate(async (v) => {
+      await fetch(`/__set?pool=${v}`)
+    }, pool)
+    await page.reload()
+    await page.waitForSelector('main section select')
+  }
+  const one = await read()
+  let several = null
+  try {
+    await reload('short')
+    several = await read()
+  } finally {
+    await reload('one')
+  }
+  if (one === null || several === null) return [`${kind}: the select and the button could not be measured with one and several profiles`]
+  const found = []
+  if (one.options !== 1) found.push(`${kind}: the select holds ${one.options} options before the flip, wanted 1`)
+  if (several.options <= 1) found.push(`${kind}: the select holds ${several.options} options after the flip, wanted more than 1 (the reload kept the old data)`)
+  for (const key of ['selHeight', 'btnHeight', 'btnWidth']) {
+    if (Math.abs(one[key] - several[key]) > 1) {
+      found.push(`${kind}: ${key} is ${one[key].toFixed(1)} px with one profile, ${several[key].toFixed(1)} px with several (90.29)`)
+    }
+  }
+  return found
+}
+
 /** Brief 90f (90.22, 90.29): the instance page's section with a pool of one. The
  *  select holds the one profile the instance runs, alone; the button is
- *  aria-disabled; both the select and the button are 40 px high, as with several
+ *  aria-disabled; the select and the button have the boxes they have with several
  *  profiles; the section does not scroll sideways at 320 px. */
 async function instanceProfileSwitchOne(page, width) {
-  return page.evaluate(
+  const found = await page.evaluate(
     (args) => {
       const [label, button, open, title, narrow] = args
       const found = []
@@ -7873,8 +7923,6 @@ async function instanceProfileSwitchOne(page, width) {
       if (!btn || btn.getAttribute('aria-disabled') !== 'true') {
         found.push('instance profile one: the switch button is not aria-disabled')
       }
-      if (sel && Math.round(sel.getBoundingClientRect().height) !== 40) found.push('instance profile one: the select is not 40 px high')
-      if (btn && Math.round(btn.getBoundingClientRect().height) !== 40) found.push('instance profile one: the switch button is not 40 px high')
       const link = [...section.querySelectorAll('a')].find(
         (a) => (a.textContent ?? '').trim() === open,
       )
@@ -7898,11 +7946,15 @@ async function instanceProfileSwitchOne(page, width) {
       width === 320,
     ],
   )
+  return [
+    ...found,
+    ...(await switchBoxesMatchSeveral(page, S['instance-profile-title'], S['instance-profile-switch-label'], S['instance-profile-switch'], 'instance profile one')),
+  ]
 }
 
 /** Brief 90f (90.22, 90.29): the Server profile section with a pool of one: the
  *  server profile in use, alone in the select, the button off, the Open link
- *  drawn, the select and the button 40 px high. */
+ *  drawn, the select and the button as high and wide as with several profiles. */
 async function instanceProfileServerOne(page, width) {
   const found = await serverSectionProbe(page, width, 'default', { link: true })
   const options = await page.evaluate((title) => {
@@ -7911,16 +7963,15 @@ async function instanceProfileServerOne(page, width) {
     )
     const section = head?.closest('section')
     const sel = section?.querySelector('select')
-    const btn = [...(section?.querySelectorAll('button') ?? [])].find(
-      (b) => b.getAttribute('aria-disabled') === 'true',
-    )
     const out = []
     if (sel && sel.options.length !== 1) out.push(`server profile one: the select holds ${sel.options.length} options, not one`)
-    if (sel && Math.round(sel.getBoundingClientRect().height) !== 40) out.push('server profile one: the select is not 40 px high')
-    if (btn && Math.round(btn.getBoundingClientRect().height) !== 40) out.push('server profile one: the switch button is not 40 px high')
     return out
   }, S['instance-profile-server-title'])
-  return [...found, ...options]
+  return [
+    ...found,
+    ...options,
+    ...(await switchBoxesMatchSeveral(page, S['instance-profile-server-title'], null, S['instance-profile-server-switch'], 'server profile one')),
+  ]
 }
 
 /** The probes, by the name a state's `probe` gives. */
