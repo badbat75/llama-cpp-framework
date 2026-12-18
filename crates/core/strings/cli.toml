@@ -1069,3 +1069,7 @@ server-stopped-strata = "Strata stopped."
 server-restarted-strata = "Strata restarted."
 # The gateway's admin socket could not be opened (GS111g2): the web UI's synopsis is unavailable, the listeners go on.
 gateway-admin-socket = "the gateway's admin socket cannot be opened: the routing synopsis is unavailable"
+# A Strata model profile or configuration names an engine flag key its shape's program does not take: {0} is the key, {1} the shape.
+strata-shape-key = "The key {0} is not one the Strata shape {1} takes"
+# A kv value its shape's program does not take: {0} is the value, {1} the shape.
+strata-kv-value = "The kv value {0} is not one the Strata shape {1} takes"

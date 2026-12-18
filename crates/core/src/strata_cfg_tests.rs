@@ -797,15 +797,22 @@ fn shape_render(
     for file in files {
         std::fs::write(folder.join(file), "").expect("shape file");
     }
-    let mut profile = swift_profile();
+    // hy4 and inkling2 take only their own keys (SH2a): no pack, no Swift shadow.
+    let own = matches!(shape, "hy4" | "inkling2");
+    let mut profile = if own {
+        map(&[("native", "/models/n.strata"), ("tokenizer", "/models/tok")])
+    } else {
+        swift_profile()
+    };
     profile.insert("shape".to_string(), shape.to_string());
+    let shadow = if own { BTreeMap::new() } else { swift_shadow() };
     let out = render_with(
         root.path(),
         &install,
         SERVER,
         &["hip"],
         &profile,
-        &swift_shadow(),
+        &shadow,
         "swift-profile",
     );
     (folder, out, root)
@@ -2664,4 +2671,389 @@ fn sp4_the_render_refuses_spec_without_prefill() {
     )
     .expect_err("SP4: the render refuses");
     assert_eq!(err.key, "strata-spec-needs-prefill");
+}
+
+/// Renders `profile` and `shadow` under `shape`, whose engine folder holds `engine_file`.
+fn sh2_render(
+    shape: &str,
+    engine_file: &str,
+    profile: &[(&str, &str)],
+    shadow: &[(&str, &str)],
+) -> Result<String, crate::checks::Refusal> {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    if shape != "default" && shape != "q4_lite" {
+        let folder = install
+            .join("hip/shapes")
+            .join(shape)
+            .join("engine/0.1.83-linux-x86_64-hip-framework");
+        std::fs::create_dir_all(&folder).expect("shape engine folder");
+        std::fs::write(folder.join(engine_file), "").expect("engine");
+    }
+    let mut profile = map(profile);
+    profile.insert("shape".to_string(), shape.to_string());
+    render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &map(shadow),
+        "swift-profile",
+    )
+}
+
+fn sh2_args(out: Result<String, crate::checks::Refusal>) -> Vec<String> {
+    let json = json_of(&out.expect("the render"));
+    json["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|a| a.as_str().expect("string arg").to_string())
+        .collect()
+}
+
+fn strs(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+/// SH2a.1: a hy4 profile with every key sends exactly hy4's flags and no `--pack`.
+#[test]
+fn sh2a_1_hy4_renders_exactly_its_flags() {
+    let args = sh2_args(sh2_render(
+        "hy4",
+        "strata-hy4",
+        &[("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        &[("max-context", "65536"), ("kv", "q8")],
+    ));
+    assert_eq!(
+        args,
+        strs(&[
+            "--native",
+            "/m/hy4.strata",
+            "--max-context",
+            "65536",
+            "--kv",
+            "q8"
+        ])
+    );
+}
+
+/// SH2a.2: an inkling2 profile with every key sends exactly its flags and no `--pack`.
+#[test]
+fn sh2a_2_inkling2_renders_exactly_its_flags() {
+    let args = sh2_args(sh2_render(
+        "inkling2",
+        "strata-inkling",
+        &[("native", "/m/ink.strata"), ("tokenizer", "/m/tok")],
+        &[
+            ("max-context", "65536"),
+            ("kv", "fp8"),
+            ("vram-reserve-mib", "512"),
+        ],
+    ));
+    assert_eq!(
+        args,
+        strs(&[
+            "--native",
+            "/m/ink.strata",
+            "--max-context",
+            "65536",
+            "--kv",
+            "fp8",
+            "--vram-reserve-mib",
+            "512"
+        ])
+    );
+}
+
+/// SH2a.3 guard: the default shape's args are today's.
+#[test]
+fn sh2a_3_default_args_are_unchanged() {
+    let args = sh2_args(sh2_render(
+        "default",
+        "strata",
+        &[("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        &[("prefill", "2048"), ("max-context", "4096"), ("kv", "int8")],
+    ));
+    assert_eq!(
+        args,
+        strs(&[
+            "--pack",
+            "/m/pack",
+            "--native",
+            "/m/n.gguf",
+            "--prefill",
+            "2048",
+            "--max-context",
+            "4096",
+            "--kv",
+            "int8"
+        ])
+    );
+}
+
+/// SH2a.3 guard: q4_lite's args are today's, `fp8` included.
+#[test]
+fn sh2a_3b_q4_lite_args_are_unchanged() {
+    let args = sh2_args(sh2_render(
+        "q4_lite",
+        "strata",
+        &[("pack", "/m/pack"), ("native", "/m/n.gguf"), ("spec", "3")],
+        &[("prefill", "2048"), ("kv", "fp8")],
+    ));
+    assert_eq!(
+        args,
+        strs(&[
+            "--pack",
+            "/m/pack",
+            "--native",
+            "/m/n.gguf",
+            "--prefill",
+            "2048",
+            "--spec",
+            "3",
+            "--kv",
+            "fp8"
+        ])
+    );
+}
+
+/// SH2a.4: a hy4 profile with a tokenizer and no pack renders, and the tokenizer is the key's.
+#[test]
+fn sh2a_4_hy4_needs_a_tokenizer_not_a_pack() {
+    let out = sh2_render(
+        "hy4",
+        "strata-hy4",
+        &[("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        &[],
+    );
+    assert_eq!(json_of(&out.expect("renders"))["tokenizer"], "/m/tok");
+}
+
+/// SH2a.4: a hy4 profile with no tokenizer is refused.
+#[test]
+fn sh2a_4b_hy4_without_a_tokenizer_is_refused() {
+    let refusal = sh2_render("hy4", "strata-hy4", &[("native", "/m/hy4.strata")], &[])
+        .expect_err("tokenizer required");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, strs(&["tokenizer"]));
+}
+
+/// SH2a.5: at the render, a key outside the shape's list is refused, not dropped.
+#[test]
+fn sh2a_5_a_key_outside_the_shape_is_refused_at_the_render() {
+    let refusal = sh2_render(
+        "hy4",
+        "strata-hy4",
+        &[("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        &[("prefill", "2048")],
+    )
+    .expect_err("prefill is not hy4's");
+    assert_eq!(refusal.key, "strata-shape-key");
+    assert_eq!(refusal.values, strs(&["prefill", "hy4"]));
+}
+
+/// SH2a.5: the save's check refuses `spec` on hy4.
+#[test]
+fn sh2a_5b_a_key_outside_the_shape_is_refused_at_the_save() {
+    let profile = map(&[
+        ("shape", "hy4"),
+        ("native", "/m/n"),
+        ("tokenizer", "/m/t"),
+        ("spec", "3"),
+    ]);
+    let refusal = check_model_profile(&profile).expect_err("spec is not hy4's");
+    assert_eq!(refusal.key, "strata-shape-key");
+    assert_eq!(refusal.values, strs(&["spec", "hy4"]));
+}
+
+/// SH2a.5 guard: the save's check takes hy4's own keys.
+#[test]
+fn sh2a_5c_the_save_takes_the_shapes_own_keys() {
+    let profile = map(&[
+        ("shape", "hy4"),
+        ("native", "/m/n"),
+        ("tokenizer", "/m/t"),
+        ("max-context", "4096"),
+        ("kv", "auto"),
+    ]);
+    check_model_profile(&profile).expect("hy4's keys");
+}
+
+fn kv_check(shape: &str, kv: &str) -> Result<(), crate::checks::Refusal> {
+    check_model_profile(&map(&[("shape", shape), ("kv", kv)]))
+}
+
+fn assert_kv_refused(shape: &str, kv: &str) {
+    let refusal = kv_check(shape, kv).expect_err("kv refused");
+    assert_eq!(refusal.key, "strata-kv-value");
+    assert_eq!(refusal.values, strs(&[kv, shape]));
+}
+
+/// SH2a.6: default takes fp16, int8, q4_0, k8v4 and refuses fp8.
+#[test]
+fn sh2a_6_default_kv_values() {
+    for kv in ["fp16", "int8", "q4_0", "k8v4"] {
+        kv_check("default", kv).unwrap_or_else(|r| panic!("{kv}: {r:?}"));
+    }
+    assert_kv_refused("default", "fp8");
+}
+
+/// SH2a.6: q4_lite takes fp8.
+#[test]
+fn sh2a_6b_q4_lite_takes_fp8() {
+    kv_check("q4_lite", "fp8").expect("fp8");
+}
+
+/// SH2a.6: hy4 takes q8 and auto and refuses int8.
+#[test]
+fn sh2a_6c_hy4_kv_values() {
+    for kv in ["fp16", "q8", "auto"] {
+        kv_check("hy4", kv).unwrap_or_else(|r| panic!("{kv}: {r:?}"));
+    }
+    assert_kv_refused("hy4", "int8");
+}
+
+/// SH2a.6: inkling2 takes auto and fp8 and refuses int8.
+#[test]
+fn sh2a_6d_inkling2_kv_values() {
+    for kv in ["auto", "fp16", "fp8"] {
+        kv_check("inkling2", kv).unwrap_or_else(|r| panic!("{kv}: {r:?}"));
+    }
+    assert_kv_refused("inkling2", "int8");
+}
+
+/// SH2a.6: the render refuses a kv its shape does not take.
+#[test]
+fn sh2a_6e_the_render_refuses_a_kv_the_shape_does_not_take() {
+    let refusal = sh2_render(
+        "hy4",
+        "strata-hy4",
+        &[("native", "/m/hy4.strata"), ("tokenizer", "/m/tok")],
+        &[("kv", "int8")],
+    )
+    .expect_err("int8 is not hy4's");
+    assert_eq!(refusal.key, "strata-kv-value");
+    assert_eq!(refusal.values, strs(&["int8", "hy4"]));
+}
+
+/// SH2a.7: q4_lite with no `arch` renders `qwen4exp_q4_lite`.
+#[test]
+fn sh2a_7_q4_lite_without_an_arch_renders_its_arch() {
+    let out = sh2_render(
+        "q4_lite",
+        "strata",
+        &[("pack", "/m/pack"), ("native", "/m/n.gguf")],
+        &[],
+    );
+    assert_eq!(json_of(&out.expect("renders"))["arch"], "qwen4exp_q4_lite");
+}
+
+/// SH2a.7: an `arch` the profile sets is kept.
+#[test]
+fn sh2a_7b_q4_lite_keeps_a_set_arch() {
+    let out = sh2_render(
+        "q4_lite",
+        "strata",
+        &[
+            ("pack", "/m/pack"),
+            ("native", "/m/n.gguf"),
+            ("arch", "other_arch"),
+        ],
+        &[],
+    );
+    assert_eq!(json_of(&out.expect("renders"))["arch"], "other_arch");
+}
+
+const OWN: [(&str, &str); 3] = [
+    ("native", "/m/n.strata"),
+    ("tokenizer", "/m/tok"),
+    ("mmproj", "/m/mm.gguf"),
+];
+
+fn own_render(shape: &str, shadow: &[(&str, &str)]) -> Result<String, crate::checks::Refusal> {
+    let file = if shape == "hy4" {
+        "strata-hy4"
+    } else {
+        "strata-inkling"
+    };
+    sh2_render(shape, file, &OWN, shadow)
+}
+
+fn assert_shape_key(out: Result<String, crate::checks::Refusal>, key: &str, shape: &str) {
+    let refusal = out.expect_err("refused");
+    assert_eq!(refusal.key, "strata-shape-key");
+    assert_eq!(refusal.values, strs(&[key, shape]));
+}
+
+/// SH2a review 1: `vision` cpu or gpu on hy4 and inkling2 is refused until SH2b.
+#[test]
+fn sh2a_r1_vision_is_refused_on_hy4_and_inkling2() {
+    for shape in ["hy4", "inkling2"] {
+        for vision in ["cpu", "gpu"] {
+            assert_shape_key(own_render(shape, &[("vision", vision)]), "vision", shape);
+        }
+    }
+}
+
+/// SH2a review 1 guard: `vision = off` renders on hy4 with no vision flag.
+#[test]
+fn sh2a_r1b_vision_off_renders_on_hy4() {
+    let args = sh2_args(own_render("hy4", &[("vision", "off")]));
+    assert_eq!(args, strs(&["--native", "/m/n.strata"]));
+}
+
+/// SH2a review 2: switched-off `mmap-experts` and `expert-profile-learn` emit nothing, so hy4
+/// accepts them.
+#[test]
+fn sh2a_r2_the_switched_off_forms_render_on_hy4() {
+    let args = sh2_args(own_render(
+        "hy4",
+        &[("mmap-experts", "false"), ("expert-profile-learn", "off")],
+    ));
+    assert_eq!(args, strs(&["--native", "/m/n.strata"]));
+}
+
+/// SH2a review 2: the switched-on forms are refused on hy4.
+#[test]
+fn sh2a_r2b_the_switched_on_forms_are_refused_on_hy4() {
+    assert_shape_key(
+        own_render("hy4", &[("mmap-experts", "true")]),
+        "mmap-experts",
+        "hy4",
+    );
+    assert_shape_key(
+        own_render("hy4", &[("expert-profile-learn", "on")]),
+        "expert-profile-learn",
+        "hy4",
+    );
+}
+
+/// SH2a review 4 (guard): `vram-reserve-mib` is not hy4's; `prefill` is not inkling2's.
+#[test]
+fn sh2a_r4_a_neighbour_shapes_key_is_refused() {
+    assert_shape_key(
+        own_render("hy4", &[("vram-reserve-mib", "512")]),
+        "vram-reserve-mib",
+        "hy4",
+    );
+    assert_shape_key(
+        own_render("inkling2", &[("prefill", "2048")]),
+        "prefill",
+        "inkling2",
+    );
+}
+
+/// SH2a review 3: a save of Strata's pool that gives a hy4 section `spec` is refused.
+#[test]
+fn sh2a_r3_models_file_refuses_a_hy4_section_with_spec() {
+    let old = pool(&[("a1b2c3d4", "native = /m/n\ntokenizer = /m/t\nshape = hy4\n")]);
+    let new = pool(&[(
+        "a1b2c3d4",
+        "native = /m/n\ntokenizer = /m/t\nshape = hy4\nspec = 3\n",
+    )]);
+    let refusal = models_file(&new, &old).expect_err("spec is not hy4's");
+    assert_eq!(refusal.key, "strata-shape-key");
+    assert_eq!(refusal.values, strs(&["spec", "hy4"]));
 }

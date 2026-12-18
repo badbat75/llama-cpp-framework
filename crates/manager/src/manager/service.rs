@@ -4641,6 +4641,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             pai_core::strata_cfg::check_model_key(key).map_err(ManagerError::Invalid)?;
             pai_core::strata_cfg::check_model_value(key, value).map_err(ManagerError::Invalid)?;
         }
+        let profile: std::collections::BTreeMap<String, String> = all.iter().cloned().collect();
+        pai_core::strata_cfg::check_model_profile(&profile).map_err(ManagerError::Invalid)?;
         check_name(Kind::Model, name).map_err(ManagerError::Invalid)?;
         let pool = read_models_pool_of(&self.dirs(), Engine::Strata)?;
         let others: Vec<String> = pai_core::ini::parse_sections(&pool)

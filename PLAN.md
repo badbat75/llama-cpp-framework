@@ -704,18 +704,16 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   as unknown, as they refuse most other flags. Coordinator's calls (overnight, user to review): each shape takes
   only its program's keys and any other key is refused when saved, never dropped silently; no `--engram` key until
   a start shows it is needed. Slices:
-  - SH2a (render, pai-core `strata_cfg.rs`): a per-shape flag list (default and q4_lite: today's; hy4: native,
-    max-context, kv; inkling2: native, max-context, kv, vram-reserve-mib); `pack` required only for default and
-    q4_lite (hy4 and inkling2 then need `tokenizer`); `kv` checked per shape (default fp16, int8, q4_0, k8v4;
-    q4_lite adds fp8; hy4 fp16, q8, auto; inkling2 auto, fp16, fp8); a key outside the shape's list refused with a
-    keyed refusal; q4_lite with no `arch` renders `arch = qwen4exp_q4_lite` (serve treats it as Flash-Next
-    otherwise: T:`serve/qwen4_kind.py:20,38-44`); `prefill` is not sent to hy4 and inkling2 (their `--chunk` values
-    unknown).
+  - SH2a (done, see the commit): the render and the model profile saves take only each shape's keys and `kv`
+    values; q4_lite renders `arch = qwen4exp_q4_lite`; vision on hy4 and inkling2 is refused until SH2b.
   - SH2b: pictures on hy4 and inkling2 take `--vision <shard>.strata` from the profile's `mmproj`, not a bare
     `--vision` with the run-config object nor the automatic `--vram-reserve-mib 700`.
   - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
     values (on HIP inkling2's launcher allows fp16 and fp8 only).
   - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
+  - Known limit of SH2a: a configuration's save (`strata_cfg.rs` `entry_values`) cannot see the model's shape, so a
+    configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
+    offers only the shape's keys, which closes it for the web UI.
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the

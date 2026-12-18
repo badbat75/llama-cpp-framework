@@ -7018,6 +7018,14 @@ fn s7m3_17_a_server_profile_save_answers_the_instance_that_runs_it() {
 // S7m4 of the Strata engine (ARCHITECTURE.md "Strata as the second engine", (8)): the model profile
 // verbs over Strata's pool. One isolated phase per test in `s7m4_strata_model_profiles.rs`.
 #[test]
+fn sh2a_r3_a_hy4_create_with_spec_is_refused() {
+    isolated(
+        "tests::sh2a_r3_a_hy4_create_with_spec_is_refused",
+        crate::tests::s7m4_strata_model_profiles::sh2a_r3_a_hy4_create_with_spec_is_refused_phase,
+    );
+}
+
+#[test]
 fn s7m4_1_a_strata_create_writes_its_section_in_strata_pool() {
     isolated(
         "tests::s7m4_1_a_strata_create_writes_its_section_in_strata_pool",

@@ -129,6 +129,8 @@ pub const KEYS: &[&str] = &[
     "strata-backend-not-installed",
     "strata-model-key-missing",
     "strata-shape-engine",
+    "strata-shape-key",
+    "strata-kv-value",
     "strata-write-path",
     "strata-one-model",
     "strata-one-address",
@@ -366,6 +368,8 @@ impl Refusal {
             }
             "strata-model-key-missing" => strings::fill("strata-model-key-missing", &[&v(0)]),
             "strata-shape-engine" => strings::fill("strata-shape-engine", &[&v(0), &v(1)]),
+            "strata-shape-key" => strings::fill("strata-shape-key", &[&v(0), &v(1)]),
+            "strata-kv-value" => strings::fill("strata-kv-value", &[&v(0), &v(1)]),
             "strata-write-path" => strings::fill("strata-write-path", &[&v(0), &v(1)]),
             "strata-one-model" => strings::t("strata-one-model"),
             "strata-one-address" => strings::t("strata-one-address"),

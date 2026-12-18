@@ -342,6 +342,68 @@ pub fn check_shadow_key(key: &str) -> Result<(), Refusal> {
     check_key(&SHADOW_KEYS, key, "model-profile-unknown-key")
 }
 
+/// The keys and the `kv` value of a whole model profile are ones its shape takes.
+pub fn check_model_profile(profile: &BTreeMap<String, String>) -> Result<(), Refusal> {
+    let shape = profile.get("shape").map_or("default", String::as_str);
+    check_shape(shape, profile.iter(), profile.get("kv"))
+}
+
+/// The engine-flag keys a shape's program takes, and its `kv` values; a shape not listed takes all
+/// of `FLAGS`, `FLAGS_AFTER` and `FLAGS_LAST` and the default's `kv`.
+fn shape_flags(shape: &str) -> Option<&'static [&'static str]> {
+    match shape {
+        "hy4" => Some(&["native", "max-context", "kv"]),
+        "inkling2" => Some(&["native", "max-context", "kv", "vram-reserve-mib"]),
+        _ => None,
+    }
+}
+
+/// The `kv` values a shape's program takes.
+fn shape_kv(shape: &str) -> &'static [&'static str] {
+    match shape {
+        "q4_lite" => &["fp16", "int8", "q4_0", "k8v4", "fp8"],
+        "hy4" => &["fp16", "q8", "auto"],
+        "inkling2" => &["auto", "fp16", "fp8"],
+        _ => &["fp16", "int8", "q4_0", "k8v4"],
+    }
+}
+
+/// Whether a key with this value becomes an engine flag (the switches only when on, `vision` only
+/// when not `off`).
+fn emits_flag(key: &str, value: &str) -> bool {
+    match key {
+        "mmap-experts" => value == "true",
+        "expert-profile-learn" => value == "on",
+        "vision" => value != "off",
+        _ => FLAGS
+            .iter()
+            .chain(&FLAGS_AFTER)
+            .chain(&FLAGS_LAST)
+            .any(|(name, _)| *name == key),
+    }
+}
+
+/// Each flag key is one the shape's program takes, and each `kv` is one it takes.
+fn check_shape<'a>(
+    shape: &str,
+    pairs: impl Iterator<Item = (&'a String, &'a String)>,
+    kv: impl IntoIterator<Item = &'a String>,
+) -> Result<(), Refusal> {
+    if let Some(allowed) = shape_flags(shape) {
+        for (key, value) in pairs {
+            if emits_flag(key, value) && !allowed.contains(&key.as_str()) {
+                return Err(refusal("strata-shape-key", &[key, &shape]));
+            }
+        }
+    }
+    for value in kv {
+        if !shape_kv(shape).contains(&value.as_str()) {
+            return Err(refusal("strata-kv-value", &[value, &shape]));
+        }
+    }
+    Ok(())
+}
+
 /// The value of a model profile key is one the engine takes.
 pub fn check_model_value(key: &str, value: &str) -> Result<(), Refusal> {
     match key {
@@ -586,6 +648,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         check_shadow_value(key, value)?;
     }
     check_serveable(profile, shadow)?;
+    let shape = profile.get("shape").map_or("default", String::as_str);
     let get = |key: &str| {
         shadow
             .get(key)
@@ -610,7 +673,12 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     } else {
         get("expert-profile")
     };
-    let pack = required(profile, "pack")?;
+    let own_flags = shape_flags(shape).is_some();
+    let pack = if own_flags {
+        None
+    } else {
+        Some(required(profile, "pack")?)
+    };
     let native = required(profile, "native")?;
     let vision = shadow.get("vision").map_or("off", String::as_str);
     if vision != "off" {
@@ -623,8 +691,17 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     if !base.is_dir() {
         return Err(not_installed());
     }
-    let shape = profile.get("shape").map_or("default", String::as_str);
     let engine = engine_folder(&base, shape, backend)?;
+    check_shape(
+        shape,
+        profile.iter().chain(shadow.iter()),
+        profile.get("kv").into_iter().chain(shadow.get("kv")),
+    )?;
+    let own_tokenizer = if own_flags {
+        Some(required(profile, "tokenizer")?)
+    } else {
+        None
+    };
     let terminal = std::fs::canonicalize(base.join("terminal").join("current"))
         .map_err(|_| not_installed())?;
     let exe = engine.join(engine_file(shape));
@@ -668,10 +745,11 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         }
         None => None,
     };
-    let tokenizer = profile
-        .get("tokenizer")
-        .cloned()
-        .unwrap_or_else(|| text(&Path::new(pack).join("tokenizer")));
+    let tokenizer = match (own_tokenizer, profile.get("tokenizer"), pack) {
+        (Some(set), ..) => set.to_string(),
+        (None, Some(set), _) => set.clone(),
+        (None, None, pack) => text(&Path::new(pack.unwrap_or_default()).join("tokenizer")),
+    };
 
     let mut sampling: Vec<(&str, String)> = Vec::new();
     for (key, name) in SAMPLING {
@@ -701,6 +779,8 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     ];
     if let Some(arch) = profile.get("arch") {
         entries.push(("arch", js(arch.as_str())));
+    } else if shape == "q4_lite" {
+        entries.push(("arch", js("qwen4exp_q4_lite")));
     }
     if let Some(gpu) = gpu {
         entries.push(("gpu", js(gpu)));
@@ -814,6 +894,7 @@ pub fn models_file(new: &str, old: &str) -> Result<(), Refusal> {
             check_model_value(key, value)?;
             checks::model_value_text(key, value)?;
         }
+        check_model_profile(&section.keys)?;
     }
     Ok(())
 }

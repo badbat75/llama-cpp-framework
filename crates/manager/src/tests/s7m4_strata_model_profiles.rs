@@ -113,6 +113,21 @@ fn read(path: std::path::PathBuf) -> String {
     std::fs::read_to_string(path).expect("a file the phase wrote")
 }
 
+/// SH2a review 3: a Strata create naming `shape = hy4` and `spec` is refused `strata-shape-key`
+/// and writes nothing.
+pub(crate) fn sh2a_r3_a_hy4_create_with_spec_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(POOL, SHADOWED);
+    let before = read(strata_dir().join("models.ini"));
+    let values = [("shape", "hy4"), ("spec", "3")].map(|(k, v)| (k.to_string(), v.to_string()));
+    let answer = mgr(DRAWS).create_model_profile_in_engine(&alice(), "strata", "Fast", "", &values);
+    assert!(
+        refused_key(&answer, "strata-shape-key"),
+        "SH2a r3: spec on hy4 is refused, got {answer:?}"
+    );
+    assert_eq!(read(strata_dir().join("models.ini")), before);
+}
+
 // ── decision 5: the create from nothing, in the named engine ────────────────
 
 /// S7m4.1: a create with `strata` on a node with Strata installed writes `[<id>]` with the name
