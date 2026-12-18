@@ -773,6 +773,63 @@ fn strata_import_37_an_exe_under_shapes_gives_that_shape() {
     );
 }
 
+const PKG: &str = "0.1.83-linux-x86_64-hip-framework";
+
+fn shape_exe(shape: &str, file: &str) -> String {
+    format!("/opt/strata-hip/shapes/{shape}/engine/{PKG}/{file}")
+}
+
+fn import_with_exe(exe: &str) -> Result<Imported, Refusal> {
+    let mut run = run_config();
+    run["exe"] = json!(exe);
+    import(&conf_text(), &run.to_string())
+}
+
+/// SH2d.1: an exe named `strata-hy4` under `shapes/hy4/engine` gives the shape hy4.
+#[test]
+fn sh2d_1_a_strata_hy4_exe_gives_the_hy4_shape() {
+    let imported = import_with_exe(&shape_exe("hy4", "strata-hy4")).expect("hy4 imports");
+    assert_eq!(imported.model.get("shape").map(String::as_str), Some("hy4"));
+}
+
+/// SH2d.2: an exe named `strata-inkling` under `shapes/inkling2/engine` gives inkling2.
+#[test]
+fn sh2d_2_a_strata_inkling_exe_gives_the_inkling2_shape() {
+    let imported =
+        import_with_exe(&shape_exe("inkling2", "strata-inkling")).expect("inkling2 imports");
+    assert_eq!(
+        imported.model.get("shape").map(String::as_str),
+        Some("inkling2")
+    );
+}
+
+/// SH2d.3: hy4's folder with the engine file named `strata` is refused (hy4's file is `strata-hy4`).
+#[test]
+fn sh2d_3_a_hy4_folder_with_a_file_named_strata_is_refused() {
+    let refusal = import_with_exe(&shape_exe("hy4", "strata")).expect_err("wrong file name");
+    assert_eq!(refusal.key, "strata-import-exe");
+}
+
+/// SH2d.3b: inkling2's folder with `strata-hy4` is refused.
+#[test]
+fn sh2d_3b_an_inkling2_folder_with_the_hy4_file_is_refused() {
+    let refusal =
+        import_with_exe(&shape_exe("inkling2", "strata-hy4")).expect_err("wrong file name");
+    assert_eq!(refusal.key, "strata-import-exe");
+}
+
+/// SH2d.4 (guard): q4_lite's `strata` and the general engine `engine/strata` are unchanged.
+#[test]
+fn sh2d_4_q4_lite_and_the_general_engine_are_unchanged() {
+    let q4 = import_with_exe(&shape_exe("q4_lite", "strata")).expect("q4_lite imports");
+    assert_eq!(q4.model.get("shape").map(String::as_str), Some("q4_lite"));
+    let general = import_with_exe("/opt/strata-hip/engine/strata").expect("default imports");
+    assert_eq!(
+        general.model.get("shape").map(String::as_str),
+        Some("default")
+    );
+}
+
 /// S8b.38: STRATA_PLE_AUTO_RAM=1 gives no ple-io (the engine's default policy).
 #[test]
 fn strata_import_38_ple_auto_ram_one_gives_no_ple_io() {

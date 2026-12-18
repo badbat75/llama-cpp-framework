@@ -125,6 +125,7 @@ fn judge(imported: &Imported) -> Result<(), Refusal> {
         strata_cfg::check_model_key(key)?;
         strata_cfg::check_model_value(key, value)?;
     }
+    strata_cfg::check_model_profile(&imported.model)?;
     strata_cfg::entry_values(&imported.shadow)
 }
 

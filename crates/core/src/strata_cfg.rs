@@ -563,7 +563,7 @@ pub fn check_one_address(value: &str, interfaces: &[Interface]) -> Result<(), Re
 }
 
 /// The engine file a shape's folder holds: `strata`, except the shapes that ship their own name.
-fn engine_file(shape: &str) -> &'static str {
+pub(crate) fn engine_file(shape: &str) -> &'static str {
     match shape {
         "hy4" => "strata-hy4",
         "inkling2" => "strata-inkling",

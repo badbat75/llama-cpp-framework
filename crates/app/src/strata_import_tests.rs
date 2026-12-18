@@ -767,6 +767,32 @@ fn s8c_17_a_shadow_value_that_s5_refuses_is_refused_before_any_write() {
     assert!(writes(&rec).is_empty(), "{:?}", calls(&rec));
 }
 
+/// SH2d: a hy4 conf carrying `spec` is refused by the judge, naming the key and the shape, before the
+/// manager is asked to create anything (the S8b map takes it, so the shape check is what refuses).
+#[test]
+fn sh2d_5_a_hy4_import_with_spec_is_refused_before_any_create() {
+    let mut run_json = run_config();
+    run_json["exe"] =
+        json!("/opt/strata-hip/shapes/hy4/engine/0.1.83-linux-x86_64-hip-framework/strata-hy4");
+    run_json["args"] = json!([
+        "--native",
+        "/var/lib/strata/models/swift/swift.gguf",
+        "--spec",
+        "4"
+    ]);
+    let c = case(&run_json);
+    assert!(
+        s8b_accepts(&c),
+        "precondition: the S8b map must accept this run config"
+    );
+    let rec = shared();
+    let out = run(&rec, &c.conf);
+    assert!(out.is_err(), "{}", text(&out));
+    let shown = text(&out);
+    assert!(shown.contains("spec") && shown.contains("hy4"), "{shown}");
+    assert!(calls(&rec).is_empty(), "{:?}", calls(&rec));
+}
+
 // ── The S8c review round ────────────────────────────────────────
 
 /// S8c.18: a server value S5 refuses is refused before the manager makes anything: the server profile

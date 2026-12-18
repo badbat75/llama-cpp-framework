@@ -704,9 +704,9 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
     values (on HIP inkling2's launcher allows fp16 and fp8 only).
   - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
-  - SH2d: `strata import` (`strata_import.rs` `shape_of_exe` ~196-202) accepts a path `exe` only ending in
-    `.../shapes/<shape>/engine/<package>/strata`, so a conf naming `strata-hy4` or `strata-inkling` is refused with
-    `strata-import-exe` (architect, 2026-12-18); follow `engine_file`.
+  - SH2d done (see the commit); its reviewer's optional pins left: a hy4 import with only its own keys reaches the
+    create; an unknown shape folder holding `strata` is refused; a default-shape import with kv fp8 is refused at
+    the import now.
   - Known limit of SH2a: a configuration's save (`strata_cfg.rs` `entry_values`) cannot see the model's shape, so a
     configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
     offers only the shape's keys, which closes it for the web UI.

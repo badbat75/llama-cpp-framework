@@ -191,15 +191,20 @@ fn list_of(key: &str, value: &Value) -> Result<Vec<String>, Refusal> {
     items.iter().map(|item| text_of(key, item)).collect()
 }
 
-/// The shape an `exe` names: `.../shapes/<shape>/engine/<package>/strata` gives `<shape>`, and
-/// `.../engine/strata` gives `default`. Any other path is None.
+/// The shape an `exe` names: `.../shapes/<shape>/engine/<package>/<engine file>` gives `<shape>`
+/// when the file is the shape's own (`strata_cfg::engine_file`), and `.../engine/strata` gives
+/// `default`. Any other path is None.
 fn shape_of_exe(exe: &str) -> Option<String> {
     let parts: Vec<&str> = exe.split('/').collect();
     let n = parts.len();
     if n >= 2 && parts[n - 1] == "strata" && parts[n - 2] == "engine" {
         return Some("default".to_string());
     }
-    if n >= 5 && parts[n - 1] == "strata" && parts[n - 3] == "engine" && parts[n - 5] == "shapes" {
+    if n >= 5
+        && parts[n - 3] == "engine"
+        && parts[n - 5] == "shapes"
+        && parts[n - 1] == strata_cfg::engine_file(parts[n - 4])
+    {
         return Some(parts[n - 4].to_string());
     }
     None
