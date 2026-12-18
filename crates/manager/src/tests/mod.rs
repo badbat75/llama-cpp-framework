@@ -516,6 +516,15 @@ fn n3_model_profile_name_e2e() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn n3_s34e_model_rename_shadow_e2e() {
+    isolated(
+        "tests::n3_s34e_model_rename_shadow_e2e",
+        crate::manager::service::manager_model_profile_rename_shadow_e2e,
+    );
+}
+
 #[test]
 fn n3_instance_profile_name_e2e() {
     isolated(

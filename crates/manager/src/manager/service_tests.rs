@@ -21645,6 +21645,50 @@ pub(crate) fn manager_model_profile_name_e2e() {
     }
 }
 
+/// s34e: a model profile rename moves no served name once the instance lists
+/// the model through a Shadow (its own `display-name`), so the answer names no
+/// running instance to restart. `cfg(unix)`: the running fake.
+#[cfg(unix)]
+pub(crate) fn manager_model_profile_rename_shadow_e2e() {
+    use fakes::{FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let desktop = Caller(":1.42".into());
+    const MODELS: &str = "[Qwen]\nmodel = /models/Qwen.gguf\n";
+    const POOL: &str = "[default]\nServerProfile = default\n\n[default/tuned]\nsame-as = Qwen\ndisplay-name = Qwen tuned\n";
+
+    std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+    )
+    .expect("default");
+    write_record_running(&sys, &["default"]);
+    std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+    std::fs::write(
+        crate::paths::instance_models("default").expect("render path"),
+        "[Qwen tuned]\nmodel = /models/Qwen.gguf\n",
+    )
+    .expect("render");
+    write_applied("default").expect("applied default");
+    let m = Manager::new(
+        FakeService::new().running(&["default"]),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_log(FakeActionLog::new());
+    let answer = m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast");
+    assert_eq!(
+        answer.map(|affected| affected.running),
+        Ok(Vec::<String>::new()),
+        "a rename moves no Shadow's served name: nothing to restart"
+    );
+}
+
 /// N3: the name of an instance profile is the `Name` key of its section in
 /// `instance-profiles.ini`. No render moves for it.
 pub(crate) fn manager_instance_profile_name_e2e() {

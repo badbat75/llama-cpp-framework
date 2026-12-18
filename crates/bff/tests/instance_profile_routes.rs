@@ -4396,6 +4396,31 @@ async fn s34b_4_a_rename_to_an_invalid_name_is_422_on_the_name_field() {
     reply.assert_refused("invalid-model-profile-id", &["Alpha tuned"], "name");
 }
 
+/// s34b_5: a refusal of another key on a save that also carries `display-name`
+/// keeps its own `field`, never `name` (the name mapper must not take it).
+#[tokio::test]
+async fn s34b_5_a_non_name_refusal_keeps_its_own_field_not_the_name() {
+    let fixture = Fixture::default()
+        .with_pool()
+        .set_entry_fails(ClientError::Invalid(Refusal {
+            key: "not-a-number",
+            values: vec!["n-gpu-layers".to_string(), "x".to_string()],
+        }));
+    let app = app_for(fixture);
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({
+                "values": { "display-name": "Alpha two", "n-gpu-layers": "x" },
+                "revision": entry.revision()
+            }),
+        )
+        .await;
+    reply.assert_refused("not-a-number", &["n-gpu-layers", "x"], "n-gpu-layers");
+}
+
 // ── Brief 94 (MoE cache CPU share), backend: section 4, item 4 ──
 
 /// Brief 94 item 4: an entry save carrying `moe-cache-cpu-share` is forwarded to

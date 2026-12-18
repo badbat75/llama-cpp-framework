@@ -980,3 +980,74 @@ fn dl2_an_unwritable_staging_folder_fails_the_download_naming_it() {
         "the error says the staging folder is not writable: {text}"
     );
 }
+
+/// DL2 pin (a): every file already in place, the staging folder is never
+/// probed: a FILE where the folder belongs would fail the probe, yet the
+/// download completes.
+#[test]
+fn dl2_a_the_staging_probe_is_skipped_when_every_file_is_in_place() {
+    use std::sync::atomic::AtomicBool;
+    let tmp = tempfile::tempdir().unwrap();
+    let models = tmp.path().join("models");
+    std::fs::create_dir(&models).unwrap();
+    std::fs::write(models.join(STAGING_DIR), b"not a folder").unwrap();
+    let mut j = job(&models, 1, false, None);
+    j.server_exe = tmp.path().join("no-such-server");
+    let target = j.placements().unwrap()[0].target.clone();
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, vec![0u8; 4000]).unwrap();
+
+    let r = run_download(&j, &AtomicBool::new(false), &mut |_| {});
+
+    assert!(r.is_ok(), "nothing to fetch, so no probe: {r:?}");
+}
+
+/// DL2 pin (b): a clean run that fetches leaves no probe file in the staging
+/// folder. The control: the staged file was moved to its target.
+#[cfg(unix)]
+#[test]
+fn dl2_b_no_probe_file_is_left_in_the_staging_folder_after_a_clean_run() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::AtomicBool;
+    let tmp = tempfile::tempdir().unwrap();
+    let models = tmp.path().join("models");
+    std::fs::create_dir(&models).unwrap();
+    let server = tmp.path().join("fake-llama-server");
+    std::fs::write(
+        &server,
+        format!(
+            "#!/bin/sh\necho '{CHILD_STATE_PREFIX}{{\"state\":\"downloading\",\"payload\":{{\"result\":\"download_finished\"}}}}'\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut j = job(&models, 1, false, None);
+    j.server_exe = server;
+    let snap = j
+        .staging()
+        .join(repo_folder("o/r"))
+        .join("snapshots")
+        .join(COMMIT);
+    std::fs::create_dir_all(&snap).unwrap();
+    std::fs::write(snap.join("Q-8B-Q4_K_M.gguf"), vec![0u8; 4000]).unwrap();
+    let target = j.placements().unwrap()[0].target.clone();
+
+    let r = run_download(&j, &AtomicBool::new(false), &mut |_| {});
+
+    assert!(r.is_ok(), "the run is clean: {r:?}");
+    assert!(
+        target.exists(),
+        "control: the staged file reached its target"
+    );
+    let left: Vec<String> = std::fs::read_dir(j.staging())
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        !left.iter().any(|n| n.contains("probe")),
+        "a probe file is left in staging: {left:?}"
+    );
+}

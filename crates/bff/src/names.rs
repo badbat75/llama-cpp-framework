@@ -149,8 +149,9 @@ pub(crate) async fn rename<T: Send + Default + 'static>(
     .await
 }
 
-/// The answer to a refusal of a profile's name, on a rename or a named create
-/// (V1bc): a name another profile holds is 409 and a name the rules refuse is
+/// The answer to a refusal of a profile's name, on a rename, a named create
+/// (V1bc) or the save of a configuration entry (the instance pool's
+/// `save_entry`, `SetInstanceProfileModel`'s route): a name another profile holds is 409 and a name the rules refuse is
 /// 422, both with the manager's key and args and the `name` field the form
 /// marks. `None` for any other refusal, which the kind's own mapping answers.
 pub(crate) fn name_refusal(failure: &ClientError) -> Option<Response> {

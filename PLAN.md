@@ -119,9 +119,8 @@ screenshot of the live dead end, 2026-12-15); advice 1 still waits.
 - DL1 done: under the manager (Linux) `pai model-profile download` starts the manager's download job, so the files are
   fetched as `private-ai` and the job writes the `model-origins.ini` row. Open from DL1: under the manager
   `--instance-profile` adds the model to the entry with no fit placement (the fit needs the local download result; the
-  estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it);
-  its reviewer's two optional pins left: the probe skipped when every file is in place, and no probe file left
-  after a clean run. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
+  estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it), its two
+  optional pins added. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
 - Strata prepares only the builds of its own catalog (Unsloth UD-*, ISTA-DASLab, SC117 and UkisAI GSQ-RCO): the
   ggml-org Q8_0 and UkisAI's plain Swift GGUFs (`ukisai/Swift-Qwen4-35B-A3B-GGUF`, Q8_K_XL) scan as a custom build with
@@ -206,12 +205,8 @@ creation, unique case-insensitively against the profile's other entries; right `
 running instance serves the new name after its restart, like any entry save; the gateway's list follows the
 render within its 5 s pull).
 
-- 34b left (reviewer, 2026-12-16): a bff pin that a non-name refusal on the entry save keeps its own field;
-  `names::name_refusal`'s doc comment (names.rs ~152) to name the entry save.
+- 34b and 34e done (see the commit): checked, the code was right; both pinned.
 - 34d docs: api contract, crates/bff/README.md, crates/README.md.
-- 34e (coordinator, from brief 91's question): check whether `set_model_profile_name`'s answer
-  (`affected_of(pass, running_listing(model))`, service.rs ~3700) can still list running instances now that a
-  model profile rename moves no served name; if so the answer is wrong (the page drops the restart offer, 91).
 
 - 34f left (designer, brief 110 review): the restart offer's "is restarting" sentence names the instance as a
   link to its page; a new save during a running restart chain leaves the ids not yet sent without a button
