@@ -6228,11 +6228,18 @@ pool text as revision) refuses `display-name` through `check_entry_values` (`ser
   included: no verb removes a name), then by `check_names_unique` against the names of the profile's OTHER entries (every
   other entry's id, `same-as` and `display-name`: `profile_shadow_names` with the renamed entry left out), refusal
   `profile-name-taken`. Leaving out the entry itself lets a rename keep its own name in another letter case, or take its own
-  id or original, which `resolve_entry` already resolves to this entry alone. Then `check_entry_values` and
-  `check_entry_device_bound` on the remaining values, unchanged, so `same-as`, `Name`, `ServerProfile` and `InstanceProfile`
-  stay `model-profile-stay-key`. More than one `display-name` in one call: each judged, the last written (llama.cpp's
-  last-line-wins reading; only the pipe and the bus can send two). The charset bars control characters, `;` and `#`, so the
-  caller's text builds no extra line.
+  id or original, which `resolve_entry` already resolves to this entry alone. Only the first `display-name` is taken out of
+  the values; the rest go to `check_shadow_values` (`service.rs`), then `check_entry_device_bound` on llama.cpp. On
+  llama.cpp `check_entry_values` keeps `same-as`, `Name`, `ServerProfile` and `InstanceProfile` (no placement key)
+  `model-profile-stay-key`; on Strata `strata_cfg::entry_values` refuses `same-as` and `enabled`. More than one
+  `display-name` in one call: the second is refused `model-profile-stay-key` on both engines, nothing written (llama.cpp
+  through `check_entry_values`, `display-name` being no placement key; Strata through `check_shadow_values` since SE1,
+  bf4498ef). Kept over "the last written" (coordinator, 2026-12-18): a second name would be served by the pool's
+  last-line-wins reading without the name charset or the uniqueness check; only the pipe and the bus can send two, the
+  bff's JSON object cannot. The name's charset bars control characters, `;` and `#`, and every other entry value is
+  judged by `checks::model_value_text` on both engines (empty, outer spaces or a control character
+  `model-profile-bad-text`, `;` or `#` `comment-markers`: SE2, SE4, bf4498ef; the same rule judges a Strata server
+  profile's values, SE6, 0e3bfe63), so the caller's text builds no extra line.
 - **Write.** The entry save is a whole-entry write, as it was before the rename (pinned by `ip3b_entry_save_e2e`,
   `crates/manager/src/tests/instance_profile_entries.rs:350-365`): the values sent are the entry's whole placement, so a
   save that sends only `display-name` drops the entry's other keys, as any save that omits them does; the web UI sends
