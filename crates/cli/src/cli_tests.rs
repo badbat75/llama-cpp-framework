@@ -10536,7 +10536,7 @@ fn p26_2_delete_files_refused_while_an_instance_profile_lists_the_model() {
     let err = p26_run_delete(client).expect_err("an assigned model profile is refused");
     assert_eq!(
         err.to_string(),
-        "`ip7a` is assigned to the instances `llama.cpp :8080`: unassign it before deleting it",
+        "The model profile `ip7a` is used by the instance profiles llama.cpp :8080: remove it from them before deleting it",
     );
     assert!(
         calls

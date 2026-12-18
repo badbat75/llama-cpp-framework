@@ -156,9 +156,6 @@ It changes a pinned text and the form's behaviour, so it waits the user's ruling
 ### 31. Shadows, what is left (user, 2026-12-15)
 
 Built and deployed (step 31 commit): every instance profile entry is a Shadow of a model profile. Left:
-- Stale text: the `delete_model_profile` doc comment (service.rs ~3326); the dead key
-  `instance-profile-model-listed` (cli.toml, checks.rs); `model-profile-assigned` says "instances" where
-  its args are instance profiles with Shadow names.
 - Unpinned (tester): a row with no `shadowOf` key; the entry summary of a non-Shadow while names are
   unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
 - Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a

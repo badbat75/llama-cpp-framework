@@ -3581,26 +3581,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         Ok(drawn)
     }
 
-    /// Removes the model profile `profile` from `models.ini`, the one pool: only
-    /// a profile no instance profile's entry `[<profile>/<model>]` lists. Every
-    /// check answers before a byte is written, in this order: the id rule answers
-    /// nothing of its own here, so no id and `*` are `no-model-profile-named
-    /// [profile]`, with no file read and no path built; the pool of instance
-    /// profiles is read next, so a file that cannot be read is
-    /// [`ManagerError::Io`], never the empty list of a node with no profile; a
-    /// name the pool has no section for is the same refusal, a key of the retired
-    /// `assignments.ini` or a section of the retired `models.ini.disabled` being
-    /// no proof it exists; and a name an entry lists, in any letter case, is
-    /// `model-profile-assigned [profile, "<a>, <b>"]`, naming every instance
-    /// profile that lists it, in the pool's own order, each once: the model sits
-    /// in those profiles' renders, and a delete would leave an entry naming
-    /// nothing. The write takes every section of the id, repeated in any letter
-    /// case, out of the pool, through the content checks of a save: a file whose
-    /// last section is removed stands empty. Nothing else moves, and the renders
-    /// that move are those of the instances running a profile that lists the
-    /// model. Guarded as a write of a served file is: `tune` first, the
-    /// `As` form answered only to the bff's account for a current member of
-    /// `pai`, one record of the action log per call.
+    /// Removes the model profile `profile` from the `models.ini` of its engine (llama.cpp's or
+    /// Strata's, `model_engine`), only when no instance profile holds a Shadow of it. Every check
+    /// answers before a byte is written, in this order: `tune` first; a no id, `*` or an id that
+    /// breaks the id rule is `no-model-profile-named [profile]`, with no file read and no path
+    /// built; the instance profiles' pool is read next, so a file that cannot be read is
+    /// [`ManagerError::Io`], never the empty list of a node with no profile; a name `models.ini`
+    /// has no section for is the same refusal; and a name some Shadow lists (its `same-as`), in any
+    /// letter case, is `model-profile-assigned [label, holders]`, each holder an instance profile
+    /// with the Shadow's name, `<instance profile> (<shadow name>)`, joined with `, ` in the
+    /// pool's own order. The write takes every section of the id, repeated in any letter case,
+    /// out of `models.ini`: through the content checks of a save for llama.cpp (a file whose last
+    /// section is removed stands empty), as the Strata pool write for Strata. The answer is the
+    /// apply's, the running instances the write left drifting. Guarded as a write of a served file
+    /// is: the `As` form answered only to the bff's account for a current member of `pai`, the
+    /// `writing` lock, one record of the action log per call.
     pub fn delete_model_profile<W: AsRequester>(
         &self,
         who: &W,
@@ -10162,8 +10157,7 @@ fn write_manager_ini(path: &std::path::Path, text: &str) -> Result<(), ManagerEr
 }
 
 /// The refusal of a rule that carries two: the key, and the two names the rule
-/// refused, the pair an entry is (`instance-profile-model-listed`,
-/// `no-instance-profile-model`).
+/// refused, the pair an entry is (`no-instance-profile-model`).
 fn two_value_refusal(key: &'static str, first: &str, second: &str) -> ManagerError {
     ManagerError::Invalid(pai_core::checks::Refusal {
         key,

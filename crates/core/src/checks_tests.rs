@@ -958,7 +958,7 @@ fn k5_hf_repo_draft_is_refused_before_the_marker_rule() {
 /// "Errors and keys"): each is a keyed `Invalid` refusal, a key of [`KEYS`],
 /// in BOTH strings files with as many placeholders as the verb passes, and
 /// with its own arm in [`Refusal::text`] that shows what it names.
-/// `model-profile-assigned` names the profile and the instances that hold
+/// `model-profile-assigned` names the profile and the instance profiles that hold
 /// it, joined with `, `.
 #[test]
 fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
@@ -3909,5 +3909,24 @@ fn the_file_shared_refusal_text_names_the_other_profiles() {
     assert!(
         text.contains("Beta, Gamma"),
         "the other profiles' names reach the text: {text}"
+    );
+}
+
+/// STEP 31, stale text: `model-profile-assigned` is produced with the model
+/// profile's label and the instance profiles that hold a Shadow of it, each as
+/// `<label> (<shadow name>)`, joined with `, `. Its text says so: it names the
+/// instance profiles (not "instances") and the Shadow names that come with them.
+#[test]
+fn step31_model_profile_assigned_names_the_instance_profiles_and_their_shadow_names() {
+    let r = Refusal {
+        key: "model-profile-assigned",
+        values: vec![
+            "Swift 27B".to_string(),
+            "Daily (Fast), Night (Slow)".to_string(),
+        ],
+    };
+    assert_eq!(
+        r.text(),
+        "The model profile `Swift 27B` is used by the instance profiles Daily (Fast), Night (Slow): remove it from them before deleting it"
     );
 }
