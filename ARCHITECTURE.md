@@ -8184,7 +8184,7 @@ the new key; neutral names on macOS too.
    outlives an engine's removal, and llama.cpp's MSI checkbox that deletes `%ProgramData%\llama.cpp\` takes only the
    llama.cpp forms. The forms stay where they are: `[<id>]` in llama.cpp's and Strata's `models.ini`, each holding that
    engine's keys only (files, chat, speculation, engine-only sampling such as llama.cpp's `backend-sampling`); `[*]`
-   stays llama.cpp's form-level defaults, never neutral. The tags move to the node: **`model-tags.ini`** in the same
+   stays llama.cpp's form-level defaults, never split into the record (point 6). The tags move to the node: **`model-tags.ini`** in the same
    folder, the two engine files merged (ids are node-wide, so they never collide) and then removed.
 2. **The model profile is the join by id.** Profile `m` = the record `[m]` (empty when missing) plus each engine's form
    `[m]` (absent when missing). It exists when any part exists; it is on engine E when E's pool holds `[m]`. Every
@@ -8213,7 +8213,12 @@ the new key; neutral names on macOS too.
 6. **Checks.** A form holding a neutral key, `model-profile-neutral-in-form` (key); the record holding any other key,
    `model-profile-engine-key` (key); a llama.cpp form naming `temp` or `repeat-penalty`, `model-profile-neutral-name`
    (key, neutral key: the user's answer 3); a neutral value refused by an engine the profile has a form on, that engine's
-   refusal. Each is a keyed `checks::Refusal`, one new key each in `cli.toml`.
+   refusal. Each is a keyed `checks::Refusal`, one new key each in `cli.toml`. The old-spelling rule is judged first and
+   wherever `temp` or `repeat-penalty` appears (a form, `[*]`, the record), so a record holding `temp` is
+   `model-profile-neutral-name`, not `model-profile-engine-key`; `display-name` in a form is
+   `model-profile-neutral-in-form` (the name is the record's). llama.cpp's `[*]` is the one form section that may hold
+   neutral keys, spelled the neutral way: it is llama.cpp's default for every profile, overridden by a profile's record;
+   the migration renames its `temp` and `repeat-penalty` as in any section, and the render translates them back.
 7. **Verbs and PROTOCOL 27.** `WriteFile` and `WriteFileIf` of an engine's `models.ini` stay (`pai`'s whole-file edit),
    judged with point 6, plus the record file by its name. New, each with its `As` form: `SetModelProfile(profile, engine,
    values, form, revision)`, the page's save of the record and one form in one `writing` hold, `revision` the profile's
