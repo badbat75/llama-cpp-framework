@@ -777,6 +777,127 @@ fn s5_41_a_shape_with_no_engine_is_refused_at_the_render() {
     assert_eq!(refusal.values, vec!["hy4".to_string(), "hip".to_string()]);
 }
 
+/// Adds a shape engine folder holding `files` (empty files) to the install and renders the Swift
+/// fixture with that shape.
+fn shape_render(
+    shape: &str,
+    files: &[&str],
+) -> (
+    PathBuf,
+    Result<String, crate::checks::Refusal>,
+    tempfile::TempDir,
+) {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let folder = install
+        .join("hip/shapes")
+        .join(shape)
+        .join("engine/0.1.83-linux-x86_64-hip-framework");
+    std::fs::create_dir_all(&folder).expect("shape engine folder");
+    for file in files {
+        std::fs::write(folder.join(file), "").expect("shape file");
+    }
+    let mut profile = swift_profile();
+    profile.insert("shape".to_string(), shape.to_string());
+    let out = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    );
+    (folder, out, root)
+}
+
+/// SH1.1: the hy4 shape's engine is named `strata-hy4`; the render runs it.
+#[test]
+fn sh1_1_the_hy4_shape_renders_its_strata_hy4_engine() {
+    let (folder, out, _root) = shape_render("hy4", &["strata-hy4", "libamdhip64.so.7"]);
+    let text = out.expect("the hy4 shape is accepted");
+    assert_eq!(
+        json_of(&text)["exe"],
+        serde_json::json!(folder.join("strata-hy4").to_string_lossy())
+    );
+}
+
+/// SH1.2: the inkling2 shape's engine is named `strata-inkling`; the render runs it.
+#[test]
+fn sh1_2_the_inkling2_shape_renders_its_strata_inkling_engine() {
+    let (folder, out, _root) = shape_render(
+        "inkling2",
+        &["strata-inkling", "strata-vision", "strata-vision-hip"],
+    );
+    let text = out.expect("the inkling2 shape is accepted");
+    assert_eq!(
+        json_of(&text)["exe"],
+        serde_json::json!(folder.join("strata-inkling").to_string_lossy())
+    );
+}
+
+/// SH1.3: a shape folder holding only helper files (no engine) is still refused.
+#[test]
+fn sh1_3_an_inkling2_folder_with_no_engine_is_refused() {
+    let (_folder, out, _root) =
+        shape_render("inkling2", &["strata-vision", "engine-component.json"]);
+    let refusal = out.expect_err("no engine in the inkling2 folder");
+    assert_eq!(refusal.key, "strata-shape-engine");
+    assert_eq!(
+        refusal.values,
+        vec!["inkling2".to_string(), "hip".to_string()]
+    );
+}
+
+/// SH1.6: a hy4 folder holding only a file named `strata` is refused: the hy4 engine is `strata-hy4`.
+#[test]
+fn sh1_6_a_hy4_folder_with_only_a_file_named_strata_is_refused() {
+    let (_folder, out, _root) = shape_render("hy4", &["strata"]);
+    let refusal = out.expect_err("hy4 has no strata-hy4 engine");
+    assert_eq!(refusal.key, "strata-shape-engine");
+    assert_eq!(refusal.values, vec!["hy4".to_string(), "hip".to_string()]);
+}
+
+/// SH1.4: q4_lite's folder holds `strata` beside `strata-q4-lite` and the vision files; the
+/// one `strata` is still the engine (unchanged).
+#[test]
+fn sh1_4_q4_lite_with_strata_beside_its_variants_still_runs_strata() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let folder = install.join("hip/shapes/q4_lite/engine/0.1.80-linux-x86_64-hip-framework");
+    for file in ["strata-q4-lite", "strata-vision"] {
+        std::fs::write(folder.join(file), "").expect("variant");
+    }
+    let mut profile = swift_profile();
+    profile.insert("shape".to_string(), "q4_lite".to_string());
+    let text = render_with(
+        root.path(),
+        &install,
+        SERVER,
+        &["hip"],
+        &profile,
+        &swift_shadow(),
+        "swift-profile",
+    )
+    .expect("the render");
+    assert_eq!(
+        json_of(&text)["exe"],
+        serde_json::json!(folder.join("strata").to_string_lossy())
+    );
+}
+
+/// SH1.5: the default shape still runs the backend's own `engine/strata`.
+#[test]
+fn sh1_5_the_default_shape_still_runs_the_backend_engine() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let text = swift_render(root.path(), &install);
+    assert_eq!(
+        json_of(&text)["exe"],
+        serde_json::json!(install.join("hip/engine/strata").to_string_lossy())
+    );
+}
+
 /// S5.42: a backend whose folder is missing from the install is refused at the render.
 #[test]
 fn s5_42_a_render_with_no_backend_folder_is_refused() {

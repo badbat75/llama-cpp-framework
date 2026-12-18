@@ -699,6 +699,11 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   `framework`). The design decides the backend argument, the package names, Strata's licence in the packages
   and the fate of the strata-framework repo.
 
+- SH1 follow-up (the SH1 fix is in, see the commit): nobody has checked whether `strata-hy4` and `strata-inkling`
+  accept the flags the render gives every shape (`--kv`, `--native`, `--vision`); check them against each engine's
+  usage text (`strings -n 6`), and make the configuration's `kv` list follow the model's shape (q4_lite adds fp8;
+  inkling2 auto, fp16, fp8, k8v8, k8v4: architect 2026-12-18; a web UI follow-up, brief first).
+
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
 observer, LV1 to LV7); LV7 part C is open (above). Decisions that still bind: the manager's own sampler in

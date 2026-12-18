@@ -500,8 +500,17 @@ pub fn check_one_address(value: &str, interfaces: &[Interface]) -> Result<(), Re
     }
 }
 
-/// The engine folder of a shape: `shapes/<shape>/engine/<package>` with the one `strata` in the
-/// installed backend, or the backend's own `engine` folder for the default shape.
+/// The engine file a shape's folder holds: `strata`, except the shapes that ship their own name.
+fn engine_file(shape: &str) -> &'static str {
+    match shape {
+        "hy4" => "strata-hy4",
+        "inkling2" => "strata-inkling",
+        _ => "strata",
+    }
+}
+
+/// The engine folder of a shape: `shapes/<shape>/engine/<package>` with the shape's engine file in
+/// the installed backend, or the backend's own `engine` folder for the default shape.
 fn engine_folder(base: &Path, shape: &str, backend: &str) -> Result<PathBuf, Refusal> {
     if shape == "default" {
         return Ok(base.join("engine"));
@@ -512,7 +521,7 @@ fn engine_folder(base: &Path, shape: &str, backend: &str) -> Result<PathBuf, Ref
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|folder| folder.join("strata").is_file())
+        .filter(|folder| folder.join(engine_file(shape)).is_file())
         .collect();
     if found.len() != 1 {
         return Err(refusal("strata-shape-engine", &[&shape, &backend]));
@@ -618,7 +627,7 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     let engine = engine_folder(&base, shape, backend)?;
     let terminal = std::fs::canonicalize(base.join("terminal").join("current"))
         .map_err(|_| not_installed())?;
-    let exe = engine.join("strata");
+    let exe = engine.join(engine_file(shape));
 
     let mut args: Vec<String> = Vec::new();
     for (key, flag) in FLAGS.into_iter().chain(FLAGS_AFTER) {
