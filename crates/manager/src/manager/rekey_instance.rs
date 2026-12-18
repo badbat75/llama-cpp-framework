@@ -86,6 +86,9 @@ pub fn drop_rekey_keys(text: &str, id: &str) -> String {
 pub struct Env<'a, S: ServiceControl> {
     /// The engine's config folder: `instances.ini` and `models@<id>.ini`.
     pub config_dir: &'a Path,
+    /// Strata's config folder: its `instances.ini` ids are skipped by the draw (an id names one
+    /// instance of the node, whatever its engine).
+    pub strata_config_dir: &'a Path,
     /// The state root: `<root>/<id>` is an instance's default state folder.
     pub state_root: &'a Path,
     /// The engine's log folder: `llama-server@<id>.log` and `.previous.log` are
@@ -297,7 +300,7 @@ const DRAW_TRIES: usize = 64;
 /// Draws a generated id for section `id` under `writing`, re-reads the record
 /// after the draw (a client may have removed the section meanwhile), and writes
 /// `RekeyTo` in one write. A drawn id that clashes with an id, or a `RekeyTo` or
-/// `RekeyFrom` value, of the record is drawn again.
+/// `RekeyFrom` value, of either engine's record is drawn again.
 fn intent<S: ServiceControl>(
     env: &Env<'_, S>,
     id: &str,
@@ -312,7 +315,9 @@ fn intent<S: ServiceControl>(
         if !has_section(&text, id) {
             return Ok(Intent::Gone);
         }
-        if !is_generated_id(&candidate) || taken(&text, &candidate) {
+        // An id names one instance of the node, whatever its engine: Strata's record is skipped too.
+        let strata = read_record(env.strata_config_dir)?;
+        if !is_generated_id(&candidate) || taken(&text, &candidate) || taken(&strata, &candidate) {
             continue;
         }
         write_whole(

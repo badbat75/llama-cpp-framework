@@ -7401,6 +7401,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let before = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
         let state_root = crate::paths::instance_state_dir();
         let logs_dir = crate::paths::system_log_dir();
+        let strata_dir = crate::paths::engine_config_dir_of(Engine::Strata);
         let origin = std::time::Instant::now();
         let now = || origin.elapsed();
         let sleep = |d: std::time::Duration| std::thread::sleep(d);
@@ -7408,6 +7409,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let log = |line: &str| eprintln!("{line}");
         let env = Env {
             config_dir: &dir,
+            strata_config_dir: &strata_dir,
             state_root: &state_root,
             logs_dir: &logs_dir,
             state_dir_user_set: &profile_sets_state_dir,

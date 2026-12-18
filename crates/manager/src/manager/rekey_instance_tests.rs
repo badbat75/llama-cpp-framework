@@ -466,8 +466,10 @@ impl Fixture {
             copy_pair(&self.config, old, new)
         };
         let log = |line: &str| self.log.borrow_mut().push(line.to_string());
+        let strata = self.dir.path().join("strata");
         let env = Env {
             config_dir: &self.config,
+            strata_config_dir: &strata,
             state_root: &self.state,
             logs_dir: &self.logs,
             state_dir_user_set: &|id| {
@@ -507,8 +509,10 @@ impl Fixture {
             copy_pair(&self.config, old, new)
         };
         let log = |line: &str| self.log.borrow_mut().push(line.to_string());
+        let strata = self.dir.path().join("strata");
         let env = Env {
             config_dir: &self.config,
+            strata_config_dir: &strata,
             state_root: &self.state,
             logs_dir: &self.logs,
             state_dir_user_set: &|_| self.user_state_dir.get(),

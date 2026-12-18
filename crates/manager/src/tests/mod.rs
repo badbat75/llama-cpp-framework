@@ -1267,6 +1267,14 @@ fn rekey_instances_e2e() {
 }
 
 #[test]
+fn dm5_the_rekey_draw_skips_a_strata_instance_id() {
+    isolated(
+        "tests::dm5_the_rekey_draw_skips_a_strata_instance_id",
+        rekey_instance_e2e::dm5_the_rekey_draw_skips_a_strata_instance_id_e2e,
+    );
+}
+
+#[test]
 fn remove_default_e2e() {
     isolated(
         "tests::remove_default_e2e",

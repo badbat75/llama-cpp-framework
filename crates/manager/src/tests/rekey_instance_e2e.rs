@@ -79,8 +79,10 @@ pub(crate) fn rekey_instance_applied_e2e() {
         .map(|_| ())
     };
     let logs = dir.path().join("logs");
+    let strata = dir.path().join("strata");
     let env = Env {
         config_dir: &config,
+        strata_config_dir: &strata,
         state_root: &state,
         logs_dir: &logs,
         state_dir_user_set: &|_| false,
@@ -307,6 +309,45 @@ pub(crate) fn rekey_instances_e2e() {
     assert!(
         !rows.iter().any(|row| row.id == "desk"),
         "the old id is not"
+    );
+}
+
+/// DM5: the M8 draw skips the ids of Strata's instance record. The random source first offers
+/// `1a2b3c4d`, the id of a Strata instance, then a free one: the re-keyed llama.cpp instance
+/// takes the free one, and Strata's record is untouched.
+pub(crate) fn dm5_the_rekey_draw_skips_a_strata_instance_id_e2e() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    seed(
+        dir.path(),
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n",
+    );
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    fs::create_dir_all(&strata).expect("Strata's folder");
+    const STRATA_RECORD: &str = "[1a2b3c4d]\nInstanceProfile = sp\nPort = 23620\nEngine = strata\n";
+    fs::write(strata.join(INSTANCES_FILE), STRATA_RECORD).expect("Strata's record");
+
+    let calls = AtomicUsize::new(0);
+    let m = manager(stopped()).with_id_random(move || {
+        Some(if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            [0x1a, 0x2b, 0x3c, 0x4d]
+        } else {
+            [0x5e, 0x6f, 0x70, 0x81]
+        })
+    });
+    let failures = m.rekey_instances();
+    assert!(failures.is_empty(), "{failures:?}");
+    let record = fs::read_to_string(config.join(INSTANCES_FILE)).expect("record");
+    assert!(
+        record.contains("[5e6f7081]\n") && !record.contains("1a2b3c4d"),
+        "the instance took the free id, not Strata's: {record}"
+    );
+    assert_eq!(
+        fs::read_to_string(strata.join(INSTANCES_FILE)).expect("Strata's record"),
+        STRATA_RECORD,
+        "Strata's record is untouched"
     );
 }
 
