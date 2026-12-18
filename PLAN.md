@@ -103,7 +103,20 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   (2026-12-18): the bff serves the catalog as data, read from the installed Strata, and the notice names it; the
   fixed list in the strings file goes. The same for llama.cpp (user, 2026-12-18): the bff serves the architectures
   the installed llama.cpp supports, read from the engine, and the web UI says so when a model profile's GGUF has an
-  architecture outside it. One design for both engines (architect), then the slices.
+  architecture outside it. Design (architect, 2026-12-18; no ARCHITECTURE.md change, no component or boundary
+  changes), in slices:
+  - Strata: it publishes no catalog (Python tables only), so its agent was asked (user's go-ahead, 2026-12-18) for
+    a `catalog` field in `strata scan --output json`; the scan's JSON crosses the manager as text, so no protocol
+    change. CA1 pai-core `ScanAnswer.catalog` (titles; absent or malformed: empty, unlike `builds`); CA2 bff
+    forwards `catalog` on the scan reply (README routes table); CA3 web UI (designer brief): the notice names the
+    served titles, generic with an empty list; the fixed list leaves `prepare-outside-catalog(-next)`.
+  - llama.cpp: the installed engine cannot list its architectures, so LA1 `xtask package llama.cpp` writes
+    `architectures.txt` (one name per line, from the clone's `src/llama-arch.cpp`, the parser `build.rs` uses)
+    into the engine's packages on every OS, with its DATA-MODEL.md row; LA2 pai-core path helper and
+    `architecture_known(list, arch) -> Option<bool>`; LA3 manager `ModelInfo` gains `architecture` and
+    `architectureKnown` (PROTOCOL 26, both transports; missing or unreadable list: null); LA4 bff model-info relays
+    them; LA5 web UI (designer brief) warns only on `false`. LA1 needs a llama.cpp repackage (+pai4): the user
+    approved building it (2026-12-18) and is asked again before it is installed on this node (instances restart).
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 
