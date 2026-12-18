@@ -5685,19 +5685,19 @@ div.field > div > p.muted {
   font-size: var(--fs-xs);
 }
 
-.strata-prepare ul[aria-labelledby] {
+.strata-prepare > ul[aria-labelledby] {
   padding: 0;
 }
 
-.strata-prepare ul[aria-labelledby] li {
+.strata-prepare > ul[aria-labelledby] li {
   list-style: none;
 }
 
-.strata-prepare ul[aria-labelledby] li + li {
+.strata-prepare > ul[aria-labelledby] li + li {
   margin-top: var(--space-2);
 }
 
-.strata-prepare ul[aria-labelledby] li > span {
+.strata-prepare > ul[aria-labelledby] li > span {
   display: block;
   overflow-wrap: anywhere;
 }

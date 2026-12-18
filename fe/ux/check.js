@@ -780,17 +780,41 @@ const STRATA_STATES = [
     // Brief 112 (SA112.16): six profiles, six items, one of them with a comma in its name.
     probe: 'shared-alert-items',
   },
+  // Brief 116 (CL116.1 to CL116.5): the model page of a llama.cpp profile whose architecture the
+  // installed llama.cpp does not know (stub `arch=unknown`): the notice right under the summary line.
+  {
+    name: 'model-profile-arch-unknown',
+    set: 'session=admin&arch=unknown',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    probe: 'arch-unknown-notice',
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: `main :text("${S['model-profile-arch-unknown']?.split('{0}')[0]}")` },
+    ],
+  },
   // Brief 112 (SA112.9): a build outside Strata's catalog: the short card.
   {
     name: 'prepare-add-custom',
-    probe: 'prepare-card-geometry',
     set: 'session=admin&engines=two&scan=custom',
     hash: '#/profiles/instance/strata-ip',
     expect: [{ selector: 'main' }],
     opens: [
       { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
-      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-outside-catalog']?.slice(0, 20)}")` },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-outside-catalog-list']?.slice(0, 20)}")` },
     ],
+    probe: 'outside-catalog-items-3',
+  },
+  {
+    // Brief 116 (CL116.8): an older Strata serves no catalog: no list, the generic next step.
+    name: 'prepare-add-custom-none',
+    set: 'session=admin&engines=two&scan=customnone',
+    hash: '#/profiles/instance/strata-ip',
+    expect: [{ selector: 'main' }],
+    opens: [
+      { click: `main button:has(svg path[d="M12 5v14"])`, then: 'main form select' },
+      { select: 'main form select', value: 'Qwen3-27B', then: `main form :text("${S['prepare-outside-catalog-next-none']?.slice(0, 20)}")` },
+    ],
+    probe: 'outside-catalog-none',
   },
 ]
 
@@ -9725,6 +9749,58 @@ async function pleField(page, width) {
   )
 }
 
+/** Brief 116 (CL116.3 to CL116.5): the unknown-architecture notice is right after the summary line, inside a
+ *  status wrapper; its architecture span wraps inside itself and the page has no sideways scroll. */
+async function archUnknownNotice(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const summary = document.querySelector('main p.model-profile-summary')
+    const wrapper = summary?.nextElementSibling
+    if (!wrapper || wrapper.getAttribute('role') !== 'status') return [`arch notice: no status wrapper right after the summary line at ${w} px (CL116.4)`]
+    const notice = wrapper.querySelector('div.notice')
+    if (!notice) return [`arch notice: no div.notice in the status wrapper at ${w} px (CL116.3)`]
+    const mono = notice.querySelector('span.mono')
+    if (!mono) found.push(`arch notice: no span.mono at ${w} px (CL116.3)`)
+    else {
+      // An inline span has no clientWidth: every line box of the span ends within its paragraph's right edge.
+      const edge = mono.closest('p').getBoundingClientRect().right + 1
+      if ([...mono.getClientRects()].some((q) => q.right > edge)) found.push(`arch notice: the architecture name overflows its paragraph at ${w} px (CL116.5)`)
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push(`arch notice: the page scrolls sideways at ${w} px (CL116.5)`)
+    return found
+  }, width)
+}
+
+/** Brief 116 (CL116.7): the outside-catalog notice lists three titles, one of them holding a comma, whole. */
+async function outsideCatalogItems3(page, width) {
+  const found = await prepareCardGeometry(page, width)
+  const extra = await page.evaluate((w) => {
+    const out = []
+    const items = [...document.querySelectorAll('main .strata-prepare div.notice li')].map((li) => li.textContent)
+    if (items.length !== 3) out.push(`outside catalog: ${items.length} items in the notice, wanted 3 at ${w} px (CL116.7)`)
+    else if (!items.includes('Qwen3.6 27B, Unsloth UD-Q8_K_XL')) out.push(`outside catalog: the title with a comma is not one item at ${w} px (CL116.7)`)
+    for (const li of document.querySelectorAll('main .strata-prepare div.notice li')) {
+      if (getComputedStyle(li).listStyleType !== 'disc') { out.push(`outside catalog: an item's list-style-type is ${getComputedStyle(li).listStyleType}, wanted disc at ${w} px (CL116.7)`); break }
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push(`outside catalog: the page scrolls sideways at ${w} px (CL116.9)`)
+    return out
+  }, width)
+  return found.concat(extra)
+}
+
+/** Brief 116 (CL116.8): with no catalog the notice holds no list. */
+async function outsideCatalogNone(page, width) {
+  const found = await prepareCardGeometry(page, width)
+  const extra = await page.evaluate((w) => {
+    const out = []
+    const notice = document.querySelector('main .strata-prepare div.notice')
+    if (!notice) return [`outside catalog: no notice at ${w} px (CL116.8)`]
+    if (notice.querySelector('ul')) out.push(`outside catalog: a list in the notice with no catalog at ${w} px (CL116.8)`)
+    return out
+  }, width)
+  return found.concat(extra)
+}
+
 /** Brief 112 (SA112.1, SA112.3): the add form's last element child is its .save-actions row, whose
  *  Cancel is at least 40 px tall and sits --space-3 (12 px) under the item above it. */
 async function addFormCancel(page, width) {
@@ -9828,7 +9904,8 @@ async function prepareCardGeometry(page, width) {
       const same = [...card.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim() === title)
       if (same.length > 0) found.push(`prepare card: ${same.length} element(s) repeat the build title "${title}" at ${w} px (106.2)`)
     }
-    const caption = [...card.querySelectorAll('p')].find((p) => p.nextElementSibling?.tagName === 'UL' && p.nextElementSibling.getAttribute('aria-labelledby') === p.id && p.id)
+    // Direct children only: the notice's own catalog list (brief 116) is not the Found list.
+    const caption = [...card.children].filter((p) => p.tagName === 'P').find((p) => p.nextElementSibling?.tagName === 'UL' && p.nextElementSibling.getAttribute('aria-labelledby') === p.id && p.id)
     if (caption) {
       for (const li of caption.nextElementSibling.querySelectorAll('li')) {
         const [name, meta] = li.children
@@ -9960,6 +10037,9 @@ const PROBES = {
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'add-form-cancel': addFormCancel,
+  'arch-unknown-notice': archUnknownNotice,
+  'outside-catalog-items-3': outsideCatalogItems3,
+  'outside-catalog-none': outsideCatalogNone,
   'in-use-list': inUseList,
   'shared-alert-items': sharedAlertItems,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
@@ -10067,7 +10147,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

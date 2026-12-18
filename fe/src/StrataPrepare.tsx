@@ -36,7 +36,7 @@ type Build = {
 type Words = { text: string; field: boolean; retry: boolean; signIn: boolean }
 type Scan =
   | { kind: 'loading' }
-  | { kind: 'builds'; builds: Build[]; problems: string[] }
+  | { kind: 'builds'; builds: Build[]; problems: string[]; catalog: string[] }
   | { kind: 'refused'; words: Words }
 
 /** The job the start answered, or null when the manager did not answer in time. */
@@ -213,6 +213,11 @@ async function readScan(profile: string): Promise<Scan> {
   return {
     kind: 'builds',
     builds: body.builds.flatMap(buildOf),
+    catalog: Array.isArray(body.catalog)
+      ? body.catalog.filter(
+          (c): c is string => typeof c === 'string' && c.trim() !== '',
+        )
+      : [],
     problems: Array.isArray(body.problems)
       ? body.problems.filter((p): p is string => typeof p === 'string')
       : [],
@@ -342,9 +347,12 @@ export default function StrataPrepare({
   const [missingBefore, missingAfter] = t('prepare-missing-next').split(
     t('prepare-models-link'),
   )
-  const [outsideBefore, outsideAfter] = t('prepare-outside-catalog-next').split(
-    t('prepare-models-link'),
-  )
+  const catalog = scan.kind === 'builds' ? scan.catalog : []
+  const [outsideBefore, outsideAfter] = (
+    catalog.length > 0
+      ? t('prepare-outside-catalog-next')
+      : t('prepare-outside-catalog-next-none')
+  ).split(t('prepare-models-link'))
 
   let statusText = ''
   if (scan.kind === 'loading') statusText = t('prepare-scanning', name)
@@ -471,6 +479,16 @@ export default function StrataPrepare({
         <div className="notice">
           <div>
             <p>{t('prepare-outside-catalog')}</p>
+            {catalog.length > 0 && (
+              <>
+                <p id={`${uid}-catalog`}>{t('prepare-outside-catalog-list')}</p>
+                <ul aria-labelledby={`${uid}-catalog`}>
+                  {catalog.map((title, i) => (
+                    <li key={i}>{title}</li>
+                  ))}
+                </ul>
+              </>
+            )}
             <p>
               {outsideBefore}
               <a href="#/profiles/model">{t('prepare-models-link')}</a>

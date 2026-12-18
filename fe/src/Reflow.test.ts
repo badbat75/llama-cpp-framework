@@ -238,7 +238,7 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.used-by td = anywhere',
       '.used-by-inline = anywhere',
       // Brief 106 (106.4): a found file's name and role lines in the prepare card break anywhere.
-      '.strata-prepare ul[aria-labelledby] li > span = anywhere',
+      '.strata-prepare > ul[aria-labelledby] li > span = anywhere',
       '.tile-facts dd = anywhere',
       '.model-profile-summary = anywhere',
       // Brief 58 designer review, NS7c: the keys command wraps inside its box at

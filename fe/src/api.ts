@@ -123,6 +123,10 @@ export type ModelFacts = {
   /** The file's embedded MTP heads (`<arch>.nextn_predict_layers`, brief 100,
    *  100.1): absent or not a whole number reads as 0. */
   mtpHeads: number
+  /** The architecture the file names: a non-empty string, else `null` (brief 116). */
+  architecture: string | null
+  /** Whether the installed llama.cpp knows it; `null` when the reply does not say. */
+  architectureKnown: boolean | null
 }
 
 /** One model-info read: the file's facts, the reason there are none (the key of
@@ -180,6 +184,14 @@ function modelFacts(value: unknown): ModelFacts | null {
     tensors: modelTensors(value.tensors),
     tensorsTruncated: value.tensorsTruncated === true,
     mtpHeads: count(value.mtpHeads),
+    architecture:
+      typeof value.architecture === 'string' && value.architecture !== ''
+        ? value.architecture
+        : null,
+    architectureKnown:
+      typeof value.architectureKnown === 'boolean'
+        ? value.architectureKnown
+        : null,
   }
 }
 

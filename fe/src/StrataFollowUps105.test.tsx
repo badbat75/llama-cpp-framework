@@ -546,7 +546,9 @@ function emptyCollapseRules(): string[] {
 test('105 105.10: the status paragraph is in the page from load, empty, and takes no visible space', async () => {
   jobs = [cancelledRow()]
   const { main } = await discardPage({ downloadDiscard: () => reply(204) })
-  const next = summaryOf(main).nextElementSibling as HTMLElement | null
+  // 116 CL116.4: an always-mounted status wrapper sits right after the summary, so the discard status is the one after it.
+  const next = summaryOf(main).nextElementSibling
+    ?.nextElementSibling as HTMLElement | null
   expect(
     next?.getAttribute('role'),
     'a status paragraph under the summary',
@@ -568,11 +570,15 @@ test('105 105.9: a 204 on Discard says the discard in the status paragraph under
   )
   jobs = []
   await waitFor(() =>
-    expect(summaryOf(main).nextElementSibling?.textContent).toBe(DISCARDED),
+    expect(
+      summaryOf(main).nextElementSibling?.nextElementSibling?.textContent,
+    ).toBe(DISCARDED),
   )
-  expect(summaryOf(main).nextElementSibling?.getAttribute('role')).toBe(
-    'status',
-  )
+  expect(
+    summaryOf(main).nextElementSibling?.nextElementSibling?.getAttribute(
+      'role',
+    ),
+  ).toBe('status')
 })
 
 /** The status elements that carry the discard sentence. */
@@ -602,10 +608,14 @@ test('105 105.10: a new prepare after the discard takes the discard line away', 
   )
   await waitFor(() => expect(discardLines(main)).toHaveLength(0))
   // emptied, not unmounted
-  expect(summaryOf(main).nextElementSibling?.getAttribute('role')).toBe(
-    'status',
-  )
-  expect(summaryOf(main).nextElementSibling?.textContent).toBe('')
+  expect(
+    summaryOf(main).nextElementSibling?.nextElementSibling?.getAttribute(
+      'role',
+    ),
+  ).toBe('status')
+  expect(
+    summaryOf(main).nextElementSibling?.nextElementSibling?.textContent,
+  ).toBe('')
 })
 
 test('105 105.10: after the discard the sentence lives in exactly one element', async () => {

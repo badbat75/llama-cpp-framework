@@ -545,6 +545,8 @@ export default function ModelProfilePage({
   // Raised by the bar's Reload (145): `reads` starts the read again, `asked`
   // holds the model profile the read was asked for.
   const [reads, setReads] = useState(0)
+  // A save asks for the model file's facts again (116, review D1).
+  const [factReads, setFactReads] = useState(0)
   // The newest read of the file: a name read that lands after it is dropped (28 V2b.2, round 4 F5).
   const newest = useRef(0)
   const asked = useRef<string | null>(null)
@@ -575,8 +577,18 @@ export default function ModelProfilePage({
   const renameOffer = useRef('model-profile-name')
   // Brief 100 (100.2): the MTP head count of the model file, read once per
   // arrival beside the profile; kept with the id it answers for.
-  const [heads, setHeads] = useState<{ id: string; n: number } | null>(null)
+  const [heads, setHeads] = useState<{
+    id: string
+    n: number
+    arch: string | null
+    known: boolean | null
+  } | null>(null)
   const offerMtp = heads !== null && heads.id === id && heads.n > 0
+  // The architecture the installed llama.cpp does not know (brief 116, CL116.2).
+  const archUnknown =
+    heads !== null && heads.id === id && heads.known === false
+      ? heads.arch
+      : null
 
   useEffect(() => {
     // `.` and `..` are sent to no read at all (59a): the page says there is no
@@ -599,14 +611,35 @@ export default function ModelProfilePage({
       setAnswer(a)
       if (reload) document.getElementById('page-heading')?.focus()
     })
-    readModelInfo(id).then((info) => {
-      if (live && info !== null && 'facts' in info)
-        setHeads({ id, n: info.facts.mtpHeads })
-    })
     return () => {
       live = false
     }
   }, [id, onSignedOut, reads])
+
+  // The model file's facts follow the page's reads and every save (brief 116,
+  // review D1): an answer with no facts takes the architecture away and keeps
+  // the MTP count as it was.
+  useEffect(() => {
+    if (modelProfileIdUnreadable(id)) return
+    let live = true
+    readModelInfo(id).then((info) => {
+      if (!live) return
+      if (info !== null && 'facts' in info)
+        setHeads({
+          id,
+          n: info.facts.mtpHeads,
+          arch: info.facts.architecture,
+          known: info.facts.architectureKnown,
+        })
+      else
+        setHeads((h) =>
+          h !== null && h.id === id ? { ...h, arch: null, known: null } : h,
+        )
+    })
+    return () => {
+      live = false
+    }
+  }, [id, reads, factReads])
 
   // The paragraph of a delete that went through takes the focus (22 D.3).
   useEffect(() => {
@@ -870,6 +903,7 @@ export default function ModelProfilePage({
         key={signIns.rereads}
         id={id}
         offerMtp={offerMtp}
+        archUnknown={archUnknown}
         answer={answer}
         twoEngines={engines.ids.length >= 2}
         store={store}
@@ -884,6 +918,7 @@ export default function ModelProfilePage({
         }}
         onMissing={() => setFocusMissing(true)}
         onReread={reread}
+        onSavedFile={() => setFactReads((n) => n + 1)}
         nameOf={nameOf}
         onInstances={onInstances}
         renames={renames}
@@ -900,6 +935,7 @@ export default function ModelProfilePage({
 function Body({
   id,
   offerMtp,
+  archUnknown,
   answer,
   twoEngines,
   store,
@@ -913,12 +949,15 @@ function Body({
   onDeleted,
   onMissing,
   onReread,
+  onSavedFile,
   nameOf,
   onInstances,
 }: {
   id: string
   /** The model file embeds MTP heads, so the draft picker offers them (100.3). */
   offerMtp: boolean
+  /** The model file's architecture when llama.cpp does not know it (116). */
+  archUnknown: string | null
   answer: Answer | undefined
   /** The node runs two engines (98.11): the page offers the prepare for Strata. */
   twoEngines: boolean
@@ -941,6 +980,8 @@ function Body({
   onMissing: () => void
   /** The model profile is read again beside the form (22 D.4, 22 D.6, 22 D.7). */
   onReread: () => void
+  /** A save went through: the model file's facts are read again (116). */
+  onSavedFile: () => void
   /** The name of an instance by its id, for the restart offer (16 17d.1a). */
   nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
@@ -971,6 +1012,7 @@ function Body({
       <Content
         doc={answer.doc}
         offerMtp={offerMtp}
+        archUnknown={archUnknown}
         twoEngines={twoEngines}
         store={store}
         dropped={dropped}
@@ -983,6 +1025,7 @@ function Body({
         onDeleted={onDeleted}
         onMissing={onMissing}
         onReread={onReread}
+        onSavedFile={onSavedFile}
         nameOf={nameOf}
         onInstances={onInstances}
       />
@@ -1253,6 +1296,7 @@ async function sendModelProfileSave(
 function Content({
   doc,
   offerMtp,
+  archUnknown,
   twoEngines,
   store,
   dropped,
@@ -1265,12 +1309,14 @@ function Content({
   onDeleted,
   onMissing,
   onReread,
+  onSavedFile,
   nameOf,
   onInstances,
 }: {
   doc: ModelProfileDoc
   /** The model file embeds MTP heads (100.3). */
   offerMtp: boolean
+  archUnknown: string | null
   /** The node runs two engines (98.11): the prepare for Strata is offered. */
   twoEngines: boolean
   /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
@@ -1294,6 +1340,8 @@ function Content({
   onMissing: () => void
   /** The model profile is read again beside the form (22 D.4, 22 D.6, 22 D.7). */
   onReread: () => void
+  /** A save went through: the model file's facts are read again (116). */
+  onSavedFile: () => void
   /** The name of an instance by its id, for the restart offer (16 17d.1a). */
   nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
@@ -1710,6 +1758,9 @@ function Content({
       : summaryName === ''
         ? t('model-profile-summary-no-model', engine)
         : t('model-profile-summary', engine, summaryName)
+  const [archBefore, archAfter] = t('model-profile-arch-unknown', '{0}').split(
+    '{0}',
+  )
   useDirtyReport(dirty, formDirty)
   useWarnOnLeave(dirty)
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
@@ -2312,6 +2363,7 @@ function Content({
       // save reads nothing again (2h.138).
       if (values['model-url'] === null || values['docker-repo'] === null)
         onReread()
+      onSavedFile()
       return
     }
     setPhase('idle')
@@ -2713,6 +2765,22 @@ function Content({
           file name wraps in the column). It says nothing on its own: it is
           none of the page's live regions. */}
       <p className="model-profile-summary">{summaryLine}</p>
+      {/* Brief 116 (CL116.3, CL116.4): always mounted, so the notice is
+          announced once when a read turns it on. */}
+      <div role="status">
+        {doc.engine !== STRATA && archUnknown !== null && (
+          <div className="notice">
+            <div>
+              <p>
+                {archBefore}
+                <span className="mono">{archUnknown}</span>
+                {archAfter ?? ''}
+              </p>
+              <p>{t('model-profile-arch-unknown-next')}</p>
+            </div>
+          </div>
+        )}
+      </div>
       {/* 105.9, 105.10: always in the page, so the Discard's words land in a
           node that was already there; emptied, not unmounted, by a new prepare. */}
       <p role="status" className="save-status">

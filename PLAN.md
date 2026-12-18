@@ -98,26 +98,13 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   estimate is wrong on this node anyway, below); DL2 built 2026-12-18 (an unwritable staging folder now fails naming it), its two
   optional pins added. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
-- Brief 112 (SA112.6-9) done: a scan of a build outside Strata's catalog says why it cannot start. The catalog names
-  live in the strings file (`prepare-outside-catalog`) and go stale when Strata's catalog grows. The user ruled
-  (2026-12-18): the bff serves the catalog as data, read from the installed Strata, and the notice names it; the
-  fixed list in the strings file goes. The same for llama.cpp (user, 2026-12-18): the bff serves the architectures
-  the installed llama.cpp supports, read from the engine, and the web UI says so when a model profile's GGUF has an
-  architecture outside it. Design (architect, 2026-12-18; no ARCHITECTURE.md change, no component or boundary
-  changes), in slices:
-  - Strata: it publishes no catalog (Python tables only), so its agent was asked (user's go-ahead, 2026-12-18) for
-    a `catalog` field in `strata scan --output json`; the scan's JSON crosses the manager as text, so no protocol
-    change. CA1 done (2026-12-18: pai-core `ScanAnswer.catalog`, blank titles dropped, malformed: empty); CA2 done
-    (2026-12-18: the bff's scan reply carries `catalog`); CA3 web UI (designer brief): the notice names the
-    served titles, generic with an empty list; the fixed list leaves `prepare-outside-catalog(-next)`.
-  - llama.cpp: the installed engine cannot list its architectures, so LA1 (done 2026-12-18, LLAMA_CPP_REVISION 4)
-    `xtask package llama.cpp` writes `architectures.txt` (one name per line, `LLM_ARCH_NAMES` of the clone's
-    `src/llama-arch.cpp` in file order, `(unknown)` dropped) into the engine's packages on every OS (Linux `/usr/share/private-ai/llama.cpp/architectures.txt`, elsewhere
-    `<engine install dir>/share/architectures.txt`), with its DATA-MODEL.md row; LA2 done (2026-12-18: the path
-    helpers and `architecture_known`); LA3 and LA4 done (2026-12-18: manager `ModelInfo` `architecture` and
-    `architectureKnown`, PROTOCOL 26; a name trimmed, at most 64 bytes, no control character, else both null; a
-    Strata profile's verdict null; the bff's model-info relays both); LA5 web UI (designer brief) warns only on `false`. The llama.cpp +pai4 package: the user approved building it
-    (2026-12-18) and is asked again before it is installed on this node (instances restart).
+- The catalogs (user, 2026-12-18) are built: CA1 to CA3 and LA1 to LA5 (see the commits; brief 116), the llama.cpp
+  +pai4 package installed on this node (user's go-ahead, 2026-12-18). Left: Strata's `catalog` field in `strata scan
+  --output json`, asked of its agent (2026-12-18); until it ships the notice stays generic. The designer's advice
+  (brief 116 review), taken: the unknown-architecture warning also where the model is started, a muted line on the
+  configuration page's model row and on the Model profiles list (text, not colour alone), a later slice with its
+  brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
+  CL116.9).
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 

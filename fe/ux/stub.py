@@ -160,6 +160,10 @@ STATE = {
     "stratashape": "none",
     # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
     "scan": "ready",
+    # Brief 116 (CL116.1, the state `model-profile-arch-unknown` of check.js): `arch` chooses the
+    # architecture facts of GET /api/profiles/model/<id>/model-info: known (default: qwen3, known),
+    # unknown (a 64-character name, not known to llama.cpp) or nolist (qwen3, `architectureKnown` null).
+    "arch": "known",
     # Brief 112 (SA112.1, the states `instance-profile-add-none` and `instance-profile-add-unnamed`
     # of check.js): `modelpool` chooses GET /api/profiles/model: rows (default), empty (`[]`),
     # unnamed (one llama.cpp row, id 0badc0de, which /api/profiles/names does not name).
@@ -2567,12 +2571,14 @@ class Handler(SimpleHTTPRequestHandler):
                         "prepared": [{"what": "trunk view", "name": "qwen3-27b.native", "bytes": 24_000_000_000},
                                      {"what": "draft view", "name": "qwen3-27b.draft", "bytes": 2_000_000_000}]}
             builds = [build("Qwen3 27B", "qwen3", mode == "missing")]
-            if mode == "custom":
+            if mode in ("custom", "customnone"):
                 # Brief 112 (SA112.6): a build outside the catalog: custom, cannot start, nothing missing.
                 builds[0].update(custom=True, canStart=False, missing=[])
             if mode == "two":
                 builds.append(build("Qwen3 27B Instruct", "qwen3", False))
-            return self.json(200, {"builds": builds, "problems": []})
+            # Brief 116 (CL116.6): the catalog the scan serves; `custom` three titles (one holding ", "), `customnone` none.
+            catalog = ["Qwen3.6 27B, Unsloth UD-Q8_K_XL", "Gemma 4 31B", "Coder 30B"] if mode == "custom" else []
+            return self.json(200, {"builds": builds, "problems": [], "catalog": catalog})
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
@@ -2639,7 +2645,13 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if p.split("/")[5] == "model-info":
                 if pid == MODEL_PROFILE_DOC["id"]:
-                    info = dict(MODEL_INFO["info"], mtpHeads=4 if STATE["mtp"] == "1" else 0)
+                    arch = STATE["arch"]
+                    info = dict(
+                        MODEL_INFO["info"],
+                        mtpHeads=4 if STATE["mtp"] == "1" else 0,
+                        architecture="a-very-long-architecture-name-with-no-break-0123456789abcdefghij" if arch == "unknown" else "qwen3",
+                        architectureKnown=False if arch == "unknown" else (None if arch == "nolist" else True),
+                    )
                     return self.json(200, dict(MODEL_INFO, info=info))
                 if pid == "strata-a" and strata_on() and STATE["stratasplit"] != "none":
                     return self.json(200, {

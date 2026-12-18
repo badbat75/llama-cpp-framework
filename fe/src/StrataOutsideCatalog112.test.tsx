@@ -4,7 +4,10 @@
 // the Prepare/Cancel row. Names: `112 SA112.n:`. Green guards are marked.
 import { cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { en, stubDialog } from './test/bff.ts'
+import { declOf, parts, rulesOf } from './test/css.ts'
 import {
   addCard,
   build,
@@ -36,8 +39,18 @@ const OUTSIDE_STATUS = () => en('prepare-scanned-outside', 'Qwen 3 27B')
 const startOf = (main: HTMLElement) =>
   within(main).getByRole('button', { name: en('prepare-start') })
 
-async function outsideCard(extra = {}) {
-  const r = await addCard({ strataScan: () => scanBody([OUTSIDE()]), ...extra })
+/** The catalog the scan serves (brief 116): two titles, one holding `, `. */
+const CATALOG = ['Qwen3.6 27B, Unsloth UD-Q8_K_XL', 'Gemma 4 31B']
+
+/** Passed as the catalog, the reply carries no `catalog` key at all. */
+const ABSENT = Symbol('no catalog key')
+
+async function outsideCard(extra = {}, catalog: unknown = CATALOG) {
+  const r = await addCard({
+    strataScan: () =>
+      scanBody([OUTSIDE()], [], catalog === ABSENT ? undefined : catalog),
+    ...extra,
+  })
   await within(r.main).findByText(OUTSIDE_STATUS())
   return r
 }
@@ -58,14 +71,25 @@ test('112 SA112.7: prepare-custom and prepare-cannot-start are not drawn', async
   expect(within(main).queryByText(en('prepare-cannot-start'))).toBeNull()
 })
 
-test('112 SA112.7: one div.notice holds a p with prepare-outside-catalog, then a p whose Model profiles words link to #/profiles/model, and no Scan again button', async () => {
+test('116 CL116.7: with titles one div.notice holds a p with prepare-outside-catalog, a p with the list intro, a ul of the titles whole, then a p whose Model profiles words link to #/profiles/model, and no Scan again button', async () => {
   const { main } = await outsideCard()
   const first = within(main).getByText(en('prepare-outside-catalog'))
   expect(first.tagName).toBe('P')
   const notice = first.closest('div.notice') as HTMLElement
   expect(notice, 'a div.notice').not.toBeNull()
-  const second = first.nextElementSibling as HTMLElement
-  expect(second.tagName).toBe('P')
+  const inner = first.parentElement!
+  expect(
+    Array.from(inner.children).map((c) => c.tagName),
+    'p, p, ul, p in one inner div',
+  ).toEqual(['P', 'P', 'UL', 'P'])
+  expect(inner.children[1]!.textContent).toBe(
+    en('prepare-outside-catalog-list'),
+  )
+  expect(
+    Array.from(inner.querySelectorAll('li')).map((li) => li.textContent),
+    'the titles in the reply order, a title with a comma whole',
+  ).toEqual(CATALOG)
+  const second = inner.children[3] as HTMLElement
   expect(second.textContent).toBe(en('prepare-outside-catalog-next'))
   const link = within(second).getByRole('link', {
     name: en('prepare-models-link'),
@@ -206,4 +230,59 @@ test("112 SA112.6 (guard): a non-custom build that cannot start keeps today's ca
   expect(
     within(main).getByRole('switch', { name: en('prepare-mtp') }),
   ).toBeDefined()
+})
+
+for (const [label, catalog] of [
+  ['an empty catalog', []],
+  ['no catalog key', ABSENT],
+  ['blank and non-string entries only', ['', '  ', 7, null]],
+] as const) {
+  test(`116 CL116.8: ${label} says prepare-outside-catalog then prepare-outside-catalog-next-none with its link, and no list, no list intro, no names`, async () => {
+    const { main } = await outsideCard({}, catalog)
+    const first = within(main).getByText(en('prepare-outside-catalog'))
+    const inner = first.parentElement!
+    expect(Array.from(inner.children).map((c) => c.tagName)).toEqual(['P', 'P'])
+    const second = inner.children[1] as HTMLElement
+    expect(second.textContent).toBe(en('prepare-outside-catalog-next-none'))
+    expect(
+      within(second)
+        .getByRole('link', { name: en('prepare-models-link') })
+        .getAttribute('href'),
+    ).toBe('#/profiles/model')
+    expect(inner.querySelector('ul')).toBeNull()
+    expect(
+      within(main).queryByText(en('prepare-outside-catalog-list')),
+    ).toBeNull()
+  })
+}
+
+test('116 CL116.6: blank and non-string entries are dropped and the order kept', async () => {
+  const { main } = await outsideCard({}, ['B', '', 5, 'A'])
+  const first = within(main).getByText(en('prepare-outside-catalog'))
+  expect(
+    Array.from(first.parentElement!.querySelectorAll('li')).map(
+      (li) => li.textContent,
+    ),
+  ).toEqual(['B', 'A'])
+})
+
+test("116 CL116.7: no list-style: none rule of the card reaches the notice's list: every one names the card's direct child (> ul)", () => {
+  const rules = rulesOf(
+    readFileSync(join(import.meta.dirname, 'index.css'), 'utf8'),
+  ).filter(
+    (r) =>
+      /^none$/.test((declOf(r.body, 'list-style') ?? '').trim()) &&
+      parts(r.selector).some((p) => p.includes('.strata-prepare')),
+  )
+  expect(
+    rules.length,
+    'the Found list keeps its no-marker rule',
+  ).toBeGreaterThan(0)
+  for (const r of rules)
+    for (const part of parts(r.selector).filter((p) =>
+      p.includes('.strata-prepare'),
+    ))
+      expect(part, 'scoped to the direct child list').toContain(
+        '.strata-prepare > ul',
+      )
 })

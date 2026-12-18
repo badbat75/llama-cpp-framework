@@ -2531,8 +2531,17 @@ export const EN: Record<string, string> = {
   'prepare-scanning': 'Scanning {0} with Strata…',
   'prepare-scanned': 'Strata found {0} to prepare.',
   'prepare-scanned-outside': 'Strata found {0}, a build outside its catalog.',
+  // Brief 116 (CL116.7, CL116.8): the notice names no builds; the scan's catalog does.
   'prepare-outside-catalog':
-    "Strata prepares only the builds in its catalog: Unsloth's UD builds, ISTA-DASLab's, SC117's and UkisAI's GSQ-RCO builds. This file is not one of them, so Strata cannot prepare it.",
+    'Strata prepares only the builds in its catalog, and this file is not one of them, so Strata cannot prepare it.',
+  'prepare-outside-catalog-list': "The builds in Strata's catalog:",
+  'prepare-outside-catalog-next-none':
+    'Download a build Strata supports with the llama.cpp download on the Model profiles page, then prepare that model profile.',
+  // Brief 116 (CL116.3): the model page's unknown-architecture notice.
+  'model-profile-arch-unknown':
+    "The installed llama.cpp does not know this model's architecture, {0}, so it cannot load this model.",
+  'model-profile-arch-unknown-next':
+    'Update llama.cpp to a release that supports it, or choose another model file in the Assets card.',
   'prepare-outside-catalog-next':
     'Download one of those builds with the llama.cpp download on the Model profiles page, then prepare that model profile.',
   'prepare-scanned-many': 'Strata found {0} models in this file. Choose one.',

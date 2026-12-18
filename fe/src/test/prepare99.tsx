@@ -115,8 +115,16 @@ export function build(over: Partial<Build> = {}): Build {
 }
 
 /** The 200 body of a scan. */
-export function scanBody(builds: Build[], problems: string[] = []) {
-  return reply(200, { builds, problems })
+export function scanBody(
+  builds: Build[],
+  problems: string[] = [],
+  catalog?: unknown,
+) {
+  return reply(200, {
+    builds,
+    problems,
+    ...(catalog === undefined ? {} : { catalog }),
+  })
 }
 
 /** A Strata instance profile's document as GET /api/profiles/instance/{id} reads it. */
