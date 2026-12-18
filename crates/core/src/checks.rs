@@ -130,6 +130,9 @@ pub const KEYS: &[&str] = &[
     "strata-shape-engine",
     "strata-shape-key",
     "strata-kv-value",
+    "model-profile-neutral-in-form",
+    "model-profile-engine-key",
+    "model-profile-neutral-name",
     "strata-write-path",
     "strata-one-model",
     "strata-one-address",
@@ -368,6 +371,13 @@ impl Refusal {
             "strata-shape-engine" => strings::fill("strata-shape-engine", &[&v(0), &v(1)]),
             "strata-shape-key" => strings::fill("strata-shape-key", &[&v(0), &v(1)]),
             "strata-kv-value" => strings::fill("strata-kv-value", &[&v(0), &v(1)]),
+            "model-profile-neutral-in-form" => {
+                strings::fill("model-profile-neutral-in-form", &[&v(0)])
+            }
+            "model-profile-engine-key" => strings::fill("model-profile-engine-key", &[&v(0)]),
+            "model-profile-neutral-name" => {
+                strings::fill("model-profile-neutral-name", &[&v(0), &v(1)])
+            }
             "strata-write-path" => strings::fill("strata-write-path", &[&v(0), &v(1)]),
             "strata-one-model" => strings::t("strata-one-model"),
             "strata-one-address" => strings::t("strata-one-address"),

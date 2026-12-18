@@ -54,6 +54,7 @@ pub mod migrate;
 pub mod migrate_model;
 // The model profiles' tags record: `model-tags.ini`, one section per profile id
 // (pure, MT1; ARCHITECTURE.md "Tags on model profiles").
+pub mod model_pool;
 pub mod model_tags;
 pub mod net_ifaces;
 pub mod node_sample;

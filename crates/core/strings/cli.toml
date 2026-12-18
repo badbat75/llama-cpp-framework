@@ -1072,3 +1072,9 @@ gateway-admin-socket = "the gateway's admin socket cannot be opened: the routing
 strata-shape-key = "The key {0} is not one the Strata shape {1} takes"
 # A kv value its shape's program does not take: {0} is the value, {1} the shape.
 strata-kv-value = "The kv value {0} is not one the Strata shape {1} takes"
+# Engine-neutral model profiles (NB1): a neutral key (sampling, display name) sits in an engine's own form: {0} is the key.
+model-profile-neutral-in-form = "The key {0} belongs to the model profile record, not to an engine's own settings"
+# An engine's key sits in the model profile record: {0} is the key.
+model-profile-engine-key = "The key {0} is not a neutral model profile key"
+# llama.cpp's old spelling of a neutral key: {0} is the old name, {1} the neutral one.
+model-profile-neutral-name = "The key {0} is now called {1}"

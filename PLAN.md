@@ -172,7 +172,7 @@ today's `models.ini`.
   record `<name>_cp01`, and the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`) is merged ONCE BY HAND on this
   node by the coordinator after the migration is deployed, with Strata's sampling, following the design's point 11
   (backups first, manager stopped, rollback by putting the copies back).
-- Slices, in order (the design's): NB1 pai-core vocabulary, split and view; NB2 the render through the view
+- Slices, in order (the design's): NB1 pai-core vocabulary, split and view (done, see the commit; untested: a `[*]` line's inline comment through the view); NB2 the render through the view
   (`same_preset`); NB3 the readers through the view; NB4 the start-time migration with the re-stamp; NB5 the writers
   and PROTOCOL 27; NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
   web UI (designer brief first); NB9 `pai` and macOS; then the deploy check (every `models@<id>.ini` `same_preset`
