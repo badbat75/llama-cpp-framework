@@ -319,6 +319,31 @@ pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
     out
 }
 
+/// Whether two `models@<id>.ini` texts are the same preset (NB2): the same sections in the same
+/// order, and in each the same keys with the same values, the repeats of one key in the same
+/// order; line order of distinct keys, spacing, comments and line endings do not count.
+pub fn same_preset(a: &str, b: &str) -> bool {
+    preset_of(a) == preset_of(b)
+}
+
+/// The sections of a text in order, each with its keys and, per key, its values in line order.
+/// Lines are read as `ini::parse_sections` reads them (a header's id trimmed, comment lines
+/// skipped, a value cut at its inline comment); it keeps the repeats of a key, which a map drops.
+fn preset_of(text: &str) -> Vec<(String, BTreeMap<String, Vec<String>>)> {
+    let mut out: Vec<(String, BTreeMap<String, Vec<String>>)> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(name) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            out.push((name.trim().to_string(), BTreeMap::new()));
+        } else if let (Some((_, keys)), Some((key, value))) =
+            (out.last_mut(), crate::ini::key_of_line(t))
+        {
+            keys.entry(key).or_default().push(value);
+        }
+    }
+    out
+}
+
 /// A section's text as its header line (its own ending included) and the rest.
 fn split_header(text: &str) -> (&str, &str) {
     match text.find('\n') {

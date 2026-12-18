@@ -1,4 +1,4 @@
-use super::{render, render_profile, rows, AssignmentRow};
+use super::{render, render_profile, rows, same_preset, AssignmentRow};
 use crate::ini;
 
 /// Both ending styles a pool file can have.
@@ -1936,4 +1936,90 @@ fn sw35a_render_writes_no_enabled_line_for_an_on_shadow() {
         !render.contains("enabled"),
         "the render writes an enabled line: {render:?}"
     );
+}
+
+// ── NB2: the preset a render makes, and the render over a split pool ─────
+
+/// NB2: the same preset whatever the line order of distinct keys, the spacing, the comments and
+/// the line endings.
+#[test]
+fn nb2_same_preset_ignores_order_of_distinct_keys_spacing_comments_and_endings() {
+    let a = "[*]\nctx-size = 1\n\n[m]\nmodel = /x\ntemp = 0.6\n";
+    let b =
+        "; generated\r\n[*]\r\nctx-size=1\r\n\r\n[ m ]\r\n# note\r\ntemp  =  0.6\r\nmodel = /x\r\n";
+    assert!(same_preset(a, b));
+    assert!(same_preset(a, a), "a text is its own preset");
+}
+
+/// NB2: a changed value, a missing key, an added key, a missing or reordered section, and the
+/// repeats of one key in another order are different presets.
+#[test]
+fn nb2_same_preset_sees_every_change_of_sections_keys_and_values() {
+    let base = "[*]\nctx-size = 1\n\n[m]\nmodel = /x\ntemp = 0.6\n\n[n]\nmodel = /y\n";
+    for (what, other) in [
+        (
+            "a changed value",
+            "[*]\nctx-size = 1\n\n[m]\nmodel = /x\ntemp = 0.7\n\n[n]\nmodel = /y\n",
+        ),
+        (
+            "a missing key",
+            "[*]\nctx-size = 1\n\n[m]\nmodel = /x\n\n[n]\nmodel = /y\n",
+        ),
+        (
+            "an added key",
+            "[*]\nctx-size = 1\n\n[m]\nmodel = /x\ntemp = 0.6\ntop-k = 5\n\n[n]\nmodel = /y\n",
+        ),
+        (
+            "a missing section",
+            "[*]\nctx-size = 1\n\n[m]\nmodel = /x\ntemp = 0.6\n",
+        ),
+        (
+            "the sections reordered",
+            "[*]\nctx-size = 1\n\n[n]\nmodel = /y\n\n[m]\nmodel = /x\ntemp = 0.6\n",
+        ),
+    ] {
+        assert!(same_preset(base, base), "control");
+        assert!(!same_preset(base, other), "{what}");
+    }
+    assert!(
+        !same_preset("[m]\nlora = a\nlora = b\n", "[m]\nlora = b\nlora = a\n"),
+        "repeats of one key keep their order"
+    );
+    assert!(same_preset(
+        "[m]\nlora = a\nx = 1\nlora = b\n",
+        "[m]\nx = 1\nlora = a\nlora = b\n"
+    ));
+}
+
+/// A pool with neutral keys in `[*]` and in sections, the engine's spellings, a name per
+/// section, and the instance profile with a Shadow of each.
+const NB2_POOL: &str = "[*]\ntemp = 0.5\nrepeat-penalty = 1.1\nctx-size = 4096\n\n\
+    [alpha]\ndisplay-name = Alpha\nmodel = /models/a.gguf\ntemp = 0.6\ntop-k = 20\n\n\
+    [beta]\ndisplay-name = Beta\nmodel = /models/b.gguf\nrepeat-penalty = 1.0\nreasoning-effort = high\n";
+const NB2_PROFILES: &str = "[default]\nServerProfile = default\n\n\
+    [default/3f9a2c1e]\nsame-as = alpha\ndisplay-name = Alpha\ndevice = cuda0\n\n\
+    [default/0badf00d]\nsame-as = beta\ndisplay-name = Beta\n";
+
+/// NB2: the render of a pool and the render of the view of its split record and form are the
+/// same preset (llama-server gets the same flags), `[*]` and the Shadows' renamed headers
+/// included.
+#[test]
+fn nb2_the_render_of_the_split_pool_is_the_same_preset() {
+    use crate::engine::Engine;
+    use crate::model_pool::{split, view};
+    for eol in EOLS {
+        let pool = NB2_POOL.replace('\n', eol);
+        let (record, form) = split(Engine::LlamaCpp, &pool);
+        let viewed = view(Engine::LlamaCpp, &record, &form);
+        let today = render_profile(&pool, NB2_PROFILES, "default");
+        let after = render_profile(&viewed, NB2_PROFILES, "default");
+        assert!(
+            same_preset(&today, &after),
+            "{eol:?}\n{today}\n---\n{after}"
+        );
+        assert!(
+            after.contains("[Alpha]") && after.contains("temp = 0.6"),
+            "{after}"
+        );
+    }
 }

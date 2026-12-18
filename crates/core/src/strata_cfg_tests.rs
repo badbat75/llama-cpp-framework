@@ -3206,3 +3206,52 @@ fn se6_the_ini_read_cuts_comment_markers_and_trims_server_values() {
         "SE6: the cut value is accepted, got {server:?}"
     );
 }
+
+/// NB2: the run config rendered from the model profile read out of the view of its split record
+/// and form is byte-identical to the one rendered from the profile as it was.
+#[test]
+fn nb2_the_run_config_from_the_split_pool_is_byte_identical() {
+    use crate::engine::Engine;
+    use crate::model_pool::{split, view};
+    let mut profile = swift_profile();
+    for (k, v) in [
+        ("display-name", "Swift 27B"),
+        ("temperature", "0.6"),
+        ("top-k", "20"),
+        ("top-p", "0.95"),
+        ("min-p", "0.0"),
+        ("presence-penalty", "0.0"),
+        ("repetition-penalty", "1.0"),
+        ("reasoning-effort", "high"),
+    ] {
+        profile.insert(k.to_string(), v.to_string());
+    }
+    let pool: String = std::iter::once("[swift]\n".to_string())
+        .chain(profile.iter().map(|(k, v)| format!("{k} = {v}\n")))
+        .collect();
+    let (record, form) = split(Engine::Strata, &pool);
+    assert!(
+        !form.contains("temperature"),
+        "control: the split moved the sampling keys: {form}"
+    );
+    let viewed = view(Engine::Strata, &record, &form);
+    let from_view: BTreeMap<String, String> = crate::ini::section_keys(&viewed, "swift")
+        .into_iter()
+        .collect();
+    assert_eq!(from_view, profile, "the profile read back from the view");
+    let root = tempfile::tempdir().expect("tempdir");
+    let install = install_tree(root.path(), "hip");
+    let render = |p: &BTreeMap<String, String>| {
+        render_with(
+            root.path(),
+            &install,
+            SERVER,
+            &["hip"],
+            p,
+            &swift_shadow(),
+            "swift",
+        )
+        .expect("the render")
+    };
+    assert_eq!(render(&from_view), render(&profile));
+}
