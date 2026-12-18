@@ -607,7 +607,10 @@ test('111 GS111.9: a path with no model keeps its h3 and endpoints and shows the
   const { main } = await loaded(routes(path([])))
   const section = sectionOf(main)
   expect(section.querySelector('h3')?.textContent).toBe('/v1')
-  expect(text(message(main))).toContain(en('gateway-routes-empty'))
+  // GS111.13b (amended): inside its path's block, by class, with no id.
+  expect(text(section.querySelector('.gateway-routes-empty'))).toContain(
+    en('gateway-routes-empty'),
+  )
   expect(section.querySelector('ul.gateway-routes')).toBeNull()
   const link = within(section).getByRole('link', {
     name: en('nav-instance-profiles'),

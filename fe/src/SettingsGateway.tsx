@@ -318,6 +318,10 @@ function GatewayBody({
   }>({ bind: gateway.bind, effective: gateway.listen.effective })
   // The write or its follow-up runs: the Switch is aria-disabled meanwhile.
   const [busy, setBusy] = useState(false)
+  // Whether an action of the page holds the poll (the Switch write, the
+  // keys card, the section's save): the Models offered section sends no read
+  // meanwhile and reads at once when it ends (111b GS111.13).
+  const [hold, setHold] = useState(false)
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<string | null>(null)
   // The gateway was read away (brief 58 GS.8, 59 GL.9): the not-installed
@@ -654,10 +658,14 @@ function GatewayBody({
     }
   }
 
+  const syncHold = () =>
+    setHold(actioning.current || cardHold.current || sectionHold.current)
+
   /** The action of the page ends (59 GL.3): the poll resumes 5 s later, unless
    * a poll read is already scheduled (the arrival timer may still run). */
   const endAction = () => {
     actioning.current = false
+    syncHold()
     resume()
   }
 
@@ -669,10 +677,12 @@ function GatewayBody({
   const cardAction = (running: boolean) => {
     if (running) {
       cardHold.current = true
+      syncHold()
       stopPoll()
       pollEpoch.current += 1
     } else {
       cardHold.current = false
+      syncHold()
       resume()
     }
   }
@@ -684,10 +694,12 @@ function GatewayBody({
   const sectionAction = (running: boolean) => {
     if (running) {
       sectionHold.current = true
+      syncHold()
       stopPoll()
       pollEpoch.current += 1
     } else {
       sectionHold.current = false
+      syncHold()
       resume()
     }
   }
@@ -856,6 +868,7 @@ function GatewayBody({
     if (busy) return
     const before = unit.enabled
     actioning.current = true
+    syncHold()
     stopPoll()
     pollEpoch.current += 1
     setAlert(null)
@@ -1134,6 +1147,7 @@ function GatewayBody({
       </dl>
       <GatewayRoutes
         state={unit.state}
+        hold={hold}
         onSignedOut={onSignedOut}
         onNotInstalled={() => void goneNow()}
       />

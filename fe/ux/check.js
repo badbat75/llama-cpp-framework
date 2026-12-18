@@ -599,6 +599,42 @@ const STRATA_STATES = [
       { selector: `main button:has(> span:text-is("${S['strata-entry-memory']}"))`, text: S['strata-entry-memory'] },
       { selector: `main button:has(> span:text-is("${S['strata-entry-vision']}"))`, text: S['strata-entry-vision'] },
       { selector: `main button:has(> span:text-is("${S['strata-entry-adaptive']}"))`, text: S['strata-entry-adaptive'] },
+      // 109 SG109.1: the Placement card has no GPUs text field, its cards are checkboxes.
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-gpu']}")) input[type="text"]`, absent: true },
+    ],
+  },
+  // Brief 109 (SG2): the GPUs as checkboxes, the layer split and the expert cache sliders. The probe
+  // is `probe=node` (ROCm0 and ROCm1), the facts 48 blocks and 256 experts.
+  {
+    name: 'strata-gpu-split-109',
+    set: 'session=admin&engines=two&stratacfg=one&stratasplit=two&probe=node',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-gpu']}")) input[type="checkbox"]:checked`, count: 2 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}")) input[type="range"]`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}"))`, text: 'Card 1: layers 0-25 (26)' },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-expert-cache']}")) input[type="range"][max="12288"]`, count: 1 },
+    ],
+  },
+  {
+    name: 'strata-gpu-split-auto-109',
+    set: 'session=admin&engines=two&stratacfg=one&stratasplit=auto&probe=node',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}")) input[type="range"][disabled]`, count: 1 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}"))`, text: S['strata-entry-split-auto'] },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-expert-cache']}")) input[type="range"][disabled]`, count: 1 },
+    ],
+  },
+  {
+    name: 'strata-gpu-default-109',
+    set: 'session=admin&engines=two&stratacfg=one&stratasplit=default&probe=node',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-gpu']}")) input[type="checkbox"]:not(:checked)`, count: 2 },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-gpu']}")) input[type="checkbox"]:checked`, absent: true },
+      { selector: 'main', text: S['strata-entry-gpu-default'] },
+      { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}"))`, absent: true },
     ],
   },
   {
@@ -5324,6 +5360,9 @@ const STATES = [
     probe: 'gateway-routes',
     opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
     expect: [
+      // 111b GS111.12: the live line, the Switch checked at the first arrival, the time of the answer.
+      { selector: '#gateway-routes #gateway-routes-live:checked', count: 1 },
+      { selector: '#gateway-routes .gateway-routes-live time[datetime]', count: 1 },
       { selector: '#gateway-routes-title', text: S['gateway-routes-title'], count: 1 },
       { selector: '#gateway-routes h3', text: '/v1', count: 1 },
       { selector: '#gateway-routes .gateway-routes-endpoints code', count: 6 },
@@ -5367,11 +5406,63 @@ const STATES = [
     set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=empty',
     hash: '#/settings/gateway',
     probe: 'gateway-routes',
-    opens: [{ wait: '#gateway-routes-message' }],
+    opens: [{ wait: '#gateway-routes .gateway-routes-empty' }],
     expect: [
-      { selector: '#gateway-routes-message', text: S['gateway-routes-empty'] },
+      // 111b GS111.13b: the empty path's Message is a class, not the one id of the page.
+      { selector: '#gateway-routes .gateway-routes-empty', text: S['gateway-routes-empty'] },
+      { selector: '#gateway-routes .gateway-routes-empty[id]', absent: true },
       { selector: '#gateway-routes a[href="#/profiles/instance"]', text: S['nav-instance-profiles'], count: 1 },
       { selector: '#gateway-routes ul.gateway-routes', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-flip',
+    // 111b GS111.13, GS111.19: the first read answers two models Available, the
+    // next one Swift down: the status region says it, the model's word turns,
+    // the Switch stays checked. The clock (Playwright's) moves 5 s per poll.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=flip',
+    hash: '#/settings/gateway',
+    clock: true,
+    probe: 'gateway-routes',
+    opens: [
+      { wait: '#gateway-routes ul.gateway-routes > li' },
+      {
+        forward: 5000,
+        response: '/api/gateway/routes',
+        until: '#gateway-routes-status:has-text("Swift-Qwen4-35B-A3B-Q8_K_XL")',
+        max: 6,
+      },
+      { wait: `#gateway-routes-status[role="status"]:has-text("${S['gateway-routes-now-unavailable'].replace('{0}', 'Swift-Qwen4-35B-A3B-Q8_K_XL')}")` },
+      { wait: '#gateway-routes ul.gateway-routes > li .gateway-routes-available:has-text("' + S['gateway-routes-unavailable'] + '")' },
+    ],
+    expect: [
+      { selector: '#gateway-routes-status[role="status"]', text: S['gateway-routes-now-unavailable'].replace('{0}', 'Swift-Qwen4-35B-A3B-Q8_K_XL') },
+      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 1 },
+      { selector: '#gateway-routes #gateway-routes-live:checked', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-stale',
+    // 111b GS111.18: the first read answers, every later one is 503: from the
+    // read 15 s after the last good answer the section's stale-state line
+    // shows, the list kept.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two&stale=on',
+    hash: '#/settings/gateway',
+    clock: true,
+    probe: 'gateway-routes',
+    opens: [
+      { wait: '#gateway-routes ul.gateway-routes > li' },
+      {
+        forward: 5000,
+        response: '/api/gateway/routes',
+        until: '#gateway-routes div.stale-state[role="status"] p.notice',
+        max: 6,
+      },
+      { wait: `#gateway-routes div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [
+      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
+      { selector: '#gateway-routes-message', absent: true },
     ],
   },
   {
@@ -9626,7 +9717,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

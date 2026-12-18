@@ -1845,6 +1845,12 @@ export const EN: Record<string, string> = {
   'gateway-routes-off': 'The gateway is not running, so it offers no model.',
   'gateway-routes-starting':
     'The gateway is starting: its models show once it answers.',
+  // Brief 111b (GS111.19): what the status region says.
+  'gateway-routes-now-available': '{0} is now available through the gateway.',
+  'gateway-routes-now-unavailable':
+    '{0} is no longer available through the gateway.',
+  'gateway-routes-changed':
+    '{0} models changed availability: the list shows which.',
   'gateway-routes-read-failed':
     'Could not read the models the gateway offers. The page keeps trying.',
   'api-gateway-unreachable':
@@ -2404,12 +2410,30 @@ export const EN: Record<string, string> = {
     'A Strata configuration needs a prefill chunk when its model profile sets speculative decoding.',
   'strata-entry-placement': 'Placement',
   'strata-entry-gpu': 'GPUs',
-  'strata-entry-gpu-placeholder': 'the engine chooses',
+  // Brief 109 (SG109): the GPUs as checkboxes, the layer split and the expert cache sliders.
   'strata-entry-gpu-hint':
-    "The cards the engine uses, as numbers separated by commas, such as 0,1. Several cards split the model's layers between them.\nEmpty = the engine chooses.\nKey: gpu",
+    "The cards this model runs on. With two or more checked, Strata splits the model's layers between them in the order shown: the first card takes the first layers, the last one runs the output and the draft layer.\ndefault = one card, the first that can run the model.\nKey: gpu",
+  'strata-entry-gpu-default':
+    'No card checked: Strata runs the model on one card, the first one that can run it.',
+  'strata-entry-card': 'Card {0}',
+  'strata-entry-card-first': 'first layers',
+  'strata-entry-card-last': 'output and draft layer',
+  'strata-entry-gpu-unreadable':
+    'The file holds gpu = {0}, which is not a list of card numbers. Check the cards to replace it.',
   'strata-entry-layer-split': 'Layer split',
   'strata-entry-layer-split-hint':
-    "How the model's layers are split between the cards.\nEmpty = unset.\nKey: layer-split",
+    "Where each later card's layers start.\ndefault = Strata places the layers by each card's free memory when it starts, and may put the fastest card last.\nKey: layer-split",
+  'strata-entry-split-first': 'First layer on card {0}',
+  'strata-entry-split-line': 'Card {0}: layers {1}-{2} ({3})',
+  'strata-entry-split-valuetext':
+    '{0}: card {1} layers {2} to {3}, card {4} from {0}',
+  'strata-entry-split-auto': 'Strata chooses when it starts',
+  'strata-entry-split-no-count':
+    "The model's layer count is not known, so there is no slider: type the first layer of each later card.",
+  'strata-entry-split-rising':
+    'Each number must be 2 or more and larger than the one before it.',
+  'strata-entry-split-unreadable':
+    'The file holds layer-split = {0}, which does not fit these cards: Strata would refuse it. Move a slider to replace it.',
   'strata-entry-replicas': 'Replicas',
   'strata-entry-replicas-hint':
     'Data-parallel replicas of the model.\ndefault = off.\nKey: replicas',
@@ -2425,7 +2449,10 @@ export const EN: Record<string, string> = {
     'How many prompt tokens are read at a time, a number or auto.\nKey: prefill (flag --prefill)',
   'strata-entry-expert-cache': 'Expert cache',
   'strata-entry-expert-cache-hint':
-    'How many experts of a mixture-of-experts model stay on the card, a number or auto.\nKey: expert-cache (flag --expert-cache)',
+    "How many experts the card keeps, counted over every layer, or auto: what is left of the card's memory after everything else. More is faster and takes more graphics memory.\ndefault = 0, no expert cache (the engine's own).\nKey: expert-cache (flag --expert-cache)",
+  'strata-entry-expert-none': "0: no expert cache, Strata's default",
+  'strata-entry-expert-valuetext': '{0} of {1} experts',
+  'strata-entry-expert-auto': 'auto: Strata sizes it when it starts',
   'strata-entry-reserve': 'Card memory kept free',
   'strata-entry-reserve-hint':
     "Memory left unused on each card, in MiB, for the system and the engine's working buffers. The picture reader on a card adds 700 unless this is set.\ndefault = the engine's own figure.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",

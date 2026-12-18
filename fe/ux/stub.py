@@ -140,6 +140,10 @@ STATE = {
     # two configurations of the profile `strata-ip`, `Qwen-fast` on and `Qwen-slow`
     # off (98d.4), and answers the entry of `a1b2c3d4` as a Strata entry.
     "stratacfg": "none",
+    # Brief 109 (SG2): `stratasplit` shapes the entry of `strata-ip` with `stratacfg=one` and answers
+    # the facts of `strata-a` (48 blocks, 256 experts): `two` (gpu 1,0, layer-split 26, expert-cache
+    # 5000), `auto` (gpu 0,1, no layer-split, no expert-cache) or `default` (no gpu); `none` = no facts.
+    "stratasplit": "none",
     # Brief 99 (S8d6a): `scan` chooses GET /api/strata/scan: ready (default), missing, two, failed.
     "scan": "ready",
     # Brief 41 (the states `model-profile-rebased` and
@@ -428,7 +432,8 @@ STATE = {
     # `multi` (a second embedder instance, Swift not listed under its new name,
     # a second Swift name not available), `empty` (the path with no model),
     # `unreachable` (503 gateway-unreachable) or `long` (a 64-character model
-    # name served by an instance labelled with 48 characters).
+    # name served by an instance labelled with 48 characters) or `flip` (brief
+    # 111b: the first read answers `two`, every later one `down`).
     "gwroutes": "two",
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
@@ -535,6 +540,7 @@ STALE_READS = {}
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
 GWLIVE_READS = [0]
+GWROUTES_READS = [0]
 
 # The lines a PUT /api/settings stored (brief 55), over the read's shape.
 SETTINGS_STORED = {}
@@ -876,7 +882,19 @@ def strata_cfg(pid, eid):
     return next((x for x in strata_cfgs(pid) if x["id"] == eid), None)
 
 
+STRATA_SPLIT_VALUES = {
+    "two": {"gpu": "1,0", "layer-split": "26", "expert-cache": "5000"},
+    "auto": {"gpu": "0,1"},
+    "default": {"gpu": ""},
+}
+
+
 def strata_entry_doc(cfg):
+    values = {"gpu": "0,1", "kv": "q4_0", "max-context": "8192", "vision": "cpu"}
+    if STATE["stratasplit"] in STRATA_SPLIT_VALUES:
+        values = dict(values, **STRATA_SPLIT_VALUES[STATE["stratasplit"]])
+        if not values.get("gpu"):
+            values.pop("gpu", None)
     return {
         "profile": "strata-ip",
         "server": "strata-edge",
@@ -886,7 +904,7 @@ def strata_entry_doc(cfg):
         "name": cfg["name"],
         "shadowOf": {"id": "strata-a", "name": "strata-a"},
         "enabled": cfg["id"] == "a1b2c3d4",
-        "values": {"gpu": "0,1", "kv": "q4_0", "max-context": "8192", "vision": "cpu"},
+        "values": values,
         "revision": "r-98d-" + cfg["id"],
     }
 
@@ -1962,6 +1980,8 @@ class Handler(SimpleHTTPRequestHandler):
                     GATEWAY_STORED.clear()
                 if k == "gwlive":
                     GWLIVE_READS[0] = 0
+                if k == "gwroutes":
+                    GWROUTES_READS[0] = 0
                 if k == "gwkeys":
                     GW_KEYS_DELETED.clear()
                     GW_KEYS_ADDED.clear()
@@ -2015,6 +2035,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/gateway/routes":
             if STATE["gwroutes"] == "unreachable":
                 return self.json(503, {"key": "gateway-unreachable", "args": []})
+            GWROUTES_READS[0] += 1
+            if STATE["gwroutes"] == "flip":
+                return self.json(200, gw_routes("two" if GWROUTES_READS[0] == 1 else "down"))
             return self.json(200, gw_routes(STATE["gwroutes"]))
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
@@ -2575,6 +2598,12 @@ class Handler(SimpleHTTPRequestHandler):
                 if pid == MODEL_PROFILE_DOC["id"]:
                     info = dict(MODEL_INFO["info"], mtpHeads=4 if STATE["mtp"] == "1" else 0)
                     return self.json(200, dict(MODEL_INFO, info=info))
+                if pid == "strata-a" and strata_on() and STATE["stratasplit"] != "none":
+                    return self.json(200, {
+                        "model": "/var/lib/private-ai/strata/models/qwen.gguf",
+                        "info": {"blockCount": 48, "moe": True, "expertCount": 256, "expertUsed": 8, "mtpHeads": 0},
+                        "reason": None,
+                    })
                 return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         if p.startswith("/api/profiles/model/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])

@@ -717,6 +717,15 @@ Each is one React component, reused by every page.
     default box ticked; shown only while the maximum is known **(preference: the number stays the
     primary control, the slider the overview)**
     ([APG Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/), [2.5.7](https://www.w3.org/TR/WCAG22/#dragging-movements)).
+    A range with its ends shown (`ends: true`; brief 109 SG109.7, SG109.11) keeps min, track and max
+    in one item of the wrapping row, `span.range-track` (`display: flex; align-items: center; gap:
+    var(--space-2); flex: 1 1 12rem; min-width: 0`, the input `flex: 1 1 auto; min-width: 0`), so the
+    row breaks before or after the whole track, never inside it, and the ends stay at the track's ends at
+    every width ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). A value printed beside a range is
+    joined to its label as one item before the track (a wrapper span holding the `label` and the value's own span, no punctuation added: "First layer on card 0  26"), never after the
+    max, where "47 26" reads as one pair. Several ranges in one field take one line each (a block per
+    range). Measured at 320 px: before this, min, track, max and value fell on three lines
+    (`build/ux-review/sg2/`, 2026-12-18).
   - **Dependent field** (enabled only when another is on, e.g. Snapshot folder under Save on
     shutdown): disabled, value kept and written, as in the GUI.
 - **Text input**: `type="text"`, numbers with `inputmode="numeric"` (no `type="number"`: it accepts

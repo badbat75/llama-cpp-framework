@@ -642,6 +642,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'settings-address',
     'settings-gateway-save',
     'settings-gateway-network',
+    // 109 SG109: the GPUs field has no placeholder, its rows are checkboxes.
+    'strata-entry-gpu-placeholder',
     // 66c BI: the Host field of the instance page's Address section gave way to
     // the Bind choice; its label, hint and two saved lines are retired.
     'instance-address-host',

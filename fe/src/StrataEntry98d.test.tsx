@@ -76,7 +76,7 @@ const LABEL = {
 } as const
 type RowKey = keyof typeof LABEL
 /** The rows of the Placement card, in its table order. */
-const PLACEMENT_ROWS = ['gpu', 'layer-split', 'replicas'] as const
+const PLACEMENT_ROWS = ['gpu', 'replicas'] as const
 /** The rows of the Context and memory card, in its table order. */
 const MEMORY_ROWS = [
   'max-context',
@@ -380,10 +380,10 @@ test('98 98d.1: the four cards: Placement, Context and memory and Picture reader
 
 test('98 98d.2: a row shows the value the file has, as the file spells it', async () => {
   const { main } = await strata(
-    strataEntry({ gpu: '0,1', kv: 'q4_0', 'max-context': '8192' }),
+    strataEntry({ prefill: '2048', kv: 'q4_0', 'max-context': '8192' }),
   )
   openCard(main, CARDS[1])
-  expect(textOf(main, 'gpu').value).toBe('0,1')
+  expect(textOf(main, 'prefill').value).toBe('2048')
   expect(selectedText(selectOf(main, 'kv'))).toBe('q4_0')
   expect(boxOf(main, 'max-context').checked, 'the box is unticked').toBe(false)
   expect(textOf(main, 'max-context').value).toBe('8192')
@@ -402,12 +402,15 @@ test('98 98d.2: an absent max-context reads as the default: its box ticked', asy
 })
 
 test('98 98d.2: a changed text row is sent alone, with the revision it read', async () => {
-  const { bff, main } = await strata(strataEntry({ gpu: '0,1', kv: 'q4_0' }))
-  type(textOf(main, 'gpu'), '0,2')
+  const { bff, main } = await strata(
+    strataEntry({ prefill: '1024', kv: 'q4_0' }),
+  )
+  openCard(main, CARDS[1])
+  type(textOf(main, 'prefill'), '2048')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   expect(saves(bff)[0]!.body).toEqual({
-    values: { gpu: '0,2' },
+    values: { prefill: '2048' },
     revision: 'r-98d-1',
   })
 })
@@ -434,34 +437,35 @@ test('98 98d.2: a number row ticked back to its default sends null for its key',
 })
 
 test('98 98d.2: a 422 naming a row shows its text under the row, aria-invalid, and focuses the control', async () => {
-  const { main } = await strata(strataEntry({ gpu: '0,1' }), {
+  const { main } = await strata(strataEntry({ prefill: '1024' }), {
     instanceProfileModelSave: () =>
       reply(422, {
         key: 'strata-gpu-list',
         args: ['abc'],
-        field: 'gpu',
+        field: 'prefill',
       }),
   })
-  type(textOf(main, 'gpu'), 'abc')
+  openCard(main, CARDS[1])
+  type(textOf(main, 'prefill'), 'abc')
   fireEvent.click(saveButton(main))
   const text = en('api-strata-gpu-list', 'abc')
   await within(main).findByText(text)
-  errorUnder(textOf(main, 'gpu'), text)
-  expect(document.activeElement, 'focus on the GPUs control').toBe(
-    textOf(main, 'gpu'),
+  errorUnder(textOf(main, 'prefill'), text)
+  expect(document.activeElement, 'focus on the control').toBe(
+    textOf(main, 'prefill'),
   )
 })
 
 test('98 98d.2: after a refusal the draft stays, and the other rows are untouched', async () => {
-  const { main } = await strata(strataEntry({ gpu: '0,1', kv: 'q4_0' }), {
+  const { main } = await strata(strataEntry({ prefill: '1024', kv: 'q4_0' }), {
     instanceProfileModelSave: () =>
-      reply(422, { key: 'strata-gpu-list', args: ['abc'], field: 'gpu' }),
+      reply(422, { key: 'strata-gpu-list', args: ['abc'], field: 'prefill' }),
   })
   openCard(main, CARDS[1])
-  type(textOf(main, 'gpu'), 'abc')
+  type(textOf(main, 'prefill'), 'abc')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('api-strata-gpu-list', 'abc'))
-  expect(textOf(main, 'gpu').value, 'the draft stays').toBe('abc')
+  expect(textOf(main, 'prefill').value, 'the draft stays').toBe('abc')
   expect(selectedText(selectOf(main, 'kv')), 'KV untouched').toBe('q4_0')
 })
 
@@ -596,27 +600,36 @@ test('98 98d.8: About opens its row hint, which its aria-controls names', async 
   )
 })
 
-test('98 98d.8: the Placement rows follow the table order, each About before its control', async () => {
+test('98 98d.8: the Placement rows follow the table order, each About inside its row and before its control', async () => {
   const { main } = await strata()
-  const controls = PLACEMENT_ROWS.map((key) => textOf(main, key))
+  // The GPUs row is a group of checkboxes (SG109.1) and the Layer split is
+  // drawn only with two cards checked (SG109.6): the About sits in the group.
+  const rows = PLACEMENT_ROWS.map((key) => row(main, key))
   for (let i = 0; i < PLACEMENT_ROWS.length; i++) {
+    const key = PLACEMENT_ROWS[i]!
     expect(
-      before(about(main, PLACEMENT_ROWS[i]!), controls[i]!),
-      `the About of ${PLACEMENT_ROWS[i]} is before its control`,
+      rows[i]!.contains(about(main, key)),
+      `${key}'s About is in its row`,
     ).toBe(true)
+    if (key !== 'gpu')
+      expect(
+        before(about(main, key), textOf(main, key)),
+        `the About of ${key} is before its control`,
+      ).toBe(true)
     if (i > 0) {
       expect(
-        before(controls[i - 1]!, controls[i]!),
-        `${PLACEMENT_ROWS[i - 1]} comes before ${PLACEMENT_ROWS[i]}`,
+        before(rows[i - 1]!, rows[i]!),
+        `${PLACEMENT_ROWS[i - 1]} comes before ${key}`,
       ).toBe(true)
     }
   }
 })
 
 test('98 98d.8: a change writes nothing until Save', async () => {
-  const { bff, main } = await strata(strataEntry({ gpu: '0,1' }))
-  type(textOf(main, 'gpu'), '0,2')
-  await waitFor(() => expect(textOf(main, 'gpu').value).toBe('0,2'))
+  const { bff, main } = await strata(strataEntry({ prefill: '1024' }))
+  openCard(main, CARDS[1])
+  type(textOf(main, 'prefill'), '2048')
+  await waitFor(() => expect(textOf(main, 'prefill').value).toBe('2048'))
   expect(saves(bff), 'no write before Save').toHaveLength(0)
 })
 
@@ -625,7 +638,7 @@ test('98 98d.1: a Strata configuration whose engine is not installed freezes its
     strataEntry({ gpu: '0,1', kv: 'q4_0' }, { engineAvailable: false }),
   )
   openCard(main, CARDS[1])
-  for (const key of ['gpu', 'replicas', 'max-context'] as const)
+  for (const key of ['prefill', 'replicas', 'max-context'] as const)
     expect(textOf(main, key).disabled, `${key} is frozen`).toBe(true)
   for (const key of ['kv', 'mmap-experts', 'vision'] as const)
     expect(selectOf(main, key).disabled, `${key} is frozen`).toBe(true)
@@ -639,12 +652,13 @@ test('98 98d.1: a Strata configuration whose engine is not installed freezes its
 })
 
 test('98 98d.2: a text row cleared to empty sends null for its key', async () => {
-  const { bff, main } = await strata(strataEntry({ gpu: '0,1' }))
-  type(textOf(main, 'gpu'), '')
+  const { bff, main } = await strata(strataEntry({ prefill: '1024' }))
+  openCard(main, CARDS[1])
+  type(textOf(main, 'prefill'), '')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   const body = saves(bff)[0]!.body as { values: Record<string, unknown> }
-  expect(body.values).toEqual({ gpu: null })
+  expect(body.values).toEqual({ prefill: null })
 })
 
 test('98 98d.3: a Picture reader put back to off sends null for its key', async () => {

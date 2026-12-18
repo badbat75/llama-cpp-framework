@@ -429,6 +429,17 @@ export type FieldRange = {
    * negative number says the same, so it reads as the top with them; a key
    * without words reads one as 0. */
   words?: string[]
+  /** Where the slider sits before it has read a number, when that is not
+   * `atDefault` (the expert cache's `auto` parks it at the middle). */
+  idle?: number
+  /** A text that parks the slider: disabled, where it was (`auto`). */
+  park?: string
+  /** What the slider says as its value text, by the state it is in: ticked
+   * (the default), parked, or holding a number. Absent: the layers' words. */
+  valueText?: (value: number, state: 'default' | 'parked' | 'number') => string
+  /** Draws the range's two ends beside the slider, hidden from assistive
+   * technology (the slider exposes them). */
+  ends?: boolean
 }
 
 /** The number the slider reads from the field's text (19 G.13): the ticked box
@@ -506,9 +517,34 @@ export function DefaultBoxField({
   // 19 G.13: the number the slider read last, so a text that is no number
   // leaves it where it stands. Kept as the field renders, the way the GPU row
   // keeps what is typed (19 G.7): the slider never moves on its own.
-  const [last, setLast] = useState(range?.atDefault ?? 0)
+  const [last, setLast] = useState(range?.idle ?? range?.atDefault ?? 0)
+  const parked =
+    range?.park !== undefined && !ticked && text.trim() === range.park
   const value = range === undefined ? 0 : rangeValue(text, ticked, range, last)
   if (range !== undefined && value !== last) setLast(value)
+  const slider =
+    range === undefined ? null : (
+      <input
+        type="range"
+        id={`${id}-slider`}
+        aria-labelledby={`${id}-label`}
+        min={0}
+        max={range.max}
+        step={1}
+        value={value}
+        disabled={disabled || ticked || parked}
+        aria-valuetext={
+          range.valueText === undefined
+            ? t('model-profile-layers-value', `${value}`, `${range.max}`)
+            : range.valueText(
+                value,
+                ticked ? 'default' : parked ? 'parked' : 'number',
+              )
+        }
+        aria-describedby={changedOf(id, changed, disabled || ticked)}
+        onChange={(e) => onText(e.target.value)}
+      />
+    )
   return (
     <GroupField
       id={id}
@@ -556,24 +592,18 @@ export function DefaultBoxField({
           sectionNote: sectionNoteId,
         })}
       />
-      {range === undefined ? null : (
-        <input
-          type="range"
-          id={`${id}-slider`}
-          aria-labelledby={`${id}-label`}
-          min={0}
-          max={range.max}
-          step={1}
-          value={value}
-          disabled={disabled || ticked}
-          aria-valuetext={t(
-            'model-profile-layers-value',
-            `${value}`,
-            `${range.max}`,
-          )}
-          aria-describedby={changedOf(id, changed, disabled || ticked)}
-          onChange={(e) => onText(e.target.value)}
-        />
+      {range === undefined ? null : range.ends === true ? (
+        <span className="range-track">
+          <span className="muted" aria-hidden="true">
+            0
+          </span>
+          {slider}
+          <span className="muted" aria-hidden="true">
+            {range.max}
+          </span>
+        </span>
+      ) : (
+        slider
       )}
       {unit !== undefined && (
         <span id={unitId} className="unit">

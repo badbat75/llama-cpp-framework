@@ -897,6 +897,11 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // one range input at most.
     ".field-control input[type='range']: min-height: 24px",
     ".field-control input[type='range']: min-width: 0",
+    // Brief 109 (SG109.7, SG109.11): a range with its ends shown is one flex item,
+    // span.range-track, holding the min, the input and the max.
+    '.field-control span.range-track: min-width: 0',
+    ".field-control span.range-track > input[type='range']: min-height: 24px",
+    ".field-control span.range-track > input[type='range']: min-width: 0",
     // Brief 22, 22 D4.8 (fe/briefs/22-model-sources.md): the confirm group of a
     // list row is in a table cell, so it shrinks below its content and a long
     // id wraps instead of widening the scroll box (1.4.10).

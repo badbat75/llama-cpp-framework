@@ -441,7 +441,7 @@ export function gpuShares(
 
 /** The GiB line of a probe row, in the brief's figures (GD1.6). A device with
  * no memory figure shows no line. */
-function memoryOf(device: GpuDevice): string | null {
+export function memoryOf(device: GpuDevice): string | null {
   const total = device.totalMib
   if (total === null || total <= 0) return null
   return t(
@@ -1279,7 +1279,7 @@ function GpuRowItem({
  * checked row's Move up and the last checked row's Move down, whatever the
  * number of checked rows: with two of them, each row's other button moves the
  * neighbour, so the way back is never marked. */
-function MoveButton({
+export function MoveButton({
   id,
   dir,
   label,

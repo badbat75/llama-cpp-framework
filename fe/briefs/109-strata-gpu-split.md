@@ -77,8 +77,12 @@ probe, labelled by its id alone.
   the file names that the probe lacks is a checked row "Card N" with `(not detected)`, kept. A value
   that is not a comma list shows `strata-entry-gpu-unreadable`, no row checked, and is sent unchanged
   until a box is touched.
-- **SG109.5** Probe pending or failed: the llama.cpp GPU fieldset's lines and Read again (briefs 67,
-  69); the checkboxes wait for the read.
+- **SG109.5** Probe pending: the page's loading state (the entry waits for every read). Probe failed:
+  the llama.cpp GPU fieldset's line `model-profile-gpu-failed` (briefs 67, 69), then the file's cards
+  as checked rows "Card N" (`strata-entry-card`) in the file's order, with no product name and no
+  memory line, as the llama.cpp fieldset draws the GPUs a profile names; unchecking one still works,
+  Move up / Move down as SG109.2, and no other card can be added (the line says to open the page
+  again). No `gpu` in the file: the failed line alone, no row (review of SG2, 2026-12-18).
 
 ### Layer split
 
@@ -89,8 +93,11 @@ probe, labelled by its id alone.
   the field is gone and the save sends `layer-split: null` if the file holds one.
 - **SG109.7 Bounds and value, shown.** L = the model's layers (question 3); boundary i (from 0) of n
   cards: min 2 for i = 0, else boundary i-1 plus 1; max L - (n - 1 - i). Min and max printed at the
-  track's ends (muted, `aria-hidden`: the slider exposes them), the selected number right after the
-  slider, and under the sliders the split card by card, `strata-entry-split-line` joined by ` · `.
+  track's ends (muted, `aria-hidden`: the slider exposes them), min, track and max one item
+  (`fe/DESIGN.md` "Range beside a number field"), each boundary on its own line; the selected number
+  joined to its label as one item before the track (a wrapper span holding the `label` and the value's own span, no punctuation added: "First layer on card 0  26"); under the sliders
+  the split card by card, `strata-entry-split-line`, one line per card (a plain list), never broken
+  inside "Card N".
   `aria-valuetext`: `strata-entry-split-valuetext`. Arrows step 1, Home / End to the bounds (native)
   ([APG Slider](https://www.w3.org/WAI/ARIA/apg/patterns/slider/),
   [4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value),

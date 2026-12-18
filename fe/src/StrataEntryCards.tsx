@@ -11,7 +11,16 @@ import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
 import { DefaultBoxField, useFieldsOff } from './Field.tsx'
+import type { ModelFacts } from './api.ts'
+import type { GpuProbe } from './GpuSplit.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
+import {
+  StrataGpus,
+  StrataLayerSplit,
+  cardList,
+  evenSplit,
+  layerCount,
+} from './StrataPlacement.tsx'
 import { TextRow } from './StrataModelForm.tsx'
 import { SelectRow } from './StrataServerForm.tsx'
 import { t } from './strings.ts'
@@ -41,7 +50,9 @@ export const STRATA_ROWS: string[] = Object.values(CARD_ROWS).flat()
 
 /** The rows with a Default box and a number (98d.2): unticked, their text is sent. */
 const NUMBER_ROWS = [
+  'layer-split',
   'replicas',
+  'expert-cache',
   'max-context',
   'vram-reserve-mib',
   'conversation-cache-mib',
@@ -70,8 +81,30 @@ export function strataBoxedOf(
   values: Record<string, string>,
 ): Record<string, Boxed> {
   return Object.fromEntries(
-    NUMBER_ROWS.map((key) => [key, boxedFrom(values[key])]),
+    NUMBER_ROWS.map((key) => [
+      key,
+      // A file `auto` is the Layer split's default: its box ticked (SG109.10).
+      key === 'layer-split' && (values[key] ?? '').trim() === 'auto'
+        ? { ticked: true, text: '' }
+        : boxedFrom(values[key]),
+    ]),
   )
+}
+
+/** What a save adds for the Layer split: null for a key the file holds while
+ * fewer than two cards are checked, the field being gone (SG109.6). */
+export function strataDropped(
+  draft: Record<string, string>,
+  loaded: Record<string, string>,
+  changes: Record<string, string | null>,
+): Record<string, string | null> {
+  const cards = cardList(draft.gpu)
+  return cards !== null &&
+    cards.length < 2 &&
+    loaded['layer-split'] !== undefined &&
+    !('layer-split' in changes)
+    ? { 'layer-split': null }
+    : {}
 }
 
 /** What a row sends: null for a row at its default, else its text (trimmed). */
@@ -114,6 +147,9 @@ export default function StrataEntryCards({
   changes,
   errors,
   projector,
+  probe,
+  backend,
+  facts,
   modelName,
   modelHref,
   cards,
@@ -128,6 +164,11 @@ export default function StrataEntryCards({
   errors: Partial<Record<string, string>>
   /** Whether the model profile sets its projector file (`mmproj`). */
   projector: boolean
+  /** The node's probe (null: the read failed), the server profile's backend
+   * ('' unknown) and the model file's facts (null: none): brief 109. */
+  probe: GpuProbe | null
+  backend: string
+  facts: ModelFacts | null
   /** The model profile's name, and its page, for the line that says why. */
   modelName: string
   modelHref: string
@@ -200,6 +241,29 @@ export default function StrataEntryCards({
     />
   )
 
+  /** A card checked, unchecked or moved: the `gpu` text. With the Layer split
+   * unticked, a change of the cards redraws its boundaries at the even split
+   * (SG109.10); a move keeps them, they belong to positions. */
+  const setGpu = (text: string) => {
+    onEdit('gpu', text)
+    const was = cardList(values.gpu) ?? []
+    const now = cardList(text) ?? []
+    const split = box('layer-split')
+    if (split.ticked || was.length === now.length) return
+    const layers = layerCount(facts)
+    onBoxText(
+      'layer-split',
+      now.length < 2 || layers === null
+        ? ''
+        : evenSplit(layers, now.length).join(','),
+    )
+  }
+
+  const expertMax =
+    facts !== null && facts.moe && facts.expertCount > 0
+      ? (layerCount(facts) ?? 0) * facts.expertCount
+      : 0
+
   return (
     <>
       <Card
@@ -208,17 +272,24 @@ export default function StrataEntryCards({
         onToggle={() => cards.toggle('strata-entry-placement')}
         bodyId={`${fid}-placement`}
       >
-        {textRow(
-          'gpu',
-          t('strata-entry-gpu'),
-          t('strata-entry-gpu-hint'),
-          t('strata-entry-gpu-placeholder'),
-        )}
-        {textRow(
-          'layer-split',
-          t('strata-entry-layer-split'),
-          t('strata-entry-layer-split-hint'),
-          '',
+        <StrataGpus
+          probe={probe}
+          backend={backend}
+          value={shownOf('gpu', values)}
+          error={errors.gpu}
+          changed={'gpu' in changes}
+          onChange={setGpu}
+        />
+        {cardList(values.gpu) !== null && cardList(values.gpu)!.length >= 2 && (
+          <StrataLayerSplit
+            cards={cardList(values.gpu)!}
+            facts={facts}
+            box={box('layer-split')}
+            error={errors['layer-split']}
+            changed={'layer-split' in changes}
+            onTick={(ticked) => onTick('layer-split', ticked)}
+            onText={(text) => onBoxText('layer-split', text)}
+          />
         )}
         {numberRow(
           'replicas',
@@ -251,12 +322,40 @@ export default function StrataEntryCards({
           t('strata-entry-prefill-hint'),
           'auto',
         )}
-        {textRow(
-          'expert-cache',
-          t('strata-entry-expert-cache'),
-          t('strata-entry-expert-cache-hint'),
-          'auto',
-        )}
+        <DefaultBoxField
+          id={fieldId('expert-cache')}
+          label={t('strata-entry-expert-cache')}
+          hint={t('strata-entry-expert-cache-hint')}
+          error={errors['expert-cache']}
+          changed={'expert-cache' in changes}
+          box={t('option-default')}
+          ticked={box('expert-cache').ticked}
+          text={box('expert-cache').ticked ? '0' : box('expert-cache').text}
+          numeric
+          range={
+            expertMax > 0
+              ? {
+                  max: expertMax,
+                  atDefault: 0,
+                  idle: Math.round(expertMax / 2),
+                  park: 'auto',
+                  ends: true,
+                  valueText: (value, state) =>
+                    state === 'default'
+                      ? t('strata-entry-expert-none')
+                      : state === 'parked'
+                        ? t('strata-entry-expert-auto')
+                        : t(
+                            'strata-entry-expert-valuetext',
+                            `${value}`,
+                            `${expertMax}`,
+                          ),
+                }
+              : undefined
+          }
+          onTick={(ticked) => onTick('expert-cache', ticked)}
+          onText={(text) => onBoxText('expert-cache', text)}
+        />
         {numberRow(
           'vram-reserve-mib',
           t('strata-entry-reserve'),

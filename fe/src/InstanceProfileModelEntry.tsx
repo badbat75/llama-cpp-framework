@@ -67,6 +67,7 @@ import {
   gpuComposeSplit,
   gpuFileIds,
   gpuFileWeights,
+  gpuFacts,
   gpuHas,
   gpuIndexOf,
   gpuLayout,
@@ -153,7 +154,9 @@ import StrataEntryCards, {
   strataBoxedOf,
   strataCardOf,
   strataChanged,
+  strataDropped,
 } from './StrataEntryCards.tsx'
+import { splitRefused } from './StrataPlacement.tsx'
 import { t } from './strings.ts'
 
 /** A configuration's name: the manager's rule for a model profile id (checks::model_profile_id),
@@ -333,6 +336,9 @@ type Beside = {
   modelInfo: ModelInfoRead
   fromModel: Record<string, string>
   devices: ServerGpus
+  /** The Strata server profile's build, hip or cuda: its `Backend`, else the
+   * only one installed; '' when unknown or not a Strata entry (brief 109). */
+  backend: string
   /** The rows the instance profile lists (86e); `null` when unread. */
   models: ModelRow[] | null
 }
@@ -402,6 +408,22 @@ async function readServerDevices(server: string): Promise<ServerGpus> {
   }
 }
 
+/** The build a Strata server profile runs (brief 109, SG109 intro). */
+async function readStrataBackend(server: string): Promise<string> {
+  try {
+    const reply = await call(serverPath(server))
+    const body = reply.body
+    if (!reply.ok || !isRecord(body)) return ''
+    const set = isRecord(body.values) ? body.values.Backend : undefined
+    if (typeof set === 'string' && set.trim() !== '')
+      return set.trim().toLowerCase()
+    const builds = Array.isArray(body.backends) ? body.backends : []
+    return builds.length === 1 ? String(builds[0]).toLowerCase() : ''
+  } catch {
+    return ''
+  }
+}
+
 /** The probe the page's device selects and the GPUs fieldset read (26.10): the
  * node's GPUs the server profile names, in the probe's order. A probe that
  * answered nothing is the profile's own list, with no name and no moment, so
@@ -448,13 +470,17 @@ async function readAll(profile: string, model: string): Promise<Answer> {
   // A Shadow's file, sampling and speculation are its model profile's: the
   // reads that follow ask the original (88.19).
   const original = entry.doc.shadowOf?.id ?? model
-  const [probe, modelInfo, fromModel, devices, models] = await Promise.all([
-    readGpuProbe(),
-    readModelInfo(original),
-    readFromModel(original),
-    readServerDevices(entry.doc.server),
-    readModels(profile),
-  ])
+  const [probe, modelInfo, fromModel, devices, models, backend] =
+    await Promise.all([
+      readGpuProbe(),
+      readModelInfo(original),
+      readFromModel(original),
+      readServerDevices(entry.doc.server),
+      readModels(profile),
+      entry.doc.engine === STRATA
+        ? readStrataBackend(entry.doc.server)
+        : Promise.resolve(''),
+    ])
   return {
     doc: entry.doc,
     beside: {
@@ -463,6 +489,7 @@ async function readAll(profile: string, model: string): Promise<Answer> {
       fromModel,
       devices,
       models,
+      backend,
     },
   }
 }
@@ -1964,8 +1991,15 @@ function Content({
     // 21 T.11: the Tensor card's own checks, on the rules shown.
     const otMarks = otChecks()
     const nameMark = nameMarkOf()
+    // 109 SG109.9: no layer count, a split that is not rising from 2.
+    const splitMark =
+      strata &&
+      splitRefused(draft.gpu, boxed['layer-split'], gpuFacts(modelInfo))
+        ? t('strata-entry-split-rising')
+        : undefined
     if (
       failures.length > 0 ||
+      splitMark !== undefined ||
       weightsBad ||
       Object.keys(otMarks).length > 0 ||
       nameMark !== undefined
@@ -1980,6 +2014,7 @@ function Content({
         if (device !== undefined) marked['device'] = device
       }
       Object.assign(marked, otMarks)
+      if (splitMark !== undefined) marked['layer-split'] = splitMark
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
@@ -1995,6 +2030,9 @@ function Content({
         if (weightsBad) {
           reveal('tensor-split')
           focusField('tensor-split')
+        } else if (splitMark !== undefined) {
+          reveal('layer-split')
+          focusField('layer-split')
         } else {
           // The Tensor card's rules carry the marks left (21 T.11).
           memory.open('tensor')
@@ -2028,8 +2066,9 @@ function Content({
     const sentName = nameDirtyNow ? nameTrimmed : undefined
     // The entry's whole value set: what the read held, with the changes on it. A
     // Strata entry sends its changed rows alone (98d.2).
+    const stale = strata ? strataDropped(draft, loaded.values, changes) : {}
     const values: Record<string, string | null> = strata
-      ? { ...changes }
+      ? { ...changes, ...stale }
       : { ...loaded.values, ...changes }
     if (sentName !== undefined) values['display-name'] = sentName
     saving.current = true
@@ -2049,7 +2088,7 @@ function Content({
       const next = {
         name: sentName ?? loaded.name,
         revision: answer.revision,
-        values: applied(loaded.values, changes),
+        values: applied(loaded.values, { ...changes, ...stale }),
       }
       setLoaded(next)
       if (sentName !== undefined) {
@@ -2690,6 +2729,9 @@ function Content({
               projector={
                 fromModel.mmproj !== undefined && fromModel.mmproj !== ''
               }
+              probe={probe}
+              backend={beside.backend}
+              facts={gpuFacts(modelInfo)}
               modelName={modelName}
               modelHref={modelProfileHref(originalId)}
               cards={strataMemory}

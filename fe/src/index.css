@@ -3307,6 +3307,41 @@ fieldset.delete-files label.check > span + span {
   accent-color: var(--accent);
 }
 
+/* A range with its ends shown (brief 109 SG109.7, SG109.11; DESIGN.md "Range
+   beside a number field"): the min, the input and the max are ONE item of the
+   wrapping row, so the row breaks before or after the track and never inside
+   it, and the ends stay at the track's ends at every width. */
+.field-control span.range-track {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.field-control span.range-track > input[type='range'] {
+  flex: 1 1 auto;
+  min-height: 24px;
+  min-width: 0;
+}
+
+/* One boundary of the Layer split: its label with the value, then the track,
+   a block of its own in the control row. */
+.range-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 100%;
+}
+
+/* The split told card by card: a list with no bullets, one line per card. */
+ul.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* The Tensor placement card (brief 21, 21 T.4, its TP1 review D1 of 2026-11-23
    and its TP1b slice, 21 T.19 and 21 T.22): a rule is a plain fieldset with its
    legend above and its controls a wrapping flex row, and every item of that row
@@ -5683,6 +5718,20 @@ div.field > div > p.muted {
 /* The done row's configuration name wraps anywhere (107.14, 1.4.10). */
 .download-panel a {
   overflow-wrap: anywhere;
+}
+
+/* The live line of the Models offered section (brief 111b GS111.12): the
+   Updated paragraph and the Live updates Switch, one wrapping flex row. */
+.gateway-routes-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+.gateway-routes-live > p {
+  margin: 0;
 }
 
 /* The Models offered section of Settings > Gateway (brief 111 GS111.5 to

@@ -839,6 +839,7 @@ test('58 GS.11 (amended by 60 CU.1, 61 GK.1, 63 SL.1): the state beside the Swit
     'settings-gateway-status',
     'settings-gateway-open',
     'settings-gateway-client-url-status',
+    'gateway-routes-status',
     'gateway-keys-status',
   ])
 })
