@@ -138,6 +138,13 @@ Decided with the user on 2026-11-14.
   engine whose model profile file holds it (each engine keeps its own files: llama.cpp's `presets.ini` and
   `presets.ini.disabled`), never a key in the file: llama-server refuses a `--models-preset` file with
   a key it does not know (llama.cpp v1.0.0 `common/preset.cpp`, "option not recognized in preset").
+  - **One profile for every engine** (step 32, brief 121, planned for NB8; supersedes the per-engine rows and the
+    summary line below once it ships): a profile is its shared settings (name, sampling and reasoning, tags) plus one
+    **form** per engine it is on. The list has one row per profile, its **Engines** cell a list of fixed chips (one per
+    form). The page, under the engine rule, shows an **Engines** row under the `h1` (label, chips, **Add to Strata**)
+    and one `section` per part with its `h2`: **Every engine** (Tags, Sampling and reasoning), then each engine's form,
+    whose heading row holds **Remove from <engine>** when the profile has two forms (Confirm in place). One Save bar
+    saves every part. No merge action.
   - The model profile editor shows the **Engine** as text, the first row of the Assets card (H11b,
     user, 2026-11-18: `fe/briefs/08-hearth-h10-h11.md` section 3), in the body font, not mono, and
     in the summary line under the title. There is no engine control: moving a model profile to

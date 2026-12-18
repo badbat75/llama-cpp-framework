@@ -1178,6 +1178,118 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   fields and the protocol number up with no fallback for an older row, `CreateInstance` by instance
   profile answering the port): "Transport changes the contract needs" in `ARCHITECTURE.md` IP4.
 
+## NB7: one model profile for every engine (proposed, brief 121; step 32)
+
+The bff side of [121-one-model-profile.md](121-one-model-profile.md), from `ARCHITECTURE.md` "Engine-neutral model
+profiles" point 13, on the manager verbs NB5 and NB6 built: `UpdateModelProfile(As)(profile, engine, values, form,
+revision)`, `RemoveModelProfileForm(As)(profile, engine)`, `ModelInfoOf(As)(profile, engine)`, `StartStrataPrepare(As)`
+without a name (`crates/core/src/client.rs` 1463 to 1495, 1702). Every route below follows the rules of the model
+profile routes above: a session (401 `session-required`, the manager not asked), acting as the signed-in user, 403
+`session-not-administrator` ending the session, 503 `client-unavailable`, 504 `client-timeout` once a write was handed
+over, 502 `client-other`, the read's 5 s and the write's 15 s. **NB7 adds; it retires nothing**: the deployed web UI keeps
+today's routes until NB8 ships, which retires what the last subsection lists.
+
+**A node not yet migrated** (no `model-profiles.ini`, the migration switched off until NB9): every route answers the
+same shapes, built from the engine pools. A profile is one pool section: `forms` holds that one engine's form, the
+other `null`; `values` are the section's neutral keys translated to the neutral spelling (`temp` read as `temperature`,
+`repeat-penalty` as `repetition-penalty`; a section holding both spellings of one key gives the later line, as the INI
+reader's repeated key rule); `name` the section's `display-name`; the form's `values` hold the section's other keys. The
+save goes through the same verb, which on such a tree writes the neutral values into the form in the engine's spelling
+(NB5). A migrated node joins the record and the forms by id (`ARCHITECTURE.md` point 2).
+
+### `GET /api/profiles/model` (additive)
+
+Each row gains `"engines": [{"id": "llama.cpp" | "strata", "available": bool}]`, one per form the profile has, llama.cpp
+first; `[]` for a profile whose record has no form. One row per profile (on a migrated node a profile on both engines
+is ONE row; on a node not migrated every row has one entry). `available` is today's `engineAvailable` of that engine.
+`model` is the llama.cpp form's `model`, else the Strata form's `native`, else `""`. `usedBy` and `tags` as today.
+
+### `GET /api/profiles/model/{id}/document`
+
+```json
+{
+  "id": "5e1a6831",
+  "name": "Swift-Qwen4",
+  "values": {"temperature": "0.6", "top-k": "20", "reasoning-effort": "low"},
+  "tags": ["coding"],
+  "revision": "<opaque>",
+  "usedBy": ["default", "strata-ip"],
+  "shadows": [{"profile", "profileName", "id", "name", "enabled", "engine"}],
+  "forms": {
+    "llama.cpp": {"available": true, "values": {"model": "..."}, "projectUrl": "", "origin": null},
+    "strata": {"available": true, "values": {"native": "...", "spec": "3"}}
+  }
+}
+```
+
+- `values`: the record's neutral keys only, in the neutral spelling (`temperature`, `top-k`, `top-p`, `min-p`,
+  `presence-penalty`, `repetition-penalty`, `reasoning-effort`), each as the INI reader gives it (today's value rule);
+  never `display-name` (it is `name`). A key absent is absent.
+- `forms[e]`: `null` when the profile has no form on `e`; else its `values` are the form's keys as today's document gives
+  them (name keys left out), `available` whether the engine is installed (today's `engineAvailable`). The llama.cpp form
+  also carries today's `projectUrl` and `origin` (CM6). The `[*]` section is never a profile (404).
+- `shadows`: today's rows plus `engine`, the pool the Shadow is in. `usedBy` as today, both engines' instance profiles.
+- `revision`: an unkeyed SHA-256 (hex) over the record's section text, then each form's section text in engine order,
+  each preceded by its file's name (today's rule, extended): another profile's edit does not change it.
+- Errors: 404 `no-model-profile-named` (args as today's read) for an id neither the record nor a pool holds, and for `*`.
+
+### `PUT /api/profiles/model/{id}/document`
+
+Body `{"revision": string, "values"?: {<neutral key>: string | null}, "forms"?: {"llama.cpp"?: {<key>: string | null},
+"strata"?: {<key>: string | null}}}`: only what changed, as today's save (`null` removes). The bff:
+
+1. Reads the record and both pools once; a document revision that differs is 409 `model-profile-changed-elsewhere`.
+2. Checks the body with no manager call: 400 `model-profiles-malformed` for a key outside its list (`values`: the seven
+   neutral keys; `forms["llama.cpp"]`: `checks::WEB_MODEL_PROFILE_KEYS` minus `temp`, `top-k`, `top-p`, `min-p`,
+   `presence-penalty`, `repeat-penalty`, `reasoning-effort`; `forms.strata`: `strata_cfg::MODEL_KEYS` minus
+   `display-name` and the seven), a form named that the profile does not have, or a value today's rules refuse; 422
+   `comment-markers` and the llama.cpp source checks of today's save (M3b), unchanged, on the llama.cpp form.
+3. Builds each WHOLE value list the verb takes (it replaces the record's neutral keys and the form's keys with what it is
+   sent): the current record values with the body's changes, and each changed form's current keys with the body's
+   changes, in the file's order, new keys appended.
+4. Calls `UpdateModelProfileAs` once per form in the body, llama.cpp first, the first call carrying the record values
+   (a body changing only `values` calls once, on the llama.cpp form when there is one, else Strata's, its form unchanged),
+   each with that engine's view section text from the bff's read (the manager's revision) or, for the second call, from
+   a read after the first write.
+5. **The form is edited in place** (02h D-a, the user's ruling of 2026-11-16): comments (`; url =` among them), the
+   keys' order and spellings and the lines not changed stay byte for byte. NB5's verb rebuilds the section from the keys
+   it is sent and so drops them: **NB7 changes the manager** so that `UpdateModelProfile` keeps each kept key's line in
+   place, rewrites a changed one whole, drops a removed one and appends a new one, and keeps every comment line.
+
+Answers: **200** `{"revision", "running", "notConverged"}`, `revision` the new document revision, the two lists the union
+of the calls' affected answers. **422** `{"key", "args", "field", "part", "saved"}`: the manager's keyed refusal as today
+(`model-profile-neutral-in-form`, `model-profile-engine-key`, `model-profile-neutral-name`, `strata-sampling-out-of-range`
+and every check of today's two saves), `part` `"model"` when `field` is a neutral key, else the engine of the call
+refused; `saved` the engines whose call had already written (`[]` when nothing was). 409 `model-profile-changed-elsewhere`
+(also the verb's `Changed`), 404 `no-model-profile-named`, 413 `payload-too-large`. A profile with no form cannot be
+saved: 404 `no-model-profile-named`.
+
+### `DELETE /api/profiles/model/{id}/forms/{engine}`
+
+`{engine}` `llama.cpp` or `strata`, else 404 `unknown-route`. Calls `RemoveModelProfileFormAs`. **200** `{"running",
+"notConverged"}`. 409 `model-profile-assigned` `[name, "<a>, <b>"]` (the manager's: the profile's label and the instance
+profiles holding a Shadow on that engine); 404 `no-model-profile-named` for a profile with no form on `engine`; 422
+`unknown-engine`. The record, the tags and the other form stay; the form's files stay on disk.
+
+### `GET /api/profiles/model/{id}/model-info?engine=<e>` (additive)
+
+With `engine` (`llama.cpp` or `strata`, else 400 `model-profiles-malformed`): `ModelInfoOfAs(profile, engine)`, the facts of
+that form's file, today's body. Without it: today's `ModelInfoAs`, unchanged.
+
+### `POST /api/strata/prepare`
+
+`name` becomes optional and is not used (as NB6 left it). On a migrated node the job adds the Strata form to `profile`
+(the job row's `profile` equals its `source`); a profile with a Strata form is 409 `strata-form-exists` `[name]`; a
+neutral value Strata refuses is 422 with Strata's key, `field` the key. On a node not migrated the job makes a new
+Strata profile named after the source's served name, as today.
+
+### What NB8 retires
+
+In the same commit as the web UI that stops reading them: `GET` and `PUT /api/profiles/model/{id}` (the per-engine
+document and save; 404 `unknown-route` from then on, the manager not asked), the list rows' `engine`, `engineAvailable`
+and `enabled`, and `name` in the prepare's body (400 `downloads-malformed`). Unchanged: the list, the create, the delete
+(every form and the record) and its `?files=`, `.../files`, `.../name`, `.../tags`, `.../model-info`, the scan.
+
 ## Open on the bff side
 
 - **An administrator's save needs no second password** (user, 2026-11-15): the bff vouches for the
