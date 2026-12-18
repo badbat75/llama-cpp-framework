@@ -60,7 +60,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `prefs.js` after.
 - Text at 200 %: inject `html { font-size: 200% !important }` (every size is in `rem`; equals Firefox's
   real 32 px default, `font.size.variable.x-western`).
-- Every web UI commit needs the FULL UX check (user, 2026-12-17); while iterating run only the states you touch with `UX_STATES=<name>,<prefix>*` (and `UX_BROWSERS`), never a filtered copy of check.js. A full run is 309 states per browser, three browsers x `UX_SHARDS` workers; run full checks with `UX_SHARDS=16` (the cap is 32, but the run is CPU-bound: 8 per browser took 617 s for 5598 checks, 16 took ~565 s for 5742, ~11% faster per check, with the load at 23 on 24 cores; user 2026-12-17; ~55 min before the shards, M36b). It prints a `progress:` line per state and failure lines live and always ends with its `summary:` line (normal, throw and signal paths; only SIGKILL escapes), a hung engine failing its setup on a 120 s bound with one line (WebKit on this machine does). Elapsed time and a truncated tail are no death proof: read the summary and the file's mtime. Run `node check.js` (cwd `fe/ux`) under `timeout --foreground --kill-after=30 3300`, not the npm script: `timeout` on npm orphans `node` (npm forwards no SIGTERM) and the orphan doubles the next run. Send it to a file (`> build/ux-review/<slice>/check.txt`); the stub's BrokenPipe tracebacks are noise. A hung WebKit `newPage` is a MiniBrowser segfault in the system libatk-bridge at launch (dmesg names the faulting library), not a page stall: launch webkit with `NO_AT_BRIDGE=1` (S24, 2026-12-15); the GPU env vars do not help.
+- Every web UI commit needs the FULL UX check (user, 2026-12-17); while iterating run only the states you touch with `UX_STATES=<name>,<prefix>*` (a `*` only at the end; name a middle-pattern family one by one) (and `UX_BROWSERS`), never a filtered copy of check.js. A full run is 309 states per browser, three browsers x `UX_SHARDS` workers; run full checks with `UX_SHARDS=16` (the cap is 32, but the run is CPU-bound: 8 per browser took 617 s for 5598 checks, 16 took ~565 s for 5742, ~11% faster per check, with the load at 23 on 24 cores; user 2026-12-17; ~55 min before the shards, M36b). It prints a `progress:` line per state and failure lines live and always ends with its `summary:` line (normal, throw and signal paths; only SIGKILL escapes), a hung engine failing its setup on a 120 s bound with one line (WebKit on this machine does). Elapsed time and a truncated tail are no death proof: read the summary and the file's mtime. Run `node check.js` (cwd `fe/ux`) under `timeout --foreground --kill-after=30 3300`, not the npm script: `timeout` on npm orphans `node` (npm forwards no SIGTERM) and the orphan doubles the next run. Send it to a file (`> build/ux-review/<slice>/check.txt`); the stub's BrokenPipe tracebacks are noise. A hung WebKit `newPage` is a MiniBrowser segfault in the system libatk-bridge at launch (dmesg names the faulting library), not a page stall: launch webkit with `NO_AT_BRIDGE=1` (S24, 2026-12-15); the GPU env vars do not help.
 - Stop every stub or server you start before you report (`kill <pid>` of the one you launched, never by
   pattern), and start none in the background that you would wait on.
 - The full matrix can die mid-run on a loaded machine (per-engine `check threw: ... Target page, context or browser has been closed` lines, zero state lines): read those aborts as infrastructure, verify one state by temporarily filtering `STATES` and running `node check.js` directly under `timeout --foreground --kill-after`, one browser at a time (patch `BROWSERS` in a copy: a three-browser run on a machine where one engine hangs looks exactly like a slice failure, 2026-12-15), and rerun the matrix on an idle machine (2026-12-15).
@@ -105,27 +105,22 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `build/ux-review/lists-shots.js` is the model (user, 2026-11-25: nothing had pinned these).
 
 ## Pitfalls
-- `.field-control` is a wrapping flex row and a `.field` fieldset's later children land in the label column: a field with stacked content needs one column wrapper after its legend, and a `.check-list` label's text its own span. Measure an advised CSS fix by injection before proposing it.
-
+- A `.field` fieldset's later children land in the label column: a field with stacked content needs one column wrapper after its legend, and a `.check-list` label's text its own span. Measure an advised CSS fix by injection before proposing it.
 - A media block that sits above the base rule of the same selector loses to it (same specificity, later wins):
   `.model-profiles td:first-child .muted` never showed at 320 px for that reason. jsdom cannot see it: read
   the computed `display` in a browser for every narrow-width rule a brief names.
 - An absolutely positioned `th` (a visually hidden header) still shifts the header row against the body
   in Chromium: measure each `th`'s left and right against its column's `td` at 320 px.
-
 - `display: flex` on a `td` makes it a flex box, not a table cell: `vertical-align` stops applying
   and its content sits at the top. Brief a wrapper inside the cell instead.
-
 - `page.addStyleTag` puts a candidate CSS fix last in the cascade, so it wins ties the real
   sheet would lose: prepend it to `head` (or raise its specificity) before naming it as measured.
-
 - A floating tip or popup inside a table's `.table-scroll` (overflow-x auto, so it clips both axes)
   is cut off if `absolute`; brief it `position: fixed` placed by script (or `popover`): in the flow
   it resizes the row and shifts the table (user, 2026-11-25). In a review, measure
   its right edge against the scroll box and move the pointer from the control onto it (1.4.13).
 - The stub's default `key=withheld` makes the `default` server profile page show
   `server-load-failed`; set `key=set` to render it.
-
 - jsdom applies no CSS, so check specificity by eye: `input[type='text']` (0,1,1) with `font: inherit`
   beats a class such as `.mono` (0,1,0).
 - Playwright's WebKit does not scroll a control into view on a script `focus()` (checkbox and text input
@@ -199,3 +194,4 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - The UX check's text waits miss layout: a clipped or shredded line passes axe and every expect. Look at the screenshots of each touched state, and ask for a probe (scrollWidth vs clientWidth) in the state (86c).
 - A check.js edit that throws at load (a stub-only constant such as MANY_ID) kills the whole matrix with no `summary:` line: run one state (`UX_STATES=<new state> UX_BROWSERS=chromium`) after every check.js edit, and never run a patched copy; send the defect back.
 - A CSS rule scoped to a container class (`.assets textarea`) silently misses a control rendered outside it, and jsdom rule reads cannot see that: probe the computed style of every new rule in a browser.
+- A UX state for a marked or errored row: check the row's card is not folded by default (`useCardMemory`), and a `select:` step fails on a select a ticked Default box disables (`wait` for `select:has-text(...)` to prove an option). Before briefing "refuse Save like the other required keys", read what the page does for them today (the Strata model profile shows a Notice and saves).

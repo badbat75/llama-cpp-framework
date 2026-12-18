@@ -32,3 +32,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A shared web UI panel wired with a no-op callback (`quietly`) on one page hides a missed per-page criterion: for each callback prop, check the brief's requirement on every page that mounts it.
 - A verb whose answer gains a key: check its shape in the bff route's doc comment, crates/bff/README.md and fe/briefs/api-contract.md in the same diff.
 - A rule switched by a name prefix: find every `format!` that produces names of that kind and check no other producer, and no client input, can reach the prefix.
+- A helper inside a function that takes an injected `Env` (paths) starts reading a global path (`paths::engine_config_dir_of`): every unit fixture building its own `Env` then reads the machine's real `/etc` (DM5). A card-fold override on a form: check every focus-on-error path (Save refusal, 422) opens the card first, `focusField` on a hidden control does nothing (SH2c).
