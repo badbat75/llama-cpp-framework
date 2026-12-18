@@ -8525,3 +8525,35 @@ fn s6d2_r_a_failed_status_read_does_not_fail_a_strata_address_save() {
         crate::manager::service::s6d2_r_a_failed_status_read_does_not_fail_a_strata_address_save_e2e,
     );
 }
+
+#[test]
+fn se1_a_second_display_name_in_a_strata_entry_save_is_refused() {
+    isolated(
+        "tests::se1_a_second_display_name_in_a_strata_entry_save_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::se1_a_second_display_name_in_a_strata_entry_save_is_refused_phase,
+    );
+}
+
+#[test]
+fn se2_a_control_character_in_a_strata_entry_value_is_refused() {
+    isolated(
+        "tests::se2_a_control_character_in_a_strata_entry_value_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::se2_a_control_character_in_a_strata_entry_value_is_refused_phase,
+    );
+}
+
+#[test]
+fn se3_a_newline_in_a_strata_display_name_is_refused() {
+    isolated(
+        "tests::se3_a_newline_in_a_strata_display_name_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::se3_a_newline_in_a_strata_display_name_is_refused_phase,
+    );
+}
+
+#[test]
+fn se4_a_control_character_in_a_llama_entry_value_is_refused() {
+    isolated(
+        "tests::se4_a_control_character_in_a_llama_entry_value_is_refused",
+        crate::tests::s7m6_strata_shadow_verbs::se4_a_control_character_in_a_llama_entry_value_is_refused_phase,
+    );
+}

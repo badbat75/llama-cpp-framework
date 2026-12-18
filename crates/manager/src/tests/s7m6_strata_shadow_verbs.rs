@@ -569,3 +569,85 @@ pub(crate) fn sp1b_an_entry_save_with_spec_and_prefill_lands_phase() {
         .set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before)
         .expect("SP1b: the save lands");
 }
+
+/// SE1 (red): an entry save of a Strata Shadow carrying TWO `display-name` values is refused
+/// `model-profile-stay-key` naming `display-name`, as llama.cpp refuses the second, and the pool
+/// is byte-identical.
+pub(crate) fn se1_a_second_display_name_in_a_strata_entry_save_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![
+        ("display-name".to_string(), "First".to_string()),
+        ("display-name".to_string(), "Second".to_string()),
+    ];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-stay-key" && r.values == vec!["display-name".to_string()]),
+        "SE1: a second display-name is model-profile-stay-key naming it, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), before, "SE1: nothing is written");
+}
+
+/// SE2 (red): a Strata entry value holding a newline (`prefill = "2048\n[evil]"`) is refused
+/// `model-profile-bad-text` naming the key (the rule of `checks::model_value_text`), and the
+/// pool is byte-identical.
+pub(crate) fn se2_a_control_character_in_a_strata_entry_value_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![("prefill".to_string(), "2048\n[evil]".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-bad-text" && r.values == vec!["prefill".to_string()]),
+        "SE2: a newline in a value is model-profile-bad-text naming the key, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), before, "SE2: nothing is written");
+}
+
+/// SE3 (pin, green today if the name check already refuses): a `display-name` holding a newline
+/// is refused and nothing is written. The key is not pinned: today the name rule answers
+/// `invalid-model-profile-id`.
+pub(crate) fn se3_a_newline_in_a_strata_display_name_is_refused_phase() {
+    let _root = fresh_root();
+    seed_strata(SP_ON);
+    let before = read(strata_pool());
+    let values = vec![(
+        "display-name".to_string(),
+        "Good\n[evil]\nx = 1".to_string(),
+    )];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "sp", "swift-27b", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(_))),
+        "SE3: a newline in a display-name is refused, got {answer:?}"
+    );
+    assert_eq!(read(strata_pool()), before, "SE3: nothing is written");
+}
+
+/// SE4 (red): a llama.cpp entry save with a newline in a placement value that passes today's
+/// validators (`op-offload = "on\n[evil]"`) is refused `model-profile-bad-text` naming the key,
+/// and llama.cpp's instance-profiles.ini is byte-identical.
+pub(crate) fn se4_a_control_character_in_a_llama_entry_value_is_refused_phase() {
+    let _root = fresh_root();
+    let pool = llama_dir().join("instance-profiles.ini");
+    std::fs::write(
+        &pool,
+        "[20000001]\nServerProfile = lab\n\n[20000001/c0ffee01]\n",
+    )
+    .expect("a llama.cpp profile with an entry");
+    let before = read(pool.clone());
+    let values = vec![("op-offload".to_string(), "on\n[evil]".to_string())];
+    let answer =
+        mgr(DRAWS).set_instance_profile_model(&alice(), "20000001", "c0ffee01", &values, &before);
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-bad-text" && r.values == vec!["op-offload".to_string()]),
+        "SE4: a newline in a llama.cpp entry value is model-profile-bad-text naming the key, got {answer:?}"
+    );
+    assert_eq!(read(pool), before, "SE4: nothing is written");
+}

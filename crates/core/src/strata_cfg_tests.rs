@@ -3151,3 +3151,30 @@ fn sh2b_5_default_vision_is_unchanged() {
     assert_eq!(args[at + 1], "--vram-reserve-mib");
     assert_eq!(args[at + 2], "700");
 }
+
+/// SE5: an entry value the text rule refuses is `model-profile-bad-text` naming the key, one
+/// case each: a comment marker is `comment-markers`.
+#[test]
+fn se5_entry_values_refuse_text_the_ini_cannot_hold() {
+    let cases: [(&str, &str); 5] = [
+        ("prefill", "2048;x"),
+        ("prefill", "2048#x"),
+        ("prefill", " 2048"),
+        ("prefill", ""),
+        ("prefill", "20\t48"),
+    ];
+    let wanted = [
+        "comment-markers",
+        "comment-markers",
+        "model-profile-bad-text",
+        "model-profile-bad-text",
+        "model-profile-bad-text",
+    ];
+    for ((key, value), key_wanted) in cases.iter().zip(wanted) {
+        let got = entry_values(&map(&[(key, value)]));
+        assert!(
+            matches!(&got, Err(r) if r.key == key_wanted && r.values == vec![key.to_string()]),
+            "SE5: {value:?} is {key_wanted} naming the key, got {got:?}"
+        );
+    }
+}

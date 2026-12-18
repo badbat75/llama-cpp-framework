@@ -915,13 +915,15 @@ pub fn check_serveable(
 }
 
 /// The configuration values of a Shadow entry (S7m1): `same-as` and `enabled` are the save's own
-/// (`model-profile-stay-key`); any other key is a Shadow key and its value is judged by it.
+/// (`model-profile-stay-key`); any other key is a Shadow key, its value judged by
+/// `checks::model_value_text` and then by the key.
 pub fn entry_values(values: &BTreeMap<String, String>) -> Result<(), Refusal> {
     for (key, value) in values {
         if matches!(key.as_str(), "same-as" | "enabled") {
             return Err(refusal("model-profile-stay-key", &[key]));
         }
         check_shadow_key(key)?;
+        checks::model_value_text(key, value)?;
         check_shadow_value(key, value)?;
     }
     Ok(())

@@ -9743,14 +9743,26 @@ fn known_engine(engine: &str) -> Result<(), ManagerError> {
 
 /// The values of a Shadow entry judged by its engine's rules (S7m6, decision 7): llama.cpp's
 /// [`check_entry_values`]; Strata's `strata_cfg::entry_values`, one pair at a time so a repeated
-/// key has each of its values judged.
+/// key has each of its values judged. Both engines also judge every value by
+/// `checks::model_value_text`.
 fn check_shadow_values(
     engine: Engine,
     values: &[(String, String)],
 ) -> Result<(), pai_core::checks::Refusal> {
     match engine {
-        Engine::LlamaCpp => check_entry_values(values),
+        Engine::LlamaCpp => {
+            check_entry_values(values)?;
+            values
+                .iter()
+                .try_for_each(|(key, value)| pai_core::checks::model_value_text(key, value))
+        }
         Engine::Strata => values.iter().try_for_each(|(key, value)| {
+            if key.eq_ignore_ascii_case(pai_core::profile_ids::MODEL_NAME_KEY) {
+                return Err(pai_core::checks::Refusal {
+                    key: "model-profile-stay-key",
+                    values: vec![key.clone()],
+                });
+            }
             let one = std::collections::BTreeMap::from([(key.clone(), value.clone())]);
             pai_core::strata_cfg::entry_values(&one)
         }),
