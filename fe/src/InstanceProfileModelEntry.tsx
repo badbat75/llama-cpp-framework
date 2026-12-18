@@ -2565,10 +2565,11 @@ function Content({
           profile, then the link to the model profile's own page. */}
         <Summary
           profile={profile}
-          profileName={profileName}
+          // While the names are unread each blank falls back to its id.
+          profileName={profileName === '' ? profile : profileName}
           server={doc.server}
-          serverName={serverName}
-          originalName={modelName}
+          serverName={serverName === '' ? doc.server : serverName}
+          originalName={modelName === '' ? originalId : modelName}
         />
         {loaded.name !== '' && (
           // 91.1: the name clients select is a field of the form, under the summary.

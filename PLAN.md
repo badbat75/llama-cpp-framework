@@ -127,12 +127,18 @@ It changes a pinned text and the form's behaviour, so it waits the user's ruling
 ### 31. Shadows, what is left (user, 2026-12-15)
 
 Built and deployed (step 31 commit): every instance profile entry is a Shadow of a model profile. Left:
-- Unpinned (tester): a row with no `shadowOf` key; the entry summary of a non-Shadow while names are
-  unread; the UX check's Shadow states and the stub's default name are exercised only by the UX run.
+- The UX check's Shadow states and the stub's default name are exercised only by the UX run. No UX state holds
+  the names unread on a configuration page (only `profiles-names-failed`, on the server profiles list).
 - Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a
   non-empty models.ini (ARCHITECTURE.md "Shadows" calls it intended); confirm with the user.
 - Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
+
+### 31b. A load-flaky web UI test (tester, 2026-12-18)
+
+`NamesStoreV2a.test.tsx` `28 V2a.4 (round 3)` waits for the focus on the h1 with an explicit 5 s bound (lines
+646-652) and timed out at 5061 ms once under the whole suite's load; it passed solo 3 of 3. Done when the bound
+no longer fails under load (a longer bound, or a wait on the condition that precedes the focus move).
 
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
