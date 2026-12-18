@@ -206,7 +206,7 @@ running instance serves the new name after its restart, like any entry save; the
 render within its 5 s pull).
 
 - 34b and 34e done (see the commit): checked, the code was right; both pinned.
-- 34d docs: api contract, crates/bff/README.md, crates/README.md.
+- 34d docs done (see the commit). ARCHITECTURE.md "Renaming a Shadow" says a repeated `display-name` in one call is "last wins"; the code refuses the second as `model-profile-stay-key` (safer, kept): the architect aligns the record.
 
 - 34f left (designer, brief 110 review): the restart offer's "is restarting" sentence names the instance as a
   link to its page; a new save during a running restart chain leaves the ids not yet sent without a button
