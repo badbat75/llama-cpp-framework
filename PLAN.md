@@ -699,10 +699,23 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   `framework`). The design decides the backend argument, the package names, Strata's licence in the packages
   and the fate of the strata-framework repo.
 
-- SH1 follow-up (the SH1 fix is in, see the commit): nobody has checked whether `strata-hy4` and `strata-inkling`
-  accept the flags the render gives every shape (`--kv`, `--native`, `--vision`); check them against each engine's
-  usage text (`strings -n 6`), and make the configuration's `kv` list follow the model's shape (q4_lite adds fp8;
-  inkling2 auto, fp16, fp8, k8v8, k8v4: architect 2026-12-18; a web UI follow-up, brief first).
+- SH2 (architect 2026-12-18, from each shape program's usage text, `strings -n 6`; no start yet): no hy4 or
+  inkling2 instance can start: `render_run` always sends `--pack`, which `strata-hy4` and `strata-inkling` refuse
+  as unknown, as they refuse most other flags. Coordinator's calls (overnight, user to review): each shape takes
+  only its program's keys and any other key is refused when saved, never dropped silently; no `--engram` key until
+  a start shows it is needed. Slices:
+  - SH2a (render, pai-core `strata_cfg.rs`): a per-shape flag list (default and q4_lite: today's; hy4: native,
+    max-context, kv; inkling2: native, max-context, kv, vram-reserve-mib); `pack` required only for default and
+    q4_lite (hy4 and inkling2 then need `tokenizer`); `kv` checked per shape (default fp16, int8, q4_0, k8v4;
+    q4_lite adds fp8; hy4 fp16, q8, auto; inkling2 auto, fp16, fp8); a key outside the shape's list refused with a
+    keyed refusal; q4_lite with no `arch` renders `arch = qwen4exp_q4_lite` (serve treats it as Flash-Next
+    otherwise: T:`serve/qwen4_kind.py:20,38-44`); `prefill` is not sent to hy4 and inkling2 (their `--chunk` values
+    unknown).
+  - SH2b: pictures on hy4 and inkling2 take `--vision <shard>.strata` from the profile's `mmproj`, not a bare
+    `--vision` with the run-config object nor the automatic `--vram-reserve-mib 700`.
+  - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
+    values (on HIP inkling2's launcher allows fp16 and fp8 only).
+  - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
