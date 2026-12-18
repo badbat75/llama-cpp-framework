@@ -172,7 +172,9 @@ today's `models.ini`.
   and NB9); NB4 the start-time migration with the re-stamp (done, switched off; coordinator, 2026-12-18: built
   behind one constant, off until NB9, since the bff and `pai` read the raw models.ini until then and a migrated node
   would hide names and sampling in the web UI); NB5 the writers
-  and PROTOCOL 27; NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
+  and PROTOCOL 27 (coordinator, 2026-12-18: the save verb is `UpdateModelProfile(As)`, since `SetModelProfile`
+  is a retired verb an old client may still send; the delete-form refusal is `model-profile-assigned`; the
+  architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
   web UI (designer brief first); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
   9662, move to the node's model-tags.ini, since the migration removes the engine ones); then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
