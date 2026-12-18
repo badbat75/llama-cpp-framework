@@ -712,8 +712,19 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
     configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
     offers only the shape's keys, which closes it for the web UI.
 
-- DM1 (architect, 2026-12-18): DATA-MODEL.md describes the code at 3454f411; a pass for the Strata files, ids and
-  job folders of S6 to S9, S7m, S8d and SH (architect slice).
+- DM1 done (see the commit). The contradictions it found with ARCHITECTURE.md, each a small slice (coordinator,
+  overnight: the code follows the design and the user's rulings):
+  - DM2: the Strata prepare's Shadow takes its model profile's id (`strata_prepare.rs` `write_profile`, pinned by
+    `s8d3_18`); it draws its own id, as the add does (user 2026-12-15: ids unique on the node).
+  - DM3: the server profile rename refuses an id both folders hold (`server_profile_home`); llama.cpp's folder wins,
+    as every other lookup (ARCHITECTURE (8) decision 1).
+  - DM4: an instance create checks labels in its own engine's record only (`create_named`); it checks both, as
+    `SetInstanceLabel` does (UL1b).
+  - DM5: the M8 instance re-key draws against llama.cpp's record only (`rekey_instance.rs` `intent`); it draws
+    node-wide (S4).
+  - DM6: ARCHITECTURE (7) decision 7 names `download-placed-path-refused`; the code's `strata-placed-path-refused`
+    stands (architect edits the record); the tmpfiles comment in `xtask/src/common/strata_package.rs` still says
+    /etc/strata holds the render (it is `/run/strata-<id>/`).
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the

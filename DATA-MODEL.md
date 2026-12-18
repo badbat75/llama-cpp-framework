@@ -5,7 +5,8 @@ migrations that change them, and the rules that must always hold. Kept by the `a
 (`.opencode/agents/architect.md`, user 2026-12-16), the single statement of the data model:
 [ARCHITECTURE.md](ARCHITECTURE.md) links here rather than repeating it, and holds the components,
 interfaces, trust boundaries and the decisions behind this shape. It describes the code at commit
-3454f411 (2026-12-16), reviewed against it by the architect the same day. Every fact names its source,
+3454f411 (2026-12-16), and for the Strata engine at 4867e6df (2026-12-18, DM1: S4 to S8, S7m, S8d, SA,
+SD, SG1, SH1 to SH2d), each reviewed against it by the architect. Every fact names its source,
 a path in this repo read in the code; plans are not described here (ARCHITECTURE.md, PLAN.md).
 
 Path notation: `paths::` is `crates/core/src/paths.rs`, `service.rs` is
@@ -17,15 +18,15 @@ per user (`paths::config_dir`, `paths::data_root`); it has no manager and no mac
 | Entity | What it is | Where it is held | Id | Source |
 | --- | --- | --- | --- | --- |
 | Node | The machine and its one manager. Its settings: the models folder and the engine port range | `manager.ini` `[Node]` (`ModelsDir`, `EnginePorts`) | none | `node_config.rs`, `node_settings.rs` |
-| Engine | llama.cpp, and on Linux Strata; an engine is its config directory, so a profile of another engine is never found there. The second engine, Strata, is built on Linux (S4 to S9, 2026-12-16 and 17; Windows S10 not built): its folder `/etc/strata/` (the same four files, no render in it), its render `run@<id>.json` written by `run-instance` at each start in `/run/strata-<id>/` (0600 `private-ai`, removed at stop; S6 decision 2), its engine log `state/<id>/strata.log` with `strata.previous.log` (the folder removed with the instance, below), and the rules that become node-wide (ids, ports) are in ARCHITECTURE.md "Strata as the second engine", and are still to move here (built, not yet folded in). Built (S7m1 to S7m6, section (8) there): Strata's folder also holds its own `model-tags.ini`; the model profile, instance profile, Shadow and server profile draws skip both engines' files, so every profile id is node-wide and a verb finds an object's engine from the folder holding its id (llama.cpp's winning a hand-made clash); clients name Strata's files `strata/models.ini`, `strata/server@<id>.ini`, `strata/instances.ini`, `strata/model-tags.ini`; profile names stay unique per kind per engine | the engine's install; `ENGINE = "llama.cpp"` | none | `service.rs` (`ENGINE`) |
-| Server profile | How llama-server runs: the `[Server]` keys (`Name`, `Port`, `Hostname`, `Devices`, `ModelsMax`, `StateDir`, `SaveStateOnShutdown`, `Tags`...) | `server@<id>.ini` | see "Ids and names" | `server_cfg.rs`, `profile_ids.rs` |
-| Instance profile | The server profile an instance runs, and the model profiles it serves (its entries) | `instance-profiles.ini` `[<p>]` (`ServerProfile`, `Name`) | see "Ids and names" | `instance_profiles.rs` |
-| Model profile | One model's section: the file, sampling and behaviour keys, `display-name`. A template: no instance serves it directly | `models.ini` `[<id>]` | see "Ids and names" | `checks.rs` (`MODEL_PROFILE_STAY_KEYS`) |
-| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, `enabled = false` when switched off (absent: on; built 2026-12-16, 2794c33e, c88f5d3f), and the placement and memory keys. Several Shadows of one model may sit in one instance profile | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` |
-| Instance | One llama-server: a systemd unit `llama.cpp@<id>` (Linux) or an SCM service `llama.cpp_<id>` (Windows), with its record | `instances.ini` `[<id>]` (`InstanceProfile`, `Hostname`, `Port`, `DynamicPort`, `Bind`, `Label`, `Tags`, `Engine`) | see "Ids and names" | `paths.rs`, `ids.rs` |
-| Model profile tags | The tags of a model profile, for labels and routing by tag | `model-tags.ini` `[<id>]` (`Tags`) | the model profile id | `model_tags.rs` |
-| Rendered pair | `models@<id>.ini`: the Shadows an instance serves, read by llama-server as `--models-preset`. `launch@<id>.ini`: the server config the instance launches with | the engine config folder | the instance id | `assign.rs`, `launch.rs` (`LAUNCH_PREFIX`) |
-| Model file | A GGUF file, or a Hugging Face download, in the models folder | `ModelsDir` (subfolders) | file name | `paths::default_models_dir`, `hf_download.rs` |
+| Engine | `llama.cpp` and `strata` (`pai_core::engine::Engine`, a closed enum). An engine is its config folder (`paths::engine_config_dir_of`): each holds its own server profiles, model profile pool, instance profile pool, instance record and tags, so a profile of another engine is never found there and cross-engine references are structural. Strata is built on Linux only (S4 to S9, 2026-12-16 to 18); Windows (S10) is not: there `paths::strata_install_dir` is `None`, `known_engine("strata")` is false (no version file), every create answers `unknown-engine` and every `strata/` file write `not-on-this-os`, with nothing created | the engine's install; `known_engine` reads `versions/<package>` | none | `core/src/engine.rs`, `paths::engine_config_dir_of`, `service.rs` (`ENGINE`, `known_engine`) |
+| Server profile | How the engine runs. llama.cpp: the `[Server]` keys (`Name`, `Port`, `Hostname`, `Devices`, `ModelsMax`, `StateDir`, `SaveStateOnShutdown`, `Tags`...). Strata: a closed list, `Name`, `Backend` (`hip`, `cuda`; unset is the only one installed), `Parallel`, `ShutdownTimeout`, `AllowedHosts`, `AnswerRoom`, `ReasoningCloseRetry`, `Tags`; no address (the record's) | `server@<id>.ini` | see "Ids and names" | `server_cfg.rs`, `strata_cfg.rs` (`SERVER_KEYS`, `StrataServer`), `profile_ids.rs` |
+| Instance profile | The server profile an instance runs, and the model profiles it serves (its entries). Its server profile is of its own engine | `instance-profiles.ini` `[<p>]` (`ServerProfile`, `Name`) | see "Ids and names" | `instance_profiles.rs` |
+| Model profile | One model's section: the file, sampling and behaviour keys, `display-name`. A template: no instance serves it directly. Strata: a closed list of 21 keys (`display-name`, `shape` (`default`, `q4_lite`, `hy4`, `inkling2`: which engine program runs it), `arch`, the file keys `FILE_KEYS` (`pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`, `expert-profile`, `expert-profile-save`, `tokenizer`, `mmproj`), `spec`, `spec-min-p`, six sampling keys, `reasoning-effort`); no `model` key | `models.ini` `[<id>]` | see "Ids and names" | `checks.rs` (`MODEL_PROFILE_STAY_KEYS`), `strata_cfg.rs` (`MODEL_KEYS`, `FILE_KEYS`) |
+| Shadow (entry) | Membership of a model profile in an instance profile: `same-as = <model profile id>`, its served name `display-name`, `enabled = false` when switched off (absent: on; built 2026-12-16, 2794c33e, c88f5d3f), and the placement and memory keys. Several Shadows of one model may sit in one instance profile. Strata: a closed list of 19 keys (`display-name`, `same-as`, `gpu`, `layer-split`, `max-context`, `kv`, `expert-cache`, `prefill`, `vram-reserve-mib`, `conversation-cache-mib`, `conversation-cache-slots`, `mmap-experts`, `vision`, `split-engine`, `replicas`, `adapt-every`, `adapt-swaps`, `ple-io`, `expert-profile-learn`), and at most one Shadow per instance profile switched on (`strata-one-model`: an add while one is on is written off) | `instance-profiles.ini` `[<p>/<s>]` | 8 hex, drawn by the manager | `instance_profiles.rs` (`SAME_AS`), `service.rs` (`shadow_text`), `strata_cfg.rs` (`SHADOW_KEYS`) |
+| Instance | One engine server: llama.cpp a systemd unit `llama.cpp@<id>` (Linux) or an SCM service `llama.cpp_<id>` (Windows); Strata a unit `strata@<id>` (Linux). With its record in its engine's folder | `instances.ini` `[<id>]` (`InstanceProfile`, `Hostname`, `Port`, `DynamicPort`, `Bind`, `Label`, `Tags`, `Engine`; a Strata section always carries `Engine = strata` and its address as `Bind`, a section with no `Engine` reads as llama.cpp's) | see "Ids and names" | `paths.rs`, `ids.rs`, `engine.rs` (`unit`), `service.rs` `create_named` |
+| Model profile tags | The tags of a model profile, for labels and routing by tag; one record per engine folder | `model-tags.ini` `[<id>]` (`Tags`) | the model profile id | `model_tags.rs` |
+| Render | llama.cpp, the pair: `models@<id>.ini`, the Shadows an instance serves, read by llama-server as `--models-preset`; `launch@<id>.ini`, the server config the instance launches with; both written by the manager. Strata: `run@<id>.json`, the run config `strata serve --profile` reads, written by `run-instance strata <id>` at each start, never by the manager (it names versioned install folders) | llama.cpp's config folder; Strata's runtime folder (section 2.1) | the instance id | `assign.rs`, `launch.rs` (`LAUNCH_PREFIX`), `strata_cfg::render_run`, `paths::strata_run_config` |
+| Model file | A GGUF file, or a Hugging Face download, in the models folder; for Strata also the prepared files (trunk view, pack, MTP runtime, expert profile) under `<ModelsDir>/strata/` | `ModelsDir` (subfolders) | file name | `paths::default_models_dir`, `hf_download.rs`, `manager/strata_prepare.rs` |
 
 How they relate (the arrows read "names"):
 
@@ -43,6 +44,9 @@ model profile <m>                      models.ini [<m>]
 render of instance <i>: models@<i>.ini = [*] + for each Shadow of <p> not switched off: <m>'s section under the
                                          Shadow's display-name, with the Shadow's placement keys
                         launch@<i>.ini  = server@<s>.ini + the record's address and bind choice
+Strata, the same entities in /etc/strata/; at each start of instance <i>:
+                        run@<i>.json    = server@<s>.ini + the record's address + the one Shadow switched on
+                                          with <m>'s keys, mapped to Strata's run config
 ```
 
 A model profile says what a model is (file, sampling, behaviour). A Shadow says where it runs and with
@@ -82,27 +86,43 @@ Where each id and name lives (`profile_ids.rs`, `instance_profiles.rs`):
 - **Name and reference keys** (`profile_ids::NAME_KEYS`): the names `display-name` and `Name`, the
   references `ServerProfile` and `InstanceProfile`. With `same-as` they never reach an engine file
   (section 2.2).
+- **Names per engine.** Profile names are unique per kind in the engine's own folder (the pool or the
+  server profiles the verb writes), not across the two engines (S7m decision 5). Instance labels: a
+  rename (`SetInstanceLabel`) judges both engines' records; a create judges only its own engine's
+  record (`create_named`, `record_label_owner(&record, ..)`), so two engines' creates can take one label.
+- **Which engine an id is.** A verb that names an existing object finds its engine from the folder
+  that holds the id (`pai_core::engine`: `model_profile_engine`, `instance_profile_engine`,
+  `instance_engine`; the manager's `server_profile_engine`): llama.cpp's when its folder holds it,
+  else Strata's when that holds it, else llama.cpp's, so a hand-made clash goes to llama.cpp. One
+  exception: the server profile rename (`set_server_profile_name`, `server_profile_home`) refuses an id
+  both folders hold (`ServerProfileExists`) rather than pick one.
 
 **What each draw checks.** There is no single id set for the whole node; the profile ids of the pools
-share one, the server profile and instance ids have their own:
+share one, the server profile and instance ids have their own. Every draw of a profile, Shadow, server
+profile or created instance id reads both engines' folders (S7m decision 2, S6c):
 
 | Id of | Drawn by | Skips |
 | --- | --- | --- |
-| Model profile | `service.rs` `draw_model_profile_id` | every `models.ini` section, every instance profile id and Shadow id (`profiles_hold`) |
-| Shadow (add, copy) | `service.rs` `add_instance_profile_shadow`, `write_new_instance_profile` | every instance profile id, Shadow id and `models.ini` section, the section in any letter case (`pool_holds`) |
-| Shadow (start migration) | `instance_profiles::migrate_to_shadows` | the same, compared lowercased, and the ids drawn earlier in the pass |
-| Instance profile | `service.rs` `draw_instance_profile_id` | every instance profile id and Shadow id, and every `models.ini` section in any letter case (`ini::text::section_text`) |
-| Server profile | `service.rs` `draw_server_profile_id` | any entry at the path `server@<id>.ini` (a dangling link counts) |
-| Instance (create) | `service.rs` `generated_id` | the `instances.ini` sections and their `RekeyTo` and `RekeyFrom` values (`rekey_instance::taken`) |
-| Instance (M8 re-key) | `rekey_instance::intent` | the same, re-read under `writing` before each try |
-| Profile re-key map | `rekey.rs` `draw_map` | the names of the same kind and every id the map already holds |
+| Model profile | `service.rs` `draw_model_profile_id`, `draw_model_profile_id_also` | every section of both engines' `models.ini`, and every instance profile id and Shadow id of both pools, any letter case (`profiles_hold`); the Strata prepare also skips the ids its instance profile's entries hold |
+| Shadow (add, copy) | `service.rs` `add_instance_profile_shadow` (`instance_profile_id_taken`), `write_new_instance_profile` | every instance profile id, Shadow id and `models.ini` section of both engines, any letter case |
+| Shadow (Strata prepare) | none: `strata_prepare.rs` `write_profile` writes the Shadow `[<p>/<m>]` under the drawn model profile id `<m>` itself | the model profile draw's skips |
+| Shadow (start migration) | `instance_profiles::migrate_to_shadows` | llama.cpp's pool and `models.ini` only, compared lowercased, and the ids drawn earlier in the pass |
+| Instance profile | `service.rs` `draw_instance_profile_id` (`instance_profile_id_taken`) | every instance profile id, Shadow id and `models.ini` section of both engines, any letter case |
+| Server profile | `service.rs` `draw_server_profile_id` | any entry at the path `server@<id>.ini` in either engine's folder (a dangling link counts) |
+| Instance (create) | `service.rs` `generated_id_among` | both engines' `instances.ini` sections and their `RekeyTo` and `RekeyFrom` values (`rekey_instance::taken`) |
+| Instance (M8 re-key) | `rekey_instance::intent` | llama.cpp's record only, re-read under `writing` before each try |
+| Profile re-key map | `rekey.rs` `draw_map` | the names of the same kind, every id the map already holds, and Strata's server, model and instance profile ids |
 | Gateway API key | `manager/api_keys.rs` | the existing key records (at most 64, `api-keys-full`) |
 
-So a Shadow id never equals a model profile id, an instance profile id or another Shadow's id, which is
-the user's ruling of 2026-12-15 ("unique on the node"); a model profile id never equals an instance
-profile or Shadow id, nor an instance profile id a model profile id (checked by both draws). Not
-checked: a server profile or instance id equal to any profile id. No file or reader confuses them (each sits in its own
-file or header shape), so a clash only makes a log line name two things; at 2^32 values it is rare.
+So a Shadow id the add or copy draws never equals a model profile id, an instance profile id or another
+Shadow's id, which is the user's ruling of 2026-12-15 ("unique on the node"); a model profile id never
+equals an instance profile or Shadow id, nor an instance profile id a model profile id (checked by both
+draws). **Not met by the Strata prepare** (S8d3, `strata_prepare.rs` `write_profile`; pinned by
+`tests/s8d3_strata_prepare.rs` `s8d3_18`): the Shadow it adds takes the model profile's own id, so in
+Strata's pool that Shadow id equals its `same-as`. Not checked: a server profile or instance id equal to
+any profile id, and an M8 re-key's id equal to a Strata instance id. No file or reader confuses them (each
+sits in its own file or header shape), so a clash only makes a log line name two things; at 2^32 values
+it is rare.
 
 ## 2. Files
 
@@ -136,6 +156,34 @@ Transients and backups in the same folder (section 4 says when):
 | `<name>.tmp`, `<name>.<ext>.tmp` | Temporary file of an atomic write, renamed over the file. Removed when a write fails; a crash leaves one that the next write overwrites | `ini::atomic_write`, `service.rs` `write_served_file` |
 | `assignments.ini`, `models.ini.disabled` | Retired shape. The migration removes them once the record is migrated | `service.rs` `ASSIGNMENTS_FILE`, `MODELS_DISABLED_FILE` |
 
+`model-origins.ini` also sits in llama.cpp's folder: one section per model file, named by its path
+relative to the models folder (`/`-separated), with `repo`, `tag`, `commit` and `sidecars` (comma list);
+written by the manager's download job and CM5's adoption, its section removed with the file by the
+delete with files, read for a model profile's origin (`manager/download.rs` `MODEL_ORIGINS_FILE`,
+`origin_section`; `remove_files.rs`). Strata has none.
+
+**Strata's config folder**: `paths::engine_config_dir_of(Engine::Strata)`. Linux `/etc/strata/`, made
+0755 root by the `strata` package's tmpfiles line at install and boot (`xtask/src/common/strata_package.rs`
+`core_texts`; the manager also creates it when missing before a write). Windows would be
+`%ProgramData%\strata\config\`, but no file is written there (Engine row). Tests:
+`<PRIVATE_AI_DATA_ROOT>/strata-config`. The package ships no file in it: a Strata instance needs a model
+no package can name. Clients read and write these files only through the manager, by the served names
+`strata/models.ini`, `strata/server@<id>.ini` (read and write), `strata/instances.ini` and
+`strata/model-tags.ini` (read only; `service.rs` `strata_file`, `strata_config_file`: the file is built
+from the literal or the validated id, never from the name). `instance-profiles.ini` has no served name:
+the instance profile and Shadow verbs read and write it.
+
+| File | Format and content | Writer | Readers | Mode and owner (Linux) | Source |
+| --- | --- | --- | --- | --- | --- |
+| `server@<id>.ini` | INI, `[Server]` with Strata's server keys (Entities); judged at every write by `strata_cfg::server_from_ini` against the installed backends (`strata-backend-unset`, `strata-backend-not-installed`) | manager (`CreateServerProfile` with `engine` `strata`, `WriteFile[If]` of `strata/server@<id>.ini`, the rename) | manager (checks, the drift digest `strata_pending_restart`), `run-instance strata` (as `private-ai`) | 0640, group `private-ai` | `service.rs` `check_and_write_strata`, `check_strata_server_text`, `file_mode` |
+| `models.ini` | INI, one section per Strata model profile (Entities). A save through `WriteFile[If]` keeps the set of sections (`strata-pool-sections`) and judges each changed section's keys and values (`strata_cfg::models_file`); the create, delete and the prepare add or remove sections. A section a create writes holds its keys in name order | manager (`CreateModelProfileInEngine` `strata`, the S8d3 prepare, rename, delete, saves) | manager (checks, `ModelInfo`, S8d8's keep rule), `run-instance strata` | 0644 | `service.rs` `write_strata_model_profile`, `write_strata_pool`; `remove_files.rs` `strata_named` |
+| `instance-profiles.ini` | INI, as llama.cpp's: `[<p>]` (`ServerProfile`, `Name`) and the Shadows `[<p>/<s>]` | manager (the instance profile and Shadow verbs, the prepare's Shadow) | manager, `run-instance strata`, `paths::instance_server_profile_of` | 0644 | `service.rs` `write_pool_in` |
+| `instances.ini` | INI, `[<id>]`: `Engine = strata`, `InstanceProfile`, `Port`, `Bind` (`localhost` when the create names no host), `DynamicPort` when the port was drawn, `Label` when given; the address and label verbs write it as llama.cpp's. No `Rekey*` keys (no re-key touches it) | manager only | manager (instance verbs, the port rule, the gateway's rows), `run-instance strata`, `pai_core::engine::instance_engine` | 0644 | `service.rs` `write_record_in`, `create_named` |
+| `model-tags.ini` | INI, as llama.cpp's; pruned after every write of Strata's `models.ini` | manager only | manager; clients through `ReadFile` | 0644 | `service.rs` `prune_strata_tags`, `write_model_tags` |
+
+No render, no `rekey-map.ini`, no `.pre-uuid` or `.2.99.0` backup: the render is the launch's (below),
+and no start step migrates this folder (section 4). The atomic write's `.tmp` files are as llama.cpp's.
+
 **Framework config folder**: `paths::system_config_dir()`. Linux `/etc/private-ai/`; Windows
 `%ProgramData%\private-ai\config\`.
 
@@ -156,16 +204,18 @@ The core package's removal deletes `hf.ini` and `hf-token` (`system_files.rs`).
 | --- | --- | --- | --- |
 | The service user's home `/var/lib/private-ai`: 0751 `private-ai` (tmpfiles `:` mode, applied only when created; the core's postinst adds `o+x` to an existing one) | the packages | traverse only | `xtask/src/linux/system_files.rs` `core_tmpfiles` |
 | The instances' data root `/var/lib/private-ai/.local/share/private-ai`: 0750 `private-ai`, the instance unit's `StateDirectory=` with `StateDirectoryMode=0750`, which systemd re-applies at every instance start ([systemd.exec(5)](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), "StateDirectoryMode=") | systemd, the instances | the instances, root | `system_files.rs` (the `llama.cpp@.service` text) |
-| Models folder: `/var/lib/private-ai/models` (default), or `manager.ini` `[Node] ModelsDir`. Windows `%ProgramData%\private-ai\models`. Its subfolders hold the model files; `.hf-staging` (pai's downloads) and `.pai-downloads` (the manager's partials) sit in it. Designed, not built (S8d, ARCHITECTURE.md "Strata as the second engine" section (7)): `strata/`, Strata's subtree, laid out by Strata's own installer (`models/<family>/prepared/<quant>/` with the trunk view, the expert profile and the MTP runtime; `packs/<tag>/`; files Strata downloads; their `<file>.part` and `<file>.part.chunks` while partial), written only by the manager's Strata prepare job as `private-ai`, read by Strata instances through the Strata model profile the job writes; never written by the llama.cpp job nor read by `adopt_cache` A server profile's `ModelsDir` is not read under the manager | the manager's download job, run as the instance account; Linux 2775 `private-ai:pai` with a default ACL `d:group:pai:rwx` (tmpfiles); outside the 0750 data root so a `pai` member reaches it | every instance (`LLAMA_CACHE`, `launch.rs`) | `paths::default_models_dir`, `hf_download.rs` (`STAGING_DIR`, `PARTIALS_DIR`), `system_files.rs` `core_tmpfiles` |
+| Models folder: `/var/lib/private-ai/models` (default), or `manager.ini` `[Node] ModelsDir`. Windows `%ProgramData%\private-ai\models`. Its subfolders hold the model files; `.hf-staging` (pai's downloads) and `.pai-downloads` (the manager's partials) sit in it. `strata/` is Strata's subtree (built, S8d1 to S8d6 and S8d8; S8d7, a real prepare on the node, not run): the prepare passes `--data-dir <ModelsDir>/strata --models-dir <ModelsDir>/strata/models`, and Strata's installer lays it out (`models/<family>/prepared/<quant>/` with the trunk view, the expert profile and the MTP runtime; `packs/<tag>/`; files it downloads, `<file>.part` and `<file>.part.chunks` while partial), written by the prepare's child as `private-ai`, read by Strata instances through the paths the Strata model profile names; never written by the llama.cpp job nor read by `adopt_cache`. A discard (no job running) removes only the `*.part` and `*.part.chunks` regular files under it, no link followed, at most 32 levels deep (`strata_prepare.rs` `discard_strata_leftovers`). A plain delete of a Strata model profile leaves its prepared files (`strata-delete-files` refuses a delete with files). A server profile's `ModelsDir` is not read under the manager | the manager's download job, run as the instance account; Linux 2775 `private-ai:pai` with a default ACL `d:group:pai:rwx` (tmpfiles); outside the 0750 data root so a `pai` member reaches it | every llama.cpp instance (`LLAMA_CACHE`, `launch.rs`); Strata instances through their model profiles' file keys; the manager's GGUF header reader (`ModelInfo`, for Strata the `native` file, SG1); the llama.cpp delete with files keeps any file a Strata model profile names under a `FILE_KEYS` key, shard by shard, and names it in `kept` (S8d8) | `paths::default_models_dir`, `hf_download.rs` (`STAGING_DIR`, `PARTIALS_DIR`), `system_files.rs` `core_tmpfiles`, `remove_files.rs` `strata_named` |
 | Strata job folders' parent `/run/private-ai-strata-scan` (Linux, tmpfs, emptied at boot): root, 0755, made by the manager on first use one component at a time; the walk to it refuses a link, a non-directory, a component not owned by root, and one writable by group or others unless sticky (`strata-scan-why-unsafe`). Not under the data root, which `private-ai` owns and could rename a link into. Tests: `<PRIVATE_AI_DATA_ROOT>/strata-scan-parent` | the manager (root) | the manager | `paths::strata_scan_parent`, `manager/strata_scan.rs` `ensure_parent`; ARCHITECTURE.md "Strata as the second engine" section (7), decision 3 |
 | Strata scan job folder (S8d2, built): `<parent>/scan-<32 hex>/` with `home/` (the child's `HOME`) and `state/` (its `XDG_STATE_HOME`: Strata's scan cache), one per scan, a random name created exclusively, each 0700 and handed to `private-ai` by `fchown` on an `O_NOFOLLOW` descriptor; the child's cwd; `STRATA_INSTALL_DIR` is the backend's package folder, not this one | made by the manager, written by the scan's child as `private-ai`; removed (`remove_dir_all`, no link followed) after the child's process group is killed and reaped, on every path | nobody: the answer is the child's stdout | `manager/strata_scan.rs` `JobFolder` |
-| Strata prepare job folder (S8d3, built f4b8b3da): `<parent>/prepare-<32 hex>/`, made as the scan's (same parent, same rule), and also the child's `STRATA_INSTALL_DIR`, so Strata's per-user state (settings, scan cache, provenance ledger, logs) and the run config it writes live there; the large files go to `<ModelsDir>/strata/` (`/run` is a tmpfs; S8d7 confirms nothing large lands here) | the job's child as `private-ai`; removed once the group is reaped and the run config read; a folder left by a manager that died mid-job is removed by a discard or at boot | the manager reads the run config named by the child's `done` line, once, canonically inside the folder, at most 1 MiB | ARCHITECTURE.md "Strata as the second engine" section (7), decisions 3, 5 and 7 |
+| Strata prepare job folder (S8d3, built f4b8b3da): `<parent>/prepare-<32 hex>/`, made as the scan's (same parent, same rule), and also the child's `STRATA_INSTALL_DIR`, so Strata's per-user state (settings, scan cache, provenance ledger, logs) and the run config it writes live there; the large files go to `<ModelsDir>/strata/` (`/run` is a tmpfs; S8d7 confirms nothing large lands here) | the job's child as `private-ai`; removed once the group is reaped and the run config read; a `prepare-*` folder left by a manager that died mid-job is removed by a discard or at boot | the manager reads the run config named by the child's `done` line, once, canonically inside the folder, at most 1 MiB; from it only the file keys, `tokenizer`, `arch` and `shape`, each path canonical under `<ModelsDir>/strata/` or one of the given GGUF files, else `strata-placed-path-refused` and nothing written (`pai_core::strata_prepare`) | `manager/strata_prepare.rs` (`read_run_config`, `write_profile`, `discard_strata_leftovers`); ARCHITECTURE.md "Strata as the second engine" section (7), decisions 3, 5 and 7 |
+| Strata runtime folder `/run/strata-<id>/` (the unit's `RuntimeDirectory=strata-%i`, 0700 `private-ai`, removed by systemd at stop; also the engine's `XDG_RUNTIME_DIR`) holding the render `run@<id>.json`, 0600, rewritten at each start. Tests: `<PRIVATE_AI_DATA_ROOT>/strata-run/<id>/` | `run-instance strata <id>` as `private-ai` (`strata_instance_launch`), before the exec; a refused render fails the start with nothing written | the Strata server (`serve --profile`) | `paths::strata_run_config`, `manager.rs` `strata_instance_launch`, `strata_package.rs` `instance_unit` |
+| Strata engine log `state/<id>/strata.log` under `paths::instance_state_dir()` (the render's `log`), the previous non-empty one moved to `strata.previous.log` at each start (a failed move is `strata-log-move-failed` and the start fails); the server's own lines go to the journal of `strata@<id>`. The unit also points the engine's `XDG_STATE_HOME` at `state/<id>` | the Strata engine as `private-ai`; `run-instance strata` moves the old one | no code of ours reads either file yet; the journal through `journalctl`, the observer and the bff's log routes (the unit by engine, S7b) | `strata_cfg::render_run`, `manager.rs` `strata_instance_launch`, `engine.rs` `unit` |
 | Slot snapshots of an instance: `<model>.llamastate`, `<model>.llamastate-partial` while written, `<model>.llamastate-from` (the sidecar), in the profile's `StateDir` or, unset, `paths::instance_state_dir()/<id>`: Linux `/var/lib/private-ai/.local/share/private-ai/state/<id>/`, Windows `%ProgramData%\llama.cpp\state\<id>\` | the instance's account, at its stop (`ExecStop=`) and the manager's save | the restore at the instance's start; the default folder `state/<id>` is removed with the instance (`remove_instance`, below), a profile's own `StateDir` never | `paths::instance_state_dir`, `launch::with_instance_defaults`, `slot_save.rs` (`STATE_EXT`, `PARTIAL_SUFFIX`, `sidecar_name`) |
 | An instance's launch record `applied`: `paths::instance_state_dir()/<id>/applied` (Linux `/var/lib/private-ai/.local/share/private-ai/state/<id>/applied`, Windows `%ProgramData%\llama.cpp\state\<id>\applied`), plain text, up to three lines: the lowercase-hex SHA-256 of what the launch applied (llama.cpp: `models@<id>.ini` then `launch@<id>.ini`; Strata: the digest of the launch's inputs, `strata_cfg::inputs_digest` (SD1; SA1 wrote the render's), so the learnt `expert-profile.bin` never moves it), the host passed as `--host`, the port passed as `--port`; one line (the digest alone) from an install before 13f or when the render holds no address. Strata's record built in SA1 and SA2 (ARCHITECTURE.md "Strata as the second engine" section (10)) | the instance's account at each launch, before the engine starts, fail-soft (`service::write_applied`; Strata: `strata_instance_launch`) | the manager: the drift (`applied_digest`; llama.cpp's `pending_restart` and `pair_moved`, Strata's `strata_pending_restart` on its rows) and the gateway rows' launched address while running (`gateway.rs` `launched_address`: llama.cpp's while pending restart, Strata's while Active); removed with the instance (`remove_instance`, both engines, with its folder); every read with `O_NOFOLLOW` (`read_applied`, the digest and the address alike): a link reads as no record | `service.rs` `APPLIED_FILE`, `applied_file`, `write_applied`; ARCHITECTURE.md "The address of an instance pending restart" |
 | Strata instance's learnt expert profile (built, S8a: ARCHITECTURE.md "Strata as the second engine" section (9), decision 6): `state/<id>/expert-profile.bin` under `paths::instance_state_dir()`, only while the Shadow on sets `expert-profile-learn = on` | the Strata engine as `private-ai` (`--expert-profile-save`, which the render passes): by default every 10 minutes between requests and at quit, and nothing when the GPU caches hold every expert (source: the engine's help text, `--expert-profile-save` "on QUIT and every --expert-profile-save-every MIN minutes (default 10; 0 = on QUIT only) between requests", Strata engine 0.1.83 hip; and this node's `strata.log`, 2026-12-17, "every expert in the GPU caches (10240 of 10240)") | the same instance's next render, as `--expert-profile` when it is a regular file (no link followed), else the model profile's `expert-profile` (the seed); removed with the instance's folder | `strata_cfg::render_run` |
 | The removal of an instance's default state folder `paths::instance_state_dir()/<id>` (both engines: snapshots, `applied`, Strata's `strata.log`, `strata.previous.log` and `expert-profile.bin`) | the manager's `remove_instance`, for a stopped instance, after its launch files and before its record section: a link there is unlinked, never followed; a missing folder is no error; any other failure is `Io` and keeps the record section, so the removal can be retried | none after | `service.rs` `remove_instance` |
-| Instance log: Linux the journal of `llama.cpp@<id>`; Windows `%ProgramData%\llama.cpp\logs\llama-server@<id>.log`, the previous run's non-empty log moved to `llama-server@<id>.previous.log` | the instance | `journalctl`, the observer, the bff's log routes | `paths::instance_log`, `manager/windows.rs` `previous_log` |
-| Instance run and boot state | systemd, the SCM: no file of ours (a new instance starts disabled) | the manager (`Status`, `BootEnabled`) | `service.rs` |
+| Instance log: Linux the journal of `llama.cpp@<id>` (Strata: `strata@<id>`, above); Windows `%ProgramData%\llama.cpp\logs\llama-server@<id>.log`, the previous run's non-empty log moved to `llama-server@<id>.previous.log` | the instance | `journalctl`, the observer, the bff's log routes | `paths::instance_log`, `manager/windows.rs` `previous_log` |
+| Instance run and boot state | systemd (`llama.cpp@<id>`, `strata@<id>`), the SCM: no file of ours (a new instance starts disabled) | the manager (`Status`, `BootEnabled`) | `service.rs` |
 | Manager action log: Linux the journal of `private-ai-manager` (its stderr); Windows `%ProgramData%\private-ai\logs\private-ai-manager.log` (one line per action) | the manager | operators, the observer | `manager/action_log.rs` (`MANAGER_LOG_FILE`) |
 | Observer history: `/var/lib/private-ai-observer/metrics.db` (Linux, the observer's `StateDirectory=`, 0700 `private-ai-observer`) | the observer | the observer | section 3.2; `observer/store.rs`, `system_files.rs` |
 | Installed versions: `/usr/share/private-ai/<engine>/versions/<package>` (Linux, `<engine>` `llama.cpp` or `strata`, one file per engine and runtime package, each owned by its package); Windows `<InstallDir>\share\versions\` in llama.cpp's MSI. First line: the package's version | the packages | the bff (`pai_core::versions::installed`, at each request); the manager (`known_engine`: the `strata` file; `engine_has_rocm`). Strata's runnable backends are not read here but from `/opt/strata/<backend>/bin/strata` (`strata_installed_backends`): ARCHITECTURE.md "Strata as the second engine" (1), "Two readers" | `core/src/versions.rs`, `bff_cfg::versions_dir_of` |
@@ -212,6 +262,16 @@ The per-user tree is also where the 2.4 names were, moved once by `pai` (section
   and log paths), by the user's ruling of 2026-11-27.
 - A key belongs to one list: `PLACEMENT_KEYS` (in the Shadow) and `MODEL_PROFILE_STAY_KEYS` (in
   `models.ini`). The two lists share no key (37 and 44 keys, `checks.rs`; the 37th is `moe-cache-cpu-share`, brief 94).
+  Strata's two lists (`strata_cfg.rs` `MODEL_KEYS`, `SHADOW_KEYS`) share only the name key
+  `display-name`; a key outside its list is refused (`model-profile-unknown-key`, `server-unknown-key`),
+  and since SH2a a key that would emit an engine flag the model's `shape` does not take is refused
+  (`strata-shape-key`, `strata-kv-value`) at the create, at a pool write and at the render, but not
+  at a configuration's save (`strata_cfg::entry_values` cannot see the shape).
+- **Strata's render** `run@<id>.json` (`strata_cfg::render_run`): JSON, its keys in one fixed order
+  written by the code (never a JSON map's order); `model_name` is the Shadow's `display-name`, else the
+  original's, else the original's id; no `api_key`, no `env`. With `expert-profile-learn = on` it saves
+  to and, when that is a regular file, reads `state/<id>/expert-profile.bin`. Its inputs' digest
+  (`strata_cfg::inputs_digest`) is what Strata's `applied` records.
 
 ## 3. Databases
 
@@ -283,6 +343,13 @@ table:
   `OpenOptions` or `create_dir_all`. Its web sessions are in memory, lost at a restart; its node data
   comes from the manager.
 - `pai-gateway` keeps no store. Its configuration and key records come from the manager.
+- The manager's download jobs (llama.cpp downloads and Strata prepares) are in memory: a row's
+  `engine`, `phase`, `shadow`, `source` and `shadow_name` (`pai_core::client::DownloadJob`) are not
+  re-read after a rename and are lost at a restart.
+- `pai strata import <conf>` (S8) writes no file of its own: it reads the conf and its `PROFILE` run
+  config read-only, as the invoking user, drops the API key at the parse, and makes the server, model
+  and instance profiles, the Shadow and the instance through the manager's verbs, undoing them in
+  reverse on a failure (`pai_core::strata_import`, ARCHITECTURE.md "Strata as the second engine" (9)).
 - `pai-manager` uses SQLite only in the observer (`observer/store.rs`). `crates/app` uses it for the
   benchmark database (`bench/db.rs`).
 
@@ -291,7 +358,9 @@ table:
 The manager's start runs `start_up` (`service.rs`), called by `dbus::serve` on Linux and by
 `windows::entry` on Windows; steps 1 to 6 run there in this order, at every start, and each one finds
 nothing to do or changes only what is still in the old shape. Step 7 runs after the service answers.
-Steps 8 and 9 are `pai`'s, not the manager's.
+Steps 8 and 9 are `pai`'s, not the manager's. Every step reads and writes llama.cpp's folder only;
+Strata's folder is never migrated (nothing older than the manager ever wrote it), and step 3's map
+draw only skips the ids Strata's folder holds (`rekey.rs`).
 
 | # | Step | Changes | Skipped or stopped when |
 | --- | --- | --- | --- |
@@ -353,29 +422,38 @@ silently by the reader.
 
 1. **Only the manager writes the instance files and its secrets.** `server@`, `models.ini`,
    `instance-profiles.ini`, `instances.ini`, `model-tags.ini`, `models@`, `launch@`, `manager.ini`,
-   `gateway-keys.ini`, `hf.ini` and `hf-token` are written by `crates/manager` only; `bff.ini` and
+   `gateway-keys.ini`, `hf.ini` and `hf-token` are written by `crates/manager` only, and so are
+   Strata's five files in `/etc/strata/` (section 2.1); `bff.ini` and
    `gateway.ini` by the manager and their package's first install. `pai` and `pai-bff` reach them
    through the manager (`crates/README.md`, "Through the manager"). A package copies a shipped default
-   only when the file is missing (the server file and the pool only while `instances.ini` is too).
-2. **Ids follow section 1.** Each draw skips the ids listed there; a Shadow id is none of a model
-   profile's, an instance profile's or another Shadow's. A generated id is 8 lowercase hex digits.
-3. **Names are unique** ignoring case: per kind on the node for profiles, on the node for instance
-   labels, per instance profile for Shadow names (section 1). A Shadow's original cannot be
+   only when the file is missing (the server file and the pool only while `instances.ini` is too);
+   the `strata` package ships none. The one instance file not the manager's is Strata's render
+   `run@<id>.json`, written by `run-instance strata` as `private-ai` in the instance's runtime folder.
+2. **Ids follow section 1.** Each draw skips the ids listed there, in both engines' folders; a Shadow
+   id is none of a model profile's, an instance profile's or another Shadow's, except the Shadow a
+   Strata prepare adds, which takes its model profile's id (section 1, not met). A generated id is 8
+   lowercase hex digits.
+3. **Names are unique** ignoring case: per kind per engine for profiles, on the node for instance
+   labels (judged in both records by a rename, in the create's own record by a create), per instance
+   profile for Shadow names (section 1). A Shadow's original cannot be
    changed by any verb (`model-profile-stay-key`); its name only through the entry save, judged by the
    same rules (step 34).
 4. **The port of an engine belongs to one instance of the node**, whatever the host (`AddressInUse`,
    `service.rs`); a label never has the form `<engine> :<digits>` (`instance-bad-label`).
 5. **Every Shadow's `same-as` names a model profile section.** Enforced at creation
    (`no-model-profile-named`): the add's original must match a `models.ini` header exactly, letter case
-   included (`pool_names_exactly`), though its id draw skips a section in any letter case (`pool_holds`,
-   section 1); by step 4 (which prunes a dangling Shadow at the next start), and by the
+   included (`pool_names_exactly`, in the instance profile's own engine's `models.ini`), though its id
+   draw skips a section in any letter case (`instance_profile_id_taken`, section 1); by step 4 (which prunes a dangling Shadow at the next start), and by the
    render, which skips a Shadow whose original is absent (`assign.rs`). A Shadow switched off still
    names its original: it keeps every key and its name (still taken in its profile), still counts in
    `usedBy` and still blocks the original's delete (designed 2026-12-16).
 6. **Nothing in use is deleted.** A model profile with a Shadow (`model-profile-assigned`, listing the
    holders), a server profile an instance runs through its instance profile (`ServerProfileInUse`,
-   `record_holder`), and an instance profile an instance runs (`InstanceProfileInUse`) are refused; an instance is removed
-   only when stopped (`service.rs`).
+   `record_holder`), and an instance profile an instance runs (`InstanceProfileInUse`) are refused,
+   each in its own engine's files; an instance is removed only when stopped (`service.rs`). A Strata
+   model profile is never deleted with its files (`strata-delete-files`), and the llama.cpp delete with
+   files never removes a file a Strata model profile names (S8d8, `remove_files.rs` `strata_named`; an
+   unreadable Strata pool refuses the delete).
 7. **An engine never sees a profile id** (section 2.2, with its one hand-edit gap).
 8. **A key is either a placement key or a model profile key**, never both (section 2.2).
 9. **The server file of a re-keyed profile is removed only after its new file has a `Name`**
@@ -384,11 +462,16 @@ silently by the reader.
 11. **A gateway key is stored as its hash only**; the create answers the key text once and nothing
     keeps it; at most 64 keys (`api_keys.rs` `MAX_KEYS`, `api-keys-full`).
 12. **Secrets are not world-readable**: `hf.ini` and `gateway-keys.ini` 0600, `hf-token`,
-    `server@<id>.ini` and `launch@<id>.ini` 0640 group `private-ai` (`write_hf_files`, `api_keys.rs`,
-    `file_mode`).
+    `server@<id>.ini` (both engines) and `launch@<id>.ini` 0640 group `private-ai`, Strata's
+    `run@<id>.json` 0600 `private-ai` (`write_hf_files`, `api_keys.rs`, `file_mode`,
+    `strata_instance_launch`). No Strata file holds an API key: none is a key of any list, the render
+    writes no `api_key`, and the import drops it at the parse (`strata-import-*` refusals name keys,
+    never values).
 13. **The observer's store never stops the observer**; a bad store is set aside (section 3.2).
 14. **No file names an environment variable.** What the framework adds to an engine's environment is
     the closed list `launch::env_vars` derives from typed `[Server]` keys of the server profile (one key
     per variable, `MoeCacheDirectIo` built 2026-12-16, cf299bd3), plus `LLAMA_CACHE` and `HF_TOKEN` set by
     `launch::instance_command`; a key's value is judged by `checks::server_file` before the manager
-    writes it.
+    writes it. Strata: no key of its lists names a variable and the render writes no `env`; the unit's
+    `XDG_RUNTIME_DIR` and `XDG_STATE_HOME` are fixed in `strata@.service`; an import refuses any `env`
+    member but `STRATA_PLE_AUTO_RAM`, mapped to the Shadow key `ple-io` (`strata-import-env`).
