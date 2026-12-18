@@ -131,7 +131,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `general.architecture` (null for none), and `architecture_known`, whether the installed
 /// llama.cpp lists it (null when unknown); the bus's facts gain `s architecture` and
 /// `i architecture_known` (-1 unknown, 0 false, 1 true) after `tensors_truncated`; no verb changes.
-pub const PROTOCOL: u32 = 26;
+/// 27 carries the NB5 verbs over the model profile record: `UpdateModelProfile(As)` (`profile`,
+/// `engine`, `values`, `form`, `revision`; answers the apply's rows) and
+/// `RemoveModelProfileForm(As)` (`profile`, `engine`; answers the apply's rows); no reply changes
+/// its shape.
+pub const PROTOCOL: u32 = 27;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -170,6 +174,18 @@ enum Request {
     /// `model`, `name`: the name of a model profile, answering the save's rows
     /// as `SetModelProfile`'s answer does (N4).
     SetModelProfileName(String, String, Option<Principal>),
+    /// `profile`, `engine`, `values`, `form`, `revision`: the save of a model profile's record and
+    /// one form (NB5), answering the apply's rows.
+    UpdateModelProfile(
+        String,
+        String,
+        Vec<(String, String)>,
+        Vec<(String, String)>,
+        String,
+        Option<Principal>,
+    ),
+    /// `profile`, `engine`: removes one engine's form of a model profile (NB5).
+    RemoveModelProfileForm(String, String, Option<Principal>),
     /// `profile`, `name`: the name of an instance profile (N4).
     SetInstanceProfileName(String, String, Option<Principal>),
     /// The display name of every profile (N4), each row `kind`, `id`, `name`.
@@ -447,6 +463,23 @@ impl Request {
                 .map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
                 .collect::<Option<Vec<(String, String)>>>()
         };
+        // The `values` and `form` of `UpdateModelProfile`: arrays of `[key, value]` pairs of
+        // strings, in the order sent (a JSON object has no order to keep).
+        let pairs = |name: &str| {
+            v.get(name)?
+                .as_array()?
+                .iter()
+                .map(|pair| {
+                    let pair = pair.as_array()?;
+                    match pair.as_slice() {
+                        [key, value] => {
+                            Some((key.as_str()?.to_string(), value.as_str()?.to_string()))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect::<Option<Vec<(String, String)>>>()
+        };
         // The keys of one entry of an instance profile: `values` as an array of
         // `{key, value}` objects, in the order the caller sent them. The entry
         // holds exactly the keys sent, in that order (IP3b), so the frame carries
@@ -544,6 +577,30 @@ impl Request {
             "SetModelProfileNameAs" => {
                 Request::SetModelProfileName(arg("model")?, arg("name")?, principal().map(Some)?)
             }
+            "UpdateModelProfile" => Request::UpdateModelProfile(
+                arg("profile")?,
+                arg("engine")?,
+                pairs("values")?,
+                pairs("form")?,
+                arg("revision")?,
+                None,
+            ),
+            "UpdateModelProfileAs" => Request::UpdateModelProfile(
+                arg("profile")?,
+                arg("engine")?,
+                pairs("values")?,
+                pairs("form")?,
+                arg("revision")?,
+                principal().map(Some)?,
+            ),
+            "RemoveModelProfileForm" => {
+                Request::RemoveModelProfileForm(arg("profile")?, arg("engine")?, None)
+            }
+            "RemoveModelProfileFormAs" => Request::RemoveModelProfileForm(
+                arg("profile")?,
+                arg("engine")?,
+                principal().map(Some)?,
+            ),
             "SetInstanceProfileName" => {
                 Request::SetInstanceProfileName(arg("profile")?, arg("name")?, None)
             }
@@ -1160,6 +1217,16 @@ where
             .map(|()| Value::Null),
         Request::SetModelProfileName(model, name, principal) => requester(caller, principal)
             .and_then(|who| manager.set_model_profile_name(&who, &model, &name))
+            .map(affected_answer),
+        Request::UpdateModelProfile(profile, engine, values, form, revision, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.update_model_profile(&who, &profile, &engine, &values, &form, &revision)
+                })
+                .map(affected_answer)
+        }
+        Request::RemoveModelProfileForm(profile, engine, principal) => requester(caller, principal)
+            .and_then(|who| manager.remove_model_profile_form(&who, &profile, &engine))
             .map(affected_answer),
         Request::SetInstanceProfileName(profile, name, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_profile_name(&who, &profile, &name))

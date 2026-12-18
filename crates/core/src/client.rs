@@ -1456,6 +1456,35 @@ pub trait ManagerClient {
             "this transport of the manager has no SetModelProfileName".into(),
         ))
     }
+    /// Saves model profile `profile` on `engine` (NB5): the neutral `values` into the record and
+    /// the engine's `form` keys into its pool, in one hold of the manager's lock. `revision` is
+    /// the profile's text in that engine's view the caller read; other text is
+    /// [`ClientError::Changed`] with nothing written. The default answers [`ClientError::Other`].
+    fn update_model_profile(
+        &self,
+        profile: &str,
+        engine: &str,
+        values: &[(String, String)],
+        form: &[(String, String)],
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let _ = (profile, engine, values, form, revision);
+        Err(ClientError::Other(
+            "this transport of the manager has no UpdateModelProfile".into(),
+        ))
+    }
+    /// Removes the form of model profile `profile` on `engine` (NB5), refused while an instance
+    /// profile of that engine holds a Shadow of it. The default answers [`ClientError::Other`].
+    fn remove_model_profile_form(
+        &self,
+        profile: &str,
+        engine: &str,
+    ) -> Result<Affected, ClientError> {
+        let _ = (profile, engine);
+        Err(ClientError::Other(
+            "this transport of the manager has no RemoveModelProfileForm".into(),
+        ))
+    }
     /// Sets the name of instance profile `profile` (N4). The default answers
     /// [`ClientError::Other`].
     fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {

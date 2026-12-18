@@ -1815,7 +1815,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 26}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 27}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1901,7 +1901,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 26}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 27}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1977,7 +1977,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 26,
+            protocol: 27,
         })),
         "the version this manager answers"
     );
@@ -3594,7 +3594,7 @@ fn sd1_the_pipe_leaves_the_run_out_when_there_is_none() {
 /// STEP 35b superseded pin: the protocol is sixteen (`s35b_protocol_is_16`).
 #[test]
 fn s20b2_the_protocol_is_19() {
-    assert_eq!(super::PROTOCOL, 26);
+    assert_eq!(super::PROTOCOL, 27);
 }
 
 /// M7: the pipe's `NodeInfo` reply has no `memory_read_at` and a row no
@@ -3655,7 +3655,7 @@ fn sh2b_the_retired_add_verbs_are_unknown_methods() {
 fn sh2h_protocol_is_15() {
     assert_eq!(
         super::PROTOCOL,
-        26,
+        27,
         "STEP 31 (h): the protocol the Shadows bump"
     );
 }
@@ -3694,7 +3694,7 @@ fn s35b_the_shadow_switch_is_a_pipe_verb_gated_by_tune() {
 fn s35b_protocol_is_16() {
     assert_eq!(
         super::PROTOCOL,
-        26,
+        27,
         "35b 10: the protocol the Shadow switch bumps"
     );
 }
@@ -3735,7 +3735,7 @@ fn s35b_the_shadow_switch_refuses_a_string_enabled() {
 /// protocol of its own slice; S6c's pin is superseded by this one and dropped.
 #[test]
 fn s7m2_protocol_is_19_for_the_strata_file_names() {
-    assert_eq!(super::PROTOCOL, 26);
+    assert_eq!(super::PROTOCOL, 27);
 }
 
 // ── S7m4: the model profile create in a named engine, on the stream ───────
@@ -3794,11 +3794,43 @@ fn s7m4_12_the_engine_create_as_form_acts_for_the_principal() {
     assert_eq!(calls(&c), vec![]);
 }
 
+/// NB5 (pipe): the `As` forms of `UpdateModelProfile` and `RemoveModelProfileForm` act for the
+/// principal: a member reaches the core's own check (an unknown engine is judged before any
+/// file), a principal outside `pai` is refused, polkit is never asked.
+#[test]
+fn nb5_the_new_verbs_as_forms_act_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let set = |who: &str| json!({"method": "UpdateModelProfileAs", "principal": who, "profile": "1111111a", "engine": "vllm", "values": [], "form": [], "revision": ""});
+    let remove = |who: &str| json!({"method": "RemoveModelProfileFormAs", "principal": who, "profile": "1111111a", "engine": "vllm"});
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[set("alice"), set("bob"), remove("alice"), remove("bob")]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![
+            error("Invalid", &refusal("unknown-engine", &["vllm"])),
+            error("NotAuthorized", "NotAuthorized"),
+            error("Invalid", &refusal("unknown-engine", &["vllm"])),
+            error("NotAuthorized", "NotAuthorized"),
+        ]
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        ["alice", "bob", "alice", "bob"].map(String::from).to_vec(),
+        "the membership of each principal is asked"
+    );
+    assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
+    assert_eq!(calls(&c), vec![]);
+}
+
 /// M36a 2: the `ModelInfo` reply gains the MTP heads of the file, a field of the
 /// D-Bus row (its signature changes), so the protocol moves from 22 to 23, then SD107 to 24. Red
 /// today: PROTOCOL is still 22. The older pins of 22 (`s20b2`, `s7m2`, the
 /// `sh2h`/`s35b` pins) are superseded by this one when the coder moves it.
 #[test]
 fn m36a_2_protocol_is_24_for_the_shadow_name_of_the_download_row() {
-    assert_eq!(super::PROTOCOL, 26);
+    assert_eq!(super::PROTOCOL, 27);
 }

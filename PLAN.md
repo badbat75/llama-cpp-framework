@@ -172,7 +172,8 @@ today's `models.ini`.
   and NB9); NB4 the start-time migration with the re-stamp (done, switched off; coordinator, 2026-12-18: built
   behind one constant, off until NB9, since the bff and `pai` read the raw models.ini until then and a migrated node
   would hide names and sampling in the web UI); NB5 the writers
-  and PROTOCOL 27 (coordinator, 2026-12-18: the save verb is `UpdateModelProfile(As)`, since `SetModelProfile`
+  and PROTOCOL 27 (done; crates/README.md does not list UpdateModelProfile(As) and RemoveModelProfileForm(As)
+  yet, nor the pipe's `[[key, value], ...]` pairs: the docs pass at the step's close; coordinator, 2026-12-18: the save verb is `UpdateModelProfile(As)`, since `SetModelProfile`
   is a retired verb an old client may still send; the delete-form refusal is `model-profile-assigned`; the
   architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
   web UI (designer brief first); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
@@ -599,9 +600,12 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
-- From the 108b review (designer, 2026-12-18), small web UI follow-ups: the server profile's Devices rows centre their
-  checkbox on the first line as the GPU rows do (`.check-list.devices-rows > li > .check input`, 1 to 2.3 px high today);
-  radios at 1.5rem like the checkboxes (one target size for every choice control, HearthTokens H1a.12 amended).
+- Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b are being
+  closed, 120c (the server profile and count under Profile in use) is left.
+- Pre-existing (reviewer, brief 120, 2026-12-18): with one Strata build installed and the file naming another
+  (`Backend=cuda`, only `hip` installed), the Backend select shows the one build and picking it fires no change, so
+  the save keeps sending `cuda` and is refused `api-strata-backend-not-installed`: show "Choose" or the unknown
+  value as an option when Backend is not installed (and keep the focus when the select turns to text).
 - Order (user, 2026-12-17): close every open 13c item, follow-ups included. S10 (Windows) and S11 (archive
   strata-framework) moved out of 13c to step 38, at the end of the plan (user, 2026-12-17).
 - The Strata configuration's partial save (see the commit): left from its review, pins of a save retried after Changed (the merge reads the fresh text) and of a switched-off Shadow; a hand-edited key in another case (`KV`) survives a `kv: null` and the manager then refuses it; a key held twice by a hand edit is kept twice.

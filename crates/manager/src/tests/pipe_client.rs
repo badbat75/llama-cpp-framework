@@ -4006,7 +4006,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 26,
+            protocol: 27,
         })),
         "the protocol the pipe client reads"
     );
@@ -5536,4 +5536,131 @@ pub(crate) fn manager_pipe_client_s7m4_engine_create_e2e() {
     );
     drop(bound);
     hang_up(bff_server, bff);
+}
+
+/// NB5: a migrated tree under the redirected data root: the record names `1111111a` (llama.cpp)
+/// `Alpha`; Strata holds a form of it that an instance profile of Strata holds a Shadow of.
+pub(crate) fn nb5_migrated_tree() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let strata = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    for d in [
+        crate::paths::engine_config_dir(),
+        strata.clone(),
+        crate::paths::system_config_dir(),
+    ] {
+        std::fs::create_dir_all(d).expect("folder");
+    }
+    let write = |p: std::path::PathBuf, t: &str| std::fs::write(p, t).expect("file");
+    write(
+        crate::paths::engine_config_dir().join("models.ini"),
+        "[1111111a]\nmodel = /m/a.gguf\n",
+    );
+    write(strata.join("models.ini"), "[1111111a]\nnative = /m/a\n");
+    write(
+        strata.join("instance-profiles.ini"),
+        "[q]\nServerProfile = s\n[q/1111111a]\nsame-as = 1111111a\n",
+    );
+    write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\ntemperature = 0.3\n",
+    );
+    dir
+}
+
+/// NB5 (h): the two new verbs over one transport: a stale revision is `Changed`, a Shadowed form
+/// is refused, and the save with the current revision lands.
+pub(crate) fn nb5_the_new_verbs_over(client: &dyn ManagerClient) {
+    let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+    assert!(
+        matches!(
+            client.remove_model_profile_form("1111111a", "strata"),
+            Err(ClientError::Invalid(r)) if r.key == "model-profile-assigned"
+        ),
+        "RemoveModelProfileForm on a Shadowed form"
+    );
+    assert_eq!(
+        client
+            .update_model_profile(
+                "1111111a",
+                "llama.cpp",
+                &[pair("temperature", "0.5")],
+                &[pair("model", "/m/a.gguf")],
+                "[1111111a]\nmodel = /m/old.gguf\n",
+            )
+            .map(|_| ()),
+        Err(ClientError::Changed),
+        "UpdateModelProfile with a stale revision"
+    );
+    let revision = pai_core::ini::text::section_text(
+        &pai_core::model_pool::view(
+            pai_core::engine::Engine::LlamaCpp,
+            &std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record"),
+            &std::fs::read_to_string(crate::paths::engine_config_dir().join("models.ini"))
+                .expect("pool"),
+        ),
+        "1111111a",
+    )
+    .expect("the profile");
+    client
+        .update_model_profile(
+            "1111111a",
+            "llama.cpp",
+            &[pair("temperature", "0.5")],
+            &[pair("model", "/m/a.gguf")],
+            &revision,
+        )
+        .expect("UpdateModelProfile with the current revision");
+    assert!(
+        std::fs::read_to_string(crate::paths::model_profiles_ini())
+            .expect("record")
+            .contains("temperature = 0.5"),
+        "the record was written"
+    );
+}
+
+/// NB5 (h), over the stream.
+pub(crate) fn nb5_pipe_the_new_verbs_e2e() {
+    let _dir = nb5_migrated_tree();
+    let c = core(true, &[]);
+    let alice = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let (server, client) = connect(&c, &alice);
+    nb5_the_new_verbs_over(&client);
+    hang_up(server, client);
+}
+
+/// NB5: the pipe's `UpdateModelProfile` carries `values` and `form` as arrays of `[key, value]`
+/// pairs, so the form is written in the order sent (a JSON object has none to keep).
+pub(crate) fn nb5_q_the_pipe_update_keeps_the_sent_form_order_e2e() {
+    let _dir = nb5_migrated_tree();
+    let pool = crate::paths::engine_config_dir().join("models.ini");
+    let record = std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record");
+    let revision = pai_core::ini::text::section_text(
+        &pai_core::model_pool::view(
+            pai_core::engine::Engine::LlamaCpp,
+            &record,
+            &std::fs::read_to_string(&pool).expect("pool"),
+        ),
+        "1111111a",
+    )
+    .expect("the profile");
+    let c = core(true, &[]);
+    let alice = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    ask_raw(
+        &c,
+        &alice,
+        serde_json::json!({
+            "method": "UpdateModelProfile",
+            "profile": "1111111a",
+            "engine": "llama.cpp",
+            "values": [["top-k", "20"], ["temperature", "0.5"]],
+            "form": [["model", "/m/a.gguf"], ["chat-template", "chatml"], ["alias", "a"]],
+            "revision": revision,
+        }),
+    );
+    assert_eq!(
+        std::fs::read_to_string(&pool).expect("pool"),
+        "[1111111a]\nmodel = /m/a.gguf\nchat-template = chatml\nalias = a\n",
+        "the form in the order sent"
+    );
 }

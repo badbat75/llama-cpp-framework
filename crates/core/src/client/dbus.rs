@@ -1099,6 +1099,37 @@ impl ManagerClient for DbusClient {
         }?;
         affected_of(reply)
     }
+    fn update_model_profile(
+        &self,
+        profile: &str,
+        engine: &str,
+        values: &[(String, String)],
+        form: &[(String, String)],
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "UpdateModelProfileAs",
+                &(principal, profile, engine, values, form, revision),
+            ),
+            None => self.call(
+                "UpdateModelProfile",
+                &(profile, engine, values, form, revision),
+            ),
+        }?;
+        affected_of(reply)
+    }
+    fn remove_model_profile_form(
+        &self,
+        profile: &str,
+        engine: &str,
+    ) -> Result<Affected, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call("RemoveModelProfileFormAs", &(principal, profile, engine)),
+            None => self.call("RemoveModelProfileForm", &(profile, engine)),
+        }?;
+        affected_of(reply)
+    }
     fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
         match self.acting() {
             Some(principal) => self.call("SetInstanceProfileNameAs", &(principal, profile, name)),

@@ -1665,6 +1665,76 @@ where
         ))
     }
 
+    /// `UpdateModelProfile`: the save of a model profile's record and one form, `(ssa(ss)a(ss)s)`:
+    /// the profile, the engine, the neutral values, the form's keys and the revision read.
+    async fn update_model_profile(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        engine: String,
+        values: Vec<(String, String)>,
+        form: Vec<(String, String)>,
+        revision: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.update_model_profile(&who, &profile, &engine, &values, &form, &revision)
+            })
+            .await?,
+        ))
+    }
+
+    /// `UpdateModelProfile` for `principal`, the principal first.
+    #[allow(clippy::too_many_arguments)]
+    async fn update_model_profile_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        engine: String,
+        values: Vec<(String, String)>,
+        form: Vec<(String, String)>,
+        revision: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.update_model_profile(&who, &profile, &engine, &values, &form, &revision)
+            })
+            .await?,
+        ))
+    }
+
+    /// `RemoveModelProfileForm`: removes one engine's form of a model profile, `(ss)`.
+    async fn remove_model_profile_form(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        engine: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| m.remove_model_profile_form(&who, &profile, &engine))
+                .await?,
+        ))
+    }
+
+    /// `RemoveModelProfileForm` for `principal`, the principal first.
+    async fn remove_model_profile_form_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        engine: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| m.remove_model_profile_form(&who, &profile, &engine))
+                .await?,
+        ))
+    }
+
     /// `SetInstanceProfileName`: the name of one instance profile, `(ss)`.
     async fn set_instance_profile_name(
         &self,

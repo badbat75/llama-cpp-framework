@@ -1153,6 +1153,40 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         ))?;
         affected_of(&v)
     }
+    fn update_model_profile(
+        &self,
+        profile: &str,
+        engine: &str,
+        values: &[(String, String)],
+        form: &[(String, String)],
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let object = |pairs: &[(String, String)]| {
+            Value::Array(pairs.iter().map(|(k, v)| json!([k, v])).collect())
+        };
+        let v = self.call(self.guarded(
+            "UpdateModelProfile",
+            &[
+                ("profile", json!(profile)),
+                ("engine", json!(engine)),
+                ("values", object(values)),
+                ("form", object(form)),
+                ("revision", json!(revision)),
+            ],
+        ))?;
+        affected_of(&v)
+    }
+    fn remove_model_profile_form(
+        &self,
+        profile: &str,
+        engine: &str,
+    ) -> Result<Affected, ClientError> {
+        let v = self.call(self.guarded(
+            "RemoveModelProfileForm",
+            &[("profile", json!(profile)), ("engine", json!(engine))],
+        ))?;
+        affected_of(&v)
+    }
     fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
         self.call_unit(self.guarded(
             "SetInstanceProfileName",

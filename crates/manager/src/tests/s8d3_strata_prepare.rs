@@ -1424,7 +1424,7 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
 pub(crate) fn s8d3_21_protocol_is_20() {
     assert_eq!(
         crate::manager::pipe::PROTOCOL,
-        26,
+        27,
         "StartStrataPrepareAs bumps the protocol"
     );
 }

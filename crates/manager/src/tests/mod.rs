@@ -2051,6 +2051,198 @@ fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
 }
 
 #[test]
+fn nb5_a_a_name_is_taken_across_engines_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_a_a_name_is_taken_across_engines_e2e",
+        crate::manager::service::nb5_a_a_name_is_taken_across_engines_e2e,
+    );
+}
+
+#[test]
+fn nb5_b_a_create_writes_the_record_then_the_form_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_b_a_create_writes_the_record_then_the_form_e2e",
+        crate::manager::service::nb5_b_a_create_writes_the_record_then_the_form_e2e,
+    );
+}
+
+#[test]
+fn nb5_c_a_delete_removes_forms_then_record_then_tags_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_c_a_delete_removes_forms_then_record_then_tags_e2e",
+        crate::manager::service::nb5_c_a_delete_removes_forms_then_record_then_tags_e2e,
+    );
+}
+
+#[test]
+fn nb5_d_a_rename_and_tags_write_the_node_files_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_d_a_rename_and_tags_write_the_node_files_e2e",
+        crate::manager::service::nb5_d_a_rename_and_tags_write_the_node_files_e2e,
+    );
+}
+
+#[test]
+fn nb5_e_update_model_profile_saves_both_files_under_a_revision_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_e_update_model_profile_saves_both_files_under_a_revision_e2e",
+        crate::manager::service::nb5_e_update_model_profile_saves_both_files_under_a_revision_e2e,
+    );
+}
+
+#[test]
+fn nb5_f_remove_model_profile_form_refuses_a_shadowed_form_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_f_remove_model_profile_form_refuses_a_shadowed_form_e2e",
+        crate::manager::service::nb5_f_remove_model_profile_form_refuses_a_shadowed_form_e2e,
+    );
+}
+
+#[test]
+fn nb5_g_a_form_write_is_judged_by_the_neutral_rules_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_g_a_form_write_is_judged_by_the_neutral_rules_e2e",
+        crate::manager::service::nb5_g_a_form_write_is_judged_by_the_neutral_rules_e2e,
+    );
+}
+
+#[test]
+fn nb5_h_the_record_and_strata_forms_are_judged_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_h_the_record_and_strata_forms_are_judged_e2e",
+        crate::manager::service::nb5_h_the_record_and_strata_forms_are_judged_e2e,
+    );
+}
+
+#[test]
+fn nb5_i_a_tree_with_no_record_keeps_todays_writes_e2e() {
+    // ── NB5: the writers over the record and the forms ──────────────────
+    isolated(
+        "tests::nb5_i_a_tree_with_no_record_keeps_todays_writes_e2e",
+        crate::manager::service::nb5_i_a_tree_with_no_record_keeps_todays_writes_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb5_pipe_the_new_verbs_e2e() {
+    // ── NB5: the new verbs over the stream ──────────────────────────────
+    isolated(
+        "tests::nb5_pipe_the_new_verbs_e2e",
+        pipe_client::nb5_pipe_the_new_verbs_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nb5_dbus_the_new_verbs_e2e() {
+    // ── NB5: the new verbs over the bus ─────────────────────────────────
+    isolated(
+        "tests::nb5_dbus_the_new_verbs_e2e",
+        dbus_client::nb5_dbus_the_new_verbs_e2e,
+    );
+}
+
+#[test]
+fn nb5_j_a_neutral_value_with_a_newline_is_refused_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_j_a_neutral_value_with_a_newline_is_refused_e2e",
+        crate::manager::service::nb5_j_a_neutral_value_with_a_newline_is_refused_e2e,
+    );
+}
+
+#[test]
+fn nb5_k_a_strata_save_is_judged_by_strata_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_k_a_strata_save_is_judged_by_strata_e2e",
+        crate::manager::service::nb5_k_a_strata_save_is_judged_by_strata_e2e,
+    );
+}
+
+#[test]
+fn nb5_l_a_create_with_the_old_spelling_is_refused_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_l_a_create_with_the_old_spelling_is_refused_e2e",
+        crate::manager::service::nb5_l_a_create_with_the_old_spelling_is_refused_e2e,
+    );
+}
+
+#[test]
+fn nb5_m_a_refused_update_leaves_the_record_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_m_a_refused_update_leaves_the_record_e2e",
+        crate::manager::service::nb5_m_a_refused_update_leaves_the_record_e2e,
+    );
+}
+
+#[test]
+fn nb5_n_a_tree_with_no_record_has_no_record_to_write_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_n_a_tree_with_no_record_has_no_record_to_write_e2e",
+        crate::manager::service::nb5_n_a_tree_with_no_record_has_no_record_to_write_e2e,
+    );
+}
+
+#[test]
+fn nb5_o_a_record_with_a_shared_name_is_refused_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_o_a_record_with_a_shared_name_is_refused_e2e",
+        crate::manager::service::nb5_o_a_record_with_a_shared_name_is_refused_e2e,
+    );
+}
+
+#[test]
+fn nb5_p_a_create_over_a_surviving_record_section_replaces_it_e2e() {
+    // ── NB5 review: refusals and the no-record tree ─────────────────────
+    isolated(
+        "tests::nb5_p_a_create_over_a_surviving_record_section_replaces_it_e2e",
+        crate::manager::service::nb5_p_a_create_over_a_surviving_record_section_replaces_it_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb5_q_the_pipe_update_keeps_the_sent_form_order_e2e() {
+    // ── NB5: the pipe's pair arrays ─────────────────────────────────────
+    isolated(
+        "tests::nb5_q_the_pipe_update_keeps_the_sent_form_order_e2e",
+        pipe_client::nb5_q_the_pipe_update_keeps_the_sent_form_order_e2e,
+    );
+}
+
+#[test]
+fn nb5_r_a_strata_update_keeps_the_held_name_e2e() {
+    // ── NB5 re-review: held names and the record's names ────────────────
+    isolated(
+        "tests::nb5_r_a_strata_update_keeps_the_held_name_e2e",
+        crate::manager::service::nb5_r_a_strata_update_keeps_the_held_name_e2e,
+    );
+}
+
+#[test]
+fn nb5_s_a_record_with_an_invalid_name_is_refused_e2e() {
+    // ── NB5 re-review: held names and the record's names ────────────────
+    isolated(
+        "tests::nb5_s_a_record_with_an_invalid_name_is_refused_e2e",
+        crate::manager::service::nb5_s_a_record_with_an_invalid_name_is_refused_e2e,
+    );
+}
+
+#[test]
 fn n4_profile_names_e2e() {
     // ── N4: the display names of every profile, read quietly ─────────────
     isolated(

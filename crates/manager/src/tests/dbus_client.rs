@@ -1298,7 +1298,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 26,
+            protocol: 27,
         })),
         "the version this manager answers"
     );
@@ -6943,4 +6943,12 @@ pub(crate) fn manager_dbus_client_s7m4_engine_create_e2e() {
         pool().contains(&format!("[{desk}]")) && desk != plain,
         "S7m4: the acting create is a new Strata profile"
     );
+}
+
+/// NB5 (h), over the bus: the same pins as the stream's.
+pub(crate) fn nb5_dbus_the_new_verbs_e2e() {
+    let _dir = super::pipe_client::nb5_migrated_tree();
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    super::pipe_client::nb5_the_new_verbs_over(&client);
 }
