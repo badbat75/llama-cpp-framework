@@ -14,7 +14,8 @@ use super::service::one_value_refusal;
 use super::service::Action;
 #[cfg(target_os = "linux")]
 use super::service::{
-    profile_rows, profile_shadow_names, read_models_pool_of, shadow_text, strata_pool_text,
+    profile_rows, profile_shadow_names, read_models_form_of, read_models_pool_of, shadow_text,
+    strata_pool_text,
 };
 use super::service::{AsRequester, Authority, Manager, ManagerError, Resolver, ServiceControl};
 #[cfg(all(not(windows), not(target_os = "linux")))]
@@ -629,7 +630,7 @@ fn write_profile<S: ServiceControl, A: Authority, R: Resolver>(
     // a Shadow naming a missing one. A write that fails puts Strata's models pool back to its text
     // before the job; a pool that cannot be put back fails the job as a rollback failure, its error
     // naming the rollback rather than the write.
-    let models_before = read_models_pool_of(&this.dirs(), Engine::Strata)?;
+    let models_before = read_models_form_of(&this.dirs(), Engine::Strata)?;
     let rolled_back = |e: ManagerError| match this.write_strata_pool(&models_before) {
         Ok(()) => e,
         Err(_) => failed(&["strata-scan-why-rollback"]),

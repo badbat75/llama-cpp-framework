@@ -1017,3 +1017,27 @@ pub(crate) fn cm6m_4c_an_unknown_profile_is_refused_not_read_as_none() {
         "CM6m 4c: an unknown profile is refused no-model-profile-named [deadbeef]: {read:?}"
     );
 }
+
+/// NB3 D2: a start naming a profile the RECORD holds, with no name in the pool's form, is refused
+/// `model-profile-name-taken [name]` before the child runs.
+pub(crate) fn nb3_d2_a_start_refuses_a_name_held_only_by_the_record() {
+    let h = harness(model_only());
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!("[{ORIGIN_PROFILE}]\nmodel = /models/other.gguf\n"),
+    )
+    .expect("pool");
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        format!("[{ORIGIN_PROFILE}]\ndisplay-name = qwen4\n"),
+    )
+    .expect("the record");
+    let started = h.mgr.start_download(&alice(), request(&[]));
+    assert!(
+        matches!(&started, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-name-taken" && r.values == vec!["qwen4".to_string()]),
+        "a start with the record's name is refused: {started:?}"
+    );
+    assert_eq!(h.calls.load(Ordering::SeqCst), 0, "no child runs");
+}

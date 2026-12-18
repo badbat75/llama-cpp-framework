@@ -237,7 +237,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !holders.is_empty() {
             return Err(ManagerError::Invalid(Refusal {
                 key: "model-profile-assigned",
-                values: vec![service::model_label(&text, profile), holders.join(", ")],
+                values: vec![
+                    service::model_label(
+                        &service::models_view(pai_core::engine::Engine::LlamaCpp, &text),
+                        profile,
+                    ),
+                    holders.join(", "),
+                ],
             }));
         }
         let sections = pai_core::ini::read_all(&dir.join("models.ini"));

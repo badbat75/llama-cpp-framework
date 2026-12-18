@@ -119,8 +119,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
-        let models =
-            read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
+        let models = super::service::models_view(
+            pai_core::engine::Engine::LlamaCpp,
+            &read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?,
+        );
         let profiles = read_record(&crate::paths::instance_profiles_ini()).map_err(io)?;
         let served = served_profiles(&profiles, &models);
         let ids: BTreeSet<String> = pai_core::ini::parse_sections(&record)

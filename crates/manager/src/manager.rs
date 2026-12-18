@@ -805,7 +805,17 @@ pub fn strata_serving(
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let pool_file = config.join("models.ini");
-    let profile = ini_section(&pool_file, &original).ok_or_else(|| no_config(&pool_file))?;
+    // The pool as the readers see it: the record's neutral keys joined in (NB3).
+    let pool = pai_core::model_pool::view(
+        pai_core::engine::Engine::Strata,
+        &std::fs::read_to_string(crate::paths::model_profiles_ini()).unwrap_or_default(),
+        &std::fs::read_to_string(&pool_file).unwrap_or_default(),
+    );
+    let profile = ini::parse_sections(&pool)
+        .into_iter()
+        .find(|s| s.id == original)
+        .map(|s| s.keys)
+        .ok_or_else(|| no_config(&pool_file))?;
     let server_file = config.join(format!("server@{server}.ini"));
     let server_text = std::fs::read_to_string(&server_file).map_err(|_| no_config(&server_file))?;
     Ok(StrataServing {

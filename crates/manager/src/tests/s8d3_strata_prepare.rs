@@ -1021,6 +1021,41 @@ pub(crate) fn s8d3_32_a_failed_shadow_write_leaves_no_model_profile() {
     );
 }
 
+/// NB3 D1: with a record file holding neutral keys for a Strata profile, a Shadow write that
+/// fails leaves Strata's `models.ini` byte-identical to before: the rollback restores the form,
+/// never the view with the record's keys written into it.
+#[cfg(unix)]
+pub(crate) fn nb3_d1_a_failed_shadow_write_rolls_back_the_form_not_the_view() {
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        format!("[{TAKEN}]\ntemperature = 0.3\n"),
+    )
+    .expect("the record");
+    let temp = fx.strata_dir().join("instance-profiles.ini.tmp");
+    std::fs::create_dir_all(temp.join("blocker")).expect("a folder where the temp file goes");
+    let before = pools(&fx);
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(
+        row.state,
+        JobState::Failed,
+        "the Shadow write fails the job"
+    );
+    assert_eq!(
+        pools(&fx),
+        before,
+        "both pool files are as they were, no neutral key in the form"
+    );
+}
+
 /// S8d3.32b: a Shadow write that fails after the model profile landed, with the pool then not
 /// restorable, fails the job with the rollback reason `strata-scan-why-rollback`, never the
 /// write's own. The profile write must succeed and the restore must fail, so the test steps in

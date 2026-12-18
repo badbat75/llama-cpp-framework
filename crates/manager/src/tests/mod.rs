@@ -1961,6 +1961,15 @@ fn n2_copies_drop_the_name_e2e() {
 }
 
 #[test]
+fn nb3_the_readers_go_through_the_view_e2e() {
+    // ── NB3: the pool readers read the view of the record and the form ───
+    isolated(
+        "tests::nb3_the_readers_go_through_the_view_e2e",
+        crate::manager::service::nb3_the_readers_go_through_the_view_e2e,
+    );
+}
+
+#[test]
 fn n4_profile_names_e2e() {
     // ── N4: the display names of every profile, read quietly ─────────────
     isolated(
@@ -3828,6 +3837,15 @@ fn cm6m_1_a_row_carries_the_name_and_the_repository_asked() {
     isolated(
         "tests::cm6m_1_a_row_carries_the_name_and_the_repository_asked",
         cm3_download::cm6m_1_a_row_carries_the_name_and_the_repository_asked,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn nb3_d2_a_start_refuses_a_name_held_only_by_the_record() {
+    isolated(
+        "tests::nb3_d2_a_start_refuses_a_name_held_only_by_the_record",
+        cm3_download::nb3_d2_a_start_refuses_a_name_held_only_by_the_record,
     );
 }
 
@@ -6108,6 +6126,24 @@ fn s6b_8_the_launch_command_runs_and_the_server_reads_ready() {
 }
 
 // SA1 (ARCHITECTURE.md, "Strata as the second engine", (10)): the launch's `applied` record.
+#[cfg(unix)]
+#[test]
+fn nb3_d1_a_failed_shadow_write_rolls_back_the_form_not_the_view() {
+    isolated(
+        "tests::nb3_d1_a_failed_shadow_write_rolls_back_the_form_not_the_view",
+        s8d3_strata_prepare::nb3_d1_a_failed_shadow_write_rolls_back_the_form_not_the_view,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb3_the_run_config_carries_the_records_sampling() {
+    isolated(
+        "tests::nb3_the_run_config_carries_the_records_sampling",
+        strata_launch_e2e::nb3_the_run_config_carries_the_records_sampling_phase,
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes() {

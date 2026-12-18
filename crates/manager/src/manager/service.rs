@@ -2500,7 +2500,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         match file {
             ConfigFile::ServerProfile(_) => check_strata_server_text(contents)?,
             ConfigFile::Models => {
-                let old = read_models_pool_of(&self.dirs(), Engine::Strata)?;
+                let old = read_models_form_of(&self.dirs(), Engine::Strata)?;
                 pai_core::strata_cfg::models_file(contents, &old).map_err(ManagerError::Invalid)?;
             }
             ConfigFile::ModelsDisabled => return Err(ManagerError::BadFileName),
@@ -3417,7 +3417,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             pai_core::checks::model_value_text(key, value).map_err(ManagerError::Invalid)?;
         }
         if !create_source_shape(from, values) {
-            let label = model_label(&engine_file_text(&self.dirs(), "models.ini"), profile);
+            let label = model_label(
+                &read_models_pool_of(&self.dirs(), Engine::LlamaCpp).unwrap_or_default(),
+                profile,
+            );
             return Err(one_value_refusal("model-profile-bad-source", &label));
         }
         pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
@@ -3428,17 +3431,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if holds(&pool) {
             return Err(one_value_refusal(
                 "model-profile-name-taken",
-                &model_label(&pool, profile),
+                &model_label(&models_view(Engine::LlamaCpp, &pool), profile),
             ));
         }
         if let Some(name) = name {
             use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
             check_name(Kind::Model, name).map_err(ManagerError::Invalid)?;
-            let others: Vec<String> = pai_core::ini::parse_sections(&pool)
+            let seen = read_models_pool_of(&self.dirs(), Engine::LlamaCpp)?;
+            let others: Vec<String> = pai_core::ini::parse_sections(&seen)
                 .into_iter()
                 .map(|section| {
                     display_name(
-                        &pai_core::ini::section_keys(&pool, &section.id),
+                        &pai_core::ini::section_keys(&seen, &section.id),
                         Kind::Model,
                         &section.id,
                     )
@@ -3639,7 +3643,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if !holders.is_empty() {
                 return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                     key: "model-profile-assigned",
-                    values: vec![model_label(&text, profile), holders.join(", ")],
+                    values: vec![
+                        model_label(&models_view(engine, &text), profile),
+                        holders.join(", "),
+                    ],
                 }));
             }
             let mut after = text;
@@ -4019,11 +4026,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: &Requester,
     ) -> Result<Vec<pai_core::client::ProfileName>, ManagerError> {
         self.authorize_quietly(who, Action::Control)?;
-        let mut rows =
-            Self::profile_names_of(&self.engine_dir(Engine::LlamaCpp), &self.pool_text()?)?;
+        let mut rows = Self::profile_names_of(
+            Engine::LlamaCpp,
+            &self.engine_dir(Engine::LlamaCpp),
+            &self.pool_text()?,
+        )?;
         // Strata's folder follows llama.cpp's; a profile of the kind and id llama.cpp's folder
         // holds is llama.cpp's row (ARCHITECTURE.md, "Strata as the second engine", (8) decision 2).
         let strata = Self::profile_names_of(
+            Engine::Strata,
             &self.engine_dir(Engine::Strata),
             &strata_pool_text(&self.dirs())?,
         )?;
@@ -4039,6 +4050,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// servers in id order, then the model profiles and the instance profiles in their file's
     /// order ([`Self::profile_names`]).
     fn profile_names_of(
+        engine: Engine,
         dir: &std::path::Path,
         pool: &str,
     ) -> Result<Vec<pai_core::client::ProfileName>, ManagerError> {
@@ -4075,8 +4087,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             rows.push(named("server", id, keys, Kind::Server));
         }
         let models = match std::fs::read_to_string(dir.join("models.ini")) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Ok(text) => models_view(engine, &text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => models_view(engine, ""),
             Err(e) => return Err(ManagerError::Io(e.kind())),
         };
         for section in pai_core::ini::parse_sections(&models) {
@@ -4667,7 +4679,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<(), ManagerError> {
         use pai_core::profile_ids::{drop_name_key, Kind};
         pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
-        let pool = read_models_pool_of(&self.dirs(), Engine::Strata)?;
+        let pool = read_models_form_of(&self.dirs(), Engine::Strata)?;
         if pai_core::ini::text::section_text(&pool, profile).is_some() {
             return Err(one_value_refusal(
                 "model-profile-name-taken",
@@ -6454,7 +6466,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 let on_disk =
                     |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
                 let render = pai_core::assign::render(
-                    &on_disk("models.ini"),
+                    &models_view(Engine::LlamaCpp, &on_disk("models.ini")),
                     &on_disk("models.ini.disabled"),
                     None,
                 );
@@ -7739,7 +7751,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = on_disk(INSTANCES_FILE);
-        let names = on_disk("models.ini");
+        let names = models_view(Engine::LlamaCpp, &on_disk("models.ini"));
         // The shape of the record, which decides below whether a render that
         // already holds its text is rewritten.
         let migrated = record_is_migrated(&record);
@@ -8175,7 +8187,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         };
         // The section, in the pool that has it: the enabled file first, the
         // switched-off one next.
-        let enabled = named("models.ini");
+        let enabled = std::fs::read_to_string(self.engine_dir(Engine::LlamaCpp).join("models.ini"))
+            .map(|text| pai_core::ini::parse_sections(&models_view(Engine::LlamaCpp, &text)))
+            .unwrap_or_default();
         let disabled = named("models.ini.disabled");
         let llama_found = profile_section(&enabled, profile)
             .map(|s| (enabled.as_slice(), s))
@@ -8185,7 +8199,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if llama_found.is_none() {
             let strata_sections: Vec<pai_core::ini::Section> =
                 std::fs::read_to_string(self.engine_dir(Engine::Strata).join("models.ini"))
-                    .map(|text| pai_core::ini::parse_sections(&text))
+                    .map(|text| pai_core::ini::parse_sections(&models_view(Engine::Strata, &text)))
                     .unwrap_or_default();
             if let Some(section) = profile_section(&strata_sections, profile) {
                 let native = section
@@ -9994,12 +10008,6 @@ fn label(text: &str, section: &str, kind: pai_core::profile_ids::Kind, id: &str)
     pai_core::profile_ids::display_name(&pai_core::ini::section_keys(text, section), kind, id)
 }
 
-/// A file of the engine's directory as it is on disk, for a name only: a file
-/// that cannot be read is empty, and its names are their ids.
-fn engine_file_text(dirs: EngineDirs<'_>, name: &str) -> String {
-    std::fs::read_to_string(dirs(Engine::LlamaCpp).join(name)).unwrap_or_default()
-}
-
 /// The refusal of a rule that carries one value: the key, and the name the
 /// rule refused.
 /// The refusal of a verb on an instance whose section holds a re-key of its id:
@@ -10290,7 +10298,10 @@ fn check_entry_device_bound(
         return Err(pai_core::checks::Refusal {
             key: "model-profile-device-outside",
             values: vec![
-                model_label(&engine_file_text(dirs, "models.ini"), named),
+                model_label(
+                    &read_models_pool_of(dirs, Engine::LlamaCpp).unwrap_or_default(),
+                    named,
+                ),
                 instance_label(pool, profile),
                 key,
                 device,
@@ -10623,11 +10634,21 @@ fn instance_profile_of(record: &str, id: &str) -> Option<String> {
 /// other read failure answers its own kind, so a file that cannot be read is
 /// never replaced with an empty one (N5).
 pub(super) fn read_models_pool(dirs: EngineDirs<'_>) -> Result<String, ManagerError> {
-    read_models_pool_of(dirs, Engine::LlamaCpp)
+    read_models_form_of(dirs, Engine::LlamaCpp)
 }
 
 /// The text of `models.ini` in `engine`'s folder, as [`read_models_pool`] reads llama.cpp's.
 pub(super) fn read_models_pool_of(
+    dirs: EngineDirs<'_>,
+    engine: Engine,
+) -> Result<String, ManagerError> {
+    let form = read_models_form_of(dirs, engine)?;
+    Ok(pai_core::model_pool::view(engine, &model_record(), &form))
+}
+
+/// The raw text of `models.ini` in `engine`'s folder, the form alone: what the writers read
+/// and put back, so no neutral key is ever written into it (NB3).
+pub(super) fn read_models_form_of(
     dirs: EngineDirs<'_>,
     engine: Engine,
 ) -> Result<String, ManagerError> {
@@ -10636,6 +10657,27 @@ pub(super) fn read_models_pool_of(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(ManagerError::Io(e.kind())),
     }
+}
+
+/// The model profile record (`model-profiles.ini`, NB3): empty when the file is missing, or
+/// unreadable (logged once), so a node with no record reads its pools as they are.
+fn model_record() -> String {
+    static LOGGED: std::sync::Once = std::sync::Once::new();
+    let path = crate::paths::model_profiles_ini();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            LOGGED.call_once(|| eprintln!("model profile record {}: {e}", path.display()));
+            String::new()
+        }
+    }
+}
+
+/// `form`, the raw text of an engine's `models.ini`, as the readers see it: the view with the
+/// record's neutral keys joined in (NB3).
+pub(super) fn models_view(engine: Engine, form: &str) -> String {
+    pai_core::model_pool::view(engine, &model_record(), form)
 }
 
 /// The text of Strata's `instance-profiles.ini`, as [`pool_text`] reads llama.cpp's.
@@ -11552,7 +11594,10 @@ pub(super) fn shadows_of_model(text: &str, model: &str) -> Vec<(String, String, 
 /// the instance profile the record names, once the migration has written one,
 /// and the pool pair cut by `assignments.ini` before that.
 fn render_of_id(dir: &std::path::Path, id: &str, record: &str) -> String {
-    let pool = std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default();
+    let pool = models_view(
+        Engine::LlamaCpp,
+        &std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default(),
+    );
     match instance_profile_of(record, id) {
         Some(profile) => {
             // DV1: the instance's server profile's `Devices`, read as the
@@ -12039,7 +12084,7 @@ fn check_model_files(
     old: &str,
     off: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
-    let names = format!("{enabled}\n{disabled}");
+    let names = format!("{}\n{disabled}", models_view(Engine::LlamaCpp, enabled));
     let record = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
     let ids: std::collections::BTreeSet<String> = pai_core::ini::parse_sections(&record)
         .into_iter()
@@ -12052,7 +12097,7 @@ fn check_model_files(
             &id,
             enabled,
             disabled,
-            &render_of_in(dir, &id, old, off),
+            &render_of_in(dir, &id, &models_view(Engine::LlamaCpp, old), off),
             &names,
         )?;
     }

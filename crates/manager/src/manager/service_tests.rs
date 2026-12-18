@@ -31102,3 +31102,183 @@ pub(crate) fn sg1_strata_model_info_e2e() {
         "cli.toml carries the text of `model-info-no-native`"
     );
 }
+
+// ── NB3: the pool readers go through the view of the record and the form ──
+
+/// NB3: with no record file the manager reads each engine's pool byte for byte; with a record
+/// the pool it reads holds the record's name and neutral keys in the engine's spelling
+/// (`temp` for llama.cpp, `temperature` for Strata), so the profile list carries the name and
+/// the render of a profile carries the key.
+#[cfg(test)]
+pub(crate) fn nb3_the_readers_go_through_the_view_e2e() {
+    use crate::manager::service::{Action, AsRequester};
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let llama = seam_render_folder();
+    let strata = tempfile::tempdir().expect("Strata folder");
+    let llama_pool = "[seamqwen]\nmodel = /models/seamqwen.gguf\n";
+    let strata_pool = "[s1]\nnative = /models/s1.gguf\n";
+    std::fs::write(llama.path().join("models.ini"), llama_pool).expect("llama pool");
+    std::fs::write(strata.path().join("models.ini"), strata_pool).expect("strata pool");
+    let (lp, sp) = (llama.path().to_path_buf(), strata.path().to_path_buf());
+    let dirs = move |engine: Engine| match engine {
+        Engine::LlamaCpp => lp.clone(),
+        Engine::Strata => sp.clone(),
+    };
+    let manager = || {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_engine_dirs(llama.path().to_path_buf(), strata.path().to_path_buf())
+    };
+    let names = |m: &Manager<_, _, _>| {
+        let desktop = Caller(":1.42".into());
+        m.profile_names(&desktop.as_requester())
+            .expect("the rows")
+            .into_iter()
+            .filter(|row| row.kind == "model")
+            .map(|row| (row.id, row.name))
+            .collect::<Vec<_>>()
+    };
+
+    // 1. No record file: the pool read is the file's bytes, on both engines.
+    assert!(
+        !crate::paths::model_profiles_ini().exists(),
+        "control: no record"
+    );
+    assert_eq!(
+        read_models_pool_of(&dirs, Engine::LlamaCpp),
+        Ok(llama_pool.to_string())
+    );
+    assert_eq!(
+        read_models_pool_of(&dirs, Engine::Strata),
+        Ok(strata_pool.to_string())
+    );
+    assert_eq!(
+        names(&manager()),
+        [
+            ("seamqwen".to_string(), "seamqwen".to_string()),
+            ("s1".to_string(), "s1".to_string())
+        ]
+    );
+
+    // 2. A record naming both profiles: the name and `temperature`.
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[seamqwen]\ndisplay-name = Neutral-Qwen\ntemperature = 0.3\n\n[s1]\ndisplay-name = Neutral-S1\ntemperature = 0.3\n",
+    )
+    .expect("the record");
+    let llama_view = read_models_pool_of(&dirs, Engine::LlamaCpp).expect("llama view");
+    assert!(
+        llama_view.contains("temp = 0.3") && !llama_view.contains("temperature"),
+        "{llama_view}"
+    );
+    let strata_view = read_models_pool_of(&dirs, Engine::Strata).expect("strata view");
+    assert!(strata_view.contains("temperature = 0.3"), "{strata_view}");
+    assert_eq!(
+        names(&manager()),
+        [
+            ("seamqwen".to_string(), "Neutral-Qwen".to_string()),
+            ("s1".to_string(), "Neutral-S1".to_string())
+        ],
+        "the profile list reads the record's names"
+    );
+    let failures = manager().render_all_locked();
+    let render = std::fs::read_to_string(llama.path().join("models@7c7c7c7c.ini"))
+        .unwrap_or_else(|e| panic!("the render ({e}): {failures:?}"));
+    assert!(
+        render.contains("temp = 0.3"),
+        "the render carries the sampling: {render}"
+    );
+    assert!(
+        render.contains("[Neutral-Qwen]"),
+        "and serves the record's name: {render}"
+    );
+
+    // 3. D2: a name held only by the record is taken: a create with it is refused naming it,
+    // and a free name is the control that the create itself works.
+    let who = Caller(":1.42".into()).as_requester();
+    let taken = manager().create_model_profile_named(
+        &who,
+        "Neutral-Qwen",
+        "",
+        &[("model".to_string(), "/m/new.gguf".to_string())],
+    );
+    assert_eq!(
+        taken,
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "profile-name-taken",
+            values: vec!["Neutral-Qwen".to_string()],
+        })),
+        "D2: the record's name is taken"
+    );
+
+    let free = manager().create_model_profile_named(
+        &who,
+        "free-name-2",
+        "",
+        &[("model".to_string(), "/m/new.gguf".to_string())],
+    );
+    assert!(
+        free.is_ok(),
+        "D2 control: with a record a free name still creates: {free:?}"
+    );
+
+    // 4. The label of the assigned refusal is the record's name, not the id.
+    assert_eq!(
+        manager().delete_model_profile(&who, "seamqwen"),
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "model-profile-assigned",
+            values: vec!["Neutral-Qwen".to_string(), "seamp".to_string()],
+        })),
+        "the refusal names the model by the record's name"
+    );
+
+    // 5. D3: a new instance's first `models@<id>.ini` carries the record's keys in llama.cpp's
+    // spelling and is the preset the next pass renders.
+    manager()
+        .create_instance(&who, "llama.cpp", "7d7d7d7d", "seamp")
+        .expect("the instance is created");
+    let first = std::fs::read_to_string(llama.path().join("models@7d7d7d7d.ini"))
+        .expect("the first render");
+    assert!(
+        first.contains("temp = 0.3"),
+        "D3: the record's key in llama.cpp's spelling: {first}"
+    );
+    let _ = manager().render_all_locked();
+    let next =
+        std::fs::read_to_string(llama.path().join("models@7d7d7d7d.ini")).expect("the next render");
+    assert!(
+        pai_core::assign::same_preset(&first, &next),
+        "D3:\n{first}\n---\n{next}"
+    );
+
+    // 3. The writers keep the form raw: a whole-file save of llama.cpp's `models.ini` over a
+    // section whose record holds `temperature` and a name leaves the file with none of them.
+    let saved = real_model_files(
+        dir.path(),
+        "[seamqwen]\nmodel = /m/seamqwen.gguf\nchat-template = chatml\n",
+    );
+    let desktop = Caller(":1.42".into());
+    manager()
+        .write_file(&desktop.as_requester(), "models.ini", &saved, false)
+        .expect("the save");
+    let on_disk = std::fs::read_to_string(llama.path().join("models.ini")).expect("models.ini");
+    for neutral in ["temperature", "temp ", "display-name"] {
+        assert!(
+            !on_disk.contains(neutral),
+            "the form stays raw, no `{neutral}`: {on_disk}"
+        );
+    }
+    assert!(
+        on_disk.contains("chat-template = chatml"),
+        "control: the save landed: {on_disk}"
+    );
+    let _ = Action::Configure;
+}

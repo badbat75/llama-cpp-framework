@@ -753,3 +753,23 @@ pub(crate) fn pr1_a_stopped_strata_instance_reads_no_pending_restart_phase() {
         "PR1: a stopped Strata instance whose inputs moved reads no pending restart"
     );
 }
+
+/// NB3: the Strata launch reads the model profile through the view: the record's sampling keys
+/// reach `run@<id>.json`'s `sampling` object.
+pub(crate) fn nb3_the_run_config_carries_the_records_sampling_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23632), PROFILES);
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[swift]\ntemperature = 0.3\ntop-k = 20\n",
+    )
+    .expect("the record");
+    strata_instance_launch("default").expect("the Strata launch");
+    let render = std::fs::read_to_string(crate::paths::strata_run_config("default"))
+        .expect("the run config");
+    let json: serde_json::Value = serde_json::from_str(&render).expect("JSON");
+    assert_eq!(json["sampling"]["temperature"], 0.3, "{render}");
+    assert_eq!(json["sampling"]["top_k"], 20, "{render}");
+}

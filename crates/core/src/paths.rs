@@ -1252,6 +1252,12 @@ pub fn strata_install_dir() -> Option<PathBuf> {
     }
 }
 
+/// The model profile record (`model-profiles.ini`, NB3): the neutral keys of every model profile,
+/// in the framework's config folder.
+pub fn model_profiles_ini() -> PathBuf {
+    system_config_dir().join("model-profiles.ini")
+}
+
 /// The list of architectures the installed llama.cpp supports (LA2).
 ///
 /// Under the redirect `<data root>/llama-share/architectures.txt`, else
