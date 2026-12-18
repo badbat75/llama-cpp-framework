@@ -112,6 +112,10 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 (2026-12-18), with step 31's "Add form under the table", one brief: (3) at 320 px a configuration's Placement GPU
 ids keep to one line and the configurations' name column is wider; (4) a Strata mark beside the engine word on the
 Overview's Strata instance tiles; (5) on long pages the "Add a model profile" form opens right under the table.
+Brief 115 (fe/briefs/115-small-layout.md) builds them; the designer found (5) already under the table but opened
+out of view, so it scrolls the form into view. Then (user, 2026-12-18) the same for every form that opens in
+place at the end of a long page: New server profile, New instance profile, New model profile, the row's Add
+another Shadow; focus stays on the button that opened it (83.1), a small brief of its own after 115.
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
