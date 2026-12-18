@@ -31282,3 +31282,493 @@ pub(crate) fn nb3_the_readers_go_through_the_view_e2e() {
     );
     let _ = Action::Configure;
 }
+
+// ── NB4: the start-time migration to the engine-neutral record ──────────
+
+/// The trees of an NB4 phase under a redirected data root: llama.cpp's and Strata's engine
+/// folders with their pools (a pool `None` writes no file) and llama.cpp's instance profile pool.
+#[cfg(test)]
+struct Nb4 {
+    _dir: tempfile::TempDir,
+    llama: std::path::PathBuf,
+    strata: std::path::PathBuf,
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+#[cfg(test)]
+impl Nb4 {
+    fn new(llama_pool: &str, strata_pool: Option<&str>, profiles: &str) -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        crate::paths::redirect_for_tests(dir.path());
+        let llama = crate::paths::engine_config_dir();
+        let strata = crate::paths::engine_config_dir_of(Engine::Strata);
+        for d in [&llama, &strata, &crate::paths::system_config_dir()] {
+            std::fs::create_dir_all(d).expect("folder");
+        }
+        std::fs::write(llama.join("models.ini"), llama_pool).expect("llama pool");
+        if let Some(text) = strata_pool {
+            std::fs::write(strata.join("models.ini"), text).expect("strata pool");
+        }
+        std::fs::write(llama.join("instance-profiles.ini"), profiles).expect("profiles");
+        Self {
+            _dir: dir,
+            llama,
+            strata,
+            log: Default::default(),
+        }
+    }
+
+    fn manager(&self) -> Manager<fakes::FakeService, fakes::FakeAuthority, fakes::FakeResolver> {
+        Manager::new(
+            fakes::FakeService::new(),
+            fakes::FakeAuthority::new(true),
+            fakes::FakeResolver::lan(),
+        )
+        .with_group(fakes::FakeGroup::new())
+        .with_log(fakes::FakeActionLog {
+            lines: self.log.clone(),
+        })
+    }
+
+    fn log(&self) -> String {
+        self.log.lock().unwrap().join("\n")
+    }
+
+    /// Every file of the three folders, by path, with its bytes.
+    fn snapshot(&self) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut out = std::collections::BTreeMap::new();
+        for dir in [
+            &self.llama,
+            &self.strata,
+            &crate::paths::system_config_dir(),
+        ] {
+            for entry in std::fs::read_dir(dir).expect("read dir").flatten() {
+                if entry.path().is_file() {
+                    out.insert(entry.path(), std::fs::read(entry.path()).expect("bytes"));
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+fn nb4_record() -> Vec<pai_core::ini::Section> {
+    pai_core::ini::parse_sections(
+        &std::fs::read_to_string(crate::paths::model_profiles_ini()).unwrap_or_default(),
+    )
+}
+
+#[cfg(test)]
+fn nb4_key(sections: &[pai_core::ini::Section], id: &str, key: &str) -> Option<String> {
+    sections
+        .iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.keys.get(key).cloned())
+}
+
+/// NB4 points 1 to 5 and 10 (idempotent): a Swift-shaped pair (a llama.cpp profile and a Strata
+/// profile with one display name) gives two records, Strata's renamed `<name>_cp01`, the Shadows
+/// untouched; backups first; tags merged into the node's file and the engine files removed; a
+/// second run changes no byte.
+#[cfg(test)]
+pub(crate) fn nb4_a_swift_pair_is_split_renamed_and_idempotent_e2e() {
+    let llama_pool = "[swift]\nmodel = /models/swift.gguf\ndisplay-name = Swift\ntemp = 0.6\nrepeat-penalty = 1.1\nchat-template = chatml\n";
+    let strata_pool =
+        "[strata-swift]\nnative = /models/swift-strata\ndisplay-name = Swift\ntemperature = 0.6\n";
+    let profiles = "[p]\nServerProfile = seamsrv\n[p/swift]\nsame-as = swift\ndisplay-name = Swift\n\n[q]\nServerProfile = seamsrv\n[q/strata-swift]\nsame-as = strata-swift\ndisplay-name = Swift\n";
+    let t = Nb4::new(llama_pool, Some(strata_pool), profiles);
+    let (llama_tags, strata_tags) = ("[swift]\nTags = chat\n", "[strata-swift]\nTags = fast\n");
+    std::fs::write(t.llama.join("model-tags.ini"), llama_tags).expect("tags");
+    std::fs::write(t.strata.join("model-tags.ini"), strata_tags).expect("tags");
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    // The record: two sections, the names, the neutral keys in the neutral spelling.
+    let record = nb4_record();
+    let get = |id: &str, key: &str| nb4_key(&record, id, key);
+    assert_eq!(get("swift", "display-name").as_deref(), Some("Swift"));
+    assert_eq!(get("swift", "temperature").as_deref(), Some("0.6"));
+    assert_eq!(get("swift", "repetition-penalty").as_deref(), Some("1.1"));
+    assert_eq!(
+        get("strata-swift", "display-name").as_deref(),
+        Some("Swift_cp01"),
+        "Strata's is the renamed one, its id kept"
+    );
+    assert_eq!(get("strata-swift", "temperature").as_deref(), Some("0.6"));
+
+    // The forms hold no neutral key and every other line.
+    let llama_form = std::fs::read_to_string(t.llama.join("models.ini")).expect("form");
+    assert_eq!(
+        llama_form,
+        "[swift]\nmodel = /models/swift.gguf\nchat-template = chatml\n"
+    );
+    let strata_form = std::fs::read_to_string(t.strata.join("models.ini")).expect("form");
+    assert_eq!(
+        strata_form,
+        "[strata-swift]\nnative = /models/swift-strata\n"
+    );
+
+    // The served names do not move: the Shadows are untouched.
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("instance-profiles.ini")).expect("profiles"),
+        profiles
+    );
+
+    // Backups: each engine folder's pool and tags, as they were.
+    for (dir, pool, tags) in [
+        (&t.llama, llama_pool, llama_tags),
+        (&t.strata, strata_pool, strata_tags),
+    ] {
+        assert_eq!(
+            std::fs::read_to_string(dir.join("models.ini.pre-neutral"))
+                .ok()
+                .as_deref(),
+            Some(pool)
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("model-tags.ini.pre-neutral"))
+                .ok()
+                .as_deref(),
+            Some(tags)
+        );
+        assert!(!dir.join("model-tags.ini").exists(), "the engine tags go");
+    }
+
+    // The node's tags file holds both.
+    let node_tags = pai_core::ini::parse_sections(
+        &std::fs::read_to_string(crate::paths::system_config_dir().join("model-tags.ini"))
+            .expect("node tags"),
+    );
+    assert_eq!(
+        nb4_key(&node_tags, "swift", "Tags").as_deref(),
+        Some("chat")
+    );
+    assert_eq!(
+        nb4_key(&node_tags, "strata-swift", "Tags").as_deref(),
+        Some("fast")
+    );
+
+    // Nothing that did not exist has a backup.
+    let node = crate::paths::system_config_dir();
+    for absent in [
+        "model-profiles.ini.pre-neutral",
+        "instance-profiles.ini.pre-neutral",
+    ] {
+        assert!(
+            !node.join(absent).exists() && !t.strata.join(absent).exists(),
+            "{absent}"
+        );
+    }
+
+    // The rename is in the action log.
+    let log = t.log();
+    assert!(
+        log.contains("strata-swift") && log.contains("Swift_cp01"),
+        "{log}"
+    );
+
+    // A second run writes nothing.
+    let before = t.snapshot();
+    let lines = t.log.lock().unwrap().len();
+    assert!(t.manager().migrate_neutral());
+    assert_eq!(
+        t.snapshot(),
+        before,
+        "a migrated tree answers the same bytes"
+    );
+    assert_eq!(t.log.lock().unwrap().len(), lines, "and logs nothing new");
+}
+
+/// NB4 point 3, within one pool: two sections with one name in any case, the later renamed
+/// `<name>_cp01`; its Shadow that carried no `display-name` is given the served name it had.
+#[cfg(test)]
+pub(crate) fn nb4_b_the_later_of_two_same_name_sections_is_renamed_e2e() {
+    let pool = "[a]\nmodel = /m/a.gguf\ndisplay-name = Dup\n\n[b]\nmodel = /m/b.gguf\ndisplay-name = DUP\n";
+    let profiles = "[p]\nServerProfile = seamsrv\n[p/a]\nsame-as = a\ndisplay-name = Dup\n[p/b]\nsame-as = b\n";
+    let t = Nb4::new(pool, None, profiles);
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    let record = nb4_record();
+    assert_eq!(
+        nb4_key(&record, "a", "display-name").as_deref(),
+        Some("Dup")
+    );
+    assert_eq!(
+        nb4_key(&record, "b", "display-name").as_deref(),
+        Some("DUP_cp01")
+    );
+    let shadows = pai_core::ini::parse_sections(
+        &std::fs::read_to_string(t.llama.join("instance-profiles.ini")).expect("profiles"),
+    );
+    assert_eq!(
+        nb4_key(&shadows, "p/b", "display-name").as_deref(),
+        Some("DUP"),
+        "the Shadow keeps the name it was served under"
+    );
+    assert_eq!(
+        nb4_key(&shadows, "p/a", "display-name").as_deref(),
+        Some("Dup")
+    );
+}
+
+/// NB4 point 2: an id in both pools stops the step, logged, with no record and no pool changed.
+#[cfg(test)]
+pub(crate) fn nb4_c_an_id_in_both_pools_writes_nothing_e2e() {
+    let llama_pool = "[x]\nmodel = /m/x.gguf\ndisplay-name = One\ntemp = 0.2\n";
+    let strata_pool = "[x]\nnative = /m/x\ndisplay-name = Two\n";
+    let t = Nb4::new(llama_pool, Some(strata_pool), "");
+    let before = t.snapshot();
+
+    assert!(!t.manager().migrate_neutral(), "the step stops");
+    assert!(!crate::paths::model_profiles_ini().exists(), "no record");
+    assert_eq!(t.snapshot(), before, "no file changed");
+    assert!(t.log().contains('x'), "logged, naming the id: {}", t.log());
+}
+
+/// NB4 point 8: the render of a migrated pool keeps llama-server's flags, and the `applied`
+/// digest of a running instance whose old digest was the old render's is re-stamped, so no
+/// "restart pending" shows; an instance whose digest was not the old render's stays pending.
+#[cfg(test)]
+pub(crate) fn nb4_d_every_render_is_the_same_preset_and_applied_is_restamped_e2e() {
+    // `temp` first: the migrated render has the neutral lines after the form's, so its bytes move.
+    let pool = "[swift]\ntemp = 0.6\nmodel = /models/swift.gguf\ndisplay-name = Swift\nrepeat-penalty = 1.1\n";
+    let profiles =
+        "[p]\nServerProfile = seamsrv\n[p/swift]\nsame-as = swift\ndisplay-name = Swift\n";
+    let t = Nb4::new(pool, None, profiles);
+    let put = |name: &str, text: &str| std::fs::write(t.llama.join(name), text).expect(name);
+    put(
+        "instances.ini",
+        "[7c7c7c7c]\nInstanceProfile = p\nPort = 23640\n\n[7d7d7d7d]\nInstanceProfile = p\nPort = 23641\n",
+    );
+    put("server@seamsrv.ini", "[Server]\nHostname = 127.0.0.1\n");
+    let m = t.manager();
+    let failures = m.render_all_locked();
+    assert!(failures.is_empty(), "{failures:?}");
+    let old: Vec<String> = ["7c7c7c7c", "7d7d7d7d"]
+        .iter()
+        .map(|id| std::fs::read_to_string(t.llama.join(format!("models@{id}.ini"))).expect(id))
+        .collect();
+    // 7c7c7c7c applied exactly this render; 7d7d7d7d applied something else.
+    for (id, digest) in [
+        ("7c7c7c7c", pair_digest("7c7c7c7c").expect("pair")),
+        ("7d7d7d7d", "0".repeat(64)),
+    ] {
+        let file = applied_file(id).expect("path");
+        std::fs::create_dir_all(file.parent().unwrap()).expect("state dir");
+        std::fs::write(file, applied_text(&digest, "127.0.0.1", "1")).expect("applied");
+    }
+    assert!(!m.pending_restart("7c7c7c7c"), "control: nothing pending");
+    assert!(
+        m.pending_restart("7d7d7d7d"),
+        "control: the stranger is pending"
+    );
+
+    assert!(m.migrate_neutral(), "{}", t.log());
+    let _ = m.render_all_locked();
+
+    let new = std::fs::read_to_string(t.llama.join("models@7c7c7c7c.ini")).expect("render");
+    assert!(
+        pai_core::assign::same_preset(&old[0], &new),
+        "same flags:\n{}\n---\n{new}",
+        old[0]
+    );
+    assert_ne!(old[0], new, "control: the bytes did move");
+    assert!(
+        !m.pending_restart("7c7c7c7c"),
+        "the digest of the old render is re-stamped"
+    );
+    assert!(
+        m.pending_restart("7d7d7d7d"),
+        "an instance that applied another pair stays pending"
+    );
+    // D3: the re-stamp keeps the address lines, and leaves no temp file beside `applied`.
+    let applied = applied_file("7c7c7c7c").expect("path");
+    assert_eq!(
+        std::fs::read_to_string(&applied).expect("applied"),
+        applied_text(&pair_digest("7c7c7c7c").expect("pair"), "127.0.0.1", "1")
+    );
+    let names: Vec<_> = std::fs::read_dir(applied.parent().unwrap())
+        .expect("state dir")
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(names, ["applied"], "no temp file left");
+}
+
+/// NB4 point 4: a start after a crash between the record and the forms resumes. A form's
+/// neutral line is dropped when the record holds the key with the same value, moved when the
+/// record lacks it, and kept and logged when the two differ; an earlier backup is not
+/// overwritten; a second run writes nothing.
+#[cfg(test)]
+pub(crate) fn nb4_e_a_start_after_a_crash_resumes_e2e() {
+    let pool = "[a]\nmodel = /m/a.gguf\ndisplay-name = Alpha\ntemp = 0.3\n\n[b]\nmodel = /m/b.gguf\ndisplay-name = Beta\ntemp = 0.5\n\n[c]\nmodel = /m/c.gguf\ndisplay-name = Gamma\ntemp = 0.4\n";
+    let t = Nb4::new(pool, None, "");
+    let record = "[a]\ndisplay-name = Alpha\ntemperature = 0.3\n\n[b]\ndisplay-name = Beta\n\n[c]\ndisplay-name = Gamma\ntemperature = 0.9\n";
+    std::fs::write(crate::paths::model_profiles_ini(), record).expect("the record");
+    std::fs::write(t.llama.join("models.ini.pre-neutral"), "EARLIER").expect("backup");
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    let form = std::fs::read_to_string(t.llama.join("models.ini")).expect("form");
+    assert_eq!(
+        form,
+        "[a]\nmodel = /m/a.gguf\n\n[b]\nmodel = /m/b.gguf\n\n[c]\nmodel = /m/c.gguf\ntemp = 0.4\n",
+        "dropped (a), moved (b), kept (c)"
+    );
+    let record = nb4_record();
+    assert_eq!(nb4_key(&record, "a", "temperature").as_deref(), Some("0.3"));
+    assert_eq!(nb4_key(&record, "b", "temperature").as_deref(), Some("0.5"));
+    assert_eq!(
+        nb4_key(&record, "c", "temperature").as_deref(),
+        Some("0.9"),
+        "the record wins nothing it did not hold"
+    );
+    assert!(t.log().contains('c'), "the conflict is logged: {}", t.log());
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("models.ini.pre-neutral"))
+            .ok()
+            .as_deref(),
+        Some("EARLIER"),
+        "the backup is written once"
+    );
+
+    let before = t.snapshot();
+    assert!(t.manager().migrate_neutral());
+    assert_eq!(t.snapshot(), before, "a second run writes nothing");
+}
+
+/// NB4, the start gate: the manager's start runs the migration only when
+/// `NEUTRAL_MIGRATION_AT_START` is on (off until NB9); the migration itself is built either way.
+#[cfg(test)]
+pub(crate) fn nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e() {
+    let pool = "[1a1a1a1a]\nmodel = /m/a.gguf\ndisplay-name = Alpha\ntemp = 0.3\n";
+    let t = Nb4::new(pool, None, "");
+
+    let _ = t.manager().start_up();
+    assert_eq!(
+        crate::paths::model_profiles_ini().exists(),
+        NEUTRAL_MIGRATION_AT_START,
+        "the start writes the record exactly when the gate is on"
+    );
+    assert_eq!(
+        t.llama.join("models.ini.pre-neutral").exists(),
+        NEUTRAL_MIGRATION_AT_START
+    );
+    if !NEUTRAL_MIGRATION_AT_START {
+        assert_eq!(
+            std::fs::read_to_string(t.llama.join("models.ini"))
+                .ok()
+                .as_deref(),
+            Some(pool),
+            "gate off: the pool is untouched"
+        );
+    }
+
+    // The migration is built: called directly it runs whatever the gate says.
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+    assert!(
+        crate::paths::model_profiles_ini().exists(),
+        "a direct call writes the record"
+    );
+}
+
+/// NB4 review D1: a resume after a rename. The first run wrote Strata's renamed name to the
+/// record and crashed before the forms; the form still holds the original name. The next run
+/// finishes: the form loses its `display-name`, no conflict line is kept or logged.
+#[cfg(test)]
+pub(crate) fn nb4_g_a_resume_after_a_rename_strips_the_original_name_e2e() {
+    let llama_pool = "[1111111a]\nmodel = /m/l.gguf\ndisplay-name = Swift\n";
+    let strata_pool = "[1111111b]\nnative = /m/s\ndisplay-name = Swift\ntemperature = 0.6\n";
+    let t = Nb4::new(llama_pool, Some(strata_pool), "");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Swift\n\n[1111111b]\ndisplay-name = Swift_cp01\ntemperature = 0.6\n",
+    )
+    .expect("the record");
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    assert_eq!(
+        std::fs::read_to_string(t.strata.join("models.ini")).expect("form"),
+        "[1111111b]\nnative = /m/s\n",
+        "the original name is not a conflict with its own rename"
+    );
+    assert_eq!(
+        std::fs::read_to_string(t.llama.join("models.ini")).expect("form"),
+        "[1111111a]\nmodel = /m/l.gguf\n"
+    );
+    assert_eq!(
+        nb4_key(&nb4_record(), "1111111b", "display-name").as_deref(),
+        Some("Swift_cp01"),
+        "the record keeps the renamed name"
+    );
+    assert!(
+        !t.log().contains("display-name"),
+        "no conflict logged: {}",
+        t.log()
+    );
+}
+
+/// NB4 review D2: the backups cover every file the migration touches, each equal to the original
+/// and written once; a file that did not exist has no backup.
+#[cfg(test)]
+pub(crate) fn nb4_h_every_touched_file_has_its_backup_e2e() {
+    let llama_pool = "[1111111a]\nmodel = /m/l.gguf\ndisplay-name = One\n";
+    let strata_pool = "[1111111b]\nnative = /m/s\ndisplay-name = Two\n";
+    let profiles =
+        "[p]\nServerProfile = seamsrv\n[p/1111111a]\nsame-as = 1111111a\ndisplay-name = One\n";
+    let t = Nb4::new(llama_pool, Some(strata_pool), profiles);
+    let strata_profiles = "[q]\nServerProfile = s\n[q/1111111b]\nsame-as = 1111111b\n";
+    std::fs::write(t.strata.join("instance-profiles.ini"), strata_profiles).expect("profiles");
+    let node = crate::paths::system_config_dir();
+    std::fs::write(node.join("model-tags.ini"), "[1111111a]\nTags = a\n").expect("node tags");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = One\n",
+    )
+    .expect("the record");
+    std::fs::write(t.llama.join("instance-profiles.ini.pre-neutral"), "EARLIER").expect("backup");
+
+    assert!(t.manager().migrate_neutral(), "{}", t.log());
+
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).ok();
+    assert_eq!(
+        read(t.llama.join("instance-profiles.ini.pre-neutral")).as_deref(),
+        Some("EARLIER"),
+        "written once"
+    );
+    assert_eq!(
+        read(t.strata.join("instance-profiles.ini.pre-neutral")).as_deref(),
+        Some(strata_profiles)
+    );
+    assert_eq!(
+        read(node.join("model-tags.ini.pre-neutral")).as_deref(),
+        Some("[1111111a]\nTags = a\n")
+    );
+    assert_eq!(
+        read(node.join("model-profiles.ini.pre-neutral")).as_deref(),
+        Some("[1111111a]\ndisplay-name = One\n")
+    );
+}
+
+/// NB4 review: an id in both pools differing only in letter case stops like an exact clash.
+#[cfg(test)]
+pub(crate) fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
+    let t = Nb4::new(
+        "[ABCD1234]\nmodel = /m/x.gguf\ndisplay-name = One\n",
+        Some("[abcd1234]\nnative = /m/x\ndisplay-name = Two\n"),
+        "",
+    );
+    let before = t.snapshot();
+
+    assert!(!t.manager().migrate_neutral(), "the step stops");
+    assert!(!crate::paths::model_profiles_ini().exists(), "no record");
+    assert_eq!(t.snapshot(), before, "no file changed");
+    assert!(
+        t.log().to_lowercase().contains("abcd1234"),
+        "logged: {}",
+        t.log()
+    );
+}

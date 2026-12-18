@@ -7346,6 +7346,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         } else {
             self.migrate_shadows()
         };
+        // NB4: the model profile record, after the Shadows (they carry the served names) and
+        // before the render pass; a stop is logged and the render reads the pools as they are.
+        if NEUTRAL_MIGRATION_AT_START && shadows_ok {
+            self.migrate_neutral();
+        }
         // CM5: the one-time adoption of the Hugging Face cache folders, before
         // the render pass so the pool it rewrites is what the renders read. A
         // refused or unresolved repository is logged and the start goes on.
@@ -7395,6 +7400,187 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 false
             }
         }
+    }
+
+    /// NB4 (`ARCHITECTURE.md`, "Engine-neutral model profiles", point 10): split both engines'
+    /// pools into the record `model-profiles.ini` and the forms, merge the tags into the node's
+    /// file, re-stamp `applied`. Answers whether it ran or had nothing to do; false when it
+    /// stopped (an id in both pools, a write that failed), the reason in the action log.
+    pub(crate) fn migrate_neutral(&self) -> bool {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let line = |target: &str, outcome: &str| {
+            self.action_log.record(&format!(
+                "action=\"migrate\" target={target:?} caller=- principal=- account=- outcome={outcome:?}"
+            ));
+        };
+        match self.neutral_step() {
+            Ok(lines) => {
+                for outcome in lines {
+                    line("model-profiles.ini", &outcome);
+                }
+                true
+            }
+            Err(outcome) => {
+                line("models.ini", &outcome);
+                false
+            }
+        }
+    }
+
+    /// The body of [`Self::migrate_neutral`], `writing` held: the lines to log, or why it stopped.
+    fn neutral_step(&self) -> Result<Vec<String>, String> {
+        use super::neutral;
+        let engines = [Engine::LlamaCpp, Engine::Strata];
+        let dirs = engines.map(|engine| self.engine_dir(engine));
+        let read = |path: &std::path::Path| match std::fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {:?}", path.display(), e.kind())),
+        };
+        let record_path = crate::paths::model_profiles_ini();
+        let node_tags_path = crate::paths::system_config_dir().join(MODEL_TAGS_FILE);
+        let record = read(&record_path)?.unwrap_or_default();
+        let mut pools = [String::new(), String::new()];
+        let mut shadows = [String::new(), String::new()];
+        let mut tags: [Option<String>; 2] = [None, None];
+        for i in 0..2 {
+            pools[i] = read(&dirs[i].join("models.ini"))?.unwrap_or_default();
+            shadows[i] = read(&dirs[i].join(INSTANCE_PROFILES_FILE))?.unwrap_or_default();
+            tags[i] = read(&dirs[i].join(MODEL_TAGS_FILE))?;
+        }
+        let plan = neutral::plan(&record, [&pools[0], &pools[1]], [&shadows[0], &shadows[1]])?;
+        if plan.is_empty() && tags.iter().all(Option::is_none) {
+            return Ok(Vec::new());
+        }
+        let node_tags = read(&node_tags_path)?.unwrap_or_default();
+        let mut next_tags = node_tags.clone();
+        for text in tags.iter().flatten() {
+            for section in pai_core::ini::parse_sections(text) {
+                if pai_core::ini::text::section_text(&next_tags, &section.id).is_some() {
+                    continue;
+                }
+                let Some(body) = pai_core::ini::text::section_text(text, &section.id) else {
+                    continue;
+                };
+                if !next_tags.is_empty() && !next_tags.ends_with('\n') {
+                    next_tags.push('\n');
+                }
+                if !next_tags.is_empty() {
+                    next_tags.push('\n');
+                }
+                next_tags.push_str(body.trim_end_matches(['\r', '\n']));
+                next_tags.push('\n');
+            }
+        }
+        let io = |what: &std::path::Path, e: std::io::Error| {
+            format!("{}: {:?}", what.display(), e.kind())
+        };
+        let write = |path: &std::path::Path, text: &str| {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| io(path, e))?;
+            }
+            write_served_file(path, &ConfigFile::Models, text, &*self.group)
+                .map_err(|e| io(path, e))
+        };
+        // Backups first, once: a file already there is an earlier run's. Every file the step may
+        // touch, when it exists.
+        let node_dir = crate::paths::system_config_dir();
+        let extra = [
+            (node_dir.join(MODEL_TAGS_FILE), Some(&node_tags)),
+            (node_dir.join("model-profiles.ini"), Some(&record)),
+            (dirs[0].join(INSTANCE_PROFILES_FILE), Some(&shadows[0])),
+            (dirs[1].join(INSTANCE_PROFILES_FILE), Some(&shadows[1])),
+        ];
+        for (path, text) in extra {
+            let mut name = path.clone().into_os_string();
+            name.push(".pre-neutral");
+            let backup = std::path::PathBuf::from(name);
+            if let (Some(text), true, false) = (text, path.exists(), backup.exists()) {
+                write(&backup, text)?;
+            }
+        }
+        for i in 0..2 {
+            for (name, text) in [
+                ("models.ini", Some(&pools[i])),
+                (MODEL_TAGS_FILE, tags[i].as_ref()),
+            ] {
+                let backup = dirs[i].join(format!("{name}.pre-neutral"));
+                if let (Some(text), false) = (text, backup.exists()) {
+                    if name == "models.ini" && text.is_empty() && !dirs[i].join(name).exists() {
+                        continue;
+                    }
+                    write(&backup, text)?;
+                }
+            }
+        }
+        // The `applied` digests that are the old render's, kept to re-stamp once the new render
+        // is known.
+        let dir = &dirs[0];
+        let instances = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
+        let ids: Vec<String> = pai_core::ini::parse_sections(&instances)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| crate::paths::valid_instance_id(id))
+            .collect();
+        let standing: Vec<(String, String)> = ids
+            .iter()
+            .filter(|id| {
+                applied_digest(id).is_some() && applied_digest(id) == pair_digest_in(dir, id)
+            })
+            .map(|id| {
+                let old = std::fs::read_to_string(
+                    crate::paths::instance_models_in(dir, id).unwrap_or_default(),
+                )
+                .unwrap_or_default();
+                (id.clone(), old)
+            })
+            .collect();
+        // The order: the Shadows' names, the record, the node's tags, the forms, the engine tags.
+        for i in 0..2 {
+            if let Some(text) = &plan.shadows[i] {
+                self.write_pool_quiet(engines[i], text)
+                    .map_err(|e| format!("{INSTANCE_PROFILES_FILE}: {e:?}"))?;
+            }
+        }
+        if let Some(text) = &plan.record {
+            write(&record_path, text)?;
+        }
+        if next_tags != node_tags {
+            write(&node_tags_path, &next_tags)?;
+        }
+        for i in 0..2 {
+            if let Some(text) = &plan.forms[i] {
+                write(&dirs[i].join("models.ini"), text)?;
+            }
+        }
+        for i in 0..2 {
+            if tags[i].is_some() {
+                std::fs::remove_file(dirs[i].join(MODEL_TAGS_FILE)).map_err(|e| io(&dirs[i], e))?;
+            }
+        }
+        // Point 8: where the old render and the new one are the same preset, the digest of a
+        // running instance that was the old render's becomes the new render's.
+        for (id, old) in standing {
+            let new = render_of_id(dir, &id, &instances);
+            if !pai_core::assign::same_preset(&old, &new) {
+                continue;
+            }
+            let launch = crate::launch::instance_launch_ini_in(dir, &id)
+                .and_then(|path| std::fs::read(path).ok())
+                .unwrap_or_default();
+            let Some(file) = applied_file(&id) else {
+                continue;
+            };
+            let Some(text) = read_applied(&id) else {
+                continue;
+            };
+            let digest = digest_of(new.as_bytes(), &launch);
+            let rest = text.split_once('\n').map_or("", |(_, rest)| rest);
+            // In place, never a rename: the instance's own account owns the file and writes it at
+            // launch. A short write only reads as pending, cleared at the next start.
+            let _ = std::fs::write(&file, format!("{digest}\n{rest}"));
+        }
+        Ok(plan.log)
     }
 
     /// M8 (`ARCHITECTURE.md`, UL0 step 19): the re-key of the instances, run by
@@ -11726,6 +11912,10 @@ fn pair_stands(dir: &std::path::Path, id: &str, pair: &(String, Option<String>))
         }
 }
 
+/// NB4: whether the manager's start runs [`Manager::migrate_neutral`]. Off until NB9 moves the
+/// bff and `pai` to the neutral record: the readers there still read the raw `models.ini`.
+pub(crate) const NEUTRAL_MIGRATION_AT_START: bool = false;
+
 /// The file a launched instance records the pair it started with in: `applied`
 /// in its own state folder, which the instance's account writes and the manager
 /// reads (`ARCHITECTURE.md` "Convergence", IP3c).
@@ -11827,10 +12017,15 @@ pub fn pair_digest(id: &str) -> Option<String> {
 fn pair_digest_in(dir: &std::path::Path, id: &str) -> Option<String> {
     let models = std::fs::read(crate::paths::instance_models_in(dir, id)?).ok()?;
     let launch = std::fs::read(crate::launch::instance_launch_ini_in(dir, id)?).unwrap_or_default();
+    Some(digest_of(&models, &launch))
+}
+
+/// The digest of a pair: the models render's bytes then the launch's.
+fn digest_of(models: &[u8], launch: &[u8]) -> String {
     let mut digest = Sha256::new();
-    digest.update(&models);
-    digest.update(&launch);
-    Some(hex(&digest.finalize()))
+    digest.update(models);
+    digest.update(launch);
+    hex(&digest.finalize())
 }
 
 /// The digest the last launch of instance `id` recorded, as lowercase hex:

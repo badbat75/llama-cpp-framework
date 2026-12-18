@@ -1970,6 +1970,87 @@ fn nb3_the_readers_go_through_the_view_e2e() {
 }
 
 #[test]
+fn nb4_a_swift_pair_is_split_renamed_and_idempotent_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_a_swift_pair_is_split_renamed_and_idempotent_e2e",
+        crate::manager::service::nb4_a_swift_pair_is_split_renamed_and_idempotent_e2e,
+    );
+}
+
+#[test]
+fn nb4_b_the_later_of_two_same_name_sections_is_renamed_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_b_the_later_of_two_same_name_sections_is_renamed_e2e",
+        crate::manager::service::nb4_b_the_later_of_two_same_name_sections_is_renamed_e2e,
+    );
+}
+
+#[test]
+fn nb4_c_an_id_in_both_pools_writes_nothing_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_c_an_id_in_both_pools_writes_nothing_e2e",
+        crate::manager::service::nb4_c_an_id_in_both_pools_writes_nothing_e2e,
+    );
+}
+
+#[test]
+fn nb4_d_every_render_is_the_same_preset_and_applied_is_restamped_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_d_every_render_is_the_same_preset_and_applied_is_restamped_e2e",
+        crate::manager::service::nb4_d_every_render_is_the_same_preset_and_applied_is_restamped_e2e,
+    );
+}
+
+#[test]
+fn nb4_e_a_start_after_a_crash_resumes_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_e_a_start_after_a_crash_resumes_e2e",
+        crate::manager::service::nb4_e_a_start_after_a_crash_resumes_e2e,
+    );
+}
+
+#[test]
+fn nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e() {
+    // ── NB4: the start-time migration to the neutral record ─────────────
+    isolated(
+        "tests::nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e",
+        crate::manager::service::nb4_f_the_start_runs_the_migration_only_when_the_gate_is_on_e2e,
+    );
+}
+
+#[test]
+fn nb4_g_a_resume_after_a_rename_strips_the_original_name_e2e() {
+    // ── NB4 review: the migration's resume, backups and id clash ────────
+    isolated(
+        "tests::nb4_g_a_resume_after_a_rename_strips_the_original_name_e2e",
+        crate::manager::service::nb4_g_a_resume_after_a_rename_strips_the_original_name_e2e,
+    );
+}
+
+#[test]
+fn nb4_h_every_touched_file_has_its_backup_e2e() {
+    // ── NB4 review: the migration's resume, backups and id clash ────────
+    isolated(
+        "tests::nb4_h_every_touched_file_has_its_backup_e2e",
+        crate::manager::service::nb4_h_every_touched_file_has_its_backup_e2e,
+    );
+}
+
+#[test]
+fn nb4_i_an_id_clash_in_another_case_stops_too_e2e() {
+    // ── NB4 review: the migration's resume, backups and id clash ────────
+    isolated(
+        "tests::nb4_i_an_id_clash_in_another_case_stops_too_e2e",
+        crate::manager::service::nb4_i_an_id_clash_in_another_case_stops_too_e2e,
+    );
+}
+
+#[test]
 fn n4_profile_names_e2e() {
     // ── N4: the display names of every profile, read quietly ─────────────
     isolated(
