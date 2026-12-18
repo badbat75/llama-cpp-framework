@@ -7017,7 +7017,10 @@ strata-framework builds none).
   Strata's names now, and leaves step 32 to merge the model's neutral half (sampling, chat, speculation) of both pools into one
   with the two real vocabularies in hand; Strata's model files (`pack`, `mtp`, `expert-profile`) are that engine's form and
   would move to its Shadows then. The cost: step 32 migrates two pools instead of one. The alternative, step 32 first, designs
-  a neutral vocabulary against one engine only. Decided: Strata first (user, 2026-12-16).
+  a neutral vocabulary against one engine only. Decided: Strata first (user, 2026-12-16). Designed with both
+  vocabularies (2026-12-18), "Engine-neutral model profiles" below: one neutral record per model in the framework's
+  folder, the two pools kept as each engine's form (user, 2026-12-18); Strata's model files stay in its form, not in the
+  Shadows.
 - **The Strata on :8580 stays as it is** (`strata.service`, `strata-framework-hip`, `/opt/strata-hip/bin/strata.conf`) until
   the user decides the switch. Nothing in slices S0 to S8 stops, starts or edits it, and the packages share no file with it.
   The switch (S9, the user's go-ahead): import its conf into the manager's files (S8), stop and disable `strata.service`,
@@ -8119,6 +8122,209 @@ S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-
    Strata model profile never deletes files, its prepared files staying in `<ModelsDir>/strata/` until a later cleanup
    design (recommended); (d) a save of Strata's pool cannot add or remove a profile (`strata-pool-sections`;
    recommended: create and delete own those rules).
+
+## Engine-neutral model profiles (`PLAN.md` step 32, user 2026-12-15): designed 2026-12-18 (option B, the user's choice the same day), not built
+
+The requirement (user, 2026-12-15): the model's own settings in a model profile are written with neutral names, and each
+engine's render translates them; the Shadow is the model's form for one engine, in that engine's terms. Done when today's
+profiles migrate with an unchanged llama-server render. The user's answers (2026-12-18): ONE model profile for both
+engines; the spellings `temperature` and `repetition-penalty`; a save naming `temp` or `repeat-penalty` is refused, naming
+the new key; neutral names on macOS too.
+
+### Background: what the two pools hold (read 2026-12-18)
+
+- **llama.cpp** (`/etc/llama.cpp/models.ini`): an open key set, llama-server's preset keys; the manager names two lists,
+  `checks::PLACEMENT_KEYS` (the Shadow's) and `MODEL_PROFILE_STAY_KEYS` (the profile's). The render
+  (`assign::render_profile`) copies each original's lines verbatim, then writes the Shadow's keys over them. llama.cpp's
+  preset reader maps every spelling of an option to it (`common/preset.cpp` `get_map_key_opt`, release v1.2.0):
+  `temperature` already reads as `--temp` (`common/arg.cpp:2007`); `--repeat-penalty` has no other spelling
+  (`arg.cpp:2082`); `--reasoning-effort` takes `minimal` to `max`, `xhigh` included (`arg.cpp:3801`).
+- **Strata** (`/etc/strata/models.ini`): the closed `strata_cfg::MODEL_KEYS`, mapped to the run config by its render
+  (section (2) of "Strata as the second engine", S5 decision 3); its sampling keys already have the neutral spelling.
+- **The one model on both engines on this node** (Swift-Qwen4-35B-A3B-Q8_K_XL: llama.cpp `7453ad0c`, Strata `5e1a6831`,
+  the same `display-name`) shares its name and its sampling values. Everything else differs: every file (Strata's
+  `mmproj` is its own copy under its models folder, its `native` a prepared trunk), the speculation (llama.cpp
+  `spec-type` n-gram; Strata `spec`, `spec-min-p`, `mtp`), the chat keys (llama.cpp's only), `reasoning-effort` (Strata
+  only), and the sampling keys each sets (Strata also sets `min-p 0.0`, `presence-penalty 0.0`, `repetition-penalty
+  1.0`, which llama.cpp's section leaves at llama-server's defaults).
+
+### The neutral vocabulary
+
+| Neutral key | llama.cpp key (render) | Strata key (run config) |
+| --- | --- | --- |
+| `display-name` | never rendered (the section header) | `model_name` |
+| `temperature` | `temp` | `sampling.temperature` |
+| `top-k` | `top-k` | `sampling.top_k` |
+| `top-p` | `top-p` | `sampling.top_p` |
+| `min-p` | `min-p` | `sampling.min_p` |
+| `presence-penalty` | `presence-penalty` | `sampling.presence_penalty` |
+| `repetition-penalty` | `repeat-penalty` | `sampling.repetition_penalty` |
+| `reasoning-effort` | `reasoning-effort` | `reasoning_effort` |
+
+- A key joins the table only when both engines read it with one meaning. **Not neutral:** the chat template keys
+  (llama.cpp's alone), speculation (two mechanisms: a draft model or n-grams against MTP heads), the model files (each
+  engine's own), context and every hardware key (the Shadow's, in the engine's terms: the 2026-12-15 ruling).
+- **Values.** A neutral value is judged by every engine the profile has a form on (Strata's `top-k` is 1 to 64,
+  llama.cpp's has no bound), each refusal with its engine's key.
+
+### Options (kept for the record)
+
+| Option | Verdict |
+| --- | --- |
+| A. Each engine keeps its pool, the shared keys spelled alike in both | Not taken (user, 2026-12-18): a model on two engines stays two profiles |
+| **B. One neutral record per model, plus a form per engine: a section of the same id in that engine's pool** | **Taken** (user, 2026-12-18) |
+| C. One pool holding both engines' keys, one engine's prefixed | Rejected: every reader changes, a Strata typo becomes a llama.cpp key llama-server refuses at start |
+
+### Design (B)
+
+1. **Files.** The record: **`model-profiles.ini`** in the framework's config folder (`paths::system_config_dir`: Linux
+   `/etc/private-ai/`, Windows `%ProgramData%\private-ai\config\`), one section `[<id>]` per model profile holding
+   `display-name` and the neutral keys, nothing else; root 0644 as the pools; written by the manager only (a client
+   reads it through `ReadFile`, writes it only through the verbs below). It is the framework's, not an engine's: it
+   outlives an engine's removal, and llama.cpp's MSI checkbox that deletes `%ProgramData%\llama.cpp\` takes only the
+   llama.cpp forms. The forms stay where they are: `[<id>]` in llama.cpp's and Strata's `models.ini`, each holding that
+   engine's keys only (files, chat, speculation, engine-only sampling such as llama.cpp's `backend-sampling`); `[*]`
+   stays llama.cpp's form-level defaults, never neutral. The tags move to the node: **`model-tags.ini`** in the same
+   folder, the two engine files merged (ids are node-wide, so they never collide) and then removed.
+2. **The model profile is the join by id.** Profile `m` = the record `[m]` (empty when missing) plus each engine's form
+   `[m]` (absent when missing). It exists when any part exists; it is on engine E when E's pool holds `[m]`. Every
+   intermediate state of a write is then a valid state: a record with no form is a profile on no engine (the web UI
+   offers to add one, or to delete it); a form with no record (a hand edit) is a profile with no neutral keys, served
+   under its id as a nameless profile is today.
+3. **One read for every pool reader: `pai_core::model_pool::view(engine, record, form) -> String`.** It gives the text
+   of today's engine pool: each form section with the record's neutral keys appended in the record's order, translated
+   to the engine's names (`temperature` to `temp`, `repetition-penalty` to `repeat-penalty` for llama.cpp; Strata's are
+   its own), `display-name` included. The readers switch from the raw file to the view, one call each, and keep their
+   logic: the llama.cpp render (`assign.rs`), the Strata render, `served_name`, the gateway map (`gateway.rs`), the scan
+   (`strata_scan.rs:236`), the delete-with-files keep rule (`remove_files.rs` 141 to 340), the download's dedupe
+   (`download.rs:772`), the re-key (`rekey.rs`), the launch (`manager.rs` 651, 807; `launch.rs` 645, 674), bench's entry
+   lookup (`bench/record.rs`, `bench/sweep.rs`), `pai`'s reads (`cli.rs`, `model_profiles.rs`, `server_control.rs`,
+   `runstate.rs`), the bff's (`model_profiles.rs`), and `service.rs`'s (names, tags prune, Shadow adds, model info, the
+   render pass, the checks: the sites at 2402, 3512, 3959, 4077, 4730, 5096, 7226, 7261, 8187, 10634 to 10684, 11555).
+   With no record file the view is the form, so the readers can switch before the migration exists.
+4. **Names and ids.** Names are unique node-wide among the records (`profile-name-taken`, judged against the one file
+   instead of per engine: section (8) decision (b) changes for model profiles; server and instance profile names stay
+   per engine). Ids were already drawn node-wide (`draw_model_profile_id_also`), so the two pools hold no common id.
+5. **Writes, under `writing`, each file replaced atomically, in an order whose every crash point is a state of point 2.**
+   Create: record, then form. Delete: forms (llama.cpp's, then Strata's), then the record, then the tags prune. Save:
+   record, then form; a crash between leaves the new neutral keys with the old form, a valid profile, and the client's
+   revision no longer matches, so it re-reads. Tags: the node's file. No journal is needed: there is no state to roll
+   back, only one to finish by saving again.
+6. **Checks.** A form holding a neutral key, `model-profile-neutral-in-form` (key); the record holding any other key,
+   `model-profile-engine-key` (key); a llama.cpp form naming `temp` or `repeat-penalty`, `model-profile-neutral-name`
+   (key, neutral key: the user's answer 3); a neutral value refused by an engine the profile has a form on, that engine's
+   refusal. Each is a keyed `checks::Refusal`, one new key each in `cli.toml`.
+7. **Verbs and PROTOCOL 27.** `WriteFile` and `WriteFileIf` of an engine's `models.ini` stay (`pai`'s whole-file edit),
+   judged with point 6, plus the record file by its name. New, each with its `As` form: `SetModelProfile(profile, engine,
+   values, form, revision)`, the page's save of the record and one form in one `writing` hold, `revision` the profile's
+   view text for that engine; `RemoveModelProfileForm(profile, engine)`, which refuses while an instance profile of that
+   engine holds a Shadow of it (`model-profile-in-use`, as the delete). Changed: `CreateModelProfile*` and the copy write
+   a record and forms; `SetModelProfileName` and `SetModelProfileTags` write the node's files; `ModelInfo` takes an engine
+   (the facts of that form's file); `StartStrataPrepare` loses its `name` (point 9). `ProfileNames` reads the record.
+   The packages install bff, manager and `pai` at one version, so the bump needs no fallback.
+8. **The render.** llama-server gets the same flags: the view of a migrated pool holds, per section, the same keys and
+   values as before (the two translated back), so llama-server parses the same preset and the args per model are the
+   same. **What may change in `models@<id>.ini` bytes**: only the line order inside a section (the neutral lines come
+   after the form's) and the neutral lines' own spacing (`key = value`, as the record writes it); never a header, a
+   section's order, a key, a value or a comment's text (a comment stays with the form). Strata's `run@<id>.json` keeps
+   its bytes (its render writes a fixed key order). **Nothing restarts**: the manager starts and restarts nothing on a
+   render change, and the router unloads a model only when its options change, which they do not. But the `applied`
+   digest of a running instance covers the render's bytes, so its page would show "restart pending". The migration
+   re-stamps it (point 10) only where the old render and the new one parse to the same sections, keys and values, and
+   the old digest was the old render's: then nothing shows pending, and a real change still does.
+9. **The prepare** (section (7) of "Strata as the second engine"): from a model profile with a llama.cpp form, it adds the
+   Strata form `[m]` to the SAME profile (the record shared, no new profile, no name to choose); a profile that already
+   has a Strata form is refused `strata-form-exists` (remove it first); a neutral value Strata refuses (`top-k = 0`) is
+   refused before the job starts, with Strata's key. The Shadow it adds names `m`.
+10. **The migration** (a start-time step after step 4, the Shadows, before step 5; DATA-MODEL.md section 4). Runs when the
+    record file is missing and a pool holds a section, or when a form still holds a neutral key.
+    1. Backups, once: `models.ini.pre-neutral` in each engine folder, `model-tags.ini.pre-neutral` beside each tags file.
+    2. Split: each section of llama.cpp's pool, then Strata's, gives its record (`display-name` and the neutral keys,
+       `temp` and `repeat-penalty` renamed) and keeps the rest as its form. An id in both pools stops the step, logged,
+       nothing written.
+    3. Names: the migration never merges. A record whose name (any case) an earlier record took keeps its id and takes
+       the free-name rule's `<name>_cp01` (then `_cp02`...): llama.cpp's pool is read first, so across engines Strata's
+       record is the renamed one, and within one pool (a hand edit) the later section. The served names do not move:
+       every Shadow carries its `display-name` since step 4, and a Shadow without one (a hand edit) is given the served
+       name it had before the rename. Each rename goes to the action log.
+    4. Writes: the record file, the node's tags file, then each form stripped of its neutral keys, then the engine tags
+       files removed, then the `applied` re-stamp (point 8). A start after a crash resumes: a form's neutral line is
+       dropped when the record holds that key with the same value, moved when the record lacks it, and kept and logged
+       when the two differ (its saves refused by point 6 until one goes).
+    5. Idempotent: a migrated tree answers the same bytes.
+11. **Two profiles of one model become one by hand, once, not by code** (user, 2026-12-18: "merge the profile outside the
+    code, do not create procedure"). On this node the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`, renamed
+    `<name>_cp01` by the migration) is merged by the coordinator after the migration is deployed, keeping Strata's
+    sampling. A correct hand merge of two migrated profiles, `keep` (here the llama.cpp id) and `other`, each with a
+    form on a different engine:
+    - **Before:** stop the manager (`systemctl stop private-ai-manager`, the instances keep running) and copy every file
+      below aside.
+    - **`/etc/private-ai/model-profiles.ini`:** `[keep]` takes the neutral values wanted (here `5e1a6831`'s: `temperature`,
+      `top-k`, `top-p`, `min-p`, `presence-penalty`, `repetition-penalty`, `reasoning-effort`) and keeps its
+      `display-name`; `[other]` removed.
+    - **The other engine's `models.ini`** (here `/etc/strata/models.ini`): the header `[other]` becomes `[keep]`, its
+      lines unchanged (they are form keys only after the migration).
+    - **That engine's `instance-profiles.ini`**: every `same-as = other` becomes `same-as = keep`; the Shadows' own ids
+      and `display-name` unchanged, so no served name moves.
+    - **`/etc/private-ai/model-tags.ini`:** `[other]`'s tags joined into `[keep]`, `[other]` removed.
+    - **Nothing else names a model profile id** that this pair uses: `instances.ini`, the server profiles and the
+      renders do not (the renders are rewritten at the start).
+    - **After:** start the manager; its start's render pass (DATA-MODEL.md section 4, step 6) rewrites each
+      `models@<id>.ini`, and `run-instance` writes `run@<id>.json` at the Strata instance's next start; a download or
+      prepare job row that named `other` keeps that id as its `source`, a display only; the llama.cpp instances serving `keep` show "restart pending" (their values changed), restarted on the
+      user's word. Rollback: stop the manager, put the copies back, start it.
+12. **macOS** (the user's answer 4): no manager, one engine, llama-server reading the per-user pool. `pai` runs the same
+    split at its start in `paths::config_dir()` (`~/.config/private-ai/` on macOS: a `model-profiles.ini` beside
+    `models.ini`, `paths::models_ini`), and before it starts llama-server it writes the view of the llama.cpp form into the per-user state
+    folder and passes that file to `--models-preset`. Type-checked and built in CI only: no Mac has run a model.
+13. **The web UI** (for the designer): one Model profiles list, not one per engine, each row with its name, an engine
+    badge per form, the tags; the page in two parts: the model (name, sampling, tags: the record) and one part per
+    engine form (llama.cpp: files, chat, speculation; Strata: shape, files, speculation), with "Add to Strata" (the
+    prepare) and "Remove from <engine>" (`RemoveModelProfileForm`); no merge action (point 11); the
+    instance profile pages are unchanged (Shadows). The bff serves one document `{id, name, values, tags, forms:
+    {"llama.cpp": {...} | null, "strata": {...} | null}, revision}`.
+14. **Security.** No new boundary or identity: the record file sits beside `bff.ini` and `manager.ini`, written by the
+    manager as root, read by the same accounts as the pools today; the rights are today's (`configure` for every write). The split moves lines between files as they are, renaming two exact keys; values are never
+    parsed into anything but the same text.
+15. **Kept**: the two engine pools as the forms, the Shadows, ids, the renders' logic, server and instance profile names
+    per engine, bench specs and `bench.db` (their `temp` is the benchmark's own vocabulary). **Moved**: names, neutral
+    keys and tags to the framework's folder. **Removed**: the engine tags files, llama.cpp's spelling of two keys.
+
+### Slices, in order
+
+1. **NB1 pai-core: the vocabulary, the split and the view.** Done when: unit tests split a fixture pool of each engine and
+   join it back with `view` to the same sections, keys and values (`temp` restored), comments kept with the form; the
+   per-engine value judgement of a neutral key.
+2. **NB2 the render on the view.** A `same_preset(a, b)` helper (sections, keys, values equal). Done when: golden tests
+   of the llama.cpp render before and after a split are `same_preset`, differing only in line order; Strata's
+   `run@<id>.json` byte-identical.
+3. **NB3 the readers switch to the view** (no record file yet, so no behaviour changes). Done when: the existing suites
+   stay green, and one test with a record file present shows the name and sampling read from it in the render, the
+   names, the gateway map and the model info.
+4. **NB4 the migration** (point 10, with the `applied` re-stamp). Done when: an isolated-data-root e2e with two pools
+   holding a Swift-shaped pair (one name on both engines) gives two records, Strata's renamed `<name>_cp01`, served
+   names unchanged, every instance re-stamped where `same_preset`; two same-name sections in one pool are renamed the
+   same way; an id in both pools writes nothing; a second start writes nothing; a start after a crash finishes the split.
+5. **NB5 the writers and PROTOCOL 27** (points 4 to 7): create, copy, delete, rename, tags, `SetModelProfile`,
+   `RemoveModelProfileForm`, the checks of point 6, on the pipe and the bus. Done when: unit and e2e tests per verb, the
+   write order pinned by a test that stops between the two files and reads a valid profile.
+6. **NB6 the prepare adds a form** (point 9) and `ModelInfo` by engine. Done when: a manager test prepares from a
+   llama.cpp-only profile and reads one profile on two engines; `strata-form-exists`; a `top-k = 0` refused before the job.
+7. **NB7 bff** (the document of point 13, the new routes, the README). Done when: route tests with a stub client.
+8. **NB8 web UI** (designer brief first). Done when: the fe tests, the type check and the UX check pass.
+9. **NB9 `pai` and macOS** (point 12). Done when: unit tests of the per-user split and of the view written before the
+    start; the macOS CI build and install green.
+10. **Deploy check** (coordinator): each `models@<id>.ini` before and after the deploy compared with `same_preset`, and
+    `run@<id>.json` byte for byte, read only; no instance shows "restart pending". Then the hand merge of the Swift pair
+   (point 11), after which only its llama.cpp instances show it.
+
+### The user's answers (2026-12-18)
+
+1. The Swift pair is merged by hand, once, with Strata's sampling, not by the migration and not by a verb (point 11;
+   the user, 2026-12-18: "merge the profile outside the code, do not create procedure").
+2. `applied` is re-stamped where the render parses the same (point 8).
+3. The record lives in `/etc/private-ai/model-profiles.ini` (point 1).
+4. A prepare onto a profile that already has a Strata form is refused, `strata-form-exists` (point 9).
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 

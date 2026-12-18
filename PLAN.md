@@ -165,6 +165,18 @@ today's `models.ini`.
   spelling `temperature`, `repetition-penalty`; a save naming `temp` or `repeat-penalty` is refused naming the new
   key; neutral names on macOS too (a translation step before llama-server starts there). The architect redesigns
   on B (ARCHITECTURE.md "Engine-neutral model profiles").
+- Further rulings (2026-12-18): the record lives in `/etc/private-ai/model-profiles.ini`
+  (`%ProgramData%\private-ai\config\` on Windows); the migration re-stamps `applied` where the render parses to
+  the same keys and values; a prepare onto a profile that already has a Strata form is refused; the migration never
+  merges two profiles ("merge the profile outside the code, do not create procedure"): a name clash renames the later
+  record `<name>_cp01`, and the Swift pair (llama.cpp `7453ad0c`, Strata `5e1a6831`) is merged ONCE BY HAND on this
+  node by the coordinator after the migration is deployed, with Strata's sampling, following the design's point 11
+  (backups first, manager stopped, rollback by putting the copies back).
+- Slices, in order (the design's): NB1 pai-core vocabulary, split and view; NB2 the render through the view
+  (`same_preset`); NB3 the readers through the view; NB4 the start-time migration with the re-stamp; NB5 the writers
+  and PROTOCOL 27; NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
+  web UI (designer brief first); NB9 `pai` and macOS; then the deploy check (every `models@<id>.ini` `same_preset`
+  before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.
 - Done when: the design is accepted and built, today's profiles migrate with the same llama-server flags.
 
 ### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
