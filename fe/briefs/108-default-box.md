@@ -213,8 +213,11 @@ rows.
 
 - **DB108d.1** The hint of every field with a Default box (or an unset state) has a line
   "default = <value or behaviour>." stating what applies when the key is unset, from a primary source
-  (table below); a framework default says so ("the framework's"); a default no source gives says
-  "not documented by <engine>", never a guess. Lines such as "Empty = unset." go.
+  (table below); a framework default says so ("the framework's"). Strata's Terminal (the `serve`
+  Python that starts the engine, 0.1.83) is a secondary source, worded as one: "per Strata's
+  Terminal" (coordinator, 2026-12-18). Where no source states a default, the line says who decides,
+  with no number ("the engine decides; Strata states no value"), never a guess. Lines such as
+  "Empty = unset." go.
 - **DB108d.2** The coder writes the proposed strings of the table into `en_US.json`; a test pins, per
   page, that each boxed field's hint contains `default =`.
 
@@ -238,10 +241,45 @@ rows.
   (`n-gpu-layers` auto, `ctx-size` the trained context, Threads the physical cores, Allowed hosts,
   Strata `conversation-cache-mib`), the disabled input shows short default words in muted text
   (`field-default-words-*` keys, one per field, e.g. "auto: as many as fit", "the trained context",
-  "localhost and IP addresses"); where section 4 says "not documented", it stays empty. A ticked select
+  "localhost and IP addresses"); where no source states a value, it shows who decides in words (DB108d.6). A ticked select
   with no value (DB108d.3's empty option) carries the same words as its empty option's text. The words
   are display only: they are never sent, and the select's list while unticked never holds them.
   Screen readers hear them as the control's value ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)).
+- **DB108d.5 The Strata hints** are the exact strings of section 4's block (each one pinned by its
+  full text in `en_US.json`, not only `default =`): `strata-server-parallel-hint`,
+  `strata-server-shutdown-hint`, `strata-server-hosts-hint`, `strata-entry-gpu-hint`,
+  `strata-entry-replicas-hint`, `strata-entry-context-hint`, `strata-entry-kv-hint`,
+  `strata-entry-prefill-hint`, `strata-entry-reserve-hint`, `strata-entry-conv-mib-hint`,
+  `strata-entry-conv-slots-hint`, `strata-entry-mmap-hint`, `strata-entry-adapt-every-hint`,
+  `strata-entry-adapt-swaps-hint`, `strata-entry-vision-hint`, `strata-model-arch-hint`,
+  `strata-model-tokenizer-hint`, `strata-model-spec-hint`, `strata-model-spec-min-p-hint`,
+  `strata-model-sampling-hint`, `strata-model-effort-hint`. No Strata hint says "not documented"
+  any more, and none says "strata serve's own" (it is the Terminal, cited as such).
+- **DB108d.6 What a ticked Strata control shows** (DB108d.4 applied; display only, never sent):
+
+  | Field | Ticked shows | Kind |
+  |---|---|---|
+  | Parallel | `1` | value |
+  | Shutdown timeout | `30` | value |
+  | Allowed hosts | `field-default-words-hosts` "localhost and IP addresses" | words |
+  | Replicas | `field-default-words-off` "off" | words |
+  | Max context | `4096` (new: today empty) | value |
+  | KV cache format | `fp16` (108c, unchanged) | select |
+  | Prompt chunk | `field-default-words-engine` "the engine decides" (new: today empty) | words |
+  | Expert cache | `0` (109, unchanged) | value |
+  | Card memory kept free | `700` (new: today empty) | value |
+  | Conversation cache size | `field-default-words-conv-mib` "from free RAM, up to 8192" (new) | words |
+  | Conversation cache slots | `4` (new: today empty) | value |
+  | Rebalance every, Swaps per rebalance | `field-default-words-engine` "the engine decides" (new) | words |
+  | Read experts from the file | `off` (108c, unchanged) | select |
+  | Shape (model) | "general" (108c, unchanged) | select |
+  | Draft window, Draft confidence (model) | `field-default-words-engine` "the engine decides" (new) | words |
+  | Strata sampling boxes (model) | `field-default-words-card` "the model card's" (new) | words |
+
+  Words are muted, in the disabled input; a value is the plain number. Unticking a field whose
+  ticked control shows a value starts the enabled input at that value and marks the field changed
+  (the select rule of DB108d.3, for inputs); unticking one that shows words starts it empty, as
+  today. Arch and Tokenizer have no box: only their hints change.
 
 Table: section 4.
 
@@ -271,7 +309,7 @@ wrapping under the box, never cut.
 ## 4. Default lines of the hints (DB108d)
 
 Researched 2026-12-17 against llama.cpp **v1.2.0** (`~/.cache/private-ai/build-linux/llama.cpp`), Strata
-Terminal 0.1.83 (python sources) and its engine's usage text (`strings` of
+Terminal 0.1.83 (python sources; "T" in the table, a secondary source, 2026-12-18) and its engine's usage text (`strings` of
 `/opt/strata/hip/engine/strata`), and `crates/core`. No `*.conf` or run-config JSON was opened.
 Volatile figures (engine defaults) carry their source here; the strings may hold them.
 
@@ -296,52 +334,67 @@ draft and n-gram bounds (`common.h` 242-410). Strata: `replicas` (off, `serve/re
 | StateDir | the instance's own state folder, the framework's | `crates/core/src/launch.rs` 441-457, `paths.rs` 290-305 |
 | LogVerbosity | TRACE:4, the framework's (llama.cpp's own INFO:3) | `server_cfg.rs` 232-238, `common.h` 568 |
 | Backend | the only build installed, the framework's | `strata_cfg.rs` 433-443 |
-| Parallel (Strata) | 1 | `serve/server_parts/engines.py` 822-846 |
-| ShutdownTimeout | 30 s, the framework's (strata serve's own also 30) | `strata_cfg.rs` 747-765, `strata_cli/cli.py` 82 |
-| AllowedHosts | localhost, `*.localhost`, IP addresses | `serve/server_parts/http_api.py` 177-209 |
+| Parallel (Strata) | 1, one request at a time, per Strata's Terminal | T `engines.py` 824-827, `vram_fit.py` 281-282 |
+| ShutdownTimeout | 30 s, the framework's (Strata's Terminal also 30) | `strata_cfg.rs` 749, 765; T `strata_cli/cli.py` 82 |
+| AllowedHosts | localhost, `*.localhost`, IP addresses, per Strata's Terminal | T `http_api.py` 199-208 |
 | n-gpu-layers | auto: as many as fit with Fit on, else all | `common.h` 507-510, `arg.cpp` 2797 |
 | load-mode | none on ROCm (Linux), the framework's; auto elsewhere | `crates/manager/src/manager/service.rs` 11386-11415 |
 | ctx-size | the trained context; cut to fit with Fit on | `common.h` 484, `common/fit.cpp` 218-226 |
 | cache-ram | 8192 MiB; 0 on a decision model | `common.h` 670-671, `server-context.cpp` 1641 |
 | max-context | 4096 (engine) | engine usage "--max-context N ... (default 4096)" |
 | kv | fp16 (engine) | engine usage "--kv fp16\|int8 ... default fp16" |
-| prefill | not documented | engine usage |
+| prefill | the engine decides (no value stated) | engine usage str:12162-12164 |
 | expert-cache | 0 (engine) | engine usage "--expert-cache N ... DEFAULT 0" (string in brief 109) |
-| vram-reserve-mib | not documented; 700 with vision on the card, the framework's | `strata_cfg.rs` 649-652 |
-| conversation-cache-mib | from free RAM, up to 8192; 0 = off | engine usage |
+| vram-reserve-mib | 700 MiB per Strata's Terminal (the engine states none); the framework also writes 700 with vision on the card | T `http_api.py` 126-134; `strata_cfg.rs` 649-652 |
+| conversation-cache-mib | 40% of the RAM free after load, at most 8192 (engine); Strata's Terminal passes a larger budget on a computer with much RAM; 0 = off | engine usage str:12076; T `server.py` 4185-4193 |
 | conversation-cache-slots | 4 | engine usage |
-| mmap-experts | off: experts loaded in RAM, mapped when they do not fit | engine usage, `strata_cfg.rs` 631-633 |
-| adapt-every, adapt-swaps | not documented | engine usage |
+| mmap-experts | off: the experts are loaded into RAM, read from the file when RAM is short | engine usage str:12273-12275, 10430 |
+| adapt-every, adapt-swaps | the engine's own rule, per Strata's Terminal (no number) | T `gpu_fit.py` 463-488 |
 | shape | the general engine, the framework's | `strata_cfg.rs` 615-616 |
-| spec, spec-min-p | not documented (setup writes 4, 0.5) | engine usage |
-| Strata sampling | the model card's values for the family | `serve/server_parts/http_api.py` 654-722 |
-| reasoning-effort (Strata) | none: the chat template's own | `serve/server.py` 5669-5688 |
+| spec, spec-min-p | the engine decides (no value stated; setup writes 4, 0.5) | engine usage str:12148-12151 |
+| Strata sampling | the model card's values for the family, per Strata's Terminal | T `http_api.py` 654-722 |
+| reasoning-effort (Strata) | none: the chat template's own, per Strata's Terminal | T `server.py` 5667-5677 |
+| arch | Qwen3.8-Flash-Next's card (qwen4exp), per Strata's Terminal | T `server.py` 10294 |
+| tokenizer | the pack's tokenizer folder, the framework's | `strata_cfg.rs` 665 |
+| replicas | off, per Strata's Terminal | T `serve/replicas.py` 8-13 |
+| vision | off, the framework's | `strata_cfg.rs` 606 |
+| gpu | one card, the first that can run the model, per Strata's Terminal (engine usage: every visible card; unverified which applies, question 3) | T `engines.py` 1058; str:11996 |
 
 ```
 "server-cpu-threads-hint": "How many CPU threads generate tokens. More won't help once the GPU is the limit.\ndefault = the physical core count (llama.cpp's own); on Linux with a hybrid Intel CPU, the performance cores only. Maximum = the logical processors of the computer running the server.\nFlag: --threads",
 "server-snapshot-folder-hint": "Where snapshots go. A snapshot is about the size of the KV cache in use: it grows with the tokens actually in the conversation, NOT with Context size (a model's guide gives its size per token). Expect more on a hybrid model or with a drafter.\ndefault = the instance's own state folder, the framework's: /var/lib/private-ai/.local/share/private-ai/state/<id> on Linux, %ProgramData%\\llama.cpp\\state\\<id> on Windows. Both are on the system drive: point it at a data disk if that is tight.\nThe folder is created at launch: llama.cpp refuses to start without it.\nFlag: --slot-save-path",
 "server-log-level-hint": "How much llama-server writes to its log. Each level includes the ones below it: OUTPUT:0 writes almost nothing, DEBUG:5 everything.\ndefault = TRACE:4, the framework's (llama.cpp's own is INFO:3); it records each request in the instance's log. DEBUG:5 also logs the per-tensor lines tools\\report-memory.ps1 reads.\nFlag: --log-verbosity",
 "strata-server-backend-hint": "The Strata build that runs the instance: HIP for AMD cards, CUDA for NVIDIA cards. Only the builds installed on this node are listed.\ndefault = the only build installed, the framework's. With two installed you must choose.\nKey: Backend",
-"strata-server-parallel-hint": "How many requests the engine works on at once (its slots).\ndefault = 1, one request at a time (strata serve's own).\nKey: Parallel",
-"strata-server-shutdown-hint": "How long a stop waits for requests in progress to finish before the engine is stopped, from 0 to 300 seconds. 0 stops at once.\ndefault = 30 seconds, the framework's (strata serve's own is also 30).\nKey: ShutdownTimeout",
-"strata-server-hosts-hint": "The host names the server accepts in a request's Host header, separated by commas. It stays empty unless a client calls the instance by a name.\ndefault = localhost, names ending in .localhost and IP addresses only (strata serve's own), which is what the gateway uses.\nKey: AllowedHosts",
+"strata-server-parallel-hint": "How many requests the engine works on at once (its slots).\ndefault = 1, one request at a time, per Strata's Terminal.\nKey: Parallel",
+"strata-server-shutdown-hint": "How long a stop waits for requests in progress to finish before the engine is stopped, from 0 to 300 seconds. 0 stops at once.\ndefault = 30 seconds, the framework's (Strata's Terminal also waits 30).\nKey: ShutdownTimeout",
+"strata-server-hosts-hint": "The host names the server accepts in a request's Host header, separated by commas. It stays empty unless a client calls the instance by a name.\ndefault = localhost, names ending in .localhost and IP addresses only, per Strata's Terminal; that is what the gateway uses.\nKey: AllowedHosts",
 "model-profile-gpu-layers-hint": "How many of the model's layers run on the GPU. The rest stay on the CPU: less VRAM, slower.\nSlider maximum = all layers, once the model file is read.\ndefault = auto (llama.cpp's own): with Fit to VRAM on, as many layers as fit; with it off, all layers, and a model too big for the GPU fails to load.\nFlag: --n-gpu-layers",
 "model-profile-context-size-hint": "How many tokens of conversation the model can hold. Bigger = longer history, more VRAM for the KV cache. It can be divided among requests: see Parallel slots.\ndefault = the context the model was trained with (llama.cpp's own); with Fit to VRAM on, cut down to what fits, never below Fit min context. 0 asks for the full trained context and turns that cut off.\nFlag: --ctx-size",
 "model-profile-cache-ram-hint": "How much RAM may hold past prompts for reuse, in MiB, so they need not be read again. Context checkpoints count against it: on a large hybrid model with long prompts and several slots, old prompts are dropped sooner than their KV size suggests.\ndefault = 8192 MiB (llama.cpp's own), 0 on a decision model. 0 = off, -1 = no limit.\nFlag: --cache-ram",
 "strata-entry-context-hint": "The largest context the engine holds, in tokens.\ndefault = 4096 (the engine's own).\nKey: max-context (flag --max-context)",
-"strata-entry-kv-hint": "The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = fp16 (the engine's own); int8 is what Strata's launcher writes.\nKey: kv (flag --kv)",
-"strata-entry-prefill-hint": "How many prompt tokens are read at a time, a number or auto.\ndefault = not documented by Strata.\nKey: prefill (flag --prefill)",
-"strata-entry-reserve-hint": "Memory left unused on each card, in MiB, for the system and the engine's working buffers.\ndefault = not documented by Strata; with the picture reader on the card, 700, the framework's.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
-"strata-entry-conv-mib-hint": "The size of the engine's conversation cache, in RAM.\ndefault = sized from the RAM free when the instance starts, up to 8192 (the engine's own). 0 = off.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
+"strata-entry-kv-hint": "The format of the KV cache: int8, q4_0, k8v4 or fp16.\ndefault = fp16 (the engine's own); Strata's Terminal writes int8 when it sets a model up.\nKey: kv (flag --kv)",
+"strata-entry-prefill-hint": "How many prompt tokens are read at a time: a number, auto, auto:16384 or auto:32768.\ndefault = the engine decides; Strata states no value.\nKey: prefill (flag --prefill)",
+"strata-entry-reserve-hint": "Memory left unused on each card, in MiB, for the system and the engine's working buffers.\ndefault = 700 MiB, per Strata's Terminal (the engine states no value); the framework also writes 700 when the picture reader shares the card.\nKey: vram-reserve-mib (flag --vram-reserve-mib)",
+"strata-entry-conv-mib-hint": "The size of the engine's conversation cache, in RAM, in MiB.\ndefault = 40% of the RAM free after the model loads, at most 8192 (the engine's own); on a computer with much RAM, Strata's Terminal passes a larger budget. 0 = off.\nKey: conversation-cache-mib (flag --conversation-cache-mib)",
 "strata-entry-conv-slots-hint": "How many conversation snapshots the cache holds.\ndefault = 4 (the engine's own).\nKey: conversation-cache-slots (flag --conversation-cache-slots)",
-"strata-entry-mmap-hint": "Map the experts from the model file instead of loading them into memory.\ndefault = off (the engine's own): the experts are loaded into RAM, and the engine maps them instead, saying so in its log, when they do not fit. on = map them. off = load them.\nKey: mmap-experts (flag --mmap-experts)",
-"strata-entry-adapt-every-hint": "How often the engine re-balances which experts stay on the card, in steps; the engine's tuner uses 1 to 4.\ndefault = not documented by Strata.\nKey: adapt-every (flag --adapt-every)",
-"strata-entry-adapt-swaps-hint": "How many experts it may swap each time; the engine's tuner uses 80 to 160.\ndefault = not documented by Strata.\nKey: adapt-swaps (flag --adapt-swaps)",
+"strata-entry-mmap-hint": "Read the experts from the model file as needed, instead of loading them into RAM.\ndefault = off (the engine's own): the experts are loaded into RAM, and read from the file when RAM is short. on = read them from the file. off = load them into RAM.\nKey: mmap-experts (flag --mmap-experts)",
+"strata-entry-adapt-every-hint": "How often the engine re-balances which experts stay on the card, in steps; the engine's tuner uses 1 to 4.\ndefault = the engine's own rule, per Strata's Terminal.\nKey: adapt-every (flag --adapt-every)",
+"strata-entry-adapt-swaps-hint": "How many experts it may swap each time; the engine's tuner uses 80 to 160.\ndefault = the engine's own rule, per Strata's Terminal.\nKey: adapt-swaps (flag --adapt-swaps)",
 "strata-model-shape-hint": "Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine, the framework's.\nKey: shape",
-"strata-model-spec-hint": "How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = not documented by Strata (its setup writes 4).\nKey: spec (flag --spec)",
-"strata-model-spec-min-p-hint": "The least confidence, from 0 to 1, a drafted token needs to be proposed.\ndefault = not documented by Strata (its setup writes 0.5).\nKey: spec-min-p (flag --spec-min-p)",
-"strata-model-sampling-hint": "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value for the model family (Arch; Qwen3.8-Flash-Next's card when Arch is empty); min-p 0, repetition penalty 1 and presence penalty 0 where the card names none.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
-"strata-model-effort-hint": "The reasoning level for a request that names none, in the engine's own words, such as low.\ndefault = none: the chat template's own behaviour.\nKey: reasoning-effort"
+"strata-model-spec-hint": "How many tokens the speculative draft proposes at once. Larger windows are slower when the drafts miss.\ndefault = the engine decides; Strata states no value (its setup writes 4).\nKey: spec (flag --spec)",
+"strata-model-spec-min-p-hint": "The least confidence, from 0 to 1, a drafted token needs to be proposed.\ndefault = the engine decides; Strata states no value (its setup writes 0.5).\nKey: spec-min-p (flag --spec-min-p)",
+"strata-model-sampling-hint": "The defaults for a request that sends none. A client that sends its own value overrides them.\ndefault = the model card's value for the model family (Arch; Qwen3.8-Flash-Next's card when Arch is empty), per Strata's Terminal; min-p 0, repetition penalty 1 and presence penalty 0 where the card names none.\nRanges: temperature and presence penalty 0 or more; top-p above 0 to 1; top-k 1 to 64; min-p 0 to 1; repetition penalty above 0.",
+"strata-model-effort-hint": "The reasoning level for a request that names none, in the engine's own words, such as low.\ndefault = none: the chat template's own behaviour, per Strata's Terminal.\nKey: reasoning-effort",
+"strata-model-arch-hint": "The model family, such as qwen35moe, which selects the model card's sampling defaults. Leave empty unless the model's setup names it.\ndefault = Qwen3.8-Flash-Next's card (qwen4exp), per Strata's Terminal.\nKey: arch",
+"strata-model-tokenizer-hint": "The tokenizer's folder.\ndefault = the tokenizer folder inside the pack, the framework's.\nKey: tokenizer",
+"strata-entry-replicas-hint": "Data-parallel replicas of the model.\ndefault = off, per Strata's Terminal.\nKey: replicas",
+"strata-entry-vision-hint": "Lets the model read pictures with a separate reader process. Needs the picture projector file set in the model profile.\ndefault = off, the framework's.\nKey: vision",
+"strata-entry-gpu-hint": "The cards this model runs on. With two or more checked, Strata splits the model's layers between them in the order shown: the first card takes the first layers, the last one runs the output and the draft layer.\ndefault = one card, the first that can run the model, per Strata's Terminal.\nKey: gpu",
+"field-default-words-hosts": "localhost and IP addresses",
+"field-default-words-off": "off",
+"field-default-words-engine": "the engine decides",
+"field-default-words-conv-mib": "from free RAM, up to 8192",
+"field-default-words-card": "the model card's"
 ```
 
 The `load-mode` hint changes only its second line, to: "Default: none on an instance that runs on ROCm
@@ -355,3 +408,7 @@ section wins over both." (the coder edits that line of `model-profile-load-mode-
 2. Strata `kv` default: fp16 comes from the engine's usage text, which says "until gate G-C accepts
    int8", so it may be stale. **Recommend confirming on one start with no `kv` (its log line `K / V
    cache --kv ...`) before the tester pins DB108c.1's `fp16`**; the box design does not depend on it.
+3. Strata `gpu` unset: Strata's Terminal picks one card (`engines.py` 1058 `pick_hip_devices`), the
+   engine's usage text says every visible card (str:11996). Under pai the Terminal's `serve` starts the
+   engine, so the hint follows the Terminal. **Recommend the architect confirms on one start with no
+   `gpu` which cards the engine opens before the tester pins `strata-entry-gpu-hint`.**
