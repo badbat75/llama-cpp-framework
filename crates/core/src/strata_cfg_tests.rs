@@ -3178,3 +3178,31 @@ fn se5_entry_values_refuse_text_the_ini_cannot_hold() {
         );
     }
 }
+
+/// SE6 (red): a server profile value the text rule refuses (an inner tab, a lone carriage
+/// return, a value left empty) is `model-profile-bad-text` naming the key. Outer spaces and an
+/// inline `;` or `#` after a space never reach the check: the INI read trims and cuts them
+/// (pinned below). A `;` or `#` glued to the value is cut by the reader too, probed here.
+#[test]
+fn se6_server_values_refuse_control_characters() {
+    for value in ["a\tb", "a\rb", ""] {
+        let text = format!("[Server]\nBackend = hip\nName = {value}\n");
+        let got = server_from_ini(&text, &["hip"]);
+        assert!(
+            matches!(&got, Err(r) if r.key == "model-profile-bad-text" && r.values == vec!["Name".to_string()]),
+            "SE6: Name = {value:?} is model-profile-bad-text naming the key, got {got:?}"
+        );
+    }
+}
+
+/// SE6 pin: what the INI read already does with `;`, `#` and outer spaces in a server value:
+/// the value that reaches the check is the cut, trimmed one, so the text rule never sees them.
+#[test]
+fn se6_the_ini_read_cuts_comment_markers_and_trims_server_values() {
+    let text = "[Server]\nBackend = hip\nName =   Swift ; note\nTags = a#b\n";
+    let server = server_from_ini(text, &["hip"]);
+    assert!(
+        server.is_ok(),
+        "SE6: the cut value is accepted, got {server:?}"
+    );
+}

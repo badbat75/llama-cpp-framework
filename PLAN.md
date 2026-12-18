@@ -707,11 +707,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
     offers only the shape's keys, which closes it for the web UI.
 
 - SE (security, 2026-12-18): SE1 to SE5 done (see the commit): a configuration entry's values are judged by
-  `checks::model_value_text` on both engines and a second `display-name` is refused. Left (SE6): Strata server
-  profile values (`strata_cfg::server_values`, `check_server_key` ~331, reached by `check_strata_server_text`
-  service.rs ~10858) take no text rule (a `\r`, a tab, `;`/`#`, outer spaces pass; a newline cannot, the input is
-  already split into lines); Strata `models.ini` values read at the render (strata_cfg.rs ~642) and the import
-  (crates/app/src/strata_import.rs ~126) go through `check_model_value` only. Optional pin: a llama.cpp entry
+  `checks::model_value_text` on both engines and a second `display-name` is refused; SE6 done (see the commit):
+  Strata server profile values take the same rule, and an import's empty `allowed_hosts` writes no line. Optional pin: a llama.cpp entry
   with `;` (the arm's second half; SE5 pins the rule on Strata's).
 - DM notes left (DM1 to DM6 done, see the commits): fe/src/PrepareDone.tsx's fallback label reads a Shadow's
   entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`

@@ -482,6 +482,20 @@ fn strata_import_14_an_empty_allowed_hosts_keeps_the_run_list() {
     );
 }
 
+/// SE6c (red): a run config with `allowed_hosts: []` and no conf ALLOWED_HOSTS imports, and the
+/// server profile it writes holds no `AllowedHosts` line (an empty value is refused as text).
+#[test]
+fn se6c_an_empty_allowed_hosts_list_inserts_no_line() {
+    let mut run = run_config();
+    run["allowed_hosts"] = json!([]);
+    let imported = import_ok(&conf_without("ALLOWED_HOSTS"), &run);
+    assert!(
+        !imported.server.contains_key("AllowedHosts"),
+        "SE6c: no AllowedHosts for an empty list, got {:?}",
+        imported.server
+    );
+}
+
 /// S8b.15: an empty ANSWER_ROOM is unset: the run config's switch stays.
 #[test]
 fn strata_import_15_an_empty_answer_room_keeps_the_run_switch() {

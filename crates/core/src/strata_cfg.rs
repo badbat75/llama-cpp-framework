@@ -451,7 +451,8 @@ pub fn check_write_path(key: &str, value: &str, folders: &[&Path]) -> Result<(),
     }
 }
 
-/// The `[Server]` values of a Strata server profile, each judged: its keys and their values, not its
+/// The `[Server]` values of a Strata server profile, each judged by its key and then by
+/// `checks::model_value_text`: its keys and their values, not its
 /// backend (`server_from_ini` resolves that against the installed packages).
 pub fn server_values(text: &str) -> Result<StrataServer, Refusal> {
     let keys = server_keys(text);
@@ -481,6 +482,7 @@ pub fn server_values(text: &str) -> Result<StrataServer, Refusal> {
             }
             _ => {}
         }
+        checks::model_value_text(key, value)?;
     }
     Ok(server)
 }

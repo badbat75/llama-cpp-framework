@@ -308,7 +308,7 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
             .map(|hosts| list_of("allowed_hosts", hosts).map(|hosts| hosts.join(",")))
             .transpose()?,
     };
-    if let Some(hosts) = hosts {
+    if let Some(hosts) = hosts.filter(|hosts| !hosts.is_empty()) {
         server.insert("AllowedHosts".to_string(), hosts);
     }
     for (conf_key, run_key, server_key) in [

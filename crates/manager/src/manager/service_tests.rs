@@ -29391,6 +29391,61 @@ pub(crate) fn s6c_23b_a_write_of_a_fresh_strata_server_profile_is_accepted_e2e()
     );
 }
 
+/// SE6 (red): a save of a Strata server profile whose value holds a tab or a lone carriage
+/// return is refused `model-profile-bad-text` naming the key, the file unchanged; a create whose
+/// name holds a tab is refused the same way and leaves no file.
+#[cfg(test)]
+pub(crate) fn se6_a_control_character_in_a_strata_server_value_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let path =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join("server@srv.ini");
+    let before = std::fs::read_to_string(&path).expect("SE6: the seeded profile");
+    for bad in ["a\tb", "a\rb"] {
+        let after = pai_core::ini::text::set_key(&before, "Server", "AllowedHosts", bad);
+        let answer = m.write_file_if(&who, "strata/server@srv.ini", &after, &before);
+        assert!(
+            matches!(&answer, Err(ManagerError::Invalid(r))
+                if r.key == "model-profile-bad-text" && r.values == vec!["AllowedHosts".to_string()]),
+            "SE6: AllowedHosts = {bad:?} is model-profile-bad-text naming the key, got {answer:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("SE6: the profile after"),
+            before,
+            "SE6: nothing is written for {bad:?}"
+        );
+    }
+}
+
+/// SE6b (pin, green today): a create of a Strata server profile named with a tab is already
+/// refused by the name rule (`profile-bad-name`), so the create path needs no text rule; no file
+/// is written.
+#[cfg(test)]
+pub(crate) fn se6b_a_control_character_in_a_strata_create_name_is_refused_e2e() {
+    let _tree = s6c_tree(true);
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    let dir = crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata);
+    let files = |d: &std::path::Path| {
+        let mut n: Vec<String> = std::fs::read_dir(d)
+            .expect("SE6b: the folder")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        n.sort();
+        n
+    };
+    let before = files(&dir);
+    let answer = m.create_server_profile_named(&who, "strata", "La\tb", "");
+    assert!(
+        matches!(&answer, Err(ManagerError::Invalid(r)) if r.key == "profile-bad-name"),
+        "SE6b: a tab in the name is profile-bad-name, got {answer:?}"
+    );
+    assert_eq!(files(&dir), before, "SE6b: no file is created");
+}
+
 /// S6c.24a: deleting a Strata server profile that does not exist answers `NoServerProfile` and
 /// touches llama.cpp's folder: a llama.cpp file of the same id stays (the failure path).
 #[cfg(test)]

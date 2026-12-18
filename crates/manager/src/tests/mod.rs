@@ -8557,3 +8557,19 @@ fn se4_a_control_character_in_a_llama_entry_value_is_refused() {
         crate::tests::s7m6_strata_shadow_verbs::se4_a_control_character_in_a_llama_entry_value_is_refused_phase,
     );
 }
+
+#[test]
+fn se6_a_control_character_in_a_strata_server_value_is_refused() {
+    isolated(
+        "tests::se6_a_control_character_in_a_strata_server_value_is_refused",
+        crate::manager::service::se6_a_control_character_in_a_strata_server_value_is_refused_e2e,
+    );
+}
+
+#[test]
+fn se6b_a_control_character_in_a_strata_create_name_is_refused() {
+    isolated(
+        "tests::se6b_a_control_character_in_a_strata_create_name_is_refused",
+        crate::manager::service::se6b_a_control_character_in_a_strata_create_name_is_refused_e2e,
+    );
+}
