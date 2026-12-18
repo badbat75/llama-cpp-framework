@@ -797,6 +797,36 @@ where
         ))
     }
 
+    /// `ModelInfoOf` (NB6): `ModelInfo` of the file one engine's form of the profile names, the
+    /// same reply and the same gate.
+    async fn model_info_of(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        engine: String,
+    ) -> Result<ModelInfoRow, Error> {
+        let who = requester_of(&header)?;
+        Ok(model_info_row(
+            self.core(move |m| m.model_info_of(&who, &profile, &engine))
+                .await?,
+        ))
+    }
+
+    /// `ModelInfoOfAs`: [`Self::model_info_of`] asked as a principal the caller vouches for.
+    async fn model_info_of_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        engine: String,
+    ) -> Result<ModelInfoRow, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(model_info_row(
+            self.core(move |m| m.model_info_of(&who, &profile, &engine))
+                .await?,
+        ))
+    }
+
     /// `LinkedFiles`: the files a model profile's section links,
     /// `a(ssastasb)`, the rows of `linked_file_rows`: the role's wire word,
     /// the path, every shard's path, the bytes on disk, the other profiles
@@ -902,7 +932,6 @@ where
         principal: String,
         profile: String,
         build: u32,
-        name: String,
         instance_profile: String,
         mtp: bool,
         vision: bool,
@@ -911,7 +940,6 @@ where
         let request = super::strata_prepare::StrataPrepare {
             profile,
             build,
-            name,
             instance_profile: (!instance_profile.is_empty()).then_some(instance_profile),
             mtp,
             vision,

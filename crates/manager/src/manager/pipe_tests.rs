@@ -3826,6 +3826,30 @@ fn nb5_the_new_verbs_as_forms_act_for_the_principal() {
     assert_eq!(calls(&c), vec![]);
 }
 
+/// NB6 (pipe): the `As` form of `ModelInfoOf` acts for the principal: a member reaches the
+/// core's own check (an unknown engine, judged before any file), a principal outside `pai` is
+/// refused, polkit is never asked.
+#[test]
+fn nb6_model_info_of_as_form_acts_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let ask = |who: &str| json!({"method": "ModelInfoOfAs", "principal": who, "profile": "1111111a", "engine": "vllm"});
+    let (result, replies) = serve(&c, bff(), requests(&[ask("alice"), ask("bob")]));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![
+            error("Invalid", &refusal("unknown-engine", &["vllm"])),
+            error("NotAuthorized", "NotAuthorized"),
+        ]
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        ["alice", "bob"].map(String::from).to_vec()
+    );
+    assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
+    assert_eq!(calls(&c), vec![]);
+}
+
 /// M36a 2: the `ModelInfo` reply gains the MTP heads of the file, a field of the
 /// D-Bus row (its signature changes), so the protocol moves from 22 to 23, then SD107 to 24. Red
 /// today: PROTOCOL is still 22. The older pins of 22 (`s20b2`, `s7m2`, the

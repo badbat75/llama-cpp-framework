@@ -72,7 +72,7 @@
 //! DiscardDownload(s job)
 //! DiscardDownloadAs(s principal, s job)
 //! StrataScanAs(s principal, s profile)  (the JSON text of Strata's scan)
-//! StartStrataPrepareAs(s principal, s profile, u build, s name,
+//! StartStrataPrepareAs(s principal, s profile, u build,
 //!                      s instance_profile, b mtp, b vision) -> s  (the drawn id;
 //!                      the empty instance_profile names no Shadow)
 //! ModelOrigin(s profile) -> (b found, s repo, s tag, s commit, as sidecars)
@@ -442,6 +442,47 @@ fn drawn_id(reply: Message) -> Result<String, ClientError> {
 /// may carry a key's text.
 fn key_reply_refused() -> ClientError {
     ClientError::Other("the manager's CreateApiKey reply is not a key".into())
+}
+
+/// The reply of `ModelInfo` and `ModelInfoOf`, from its bus row.
+fn model_info_reply(row: ModelInfoRow) -> ModelInfoReply {
+    let (model, facts, reason) = row;
+    let (
+        has_info,
+        block_count,
+        moe,
+        expert_count,
+        expert_used,
+        mtp_heads,
+        tensors,
+        tensors_truncated,
+        architecture,
+        architecture_known,
+    ) = facts;
+    let (key, args) = reason;
+    ModelInfoReply {
+        model: (!model.is_empty()).then_some(model),
+        info: has_info.then_some(ModelFacts {
+            mtp_heads,
+            // The bus has no null: the empty name is none, -1 unknown, 0 false, 1 true (LA3).
+            architecture: (!architecture.is_empty()).then_some(architecture),
+            architecture_known: match architecture_known {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
+            block_count,
+            moe,
+            expert_count,
+            expert_used,
+            tensors: tensors
+                .into_iter()
+                .map(|(name, bytes)| TensorRow { name, bytes })
+                .collect(),
+            tensors_truncated,
+        }),
+        reason: (!key.is_empty()).then_some(Reason { key, args }),
+    }
 }
 
 /// The body of `reply`; one that is not `T` is [`ClientError::Other`].
@@ -1264,46 +1305,18 @@ impl ManagerClient for DbusClient {
         // none. The bus has no null and no shape to get wrong: the flags say
         // which half of the reply is there, the way the stream's nulls do,
         // and the manager answers exactly one of the two.
-        let (model, facts, reason): ModelInfoRow = match self.acting() {
+        let row: ModelInfoRow = match self.acting() {
             Some(principal) => body(self.call("ModelInfoAs", &(principal, profile))?)?,
             None => body(self.call("ModelInfo", &(profile,))?)?,
         };
-        let (
-            has_info,
-            block_count,
-            moe,
-            expert_count,
-            expert_used,
-            mtp_heads,
-            tensors,
-            tensors_truncated,
-            architecture,
-            architecture_known,
-        ) = facts;
-        let (key, args) = reason;
-        Ok(ModelInfoReply {
-            model: (!model.is_empty()).then_some(model),
-            info: has_info.then_some(ModelFacts {
-                mtp_heads,
-                // The bus has no null: the empty name is none, -1 unknown, 0 false, 1 true (LA3).
-                architecture: (!architecture.is_empty()).then_some(architecture),
-                architecture_known: match architecture_known {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                },
-                block_count,
-                moe,
-                expert_count,
-                expert_used,
-                tensors: tensors
-                    .into_iter()
-                    .map(|(name, bytes)| TensorRow { name, bytes })
-                    .collect(),
-                tensors_truncated,
-            }),
-            reason: (!key.is_empty()).then_some(Reason { key, args }),
-        })
+        Ok(model_info_reply(row))
+    }
+    fn model_info_of(&self, profile: &str, engine: &str) -> Result<ModelInfoReply, ClientError> {
+        let row: ModelInfoRow = match self.acting() {
+            Some(principal) => body(self.call("ModelInfoOfAs", &(principal, profile, engine))?)?,
+            None => body(self.call("ModelInfoOf", &(profile, engine))?)?,
+        };
+        Ok(model_info_reply(row))
     }
     fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
         // `a(ssastasb)`: the role's wire word, the path, every shard's path,
@@ -1470,7 +1483,6 @@ impl ManagerClient for DbusClient {
         &self,
         profile: &str,
         build: u32,
-        name: &str,
         instance_profile: Option<&str>,
         mtp: bool,
         vision: bool,
@@ -1484,15 +1496,7 @@ impl ManagerClient for DbusClient {
         let instance_profile = instance_profile.unwrap_or_default();
         body(self.call(
             "StartStrataPrepareAs",
-            &(
-                principal,
-                profile,
-                build,
-                name,
-                instance_profile,
-                mtp,
-                vision,
-            ),
+            &(principal, profile, build, instance_profile, mtp, vision),
         )?)
     }
     fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {

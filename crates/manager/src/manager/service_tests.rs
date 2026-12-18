@@ -32588,3 +32588,96 @@ pub(crate) fn nb5_s_a_record_with_an_invalid_name_is_refused_e2e() {
         assert_eq!(t.snapshot(), before, "{name:?}: nothing written");
     }
 }
+
+/// NB6 (e): `ModelInfo` takes an engine and answers the facts of that form's file: a profile on
+/// both engines gives llama.cpp's `model` on one and Strata's `native` on the other; an engine
+/// the profile has no form on is `no-model-profile-named`; an engine the manager does not know
+/// is `unknown-engine`.
+#[cfg(test)]
+pub(crate) fn nb6_e_model_info_takes_an_engine_e2e() {
+    use fakes::{
+        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (llama, strata) = (
+        crate::paths::engine_config_dir(),
+        crate::paths::engine_config_dir_of(Engine::Strata),
+    );
+    for d in [&llama, &strata, &crate::paths::system_config_dir()] {
+        std::fs::create_dir_all(d).expect("folder");
+    }
+    let cwd = crate::launch::instance_current_dir(
+        cfg!(windows),
+        &crate::paths::data_root(),
+        &crate::paths::instance_state_dir(),
+    );
+    let files = cwd.join("files");
+    std::fs::create_dir_all(&files).expect("files dir");
+    let (small, big) = (files.join("small.gguf"), files.join("big.gguf"));
+    write_gguf_kv(
+        &small,
+        "llama",
+        &[("llama.block_count", 7)],
+        &[("blk.0.attn_q.weight", 1 << 20)],
+    );
+    write_gguf_kv(
+        &big,
+        "qwen4exp",
+        &[("qwen4exp.block_count", 40), ("qwen4exp.expert_count", 256)],
+        &[("blk.0.ffn_gate_exps.weight", 1 << 20)],
+    );
+    std::fs::write(
+        llama.join("models.ini"),
+        format!(
+            "[1111111a]\nmodel = {}\n\n[1111111c]\nmodel = {}\n",
+            small.display(),
+            small.display()
+        ),
+    )
+    .expect("pool");
+    std::fs::write(
+        strata.join("models.ini"),
+        format!("[1111111a]\nnative = {}\n", big.display()),
+    )
+    .expect("pool");
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\n\n[1111111c]\ndisplay-name = Gamma\n",
+    )
+    .expect("record");
+    let bff = Caller(":1.9".into());
+    let member = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("alice".into())),
+    };
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true).quietly(true).bff(&bff),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_passwords(FakePasswords::new())
+    .with_log(FakeActionLog::new());
+    let blocks = |profile: &str, engine: &str| {
+        m.model_info_of(&member, profile, engine)
+            .map(|got| got.info.map(|i| i.block_count))
+    };
+    assert_eq!(blocks("1111111a", "llama.cpp"), Ok(Some(7)));
+    assert_eq!(blocks("1111111a", "strata"), Ok(Some(40)));
+    let refusal = |key: &'static str, value: &str| {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key,
+            values: vec![value.to_string()],
+        }))
+    };
+    assert_eq!(
+        blocks("1111111c", "strata"),
+        refusal("no-model-profile-named", "1111111c"),
+        "no form on that engine"
+    );
+    assert_eq!(
+        blocks("1111111a", "vllm"),
+        refusal("unknown-engine", "vllm")
+    );
+}

@@ -175,7 +175,9 @@ today's `models.ini`.
   and PROTOCOL 27 (done; crates/README.md does not list UpdateModelProfile(As) and RemoveModelProfileForm(As)
   yet, nor the pipe's `[[key, value], ...]` pairs: the docs pass at the step's close; coordinator, 2026-12-18: the save verb is `UpdateModelProfile(As)`, since `SetModelProfile`
   is a retired verb an old client may still send; the delete-form refusal is `model-profile-assigned`; the
-  architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine; NB7 the bff document and routes; NB8 the
+  architect renames it in ARCHITECTURE.md ~8223 and ~8313); NB6 the prepare adds a form, `ModelInfo` takes an engine (done: an additive `ModelInfoOf(As)`, `ModelInfo` kept; on a
+  tree with no record the prepare names its new Strata profile after the source's served name; the web UI text of
+  `api-strata-form-exists` comes with NB8); NB7 the bff document and routes; NB8 the
   web UI (designer brief first); NB9 `pai` and macOS (and before the gate goes on: the readers of the engine tags files, service.rs ~2529, 3781, 3793,
   9662, move to the node's model-tags.ini, since the migration removes the engine ones); then the deploy check (every `models@<id>.ini` `same_preset`
   before and after, `run@<id>.json` byte for byte, no "restart pending") and the hand merge.

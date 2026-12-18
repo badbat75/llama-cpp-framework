@@ -88,7 +88,8 @@
 //! {"method":"DiscardDownloadAs","principal":"alice","job":"dl00000001"}
 //! {"method":"StrataScanAs","principal":"alice","profile":"swift"}
 //! {"method":"StartStrataPrepareAs","principal":"alice","profile":"swift","build":0,
-//!  "name":"Swift Qwen4","instance_profile":"strata-ip","mtp":true,"vision":true}
+//!  "instance_profile":"strata-ip","mtp":true,"vision":true}
+//! {"method":"ModelInfoOfAs","principal":"alice","profile":"qwen3","engine":"strata"}
 //! {"method":"ModelOriginAs","principal":"alice","profile":"qwen3"}
 //! ```
 //!
@@ -1462,105 +1463,14 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
     }
     fn model_info(&self, profile: &str) -> Result<ModelInfoReply, ClientError> {
         let v = self.call(self.guarded("ModelInfo", &[("profile", json!(profile))]))?;
-        // Every field read strictly, like the other rows: a page that showed a
-        // half-reply would set its sliders at the wrong end, and a 0 blocks is
-        // what a model with 64 looks like when a field is not there.
-        let bad = || ClientError::Other(v.to_string());
-        let model = match v.get("model") {
-            Some(Value::Null) => None,
-            Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
-            None => return Err(bad()),
-        };
-        // Each of the two an object or null, its key always there, and exactly
-        // one of them: a reply with both says what it read and what it did
-        // not, and one with neither says nothing.
-        let part = |key: &str| -> Result<Option<&Value>, ClientError> {
-            match v.get(key) {
-                None => Err(bad()),
-                Some(Value::Null) => Ok(None),
-                Some(one @ Value::Object(_)) => Ok(Some(one)),
-                Some(_) => Err(bad()),
-            }
-        };
-        let (facts, why) = (part("info")?, part("reason")?);
-        if facts.is_some() == why.is_some() {
-            return Err(bad());
-        }
-        let info = facts
-            .map(|o| -> Result<ModelFacts, ClientError> {
-                let count = |key: &str| o.get(key).and_then(Value::as_u64);
-                // The tensor list the page places weights from: the manager
-                // writes it with every read, so a `tensors` that is not a list
-                // of `{name, bytes}` rows, or a `tensors_truncated` that is not
-                // a bool, is the shape of no manager.
-                let rows = o
-                    .get("tensors")
-                    .and_then(Value::as_array)
-                    .ok_or_else(&bad)?
-                    .iter()
-                    .map(|row| -> Result<TensorRow, ClientError> {
-                        Ok(TensorRow {
-                            name: row
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .ok_or_else(&bad)?
-                                .to_string(),
-                            bytes: row.get("bytes").and_then(Value::as_u64).ok_or_else(&bad)?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                // `mtp_heads` is the newer key: a reply without it reads as no heads.
-                let mtp_heads = count("mtp_heads").unwrap_or(0);
-                match (
-                    count("block_count"),
-                    o.get("moe").and_then(Value::as_bool),
-                    count("expert_count"),
-                    count("expert_used"),
-                    o.get("tensors_truncated").and_then(Value::as_bool),
-                ) {
-                    (
-                        Some(block_count),
-                        Some(moe),
-                        Some(expert_count),
-                        Some(expert_used),
-                        Some(tensors_truncated),
-                    ) => Ok(ModelFacts {
-                        mtp_heads,
-                        // The newer keys: a reply without them reads as none (LA3).
-                        architecture: o
-                            .get("architecture")
-                            .and_then(Value::as_str)
-                            .map(str::to_string),
-                        architecture_known: o.get("architecture_known").and_then(Value::as_bool),
-                        block_count,
-                        moe,
-                        expert_count,
-                        expert_used,
-                        tensors: rows,
-                        tensors_truncated,
-                    }),
-                    _ => Err(bad()),
-                }
-            })
-            .transpose()?;
-        let reason = why
-            .map(|o| -> Result<Reason, ClientError> {
-                let key = o.get("key").and_then(Value::as_str).ok_or_else(&bad)?;
-                let args = o.get("args").and_then(Value::as_array).ok_or_else(&bad)?;
-                Ok(Reason {
-                    key: key.to_string(),
-                    args: args
-                        .iter()
-                        .map(|a| a.as_str().map(str::to_string).ok_or_else(&bad))
-                        .collect::<Result<Vec<_>, _>>()?,
-                })
-            })
-            .transpose()?;
-        Ok(ModelInfoReply {
-            model,
-            info,
-            reason,
-        })
+        model_info_reply(v)
+    }
+    fn model_info_of(&self, profile: &str, engine: &str) -> Result<ModelInfoReply, ClientError> {
+        let v = self.call(self.guarded(
+            "ModelInfoOf",
+            &[("profile", json!(profile)), ("engine", json!(engine))],
+        ))?;
+        model_info_reply(v)
     }
     fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
         let v = self.call(self.guarded("LinkedFiles", &[("profile", json!(profile))]))?;
@@ -1637,7 +1547,6 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         &self,
         profile: &str,
         build: u32,
-        name: &str,
         instance_profile: Option<&str>,
         mtp: bool,
         vision: bool,
@@ -1653,7 +1562,6 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             "principal": principal,
             "profile": profile,
             "build": build,
-            "name": name,
             "instance_profile": instance_profile,
             "mtp": mtp,
             "vision": vision,
@@ -1831,6 +1739,109 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             error,
         })
     }
+}
+
+/// The reply of `ModelInfo` and `ModelInfoOf`, read strictly.
+fn model_info_reply(v: Value) -> Result<ModelInfoReply, ClientError> {
+    // Every field read strictly, like the other rows: a page that showed a
+    // half-reply would set its sliders at the wrong end, and a 0 blocks is
+    // what a model with 64 looks like when a field is not there.
+    let bad = || ClientError::Other(v.to_string());
+    let model = match v.get("model") {
+        Some(Value::Null) => None,
+        Some(one) => Some(one.as_str().ok_or_else(&bad)?.to_string()),
+        None => return Err(bad()),
+    };
+    // Each of the two an object or null, its key always there, and exactly
+    // one of them: a reply with both says what it read and what it did
+    // not, and one with neither says nothing.
+    let part = |key: &str| -> Result<Option<&Value>, ClientError> {
+        match v.get(key) {
+            None => Err(bad()),
+            Some(Value::Null) => Ok(None),
+            Some(one @ Value::Object(_)) => Ok(Some(one)),
+            Some(_) => Err(bad()),
+        }
+    };
+    let (facts, why) = (part("info")?, part("reason")?);
+    if facts.is_some() == why.is_some() {
+        return Err(bad());
+    }
+    let info = facts
+        .map(|o| -> Result<ModelFacts, ClientError> {
+            let count = |key: &str| o.get(key).and_then(Value::as_u64);
+            // The tensor list the page places weights from: the manager
+            // writes it with every read, so a `tensors` that is not a list
+            // of `{name, bytes}` rows, or a `tensors_truncated` that is not
+            // a bool, is the shape of no manager.
+            let rows = o
+                .get("tensors")
+                .and_then(Value::as_array)
+                .ok_or_else(&bad)?
+                .iter()
+                .map(|row| -> Result<TensorRow, ClientError> {
+                    Ok(TensorRow {
+                        name: row
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .ok_or_else(&bad)?
+                            .to_string(),
+                        bytes: row.get("bytes").and_then(Value::as_u64).ok_or_else(&bad)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            // `mtp_heads` is the newer key: a reply without it reads as no heads.
+            let mtp_heads = count("mtp_heads").unwrap_or(0);
+            match (
+                count("block_count"),
+                o.get("moe").and_then(Value::as_bool),
+                count("expert_count"),
+                count("expert_used"),
+                o.get("tensors_truncated").and_then(Value::as_bool),
+            ) {
+                (
+                    Some(block_count),
+                    Some(moe),
+                    Some(expert_count),
+                    Some(expert_used),
+                    Some(tensors_truncated),
+                ) => Ok(ModelFacts {
+                    mtp_heads,
+                    // The newer keys: a reply without them reads as none (LA3).
+                    architecture: o
+                        .get("architecture")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    architecture_known: o.get("architecture_known").and_then(Value::as_bool),
+                    block_count,
+                    moe,
+                    expert_count,
+                    expert_used,
+                    tensors: rows,
+                    tensors_truncated,
+                }),
+                _ => Err(bad()),
+            }
+        })
+        .transpose()?;
+    let reason = why
+        .map(|o| -> Result<Reason, ClientError> {
+            let key = o.get("key").and_then(Value::as_str).ok_or_else(&bad)?;
+            let args = o.get("args").and_then(Value::as_array).ok_or_else(&bad)?;
+            Ok(Reason {
+                key: key.to_string(),
+                args: args
+                    .iter()
+                    .map(|a| a.as_str().map(str::to_string).ok_or_else(&bad))
+                    .collect::<Result<Vec<_>, _>>()?,
+            })
+        })
+        .transpose()?;
+    Ok(ModelInfoReply {
+        model,
+        info,
+        reason,
+    })
 }
 
 /// One row of a `LinkedFiles` reply, as the stream answers it: the role's wire

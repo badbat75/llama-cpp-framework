@@ -100,8 +100,9 @@ async fn scan_profile(
     }
 }
 
-/// `POST /api/strata/prepare` `{"profile", "build", "name", "mtp", "vision", "instanceProfile"?}`: starts the
-/// prepare of build `build` of the scan of `profile` as a download job named `name`, as the signed-in user.
+/// `POST /api/strata/prepare` `{"profile", "build", "mtp", "vision", "instanceProfile"?}`: starts the
+/// prepare of build `build` of the scan of `profile`, as the signed-in user. A `name` is still accepted
+/// (an earlier web UI sends one) and ignored: the model is named after the profile (NB6).
 /// The answer is 202 `{"job"}`. A body that is not that shape is 400 `downloads-malformed`, the manager not
 /// asked.
 async fn start_prepare(
@@ -136,7 +137,6 @@ async fn start_prepare(
         let job = client.start_strata_prepare(
             &request.profile,
             request.build,
-            &request.name,
             request.instance_profile.as_deref(),
             request.mtp,
             request.vision,
@@ -159,12 +159,12 @@ async fn start_prepare(
 }
 
 /// A prepare's request, shaped: the keys of [`prepare_request`] and no other, the profile a generated id, the
-/// build a whole number, the name non-empty text without control characters, the flags booleans, and the
-/// instance profile, when given, the same text.
+/// build a whole number, the flags booleans, and the instance profile, when given, non-empty text without
+/// control characters. A `name` is allowed, checked as before when given (non-empty text without
+/// control characters) and not used.
 struct PrepareRequest {
     profile: String,
     build: u32,
-    name: String,
     instance_profile: Option<String>,
     mtp: bool,
     vision: bool,
@@ -190,6 +190,9 @@ fn prepare_request(body: &Value) -> Option<PrepareRequest> {
             .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
             .map(str::to_string)
     };
+    if object.contains_key("name") {
+        text("name")?;
+    }
     let profile = object
         .get("profile")?
         .as_str()
@@ -203,7 +206,6 @@ fn prepare_request(body: &Value) -> Option<PrepareRequest> {
     Some(PrepareRequest {
         profile,
         build,
-        name: text("name")?,
         instance_profile,
         mtp: object.get("mtp")?.as_bool()?,
         vision: object.get("vision")?.as_bool()?,

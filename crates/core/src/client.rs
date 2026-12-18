@@ -1485,6 +1485,14 @@ pub trait ManagerClient {
             "this transport of the manager has no RemoveModelProfileForm".into(),
         ))
     }
+    /// `ModelInfo` of one form (NB6): the layer facts of the file the profile's form on `engine`
+    /// names (llama.cpp's `model`, Strata's `native`). The default answers [`ClientError::Other`].
+    fn model_info_of(&self, profile: &str, engine: &str) -> Result<ModelInfoReply, ClientError> {
+        let _ = (profile, engine);
+        Err(ClientError::Other(
+            "this transport of the manager has no ModelInfoOf".into(),
+        ))
+    }
     /// Sets the name of instance profile `profile` (N4). The default answers
     /// [`ClientError::Other`].
     fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
@@ -1695,12 +1703,11 @@ pub trait ManagerClient {
         &self,
         profile: &str,
         build: u32,
-        name: &str,
         instance_profile: Option<&str>,
         mtp: bool,
         vision: bool,
     ) -> Result<String, ClientError> {
-        let _ = (profile, build, name, instance_profile, mtp, vision);
+        let _ = (profile, build, instance_profile, mtp, vision);
         Err(ClientError::Other(
             "this transport of the manager has no StartStrataPrepareAs".into(),
         ))

@@ -134,14 +134,13 @@ impl ManagerClient for FakeManager {
         &self,
         profile: &str,
         build: u32,
-        name: &str,
         instance_profile: Option<&str>,
         mtp: bool,
         vision: bool,
     ) -> Result<String, ClientError> {
         std::thread::sleep(self.fixture.delay);
         self.record(format!(
-            "strata_prepare profile={profile} build={build} name={name} instance={} mtp={mtp} vision={vision}",
+            "strata_prepare profile={profile} build={build} instance={} mtp={mtp} vision={vision}",
             instance_profile.unwrap_or("none")
         ));
         self.fixture.prepare.clone()
@@ -544,9 +543,9 @@ async fn a_prepare_answers_202_with_the_job_and_asks_the_manager_as_the_user() {
     assert_eq!(
         app.calls(),
         vec![
-            "strata_prepare profile=1ffa699d build=0 name=qwen-strata instance=strata-inst mtp=false vision=true"
+            "strata_prepare profile=1ffa699d build=0 instance=strata-inst mtp=false vision=true"
                 .to_string(),
-            "strata_prepare profile=1ffa699d build=1 name=qwen-plain instance=none mtp=true vision=false"
+            "strata_prepare profile=1ffa699d build=1 instance=none mtp=true vision=false"
                 .to_string(),
         ]
     );

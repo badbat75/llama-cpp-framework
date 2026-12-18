@@ -5664,3 +5664,31 @@ pub(crate) fn nb5_q_the_pipe_update_keeps_the_sent_form_order_e2e() {
         "the form in the order sent"
     );
 }
+
+/// NB6 (e): `ModelInfo` of one form over one transport: each form of `1111111a` names a file
+/// that is missing (so both answer `model-info-missing`), an engine with no form is refused.
+pub(crate) fn nb6_model_info_over(client: &dyn ManagerClient) {
+    let reason = |engine: &str| {
+        client
+            .model_info_of("1111111a", engine)
+            .expect("an answer")
+            .reason
+            .map(|r| r.key)
+    };
+    assert_eq!(reason("strata").as_deref(), Some("model-info-missing"));
+    assert_eq!(reason("llama.cpp").as_deref(), Some("model-info-missing"));
+    assert!(matches!(
+        client.model_info_of("1111111z", "strata"),
+        Err(ClientError::Invalid(r)) if r.key == "no-model-profile-named"
+    ));
+}
+
+/// NB6 (e), over the stream.
+pub(crate) fn nb6_pipe_model_info_takes_an_engine_e2e() {
+    let _dir = nb5_migrated_tree();
+    let c = core(true, &[]);
+    let alice = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let (server, client) = connect(&c, &alice);
+    nb6_model_info_over(&client);
+    hang_up(server, client);
+}

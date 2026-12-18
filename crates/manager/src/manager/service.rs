@@ -8889,6 +8889,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         )
     }
 
+    /// NB6: `model_info` of the form `profile` has on `engine`: llama.cpp's `model`, Strata's
+    /// `native`. An engine the manager does not know is `unknown-engine`; one the profile has no
+    /// form on is `no-model-profile-named`.
+    pub fn model_info_of(
+        &self,
+        who: &Requester,
+        profile: &str,
+        engine: &str,
+    ) -> Result<pai_core::client::ModelInfoReply, ManagerError> {
+        self.authorize_quietly(who, Action::Control)?;
+        let engine_id =
+            Engine::from_name(engine).ok_or_else(|| one_value_refusal("unknown-engine", engine))?;
+        self.model_info_in(profile, Some(engine_id))
+    }
+
     /// L1 of "Layers, MoE and tensor placement on the web model profile page"
     /// (ARCHITECTURE.md (1)): the layer facts of ONE saved model profile, by
     /// its id. The gate is the gate of reading `models.ini`
@@ -8916,8 +8931,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: &Requester,
         profile: &str,
     ) -> Result<pai_core::client::ModelInfoReply, ManagerError> {
-        use pai_core::client::{ModelInfoReply, Reason};
         self.authorize_quietly(who, Action::Control)?;
+        self.model_info_in(profile, None)
+    }
+
+    /// [`Self::model_info`], looking only at the form on `only` when it is given.
+    fn model_info_in(
+        &self,
+        profile: &str,
+        only: Option<Engine>,
+    ) -> Result<pai_core::client::ModelInfoReply, ManagerError> {
+        use pai_core::client::{ModelInfoReply, Reason};
         let reason = |key: &str, args: Vec<String>| ModelInfoReply {
             model: None,
             info: None,
@@ -8939,10 +8963,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let disabled = named("models.ini.disabled");
         let llama_found = profile_section(&enabled, profile)
             .map(|s| (enabled.as_slice(), s))
-            .or_else(|| profile_section(&disabled, profile).map(|s| (disabled.as_slice(), s)));
+            .or_else(|| profile_section(&disabled, profile).map(|s| (disabled.as_slice(), s)))
+            .filter(|_| only != Some(Engine::Strata));
         // A Strata profile's file is its own `native`, used only when absolute;
         // no `[*]` cascade and no fetch keys on that side.
-        if llama_found.is_none() {
+        if llama_found.is_none() && only != Some(Engine::LlamaCpp) {
             let strata_sections: Vec<pai_core::ini::Section> =
                 std::fs::read_to_string(self.engine_dir(Engine::Strata).join("models.ini"))
                     .map(|text| pai_core::ini::parse_sections(&models_view(Engine::Strata, &text)))
@@ -10636,7 +10661,7 @@ fn create_source_shape(from: &str, values: &[(String, String)]) -> bool {
 /// character, white space, `=`, `[`, `]`, `;` or `#` is no key of the INI: it
 /// forges a line, a comment marker or a whole section, out of the reach of the
 /// name, id and source checks. It names the key, as a bad value does.
-fn create_key_text(key: &str) -> Result<(), pai_core::checks::Refusal> {
+pub(super) fn create_key_text(key: &str) -> Result<(), pai_core::checks::Refusal> {
     if key.is_empty()
         || key.chars().any(|c| {
             c.is_control() || c.is_whitespace() || matches!(c, '=' | '[' | ']' | ';' | '#')
@@ -11408,7 +11433,7 @@ pub(super) fn read_models_form_of(
 
 /// The model profile record (`model-profiles.ini`, NB3): empty when the file is missing, or
 /// unreadable (logged once), so a node with no record reads its pools as they are.
-fn model_record() -> String {
+pub(super) fn model_record() -> String {
     static LOGGED: std::sync::Once = std::sync::Once::new();
     let path = crate::paths::model_profiles_ini();
     match std::fs::read_to_string(&path) {

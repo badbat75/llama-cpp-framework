@@ -2242,6 +2242,103 @@ fn nb5_s_a_record_with_an_invalid_name_is_refused_e2e() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn nb6_a_a_prepare_adds_the_strata_form_to_the_same_profile() {
+    // ── NB6: the prepare adds a form to the same profile ────────────────
+    isolated(
+        "tests::nb6_a_a_prepare_adds_the_strata_form_to_the_same_profile",
+        s8d3_strata_prepare::nb6_a_a_prepare_adds_the_strata_form_to_the_same_profile,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_b_a_profile_with_a_strata_form_is_refused() {
+    // ── NB6: the prepare adds a form to the same profile ────────────────
+    isolated(
+        "tests::nb6_b_a_profile_with_a_strata_form_is_refused",
+        s8d3_strata_prepare::nb6_b_a_profile_with_a_strata_form_is_refused,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_c_a_neutral_value_strata_refuses_is_refused_before_the_job() {
+    // ── NB6: the prepare adds a form to the same profile ────────────────
+    isolated(
+        "tests::nb6_c_a_neutral_value_strata_refuses_is_refused_before_the_job",
+        s8d3_strata_prepare::nb6_c_a_neutral_value_strata_refuses_is_refused_before_the_job,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_f_the_source_deleted_during_the_job_writes_nothing() {
+    isolated(
+        "tests::nb6_f_the_source_deleted_during_the_job_writes_nothing",
+        s8d3_strata_prepare::nb6_f_the_source_deleted_during_the_job_writes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_g_a_value_strata_refuses_during_the_job_writes_nothing() {
+    isolated(
+        "tests::nb6_g_a_value_strata_refuses_during_the_job_writes_nothing",
+        s8d3_strata_prepare::nb6_g_a_value_strata_refuses_during_the_job_writes_nothing,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_d_the_pipe_prepare_takes_no_name() {
+    // ── NB6: the prepare adds a form to the same profile ────────────────
+    isolated(
+        "tests::nb6_d_the_pipe_prepare_takes_no_name",
+        s8d3_strata_prepare::nb6_d_the_pipe_prepare_takes_no_name,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nb6_d_the_bus_prepare_takes_no_name() {
+    // ── NB6: the prepare adds a form to the same profile ────────────────
+    isolated(
+        "tests::nb6_d_the_bus_prepare_takes_no_name",
+        s8d3_strata_prepare::nb6_d_the_bus_prepare_takes_no_name,
+    );
+}
+
+#[test]
+fn nb6_e_model_info_takes_an_engine_e2e() {
+    // ── NB6: ModelInfo by engine ────────────────────────────────────────
+    isolated(
+        "tests::nb6_e_model_info_takes_an_engine_e2e",
+        crate::manager::service::nb6_e_model_info_takes_an_engine_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn nb6_pipe_model_info_takes_an_engine_e2e() {
+    // ── NB6: ModelInfo by engine over the stream ────────────────────────
+    isolated(
+        "tests::nb6_pipe_model_info_takes_an_engine_e2e",
+        pipe_client::nb6_pipe_model_info_takes_an_engine_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nb6_dbus_model_info_takes_an_engine_e2e() {
+    // ── NB6: ModelInfo by engine over the bus ───────────────────────────
+    isolated(
+        "tests::nb6_dbus_model_info_takes_an_engine_e2e",
+        dbus_client::nb6_dbus_model_info_takes_an_engine_e2e,
+    );
+}
+
 #[test]
 fn n4_profile_names_e2e() {
     // ── N4: the display names of every profile, read quietly ─────────────
@@ -8008,14 +8105,6 @@ fn s8d3_16_an_unknown_instance_profile_is_refused_before_any_job() {
 }
 
 #[cfg(unix)]
-#[test]
-fn s8d3_17_a_taken_model_profile_name_is_refused_before_any_job() {
-    isolated(
-        "tests::s8d3_17_a_taken_model_profile_name_is_refused_before_any_job",
-        s8d3_strata_prepare::s8d3_17_a_taken_model_profile_name_is_refused_before_any_job,
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {

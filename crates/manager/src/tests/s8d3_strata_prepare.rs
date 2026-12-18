@@ -41,7 +41,9 @@ const SHELL_OWN: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 /// The llama.cpp model profile the prepare starts from, the Strata pool's profile the name refuses,
 /// and the instance profile the Shadow goes to.
 const PROFILE: &str = "swift";
-const NAME: &str = "swift-qwen4";
+/// The name the fixture's llama.cpp profile is served under: a prepare names the new Strata
+/// profile and its Shadow after it (NB6: no name is chosen).
+const SERVED: &str = "Swift";
 const TAKEN: &str = "strata-only";
 const IP: &str = "strata-ip";
 /// The step and the progress the fake prints first, the done line that names the run config.
@@ -485,7 +487,7 @@ pub(crate) fn s8d3_1_a_run_config_naming_passwd_fails_and_writes_nothing() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -522,7 +524,7 @@ pub(crate) fn s8d3_2_a_done_with_no_run_config_fails_and_writes_nothing() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -545,9 +547,9 @@ pub(crate) fn s8d3_3_a_second_prepare_while_one_runs_is_download_busy() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let first = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the first prepare starts");
-    let second = alice.start_strata_prepare(PROFILE, 0, "second-one", None, true, true);
+    let second = alice.start_strata_prepare(PROFILE, 0, None, true, true);
     assert_eq!(
         key_of(second),
         "download-busy",
@@ -568,7 +570,7 @@ pub(crate) fn s8d3_4_a_download_while_a_prepare_runs_is_download_busy() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     let download = alice.start_download("org/repo", "model.gguf", &[], "llama-one");
     assert_eq!(
@@ -592,7 +594,7 @@ pub(crate) fn s8d3_5_a_prepare_while_a_download_runs_is_download_busy() {
     alice
         .start_download("org/repo", "model.gguf", &[], "llama-one")
         .expect("the download starts");
-    let prepare = alice.start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true);
+    let prepare = alice.start_strata_prepare(PROFILE, 0, Some(IP), true, true);
     assert_eq!(
         key_of(prepare),
         "download-busy",
@@ -611,7 +613,7 @@ pub(crate) fn s8d3_6_the_child_is_the_terminal_python_on_setup_in_the_terminal_f
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let run = only_run(&fx);
@@ -646,7 +648,7 @@ pub(crate) fn s8d3_7_the_options_are_the_install_options_of_the_build() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let run = only_run(&fx);
@@ -693,7 +695,7 @@ pub(crate) fn s8d3_8_the_child_sees_the_job_folder_as_its_install_dir() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let run = only_run(&fx);
@@ -746,7 +748,7 @@ pub(crate) fn s8d3_9_the_job_folder_is_0700_while_the_child_runs() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let run = only_run(&fx);
@@ -765,7 +767,7 @@ pub(crate) fn s8d3_10_the_job_folder_is_gone_after_done() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -793,7 +795,7 @@ pub(crate) fn s8d3_11_the_job_folder_is_gone_after_a_failure() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -821,7 +823,7 @@ pub(crate) fn s8d3_12_a_nonzero_exit_writes_nothing() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Failed, "the exit code is the verdict");
@@ -868,9 +870,9 @@ fn start_once(fx: &Fixture, child: Child) -> (Arc<Core>, Result<String, ClientEr
     terminal(fx, &child);
     let core = core();
     let (_server, bff) = serve_pipe(&core, BFF);
-    let started =
-        bff.acting_for("alice")
-            .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true);
+    let started = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true);
     (core, started)
 }
 
@@ -974,7 +976,7 @@ pub(crate) fn s8d3_31_an_empty_instance_profile_over_the_pipe_is_no_shadow() {
     let before = pools(&fx).1;
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(""), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(""), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -1006,7 +1008,7 @@ pub(crate) fn s8d3_32_a_failed_shadow_write_leaves_no_model_profile() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -1041,7 +1043,7 @@ pub(crate) fn nb3_d1_a_failed_shadow_write_rolls_back_the_form_not_the_view() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -1103,7 +1105,7 @@ pub(crate) fn s8d3_32b_a_failed_shadow_write_and_a_failed_restore_fail_as_a_roll
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     stop.store(true, Ordering::SeqCst);
@@ -1137,7 +1139,7 @@ pub(crate) fn s8d3_33_a_non_member_is_refused_before_the_request_is_judged() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let bob = bff.acting_for("bob");
     assert_eq!(
-        bob.start_strata_prepare("ghost", 7, TAKEN, Some("no-such"), true, true),
+        bob.start_strata_prepare("ghost", 7, Some("no-such"), true, true),
         Err(ClientError::NotAuthorized),
         "the caller is refused first"
     );
@@ -1153,7 +1155,7 @@ pub(crate) fn s8d3_34_dbus_a_non_member_is_not_authorized() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let bob = bff.acting_for("bob");
     assert_eq!(
-        bob.start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true),
+        bob.start_strata_prepare(PROFILE, 0, Some(IP), true, true),
         Err(ClientError::NotAuthorized),
         "bob is no member of `pai`"
     );
@@ -1173,7 +1175,7 @@ pub(crate) fn s8d3_14_a_non_member_is_not_authorized() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let bob = bff.acting_for("bob");
     assert_eq!(
-        bob.start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true),
+        bob.start_strata_prepare(PROFILE, 0, Some(IP), true, true),
         Err(ClientError::NotAuthorized),
         "bob is no member of `pai`"
     );
@@ -1191,9 +1193,9 @@ pub(crate) fn s8d3_15_an_unknown_build_is_refused_before_any_job() {
     terminal(&fx, &Child::good(&good_run_config(&fx)));
     let core = core();
     let (_server, bff) = serve_pipe(&core, BFF);
-    let refused =
-        bff.acting_for("alice")
-            .start_strata_prepare(PROFILE, 7, NAME, Some(IP), true, true);
+    let refused = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 7, Some(IP), true, true);
     assert_eq!(
         key_of(refused),
         "strata-build-unknown",
@@ -1215,7 +1217,7 @@ pub(crate) fn s8d3_16_an_unknown_instance_profile_is_refused_before_any_job() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let refused =
         bff.acting_for("alice")
-            .start_strata_prepare(PROFILE, 0, NAME, Some("no-such"), true, true);
+            .start_strata_prepare(PROFILE, 0, Some("no-such"), true, true);
     assert_eq!(key_of(refused), "strata-instance-profile-unknown");
     assert!(core
         .downloads(&Caller(BFF.into()))
@@ -1238,7 +1240,7 @@ pub(crate) fn s8d3_16b_the_star_section_is_no_profile_to_prepare() {
     let core = core();
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
-    let refused = alice.start_strata_prepare("*", 0, NAME, Some(IP), true, true);
+    let refused = alice.start_strata_prepare("*", 0, Some(IP), true, true);
     assert_eq!(
         key_of(refused),
         "no-model-profile-named",
@@ -1250,25 +1252,8 @@ pub(crate) fn s8d3_16b_the_star_section_is_no_profile_to_prepare() {
         .is_empty());
     assert!(runs(&fx).is_empty(), "no child is started");
     alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("control: the same request for swift starts");
-}
-
-/// S8d3.17: a name Strata's pool already holds is refused before any job.
-#[cfg(unix)]
-pub(crate) fn s8d3_17_a_taken_model_profile_name_is_refused_before_any_job() {
-    let fx = setup();
-    terminal(&fx, &Child::good(&good_run_config(&fx)));
-    let core = core();
-    let (_server, bff) = serve_pipe(&core, BFF);
-    let refused =
-        bff.acting_for("alice")
-            .start_strata_prepare(PROFILE, 0, TAKEN, Some(IP), true, true);
-    assert_eq!(key_of(refused), "model-profile-name-taken");
-    assert!(core
-        .downloads(&Caller(BFF.into()))
-        .expect("the list")
-        .is_empty());
 }
 
 /// S8d3.18: a done with a run config writes the Strata model profile and its Shadow, and the row
@@ -1281,7 +1266,7 @@ pub(crate) fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1313,7 +1298,8 @@ pub(crate) fn s8d3_18_a_done_writes_the_profile_and_the_shadow() {
         .expect("the new Strata model profile");
     assert_eq!(
         profile.keys.get("display-name").map(String::as_str),
-        Some(NAME)
+        Some(SERVED),
+        "NB6: no name is chosen: the new Strata profile is named after the profile it prepares from"
     );
     assert_eq!(
         profile
@@ -1359,7 +1345,7 @@ pub(crate) fn s8d3_19_progress_and_the_step_reach_the_row() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = wait_for(&core, &job, "the progress", |row| row.done == 5);
     assert_eq!(row.total, 10, "the progress's total");
@@ -1402,7 +1388,7 @@ pub(crate) fn s8d3_20_a_new_shadow_is_off_while_one_is_on() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1499,7 +1485,7 @@ pub(crate) fn s8d3_22_dbus_start_strata_prepare_starts_a_job() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
     assert_eq!(row.state, DownloadState::Done, "the job ends in a profile");
@@ -1517,7 +1503,7 @@ pub(crate) fn s8d3_23_dbus_row_names_engine_and_phase() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.phase.is_some());
     assert_eq!(row.engine, "strata", "the row names its engine");
@@ -1539,7 +1525,7 @@ pub(crate) fn s8d3_24_dbus_row_names_the_shadow() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
     let id = row.profile.expect("the profile");
@@ -1574,7 +1560,7 @@ pub(crate) fn s8d3_25_missing_required_files_are_refused_before_any_job() {
         std::fs::write(fx.opt().join("hip").join("answer.json"), missing).expect("the answer");
         let refused =
             bff.acting_for("alice")
-                .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true);
+                .start_strata_prepare(PROFILE, 0, Some(IP), true, true);
         assert_eq!(
             key_of(refused),
             "strata-files-missing",
@@ -1613,7 +1599,7 @@ pub(crate) fn s8d3_26_an_idle_prepare_fails_and_frees_the_node() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     let row = settle(&core, &job);
     assert_eq!(
@@ -1642,7 +1628,7 @@ pub(crate) fn s8d3_35_a_failed_profile_write_writes_no_shadow() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(
@@ -1666,7 +1652,7 @@ pub(crate) fn s8d8a_1_a_failed_prepare_row_names_its_source() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Failed, "the exit code is the verdict");
@@ -1686,7 +1672,7 @@ pub(crate) fn s8d8a_2_a_done_prepare_row_names_its_source() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1706,7 +1692,7 @@ pub(crate) fn s8d8a_3_pipe_row_carries_the_source() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let rows = bff
@@ -1733,7 +1719,7 @@ pub(crate) fn s8d8a_4_dbus_row_carries_the_source() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
     assert_eq!(
@@ -1753,7 +1739,7 @@ pub(crate) fn s8d8a_6_a_source_in_another_case_is_stored_canonical() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(&PROFILE.to_uppercase(), 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(&PROFILE.to_uppercase(), 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1775,7 +1761,7 @@ pub(crate) fn sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_na
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1787,12 +1773,12 @@ pub(crate) fn sd107_1_the_row_names_the_shadow_and_the_shadow_carries_the_job_na
         .expect("the Shadow of the instance profile");
     assert_eq!(
         shadow.keys.get("display-name").map(String::as_str),
-        Some(NAME),
+        Some(SERVED),
         "SD107: the Shadow is named by the job's name, not by the drawn id"
     );
     assert_eq!(
         row.shadow_name.as_deref(),
-        Some(NAME),
+        Some(SERVED),
         "SD107: the row names the Shadow it added"
     );
 }
@@ -1806,7 +1792,7 @@ pub(crate) fn sd107_2_a_row_with_no_shadow_has_no_shadow_name() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, None, true, true)
+        .start_strata_prepare(PROFILE, 0, None, true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1823,14 +1809,14 @@ pub(crate) fn sd107_3_the_pipe_client_reads_the_shadow_name() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     settle(&core, &job);
     let rows = alice.downloads().expect("the pipe client's downloads");
     let row = rows.into_iter().find(|r| r.job == job).expect("the row");
     assert_eq!(
         row.shadow_name.as_deref(),
-        Some(NAME),
+        Some(SERVED),
         "SD107: the pipe client carries the Shadow's name"
     );
 }
@@ -1844,18 +1830,18 @@ pub(crate) fn sd107_4_the_dbus_client_reads_the_shadow_name() {
     let (_server, bff) = serve_dbus(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("StartStrataPrepareAs as alice");
     let row = dbus_row(&bff, &job, |r| r.state != DownloadState::Running);
     assert_eq!(
         row.shadow_name.as_deref(),
-        Some(NAME),
+        Some(SERVED),
         "SD107: the D-Bus client carries the Shadow's name"
     );
 }
 
 /// Seeds Strata's pool and instance profile with Shadows of the model `old` named `names`, each
-/// a section `[<IP>/e<n>]`, then prepares `NAME` into `IP` and answers the written Shadow's
+/// a section `[<IP>/e<n>]`, then prepares `SERVED` into `IP` and answers the written Shadow's
 /// `display-name` and the row's `shadow_name`.
 #[cfg(unix)]
 fn prepare_beside_shadows_named(
@@ -1888,7 +1874,7 @@ fn prepare_over_instance_profiles(
     let (_server, bff) = serve_pipe(&core, BFF);
     let job = bff
         .acting_for("alice")
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the start is accepted");
     let row = settle(&core, &job);
     assert_eq!(row.state, JobState::Done, "the job is done");
@@ -1910,8 +1896,8 @@ fn prepare_over_instance_profiles(
 /// `<name>_cp01` on the written Shadow and on the row.
 #[cfg(unix)]
 pub(crate) fn sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix() {
-    let (written, named, _) = prepare_beside_shadows_named(&[NAME.to_string()]);
-    let want = format!("{NAME}_cp01");
+    let (written, named, _) = prepare_beside_shadows_named(&[SERVED.to_string()]);
+    let want = format!("{SERVED}_cp01");
     assert_eq!(
         written.as_deref(),
         Some(want.as_str()),
@@ -1928,7 +1914,7 @@ pub(crate) fn sd107_5_a_taken_shadow_name_gives_the_first_free_cp_suffix() {
 /// drawn id, and the row names it; the job does not fail.
 #[cfg(unix)]
 pub(crate) fn sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id() {
-    let names: Vec<String> = pai_core::instance_profiles::shadow_name_candidates(NAME).collect();
+    let names: Vec<String> = pai_core::instance_profiles::shadow_name_candidates(SERVED).collect();
     assert_eq!(names.len(), 100, "SD107 control: the hundred candidates");
     let (written, named, (model_id, shadow_id)) = prepare_beside_shadows_named(&names);
     assert_ne!(shadow_id, model_id, "the Shadow has its own id");
@@ -1949,8 +1935,8 @@ pub(crate) fn sd107_6_all_hundred_names_taken_falls_back_to_the_drawn_id() {
 /// looked up.
 #[cfg(unix)]
 pub(crate) fn sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix() {
-    let (written, named, _) = prepare_beside_shadows_named(&[NAME.to_uppercase()]);
-    let want = format!("{NAME}_cp01");
+    let (written, named, _) = prepare_beside_shadows_named(&[SERVED.to_uppercase()]);
+    let want = format!("{SERVED}_cp01");
     assert_eq!(
         written.as_deref(),
         Some(want.as_str()),
@@ -1967,9 +1953,9 @@ pub(crate) fn sd107_7_a_name_taken_in_another_case_gives_the_cp_suffix() {
 /// counts as taken too (`profile_shadow_names`: the entries' ids, their originals and the names).
 #[cfg(unix)]
 pub(crate) fn sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix() {
-    let pool = format!("[{IP}]\n[{IP}/{NAME}]\nsame-as = old\nenabled = false\n");
+    let pool = format!("[{IP}]\n[{IP}/{SERVED}]\nsame-as = old\nenabled = false\n");
     let (written, named, _) = prepare_over_instance_profiles(&pool);
-    let want = format!("{NAME}_cp01");
+    let want = format!("{SERVED}_cp01");
     assert_eq!(
         written.as_deref(),
         Some(want.as_str()),
@@ -1980,4 +1966,278 @@ pub(crate) fn sd107_8_a_name_held_as_an_entry_id_gives_the_cp_suffix() {
         Some(want.as_str()),
         "SD107: the row's name"
     );
+}
+
+// ── NB6: the prepare adds a Strata form to the same model profile ───────
+
+/// A migrated tree over the fixture: the forms hold no name and no neutral key, the record holds
+/// them. `swift` is a llama.cpp-only profile with sampling in the record.
+#[cfg(unix)]
+fn nb6_migrate(fx: &Fixture, swift_record: &str) -> String {
+    let llama = crate::paths::engine_config_dir().join("models.ini");
+    let swift = fx.models().join("swift").join("swift.gguf");
+    std::fs::write(&llama, format!("[swift]\nmodel = {}\n", swift.display())).expect("pool");
+    std::fs::write(fx.strata_dir().join("models.ini"), format!("[{TAKEN}]\n")).expect("pool");
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let record = format!(
+        "[swift]\ndisplay-name = Swift\n{swift_record}\n[{TAKEN}]\ndisplay-name = {TAKEN}\n"
+    );
+    std::fs::write(crate::paths::model_profiles_ini(), &record).expect("the record");
+    record
+}
+
+/// NB6 (a): on a migrated tree a prepare from a llama.cpp-only profile adds the Strata form
+/// `[swift]` to the SAME profile: the record is unchanged, no profile is added, the Shadow is of
+/// `swift`, and the profile reads back on both engines.
+#[cfg(unix)]
+pub(crate) fn nb6_a_a_prepare_adds_the_strata_form_to_the_same_profile() {
+    use crate::manager::service::AsRequester;
+    let fx = setup();
+    let record = nb6_migrate(&fx, "temperature = 0.6\n");
+    let llama_before = std::fs::read(crate::paths::engine_config_dir().join("models.ini")).ok();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
+        .expect("the start is accepted");
+    let row = settle(&core, &job);
+    assert_eq!(row.state, JobState::Done, "{row:?}");
+    assert_eq!(row.profile.as_deref(), Some(PROFILE), "the same profile");
+
+    assert_eq!(
+        std::fs::read_to_string(crate::paths::model_profiles_ini()).expect("record"),
+        record,
+        "the record is shared, unchanged"
+    );
+    assert_eq!(
+        std::fs::read(crate::paths::engine_config_dir().join("models.ini")).ok(),
+        llama_before,
+        "llama.cpp's form is untouched"
+    );
+    let strata = pai_core::ini::read_all(&fx.strata_dir().join("models.ini"));
+    let ids: Vec<&str> = strata.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [TAKEN, PROFILE], "no new profile: {ids:?}");
+    let form = strata.iter().find(|s| s.id == PROFILE).expect("the form");
+    assert!(form.keys.contains_key("pack"), "the form carries the pack");
+    for neutral in ["display-name", "temperature"] {
+        assert!(
+            !form.keys.contains_key(neutral),
+            "the form holds no {neutral}"
+        );
+    }
+    let shadow = pai_core::ini::read_all(&fx.strata_dir().join("instance-profiles.ini"))
+        .into_iter()
+        .find(|s| s.id.starts_with(&format!("{IP}/")))
+        .expect("the Shadow");
+    assert_eq!(
+        shadow.keys.get("same-as").map(String::as_str),
+        Some(PROFILE)
+    );
+
+    let rows = core
+        .profile_names(&Caller(BFF.into()).as_requester())
+        .expect("the rows");
+    let swift: Vec<_> = rows
+        .iter()
+        .filter(|r| r.kind == "model" && r.id == PROFILE)
+        .collect();
+    assert_eq!(swift.len(), 1, "one profile, not two: {rows:?}");
+    assert_eq!(swift[0].name, "Swift");
+}
+
+/// NB6 (b): a profile that already has a Strata form is refused `strata-form-exists`, before
+/// any job.
+#[cfg(unix)]
+pub(crate) fn nb6_b_a_profile_with_a_strata_form_is_refused() {
+    let fx = setup();
+    nb6_migrate(&fx, "");
+    let strata = fx.strata_dir().join("models.ini");
+    std::fs::write(&strata, format!("[{TAKEN}]\n\n[{PROFILE}]\npack = /p\n")).expect("pool");
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let refused = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true);
+    assert_eq!(key_of(refused), "strata-form-exists");
+    assert!(core
+        .downloads(&Caller(BFF.into()))
+        .expect("the list")
+        .is_empty());
+    assert!(runs(&fx).is_empty(), "no child is started");
+}
+
+/// NB6 (c): a neutral value Strata refuses (`top-k = 0` in the record) is refused with Strata's
+/// key before the job starts; the same request with a value it accepts starts.
+#[cfg(unix)]
+pub(crate) fn nb6_c_a_neutral_value_strata_refuses_is_refused_before_the_job() {
+    let fx = setup();
+    let Err(rule) = pai_core::strata_cfg::check_model_value("top-k", "0") else {
+        panic!("control: Strata refuses top-k = 0")
+    };
+    nb6_migrate(&fx, "top-k = 0\n");
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let alice = bff.acting_for("alice");
+    assert_eq!(
+        key_of(alice.start_strata_prepare(PROFILE, 0, Some(IP), true, true)),
+        rule.key
+    );
+    assert!(core
+        .downloads(&Caller(BFF.into()))
+        .expect("the list")
+        .is_empty());
+    assert!(runs(&fx).is_empty(), "no child is started");
+    nb6_migrate(&fx, "top-k = 20\n");
+    alice
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
+        .expect("control: a value Strata accepts starts");
+}
+
+/// What the NB6 finish tests share: a migrated tree, a gated child, the job paused at its
+/// progress; `change` runs while it is held, then the job is released and settled.
+#[cfg(unix)]
+fn nb6_changed_during_the_job(
+    swift_record: &str,
+    change: impl FnOnce(&Fixture),
+) -> (Fixture, DownloadRow) {
+    let fx = setup();
+    nb6_migrate(&fx, swift_record);
+    let mut child = Child::good(&good_run_config(&fx));
+    child.gate = Some(fx.release());
+    terminal(&fx, &child);
+    let core = core();
+    let (_server, bff) = serve_pipe(&core, BFF);
+    let job = bff
+        .acting_for("alice")
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
+        .expect("the start is accepted");
+    wait_for(&core, &job, "the progress", |row| row.done == 5);
+    change(&fx);
+    let strata_before = std::fs::read(fx.strata_dir().join("models.ini")).ok();
+    let shadows_before = std::fs::read(fx.strata_dir().join("instance-profiles.ini")).ok();
+    std::fs::write(fx.release(), "").expect("release the job");
+    let row = settle(&core, &job);
+    assert_eq!(
+        std::fs::read(fx.strata_dir().join("models.ini")).ok(),
+        strata_before,
+        "no Strata form is written"
+    );
+    assert_eq!(
+        std::fs::read(fx.strata_dir().join("instance-profiles.ini")).ok(),
+        shadows_before,
+        "no Shadow is written"
+    );
+    (fx, row)
+}
+
+/// NB6 (f): the source profile is deleted while the job runs: the finish fails
+/// `no-model-profile-named` and writes no form and no Shadow.
+#[cfg(unix)]
+pub(crate) fn nb6_f_the_source_deleted_during_the_job_writes_nothing() {
+    let (_fx, row) = nb6_changed_during_the_job("temperature = 0.6\n", |_| {
+        std::fs::write(
+            crate::paths::engine_config_dir().join("models.ini"),
+            "[other]\nmodel = /m/o.gguf\n",
+        )
+        .expect("the profile's llama.cpp form removed");
+        std::fs::write(
+            crate::paths::model_profiles_ini(),
+            format!("[{TAKEN}]\ndisplay-name = {TAKEN}\n"),
+        )
+        .expect("the record without the profile");
+    });
+    assert_eq!(row.state, JobState::Failed, "{row:?}");
+    let text = format!("{row:?}");
+    assert!(text.contains("no-model-profile-named"), "{text}");
+}
+
+/// NB6 (g): a record value Strata refuses (`top-k = 0`) is written while the job runs: the
+/// finish fails with Strata's key and writes nothing.
+#[cfg(unix)]
+pub(crate) fn nb6_g_a_value_strata_refuses_during_the_job_writes_nothing() {
+    let Err(rule) = pai_core::strata_cfg::check_model_value("top-k", "0") else {
+        panic!("control: Strata refuses top-k = 0")
+    };
+    let (_fx, row) = nb6_changed_during_the_job("top-k = 20\n", |_| {
+        let record = crate::paths::model_profiles_ini();
+        let text = std::fs::read_to_string(&record).expect("record");
+        std::fs::write(&record, text.replace("top-k = 20", "top-k = 0")).expect("changed");
+    });
+    assert_eq!(row.state, JobState::Failed, "{row:?}");
+    let text = format!("{row:?}");
+    assert!(text.contains(rule.key), "{text}");
+}
+
+/// NB6 (d), over the stream: the frame of `StartStrataPrepareAs` carries no `name`.
+#[cfg(unix)]
+pub(crate) fn nb6_d_the_pipe_prepare_takes_no_name() {
+    use std::os::unix::net::UnixStream;
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (s0, mut s1) = UnixStream::pair().expect("socket pair");
+    s1.set_read_timeout(Some(BOUND)).expect("read timeout");
+    let served = core.clone();
+    let _server = std::thread::spawn(move || {
+        crate::manager::pipe::serve_stream(&served, Caller(BFF.into()), s0)
+    });
+    let request = serde_json::json!({
+        "method": "StartStrataPrepareAs", "principal": "alice", "profile": PROFILE,
+        "build": 0, "instance_profile": IP, "mtp": true, "vision": true,
+    });
+    pai_core::client::pipe::write_frame(&mut s1, request.to_string().as_bytes())
+        .expect("the request is written");
+    let body = pai_core::client::pipe::read_frame(&mut s1)
+        .expect("a reply frame")
+        .expect("a frame, not the end of the stream");
+    let reply: serde_json::Value = serde_json::from_slice(&body).expect("a JSON reply");
+    assert!(
+        reply.get("ok").is_some_and(serde_json::Value::is_string),
+        "a job id: {reply}"
+    );
+}
+
+/// NB6 (d), over the bus: `StartStrataPrepareAs` is `(principal, profile, build, instance_profile,
+/// mtp, vision)`, with no name.
+#[cfg(target_os = "linux")]
+pub(crate) fn nb6_d_the_bus_prepare_takes_no_name() {
+    use std::os::unix::net::UnixStream;
+    use zbus::blocking::connection::Builder;
+    let fx = setup();
+    terminal(&fx, &Child::good(&good_run_config(&fx)));
+    let core = core();
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let iface = ManagerInterface::new(core.clone());
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(OBJECT_PATH, iface)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let client = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(BOUND)
+        .build()
+        .expect("client connection");
+    client.inner().set_unique_name(BFF).expect("unique name");
+    let _server = server.join().expect("server thread");
+    let reply = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(crate::manager::dbus::INTERFACE),
+            "StartStrataPrepareAs",
+            &("alice", PROFILE, 0u32, IP, true, true),
+        )
+        .expect("the call with no name");
+    let job: String = reply.body().deserialize().expect("a job id");
+    assert!(!job.is_empty());
 }

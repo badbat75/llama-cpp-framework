@@ -6952,3 +6952,11 @@ pub(crate) fn nb5_dbus_the_new_verbs_e2e() {
     let (_server, client) = connect(&c, Some(":1.42"));
     super::pipe_client::nb5_the_new_verbs_over(&client);
 }
+
+/// NB6 (e), over the bus.
+pub(crate) fn nb6_dbus_model_info_takes_an_engine_e2e() {
+    let _dir = super::pipe_client::nb5_migrated_tree();
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    super::pipe_client::nb6_model_info_over(&client);
+}

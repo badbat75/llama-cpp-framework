@@ -14,8 +14,8 @@ use super::service::one_value_refusal;
 use super::service::Action;
 #[cfg(target_os = "linux")]
 use super::service::{
-    profile_rows, profile_shadow_names, read_models_form_of, read_models_pool_of, shadow_text,
-    strata_pool_text,
+    create_key_text, model_record, profile_rows, profile_shadow_names, read_models_form_of,
+    read_models_pool_of, record_mode, shadow_text, strata_pool_text,
 };
 use super::service::{AsRequester, Authority, Manager, ManagerError, Resolver, ServiceControl};
 #[cfg(all(not(windows), not(target_os = "linux")))]
@@ -66,12 +66,12 @@ const PREPARE_IDLE: Duration = Duration::from_secs(30 * 60);
 const TICK: Duration = Duration::from_millis(50);
 
 /// One prepare as the client asks it: the llama.cpp model profile the scan reads, the index of the
-/// build in its fresh scan, the Strata model profile's name, the Strata instance profile whose
-/// Shadow the model gets (none for no Shadow), and the two options of the install.
+/// build in its fresh scan, the Strata instance profile whose Shadow the model gets (none for no
+/// Shadow), and the two options of the install. The model gets no name of its own (NB6): it is
+/// the profile's, or a new Strata profile is named after it.
 pub struct StrataPrepare {
     pub profile: String,
     pub build: u32,
-    pub name: String,
     pub instance_profile: Option<String>,
     pub mtp: bool,
     pub vision: bool,
@@ -87,7 +87,11 @@ struct Plan {
     options: Vec<String>,
     models_dir: PathBuf,
     given: Vec<PathBuf>,
+    /// The profile's served name: the new Strata profile's, and its Shadow's.
     name: String,
+    /// The source profile's id when the tree has the record: its Strata form joins the same
+    /// profile (NB6), else `None`, and a new Strata profile is made.
+    shared: Option<String>,
     instance_profile: Option<String>,
 }
 
@@ -146,8 +150,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// `StartStrataPrepareAs` (S8d3, configure): starts the prepare of build `request.build` of the
     /// fresh scan of `request.profile`, and answers the job's id. Every refusal is answered before
-    /// a job is registered: the principal, the name (`model-profile-name-taken` against Strata's
-    /// pool), the instance profile (`strata-instance-profile-unknown`), the scan's refusals, the
+    /// a job is registered: the principal, the instance profile (`strata-instance-profile-unknown`), the scan's refusals, the
     /// build (`strata-build-unknown`), the Terminal's files and the one-job rule (`download-busy`).
     /// On Windows the verb answers `not-on-this-os`.
     pub fn start_strata_prepare<W: AsRequester>(
@@ -168,7 +171,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _ = (
                 request.profile,
                 request.build,
-                request.name,
                 request.instance_profile,
                 request.mtp,
                 request.vision,
@@ -196,7 +198,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             who,
             request.profile,
             request.build,
-            request.name,
             request.instance_profile,
             request.mtp,
             request.vision,
@@ -218,22 +219,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     {
         use pai_core::profile_ids::{check_name, display_name, Kind};
         let who = who.as_requester();
-        check_name(Kind::Model, &request.name).map_err(ManagerError::Invalid)?;
-        // The name is judged against Strata's pool: a taken name costs no scan and no job.
-        let models = read_models_pool_of(&self.dirs(), Engine::Strata)?;
-        let taken = pai_core::ini::parse_sections(&models)
-            .iter()
-            .any(|section| {
-                display_name(
-                    &pai_core::ini::section_keys(&models, &section.id),
-                    Kind::Model,
-                    &section.id,
-                )
-                .eq_ignore_ascii_case(&request.name)
-            });
-        if taken {
-            return Err(one_value_refusal("model-profile-name-taken", &request.name));
-        }
         if let Some(ip) = &request.instance_profile {
             let instances = strata_pool_text(&self.dirs())?;
             if !profile_rows(&instances).iter().any(|row| row.id == *ip) {
@@ -242,6 +227,37 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         // The fresh scan of the llama.cpp model profile's file: the builds it finds now.
         let (source, text) = self.strata_scan_of(&who, &request.profile)?;
+        // The profile's served name: the new Strata profile's, and its Shadow's (NB6).
+        let served = display_name(
+            &pai_core::ini::section_keys(
+                &read_models_pool_of(&self.dirs(), Engine::LlamaCpp)?,
+                &source,
+            ),
+            Kind::Model,
+            &source,
+        );
+        let shared = if record_mode() {
+            self.check_shared_form(&source, &served)?;
+            Some(source.clone())
+        } else {
+            check_name(Kind::Model, &served).map_err(ManagerError::Invalid)?;
+            // A taken name costs no job: Strata's pool is judged as a create judges it.
+            let models = read_models_pool_of(&self.dirs(), Engine::Strata)?;
+            let taken = pai_core::ini::parse_sections(&models)
+                .iter()
+                .any(|section| {
+                    display_name(
+                        &pai_core::ini::section_keys(&models, &section.id),
+                        Kind::Model,
+                        &section.id,
+                    )
+                    .eq_ignore_ascii_case(&served)
+                });
+            if taken {
+                return Err(one_value_refusal("model-profile-name-taken", &served));
+            }
+            None
+        };
         let answer = parse_scan(&text).map_err(ManagerError::Invalid)?;
         let unknown = || one_value_refusal("strata-build-unknown", &request.build.to_string());
         let build = answer
@@ -285,7 +301,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let drop = self.scan_drop()?;
         // Registered last: no refusal above leaves a job behind, and the one-job rule is judged
         // under the lock the job is registered under.
-        let (job, models_dir) = self.register_job(&request.name, "", "strata")?;
+        let (job, models_dir) = self.register_job(&served, "", "strata")?;
         job.set_source(&source);
         let data_dir = models_dir.join("strata");
         let argv = install_argv(&InstallArgs {
@@ -308,7 +324,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             options,
             models_dir,
             given: given.into_iter().map(|(_, path)| path).collect(),
-            name: request.name,
+            name: served,
+            shared,
             instance_profile: request.instance_profile,
         };
         let id = job.id();
@@ -360,13 +377,40 @@ fn run_prepare<S: ServiceControl, A: Authority, R: Resolver>(
     }
     let run_config = finished.run_config.ok_or_else(no_result)?;
     let keys = read_run_config(&folder, &run_config, &plan).map_err(|e| failure_text(&e))?;
-    finish_done(
-        this,
-        job,
-        &plan.name,
-        plan.instance_profile.as_deref(),
-        &keys,
-    )
+    match &plan.shared {
+        Some(source) => finish_shared(
+            this,
+            job,
+            source,
+            &plan.name,
+            plan.instance_profile.as_deref(),
+            &keys,
+        ),
+        None => finish_done(
+            this,
+            job,
+            &plan.name,
+            plan.instance_profile.as_deref(),
+            &keys,
+        ),
+    }
+}
+
+/// [`finish_done`] on a tree with the record (NB6): the Strata form `[source]` joins the profile
+/// the prepare started from, and the record is left alone.
+#[cfg(target_os = "linux")]
+fn finish_shared<S: ServiceControl, A: Authority, R: Resolver>(
+    this: &Manager<S, A, R>,
+    job: &Job,
+    source: &str,
+    name: &str,
+    instance_profile: Option<&str>,
+    keys: &[(String, String)],
+) -> Result<(String, Option<(String, String)>), String> {
+    if job.is_cancelled() {
+        return Err(no_result());
+    }
+    write_shared_form(this, source, name, instance_profile, keys).map_err(|e| failure_text(&e))
 }
 
 /// The end of a done run, once its run config is read (S8d4): a cancel that came after the `done`
@@ -579,6 +623,142 @@ fn read_run_config(
     let keys = profile_keys(&text, &plan.models_dir.join("strata"), &plan.given)
         .map_err(ManagerError::Invalid)?;
     Ok(keys.into_iter().collect())
+}
+
+/// Every neutral value of `source`'s record section, in Strata's spelling, is one Strata takes.
+#[cfg(target_os = "linux")]
+fn check_record_values(source: &str) -> Result<(), ManagerError> {
+    let record = model_record();
+    let values = pai_core::ini::section_keys(&record, source);
+    for neutral in pai_core::model_pool::NEUTRAL_KEYS {
+        let (Some(value), Some(own)) = (
+            values
+                .iter()
+                .find(|(key, _)| key == neutral)
+                .map(|(_, v)| v),
+            pai_core::model_pool::engine_key(Engine::Strata, neutral),
+        ) else {
+            continue;
+        };
+        pai_core::strata_cfg::check_model_value(own, value).map_err(ManagerError::Invalid)?;
+    }
+    Ok(())
+}
+
+/// The writes of a done run on a tree with the record (NB6), under `writing`: the Strata form
+/// `[source]` joins the profile the prepare started from, judged as a create judges a Strata form,
+/// and, for an instance profile named, its Shadow of `source`. The record is not written. Nothing
+/// is written when a check refuses.
+#[cfg(target_os = "linux")]
+fn write_shared_form<S: ServiceControl, A: Authority, R: Resolver>(
+    this: &Manager<S, A, R>,
+    source: &str,
+    name: &str,
+    instance_profile: Option<&str>,
+    keys: &[(String, String)],
+) -> Result<(String, Option<(String, String)>), ManagerError> {
+    // A poisoned lock is taken over: it guards no data of its own.
+    let _writing = this.writing.lock().unwrap_or_else(|e| e.into_inner());
+    // The profile may have gone, or its record changed, while the child ran.
+    let llama = read_models_form_of(&this.dirs(), Engine::LlamaCpp)?;
+    if pai_core::ini::text::section_text(&model_record(), source).is_none()
+        && pai_core::ini::text::section_text(&llama, source).is_none()
+    {
+        return Err(one_value_refusal("no-model-profile-named", source));
+    }
+    check_record_values(source)?;
+    for (key, value) in keys {
+        create_key_text(key).map_err(ManagerError::Invalid)?;
+        pai_core::checks::model_value_text(key, value).map_err(ManagerError::Invalid)?;
+        pai_core::strata_cfg::check_model_key(key).map_err(ManagerError::Invalid)?;
+        pai_core::strata_cfg::check_model_value(key, value).map_err(ManagerError::Invalid)?;
+    }
+    let profile: std::collections::BTreeMap<String, String> = keys.iter().cloned().collect();
+    pai_core::strata_cfg::check_model_profile(&profile).map_err(ManagerError::Invalid)?;
+    let form = read_models_form_of(&this.dirs(), Engine::Strata)?;
+    if pai_core::ini::text::section_text(&form, source).is_some() {
+        return Err(one_value_refusal("strata-form-exists", name));
+    }
+    let before = match instance_profile {
+        Some(_) => strata_pool_text(&this.dirs())?,
+        None => String::new(),
+    };
+    let shadow = match instance_profile {
+        Some(ip) => {
+            if !profile_rows(&before).iter().any(|row| row.id == *ip) {
+                return Err(one_value_refusal("strata-instance-profile-unknown", ip));
+            }
+            let shadow_id = this.draw_model_profile_id_also(|_| false)?;
+            let taken = profile_shadow_names(&before, ip, None);
+            let shadow_name = pai_core::instance_profiles::shadow_name_candidates(name)
+                .find(|candidate| {
+                    pai_core::profile_ids::check_names_unique(candidate, &taken).is_ok()
+                })
+                .unwrap_or_else(|| shadow_id.clone());
+            Some((
+                format!("{ip}/{shadow_id}"),
+                shadow_text(
+                    &before,
+                    ip,
+                    &shadow_id,
+                    source,
+                    &shadow_name,
+                    Engine::Strata,
+                ),
+                shadow_name,
+            ))
+        }
+        None => None,
+    };
+    let eol = pai_core::ini::detect_eol(&form);
+    let mut after = form.clone();
+    if !after.is_empty() && !after.ends_with('\n') {
+        after.push_str(eol);
+    }
+    after.push_str(&format!("[{source}]{eol}"));
+    let mut sorted: Vec<&(String, String)> = keys.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    for (key, value) in sorted {
+        after.push_str(&format!("{key} = {value}{eol}"));
+    }
+    if let Err(e) = pai_core::ini::strict_sections(&after) {
+        return Err(ManagerError::Invalid(Refusal {
+            key: "strata-pool-line",
+            values: vec![e.section.to_string(), e.key.to_string()],
+        }));
+    }
+    pai_core::model_pool::check_form(Engine::Strata, &after).map_err(ManagerError::Invalid)?;
+    // The form goes first, as the profile does in [`write_profile`]: a failed Shadow write puts
+    // Strata's form back, a form that cannot be put back fails the job as a rollback failure.
+    this.write_strata_pool(&after)?;
+    let rolled_back = |e: ManagerError| match this.write_strata_pool(&form) {
+        Ok(()) => e,
+        Err(_) => failed(&["strata-scan-why-rollback"]),
+    };
+    if let Some((_, next, _)) = &shadow {
+        if let Err(e) = this.write_pool_in(Engine::Strata, &before, next) {
+            return Err(rolled_back(e));
+        }
+    }
+    Ok((
+        source.to_string(),
+        shadow.map(|(section, _, shadow_name)| (section, shadow_name)),
+    ))
+}
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
+    /// The checks of a prepare on a tree with the record (NB6), before any job: the profile has
+    /// no Strata form yet (`strata-form-exists`), and no neutral value of its record is one
+    /// Strata refuses (refused with Strata's own key).
+    #[cfg(target_os = "linux")]
+    fn check_shared_form(&self, source: &str, name: &str) -> Result<(), ManagerError> {
+        let form = read_models_form_of(&self.dirs(), Engine::Strata)?;
+        if pai_core::ini::text::section_text(&form, source).is_some() {
+            return Err(one_value_refusal("strata-form-exists", name));
+        }
+        check_record_values(source)?;
+        Ok(())
+    }
 }
 
 /// The writes of a done run, under `writing`: the Strata model profile drawn and written with

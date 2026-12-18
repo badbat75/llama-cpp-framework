@@ -134,7 +134,9 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// 27 carries the NB5 verbs over the model profile record: `UpdateModelProfile(As)` (`profile`,
 /// `engine`, `values`, `form`, `revision`; answers the apply's rows) and
 /// `RemoveModelProfileForm(As)` (`profile`, `engine`; answers the apply's rows); no reply changes
-/// its shape.
+/// its shape. It also carries NB6: `ModelInfoOf(As)` (`profile`, `engine`; the reply of
+/// `ModelInfo`, of that engine's form), and `StartStrataPrepareAs` without `name` (the bus's
+/// signature is `principal, profile, build, instance_profile, mtp, vision`).
 pub const PROTOCOL: u32 = 27;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
@@ -299,17 +301,9 @@ enum Request {
     /// `profile`: the scan of a Strata model profile's model file (S8d2), answered as the JSON
     /// text of Strata's scan.
     StrataScan(String, Option<Principal>),
-    /// `profile`, `build`, `name`, `instance_profile` (`None` for none), `mtp`, `vision`: starts
+    /// `profile`, `build`, `instance_profile` (`None` for none), `mtp`, `vision`: starts
     /// the prepare of a Strata model build (S8d3), answering the job's id.
-    StartStrataPrepare(
-        String,
-        u32,
-        String,
-        Option<String>,
-        bool,
-        bool,
-        Option<Principal>,
-    ),
+    StartStrataPrepare(String, u32, Option<String>, bool, bool, Option<Principal>),
     /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
     /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
     /// verb"), answering the drawn id beside the port. The frame's `port` is a
@@ -323,6 +317,8 @@ enum Request {
     Devices(Option<Principal>),
     /// `profile`: the layer facts of one saved model profile's model.
     ModelInfo(String, Option<Principal>),
+    /// `profile`, `engine`: the layer facts of the file one engine's form of the profile names (NB6).
+    ModelInfoOf(String, String, Option<Principal>),
     /// The node's own info: its OS and kernel, the Vulkan word and the rows.
     NodeInfo(Option<Principal>),
     /// The node's one models folder: its path, its `.gguf` rows, the walk's
@@ -364,8 +360,8 @@ enum Request {
 }
 
 /// The arguments of `StartStrataPrepareAs` (S8d3): the profile, the build index,
-/// the name, the instance profile (`null` for none), and the two install options.
-fn strata_prepare_args(v: &Value) -> Option<(String, u32, String, Option<String>, bool, bool)> {
+/// the instance profile (`null` for none), and the two install options.
+fn strata_prepare_args(v: &Value) -> Option<(String, u32, Option<String>, bool, bool)> {
     let text = |key: &str| v.get(key)?.as_str().map(str::to_string);
     // The empty string names no Shadow, as the bus's does.
     let instance_profile = match v.get("instance_profile") {
@@ -378,11 +374,35 @@ fn strata_prepare_args(v: &Value) -> Option<(String, u32, String, Option<String>
     Some((
         text("profile")?,
         u32::try_from(v.get("build")?.as_u64()?).ok()?,
-        text("name")?,
         instance_profile,
         v.get("mtp")?.as_bool()?,
         v.get("vision")?.as_bool()?,
     ))
+}
+
+/// The frame of a `ModelInfo` or `ModelInfoOf` answer.
+fn model_info_json(reply: pai_core::client::ModelInfoReply) -> Value {
+    json!({
+        "model": reply.model,
+        "info": reply.info.map(|f| json!({
+            "block_count": f.block_count,
+            "moe": f.moe,
+            "expert_count": f.expert_count,
+            "expert_used": f.expert_used,
+            "mtp_heads": f.mtp_heads,
+            "tensors": f
+                .tensors
+                .iter()
+                .map(|t| json!({"name": t.name, "bytes": t.bytes}))
+                .collect::<Vec<_>>(),
+            "tensors_truncated": f.tensors_truncated,
+            "architecture": f.architecture,
+            "architecture_known": f.architecture_known,
+        })),
+        "reason": reply
+            .reason
+            .map(|r| json!({"key": r.key, "args": r.args})),
+    })
 }
 
 impl Request {
@@ -909,12 +929,10 @@ impl Request {
             "StrataScanAs" => Request::StrataScan(arg("profile")?, principal().map(Some)?),
             // The prepare of a Strata model build (S8d3): the `As` form only, as `StrataScanAs` is.
             "StartStrataPrepareAs" => {
-                let (profile, build, name, instance_profile, mtp, vision) =
-                    strata_prepare_args(&v)?;
+                let (profile, build, instance_profile, mtp, vision) = strata_prepare_args(&v)?;
                 Request::StartStrataPrepare(
                     profile,
                     build,
-                    name,
                     instance_profile,
                     mtp,
                     vision,
@@ -956,6 +974,10 @@ impl Request {
             // `models.ini` is, because the manager reads the model file.
             "ModelInfo" => Request::ModelInfo(arg("profile")?, None),
             "ModelInfoAs" => Request::ModelInfo(arg("profile")?, principal().map(Some)?),
+            "ModelInfoOf" => Request::ModelInfoOf(arg("profile")?, arg("engine")?, None),
+            "ModelInfoOfAs" => {
+                Request::ModelInfoOf(arg("profile")?, arg("engine")?, principal().map(Some)?)
+            }
             // The node's own info: guarded as `Devices` is, because the read
             // may spawn the Vulkan child. It takes no argument.
             "NodeInfo" => Request::NodeInfo(None),
@@ -1444,29 +1466,22 @@ where
             .and_then(|who| manager.strata_scan(&who, &profile))
             .map(Value::String),
         // The prepare of a Strata model build (S8d3): the job's id.
-        Request::StartStrataPrepare(
-            profile,
-            build,
-            name,
-            instance_profile,
-            mtp,
-            vision,
-            principal,
-        ) => requester(caller, principal)
-            .and_then(|who| {
-                manager.start_strata_prepare(
-                    &who,
-                    super::strata_prepare::StrataPrepare {
-                        profile,
-                        build,
-                        name,
-                        instance_profile,
-                        mtp,
-                        vision,
-                    },
-                )
-            })
-            .map(Value::String),
+        Request::StartStrataPrepare(profile, build, instance_profile, mtp, vision, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.start_strata_prepare(
+                        &who,
+                        super::strata_prepare::StrataPrepare {
+                            profile,
+                            build,
+                            instance_profile,
+                            mtp,
+                            vision,
+                        },
+                    )
+                })
+                .map(Value::String)
+        }
         // A new instance whose id the manager drew (UL1b). The reply is the
         // drawn id beside the port, the pair the caller of the web reads: it
         // never named the id and cannot list it. The frame's `port` of 0 names
@@ -1674,29 +1689,11 @@ where
         // travels, so no byte of a file it refused reaches the frame.
         Request::ModelInfo(profile, principal) => requester(caller, principal)
             .and_then(|who| manager.model_info(&who, &profile))
-            .map(|reply| {
-                json!({
-                    "model": reply.model,
-                    "info": reply.info.map(|f| json!({
-                        "block_count": f.block_count,
-                        "moe": f.moe,
-                        "expert_count": f.expert_count,
-                        "expert_used": f.expert_used,
-                        "mtp_heads": f.mtp_heads,
-                        "tensors": f
-                            .tensors
-                            .iter()
-                            .map(|t| json!({"name": t.name, "bytes": t.bytes}))
-                            .collect::<Vec<_>>(),
-                        "tensors_truncated": f.tensors_truncated,
-                        "architecture": f.architecture,
-                        "architecture_known": f.architecture_known,
-                    })),
-                    "reason": reply
-                        .reason
-                        .map(|r| json!({"key": r.key, "args": r.args})),
-                })
-            }),
+            .map(model_info_json),
+        // `ModelInfo` of one engine's form of the profile (NB6): the same reply.
+        Request::ModelInfoOf(profile, engine, principal) => requester(caller, principal)
+            .and_then(|who| manager.model_info_of(&who, &profile, &engine))
+            .map(model_info_json),
         // The node's own info, the document of the design: `os` its three
         // texts, `vulkan` the word the child answered, `gpus` one row per GPU
         // with the kernel's driver and the Vulkan one joined onto it. Every

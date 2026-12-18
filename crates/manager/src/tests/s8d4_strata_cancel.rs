@@ -30,7 +30,6 @@ const BFF: &str = ":1.9";
 const BOUND: Duration = Duration::from_secs(10);
 /// The llama.cpp model profile the prepare starts from, and the names the prepare writes.
 const PROFILE: &str = "swift";
-const NAME: &str = "swift-qwen4";
 const IP: &str = "strata-ip";
 /// The done line of a good run: exit 0 and the run config the fake writes first.
 const DONE_OK: &str =
@@ -400,7 +399,7 @@ fn write_partials(fx: &Fixture) -> PathBuf {
 fn done_prepare(fx: &Fixture, core: &Arc<Core>, alice: &impl ManagerClient) -> String {
     terminal(fx, &write_run_config(&good_run_config(fx)), DONE_OK);
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     let row = settle(core, &job);
     assert_eq!(row.state, JobState::Done, "the good prepare is done");
@@ -412,7 +411,7 @@ fn done_prepare(fx: &Fixture, core: &Arc<Core>, alice: &impl ManagerClient) -> S
 fn failed_prepare(fx: &Fixture, core: &Arc<Core>, alice: &impl ManagerClient) -> String {
     terminal(fx, "exit 1", "");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     let row = settle(core, &job);
     assert_eq!(
@@ -490,7 +489,7 @@ pub(crate) fn s8d4_4_a_cancel_of_a_running_prepare_ends_the_row_cancelled() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child runs", || pid_in(&fx, "grand.pid").is_some());
     alice
@@ -512,7 +511,7 @@ pub(crate) fn s8d4_5_a_cancel_ends_the_child_and_its_child_within_the_bound() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child and its grandchild run", || {
         pid_in(&fx, "leader.pid").is_some() && pid_in(&fx, "grand.pid").is_some()
@@ -535,7 +534,7 @@ pub(crate) fn s8d4_6_a_cancel_removes_the_job_folder_and_writes_no_pool() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child runs", || pid_in(&fx, "grand.pid").is_some());
     alice.cancel_download(&job).expect("the cancel");
@@ -579,13 +578,13 @@ pub(crate) fn s8d4_8_a_new_prepare_starts_after_a_cancel() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child runs", || pid_in(&fx, "grand.pid").is_some());
     alice.cancel_download(&job).expect("the cancel");
     settle(&core, &job);
     terminal(&fx, &write_run_config(&good_run_config(&fx)), DONE_OK);
-    let second = alice.start_strata_prepare(PROFILE, 0, "after-cancel", Some(IP), true, true);
+    let second = alice.start_strata_prepare(PROFILE, 0, Some(IP), true, true);
     assert!(
         second.is_ok(),
         "the node is free after a cancel: {second:?}"
@@ -603,7 +602,7 @@ pub(crate) fn s8d4_9_a_discard_of_a_cancelled_row_removes_its_partials() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child runs", || pid_in(&fx, "grand.pid").is_some());
     alice.cancel_download(&job).expect("the cancel");
@@ -769,7 +768,7 @@ pub(crate) fn s8d4_15_a_child_ignoring_term_is_gone_within_the_exit_bound() {
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the child runs", || pid_in(&fx, "leader.pid").is_some());
     let leader = pid_in(&fx, "leader.pid").expect("the child's pid");
@@ -829,7 +828,7 @@ i=0\nwhile [ ! -e '{g}' ] && [ \"$i\" -lt 3000 ]; do sleep 0.01; i=$((i+1)); don
     let (_server, bff) = serve_pipe(&core, BFF);
     let alice = bff.acting_for("alice");
     let job = alice
-        .start_strata_prepare(PROFILE, 0, NAME, Some(IP), true, true)
+        .start_strata_prepare(PROFILE, 0, Some(IP), true, true)
         .expect("the prepare starts");
     wait_until("the done line is out", || {
         pid_in(&fx, "leader.pid").is_some()
