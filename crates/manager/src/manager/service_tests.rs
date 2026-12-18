@@ -32681,3 +32681,99 @@ pub(crate) fn nb6_e_model_info_takes_an_engine_e2e() {
         refusal("unknown-engine", "vllm")
     );
 }
+
+// ── NB7: UpdateModelProfile edits the sections in place ─────────────────
+
+/// What a section holds in a file, trailing blank lines cut.
+#[cfg(test)]
+fn nb7_section(path: &std::path::Path, id: &str) -> String {
+    let text = std::fs::read_to_string(path).expect("the file");
+    pai_core::ini::text::section_text(&text, id)
+        .expect("the section")
+        .trim_end()
+        .to_string()
+}
+
+/// NB7 (user ruling 02h D-a), migrated tree: a save keeps each kept key's line where it is, byte
+/// for byte (`model=/m/a.gguf` keeps its spelling), rewrites a changed key's line whole, drops a
+/// removed key's line, appends a new key and keeps every comment line and the other sections;
+/// the same for the record's section.
+#[cfg(test)]
+pub(crate) fn nb7_a_a_migrated_save_edits_the_sections_in_place_e2e() {
+    let t = Nb4::new(
+        "[1111111a]\n; url = https://example.org/a\nmodel=/m/a.gguf\nalias = a\nthreads   =  2\n\n[1111111c]\nmodel = /m/c.gguf\n",
+        Some("[1111111b]\nnative = /m/b\n"),
+        "",
+    );
+    std::fs::write(
+        crate::paths::model_profiles_ini(),
+        "[1111111a]\ndisplay-name = Alpha\n; note\ntemperature  =  0.3\ntop-k = 20\n\n[1111111b]\ndisplay-name = Beta\n",
+    )
+    .expect("the record");
+    let (m, who) = (t.manager(), nb5_who());
+    let other_form = nb7_section(&t.llama.join("models.ini"), "1111111c");
+    let other_record = nb7_section(&crate::paths::model_profiles_ini(), "1111111b");
+    m.update_model_profile(
+        &who,
+        "1111111a",
+        "llama.cpp",
+        &[nb5_pair("temperature", "0.5"), nb5_pair("min-p", "0.1")],
+        &[
+            nb5_pair("model", "/m/a.gguf"),
+            nb5_pair("threads", "4"),
+            nb5_pair("chat-template", "chatml"),
+        ],
+        &nb5_revision(Engine::LlamaCpp, "1111111a"),
+    )
+    .expect("the save");
+    assert_eq!(
+        nb7_section(&t.llama.join("models.ini"), "1111111a"),
+        "[1111111a]\n; url = https://example.org/a\nmodel=/m/a.gguf\nthreads = 4\nchat-template = chatml",
+        "the form: kept line and comment in place, changed line whole, removed gone, new appended"
+    );
+    assert_eq!(
+        nb7_section(&crate::paths::model_profiles_ini(), "1111111a"),
+        "[1111111a]\ndisplay-name = Alpha\n; note\ntemperature = 0.5\nmin-p = 0.1",
+        "the record: the name and the comment stay, the changed key whole, top-k gone, min-p appended"
+    );
+    assert_eq!(
+        nb7_section(&t.llama.join("models.ini"), "1111111c"),
+        other_form,
+        "another profile's form"
+    );
+    assert_eq!(
+        nb7_section(&crate::paths::model_profiles_ini(), "1111111b"),
+        other_record,
+        "another profile's record"
+    );
+}
+
+/// NB7, tree with no record: the same in-place edit of the form, whose neutral keys sit in the
+/// engine's spelling (`temp`): the name's line and the comment stay where they are, `temp` is
+/// rewritten whole, `top-k` (not sent) is dropped, `min-p` is appended, and no record is made.
+#[cfg(test)]
+pub(crate) fn nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e() {
+    let t = Nb4::new(
+        "[1111111a]\n; url = https://example.org/a\ndisplay-name = Alpha\nmodel=/m/a.gguf\ntemp   =  0.3\ntop-k = 20\n",
+        None,
+        "",
+    );
+    let (m, who) = (t.manager(), nb5_who());
+    m.update_model_profile(
+        &who,
+        "1111111a",
+        "llama.cpp",
+        &[nb5_pair("temperature", "0.5"), nb5_pair("min-p", "0.1")],
+        &[nb5_pair("model", "/m/a.gguf")],
+        &nb5_revision(Engine::LlamaCpp, "1111111a"),
+    )
+    .expect("the save");
+    assert_eq!(
+        nb7_section(&t.llama.join("models.ini"), "1111111a"),
+        "[1111111a]\n; url = https://example.org/a\ndisplay-name = Alpha\nmodel=/m/a.gguf\ntemp = 0.5\nmin-p = 0.1"
+    );
+    assert!(
+        !crate::paths::model_profiles_ini().exists(),
+        "no record is made"
+    );
+}

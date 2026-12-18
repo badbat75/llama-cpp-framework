@@ -4062,14 +4062,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if current.as_deref() != Some(revision) {
                 return Err(ManagerError::Changed);
             }
-            // The form: the section's keys as sent, in the order sent.
-            let eol = pai_core::ini::detect_eol(&pool);
-            let mut section = format!("[{profile}]{eol}");
+            // The form: the section's keys as sent, edited in place (NB7, 02h D-a).
             for (key, value) in form {
                 create_key_text(key).map_err(ManagerError::Invalid)?;
                 pai_core::checks::model_value_text(key, value).map_err(ManagerError::Invalid)?;
-                section.push_str(&format!("{key} = {value}{eol}"));
             }
+            let mut wanted: Vec<(String, String)> = form.to_vec();
             // A tree with no record (NB5, D5): only the migration writes the first one, so the
             // neutral values go into the form in the engine's spelling and no record is made.
             let migrated = record_mode();
@@ -4084,16 +4082,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     form.iter()
                         .any(|(key, _)| key.eq_ignore_ascii_case(name_key)),
                 ) {
-                    section.push_str(&format!("{name_key} = {held}{eol}"));
+                    wanted.push((name_key.to_string(), held));
                 }
                 for (key, value) in values {
                     let Some(own) = pai_core::model_pool::engine_key(engine, key) else {
                         return Err(one_value_refusal("model-profile-engine-key", key));
                     };
-                    section.push_str(&format!("{own} = {value}{eol}"));
+                    wanted.push((own.to_string(), value.clone()));
                 }
             }
-            let after = pai_core::ini::text::replace_section(&pool, profile, &section);
+            let after = section_edited_in_place(&pool, profile, &wanted);
             let mut next = record.clone();
             if migrated {
                 pai_core::model_pool::check_form(engine, &after).map_err(ManagerError::Invalid)?;
@@ -4108,7 +4106,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     next.push_str(&format!("[{profile}]\n"));
                 }
                 for key in pai_core::model_pool::NEUTRAL_KEYS {
-                    if key != "display-name" {
+                    if key != "display-name" && !values.iter().any(|(sent, _)| sent == key) {
                         next = pai_core::ini::text::remove_key(&next, profile, key);
                     }
                 }
@@ -11429,6 +11427,26 @@ pub(super) fn read_models_form_of(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(ManagerError::Io(e.kind())),
     }
+}
+
+/// `text` with section `id` holding exactly the keys `wanted`, edited in place (NB7, 02h D-a): a
+/// key the section holds with the same value keeps its line byte for byte, a changed one is
+/// rewritten whole where it stands, a key not wanted loses its line, a new one is appended in
+/// the order given, and every comment line stays.
+fn section_edited_in_place(text: &str, id: &str, wanted: &[(String, String)]) -> String {
+    let mut out = text.to_string();
+    for (key, _) in pai_core::ini::section_keys(text, id) {
+        if !wanted
+            .iter()
+            .any(|(sent, _)| sent.eq_ignore_ascii_case(&key))
+        {
+            out = pai_core::ini::text::remove_key(&out, id, &key);
+        }
+    }
+    for (key, value) in wanted {
+        out = pai_core::ini::text::set_key(&out, id, key, value);
+    }
+    out
 }
 
 /// The model profile record (`model-profiles.ini`, NB3): empty when the file is missing, or

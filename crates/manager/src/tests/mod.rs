@@ -8971,3 +8971,20 @@ fn se6b_a_control_character_in_a_strata_create_name_is_refused() {
         crate::manager::service::se6b_a_control_character_in_a_strata_create_name_is_refused_e2e,
     );
 }
+
+#[test]
+fn nb7_a_a_migrated_save_edits_the_sections_in_place_e2e() {
+    // ── NB7: the manager edits the sections in place ────────────────────
+    isolated(
+        "tests::nb7_a_a_migrated_save_edits_the_sections_in_place_e2e",
+        crate::manager::service::nb7_a_a_migrated_save_edits_the_sections_in_place_e2e,
+    );
+}
+
+#[test]
+fn nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e() {
+    isolated(
+        "tests::nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e",
+        crate::manager::service::nb7_b_a_save_with_no_record_edits_the_form_in_place_e2e,
+    );
+}

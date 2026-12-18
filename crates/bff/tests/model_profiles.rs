@@ -120,6 +120,7 @@ fn row(id: &str, enabled: bool, model: &str) -> Value {
         "id": id,
         "engine": "llama.cpp",
         "engineAvailable": true,
+        "engines": [{"id": "llama.cpp", "available": true}],
         "enabled": enabled,
         "model": model,
         "name": id,
@@ -876,7 +877,7 @@ async fn the_read_connects_as_the_signed_in_user() {
         );
         assert_eq!(
             app.sorted_calls(),
-            "instances read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
+            "instances read model-profiles.ini read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
         );
     }
 }
@@ -927,7 +928,7 @@ async fn the_read_asks_the_pool_files_and_the_instances() {
     assert_eq!(app.list().await.rows().len(), 5);
     assert_eq!(
         app.sorted_calls(),
-        "instances read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini",
+        "instances read model-profiles.ini read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini",
         "the two reads, the record of the tags and the instance list, nothing beside them"
     );
 }
@@ -1334,6 +1335,7 @@ async fn every_row_carries_exactly_its_fields() {
                 "enabled",
                 "engine",
                 "engineAvailable",
+                "engines",
                 "id",
                 "model",
                 "name",
@@ -1557,7 +1559,7 @@ async fn a_missing_disabled_file_is_not_an_error() {
     );
     assert_eq!(
         app.sorted_calls(),
-        "instances read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
+        "instances read model-profiles.ini read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
     );
 }
 
@@ -1569,7 +1571,7 @@ async fn no_model_profile_file_at_all_is_an_empty_list() {
     assert_eq!(app.list().await.rows(), Vec::<Value>::new());
     assert_eq!(
         app.sorted_calls(),
-        "instances read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
+        "instances read model-profiles.ini read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini"
     );
 }
 
@@ -1629,8 +1631,8 @@ async fn a_row_answers_no_assignments_and_the_record_is_never_read() {
     }
     assert_eq!(
         app.sorted_calls(),
-        "instances read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini",
-        "the retired record is not read"
+        "instances read model-profiles.ini read model-tags.ini read models.ini read models.ini.disabled read strata/models.ini",
+        "the retired assignments file is not read, the model record is"
     );
 }
 

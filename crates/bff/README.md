@@ -196,6 +196,9 @@ runtime (axum).
 | `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "name", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}`, plus `shadows` (STEP 31: `[{"profile", "profileName", "id", "name", "enabled"}]`, `enabled` as the Shadow's row has it, one per Shadow of the model in each instance profile, present only when there is one, so the page can say why the delete is refused) ([below](#the-model-profile-page)); `tags` is the profile's list in `model-tags.ini` (MT2); `origin` is `{"repo", "tag", "commit"}` of the profile's `model` in `model-origins.ini` (CM6; `tag` may be `""`), `null` when there is no row, and also when the origin cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb): the read still answers 200 |
 | `PUT /api/profiles/model/{id}/tags` | `{"tags": [<text>, ...]}` in: 204 with no body once the manager wrote the profile's list in `model-tags.ini` (MT2, 65bae318; no revision, the file is not `models.ini`), for a signed-in user, under the write's limit as the delete's. 400 `tags-malformed` for a body that is not that object of strings, 422 with `field` `tags` for a list the manager refused, 404 `no-model-profile-named` for a profile the manager does not hold, 401 `session-required` with no session |
 | `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user, the section rewritten in place in `models.ini` ([below](#the-save)) For a Strata profile (98c.B1): a value that is not text, or a line break in one, is 400 `model-profiles-malformed`, as llama.cpp's save answers it; an unchanged text writes nothing; a `revision` that is stale is 409 `model-profile-changed-elsewhere`. |
+| `GET /api/profiles/model/{id}/document` | NB7: one model profile across the engines, for a signed-in user: `{"id", "name", "values", "tags", "revision", "usedBy", "shadows", "forms"}`, `values` the neutral keys in the neutral spelling, `forms` one entry per engine (`null` where the profile has no form), `shadows` rows carrying `engine`; 404 `no-model-profile-named` for an id no file holds and for `*` ([below](#one-model-profile-for-every-engine)) |
+| `PUT /api/profiles/model/{id}/document` | NB7: `{"revision", "values"?, "forms"?}` in, `{"revision", "running", "notConverged"}` out: one `UpdateModelProfileAs` per form in the body, llama.cpp first; a refusal is 422 `{"key", "args", "field", "part", "saved"}` ([below](#one-model-profile-for-every-engine)) |
+| `DELETE /api/profiles/model/{id}/forms/{engine}` | NB7: `RemoveModelProfileFormAs`, 200 `{"running", "notConverged"}`; 409 `model-profile-assigned`, 404 `no-model-profile-named` for a profile with no form there, an engine that is not `llama.cpp` or `strata` 404 `unknown-route` with the manager not asked |
 | `GET /api/profiles/server` | The node's server profiles, the manager's rows in its order, for a signed-in user: `[{"id", "name", "engine", "port", "tags", "instance", "usedBy"}]` (a Strata row, `engine` `strata`, also carries `engineAvailable`, false when Strata is not installed), `instance` the id of the instance running the profile, `null` when none does, `usedBy` the instance profiles naming it ([below](#the-server-profile-pool)) |
 | `POST /api/profiles/server` | `{"engine", "id", "port"}` in: a new profile of the defaults, 201 `{"id"}`, for a signed-in user. `{"engine", "name"}` in place of `id` (and `from`) is a create by name: the manager draws the id and answers 201 `{"id"}`; an `id` beside `name`, or a non-null `port`, is 400 `server-profile-malformed` ([below](#profile-names)). `from` beside `port` copies `server@<from>.ini` byte for byte; a source that is not there is 422 `no-server-profile-named` with `field: "from"` ([below](#the-server-profile-pool)) |
 | `GET /api/profiles/server/{id}` | The profile's own `server@<id>.ini` as the instance route's document, gaining `name`, `instance`, `usedBy` and a `defaults.StateDir` of the instance that runs it, for a signed-in user ([below](#the-server-profile-pool)) A Strata profile (the manager lists it as `strata`) answers `{"engine": "strata", "engineAvailable", "values", "defaults", "backends", "revision", "usedBy", "instance"}` from `strata/server@<id>.ini`; its save writes that file, a key outside the eight Strata keys is 422 `server-unknown-key` with `field` the key (98b.B1). |
@@ -1361,6 +1364,29 @@ read moves the session's idle deadline, as a user read does.
 | 503 | `client-unavailable` | no manager, or one that outlives the 5 s read deadline |
 | 502 | `client-other` | anything else, never the manager's detail |
 
+### One model profile for every engine
+
+NB7 (`model_document.rs`, the contract in `fe/briefs/api-contract.md` "NB7: one model profile for every
+engine") adds routes that serve a profile's record (`model-profiles.ini`) and its forms (`models.ini`,
+`strata/models.ini`) as one; today's routes stay until NB8. Each list row gains `engines`, one
+`{"id", "available"}` per form, llama.cpp first; a Strata row's `model` is its `native`. On a migrated node
+(the record exists) a profile on both engines is one row, and a record section with no form is a row with
+`engines` `[]` and `engine` `null`. On a node not migrated every shape is built from the pools: the neutral
+keys of the section (`temp` read as `temperature`, `repeat-penalty` as `repetition-penalty`, the later line of
+a key held twice) are `values`, the other keys the form's.
+
+The document's `revision` is an unkeyed SHA-256 over the record's section and each form's section, each
+preceded by its file's name, so another profile's edit leaves it. The save checks its body with no manager
+call (400 `model-profiles-malformed` for a key outside its list: the seven neutral keys, the web's llama.cpp
+keys minus their neutral spellings, Strata's model keys minus the name and the neutral ones; for a form the
+profile lacks; for a value that is no text or `null`), runs today's `comment-markers` and source checks on the
+llama.cpp form, then sends each changed form whole with the whole neutral list, each call's revision the
+manager's view section (the second read after the first write). A refusal's `part` is `model` when its field
+is a neutral key the body changed, else the engine of the refused call; `saved` lists the engines already
+written. The manager edits each section in place (02h D-a): a kept line stays byte for byte, comments stay.
+`GET .../model-info?engine=<e>` asks `ModelInfoOfAs` for that form (400 `model-profiles-malformed` for another
+value); without it, today's `ModelInfoAs`.
+
 ### A model profile in both files
 
 An id in both files is listed once, as on, with the copy `models.ini` holds. Under the manager that
@@ -1617,7 +1643,8 @@ malformed `profile` is then 400 `model-profiles-malformed`, the manager not aske
 key or shape is 400 `downloads-malformed`, the manager not asked. The answer is 202 `{"job"}`, the job's row read
 through the list with `engine` `strata`. A job already running is 409 `download-busy`. The manager's refusals of the
 prepare keep their keys: 409 `model-profile-name-taken` `[name]` with `field` `name`; 422 `strata-build-unknown`;
-422 `strata-instance-profile-unknown`.
+422 `strata-instance-profile-unknown`; 409 `strata-form-exists` `[name]` for a profile that already has a Strata
+form, and a neutral value Strata refuses 422 under Strata's key with `field` the key (NB7).
 
 ## The instance profile pool
 

@@ -40,7 +40,7 @@ const SERVER_KEYS: [&str; 8] = [
 ];
 
 /// The keys a Strata model profile may name.
-const MODEL_KEYS: [&str; 21] = [
+pub const MODEL_KEYS: [&str; 21] = [
     "display-name",
     "shape",
     "arch",

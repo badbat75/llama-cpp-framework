@@ -926,6 +926,62 @@ async fn a_prepare_refusal_keeps_its_key_and_status() {
     }
 }
 
+/// NB7: `name` is optional and not used: a prepare without one is 202 and the manager is asked
+/// as for one with a name (the call carries none).
+#[tokio::test]
+async fn nb7_a_prepare_without_a_name_is_202() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let body = r#"{"profile":"1ffa699d","build":0,"mtp":false,"vision":true}"#;
+    app.send(Method::POST, PREPARE, Some(&cookie), Some(body))
+        .await
+        .assert_accepted("dl00000001");
+    assert_eq!(
+        app.calls(),
+        vec![
+            "strata_prepare profile=1ffa699d build=0 instance=none mtp=false vision=true"
+                .to_string()
+        ]
+    );
+}
+
+/// NB7: a profile that already has a Strata form is 409 `strata-form-exists` naming it; a
+/// neutral value Strata refuses is 422 under Strata's own key with `field` the key it names.
+#[tokio::test]
+async fn nb7_a_prepare_refusal_on_a_migrated_node_keeps_its_key_and_status() {
+    let exists = app_for(Fixture {
+        prepare: Err(refusal("strata-form-exists", &["Qwen"])),
+        ..Fixture::default()
+    });
+    let cookie = exists.sign_in().await;
+    let reply = exists
+        .send(Method::POST, PREPARE, Some(&cookie), Some(VALID_PREPARE))
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(reply.json()["key"], "strata-form-exists", "{}", reply.body);
+    assert_eq!(reply.json()["args"], json!(["Qwen"]), "{}", reply.body);
+
+    let Err(rule) = pai_core::strata_cfg::check_model_value("top-k", "0") else {
+        panic!("control: Strata refuses top-k = 0")
+    };
+    let value = app_for(Fixture {
+        prepare: Err(ClientError::Invalid(rule.clone())),
+        ..Fixture::default()
+    });
+    let cookie = value.sign_in().await;
+    let reply = value
+        .send(Method::POST, PREPARE, Some(&cookie), Some(VALID_PREPARE))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.json()["key"], rule.key, "{}", reply.body);
+    assert_eq!(reply.json()["field"], rule.values[0], "{}", reply.body);
+}
+
 /// A prepare the manager takes past the write's limit is 504 `client-timeout`.
 #[tokio::test]
 async fn a_prepare_past_the_write_limit_is_504_client_timeout() {

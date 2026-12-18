@@ -58,6 +58,22 @@ pub(crate) fn routes(
         .route("/api/strata/prepare", post(prepare))
 }
 
+/// The prepare's own refusals on a migrated node (NB7): a profile that already has a Strata form
+/// is 409 `strata-form-exists`, and a neutral value Strata refuses is 422 under Strata's key with
+/// `field` the neutral key it names. `None` for every other refusal, answered as a download's.
+fn prepare_refused(refusal: &pai_core::checks::Refusal) -> Option<Response> {
+    let mut doc = json!({ "key": refusal.key, "args": refusal.values });
+    if refusal.key == "strata-form-exists" {
+        return Some((StatusCode::CONFLICT, axum::Json(doc)).into_response());
+    }
+    let field = refusal
+        .values
+        .first()
+        .filter(|key| pai_core::model_pool::NEUTRAL_KEYS.contains(&key.as_str()))?;
+    doc["field"] = json!(field);
+    Some((StatusCode::UNPROCESSABLE_ENTITY, axum::Json(doc)).into_response())
+}
+
 /// `GET /api/strata/scan?profile=<id>`: the manager's scan of the llama.cpp model profile `id`, read as the
 /// signed-in user, answered as `{"builds", "problems"}`. A missing or malformed `profile` is 400
 /// `model-profiles-malformed`, the manager not asked.
@@ -147,6 +163,16 @@ async fn start_prepare(
     match tokio::time::timeout(write_timeout, ask).await {
         Ok(Ok(Ok(job))) => {
             (StatusCode::ACCEPTED, axum::Json(json!({ "job": job }))).into_response()
+        }
+        Ok(Ok(Err(ClientError::Invalid(refusal)))) => {
+            prepare_refused(&refusal).unwrap_or_else(|| {
+                write_failure(
+                    &sessions,
+                    &session,
+                    ClientError::Invalid(refusal),
+                    state.sent(),
+                )
+            })
         }
         Ok(Ok(Err(failure))) => write_failure(&sessions, &session, failure, state.sent()),
         // The job id is the answer, and a write that landed without one is unknown too.

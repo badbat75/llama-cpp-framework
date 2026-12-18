@@ -14,6 +14,7 @@ mod logs;
 pub mod logs_file;
 mod manager_errors;
 pub mod metrics;
+mod model_document;
 mod model_profiles;
 mod names;
 pub mod node;
@@ -561,8 +562,15 @@ fn router_with_policy(
     };
     let read_model_info = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
-        move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
-            model_profiles::model_info(connect.clone(), timeout, sessions.clone(), id, headers)
+        move |Path(id): Path<String>, RawQuery(query): RawQuery, headers: axum::http::HeaderMap| {
+            model_profiles::model_info(
+                connect.clone(),
+                timeout,
+                sessions.clone(),
+                id,
+                query,
+                headers,
+            )
         }
     };
     let read_model_profile = {
@@ -713,6 +721,13 @@ fn router_with_policy(
             axum::routing::put(set_model_profile_tags),
         )
         .route("/api/profiles/names", axum::routing::get(profile_names))
+        .merge(model_document::routes(
+            connect.clone(),
+            timeout,
+            write_timeout,
+            sessions.clone(),
+            versions_dir.clone(),
+        ))
         .merge(control::routes(
             connect.clone(),
             timeout,

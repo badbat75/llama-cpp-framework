@@ -1262,7 +1262,11 @@ of the calls' affected answers. **422** `{"key", "args", "field", "part", "saved
 and every check of today's two saves), `part` `"model"` when `field` is a neutral key, else the engine of the call
 refused; `saved` the engines whose call had already written (`[]` when nothing was). 409 `model-profile-changed-elsewhere`
 (also the verb's `Changed`), 404 `no-model-profile-named`, 413 `payload-too-large`. A profile with no form cannot be
-saved: 404 `no-model-profile-named`.
+saved: 404 `no-model-profile-named`. Before every call after the first, the bff reads the files again and stops with 409
+`model-profile-changed-elsewhere` when the other form's section or the record's neutral values differ from what the first
+read and the first call left: a later call never writes over another writer. Every failure after a call has written
+(409, 422, 503, a timeout) carries `saved`, so the page knows to read the document again; on a 504 it is a lower
+bound, since a call in flight may still land.
 
 ### `DELETE /api/profiles/model/{id}/forms/{engine}`
 

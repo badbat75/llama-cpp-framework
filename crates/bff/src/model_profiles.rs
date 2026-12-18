@@ -26,7 +26,9 @@
 //! such key), `engine` the engine whose model profile file holds the section and
 //! `engineAvailable` literal true on a llama.cpp row. Strata's pool rows follow, `engine`
 //! strata, every one enabled, `engineAvailable` false when Strata is not
-//! installed (98.10, `strata_rows`).
+//! installed (98.10, `strata_rows`), `model` the section's `native`. Each row also
+//! carries `engines` (NB7), one `{"id", "available"}` per form of the profile; on a
+//! migrated node a profile is one row (`model_document::join_rows`).
 //! `usedBy` is the ids of the instance profiles whose entries list that model,
 //! in the pool's order (the design's IP4, "Model profiles"): the Models page's
 //! Used by cell and its delete minus read it. The instances are read with the
@@ -119,7 +121,17 @@ pub(crate) async fn list(
             // answers an empty `usedBy` on a machine whose records are unreachable.
             client.instances()?;
             let mut listed = rows(client, &on, &off, &record)?;
-            listed.extend(strata_rows(client, &record, strata_on)?);
+            let strata = strata_rows(client, &record, strata_on)?;
+            match crate::model_document::record(client)? {
+                Some(profiles) => crate::model_document::join_rows(
+                    client,
+                    &mut listed,
+                    strata,
+                    &profiles,
+                    &record,
+                )?,
+                None => listed.extend(strata),
+            }
             Ok(Value::Array(listed))
         },
         |_| true,
@@ -255,6 +267,7 @@ fn rows(
                 "model": row.model,
                 "usedBy": shadow_owners(&instance_pool, &row.id),
                 "tags": tags_in(record, &row.id),
+                "engines": [{ "id": crate::ENGINE_LLAMA_CPP, "available": true }],
             }))
         })
         .collect()
@@ -284,9 +297,10 @@ fn strata_rows(
                 "engine": strata_profiles::ENGINE_STRATA,
                 "engineAvailable": strata_on,
                 "enabled": true,
-                "model": model_of(&section),
+                "model": section.keys.get("native").cloned().unwrap_or_default(),
                 "usedBy": client.used_by(&section.id)?,
                 "tags": tags_in(record, &section.id),
+                "engines": [{ "id": strata_profiles::ENGINE_STRATA, "available": strata_on }],
             }))
         })
         .collect()
@@ -295,7 +309,7 @@ fn strata_rows(
 /// The tags of the profile `id` in the record `record` (the manager's answer
 /// to a read of [`MODEL_TAGS`]): none when the manager says the record is not
 /// there, and the section's list as `pai_core::model_tags` reads it.
-fn tags_in(record: &Option<ManagerFile>, id: &str) -> Vec<String> {
+pub(crate) fn tags_in(record: &Option<ManagerFile>, id: &str) -> Vec<String> {
     model_tags::tags_of(record.as_ref().map_or("", |file| file.text.as_str()), id)
 }
 
@@ -365,7 +379,7 @@ pub(crate) fn switch_failure(
 /// `model-profile-name-taken`), and the memory check (its `args` are the model
 /// profile, an instance and two memory figures), have no key of the section to
 /// mark, so the answer carries no field at all.
-fn field_of(key: &str, args: &[String]) -> Option<String> {
+pub(crate) fn field_of(key: &str, args: &[String]) -> Option<String> {
     match key {
         "load-on-startup-over-max" | "load-on-startup-unlimited" => {
             Some("load-on-startup".to_string())
@@ -401,7 +415,7 @@ fn refused(key: &str, args: &[String], field: Option<&str>) -> Response {
 /// be a section header (a newline, a bracket, a path) is echoed nowhere, as the
 /// id check refuses it. A run of dots is the one name the check allows and no
 /// model profile carries, `.` and `..` naming no model profile, so it is not echoed either.
-fn not_found(id: &str) -> Response {
+pub(crate) fn not_found(id: &str) -> Response {
     let echo = checks::model_profile_id(id).is_ok() && !id.chars().all(|c| c == '.');
     let args: Vec<&str> = if echo { vec![id] } else { Vec::new() };
     (
@@ -844,7 +858,7 @@ fn linked_files_json(mut rows: Vec<LinkedFileRow>) -> Value {
 
 /// The `origin` of a profile's model file as the read carries it (CM6):
 /// `{repo, tag, commit}`, or `null` when the file has no row.
-fn origin_json(origin: Option<ModelOrigin>) -> Value {
+pub(crate) fn origin_json(origin: Option<ModelOrigin>) -> Value {
     match origin {
         Some(origin) => json!({ "repo": origin.repo, "tag": origin.tag, "commit": origin.commit }),
         None => Value::Null,
@@ -1185,7 +1199,7 @@ pub(crate) async fn read(
 /// pool's order. The pool is read by [`pool_with_texts`], so a manager that
 /// answers no revision with the list still shows them, and a profile deleted
 /// between the list and its read is left out.
-fn shadows_of_model(pool: &[InstanceProfileInfo], model: &str) -> Vec<Value> {
+pub(crate) fn shadows_of_model(pool: &[InstanceProfileInfo], model: &str) -> Vec<Value> {
     pool_shadows(pool, model)
         .into_iter()
         .map(|shadow| {
@@ -1262,15 +1276,24 @@ pub(crate) async fn model_info(
     timeout: Duration,
     sessions: Arc<Sessions>,
     id: String,
+    query: Option<String>,
     headers: HeaderMap,
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
+    // `?engine=` asks that form's facts (NB7, `ModelInfoOfAs`); without it, today's `ModelInfoAs`.
+    let Ok(engine) = crate::model_document::info_engine(query.as_deref()) else {
+        return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    };
     let user = identity.user;
     let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
         let client = connect(Some(user.as_str()))?;
-        Ok(match client.model_info(&id) {
+        let reply = match engine {
+            Some(engine) => client.model_info_of(&id, engine.name()),
+            None => client.model_info(&id),
+        };
+        Ok(match reply {
             Ok(reply) => Ok(model_info_document(&reply)),
             Err(ClientError::Invalid(refusal)) => Err(model_info_refused(&refusal)),
             Err(failure) => return Err(failure),
@@ -1376,6 +1399,12 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
 /// same file with that break added, and that file with a section appended below,
 /// all are the same model profile to the page.
 pub(crate) fn section_revision(file: &str, text: &str, id: &str) -> String {
+    sha256_hex(format!("{file}\n{}", section_body(text, id)).as_bytes())
+}
+
+/// The text of section `id` of `text` a revision covers ([`section_revision`]): from its header
+/// through its last non-blank line, without that line's own ending; empty when there is none.
+pub(crate) fn section_body(text: &str, id: &str) -> String {
     let section = ini::text::section_text(text, id).unwrap_or_default();
     let mut end = section.len();
     for line in section.split_inclusive('\n').rev() {
@@ -1388,7 +1417,7 @@ pub(crate) fn section_revision(file: &str, text: &str, id: &str) -> String {
     let body = body.strip_suffix("\r\n").unwrap_or(body);
     let body = body.strip_suffix('\n').unwrap_or(body);
     let body = body.strip_suffix('\r').unwrap_or(body);
-    sha256_hex(format!("{file}\n{body}").as_bytes())
+    body.to_string()
 }
 
 /// The section a save starts from: the file that holds it, the text of that
@@ -1627,62 +1656,20 @@ pub(crate) async fn save(
         if section_revision(&file, &text, &id) != sent {
             return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
         }
-        let mut new_text = apply(&edits, &text, &id);
-        // The model source, as the save leaves the section (slice M3b): exactly one
-        // of the two, `hf-file` only beside a repo.
-        let (src_model, src_repo, src_file) = source_of(&new_text, &id);
-        let (was_model, _, _) = source_of(&text, &id);
-        if usize::from(src_model.is_some()) + usize::from(src_repo.is_some()) != 1
-            || (src_file.is_some() && src_repo.is_none())
+        let new_text = match source_checks(
+            &sessions,
+            &session,
+            Arc::clone(&client),
+            timeout,
+            &text,
+            &id,
+            &edits,
+        )
+        .await
         {
-            return refused(
-                "model-profile-bad-source",
-                std::slice::from_ref(&id),
-                Some("model"),
-            );
-        }
-        // The file keys the body changed, each a path the manager's one walk names.
-        // A repo draft's file is no node path. The download keys (`hf-repo`,
-        // `hf-file`, `hf-repo-draft`, `mmproj-url`) are the manager's to refuse.
-        let mut files: Vec<(&str, String)> = Vec::new();
-        if src_model != was_model {
-            if let Some(path) = src_model {
-                files.push(("model", path));
-            }
-        }
-        for key in ["mmproj", "model-draft"] {
-            if key == "model-draft" && file_key_of(&new_text, &id, "hf-repo-draft").is_some() {
-                continue;
-            }
-            let now = file_key_of(&new_text, &id, key);
-            if now != file_key_of(&text, &id, key) {
-                if let Some(path) = now {
-                    files.push((key, path));
-                }
-            }
-        }
-        if !files.is_empty() {
-            let (_, listed) =
-                match list_models(&sessions, &session, Arc::clone(&client), timeout).await {
-                    Ok(walk) => walk,
-                    Err(answer) => return *answer,
-                };
-            for (key, path) in files {
-                if !listed.contains(&path) {
-                    return refused("model-profile-model-not-listed", &[path], Some(key));
-                }
-            }
-        }
-        // A cleared projector URL takes the `mmproj` the node wrote beside it,
-        // unless the body set one.
-        let mut bound: Edits = Vec::new();
-        if file_key_of(&new_text, &id, "mmproj-url").is_none()
-            && file_key_of(&text, &id, "mmproj-url").is_some()
-            && !edits.iter().any(|(key, _)| key == "mmproj")
-        {
-            bound.push(("mmproj".to_string(), None));
-        }
-        new_text = apply(&bound, &new_text, &id);
+            Ok(new_text) => new_text,
+            Err(answer) => return *answer,
+        };
         let written = section_revision(&file, &new_text, &id);
         let changed = new_text != text;
         let state = Arc::new(WriteState::new());
@@ -1746,6 +1733,77 @@ pub(crate) async fn save(
     }
 }
 
+/// The body's `edits` applied to the section `id` of `text`, the llama.cpp file that holds it,
+/// once the model source as the save leaves it passes (slice M3b): exactly one of `model` and
+/// `hf-repo`, `hf-file` only beside a repo, else 422 `model-profile-bad-source`; each file key
+/// the body changed a path the manager's one walk of the models folder names ([`list_models`]),
+/// else 422 `model-profile-model-not-listed`. A cleared `mmproj-url` takes the `mmproj` beside
+/// it, unless the body set one. The refusal is in `Err`, boxed.
+pub(crate) async fn source_checks(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    client: Arc<Client>,
+    timeout: Duration,
+    text: &str,
+    id: &str,
+    edits: &Edits,
+) -> Result<String, Box<Response>> {
+    let new_text = apply(edits, text, id);
+    let (src_model, src_repo, src_file) = source_of(&new_text, id);
+    let (was_model, _, _) = source_of(text, id);
+    if usize::from(src_model.is_some()) + usize::from(src_repo.is_some()) != 1
+        || (src_file.is_some() && src_repo.is_none())
+    {
+        return Err(Box::new(refused(
+            "model-profile-bad-source",
+            &[id.to_string()],
+            Some("model"),
+        )));
+    }
+    // The file keys the body changed, each a path the manager's one walk names.
+    // A repo draft's file is no node path. The download keys (`hf-repo`,
+    // `hf-file`, `hf-repo-draft`, `mmproj-url`) are the manager's to refuse.
+    let mut files: Vec<(&str, String)> = Vec::new();
+    if src_model != was_model {
+        if let Some(path) = src_model {
+            files.push(("model", path));
+        }
+    }
+    for key in ["mmproj", "model-draft"] {
+        if key == "model-draft" && file_key_of(&new_text, id, "hf-repo-draft").is_some() {
+            continue;
+        }
+        let now = file_key_of(&new_text, id, key);
+        if now != file_key_of(text, id, key) {
+            if let Some(path) = now {
+                files.push((key, path));
+            }
+        }
+    }
+    if !files.is_empty() {
+        let (_, listed) = list_models(sessions, session, client, timeout).await?;
+        for (key, path) in files {
+            if !listed.contains(&path) {
+                return Err(Box::new(refused(
+                    "model-profile-model-not-listed",
+                    &[path],
+                    Some(key),
+                )));
+            }
+        }
+    }
+    // A cleared projector URL takes the `mmproj` the node wrote beside it,
+    // unless the body set one.
+    let mut bound: Edits = Vec::new();
+    if file_key_of(&new_text, id, "mmproj-url").is_none()
+        && file_key_of(text, id, "mmproj-url").is_some()
+        && !edits.iter().any(|(key, _)| key == "mmproj")
+    {
+        bound.push(("mmproj".to_string(), None));
+    }
+    Ok(apply(&bound, &new_text, id))
+}
+
 /// The section's read for a save, within `timeout`: the answer of the failure
 /// when there is none to read (`switch_failure`, as the first read answers it).
 async fn read_within(
@@ -1787,7 +1845,7 @@ fn saved(revision: &str, touched: &Affected) -> Response {
 
 /// The text of Strata's model pool, `None` when the manager has no such file (a
 /// node with no Strata). A name the manager refuses reads as no file too.
-fn strata_pool(client: &dyn ManagerClient) -> Result<Option<ManagerFile>, ClientError> {
+pub(crate) fn strata_pool(client: &dyn ManagerClient) -> Result<Option<ManagerFile>, ClientError> {
     match client.read_file(strata_profiles::MODELS) {
         Err(ClientError::BadFileName) => Ok(None),
         other => other,
@@ -1865,7 +1923,7 @@ async fn save_strata(
 /// Why [`parse_body`] refuses the body of `PUT /api/profiles/model/{id}`: the two
 /// answers the save gives before it reads a file, as the server save's
 /// [`crate::server::BodyAnswer`] answers them.
-enum BodyError {
+pub(crate) enum BodyError {
     /// The body is not a model profile save at all: 400 `model-profiles-malformed`.
     Malformed,
     /// A value was refused: 422 `{key, args, field}`, the check's key and
@@ -1883,7 +1941,7 @@ enum BodyError {
 /// serde_json's `preserve_order` is off, and insertion-ordered once the
 /// workspace turns it on through `pai-app`), and the bytes written must not
 /// depend on it. A key the body lists twice is one edit, at its last value.
-type Edits = Vec<(String, Option<String>)>;
+pub(crate) type Edits = Vec<(String, Option<String>)>;
 
 /// The whole answer of a body read on its own, the file's text handed in: the
 /// new text of the file and the revision the body carried, or one of
@@ -1963,7 +2021,7 @@ const NULL_ONLY_KEYS: [&str; 2] = ["model-url", "docker-repo"];
 /// in the file as less than what went. 422
 /// `comment-markers` listing every key whose value holds a marker, with the
 /// field the first of them. A value is written trimmed.
-fn parse_body(body: &Value) -> Result<(String, Edits), BodyError> {
+pub(crate) fn parse_body(body: &Value) -> Result<(String, Edits), BodyError> {
     // The shape: `{revision: string, values: object}`. The revision is only
     // carried through: this function answers no 409, the save that reads the
     // file back before it writes is the one that refuses a stale edit.
@@ -2044,7 +2102,7 @@ fn parse_body(body: &Value) -> Result<(String, Edits), BodyError> {
 /// spells the key as given and already holds the value is left byte for byte, a
 /// line that does not is rewritten whole, and a key the section holds twice is
 /// collapsed onto the first occurrence) and `text::remove_key` for a `null`.
-fn apply(edits: &Edits, file_text: &str, id: &str) -> String {
+pub(crate) fn apply(edits: &Edits, file_text: &str, id: &str) -> String {
     let mut text = file_text.to_string();
     for (key, value) in edits {
         text = match value {
