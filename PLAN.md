@@ -719,8 +719,7 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
     `place_of` not checked against Shadows with their own ids.
   - DM3 done the other way (see the commit): the rename keeps refusing a clashing id (s6c_25c), recorded as
     the exception to "llama.cpp's folder wins".
-  - DM4: an instance create checks labels in its own engine's record only (`create_named`); it checks both, as
-    `SetInstanceLabel` does (UL1b).
+  - DM4 done (see the commit).
   - DM5: the M8 instance re-key draws against llama.cpp's record only (`rekey_instance.rs` `intent`); it draws
     node-wide (S4).
   - DM6: the record now names the code's `strata-placed-path-refused` (done); left: the tmpfiles comment in

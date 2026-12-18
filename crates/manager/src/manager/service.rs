@@ -6296,7 +6296,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let label = label.trim_matches([' ', '\t']);
             if !label.is_empty() {
                 pai_core::checks::instance_label(label).map_err(ManagerError::Invalid)?;
-                if let Some(holder) = record_label_owner(&record, label) {
+                if let Some(holder) = record_label_owner(&record, label)
+                    .or_else(|| record_label_owner(&other_record, label))
+                {
                     return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                         key: "instance-label-taken",
                         values: vec![label.to_string(), holder],

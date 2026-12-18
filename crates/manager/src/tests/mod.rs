@@ -8422,6 +8422,22 @@ fn s6d2_i_the_render_never_writes_a_strata_id_into_llama_folder() {
 }
 
 #[test]
+fn dm4_a_a_strata_create_with_a_llama_label_is_refused() {
+    isolated(
+        "tests::dm4_a_a_strata_create_with_a_llama_label_is_refused",
+        crate::manager::service::dm4_a_a_strata_create_with_a_llama_label_is_refused_e2e,
+    );
+}
+
+#[test]
+fn dm4_b_a_llama_create_with_a_strata_label_is_refused() {
+    isolated(
+        "tests::dm4_b_a_llama_create_with_a_strata_label_is_refused",
+        crate::manager::service::dm4_b_a_llama_create_with_a_strata_label_is_refused_e2e,
+    );
+}
+
+#[test]
 fn s6d2_j_relabel_of_a_strata_id_to_a_llama_label_is_refused() {
     isolated(
         "tests::s6d2_j_relabel_of_a_strata_id_to_a_llama_label_is_refused",

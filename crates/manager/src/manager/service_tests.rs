@@ -30264,6 +30264,62 @@ pub(crate) fn s6d2_k_relabel_of_a_llama_id_to_a_strata_label_is_refused_e2e() {
     );
 }
 
+/// DM4.a: a Strata create with a label a llama.cpp instance holds (case ignored) is refused as
+/// `SetInstanceLabel` refuses it, and neither record changes.
+#[cfg(test)]
+pub(crate) fn dm4_a_a_strata_create_with_a_llama_label_is_refused_e2e() {
+    let _tree = s6d2_labelled_llama_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let (llama_before, strata_before) = (
+        std::fs::read(&llama).expect("DM4.a: llama.cpp's record"),
+        std::fs::read(&strata).expect("DM4.a: Strata's record"),
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.create_instance_generated(&who, "strata", "sp", "llama lab", "", "")
+            .err(),
+        Some(ip3fix_refusal(
+            "instance-label-taken",
+            &["llama lab", "bbbbbbbb"]
+        )),
+        "DM4.a: the other engine's holder refuses the create"
+    );
+    assert_eq!(std::fs::read(&llama).expect("record"), llama_before);
+    assert_eq!(std::fs::read(&strata).expect("record"), strata_before);
+}
+
+/// DM4.b: a llama.cpp create with a label a Strata instance holds (case ignored) is refused the
+/// same way, and neither record changes.
+#[cfg(test)]
+pub(crate) fn dm4_b_a_llama_create_with_a_strata_label_is_refused_e2e() {
+    let _tree = s6d2_tree();
+    let llama = crate::paths::engine_config_dir().join(INSTANCES_FILE);
+    let strata =
+        crate::paths::engine_config_dir_of(pai_core::engine::Engine::Strata).join(INSTANCES_FILE);
+    let (llama_before, strata_before) = (
+        std::fs::read(&llama).expect("DM4.b: llama.cpp's record"),
+        std::fs::read(&strata).expect("DM4.b: Strata's record"),
+    );
+    let bff = Caller(":1.9".into());
+    let who = ip3fix_member(&bff, "alice");
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.create_instance_generated(&who, "llama.cpp", "lp", "swift LAB", "", "")
+            .err(),
+        Some(ip3fix_refusal(
+            "instance-label-taken",
+            &["swift LAB", "aaaaaaaa"]
+        )),
+        "DM4.b: the other engine's holder refuses the create"
+    );
+    assert_eq!(std::fs::read(&llama).expect("record"), llama_before);
+    assert_eq!(std::fs::read(&strata).expect("record"), strata_before);
+}
+
 /// S6d2.l: moving a Strata instance's address while its unit is Active answers it in `running`.
 #[cfg(test)]
 pub(crate) fn s6d2_l_address_of_an_active_strata_id_answers_it_running_e2e() {
