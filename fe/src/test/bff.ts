@@ -78,6 +78,10 @@ export const EN: Record<string, string> = {
   'field-default-words-conv-mib': 'from free RAM, up to 8192',
   'field-default-words-card': "the model card's",
   'field-default-words-llama': 'llama.cpp chooses',
+  'field-default-words-parallel': 'auto: 4 slots, one shared cache',
+  'field-default-words-no-limit': 'no limit',
+  'field-default-words-model': 'read from the model',
+  'field-default-words-model-else': "the model's, else {0}",
   'strata-model-shape-general': 'general',
   'strata-model-shape-hint':
     "Which engine program runs the model: default is the general engine, the others are special programs built for one model family.\ndefault = the general engine, the framework's.\nKey: shape",
@@ -1421,16 +1425,16 @@ export const EN: Record<string, string> = {
   'model-profile-sampling-overrides': 'Sampling overrides',
   'model-profile-temperature': 'Temperature',
   'model-profile-temperature-hint':
-    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: 0.80 (llama.cpp's own).\nFlag: --temp",
+    "How adventurous the output is. Lower = more predictable, higher = more creative.\nDefault: the model file's own value when it states one, else 0.80 (llama.cpp's own).\nFlag: --temp",
   'model-profile-top-k-hint':
-    "Considers only the K likeliest next tokens. 0 = off.\nDefault: 40 (llama.cpp's own).\nFlag: --top-k",
+    "Considers only the K likeliest next tokens. 0 = off.\nDefault: the model file's own value when it states one, else 40 (llama.cpp's own).\nFlag: --top-k",
   'model-profile-top-p-hint':
-    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: 0.95 (llama.cpp's own).\nFlag: --top-p",
+    "Considers only the smallest set of likely tokens whose probabilities add up to P (such as 0.95).\nDefault: the model file's own value when it states one, else 0.95 (llama.cpp's own).\nFlag: --top-p",
   'model-profile-min-p-hint':
-    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: 0.05 (llama.cpp's own).\nFlag: --min-p",
+    "Drops tokens less likely than this fraction of the likeliest one.\nDefault: the model file's own value when it states one, else 0.05 (llama.cpp's own).\nFlag: --min-p",
   'model-profile-repeat-penalty': 'Repeat penalty',
   'model-profile-repeat-penalty-hint':
-    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: 1.0, off (llama.cpp's own).\nFlag: --repeat-penalty",
+    "Above 1 discourages repeating recent tokens (such as 1.1).\nDefault: the model file's own value when it states one, else 1.0, off (llama.cpp's own).\nFlag: --repeat-penalty",
   'model-profile-presence-penalty': 'Presence penalty',
   'model-profile-presence-penalty-hint':
     "Positive values discourage any token already seen, pushing toward new topics.\nDefault: 0.0, off (llama.cpp's own).\nFlag: --presence-penalty",
@@ -1582,7 +1586,7 @@ export const EN: Record<string, string> = {
     "The GPU for a separate draft model file. Pin it to ONE device: MTP heads crash on an automatic multi-GPU split.\nA full-vocabulary DFlash or DSpark drafter under a layer split must sit on the GPU with the last layers, or it aborts at load; picking the file pins it there for you.\nDisabled with built-in MTP heads, which share the main model's GPU.\nBlank = automatic, same as the model.\nFlag: --device-draft",
   'model-profile-draft-gpu-layers': 'Draft GPU layers',
   'model-profile-draft-gpu-layers-hint':
-    'How many layers of a separate draft model file run on the GPU.\nFor an MTP head file, which has no layers, 99 puts the draft on the GPU and 0 on the CPU.\nPin a device above: MTP heads crash on an automatic multi-GPU split.\nDisabled with built-in MTP heads.\nDefault: all draft layers on the GPU.\nFlag: --n-gpu-layers-draft',
+    "How many layers of a separate draft model file run on the GPU.\nFor an MTP head file, which has no layers, 99 puts the draft on the GPU and 0 on the CPU.\nPin a device above: MTP heads crash on an automatic multi-GPU split.\nDisabled with built-in MTP heads.\nDefault: auto, llama.cpp chooses (llama.cpp's own).\nFlag: --n-gpu-layers-draft",
   'model-profile-device-same-as-model': '(auto / same as model)',
   // Brief 14 (fe/briefs/14-gpu-distribution.md), section 2: the GPU distribution
   // card. GD1's keys, from model-profile-gpu-distribution to

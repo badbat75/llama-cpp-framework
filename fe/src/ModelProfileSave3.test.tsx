@@ -135,7 +135,14 @@ function markTarget(main: HTMLElement, label: string): HTMLElement {
       : (within(group).queryByRole('checkbox', {
           name: en('field-default'),
         }) as HTMLInputElement | null)
-  return def !== null && def !== undefined && !def.disabled && def.checked
+  // 108e.4b: a ticked words default draws no input, so the box takes the mark
+  // even when it is disabled.
+  const noInput =
+    group !== null && within(group).queryByRole('textbox') === null
+  return def !== null &&
+    def !== undefined &&
+    def.checked &&
+    (!def.disabled || noInput)
     ? def
     : inputOf(main, label)
 }
@@ -406,10 +413,10 @@ it.each(TABLE_150)(
   },
 )
 
-// DESIGN 5.2 (ruled 2026-12-11): the Default box takes the marks only when it
-// is ticked AND enabled. A ticked box whose card is not enabled is disabled, so
-// the marks stay on the field's input, and the box carries none.
-test('2h.150 (DESIGN 5.2): a ticked Default box that is disabled keeps the marks on the input, and the box carries none', async () => {
+// DESIGN 5.2 (ruled 2026-12-11, amended by DB108e.4b): the Default box takes the
+// marks when it is ticked and either enabled or the only control (a ticked words
+// default draws a span, no input). A disabled box takes the marks but no focus.
+test('2h.150 (DESIGN 5.2, DB108e.4b): a ticked, disabled Default box over a words default carries the marks, draws no input, and takes no focus', async () => {
   const label = en('model-profile-min-image-tokens')
   const card = en('model-profile-vision')
   const body = {
@@ -423,15 +430,17 @@ test('2h.150 (DESIGN 5.2): a ticked Default box that is disabled keeps the marks
     'the Default box is disabled (its card is not enabled)',
   ).toBe(true)
   expect(def.checked, 'and ticked').toBe(true)
+  expect(
+    within(within(main).getByRole('group', { name: label })).queryByRole(
+      'textbox',
+    ),
+    'no input while the words default shows',
+  ).toBeNull()
   saveButton(main).focus()
   await save(main, bff)
   const text = en(`api-${body.key}`, ...body.args)
   await within(main).findByText(en('save-refused-at', text, label, card))
-  expectError(inputOf(main, label), text, 'image-min-tokens input')
-  expect(
-    boxOf(main, label).hasAttribute('aria-invalid'),
-    'the disabled box carries no mark',
-  ).toBe(false)
+  expectError(boxOf(main, label), text, 'image-min-tokens box')
   expect(document.activeElement, 'focus stays on Save changes').toBe(
     saveButton(main),
   )

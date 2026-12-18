@@ -210,7 +210,14 @@ export function markedField(
       : (within(group).queryByRole('checkbox', {
           name: en('field-default'),
         }) as HTMLInputElement | null)
-  return def !== null && def !== undefined && !def.disabled && def.checked
+  // 108e.4b: a ticked words default draws no input, so the box carries the mark
+  // even when it is disabled.
+  const noInput =
+    group !== null && within(group).queryByRole('textbox') === null
+  return def !== null &&
+    def !== undefined &&
+    def.checked &&
+    (!def.disabled || noInput)
     ? def
     : box(main, label)
 }

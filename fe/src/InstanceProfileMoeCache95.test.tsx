@@ -312,9 +312,9 @@ test("95.2: the MoE cache shows the entry's moe-cache-mib", async () => {
   expect(cache(main).value).toBe('512')
 })
 
-test('95.2: the MoE cache is blank when the entry has no moe-cache-mib', async () => {
+test('95.2 (amended by 108e): the MoE cache shows its default 0 when the entry has no moe-cache-mib', async () => {
   const { main } = await loaded({}, { [CACHE]: null })
-  expect(cache(main).value).toBe('')
+  expect(cache(main).value).toBe('0')
 })
 
 // ── 95.3: the removed note ──────────────────────────────────────────────
@@ -615,8 +615,8 @@ test('95.10: the model profile page draws no MoE cache and no MoE cache CPU shar
   await within(r.main).findByRole('heading', { level: 1, name: MODEL })
   await quiet(r.bff)
   expect(
-    controlOf('temp'),
-    'positive control: a model profile field is drawn',
+    document.getElementById(`${fieldId('temp')}-box`),
+    'positive control: a model profile field is drawn (its Default box: 108e.4b draws words, no input, while ticked)',
   ).toBeTruthy()
   expect(
     document.getElementById(`${fieldId(CACHE)}-control`),

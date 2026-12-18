@@ -24,6 +24,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -158,6 +159,13 @@ const saveButton = (main: HTMLElement): HTMLButtonElement =>
 /** Marks Top-K: the field carries the error of 163, and the bff is asked
  *  nothing (the client check refuses before the write). */
 async function markTopK(main: HTMLElement) {
+  // 108e.4b: a ticked Top-K draws its default words, no input: untick first.
+  const tick = (await waitFor(() => {
+    const el = document.getElementById('model-profile-top-k-box')
+    expect(el).not.toBeNull()
+    return el
+  })) as HTMLInputElement
+  if (tick.checked) fireEvent.click(tick)
   const box = (await within(main).findByRole('textbox', {
     name: TOP_K,
   })) as HTMLInputElement
@@ -230,7 +238,12 @@ const PAGES: PageCase[] = [
     what: 'a model profile with a field error',
     hash: PROFILE,
     options: {},
-    ready: (main) => within(main).findByRole('textbox', { name: TOP_K }),
+    ready: () =>
+      waitFor(() =>
+        expect(
+          document.getElementById('model-profile-top-k-box'),
+        ).not.toBeNull(),
+      ),
     dirty: markTopK,
   },
 ]

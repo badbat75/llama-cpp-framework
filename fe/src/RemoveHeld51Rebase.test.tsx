@@ -132,6 +132,7 @@ test('51.3 (rebase): a Remove pending when a 409 rebase lands leaves the box unm
     'marked by the Remove',
   ).toBe(true)
   // A top-k edit gives the Save a request to send.
+  untickTopK()
   fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
     target: { value: '7' },
   })
@@ -180,6 +181,7 @@ test('51.5 (both held): Remove then Discard brings back both held keys and the p
   removeFor('model-url')
   // Both keys are held again: a save with a top-k edit and no pick sends neither
   // key (their nulls come only from a pending Remove).
+  untickTopK()
   fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
     target: { value: '7' },
   })
@@ -190,3 +192,11 @@ test('51.5 (both held): Remove then Discard brings back both held keys and the p
     false,
   )
 })
+
+/** 108e.4b: a ticked Top-K draws its default words, no input: untick it first. */
+function untickTopK() {
+  const box = document.getElementById(
+    'model-profile-top-k-box',
+  ) as HTMLInputElement | null
+  if (box?.checked) fireEvent.click(box)
+}

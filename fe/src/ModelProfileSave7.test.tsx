@@ -98,6 +98,15 @@ function box(main: HTMLElement, label: string): HTMLInputElement {
  * so its control is `model-profile-<key>-control` (a row of a group, as the
  * Speculative card's, shares its label with a sibling). */
 function boxOfKey(key: string): HTMLInputElement {
+  // 108e.4b: a ticked words default draws a span, no input: untick it first.
+  const tick = document.getElementById(
+    `model-profile-${key}-box`,
+  ) as HTMLInputElement | null
+  if (
+    tick?.checked &&
+    document.getElementById(`model-profile-${key}-control`) === null
+  )
+    fireEvent.click(tick)
   const el = document.getElementById(`model-profile-${key}-control`)
   expect(el, `#${key}-control exists`).not.toBe(null)
   return el as HTMLInputElement

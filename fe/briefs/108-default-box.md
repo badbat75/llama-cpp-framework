@@ -334,18 +334,30 @@ against llama.cpp **v1.2.0** (`~/.cache/private-ai/build-linux/llama.cpp`, `git 
   "field-default-words-model-else": "the model's, else {0}"
   ```
   `{0}` is the number of the table, filled by the page (numbers stay out of the strings).
-- **DB108e.3 Words are the disabled input's value**, not its placeholder: while ticked, `value` holds
-  the words and `placeholder` is empty, so a screen reader announces them as the control's value
-  ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)). Display only: Save sends what it sends at
-  `absent` today (`null`, or the key left out), never the words; unticking starts the input empty and
-  marks the field changed (DB108a.9); Discard and a read again restore the ticked words. Applies to
-  every `field-default-words-*` key, the 108d ones included.
-- **DB108e.4 Words fit and read as words.** While a ticked input holds words: its font is the body
-  font, not the monospace of a path or a number (numbers keep theirs); its width follows its words
-  (`size` = the words' length, `max-width: 100%`), so nothing is cut: at 320 px words that do not fit
-  beside the box drop under it with the rest of the row, as a long field does
-  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). Pinned in jsdom by the `size` attribute (at least
-  the words' length) and the class that carries the body font; in the UX check by the probe below.
+- **DB108e.3** (replaced by DB108e.4b, review of 108e: a text input cannot wrap, so words in it were
+  cut at 320 px, 12 findings).
+- **DB108e.4** (replaced by DB108e.4b).
+- **DB108e.4b Ticked words are text in the control's place.** While a row is ticked and its default is
+  words (every `field-default-words-*` key, the 108d ones included):
+  - the input is not rendered; in its place, after the Default box and before any unit, a
+    `span.default-words` with the id `<control id>-default` holds the words, muted
+    (`var(--muted)`), in the body font, `flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere`, so it
+    wraps inside the row at any width and text size ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow),
+    [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)); no hatched box around it (the hatch marks a
+    disabled control, and this is text);
+  - the Default box has `aria-describedby` naming the span's id (joined with any id it already
+    names), so tabbing to the box announces "default, checked" and then the words
+    ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships),
+    [4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)); no `label for` points at the absent input;
+  - display only: Save sends what it sends at `absent` today (`null`, or the key left out), never the
+    words;
+  - unticking removes the span and renders the input, enabled and empty, focus staying on the box,
+    the field marked changed (DB108a.9); Discard and a read again restore the span;
+  - a ticked row whose default is a number keeps today's disabled input showing the number (DB108e.1);
+  - a refusal on a ticked words row marks and focuses the box (DB108a.10), never the span.
+  Pinned in jsdom: per words row ticked, no input with the control's id, the span with the words,
+  the box's `aria-describedby` containing the span's id; unticked, the input present and empty, no
+  span.
 - **DB108e.5 Hints corrected where the source disagrees** (the coder edits the default line in place):
   - `model-profile-draft-gpu-layers-hint`: "Default: all draft layers on the GPU." becomes
     "Default: auto, llama.cpp chooses (llama.cpp's own)."
@@ -356,15 +368,17 @@ against llama.cpp **v1.2.0** (`~/.cache/private-ai/build-linux/llama.cpp`, `git 
 - **DB108e.6 Out of scope:** Load mode (its empty option stays, DB108d.3), the GPU list, the radio and
   check lists.
 
-UX check: a probe `default-words-fit`, registered beside `default-box`, returns a finding for any
-disabled `input[type=text]` in a fieldset whose `default` box is checked, whose `scrollWidth` exceeds
-its `clientWidth` by more than 1 px, or whose `placeholder` is not empty. Run it on
-`strata-configuration-entry`, `server-profile-strata-default-box-108` and `instance-profile-entry`
-(cards opened), at both widths.
+UX check: the probe `default-words-fit` (registered beside `default-box`) becomes: a finding for any
+`span.default-words` whose `scrollWidth` exceeds its `clientWidth` by more than 1 px or that ends
+outside its row's box, for any element on the page that scrolls sideways, and for any disabled text
+input in a fieldset whose `default` box is checked whose value is words (a words key's text). Run it
+on `strata-configuration-entry`, `server-profile-strata-default-box-108` and `instance-profile-entry`
+(cards opened), at both widths and in the 200 % text mode (the run's `text` pass).
 
-`fe/DESIGN.md`, under the Default box (one line, once 108e is reviewed): "Ticked, the control shows the
-default as its value, never sent: a number as llama.cpp or the engine writes it, else short words in
-the body font, the input sized to them; blank only where no source states a default."
+`fe/DESIGN.md`, under the Default box (one line, added by the designer once the 108e review passes):
+"Ticked, the row shows its default, never sent: a number in the disabled input, as llama.cpp or the
+engine writes it; else short words as muted body text in the control's place, which wrap, named to the
+box by `aria-describedby`; blank only where no source states a default."
 
 ## 3. UX check (`fe/ux/check.js`)
 

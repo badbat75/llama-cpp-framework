@@ -148,10 +148,6 @@ function shown(select: HTMLSelectElement): string {
   return select.options[select.selectedIndex]?.textContent ?? ''
 }
 
-function shownIn(input: HTMLInputElement): string {
-  return input.value !== '' ? input.value : input.placeholder
-}
-
 function changedMark(main: HTMLElement, label: string) {
   return within(group(main, label)).queryByText(en('field-changed'))
 }
@@ -265,13 +261,15 @@ test.each([
   ['n-gpu-layers', 'model-profile-gpu-layers'],
   ['ctx-size', 'model-profile-context-size'],
 ] as const)(
-  'DB108d.4: a ticked %s, whose default is a behaviour, shows default words in its disabled input',
+  'DB108d.4: a ticked %s, whose default is a behaviour, shows default words in a span, no input (108e.4b)',
   async (_key, labelKey) => {
     const { main } = await entry()
     const label = en(labelKey)
     expect(boxIn(main, label).checked).toBe(true)
-    const input = textIn(main, label)
-    expect(input.disabled).toBe(true)
-    expect(shownIn(input)).toBe(en('field-default-words-llama'))
+    const fieldset = boxIn(main, label).closest('fieldset')!
+    expect(fieldset.querySelector('span.default-words')?.textContent).toBe(
+      en('field-default-words-llama'),
+    )
+    expect(fieldset.querySelector('input[type=text]')).toBeNull()
   },
 )

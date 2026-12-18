@@ -1924,7 +1924,11 @@ function Content({
       if (b === undefined) continue
       if (b.ticked) {
         if (loaded.values[row.key] !== undefined) values[row.key] = null
-      } else if (b.text !== was[row.key]?.text) {
+      } else if (
+        b.text !== was[row.key]?.text ||
+        // Unticked from words with nothing typed is a change (108e).
+        (row.words !== undefined && was[row.key]?.ticked === true)
+      ) {
         values[row.key] = boxedSend(row, b)
       }
     }

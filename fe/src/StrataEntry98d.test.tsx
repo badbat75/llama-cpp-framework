@@ -242,6 +242,13 @@ function boxOf(main: HTMLElement, key: RowKey) {
   }) as HTMLInputElement
 }
 
+/** A row's text input, or its Default box while a words default shows in the
+ * input's place (108e.4b). */
+function inputOrBox(main: HTMLElement, key: RowKey): HTMLInputElement {
+  return (within(row(main, key)).queryByRole('textbox') ??
+    boxOf(main, key)) as HTMLInputElement
+}
+
 /** Opens a folded card by its toggle (98c.8 pattern: the toggle's name is the
  * card's title). */
 function openCard(main: HTMLElement, card: (typeof CARDS)[number]) {
@@ -615,7 +622,7 @@ test('98 98d.8: the Placement rows follow the table order, each About inside its
     ).toBe(true)
     if (key !== 'gpu')
       expect(
-        before(about(main, key), textOf(main, key)),
+        before(about(main, key), inputOrBox(main, key)),
         `the About of ${key} is before its control`,
       ).toBe(true)
     if (i > 0) {
@@ -641,7 +648,7 @@ test('98 98d.1: a Strata configuration whose engine is not installed freezes its
   )
   openCard(main, CARDS[1])
   for (const key of ['prefill', 'replicas', 'max-context'] as const)
-    expect(textOf(main, key).disabled, `${key} is frozen`).toBe(true)
+    expect(inputOrBox(main, key).disabled, `${key} is frozen`).toBe(true)
   for (const key of ['kv', 'mmap-experts', 'vision'] as const)
     expect(selectOf(main, key).disabled, `${key} is frozen`).toBe(true)
   expect(

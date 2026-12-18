@@ -1922,8 +1922,11 @@ function Content({
     for (const row of pageBoxedRows()) {
       // A text left blank with its box unticked is a change from a key the file
       // lacks (108b): it marks the field and sends the key's removal.
+      // The same holds for a row whose ticked box shows words (108e).
       const b =
-        row.kind === 'text' ? boxed[row.key] : blankIsDefault(boxed[row.key])
+        row.kind === 'text' || row.words !== undefined
+          ? boxed[row.key]
+          : blankIsDefault(boxed[row.key])
       if (b === undefined) continue
       if (b.ticked) {
         if (loaded.values[row.key] !== undefined) values[row.key] = null
@@ -1931,7 +1934,11 @@ function Content({
         b.text !== was[row.key]?.text ||
         was[row.key]?.ticked === true
       ) {
-        values[row.key] = boxedSend(row, b)
+        // A words row left blank is the key's removal.
+        values[row.key] =
+          row.words !== undefined && b.text.trim() === ''
+            ? null
+            : boxedSend(row, b)
       }
     }
     for (const row of pageTextRows()) {

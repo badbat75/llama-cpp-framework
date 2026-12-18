@@ -424,11 +424,6 @@ const inputOf = (main: HTMLElement, label: string) =>
     name: en(label),
   }) as HTMLInputElement
 
-/** What a disabled input shows: its value, else its placeholder. */
-function shownIn(input: HTMLInputElement): string {
-  return input.value !== '' ? input.value : input.placeholder
-}
-
 function save(main: HTMLElement) {
   fireEvent.click(within(main).getByRole('button', { name: en('save-button') }))
 }
@@ -471,13 +466,15 @@ for (const page of PAGES) {
   )
 
   test.each(worded.map((r) => [r.label, r] as const))(
-    `DB108d.6: on ${page.name} the ticked %s shows its default words, disabled`,
+    `DB108d.6: on ${page.name} the ticked %s shows its default words in a span, no input (108e.4b)`,
     async (_label, r) => {
       const { main } = await page.open({})
       expect(boxOf(main, r.label).checked).toBe(true)
-      const input = inputOf(main, r.label)
-      expect(input.disabled).toBe(true)
-      expect(shownIn(input)).toBe(en(r.words!))
+      const fieldset = boxOf(main, r.label).closest('fieldset')!
+      expect(fieldset.querySelector('span.default-words')?.textContent).toBe(
+        en(r.words!),
+      )
+      expect(fieldset.querySelector('input[type=text]')).toBeNull()
     },
   )
 

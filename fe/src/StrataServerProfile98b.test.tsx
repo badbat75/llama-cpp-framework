@@ -471,7 +471,8 @@ test('98 98b.7: the row controls follow the table order, each About before its c
     key === 'strata-server-parallel' ||
     key === 'strata-server-shutdown' ||
     key === 'strata-server-hosts'
-      ? textOf(main, key)
+      ? // 108e.4b: a ticked words default draws a span, no input: the box then.
+        (within(row(main, key)).queryByRole('textbox') ?? boxOf(main, key))
       : selectOf(main, key),
   )
   for (let i = 0; i < ROWS.length; i++) {

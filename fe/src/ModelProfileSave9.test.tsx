@@ -32,6 +32,7 @@ import {
   stubDialog,
   type BffOptions,
 } from './test/bff.ts'
+import { TICKED_108E, WORDS_108E, tickedShown } from './test/ticked108e.ts'
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
@@ -299,10 +300,16 @@ test('2h.164: on a read that holds none of the card keys, the six boxes are tick
       checkBox(main, label).checked,
       `${key}: the box ticked for a key the file lacks`,
     ).toBe(true)
-    expect(box(main, label).disabled, `${key}: the input follows the box`).toBe(
-      true,
-    )
-    expect(box(main, label).value, `${key}: the input is empty`).toBe('')
+    const scope = checkBox(main, label).closest('fieldset')!
+    if (!WORDS_108E.has(key))
+      expect(
+        box(main, label).disabled,
+        `${key}: the input follows the box`,
+      ).toBe(true)
+    expect(
+      tickedShown(scope, key),
+      `${key}: the row shows its ticked default (108e), else empty`,
+    ).toBe(TICKED_108E[key] ?? '')
   }
   const select = selectOf(main, BACKEND)
   // Brief 108b: an absent key ticks the Default box over a disabled, empty select.

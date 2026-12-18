@@ -209,6 +209,7 @@ test('CM7g (page, spec-type 422): a refusal of spec-type focuses its box (74 NP.
     },
   )
   const { scrollBy, intoView } = stubFocusedLayout()
+  fireEvent.click(document.getElementById(`${fieldId('temp')}-box`)!)
   fireEvent.change(document.getElementById(`${fieldId('temp')}-control`)!, {
     target: { value: '0.5' },
   })
@@ -258,6 +259,7 @@ test('CM7g (page, unticked group, 422): a refusal of a field of an unticked n-gr
     },
   )
   const { scrollBy, intoView } = stubFocusedLayout()
+  fireEvent.click(document.getElementById(`${fieldId('temp')}-box`)!)
   fireEvent.change(document.getElementById(`${fieldId('temp')}-control`)!, {
     target: { value: '0.5' },
   })

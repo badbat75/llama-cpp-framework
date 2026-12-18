@@ -267,8 +267,8 @@ test("94.1 (section 1): the model profile page draws no share row, the key is th
   await within(r.main).findByRole('heading', { level: 1, name: MODEL })
   await quiet(r.bff)
   expect(
-    controlOf('temp'),
-    'positive control: a model profile field is drawn',
+    document.getElementById(`${fieldId('temp')}-box`),
+    'positive control: a model profile field is drawn (its Default box: 108e.4b draws words, no input, while ticked)',
   ).toBeTruthy()
   expect(
     document.getElementById(`${fieldId(SHARE)}-control`),

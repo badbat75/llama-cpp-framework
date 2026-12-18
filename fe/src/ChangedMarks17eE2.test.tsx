@@ -328,7 +328,7 @@ test('17 U17e.13 (39 DL1.2, 49.1): picking another model file marks the source p
 // ── 17 U17e.14: the entry page's number, select and checkbox ─────────────
 
 test('17 U17e.14: Context size edited is marked on its field', async () => {
-  const { main } = await entryPage()
+  const { main } = await entryPage({ 'ctx-size': null })
   // Context size is at default: its box unticked, then a number typed.
   fireEvent.click(document.getElementById('model-profile-ctx-size-box')!)
   type(document.getElementById('model-profile-ctx-size-control')!, '4096')
@@ -372,7 +372,7 @@ test('17 U17e.14: a checkbox (Fit) is marked on its field', async () => {
   )
 })
 
-test('17 U17e.14: a field left blank where blank is the default is not marked (blankIsDefault)', async () => {
+test('17 U17e.14: a field left blank after its box was unticked stays marked: the box is the change (108e)', async () => {
   const { main } = await entryPage({ 'ctx-size': null })
   fireEvent.click(document.getElementById('model-profile-ctx-size-box')!)
   const input = document.getElementById(
@@ -381,7 +381,9 @@ test('17 U17e.14: a field left blank where blank is the default is not marked (b
   type(input, '4096')
   expect(marks(main), 'marked by a number first').toHaveLength(1)
   type(input, '')
-  expect(marks(main), 'blank is the default: no mark').toHaveLength(0)
+  // 108e (DB108e.3): the box was ticked on read and is unticked now, so the
+  // field stays changed whatever the text.
+  expect(marks(main), 'the unticked box is itself the change').toHaveLength(1)
 })
 
 test('17 U17e.14: blank over a saved Context size (8192) is a real change and is marked', async () => {

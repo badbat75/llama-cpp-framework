@@ -513,11 +513,15 @@ test('98 98c.5: the expert profile output row is labelled "Expert profile output
 
 // ── 98c.6: the numeric rows ─────────────────────────────────────────────
 
-test('98 98c.6: a ticked number row disables its input: the box is the way to it', async () => {
+test('98 98c.6 (DB108e.4b): a ticked row draws its default words in a span and no input: the box is the way to it', async () => {
   const { main } = await strata(strataDoc({}))
   openCard(main, CARDS[1])
   expect(boxOf(main, 'strata-model-spec-min-p').checked).toBe(true)
-  expect(textOf(main, 'strata-model-spec-min-p').disabled).toBe(true)
+  const r = row(main, 'strata-model-spec-min-p')
+  expect(r.querySelector('input[type=text]')).toBeNull()
+  expect(r.querySelector('span.default-words')).not.toBeNull()
+  fireEvent.click(boxOf(main, 'strata-model-spec-min-p'))
+  expect(textOf(main, 'strata-model-spec-min-p').disabled).toBe(false)
 })
 
 test('98 98c.6: an unticked share row with text that is not a number shows field-error-share on the client and sends nothing', async () => {

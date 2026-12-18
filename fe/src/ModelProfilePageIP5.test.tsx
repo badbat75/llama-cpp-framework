@@ -306,7 +306,10 @@ test('IP5.5: every key that stays keeps its control', async () => {
       `${key}: a key of checks::MODEL_PROFILE_STAY_KEYS, the list the page filters by`,
     ).toBe(true)
   const missing = kept.filter(
-    (key) => document.getElementById(`${fieldId(key)}-control`) === null,
+    (key) =>
+      document.getElementById(`${fieldId(key)}-control`) === null &&
+      // 108e.4b: a ticked words default draws a span in the control's place.
+      document.getElementById(`${fieldId(key)}-control-default`) === null,
   )
   expect(
     missing,

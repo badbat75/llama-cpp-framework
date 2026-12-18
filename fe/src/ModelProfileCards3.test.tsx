@@ -31,6 +31,7 @@ import {
   reply,
   startAt,
 } from './test/bff.ts'
+import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 import {
   cardHeadingKeys,
   cardHeadings,
@@ -547,7 +548,10 @@ function expectAbsent(main: HTMLElement, f: Row): void {
   if (f.kind === 'number') {
     const group = groupBox(main, f.label)
     expect(boxOf(group).checked, `${f.key}: the default box ticked`).toBe(true)
-    expect(inputOf(group, f.label).value, `${f.key}: an empty input`).toBe('')
+    expect(
+      tickedShown(group, f.key),
+      `${f.key}: the ticked default (108e), else empty`,
+    ).toBe(TICKED_108E[f.key] ?? '')
   } else if (f.kind === 'checkbox') {
     expect(checkBoxOf(main, f).checked, `${f.key}: absent checked`).toBe(
       f.absentChecked,

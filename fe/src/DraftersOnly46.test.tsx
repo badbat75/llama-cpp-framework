@@ -389,6 +389,8 @@ test('46.7: None on a held drafter of another repo drops its draft entry, and wi
 test('46.7 (guard): None with no held draft sends no spec-type, the page holding no draft entry to drop', async () => {
   const { bff, main } = await page({ 'spec-type': 'ngram-mod' })
   openCards(main)
+  // 108e.4b: a ticked Temperature shows words, no input: untick first.
+  fireEvent.click(document.getElementById('model-profile-temp-box')!)
   fireEvent.change(controlOf('temp'), { target: { value: '0.5' } })
   press(draftRadio(T.none))
   fireEvent.click(saveButton(main))

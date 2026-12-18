@@ -70,9 +70,12 @@ function describes(
     /** A section's note, named last of all, after the error and the clash line
      * (65 NS6c.2): the screen reader hears it after the value and any refusal. */
     sectionNote?: string
+    /** The id of a ticked default's words, named first (108e). */
+    words?: string
   } = {},
 ) {
   const ids: string[] = []
+  if (parts.words !== undefined) ids.push(parts.words)
   if (parts.unit !== undefined) ids.push(parts.unit)
   if (parts.note !== undefined) ids.push(parts.note)
   if (parts.error !== undefined) ids.push(`${id}-error`)
@@ -500,7 +503,7 @@ export function DefaultBoxField({
   decimal?: boolean
   /** The number width without the numeric keyboard (a text that may be a word). */
   narrow?: boolean
-  /** The default as words, shown muted in the disabled input while ticked; display only. */
+  /** The default as words, drawn in a muted span in the control's place while ticked; display only. */
   words?: string
   unit?: string
   /** Omitted: the field has no slider. */
@@ -520,6 +523,9 @@ export function DefaultBoxField({
 }) {
   const disabled = useFieldsOff(disabledProp)
   const unitId = unit === undefined ? undefined : `${id}-unit`
+  // Ticked default words are text in the input's place, display only (108e).
+  const wordsShown = ticked && words !== undefined
+  const wordsId = `${id}-control-default`
   // 19 G.13: the number the slider read last, so a text that is no number
   // leaves it where it stands. Kept as the field renders, the way the GPU row
   // keeps what is typed (19 G.7): the slider never moves on its own.
@@ -574,31 +580,38 @@ export function DefaultBoxField({
           // it is ticked AND enabled, the input disabled beneath it then (55
           // NS4c.7, 65 NS6c.5); a disabled box carries none, the marks staying
           // on the field's input.
-          error: ticked && disabled !== true ? error : undefined,
+          error:
+            ticked && (disabled !== true || wordsShown) ? error : undefined,
           changed: changedOf(id, changed, disabled, elsewhere?.id),
           sectionNote: sectionNoteId,
+          words: wordsShown ? wordsId : undefined,
         })}
       />
-      <input
-        id={`${id}-control`}
-        type="text"
-        className={numeric || narrow ? 'number' : 'mono'}
-        inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
-        aria-labelledby={`${id}-label`}
-        value={text}
-        placeholder={ticked ? words : undefined}
-        disabled={disabled || ticked}
-        onChange={(e) => onText(e.target.value)}
-        {...describes(id, {
-          // DESIGN 5.2 (ruled 2026-12-11): the input takes the marks whenever
-          // the box does not, the box disabled too: its marks stay on the
-          // input, still exposed while disabled.
-          error: !ticked || disabled === true ? error : undefined,
-          unit: unitId,
-          changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
-          sectionNote: sectionNoteId,
-        })}
-      />
+      {wordsShown ? (
+        <span id={wordsId} className="default-words">
+          {words}
+        </span>
+      ) : (
+        <input
+          id={`${id}-control`}
+          type="text"
+          className={numeric || narrow ? 'number' : 'mono'}
+          inputMode={numeric ? 'numeric' : decimal ? 'decimal' : undefined}
+          aria-labelledby={`${id}-label`}
+          value={text}
+          disabled={disabled || ticked}
+          onChange={(e) => onText(e.target.value)}
+          {...describes(id, {
+            // DESIGN 5.2 (ruled 2026-12-11): the input takes the marks whenever
+            // the box does not, the box disabled too: its marks stay on the
+            // input, still exposed while disabled.
+            error: !ticked || disabled === true ? error : undefined,
+            unit: unitId,
+            changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
+            sectionNote: sectionNoteId,
+          })}
+        />
+      )}
       {range === undefined ? null : range.ends === true ? (
         <span className="range-track">
           <span className="muted" aria-hidden="true">

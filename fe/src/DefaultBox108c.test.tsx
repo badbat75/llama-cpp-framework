@@ -336,24 +336,30 @@ test('DB108c.2: a file with mmap-experts on shows the box unticked at on; tickin
 
 // ── DB108c.3: Prompt chunk (prefill) ────────────────────────────────────
 
-test('DB108c.3: Prompt chunk takes the box; ticked, the input is disabled and shows the default words, not auto (108d)', async () => {
+const spanOf = (main: HTMLElement, label: string) =>
+  boxOf(main, label)
+    .closest('fieldset')!
+    .querySelector<HTMLElement>('span.default-words')
+
+test('DB108c.3: Prompt chunk takes the box; ticked, a span holds the default words in place of the input, not auto (108e.4b)', async () => {
   const { main } = await page({})
   expect(boxOf(main, PREFILL).checked).toBe(true)
-  const input = textOf(main, PREFILL)
-  expect(input.disabled).toBe(true)
-  expect(input.value).toBe('')
-  expect(input.getAttribute('placeholder')).toBe(
+  expect(spanOf(main, PREFILL)?.textContent).toBe(
     en('field-default-words-engine'),
   )
+  expect(
+    boxOf(main, PREFILL).closest('fieldset')!.querySelector('input[type=text]'),
+  ).toBeNull()
 })
 
-test('DB108c.3: a file prefill shows the box unticked and the value; ticking empties the input and Save sends null', async () => {
+test('DB108c.3: a file prefill shows the box unticked and the value; ticking shows the default words and Save sends null', async () => {
   const { bff, main } = await page({ prefill: '1024' })
   expect(boxOf(main, PREFILL).checked).toBe(false)
   expect(textOf(main, PREFILL).value).toBe('1024')
   fireEvent.click(boxOf(main, PREFILL))
-  expect(textOf(main, PREFILL).disabled).toBe(true)
-  expect(textOf(main, PREFILL).value).toBe('')
+  expect(spanOf(main, PREFILL)?.textContent).toBe(
+    en('field-default-words-engine'),
+  )
   save(main)
   await within(main).findByText(en('save-saved'))
   expect(putsOf(bff, ENTRY_PATH)).toEqual([{ prefill: null }])
@@ -371,9 +377,14 @@ test('DB108c.3 (DB108a.9): unticking prefill with no text marks the field change
   expect(changedMark(main, PREFILL)).toBeNull()
 })
 
-test('DB108c.3: the prompt chunk input has the number width', async () => {
+test('DB108c.3 (amended by DB108e.4b): ticked, the prompt chunk draws a span and no input; unticked the input keeps the narrow number width', async () => {
   const { main } = await page({})
-  expect(textOf(main, PREFILL).classList.contains('number')).toBe(true)
+  expect(spanOf(main, PREFILL), 'ticked: span').not.toBeNull()
+  fireEvent.click(boxOf(main, PREFILL))
+  const input = textOf(main, PREFILL)
+  expect(input.classList.contains('number'), 'unticked: narrow').toBe(true)
+  expect(input.classList.contains('words'), 'no words class').toBe(false)
+  expect(spanOf(main, PREFILL), 'unticked: no span').toBeNull()
 })
 
 test('DB108c.3: auto may still be typed: unticked from no key, typing auto sends auto', async () => {
@@ -404,6 +415,7 @@ test('DB108c.3: unticked and left empty, the field is changed and Save sends pre
 
 test('DB108c.3: the prompt chunk input takes the word auto, so it has no numeric keyboard hint', async () => {
   const { main } = await page({})
+  fireEvent.click(boxOf(main, PREFILL))
   expect(textOf(main, PREFILL).getAttribute('inputmode')).toBeNull()
 })
 

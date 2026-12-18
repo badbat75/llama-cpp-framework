@@ -599,29 +599,35 @@ test('DB108a.6: ticking a set Answer room and Close retry sends null for both', 
   })
 })
 
-test('DB108a.6: Allowed hosts takes the text box: unset is ticked, disabled, with the default words as its placeholder (108d)', async () => {
+test('DB108a.6: Allowed hosts takes the text box: unset is ticked and shows the default words in a span in place of the input (108e.4b)', async () => {
   const { main } = await strata({})
   const box = boxIn(main, HOSTS)
-  const input = textIn(main, HOSTS)
-  expect(before(box, input), 'box before the input').toBe(true)
   expect(box.checked).toBe(true)
-  expect(input.disabled).toBe(true)
-  expect(input.value).toBe('')
-  expect(input.getAttribute('placeholder')).toBe(
-    en('field-default-words-hosts'),
-  )
+  const span = box
+    .closest('fieldset')!
+    .querySelector<HTMLElement>('span.default-words')
+  expect(span?.textContent).toBe(en('field-default-words-hosts'))
+  expect(box.getAttribute('aria-describedby') ?? '').toContain(span!.id)
+  expect(
+    box.closest('fieldset')!.querySelector('input[type=text]'),
+    'no input while ticked',
+  ).toBeNull()
 })
 
-test('DB108a.6: a set Allowed hosts is unticked and editable; ticking empties and disables the input, unticking brings the value back, Save sends null when ticked', async () => {
+test('DB108a.6: a set Allowed hosts is unticked and editable; ticking disables the input and shows the default words, unticking brings the value back, Save sends null when ticked', async () => {
   const { bff, main } = await strata({ AllowedHosts: 'nas.local' })
   const input = textIn(main, HOSTS)
   expect(boxIn(main, HOSTS).checked).toBe(false)
   expect(input.value).toBe('nas.local')
   fireEvent.click(boxIn(main, HOSTS))
-  expect(input.disabled).toBe(true)
-  expect(input.value).toBe('')
+  expect(
+    boxIn(main, HOSTS).closest('fieldset')!.querySelector('span.default-words')
+      ?.textContent,
+  ).toBe(en('field-default-words-hosts'))
   fireEvent.click(boxIn(main, HOSTS))
-  expect(input.value).toBe('nas.local')
+  expect(textIn(main, HOSTS).value, 'the typed text comes back').toBe(
+    'nas.local',
+  )
   fireEvent.click(boxIn(main, HOSTS))
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(bff.to(...PUT)).toHaveLength(1))

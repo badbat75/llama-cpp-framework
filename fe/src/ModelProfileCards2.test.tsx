@@ -28,6 +28,7 @@ import {
   reply,
   startAt,
 } from './test/bff.ts'
+import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 import {
   cardHeadingKeys,
   cardHeadings,
@@ -482,10 +483,18 @@ function controlOf(main: HTMLElement, f: Row): HTMLElement {
 }
 
 /** What a number field shows when its key is absent: the box ticked, empty. */
-function expectAbsentNumber(main: HTMLElement, label: string): void {
+function expectAbsentNumber(
+  main: HTMLElement,
+  label: string,
+  key: string,
+): void {
   const group = groupBox(main, label)
   expect(boxOf(group).checked, `${label}: the default box ticked`).toBe(true)
-  expect(inputOf(group, label).value, `${label}: an empty input`).toBe('')
+  // 108e (DB108e.1): ticked, the disabled input shows the default, else it is empty.
+  expect(
+    tickedShown(group, key),
+    `${label}: the ticked default, else empty`,
+  ).toBe(TICKED_108E[key] ?? '')
 }
 
 /** What a select shows when its key is absent: the table's absent option. */
@@ -509,7 +518,7 @@ function expectAbsentText(main: HTMLElement, f: Row): void {
 
 /** The absent form of a row, whatever its kind. */
 function expectAbsent(main: HTMLElement, f: Row): void {
-  if (f.kind === 'number') expectAbsentNumber(main, f.label)
+  if (f.kind === 'number') expectAbsentNumber(main, f.label, f.key)
   else if (f.kind === 'select') expectAbsentSelect(main, f)
   else expectAbsentText(main, f)
 }

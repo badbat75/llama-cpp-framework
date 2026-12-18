@@ -185,7 +185,7 @@ function titleOf(section: HTMLElement): string {
 /** The key a control id stands for: a field's `-control`, a GPU checkbox
  * (`device`), a GPU weight (`tensor-split`); anything else is no row. */
 function keyOfControl(id: string): string | undefined {
-  const field = /^model-profile-(.+)-control$/.exec(id)
+  const field = /^model-profile-(.+)-control(?:-default)?$/.exec(id)
   if (field !== null) return field[1]
   if (id.startsWith('model-profile-gpu-box-')) return 'device'
   if (id.startsWith('model-profile-gpu-weight-')) return 'tensor-split'
@@ -291,7 +291,9 @@ test('86.21: each moved key sits in the Common card and in no other card: the GP
   for (const key of COMMON_KEYS.filter(
     (k) => k !== 'device' && k !== 'tensor-split',
   )) {
-    const drawn = main.querySelectorAll(`#model-profile-${key}-control`)
+    const drawn = main.querySelectorAll(
+      `#model-profile-${key}-control, #model-profile-${key}-control-default`,
+    )
     expect(drawn.length, `${key} is drawn once on the page`).toBe(1)
   }
   for (const id of OLD_CARD_IDS) {

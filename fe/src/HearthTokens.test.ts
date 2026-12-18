@@ -879,6 +879,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.about: min-height: 24px',
     "input[type='text'], input[type='password'], select: min-height: var(--control-h)",
     "input[type='text'], input[type='password'], select: min-width: 0",
+    // Brief 108e DB108e.4b: the ticked default words wrap inside their row.
+    '.default-words: min-width: 0',
+    '.field-label > span:first-child: min-width: 0',
     // Brief 61 GK.14 (amended by 61 GK.14): the key span of the one-time panel
     // takes min-width 0 in its flex row, so a 77-character key wraps at 320 px.
     '.gateway-key-text: min-width: 0',

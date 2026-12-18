@@ -340,7 +340,8 @@ const STRATA_STATES = [
     // Brief 108a (DB108a.6): the Strata server profile; `strata-edge` holds no AnswerRoom,
     // so the Answer room group's box is ticked over a disabled select.
     name: 'server-profile-strata-default-box-108',
-    probe: 'default-box',
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
     set: 'session=admin&engines=two',
     hash: '#/profiles/server/strata-edge',
     expect: [
@@ -606,7 +607,8 @@ const STRATA_STATES = [
       { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) input[type="checkbox"]:checked`, count: 1 },
       { selector: `main fieldset:has(> legend :text-is("${S['strata-entry-kv']}")) select[disabled]`, count: 1 },
     ],
-    probe: 'default-box',
+    probe: ['default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
   },
   {
     name: 'strata-configuration-entry-badkv-108c',
@@ -3677,7 +3679,8 @@ const STATES = [
       { wait: `main button[aria-expanded="true"]:has(> span:text-is("${S['model-profile-hardware-config']}"))` },
       { wait: `main button[aria-expanded="true"]:has(> span:text-is("${S['model-profile-kv-cache']}"))` },
     ],
-    probe: ['common-order', 'default-box'],
+    probe: ['common-order', 'default-box', 'default-words-fit'],
+    textProbe: 'default-words-fit',
   },
   {
     // Brief 86 (86.27, 86d): the entry's first model of the stub's `coder`
@@ -3688,7 +3691,7 @@ const STATES = [
     expect: [
       {
         selector:
-          'section.card:has(h3#model-profile-card-common) #model-profile-ctx-size-control',
+          'section.card:has(h3#model-profile-card-common) [id^="model-profile-ctx-size-control"]',
         message: 'the context field sits in the Common card (86.21)',
       },
     ],
@@ -8887,7 +8890,7 @@ async function gpuMemoryIndent(page, width) {
 async function commonOrder(page, width) {
   return page.evaluate((w) => {
     const layers = document.querySelector(
-      'section.card:has(h3#model-profile-card-common) #model-profile-n-gpu-layers-control',
+      'section.card:has(h3#model-profile-card-common) [id^="model-profile-n-gpu-layers-control"]',
     )
     const gpus = document.getElementById('model-profile-gpu-devices')
     if (layers === null || gpus === null)
@@ -9629,8 +9632,48 @@ async function defaultBox(page, width) {
   }, [width, S['option-default'], S['field-default']])
 }
 
+// Brief 108e (DB108e.4b): a ticked words default is a `span.default-words` in the control's
+// place; it wraps, so it must not be cut (scrollWidth over clientWidth by more than 1 px) nor
+// end outside its row, and nothing on the page scrolls sideways. A disabled text input of a
+// ticked fieldset must not hold words (the words are the span's now).
+async function defaultWordsFit(page, width) {
+  const words = Object.entries(S)
+    .filter(([k]) => k.startsWith('field-default-words'))
+    .map(([, v]) => v.split('{0}')[0])
+    .filter((v) => v !== '')
+  return page.evaluate(([w, boxWord, wordList]) => {
+    const found = []
+    for (const span of document.querySelectorAll('main span.default-words')) {
+      if (span.scrollWidth > span.clientWidth + 1)
+        found.push(`default words: ${span.id || '?'} is cut: scrollWidth ${span.scrollWidth} px over clientWidth ${span.clientWidth} px at ${w} px (DB108e.4b)`)
+      const row = span.closest('fieldset')
+      if (row) {
+        const a = span.getBoundingClientRect()
+        const b = row.getBoundingClientRect()
+        if (a.right > b.right + 1 || a.left < b.left - 1)
+          found.push(`default words: ${span.id || '?'} ends outside its row (${Math.round(a.left)}-${Math.round(a.right)} px, row ${Math.round(b.left)}-${Math.round(b.right)} px) at ${w} px (DB108e.4b)`)
+      }
+    }
+    const root = document.documentElement
+    if (root.scrollWidth > root.clientWidth + 1)
+      found.push(`default words: the page scrolls sideways (documentElement.scrollWidth ${root.scrollWidth} px over ${root.clientWidth} px) at ${w} px (DB108e.4b)`)
+    for (const el of document.querySelectorAll('main, main fieldset, main .field, main .field-control'))
+      if (el.scrollWidth > el.clientWidth + 1)
+        found.push(`default words: ${el.tagName.toLowerCase()}.${el.className} scrolls sideways (${el.scrollWidth} px over ${el.clientWidth} px) at ${w} px (DB108e.4b)`)
+    for (const fs of document.querySelectorAll('main fieldset')) {
+      const box = [...fs.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent.trim() === boxWord)
+      if (!box || !box.checked) continue
+      for (const input of fs.querySelectorAll('input[type=text]'))
+        if (input.disabled && wordList.some((x) => input.value.startsWith(x)))
+          found.push(`default words: ${input.id || '?'} still holds "${input.value}" in a disabled input at ${w} px (DB108e.4b)`)
+    }
+    return found
+  }, [width, S['field-default'], words])
+}
+
 const PROBES = {
   'default-box': defaultBox,
+  'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
@@ -9695,7 +9738,12 @@ const PROBES = {
   'run-verbs-centre': runVerbsCentre,
 }
 
-const TEXT_PROBES = { 'dialog-text': dialogText, 'local-notice-text': localNoticeText }
+const TEXT_PROBES = {
+  'dialog-text': dialogText,
+  'local-notice-text': localNoticeText,
+  // Brief 108e (DB108e.4b): the default words wrap at 200 % text and with the 1.4.12 spacing.
+  'default-words-fit': (page) => defaultWordsFit(page, TEXT_WIDTH),
+}
 
 /** What the state's `probe` measures, on the page at rest, at this width. A
  *  state carries one probe or a list of them, each run in turn. Each probe

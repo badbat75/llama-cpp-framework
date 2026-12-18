@@ -32,6 +32,7 @@ import {
   stubDialog,
   type BffOptions,
 } from './test/bff.ts'
+import { TICKED_108E, tickedShown } from './test/ticked108e.ts'
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
@@ -342,9 +343,14 @@ test('2h.156, 2h.133: an absent Vision number starts with its box ticked, its in
   const c = checkBox(main, MAX)
   expect(c.disabled, 'the box enabled (mmproj present)').toBe(false)
   expect(c.checked, 'an absent key ticks the box (156)').toBe(true)
-  const el = box(main, MAX)
-  expect(el.disabled, 'a ticked box disables the input (156)').toBe(true)
-  expect(el.value, 'a ticked box empties the input').toBe('')
+  expect(
+    within(field(main, MAX)).queryByRole('textbox'),
+    'a ticked box draws no input for words (108e)',
+  ).toBeNull()
+  expect(
+    tickedShown(field(main, MAX), 'image-max-tokens'),
+    'a ticked box shows the default words (108e), never a number',
+  ).toBe(TICKED_108E['image-max-tokens'])
   fireEvent.click(saveButton(main))
   expect(bff.to('PUT', PUT), 'nothing to send').toHaveLength(0)
 })

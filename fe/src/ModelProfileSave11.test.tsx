@@ -34,6 +34,7 @@ import {
   stubDialog,
   type BffOptions,
 } from './test/bff.ts'
+import { TICKED_108E, WORDS_108E, tickedShown } from './test/ticked108e.ts'
 
 const ID = 'Qwen3-27B'
 const HASH = `#/profiles/model/${ID}`
@@ -366,12 +367,15 @@ test('2h.170: every field of the card has its control enabled, on a read that ho
         boxOf(f.key).checked,
         `${f.key}: an absent key ticks the box (156)`,
       ).toBe(true)
-      const el = inputOf(absent.main, f.label)
+      if (!WORDS_108E.has(f.key))
+        expect(
+          inputOf(absent.main, f.label).disabled,
+          `${f.key}: a ticked box disables the input (156)`,
+        ).toBe(true)
       expect(
-        el.disabled,
-        `${f.key}: a ticked box disables the input (156)`,
-      ).toBe(true)
-      expect(el.value, `${f.key}: a ticked box empties the input`).toBe('')
+        tickedShown(boxOf(f.key).closest('fieldset')!, f.key),
+        `${f.key}: a ticked box shows the default (108e), else empties the input`,
+      ).toBe(TICKED_108E[f.key] ?? '')
     }
   }
 })

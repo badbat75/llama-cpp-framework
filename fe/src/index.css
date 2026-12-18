@@ -2821,6 +2821,20 @@ input.number {
   max-width: 10ch;
 }
 
+/* Ticked default words (108e): text in the control's place, wrapping inside
+   the row at any width. */
+.default-words {
+  color: var(--muted);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field-label > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* input.mono outweighs the inputs' font: inherit above. */
 .mono,
 input.mono {
