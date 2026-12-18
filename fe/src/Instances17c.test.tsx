@@ -1363,16 +1363,16 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
   expect(at, 'the pencil is a stop').toBeGreaterThan(-1)
   expect(
     names.slice(at, at + 8),
-    'the head: the pencil, the Address link and Copy address (24 A4.1), the three verbs, Remove, then the Show log link (71 D6)',
+    'the head: the pencil, the Address link and Copy address (24 A4.1), the Show log link on the state line (120 FU120.6), the three verbs, Remove',
   ).toEqual([
     en('instance-name-edit'),
     'http://localhost:9090/',
     en('instance-address-copy'),
+    en('instance-show-log'),
     en('run-start'),
     en('run-stop'),
     en('run-restart'),
     en('instance-remove'),
-    en('instance-show-log'),
   ])
   expect(
     names.slice(at + 8, at + 10),
@@ -1383,16 +1383,16 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
   const opened = open.indexOf(en('instance-name-edit'))
   expect(
     open.slice(opened, opened + 10),
-    'the Show log link (71 D6) follows Remove, then the group’s two buttons, and the boot field follows them',
+    'the Show log link (120 FU120.6) is before the verbs; the group’s two buttons follow Remove, and the boot field follows them',
   ).toEqual([
     en('instance-name-edit'),
     'http://localhost:9090/',
     en('instance-address-copy'),
+    en('instance-show-log'),
     en('run-start'),
     en('run-stop'),
     en('run-restart'),
     en('instance-remove'),
-    en('instance-show-log'),
     en('confirm-remove'),
     en('confirm-cancel'),
   ])

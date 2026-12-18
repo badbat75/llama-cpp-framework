@@ -256,14 +256,20 @@ test('107 107.9: a done Strata row ends with a secondary Dismiss after the links
   ])
 })
 
-test('107 107.9: with the confirm open Dismiss is still the last control', async () => {
+test('107 107.9 (amended by 120 FU120.5): with the confirm open there is no Dismiss in the panel; Cancel brings it back, and it is the panel’s last control again', async () => {
   const { main, panel } = await copyOffer()
   await openConfirm(main, panel)
+  expect(noDismiss(panel), 'hidden while the question is open').toBeNull()
   const order = [...panel.querySelectorAll<HTMLElement>('a[href], button')].map(
     (el) => el.textContent,
   )
-  expect(order.at(-1)).toBe(en('download-dismiss'))
   expect(order).toContain(en('confirm-cancel'))
+  press(within(panel).getByRole('button', { name: en('confirm-cancel') }))
+  await waitFor(() => expect(noDismiss(panel)).not.toBeNull())
+  const after = [...panel.querySelectorAll<HTMLElement>('a[href], button')].map(
+    (el) => el.textContent,
+  )
+  expect(after.at(-1)).toBe(en('download-dismiss'))
 })
 
 test('107 107.9: a done row with no offer ends with Dismiss after the links', async () => {
@@ -409,18 +415,12 @@ test('107 107.10: a prepare started after a dismiss shows the panel again', asyn
   await panelHeading(main)
 })
 
-test('107 107.11: Dismiss with the copy confirm open removes the panel, the confirm and the offer with it, and sends no delete', async () => {
+test('107 107.11 (amended by 120 FU120.5): the copy confirm leaves no Dismiss to press, so nothing can remove the panel and send no delete from inside the question', async () => {
   const { bff, main, panel } = await copyOffer()
   await openConfirm(main, panel)
-  press(dismissOf(panel))
-  await waitFor(() =>
-    expect(main.querySelector('section.download-panel')).toBeNull(),
-  )
-  expect(main.querySelector('[role="group"].confirm-group')).toBeNull()
+  expect(noDismiss(panel)).toBeNull()
+  expect(main.querySelector('section.download-panel')).not.toBeNull()
   expect(bff.calls.filter((c) => c.method === 'DELETE')).toHaveLength(0)
-  expect(
-    within(main).queryByRole('button', { name: en('prepare-copy-delete') }),
-  ).toBeNull()
 })
 
 // ── 107.12: strings ─────────────────────────────────────────────────────
@@ -496,4 +496,31 @@ test('107 107.14: the sentence is unchanged and its name wraps anywhere (sheet t
   )
   const wraps = /overflow-wrap:\s*anywhere/.test(rule?.body ?? '')
   expect(wraps, 'a rule making a link of the done row wrap anywhere').toBe(true)
+})
+
+// ── 120 FU120.5 (reviewer): Dismiss returns whenever the confirm ends ───
+
+test('107 107.9 (120 FU120.5): after a finished delete the confirm is gone and Dismiss is back, last', async () => {
+  const { main, panel } = await copyOffer({
+    modelProfileDeleteWithFiles: () => reply(200, { removed: [] }),
+  })
+  const group = await openConfirm(main, panel)
+  expect(noDismiss(panel)).toBeNull()
+  press(within(group).getByRole('button', { name: en('confirm-delete') }))
+  await waitFor(() => expect(noDismiss(panel)).not.toBeNull())
+  const order = [...panel.querySelectorAll<HTMLElement>('a[href], button')].map(
+    (el) => el.textContent,
+  )
+  expect(order.at(-1)).toBe(en('download-dismiss'))
+})
+
+test('107 107.9 (120 FU120.5): after a refusal that closes the confirm, Dismiss is back', async () => {
+  const { main, panel } = await copyOffer({
+    modelProfileDeleteWithFiles: () =>
+      reply(500, { key: 'client-other', args: [] }),
+  })
+  const group = await openConfirm(main, panel)
+  press(within(group).getByRole('button', { name: en('confirm-delete') }))
+  await within(panel).findByRole('alert')
+  await waitFor(() => expect(noDismiss(panel)).not.toBeNull())
 })

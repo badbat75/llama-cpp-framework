@@ -1143,13 +1143,13 @@ const TAB_PATH_INSTANCE = [
   // 17f2.8: the display name pencil follows it, before the run buttons. The
   // form it opens adds its stops only while it is open.
   en('instance-name-edit'),
+  // 120 FU120.6: the Show log link sits on the state line, before the run buttons.
+  en('instance-show-log'),
   // The header's run buttons, inactive ones included, then Start at boot's
   // About toggle and its box (1c.45b, 46a: the box is enabled for every session).
   en('run-start'),
   en('run-stop'),
   en('run-restart'),
-  // 71 LG.12: the Show log link follows the run actions row.
-  en('instance-show-log'),
   about(en('boot-label')),
   en('boot-toggle'),
   // fe/briefs/12-instance-tags.md, section 5, as fe/briefs/15-tag-chips.md

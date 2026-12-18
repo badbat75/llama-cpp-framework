@@ -1071,7 +1071,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   })
   // 23 A7.1: the back link to the Overview is the first stop of the page.
   const back = within(main).getByRole('link', { name: en('instance-back') })
-  // 71 D6: the Show log link follows the run buttons.
+  // 120 FU120.6: the Show log link is on the state line, before the run buttons.
   const showLog = within(main).getByRole('link', {
     name: en('instance-show-log'),
   })
@@ -1084,10 +1084,10 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   let expected: [string, HTMLElement][] = [
     ['Overview back link', back],
     ['Edit display name', pencil],
+    ['Show log', showLog],
     ['Start', button(main, 'run-start')],
     ['Stop', button(main, 'run-stop')],
     ['Restart', button(main, 'run-restart')],
-    ['Show log', showLog],
     ['About Start at boot', aboutBoot(main)],
     ['Start at boot', bootBox(main)],
     ['About Instance tags', tagsAbout],
@@ -1105,11 +1105,11 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   expected = [
     ['Overview back link', back],
     ['Edit display name', pencil],
+    ['Show log', showLog],
     ['Start', button(main, 'run-start')],
     ['Stop', button(main, 'run-stop')],
     ['Restart', button(main, 'run-restart')],
     ['run Sign in', runSignIn(main)],
-    ['Show log', showLog],
     ['About Start at boot', aboutBoot(main)],
     ['Start at boot', bootBox(main)],
     ['boot Sign in', bootSignIns(main)[0]!],

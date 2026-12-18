@@ -1707,13 +1707,15 @@ test('1c.46a: Tab reaches Start, Stop, Restart (inactive ones included), then th
   let names = tabNames(main)
   // 23 A7.1: the back link is the first stop of main, then the display name
   // pencil (16 17f2.8), then Start.
+  // 120 FU120.6: the Show log link is on the state line, before Start.
   const first = names.indexOf(en('run-start'))
-  expect(first, 'Start is reached').toBe(2)
-  expect(names.slice(0, 2)).toEqual([
+  expect(first, 'Start is reached').toBe(3)
+  expect(names.slice(0, 3)).toEqual([
     en('instance-back'),
     en('instance-name-edit'),
+    en('instance-show-log'),
   ])
-  expect(names.slice(2, 5)).toEqual([
+  expect(names.slice(3, 6)).toEqual([
     en('run-start'),
     en('run-stop'),
     en('run-restart'),
@@ -1739,11 +1741,12 @@ test('1c.46a: Tab reaches Start, Stop, Restart (inactive ones included), then th
   await flush()
   names = tabNames(main)
   expect(
-    names.slice(0, 6),
+    names.slice(0, 7),
     'during a 401 every button stays reachable (23 A7.1: the back link, then the pencil, open main)',
   ).toEqual([
     en('instance-back'),
     en('instance-name-edit'),
+    en('instance-show-log'),
     en('run-start'),
     en('run-stop'),
     en('run-restart'),

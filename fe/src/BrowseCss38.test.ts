@@ -121,12 +121,12 @@ test("38 B.12d: .dialog-wide input[type='search'] has the text-input look, scope
   ).toEqual([])
 })
 
-test("38 B.12e: .dialog-wide fieldset label > input[type='radio'] is 1.25rem square, margin 0 and a margin-top that centres it on the first line", () => {
+test("38 B.12e (amended by 120 FU120.2): .dialog-wide fieldset label > input[type='radio'] is 1.5rem square, margin 0 and a margin-top that centres it on the first line", () => {
   const r = rule(".dialog-wide fieldset label > input[type='radio']")
-  expect(prop(r.body, 'width')).toBe('1.25rem')
-  expect(prop(r.body, 'height')).toBe('1.25rem')
+  expect(prop(r.body, 'width')).toBe('1.5rem')
+  expect(prop(r.body, 'height')).toBe('1.5rem')
   expect(prop(r.body, 'margin')).toBe('0')
   expect(prop(r.body, 'margin-top')).toBe(
-    'calc((var(--lh) * var(--fs-body) - 1.25rem) / 2)',
+    'calc((var(--lh) * var(--fs-body) - 1.5rem) / 2)',
   )
 })

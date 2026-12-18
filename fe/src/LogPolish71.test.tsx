@@ -240,15 +240,15 @@ test('71 D5: while the tail is pending the skeleton is .logs-skeleton, not the g
 
 // ── D6: the Show log link ────────────────────────────────────────────────
 
-test('71 D6: the Show log link is .instance-show-log, laid out inline-flex, centred, --space-2 gap, --space-3 above', () => {
+test('71 D6 (amended by 120 FU120.6): the Show log link is .instance-show-log, laid out inline-flex, centred, --space-2 gap, and no longer carries --space-3 above (it is on the state line)', () => {
   const link = decls(top('.instance-show-log'))
   expect(has(link, 'display', 'inline-flex')).toBe(true)
   expect(has(link, 'align-items', 'center')).toBe(true)
   expect(has(link, 'gap', 'var\\(--space-2\\)')).toBe(true)
-  expect(has(link, 'margin-top', 'var\\(--space-3\\)')).toBe(true)
+  expect(has(link, 'margin-top', 'var\\(--space-3\\)')).toBe(false)
 })
 
-test('71 D6: on the instance page the link comes after the run status, the alert and the remove reason, never between Remove and its reason', async () => {
+test('71 D6 (amended by 120 FU120.6): on the instance page the link is on the state line: after the state, before the run buttons, so never between Remove and its reason', async () => {
   await open(
     '#/instances/coder',
     () => reply(200, { lines: LINES, cursor: 'c1', truncated: false }),
@@ -260,23 +260,20 @@ test('71 D6: on the instance page the link comes after the run status, the alert
     name: en('instance-show-log'),
   })
   expect(link.classList.contains('instance-show-log')).toBe(true)
-  const after = (earlier: Element) =>
-    (earlier.compareDocumentPosition(link) &
-      Node.DOCUMENT_POSITION_FOLLOWING) !==
-    0
-  expect(after(main().querySelector('p.run-status')!), 'after the status').toBe(
-    true,
-  )
-  const alert = main().querySelector('p.run-alert')
-  if (alert !== null) expect(after(alert), 'after the alert').toBe(true)
-  const remove = within(main()).getByRole('button', {
-    name: en('instance-remove'),
-  })
-  const reason = main().querySelector(
-    `[id="${remove.getAttribute('aria-describedby') ?? 'none'}"]`,
-  )
-  expect(reason, 'the running instance shows the remove reason').not.toBeNull()
-  expect(after(reason!), 'after the reason').toBe(true)
+  const state = main().querySelector('.instance-state')!
+  expect(
+    state.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'after the state',
+  ).toBeTruthy()
+  const start = within(main()).getByRole('button', { name: en('run-start') })
+  expect(
+    start.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING,
+    'before the run buttons',
+  ).toBeTruthy()
+  expect(
+    state.contains(link),
+    'a sibling of the state paragraph, not inside it',
+  ).toBe(false)
 })
 
 // ── LG.35: the time stacks only at large text ────────────────────────────
@@ -314,4 +311,68 @@ test('71 LG.37: the refusal paragraph is .logs-message, with --space-4 above lik
   expect(
     has(decls(top('.logs-message')), 'margin-top', 'var\\(--space-4\\)'),
   ).toBe(true)
+})
+
+// ── 120 FU120.6: the link is on the state line ──────────────────────────
+
+test('120 FU120.6: after Edit name and the address, the Show log link follows the state paragraph, and p.instance-failure stays right under that row, then the run group', async () => {
+  await open(
+    '#/instances/coder',
+    () => reply(200, { lines: LINES, cursor: 'c1', truncated: false }),
+    {
+      instances: [
+        {
+          ...INSTANCES[1]!,
+          state: 'failed',
+          failure: { key: 'instance-failed-exit-code', args: ['1'] },
+        } as (typeof INSTANCES)[number],
+      ],
+    },
+  )
+  const link = await within(main()).findByRole('link', {
+    name: en('instance-show-log'),
+  })
+  const state = main().querySelector('p.instance-state')!
+  const start = within(main()).getByRole('button', { name: en('run-start') })
+  const follows = (a: Element, b: Element) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  expect(follows(state, link)).toBe(true)
+  expect(follows(link, start)).toBe(true)
+  expect(state.contains(link)).toBe(false)
+  const failure = main().querySelector('p.instance-failure')
+  expect(failure, 'the failed instance shows its reason').not.toBeNull()
+  expect(follows(link, failure!), 'the failure line stays after the row').toBe(
+    true,
+  )
+  expect(
+    failure!.previousElementSibling?.contains(link),
+    'right under the row that holds the link',
+  ).toBe(true)
+})
+
+test('120 FU120.6: the link and the state paragraph share one wrapping row element, with --space-4 between them in the sheet', async () => {
+  await open('#/instances/coder', () =>
+    reply(200, { lines: LINES, cursor: 'c1', truncated: false }),
+  )
+  const link = await within(main()).findByRole('link', {
+    name: en('instance-show-log'),
+  })
+  const state = main().querySelector('p.instance-state')!
+  expect(link.parentElement, 'a row holds both').toBe(state.parentElement)
+  const row = state.parentElement!
+  expect(
+    row.classList.contains('instance-header'),
+    'not the whole header',
+  ).toBe(false)
+  const rules = RULES.filter((r) =>
+    r.sels.some((sel) =>
+      row.classList.length
+        ? [...row.classList].some((c) => sel === `.${c}`)
+        : false,
+    ),
+  )
+  const body = decls(rules)
+  expect(has(body, 'display', 'flex')).toBe(true)
+  expect(has(body, 'flex-wrap', 'wrap')).toBe(true)
+  expect(has(body, '(column-)?gap', '.*var\\(--space-4\\)')).toBe(true)
 })

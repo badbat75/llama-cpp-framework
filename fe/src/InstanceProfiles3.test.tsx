@@ -440,7 +440,7 @@ test('26.9: a 404 leaves instance-profile-entry-missing with the back link, and 
   const main = r.main
   await within(main).findByRole('heading', {
     level: 1,
-    name: words('model-profile-heading'),
+    name: words('instance-profile-entry-heading'),
   })
   await quiet(r.bff)
   expect(

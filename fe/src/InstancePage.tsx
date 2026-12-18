@@ -594,14 +594,25 @@ export default function InstancePage({
                   can no longer read draws in the sheet's inactive colour: the
                   word takes `.muted`, and the dot's rules sit with the shape
                   rules. */}
-              <p
-                className={
-                  stale !== null ? 'instance-state muted' : 'instance-state'
-                }
-              >
-                <StateShape state={instance.state} />
-                {t('instance-state', stateLabel(instance.state))}
-              </p>
+              {/* The instance's log, one click from the page (71 LG.12), on
+                  the state line it explains (120 FU120.6): a sibling of the
+                  state paragraph in one wrapping row, so the state's words stay
+                  one paragraph, and above the run group, so never between
+                  Remove and its reason (71 D6). */}
+              <div className="instance-state-row">
+                <p
+                  className={
+                    stale !== null ? 'instance-state muted' : 'instance-state'
+                  }
+                >
+                  <StateShape state={instance.state} />
+                  {t('instance-state', stateLabel(instance.state))}
+                </p>
+                <a className="instance-show-log" href={instanceLogHref(id)}>
+                  <Icon name="scroll-text" />
+                  {t('instance-show-log')}
+                </a>
+              </div>
               {/* The reason a failed instance gives (brief 67 SF.2): right
                   after the state it qualifies, before the stale-state region,
                   in the body colour and with no icon of its own (the badge's
@@ -727,16 +738,6 @@ export default function InstancePage({
                   {t('session-sign-in')}
                 </button>
               )}
-              {/* The instance's log, one click from the page (71 LG.12): the
-                  instance's Failed reason and the log's lines are one click
-                  apart, in every state of the instance. The review's D6 moves
-                  it past the run group's lines: after the run status, the run
-                  alert and the Remove reason, never between Remove and its
-                  reason; the confirm stays over Start at boot (16 17c.7a). */}
-              <a className="instance-show-log" href={instanceLogHref(id)}>
-                <Icon name="scroll-text" />
-                {t('instance-show-log')}
-              </a>
               {/* The confirm the Remove opens, on its own line under the row
                   and above Start at boot (16 17c.7a). */}
               {removing && (

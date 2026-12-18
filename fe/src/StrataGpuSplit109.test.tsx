@@ -8,6 +8,8 @@
 // check's (fe/ux/check.js `strata-gpu-split-109`, `-auto-109`, `strata-gpu-
 // default-109`); SG109.14 (no memory estimate) is an absence with no control to
 // pair it with and is not pinned. Names: `109 SG109.n:`.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   cleanup,
   fireEvent,
@@ -1276,4 +1278,55 @@ test('109 SG109.7: the split line is a plain list, one li per card', async () =>
     en('strata-entry-split-line', '1', '0', '25', '26'),
     en('strata-entry-split-line', '0', '26', '47', '22'),
   ])
+})
+
+// ── 120 FU120.3: the value is bold and the track keeps its own line ─────
+
+test('120 FU120.3: the split value is a span with class range-value, after the label inside the wrapper, and the label text is unchanged', async () => {
+  const { main } = await opened({ gpu: '0,1,2', 'layer-split': '10,20' })
+  const [a] = splitSliders(main)
+  const item = trackOf(a!).previousElementSibling as HTMLElement
+  const value = item.querySelector('span.range-value')
+  expect(value, 'the value carries range-value').not.toBeNull()
+  expect(value!.textContent).toBe('10')
+  const label = item.querySelector('label')!
+  expect(label.textContent).toBe(en('strata-entry-split-first', '1'))
+  expect(
+    label.compareDocumentPosition(value!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+})
+
+test('120 FU120.3: ticking Default keeps the value in a range-value span (the word replaces the number)', async () => {
+  const { main } = await opened({ gpu: '0,1,2' })
+  const [a] = splitSliders(main)
+  const item = trackOf(a!).previousElementSibling as HTMLElement
+  expect(item.querySelector('span.range-value')!.textContent).toBe(
+    en('strata-entry-split-auto'),
+  )
+})
+
+test('120 FU120.3: the stylesheet gives .range-value font-weight 600 and --space-2 before it, and .range-block > .range-track its own line (flex-basis 100%)', () => {
+  const css = readFileSync(
+    join(import.meta.dirname, 'index.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+  const body = (sel: string): string => {
+    const m = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((x) =>
+      x[1]!
+        .split(',')
+        .map((s) => s.replace(/\s+/g, ' ').trim())
+        .some((one) =>
+          sel === '.range-value' ? one.endsWith(sel) : one === sel,
+        ),
+    )
+    expect(m, sel).toBeTruthy()
+    return m![2]!
+  }
+  const val = (b: string, p: string) =>
+    new RegExp(`(?:^|[;\\s])${p}\\s*:\\s*([^;]+)`).exec(b)?.[1]?.trim()
+  const value = body('.range-value')
+  expect(val(value, 'font-weight')).toBe('600')
+  expect(value).toMatch(/var\(--space-2\)/)
+  const track = body('.range-block > .range-track')
+  expect(val(track, 'flex-basis')).toBe('100%')
 })

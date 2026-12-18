@@ -321,7 +321,22 @@ const STRATA_STATES = [
     expect: [
       { selector: 'main', text: S['server-profile-engine'].replace('{0}', S['engine-name-strata']) },
       { selector: 'main fieldset', text: S['strata-server-backend'] },
+      // Brief 120 FU120.4: with one build installed the Backend is that build as text, not a one-option select.
+      { selector: `main fieldset:has(legend :text-is("${S['strata-server-backend']}")) select`, absent: true, message: 'one build: no Backend select (FU120.4)' },
+      { selector: `main fieldset:has(legend :text-is("${S['strata-server-backend']}"))`, text: S['strata-backend-hip'] },
     ],
+  },
+  {
+    // Brief 120 FU120.4: two builds installed (`strbuilds=two`), so the Backend select stays:
+    // the choose prompt and the two builds.
+    name: 'server-profile-strata-two-builds',
+    set: 'session=admin&engines=two&strbuilds=two',
+    hash: '#/profiles/server/strata-edge',
+    expect: [
+      { selector: 'main fieldset', text: S['strata-server-backend'] },
+      { selector: `main fieldset:has(legend :text-is("${S['strata-server-backend']}")) select` },
+    ],
+    probe: 'backend-select-options',
   },
   {
     // Brief 108a (DB108a.1, .2, .3): the llama.cpp server profile with the Default box
@@ -702,6 +717,8 @@ const STRATA_STATES = [
   // is `probe=node` (ROCm0 and ROCm1), the facts 48 blocks and 256 experts.
   {
     name: 'strata-gpu-split-109',
+    // Brief 120 FU120.3: the track keeps its place when the Default box is clicked.
+    probe: 'split-track-steady',
     set: 'session=admin&engines=two&stratacfg=one&stratasplit=two&probe=node',
     hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
     expect: [
@@ -1117,6 +1134,9 @@ const STATES = [
     // Gone0 is not, so it is a missing row). `probe=node` answers the probe;
     // `devices=pick` saves ROCm0 and Gone0 (stub.py, the `devices` key).
     name: 'server-profile-devices',
+    // Brief 120 FU120.1, .2: each Devices checkbox and radio is centred on its label's first line.
+    probe: 'choice-centred',
+    textProbe: 'choice-centred',
     set: 'session=admin&key=shown&probe=node&devices=pick',
     hash: '#/profiles/server/default',
     expect: [
@@ -1152,6 +1172,10 @@ const STATES = [
     // stands in its place; the marker names the key 26.13 adds, so the state
     // fails until the slice lands, as it asks.
     name: 'instance-page',
+    // Brief 120 FU120.2, .6, .7: the Address radios are 24 px and centred on their lines, the Show log
+    // link is on the state line, Save address is under the Port checkbox.
+    probe: ['choice-centred', 'show-log-on-state-line', 'save-address-column'],
+    textProbe: 'choice-centred',
     set: 'session=admin',
     hash: '#/instances/default',
     expect: [
@@ -1776,6 +1800,19 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: S['server-profiles-title'] },
       { selector: '[role="status"]', text: 'Some names could not be read' },
+    ],
+  },
+  {
+    // Brief 120 FU120.8: a configuration page whose names could not be read has the h1 Configuration
+    // (not Model profile), the names notice with its Read again, and the summary's unread words.
+    name: 'configuration-names-failed',
+    set: 'session=admin&names=failed',
+    hash: '#/profiles/instance/default/models/Qwen3-27B',
+    expect: [
+      { selector: 'main h1', text: 'Configuration' },
+      { selector: '[role="status"]', text: S['names-failed'] },
+      { selector: 'main button', text: S['read-again'] },
+      { selector: '#instance-profile-entry-summary', text: S['name-unread'] },
     ],
   },
   {
@@ -2876,7 +2913,8 @@ const STATES = [
     // only form. The state names the opener by its id, so it fails until the
     // slice lands, as 22 C.10a asks.
     name: 'model-profiles-new',
-    probe: ['start-from-stack', 'form-in-view'],
+    probe: ['start-from-stack', 'form-in-view', 'choice-centred'],
+    textProbe: 'choice-centred',
     view: { form: 'main form', focus: 'first' },
     set: 'session=admin',
     hash: '#/profiles/model',
@@ -3033,6 +3071,8 @@ const STATES = [
       // 106.16, 106.17: the question (up to its {0}) is in the group, and the offer sentence is gone.
       { click: `main section.download-panel button:text-is("${S['prepare-copy-delete']}")`, then: `main section.download-panel div[role="group"] p:has-text("${S['prepare-copy-question']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-question'}")` },
       { gone: `main section.download-panel p:has-text("${S['prepare-copy-offer']?.split('{0}')[0]?.slice(0, 30) ?? 'MISSING prepare-copy-offer'}")` },
+      // Brief 120 FU120.5: with the question open there is no Dismiss in the panel.
+      { gone: `main section.download-panel button:text-is("${S['download-dismiss']}")` },
       // 107.7: the warning is its own strong line in the group.
       { wait: `main section.download-panel div[role="group"] p > strong:text-is("${S['prepare-copy-undone'] ?? 'MISSING prepare-copy-undone'}")` },
     ],
@@ -6303,7 +6343,7 @@ const STATES = [
     // reading width instead of stretching across the header.
     probe: ['stale-muted', 'instance-notice'],
     opens: [
-      { wait: '.instance-header p:has(+ div.stale-state[role="status"])' },
+      { wait: '.instance-header .instance-state-row:has(+ div.stale-state[role="status"])' },
       {
         forward: 5000,
         response: '/api/instances',
@@ -10254,6 +10294,153 @@ async function strataTileMark(page, width) {
   }, width)
 }
 
+/** Brief 120 (FU120.1, FU120.2): every radio on the page is 24 px square (0.5 px), and every radio
+ *  and every Devices checkbox has its centre within 1 px of the centre of its label's first line of
+ *  words. The label is the input's own label (an ancestor or `label[for]`), the line its first
+ *  visible text node's first client rect. */
+async function choiceCentred(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const inputs = [...document.querySelectorAll('main input[type="radio"], main .devices-rows input[type="checkbox"]')].filter((i) => i.getBoundingClientRect().width > 0)
+    if (inputs.length === 0) return [`no radio or Devices checkbox on the page at ${w} px (FU120.1)`]
+    for (const input of inputs) {
+      const b = input.getBoundingClientRect()
+      const name = `${input.type} ${input.id || input.name || ''}`
+      const root = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const want = 1.5 * root
+      const tol = Math.max(0.5, root / 16)
+      if (input.type === 'radio' && (Math.abs(b.width - want) > tol || Math.abs(b.height - want) > tol)) found.push(`${name} is ${b.width.toFixed(1)} by ${b.height.toFixed(1)} px, not ${want} (1.5 x the root size) at ${w} px (FU120.2)`)
+      const label = input.closest('label') ?? (input.id ? document.querySelector(`label[for="${CSS.escape(input.id)}"]`) : null)
+      if (label === null) {
+        found.push(`${name} has no label at ${w} px`)
+        continue
+      }
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+      let text = null
+      for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+        if (n.data.trim() === '' || n.parentElement.closest('.visually-hidden, [aria-hidden="true"], svg') !== null) continue
+        text = n
+        break
+      }
+      if (text === null) {
+        found.push(`${name}'s label holds no words at ${w} px`)
+        continue
+      }
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      const line = range.getClientRects()[0]
+      if (line === undefined) continue
+      const off = (b.top + b.bottom) / 2 - (line.top + line.bottom) / 2
+      if (Math.abs(off) > Math.max(1, root / 16)) found.push(`${name}'s centre is ${off.toFixed(1)} px off its first line's centre at ${w} px (FU120.1, FU120.2)`)
+    }
+    return found
+  }, width)
+}
+
+/** Brief 120 (FU120.3): the layer split's track keeps its x and width (1 px) when the Default box is
+ *  clicked, and its y (1 px) from 960 px; at 320 px the y may move by the value's own line. Positions
+ *  are read relative to the card's fieldset, as the click scrolls the page. The track sits below the
+ *  value, and the value is bold (600 or more). The box is clicked and clicked back. */
+async function splitTrackSteady(page, width) {
+  const measure = () =>
+    page.evaluate(() => {
+      const block = document.querySelector('.range-block')
+      if (block === null) return null
+      const track = block.querySelector('.range-track')
+      const value = block.querySelector('.range-value')
+      if (track === null || value === null) return { missing: track === null ? 'range-track' : 'range-value' }
+      const origin = block.closest('fieldset').getBoundingClientRect()
+      const t = track.getBoundingClientRect()
+      const v = value.getBoundingClientRect()
+      return { x: t.left - origin.left, y: t.top - origin.top, w: t.width, valueBottom: v.bottom - origin.top, valueH: v.height, weight: Number(getComputedStyle(value).fontWeight) }
+    })
+  const before = await measure()
+  if (before === null) return [`no .range-block at ${width} px (FU120.3)`]
+  if (before.missing) return [`no .${before.missing} in the range block at ${width} px (FU120.3)`]
+  const found = []
+  if (before.y < before.valueBottom - 0.5) found.push(`the track's top ${before.y.toFixed(1)} is above the value's bottom ${before.valueBottom.toFixed(1)} at ${width} px (FU120.3)`)
+  if (!(before.weight >= 600)) found.push(`the value's font-weight is ${before.weight}, under 600 at ${width} px (FU120.3)`)
+  const box = page.locator(`main fieldset:has(> legend :text-is("${S['strata-entry-layer-split']}")) input[type="checkbox"]`).first()
+  await box.click()
+  const auto = S['strata-entry-split-auto']
+  try {
+    await page.waitForFunction((word) => document.querySelector('.range-block .range-value')?.textContent?.trim() === word, auto, { timeout: 3000 })
+  } catch {
+    await box.click()
+    return [...found, `the value never read "${auto}" after ticking Default at ${width} px (FU120.3)`]
+  }
+  const after = await measure()
+  await box.click()
+  if (after === null || after.missing) return [...found, `the range block is gone after ticking Default at ${width} px (FU120.3)`]
+  for (const [k, tol] of [['x', 1], ['w', 1]])
+    if (Math.abs(before[k] - after[k]) > tol) found.push(`the track's ${k} moved ${before[k].toFixed(1)} to ${after[k].toFixed(1)} px on ticking Default at ${width} px (FU120.3)`)
+  if (width >= 960) {
+    if (Math.abs(before.y - after.y) > 1) found.push(`the track's y moved ${before.y.toFixed(1)} to ${after.y.toFixed(1)} px on ticking Default at ${width} px (FU120.3)`)
+  } else if (Math.abs(after.y - after.valueBottom - (before.y - before.valueBottom)) > 1) {
+    found.push(`the track's distance under the value changed ${(before.y - before.valueBottom).toFixed(1)} to ${(after.y - after.valueBottom).toFixed(1)} px on ticking Default at ${width} px (FU120.3)`)
+  }
+  return found
+}
+
+/** Brief 120 (FU120.4): with two builds the Backend select holds the choose prompt and the two builds. */
+async function backendSelectOptions(page, width) {
+  return page.evaluate(([w, label]) => {
+    const group = [...document.querySelectorAll('main fieldset')].find((f) => (f.querySelector('legend')?.textContent ?? '').includes(label))
+    const select = group?.querySelector('select')
+    if (select === null || select === undefined) return [`no Backend select at ${w} px (FU120.4)`]
+    return select.options.length === 3 ? [] : [`the Backend select has ${select.options.length} options, not 3 at ${w} px (FU120.4)`]
+  }, [width, S['strata-server-backend']])
+}
+
+/** Brief 120 (FU120.6): the Show log link is on the state line. From 960 px its top is within 4 px of
+ *  the state paragraph's top and its left is right of the state words; at 320 px it is on the state's
+ *  row or directly under it, never under the run buttons. */
+async function showLogOnStateLine(page, width) {
+  return page.evaluate(([w, start]) => {
+    const link = document.querySelector('a.instance-show-log')
+    const state = document.querySelector('p.instance-state')
+    if (link === null || state === null) return [`no Show log link or state line at ${w} px (FU120.6)`]
+    const found = []
+    const l = link.getBoundingClientRect()
+    const s = state.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(state)
+    const words = range.getBoundingClientRect()
+    const run = [...document.querySelectorAll('main button')].find((b) => b.textContent.trim() === start)
+    if (w >= 960) {
+      if (Math.abs(l.top - s.top) > 4) found.push(`the link's top ${l.top.toFixed(1)} is not within 4 px of the state's top ${s.top.toFixed(1)} at ${w} px (FU120.6)`)
+      if (l.left < words.right - 0.5) found.push(`the link's left ${l.left.toFixed(1)} is not right of the state words' right ${words.right.toFixed(1)} at ${w} px (FU120.6)`)
+    } else if (run !== undefined && l.top >= run.getBoundingClientRect().top - 0.5) {
+      found.push(`the link is under the run buttons at ${w} px (FU120.6)`)
+    }
+    return found
+  }, [width, S['run-start']])
+}
+
+/** Brief 120 (FU120.7): Save address is under its controls. From 720 px its left edge is the Port
+ *  checkbox's left (1 px); at 320 px it is the section's content left (1 px). */
+async function saveAddressColumn(page, width) {
+  return page.evaluate(([w, save, port]) => {
+    const button = [...document.querySelectorAll('main section button')].find((b) => b.textContent.trim() === save)
+    if (button === undefined) return [`no Save address button at ${w} px (FU120.7)`]
+    const section = button.closest('section')
+    const b = button.getBoundingClientRect()
+    if (w >= 720) {
+      const group = [...section.querySelectorAll('fieldset')].find((f) => (f.querySelector('legend')?.textContent ?? '').includes(port))
+      const box = group?.querySelector('input[type="checkbox"]')
+      if (box === null || box === undefined) return [`no Port checkbox at ${w} px (FU120.7)`]
+      const x = box.getBoundingClientRect().left
+      return Math.abs(b.left - x) > 1 ? [`Save address' left ${b.left.toFixed(1)} is not the Port checkbox's left ${x.toFixed(1)} at ${w} px (FU120.7)`] : []
+    }
+    if (w <= 480) {
+      const cs = getComputedStyle(section)
+      const x = section.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth)
+      return Math.abs(b.left - x) > 1 ? [`Save address' left ${b.left.toFixed(1)} is not the section's content left ${x.toFixed(1)} at ${w} px (FU120.7)`] : []
+    }
+    return []
+  }, [width, S['instance-address-save'], S['instance-address-port']])
+}
+
 /** Brief 117 (FV117.4, FV117.6): after a press on the opener, the form is in view with 24 px
  *  under it, or its top meets the window's top when it is taller; the focus is where the
  *  pattern puts it. The state names the form (`view.form`) and the focus (`view.focus`: a
@@ -10330,6 +10517,11 @@ const PROBES = {
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
+  'choice-centred': choiceCentred,
+  'split-track-steady': splitTrackSteady,
+  'backend-select-options': backendSelectOptions,
+  'show-log-on-state-line': showLogOnStateLine,
+  'save-address-column': saveAddressColumn,
   'form-in-view': formInView,
   'read-again-in-field': readAgainInField,
   'restart-sent-links': restartSentLinks,
@@ -10406,6 +10598,8 @@ const PROBES = {
 }
 
 const TEXT_PROBES = {
+  // Brief 120 FU120.1, .2: the boxes stay centred on their first lines at 200 % text.
+  'choice-centred': (page) => choiceCentred(page, TEXT_WIDTH),
   'dialog-text': dialogText,
   'local-notice-text': localNoticeText,
   // Brief 108e (DB108e.4b): the default words wrap at 200 % text and with the 1.4.12 spacing.
@@ -10447,7 +10641,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

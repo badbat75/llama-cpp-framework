@@ -285,9 +285,9 @@ test('67 SF.2: a failed row with instance-failed-line: a p.instance-failure righ
   expect(reason!.getAttribute('role'), 'no role').toBeNull()
   expect(reason!.getAttribute('aria-live'), 'no aria-live').toBeNull()
   expect(
-    reason!.previousElementSibling,
-    'right after the state paragraph',
-  ).toBe(stateLine(main, 'Failed'))
+    reason!.previousElementSibling?.contains(stateLine(main, 'Failed')),
+    'right after the state row (120 FU120.6), which holds the state paragraph',
+  ).toBe(true)
   const stale = main.querySelector('.stale-state')
   if (stale !== null)
     expect(before(reason!, stale), 'before the stale-state region').toBe(true)

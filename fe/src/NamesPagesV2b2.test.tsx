@@ -647,7 +647,7 @@ test('28 V2b.2 (review B5): an entry whose model name is unread shows the model 
   })
   await within(main).findByRole('heading', {
     level: 1,
-    name: en('model-profile-heading'),
+    name: en('instance-profile-entry-heading'),
   })
   await within(main).findByText(en('names-failed'))
   expect(
@@ -823,7 +823,7 @@ test('28 V2b.2 (round 3 R2): the entry names-failed line is a role=status that w
   })
   await within(main).findByRole('heading', {
     level: 1,
-    name: en('model-profile-heading'),
+    name: en('instance-profile-entry-heading'),
   })
   const before = new Set(document.querySelectorAll('[role="status"]'))
   await act(async () => {
@@ -1226,4 +1226,54 @@ test('28 V2b.2 (round 4 F4): an entry whose model name the store does not give s
     within(main).queryByRole('button', { name: en('read-again') }),
   ).toBeNull()
   await within(main).findByRole('heading', { level: 1, name: MODEL_NAME })
+})
+
+// ── 120 FU120.8: the entry page's fallback heading is "Configuration" ──
+
+test('120 FU120.8: an entry whose model name is unread has the h1 Configuration, not Model profile', async () => {
+  const { main } = entryPage({
+    profileNames: { server: NAMES.server, instance: NAMES.instance, model: {} },
+  })
+  await within(main).findByRole('heading', { level: 1, name: 'Configuration' })
+  expect(
+    within(main).queryByRole('heading', {
+      level: 1,
+      name: en('model-profile-heading'),
+    }),
+  ).toBeNull()
+})
+
+test('120 FU120.8: an entry that answers 404 has the h1 Configuration too', async () => {
+  const { main } = entryPage({
+    instanceProfileModelEntry: () =>
+      reply(404, { key: 'no-model-profile-named', args: [] }),
+  })
+  await within(main).findByRole('heading', {
+    level: 1,
+    name: en('instance-profile-entry-heading'),
+  })
+})
+
+test('120 FU120.8: a named Shadow still shows its own name as the h1', async () => {
+  const { main } = entryPage({
+    profileNames: { server: NAMES.server, instance: NAMES.instance, model: {} },
+    instanceProfileModelEntry: () =>
+      reply(
+        200,
+        instanceProfileModelEntryDoc(
+          {},
+          {
+            profile: PROFILE_ID,
+            server: SERVER_ID,
+            model: MODEL_ID,
+            name: 'Qwen fast',
+          },
+        ),
+      ),
+  })
+  await within(main).findByRole('heading', { level: 1, name: 'Qwen fast' })
+})
+
+test('120 FU120.8: the new string is Configuration in the harness mirror', () => {
+  expect(en('instance-profile-entry-heading')).toBe('Configuration')
 })

@@ -417,13 +417,14 @@ describe('67 SC.6: the reason sits with its state on the page', () => {
       expect(p, 'the reason line').not.toBeNull()
       return p!
     })
-    const state = reason.previousElementSibling as HTMLElement
+    const row = reason.previousElementSibling as HTMLElement
+    expect(row.classList.contains('instance-state-row')).toBe(true)
+    const state = row.querySelector<HTMLElement>('p.instance-state')!
     expect(state.textContent).toContain('State: Failed')
-    expect(state.classList.contains('instance-state')).toBe(true)
   })
 
-  test('67 SC.6: .instance-state:has(+ .instance-failure) holds margin-bottom var(--space-1)', () => {
-    expect(bodiesOf('.instance-state:has(+ .instance-failure)')).toMatch(
+  test('67 SC.6: .instance-state-row:has(+ .instance-failure) holds margin-bottom var(--space-1) (120 FU120.6)', () => {
+    expect(bodiesOf('.instance-state-row:has(+ .instance-failure)')).toMatch(
       /margin-bottom\s*:\s*var\(--space-1\)/,
     )
   })

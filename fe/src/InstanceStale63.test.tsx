@@ -156,10 +156,15 @@ test('63 SL.8: the page holds one empty div.stale-state role=status right after 
   expect(r!.parentElement?.className, 'inside the header').toBe(
     'instance-header',
   )
-  expect(r!.previousElementSibling?.tagName, 'after a paragraph').toBe('P')
+  // 120 FU120.6: the state paragraph and the Show log link share a row.
+  const row = r!.previousElementSibling
   expect(
-    r!.previousElementSibling?.textContent?.trim(),
-    'right after the state paragraph',
+    row?.classList.contains('instance-state-row'),
+    'after the state row',
+  ).toBe(true)
+  expect(
+    row?.querySelector('p.instance-state')?.textContent?.trim(),
+    'right after the state row',
   ).toBe(stateText('instance-state-inactive'))
   expect(r!.children, 'no child while fresh (SL.7)').toHaveLength(0)
   const start = within(main).getByRole('button', { name: en('run-start') })

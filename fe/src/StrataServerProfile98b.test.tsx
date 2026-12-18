@@ -264,11 +264,11 @@ test('98 98b.2 (amended by 108a): an absent AnswerRoom reads as its ticked box o
   )
 })
 
-test('98 98b.2 (amended by 108a): an absent Backend with one build installed shows that build', async () => {
+test('98 98b.2 (amended by 108a, 120 FU120.4): an absent Backend with one build installed shows that build as text, with no select', async () => {
   const { main } = await strata(strataDoc({}))
-  expect(selectedText(selectOf(main, 'strata-server-backend'))).toBe(
-    en('strata-backend-hip'),
-  )
+  const group = row(main, 'strata-server-backend')
+  expect(within(group).queryByRole('combobox')).toBeNull()
+  expect(within(group).getByText(en('strata-backend-hip'))).toBeTruthy()
 })
 
 test('98 98b.2: the Backend options are the installed builds by their names, and "choose" is selected with two and none chosen', async () => {
@@ -466,7 +466,9 @@ test('98 98b.7: the hint of a row is closed at first', async () => {
 })
 
 test('98 98b.7: the row controls follow the table order, each About before its control', async () => {
-  const { main } = await strata()
+  const { main } = await strata(
+    strataDoc(undefined, { backends: ['hip', 'cuda'] }),
+  )
   const controls = ROWS.map((key) =>
     key === 'strata-server-parallel' ||
     key === 'strata-server-shutdown' ||
@@ -512,7 +514,9 @@ test('98 98b.2: a save with several changed rows sends exactly those keys', asyn
 })
 
 test('98 98b.2: a Backend chosen sends its build name', async () => {
-  const { bff, main } = await strata(strataDoc({}))
+  const { bff, main } = await strata(
+    strataDoc({}, { backends: ['hip', 'cuda'] }),
+  )
   choose(selectOf(main, 'strata-server-backend'), 'strata-backend-hip')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
@@ -586,7 +590,9 @@ test('98 98b.2: unticking an absent ShutdownTimeout shows its default 30 in the 
 // ── 98b.1 and 98b.4: the frozen page, and a refusal on AnswerRoom ───────
 
 test('98 98b.1: an unavailable engine disables every row, draws no Save button and keeps Delete', async () => {
-  const { main } = await strata(strataDoc({}, { engineAvailable: false }))
+  const { main } = await strata(
+    strataDoc({}, { engineAvailable: false, backends: ['hip', 'cuda'] }),
+  )
   for (const key of ROWS) {
     const controls = [...row(main, key).querySelectorAll('input, select')]
     expect(controls.length, `${key} has controls`).toBeGreaterThan(0)
@@ -671,3 +677,52 @@ test('98 98b (guard): a llama.cpp server profile draws its Network card and no S
     'the llama-server intro stays',
   ).toBeTruthy()
 })
+
+// ── 120 FU120.4: the Backend is text with one build, a select otherwise ─
+
+test('120 FU120.4: with one build the Backend control is a p with the control id showing the build name, and label, hint and About stay', async () => {
+  const { main } = await strata(strataDoc({}))
+  const group = row(main, 'strata-server-backend')
+  const shown = within(group).getByText(en('strata-backend-hip'))
+  expect(shown.tagName).toBe('P')
+  expect(shown.id, 'it carries the control id').not.toBe('')
+  expect(group.querySelector('select')).toBeNull()
+  for (const line of en('strata-server-backend-hint').split('\n'))
+    if (line.trim() !== '')
+      expect(within(group).getByText(line.trim())).toBeTruthy()
+})
+
+test('120 FU120.4: with two builds the select stays: choose, then the two builds', async () => {
+  const { main } = await strata(strataDoc({}, { backends: ['hip', 'cuda'] }))
+  const select = selectOf(main, 'strata-server-backend')
+  expect([...select.options].map((o) => o.textContent)).toEqual([
+    en('option-choose'),
+    en('strata-backend-hip'),
+    en('strata-backend-cuda'),
+  ])
+})
+
+test('120 FU120.4: one build installed but the file names another (cuda) keeps the select, with the not-installed answer to fix', async () => {
+  const { main } = await strata(strataDoc({ Backend: 'cuda' }))
+  const group = row(main, 'strata-server-backend')
+  expect(within(group).getByRole('combobox')).toBeTruthy()
+})
+
+test.each([
+  ['empty', {}],
+  ['hip', { Backend: 'hip' }],
+])(
+  '120 FU120.4: one build with Backend %s in the file shows as text, and a save carries no Backend key, as before (only the row that changed)',
+  async (_name, values) => {
+    const { bff, main } = await strata(strataDoc({ Parallel: '4', ...values }))
+    const group = row(main, 'strata-server-backend')
+    expect(group.querySelector('select')).toBeNull()
+    expect(within(group).getByText(en('strata-backend-hip')).tagName).toBe('P')
+    type(textOf(main, 'strata-server-parallel'), '6')
+    fireEvent.click(saveButton(main))
+    await within(main).findByText(en('save-saved'))
+    expect((bff.to('PUT', PUT)[0]!.body as { values: unknown }).values).toEqual(
+      { Parallel: '6' },
+    )
+  },
+)

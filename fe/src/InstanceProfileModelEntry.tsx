@@ -562,7 +562,7 @@ export default function InstanceProfileModelEntry({
     names.nameOf('model', modelId) === null
   const modelName =
     names.names === null
-      ? t('model-profile-heading')
+      ? t('instance-profile-entry-heading')
       : (names.nameOf('model', modelId) ?? t('name-unread'))
   const modelShown = doc?.name
     ? doc.name
@@ -570,7 +570,7 @@ export default function InstanceProfileModelEntry({
         modelUnread ||
         answer === 'missing' ||
         answer === 'failed'
-      ? t('model-profile-heading')
+      ? t('instance-profile-entry-heading')
       : modelName
   // The profile's name as the summary and the missing text say it: nothing while
   // the first names read is awaited, name-unread when the read gave none (28 V2b.3).

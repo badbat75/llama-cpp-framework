@@ -475,7 +475,7 @@ export function StrataLayerSplit({
           <div key={card} className="range-block">
             <span>
               <label htmlFor={control}>{name}</label>{' '}
-              <span>
+              <span className="range-value">
                 {box.ticked ? t('strata-entry-split-auto') : `${value}`}
               </span>
             </span>

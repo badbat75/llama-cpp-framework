@@ -133,7 +133,7 @@ const UNREAD_SUMMARY = `A configuration of ${SOURCE} in the instance profile ${P
 test('31 (b): the entry summary of a non-Shadow entry while the names are unread names its model, instance profile and server profile by their ids, never empty (as 88.19 does for a Shadow), the heading staying the generic one, and names them once read', async () => {
   const { h, main, bff, summary } = await unreadEntry(
     {},
-    'Model profile',
+    'Configuration',
     instanceProfileModelHref(PROFILE, SOURCE),
   )
   expect(summary(), 'the ids stand in for the unread names').toBe(

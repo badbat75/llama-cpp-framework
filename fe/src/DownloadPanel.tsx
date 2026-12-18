@@ -318,6 +318,9 @@ export default function DownloadPanel({
   /** The start count a discard dismissed the panel at: a later start shows it
    *  again, the same one never does (48.16). */
   const [dismissedAt, setDismissedAt] = useState<number | null>(null)
+  /** The job whose copy confirm is open: its Dismiss is hidden meanwhile
+   *  (120 FU120.5). */
+  const [copyAsking, setCopyAsking] = useState<string | null>(null)
   const [pollStopped, setPollStopped] = useState(false)
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
@@ -438,6 +441,14 @@ export default function DownloadPanel({
         ? { kind: 'starting', ...offered }
         : watch,
     [signal.confirmed, watch],
+  )
+  // The done row's job, whose copy confirm hides Dismiss while it is shown
+  // (120 FU120.5); stable per job, so the offer's effect runs only when the
+  // confirm opens or closes.
+  const doneJob = shown.kind === 'done' ? shown.job.job : null
+  const onCopyAsking = useCallback(
+    (open: boolean) => setCopyAsking(open ? doneJob : null),
+    [doneJob],
   )
   // A confirmed start shows the panel (48.4); an unsure start shows it only
   // through a job the read found (48.8); a discard hides it until a later start
@@ -797,9 +808,10 @@ export default function DownloadPanel({
             rereadRows={rereadRows}
             signedIn={signIns}
             onSignIn={() => setAsking(true)}
+            onAsking={onCopyAsking}
           />
           <StaleLine since={stale} />
-          {dismissButton}
+          {copyAsking !== shown.job.job && dismissButton}
         </>
       )}
       {shown.kind === 'done' && !strata && (

@@ -480,8 +480,7 @@ colour; in dark an enabled field is darker than its card.
   ([2.5.8 Target Size (Minimum)](https://www.w3.org/TR/WCAG22/#target-size-minimum)). Buttons and
   fields are at least 40 px high (`--control-h`), the jump list's buttons 32 px, About 24 px, a Chip
   grows from its Remove button of 24 px, the chips' + and the pill's Add and Cancel 32 px; the
-  checkbox box is 20 px (1.25rem) inside a `.check` label of at least 24 px that activates it, with no
-  other target within the 24 px circle (2.5.8's spacing exception); the switch track 44 by 24 px.
+  checkbox and the radio are 24 px (1.5rem: briefs 108 and 120), so each meets the 24 px size itself; the switch track 44 by 24 px.
 - **Motion**: opacity fades only, 150 ms `ease-out`, all declared inside one `@media (prefers-reduced-motion: no-preference)` block: a skeleton appearing, the expanded chip pill, a hint tip (brief 17 U17g). Nothing moves or scales; nothing loops.
 
 ### 5.2 Components
@@ -1242,8 +1241,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   idle deadline and never signs the page out; its buttons follow Action feedback. The job runs on when
   the user leaves; the panel reads it again on return.
 - **Radio group**: a `<fieldset>` whose `legend` names the question, and native radios each
-  wrapped in its own `label`. The radio is `1.25rem`, as the drawn checkbox, so it follows the text
-  size, and is centred on its text's first line (brief 32 L3.1). The radio and its text sit `--space-2` apart inside the label, and a
+  wrapped in its own `label`. The radio is `1.5rem`, as the drawn checkbox, so it follows the text
+  size and every choice control has one target size, and is centred on its text's first line (brief 32 L3.1;
+  1.5rem since brief 120, FU120.2). The radio and its text sit `--space-2` apart inside the label, and a
   wrapped text keeps to the right of the radio (brief 22, "22C2 review A2"). A short group of a few
   words each runs in a row and wraps (the server and instance profile forms' Start from). A list the visitor picks from by scanning (the
   quants, and the New model profile form's source choices, `.radio-list`, the legend on the first line from 45em by padding the list's top only, so the next field is the usual 24 px below: briefs 53, 54) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least

@@ -28,6 +28,7 @@ export default function PrepareDone({
   rereadRows,
   signedIn,
   onSignIn,
+  onAsking,
 }: {
   row: Job
   /** Reads the list's rows and names again (48.17), after a delete. */
@@ -36,6 +37,9 @@ export default function PrepareDone({
   signedIn: number
   /** Opens the panel's sign-in dialog (a 401 of a read or a delete). */
   onSignIn: () => void
+  /** The copy's confirm opened or closed: the panel hides its Dismiss while
+   *  it is open (120 FU120.5). */
+  onAsking: (open: boolean) => void
 }) {
   const at = row.shadow === null ? -1 : row.shadow.indexOf('/')
   const shadow =
@@ -78,6 +82,7 @@ export default function PrepareDone({
           rereadRows={rereadRows}
           signedIn={signedIn}
           onSignIn={onSignIn}
+          onAsking={onAsking}
         />
       )}
     </>
@@ -96,6 +101,17 @@ type Read =
   | { kind: 'none' }
   | { kind: 'gone' }
   | { kind: 'ended' }
+
+/** True when offerOf draws the delete offer, so its confirm can open: the
+ *  model file used by no other profile, deletable, and the copy in no
+ *  instance profile. */
+function confirmable(copy: Copy): boolean {
+  return (
+    copy.file.usedBy.length === 0 &&
+    copy.file.deletable &&
+    copy.instances.length === 0
+  )
+}
 
 /** What a delete that removed the copy left on screen (99b.7). */
 type Freed = { name: string; bytes: number; kept: string[] }
@@ -140,11 +156,13 @@ function CopyOffer({
   rereadRows,
   signedIn,
   onSignIn,
+  onAsking,
 }: {
   source: string
   rereadRows: () => void
   signedIn: number
   onSignIn: () => void
+  onAsking: (open: boolean) => void
 }) {
   const names = useNames()
   const reasonId = useId()
@@ -216,6 +234,16 @@ function CopyOffer({
   }, [read])
 
   const name = names.nameOf('model', source) ?? source
+
+  // The panel hides its Dismiss while the confirm is shown (120 FU120.5): told
+  // when it opens, and when it closes or this offer unmounts, so the hiding
+  // never outlives the confirm.
+  const confirmOpen = asking && read?.kind === 'copy' && confirmable(read.copy)
+  useEffect(() => {
+    if (!confirmOpen) return
+    onAsking(true)
+    return () => onAsking(false)
+  }, [confirmOpen, onAsking])
 
   if (freed !== null) {
     const [lead, tail] = t('prepare-copy-strata-kept', LINK).split(LINK)

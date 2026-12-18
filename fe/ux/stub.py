@@ -331,6 +331,8 @@ STATE = {
     "usedby": "short",
     # Brief 106c (106.23): `stratamodels=one` adds one Strata row (`strata-a`) to GET /api/profiles/model.
     "stratamodels": "none",
+    # Brief 120 FU120.4: `strbuilds=two` makes the Strata server document list two installed builds.
+    "strbuilds": "one",
     # Brief 16 slice 17c (17c.6a, the state `instance-remove` of check.js):
     # `removable=1` says the instance's record can be removed, where the page
     # offers the remove verb.
@@ -1000,7 +1002,7 @@ def strata_doc():
         "engineAvailable": engine_available(),
         "values": {"Parallel": "4"},
         "defaults": {"ShutdownTimeout": "30", "AnswerRoom": "on", "ReasoningCloseRetry": "off"},
-        "backends": ["hip"],
+        "backends": ["hip", "cuda"] if STATE["strbuilds"] == "two" else ["hip"],
         "tags": [],
         "revision": "r-strata-1",
         "usedBy": ["strata-ip"],

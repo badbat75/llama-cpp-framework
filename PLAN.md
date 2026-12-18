@@ -600,8 +600,9 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
-- Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b are being
-  closed, 120c (the server profile and count under Profile in use) is left.
+- Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
+  (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
+  their reasons, are in it.
 - Pre-existing (reviewer, brief 120, 2026-12-18): with one Strata build installed and the file naming another
   (`Backend=cuda`, only `hip` installed), the Backend select shows the one build and picking it fires no change, so
   the save keeps sending `cuda` and is refused `api-strata-backend-not-installed`: show "Choose" or the unknown

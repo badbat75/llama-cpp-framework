@@ -648,11 +648,11 @@ test('DB108a.3: no select of the Strata page offers an option whose text is defa
   }
 })
 
-test('DB108a.8: with one build installed and no key, the Backend select lists that build and shows it, and a save sends nothing for it', async () => {
+test('DB108a.8 (amended by 120 FU120.4): with one build installed and no key, the Backend is that build as text, not a one-option select, and a save sends nothing for it', async () => {
   const { bff, main } = await strata({})
-  const select = selectIn(main, BACKEND)
-  expect(texts(select)).toEqual([en('strata-backend-hip')])
-  expect(shown(select)).toBe(en('strata-backend-hip'))
+  const group = groupOf(main, BACKEND)
+  expect(within(group).queryByRole('combobox'), 'no select').toBeNull()
+  expect(within(group).getByText(en('strata-backend-hip')).tagName).toBe('P')
   // Parallel's box is ticked at an absent key: untick it first.
   if (boxIn(main, PARALLEL).checked) fireEvent.click(boxIn(main, PARALLEL))
   type(textIn(main, PARALLEL), '6')

@@ -235,3 +235,41 @@ test('35 P.5: a 409 address-in-use naming llama.cpp :23620 says api-address-in-u
     'the Port is described by the words',
   ).toContain(sentence)
 })
+
+// ── 120 FU120.7: Save address goes under its controls ───────────────────
+
+test('120 FU120.7: Save address is the one control of a .field row of its own, after the Port field, with an empty aria-hidden label cell and the button in its .field-control', async () => {
+  const { main } = await instanceLoaded()
+  const s = await addressSection(main)
+  const save = saveButton(s)
+  const control = save.parentElement!
+  expect(
+    control.classList.contains('field-control'),
+    'in a field control',
+  ).toBe(true)
+  expect(control.children, 'the button alone').toHaveLength(1)
+  const row = control.parentElement!
+  expect(row.classList.contains('field'), 'a .field row of its own').toBe(true)
+  const cell = row.firstElementChild as HTMLElement
+  expect(cell).not.toBe(control)
+  expect(cell.getAttribute('aria-hidden'), 'the empty label cell').toBe('true')
+  expect(cell.textContent).toBe('')
+  const port = within(s).getByRole('group', {
+    name: en('instance-address-port'),
+  })
+  expect(
+    port.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'after the Port field',
+  ).toBeTruthy()
+  expect(row.contains(port), 'not the Port field itself').toBe(false)
+})
+
+test('120 FU120.7: Save address stays the last stop after the Port input, and its row is not a group or a named region', async () => {
+  const { main } = await instanceLoaded()
+  const s = await addressSection(main)
+  const stops = [...s.querySelectorAll<HTMLElement>('input, button')]
+  expect(stops.at(-1)).toBe(saveButton(s))
+  const row = saveButton(s).closest('.field')!
+  expect(row.getAttribute('role')).toBeNull()
+  expect(row.tagName).not.toBe('FIELDSET')
+})

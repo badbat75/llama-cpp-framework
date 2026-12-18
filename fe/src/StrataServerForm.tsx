@@ -417,32 +417,40 @@ export default function StrataServerForm({
           error={errors.Backend}
           changed={isChanged('Backend')}
         >
-          <select
-            id={`${fid}-Backend-control`}
-            disabled={frozen}
-            aria-labelledby={`${fid}-Backend-label`}
-            value={
-              v.Backend === '' && backends.length === 1
-                ? backends[0]
-                : v.Backend
-            }
-            aria-invalid={errors.Backend === undefined ? undefined : 'true'}
-            aria-describedby={described(
-              `${fid}-Backend`,
-              errors.Backend,
-              isChanged('Backend'),
-            )}
-            onChange={(e) => edit('Backend', e.target.value)}
-          >
-            {backends.length !== 1 && (
-              <option value="">{t('option-choose')}</option>
-            )}
-            {backends.map((build) => (
-              <option key={build} value={build}>
-                {backendName(build)}
-              </option>
-            ))}
-          </select>
+          {/* One build installed and named or unset: nothing to choose, so
+              the build shows as text (120 FU120.4). A file naming a build not
+              installed keeps the select, so the refusal can be fixed. */}
+          {backends.length === 1 &&
+          (v.Backend === '' || v.Backend === backends[0]) ? (
+            <p id={`${fid}-Backend-control`}>{backendName(backends[0]!)}</p>
+          ) : (
+            <select
+              id={`${fid}-Backend-control`}
+              disabled={frozen}
+              aria-labelledby={`${fid}-Backend-label`}
+              value={
+                v.Backend === '' && backends.length === 1
+                  ? backends[0]
+                  : v.Backend
+              }
+              aria-invalid={errors.Backend === undefined ? undefined : 'true'}
+              aria-describedby={described(
+                `${fid}-Backend`,
+                errors.Backend,
+                isChanged('Backend'),
+              )}
+              onChange={(e) => edit('Backend', e.target.value)}
+            >
+              {backends.length !== 1 && (
+                <option value="">{t('option-choose')}</option>
+              )}
+              {backends.map((build) => (
+                <option key={build} value={build}>
+                  {backendName(build)}
+                </option>
+              ))}
+            </select>
+          )}
         </GroupField>
         <DefaultBoxField
           id={`${fid}-Parallel`}

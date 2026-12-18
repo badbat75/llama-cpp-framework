@@ -1054,7 +1054,9 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
       !isClipBox(r.body) &&
       // Brief 38 38B.12e: the Browse dialog's radio is a 1.25rem box with no
       // text of its own (its label carries the text), centred on the first line.
-      r.flat !== ".dialog-wide fieldset label > input[type='radio']"
+      r.flat !== ".dialog-wide fieldset label > input[type='radio']" &&
+      // Brief 120 FU120.2: the Strata build radios are 1.5rem boxes too.
+      r.flat !== ".strata-prepare fieldset input[type='radio']"
     )
       fixed.push(`${r.flat}: ${height}`)
   }
@@ -1089,7 +1091,8 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
         !textFree(b.selector) &&
         !isClipBox(b.body) &&
         // Brief 38 38B.12e: the Browse dialog's radio box (see above).
-        b.selector !== ".dialog-wide fieldset label > input[type='radio']"
+        b.selector !== ".dialog-wide fieldset label > input[type='radio']" &&
+        b.selector !== ".strata-prepare fieldset input[type='radio']"
       )
         out.push(`${b.selector}: ${height}`)
     }

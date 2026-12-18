@@ -698,7 +698,7 @@ test('LG.11: 403 session-not-administrator takes the removed-from-the-group path
 // ── LG.12 Instance page link ────────────────────────────────────────────
 
 test.each(['active', 'inactive', 'failed'])(
-  'LG.12: the instance page, state %s, has a "Show log" link to #/logs/instance/<id> after the run actions',
+  'LG.12: the instance page, state %s, has a "Show log" link to #/logs/instance/<id> before the run actions (120 FU120.6)',
   async (state) => {
     await open('#/instances/coder', ok(LINES), {
       instances: [{ ...INSTANCES[1]!, state }],
@@ -710,8 +710,8 @@ test.each(['active', 'inactive', 'failed'])(
     expect(link.querySelector('svg'), 'the scroll-text icon').not.toBeNull()
     const start = within(main()).getByRole('button', { name: en('run-start') })
     expect(
-      start.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING,
-      'after the run actions',
+      start.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING,
+      'before the run actions',
     ).toBeTruthy()
   },
 )

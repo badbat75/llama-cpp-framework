@@ -802,6 +802,7 @@ export const EN: Record<string, string> = {
   'server-profile-heading': 'Server profile',
   'instance-profile-heading': 'Instance profile',
   'model-profile-heading': 'Model profile',
+  'instance-profile-entry-heading': 'Configuration',
   'server-profile-gone':
     'This server profile does not exist: it may have been deleted elsewhere.',
   'instance-profile-gone':

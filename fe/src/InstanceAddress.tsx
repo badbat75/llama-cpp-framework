@@ -693,15 +693,23 @@ export function InstanceAddress({
         onTick={onDynamic}
         onText={onPort}
       />
-      <button
-        id={`${fieldId}-save`}
-        type="button"
-        className="secondary"
-        aria-disabled={busy ? 'true' : undefined}
-        onClick={() => void save()}
-      >
-        {t('instance-address-save')}
-      </button>
+      {/* Save sits under its controls (120 FU120.7): a field row of its own
+          whose label cell is empty, so the grid puts it in the control column
+          at every label column width. */}
+      <div className="field">
+        <span className="field-label" aria-hidden="true" />
+        <div className="field-control">
+          <button
+            id={`${fieldId}-save`}
+            type="button"
+            className="secondary"
+            aria-disabled={busy ? 'true' : undefined}
+            onClick={() => void save()}
+          >
+            {t('instance-address-save')}
+          </button>
+        </div>
+      </div>
       {ask !== null && (
         <AddressConfirm
           fieldId={fieldId}

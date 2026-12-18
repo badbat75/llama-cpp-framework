@@ -1453,15 +1453,6 @@ table.used-by {
   margin-bottom: var(--space-1);
 }
 
-/* The reason belongs to the state (brief 67 SC.6): the state paragraph keeps
-   the body's --space-3 under it only while no reason follows; the reason then
-   sits --space-1 under the state it qualifies and carries the --space-3 above
-   whatever follows it (the stale-state Notice, the unfit Notice or the run
-   buttons). */
-.instance-state:has(+ .instance-failure) {
-  margin-bottom: var(--space-1);
-}
-
 /* The reason a failed instance gives (brief 67 SF.2, SF.11): right after the
    state it qualifies, in the body colour and with no icon of its own (the
    badge's cross already marks the state). The engine's line is data with no
@@ -1488,13 +1479,31 @@ table.used-by {
   max-width: min(16rem, 100vw - 16px);
 }
 
-/* The instance's log link (brief 71 LG.12, D6): the icon beside the words,
-   and the room above it the run group's lines end at. */
+/* The instance's log link (brief 71 LG.12, D6): the icon beside the words. */
 .instance-show-log {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+}
+
+/* The state line with the Show log link after it (brief 120 FU120.6): one
+   wrapping row, so a narrow row puts the link on the next line at its start.
+   The row carries the state paragraph's room under it, as SC.6 above gives it
+   (the reason now follows the row, not the paragraph). */
+.instance-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+
+.instance-state-row > .instance-state {
+  margin: 0;
+}
+
+.instance-state-row:has(+ .instance-failure) {
+  margin-bottom: var(--space-1);
 }
 
 /* The instance page's title row (16 17f2.1): the heading and the pencil that
@@ -2126,6 +2135,24 @@ fieldset {
   min-width: 0;
 }
 
+/* A field row that holds only an action under the controls above it (brief
+   120 FU120.7, the instance page's Save address): its label cell is empty and
+   takes no room, and the row sits --space-2 under the field above. */
+.field > .field-label[aria-hidden='true']:empty {
+  display: none;
+}
+
+.field:has(> .field-label[aria-hidden='true']:empty) {
+  padding-top: 0;
+  margin-top: calc(var(--space-2) - var(--space-3));
+}
+
+/* A Strata Backend with one build, shown as text (brief 120 FU120.4): it
+   sits on the control row's line like the select it stands for. */
+.field-control > p[id$='-Backend-control'] {
+  margin: 0;
+}
+
 /* A configuration's name (brief 91, 91.1): a short text, capped at the width
    of the page's other text inputs. */
 .name-input {
@@ -2273,10 +2300,10 @@ fieldset.field > .notice + .section-save {
    difference is the room above it, the radio's centre landing on the centre of
    the line. */
 .field-control label > input[type='radio'] {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   margin: 0;
-  margin-top: calc((var(--lh) * var(--fs-body) - 1.25rem) / 2);
+  margin-top: calc((var(--lh) * var(--fs-body) - 1.5rem) / 2);
 }
 
 /* A radio group that stacks its choices, one per line (brief 53, 53.5): the
@@ -3187,6 +3214,13 @@ ul.check-list {
   min-height: 24px;
 }
 
+/* The box sits on its first line's centre, as the GPU rows' does (brief 120
+   FU120.1; the reason for `font: inherit` is at .gpu-rows below). */
+.check-list.devices-rows > li > .check input {
+  font: inherit;
+  margin-top: calc((1lh - 1.5rem) / 2);
+}
+
 /* The address line (brief 66, 66a review; brief 76, 76 UB.1): a line of its
    own under the name, indented to the name's text (the box's width plus the
    label's gap, the design's 20 px box of DESIGN.md 5.1), not pushed to the
@@ -3376,6 +3410,20 @@ fieldset.delete-files label.check + ul {
   align-items: center;
   gap: var(--space-2);
   flex: 1 1 100%;
+}
+
+/* The boundary's value, the setting's value (brief 120 FU120.3). */
+.range-block .range-value {
+  font-weight: 600;
+  margin-inline-start: var(--space-2);
+}
+
+/* The track takes a line of its own under the label and value, so the value's
+   length never moves it (brief 120 FU120.3). The second selector outweighs
+   `.field-control span.range-track`. */
+.range-block > .range-track,
+.field-control .range-block > span.range-track {
+  flex-basis: 100%;
 }
 
 /* The split told card by card: a list with no bullets, one line per card. */
@@ -4469,10 +4517,10 @@ form > ul.check-list + .save-actions {
 }
 
 .dialog-wide fieldset label > input[type='radio'] {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   margin: 0;
-  margin-top: calc((var(--lh) * var(--fs-body) - 1.25rem) / 2);
+  margin-top: calc((var(--lh) * var(--fs-body) - 1.5rem) / 2);
 }
 
 .dialog-wide form p {
@@ -5767,8 +5815,10 @@ div.field > div > p.muted {
 
 /* The build radios of a card with two builds are in a fieldset, not in a
    .field-control: they take the same zero margin, so their edge is the
-   card's (107.1). */
+   card's (107.1), and the size of every radio (brief 120 FU120.2). */
 .strata-prepare fieldset input[type='radio'] {
+  width: 1.5rem;
+  height: 1.5rem;
   margin: 0;
 }
 

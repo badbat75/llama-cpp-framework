@@ -1034,3 +1034,31 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     'H2a is the slice that draws with the shape tokens H1a declared: all four are in use',
   ).toEqual(['--border-w', '--control-h', '--radius-check', '--ring-w'])
 })
+
+test('H1a.12 (amended by 120 FU120.2): every radio rule carries a width and a height of 1.5rem, like the 24 px checkbox, and a margin-top that centres it on the first line', () => {
+  const radios = RULES.filter(
+    (r) =>
+      /input\[type=['"]radio['"]\]/.test(r.sel) && prop(r.body, 'width') !== '',
+  )
+  const names = radios.map((r) => r.sel.replace(/\s+/g, ' ').trim())
+  expect(names.sort()).toEqual(
+    [
+      ".dialog-wide fieldset label > input[type='radio']",
+      ".field-control label > input[type='radio']",
+      ".strata-prepare fieldset input[type='radio']",
+    ].sort(),
+  )
+  for (const r of radios) {
+    expect(prop(r.body, 'width'), `${r.sel}: width`).toBe('1.5rem')
+    expect(prop(r.body, 'height'), `${r.sel}: height`).toBe('1.5rem')
+  }
+  for (const sel of [
+    ".dialog-wide fieldset label > input[type='radio']",
+    ".field-control label > input[type='radio']",
+  ]) {
+    const r = radios.find((x) => x.sel.replace(/\s+/g, ' ').trim() === sel)!
+    expect(prop(r.body, 'margin-top').replace(/\s+/g, ' ')).toBe(
+      'calc((var(--lh) * var(--fs-body) - 1.5rem) / 2)',
+    )
+  }
+})
