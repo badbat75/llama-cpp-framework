@@ -1171,11 +1171,15 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   by the user's L2.A1 ruling, 2026-11-26), with `aria-expanded`
   ([APG Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)) reveals right after it a
   `form` named by its heading: the fields, Create (primary) and Cancel, a status line and the alert
-  place. Opening moves the focus to the first field; Cancel or the opener closes it, clears it and puts
+  place. Opening moves the focus to the first field (the one exception: the instance profile's Add a model
+  profile keeps it on its `+`, a disclosure whose first control opens more content, 83.1); Cancel or the opener closes it, clears it and puts
   the focus on the opener. An in-place form that Escape closes shows a visible Cancel in every state,
-  a Cancel-only `.save-actions` row where it has nothing else to do (brief 112, SA112.1). A form that opens
-  below the fold is scrolled into view (`scrollIntoView({ block: 'nearest' })`, once, at the open), the focus
-  staying where its pattern puts it (brief 115: the instance profile's Add a model profile, its focus on the `+`). A create that succeeds reads the names, then goes to the new thing's page
+  a Cancel-only `.save-actions` row where it has nothing else to do (brief 112, SA112.1). Every form that opens
+  in place is brought into view once, at its opening, after its focus move: `revealForm` (`fe/src/revealForm.ts`,
+  `scrollIntoView({ block: 'nearest' })`; New instance only once its pool read settles, the form growing then), and
+  carries `.form-in-place` (`scroll-margin-bottom: var(--space-5)`), so a form that fits stops 24 px above the
+  window's edge and a taller one meets its top; nothing scrolls at a close or when the form grows later (briefs 115,
+  117). A create that succeeds reads the names, then goes to the new thing's page
   (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
   A create whose answer is a secret (an API key, brief 61) does not go to a page: its 201 opens
   **Shown once** in the form's place, and every other answer but a sign-out reads the list again.

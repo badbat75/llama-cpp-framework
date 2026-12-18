@@ -1212,6 +1212,11 @@ tr:last-child td {
   }
 }
 
+/* Room under a form that opens in place, which scrollIntoView honours (brief 117). */
+.form-in-place {
+  scroll-margin-bottom: var(--space-5);
+}
+
 /* Brief 93 (93.6, 93.10): the Used by table of the model page. Its cells and
    the muted line under a configuration's link break a long name anywhere, so
    it cannot widen the table at 320 px. Each link is a 24 px tall box (2.5.8).

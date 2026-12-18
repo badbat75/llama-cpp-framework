@@ -1468,6 +1468,8 @@ const STATES = [
     // verbs are text buttons, so the vertical stroke is the `+`'s own);
     // `main form` is the form 17c.1a asks for, the page's only form.
     name: 'instances-new',
+    probe: 'form-in-view',
+    view: { form: 'main form', focus: 'first' },
     set: 'session=admin',
     hash: '#/',
     expect: [
@@ -1764,6 +1766,8 @@ const STATES = [
     // file does not carry yet; `main form` is the form 17b.1 asks for, the
     // page's only form.
     name: 'server-profiles-new',
+    probe: 'form-in-view',
+    view: { form: 'main form', focus: 'first' },
     set: 'session=admin&pool=long',
     hash: '#/profiles/server',
     expect: [
@@ -1888,6 +1892,8 @@ const STATES = [
     // list page, opened in place. As `server-profiles-new`, the opener carries
     // the plus of Icon.tsx, so its selector names the icon.
     name: 'instance-profiles-new',
+    probe: 'form-in-view',
+    view: { form: 'main form', focus: 'first' },
     set: 'session=admin',
     hash: '#/profiles/instance',
     expect: [
@@ -2257,7 +2263,8 @@ const STATES = [
     name: 'instance-profile-add-long',
     set: 'session=admin&placement=long',
     hash: '#/profiles/instance/coder',
-    probe: 'add-form-in-view',
+    probe: 'form-in-view',
+    view: { form: 'main form[aria-labelledby$="-add-title"]', focus: '#instance-profile-models-add' },
     expect: [
       { selector: IP_ADD, message: 'the section has its add (CT115.6)' },
     ],
@@ -2412,19 +2419,35 @@ const STATES = [
     // Brief 88 (88.13, 88.30): the row's Add another Shadow opens its form after
     // the row, with the next free name of the original (Qwen3-27B_cp02).
     name: 'shadow-another-form',
+    probe: ['instance-profile-models-narrow', 'form-in-view'],
+    view: { form: 'main tr.confirm-row form', focus: 'first' },
     set: 'session=admin',
     hash: '#/profiles/instance/coder',
     expect: [
       { selector: '#page-heading', text: 'coder' },
       { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another configuration (88.12)' },
     ],
-    probe: 'instance-profile-models-narrow',
     opens: [
       {
         click: '#model-Qwen3-27B-another',
         then: `main tr.confirm-row:has-text("${S['instance-profile-shadow-another-note'].split('{1}')[1].split('.')[0].trim()}")`,
       },
       { wait: 'main tr.confirm-row input.mono[value="Qwen3-27B_cp02"]' },
+    ],
+  },
+  {
+    // Brief 117 (FV117.6): the Add another form on the long placement page, where the form
+    // ends below the window at 320 px before the change.
+    name: 'shadow-another-long',
+    set: 'session=admin&placement=long',
+    hash: '#/profiles/instance/coder',
+    probe: 'form-in-view',
+    view: { form: 'main tr.confirm-row form', focus: 'first' },
+    expect: [
+      { selector: '#model-Qwen3-27B-another', message: 'the row has its Add another configuration (FV117.6)' },
+    ],
+    opens: [
+      { click: '#model-Qwen3-27B-another', then: 'main tr.confirm-row form' },
     ],
   },
   {
@@ -2829,7 +2852,8 @@ const STATES = [
     // only form. The state names the opener by its id, so it fails until the
     // slice lands, as 22 C.10a asks.
     name: 'model-profiles-new',
-    probe: 'start-from-stack',
+    probe: ['start-from-stack', 'form-in-view'],
+    view: { form: 'main form', focus: 'first' },
     set: 'session=admin',
     hash: '#/profiles/model',
     expect: [
@@ -5764,6 +5788,8 @@ const STATES = [
   },
   {
     name: 'settings-gateway-key-new',
+    probe: 'form-in-view',
+    view: { form: 'form[aria-labelledby="gateway-keys-new-heading"]', focus: 'first' },
     // 61 GK.7, GK.8: the + opens the form after it, the focus on Name; the
     // check serves on 127.0.0.1, a secure context, so no plain-HTTP note.
     set: 'session=admin&settings=ok',
@@ -10153,28 +10179,38 @@ async function strataTileMark(page, width) {
   }, width)
 }
 
-/** Brief 115 (CT115.6, CT115.7): after the + opens the add form, the form is in view (or its top
- *  meets the viewport's top when it does not fit), and the focus stays on the +. */
-async function addFormInView(page, width) {
-  return page.evaluate((w) => {
+/** Brief 117 (FV117.4, FV117.6): after a press on the opener, the form is in view with 24 px
+ *  under it, or its top meets the window's top when it is taller; the focus is where the
+ *  pattern puts it. The state names the form (`view.form`) and the focus (`view.focus`: a
+ *  selector, or 'first' for the form's first field). Brief 115's add form is one of them. */
+async function formInView(page, width, state) {
+  const view = state.view
+  return page.evaluate(([w, view]) => {
     const found = []
-    const form = document.querySelector('main form[aria-labelledby$="-add-title"]')
-    if (form === null) return ['no add form (CT115.6)']
+    const form = document.querySelector(view.form)
+    if (form === null) return [`no form ${view.form} (FV117.4)`]
     const r = form.getBoundingClientRect()
-    if (r.height <= window.innerHeight) {
-      if (r.top < -1 || r.bottom > window.innerHeight + 1) found.push(`the add form is not in view at ${w} px: top ${r.top.toFixed(1)}, bottom ${r.bottom.toFixed(1)}, window ${window.innerHeight} (CT115.6)`)
-    } else if (Math.abs(r.top) > 1) found.push(`the add form is taller than the window and its top is ${r.top.toFixed(1)} px, wanted 0 (CT115.6)`)
-    if (document.activeElement === null || document.activeElement.id !== 'instance-profile-models-add') found.push('the focus left the + (83.1, CT115.6)')
-    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (CT115.6)`)
+    const H = window.innerHeight
+    const atEnd = window.scrollY + H >= document.documentElement.scrollHeight - 1
+    if (r.height + 24 <= H) {
+      const limit = atEnd ? H + 1 : H - 24 + 1
+      if (r.top < -1 || r.bottom > limit) found.push(`the form is not in view at ${w} px: top ${r.top.toFixed(1)}, bottom ${r.bottom.toFixed(1)}, window ${H}, bottom limit ${limit}, page end ${atEnd} (FV117.4)`)
+    } else if (Math.abs(r.top) > 1) found.push(`the form is taller than the window and its top is ${r.top.toFixed(1)} px, wanted 0 (FV117.4)`)
+    const active = document.activeElement
+    if (view.focus === 'first') {
+      const first = form.querySelector('input:not([type="hidden"]), select, textarea')
+      if (active === null || active !== first) found.push('the focus is not on the form\'s first field (FV117.4)')
+    } else if (active === null || !active.matches(view.focus)) found.push(`the focus is not on ${view.focus} (FV117.4)`)
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (FV117.4)`)
     return found
-  }, width)
+  }, [width, view])
 }
 
 const PROBES = {
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
-  'add-form-in-view': addFormInView,
+  'form-in-view': formInView,
   'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
@@ -10263,7 +10299,7 @@ async function probed(page, state, width) {
   if (state.probe === undefined) return []
   const names = Array.isArray(state.probe) ? state.probe : [state.probe]
   const found = []
-  for (const name of names) found.push(...(await PROBES[name](page, width)))
+  for (const name of names) found.push(...(await PROBES[name](page, width, state)))
   return found
 }
 

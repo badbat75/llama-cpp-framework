@@ -106,15 +106,11 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
-### 37. Forms opened in place scroll into view (user, 2026-12-18)
+### 37. The New instance form after a failed pool read (designer, brief 117 review, 2026-12-18)
 
-The designer's advice from briefs 102 to 104 is built (briefs 112 and 115). Left: every form that opens in place at
-the end of a long page scrolls into view at its open, as brief 115 does for the configuration's "Add a model
-profile" form (user, 2026-12-18): New server profile, New instance profile, New model profile, the row's Add
-another Shadow; focus stays on the button that opened it (83.1); `scroll-margin-bottom: var(--space-5)` so the
-buttons do not sit on the window's edge (designer, brief 115 review); one shared helper instead of a copied
-selector (reviewer, brief 115). A small brief of its own; fe/DESIGN.md "Create form in place" then drops its
-"for now".
+When the instance profiles cannot be read, the New instance form says so but offers no Read again near the sentence,
+and Create stays disabled; seen in the stub (`list=many`). Check whether the real page reaches that state; if so, a
+Read again inside the form (a small brief).
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 

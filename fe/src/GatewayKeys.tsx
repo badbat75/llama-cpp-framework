@@ -25,6 +25,7 @@ import { ConfirmRow, RowDelete } from './RowDelete.tsx'
 import { useWarnOnLeave } from './SaveBar.tsx'
 import type { SignedOut } from './session.ts'
 import { t } from './strings.ts'
+import { revealForm } from './revealForm.ts'
 
 /** One key as the list answers it (ARCHITECTURE.md 13f "Gateway keys from
  *  Settings > Gateway"): its id, its name, the moment it was created in Unix
@@ -252,6 +253,10 @@ export default function GatewayKeys({
       el?.scrollIntoView()
     }
     el?.focus()
+    revealForm(
+      document.getElementById('gateway-keys-new-heading')?.closest('form') ??
+        null,
+    )
   }, [open])
 
   // The warning's Create a key press (68 NK.5), filled every render so it
@@ -805,6 +810,7 @@ export default function GatewayKeys({
           status line and the alert place. */}
       {open && made === null && (
         <form
+          className="form-in-place"
           aria-labelledby="gateway-keys-new-heading"
           onSubmit={(e) => {
             e.preventDefault()

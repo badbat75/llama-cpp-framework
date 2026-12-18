@@ -36,6 +36,7 @@ import { copyOptions } from './StartFrom.tsx'
 import SignIn from './SignIn.tsx'
 import { t } from './strings.ts'
 import { reasonWords } from './unfit.ts'
+import { revealForm } from './revealForm.ts'
 
 /** The drafter kinds the download job can fetch (brief 48, 48.1): the sidecar
  * holds the kind as the listing spells it; any other kind, Eagle3 included, is
@@ -278,7 +279,8 @@ function NewProfileForm({
   // The Name takes the focus when the form opens (22 C.1).
   useEffect(() => {
     document.getElementById(nameId)?.focus()
-  }, [nameId])
+    revealForm(document.getElementById(titleId)?.closest('form') ?? null)
+  }, [nameId, titleId])
 
   /** Create: the page's checks in their order, the focus on the first field
    * that fails, nothing sent while any fails (22 C.4). The Name is sent as
@@ -611,6 +613,7 @@ function NewProfileForm({
   return (
     <>
       <form
+        className="form-in-place"
         aria-labelledby={titleId}
         onSubmit={(e) => {
           e.preventDefault()

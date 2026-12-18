@@ -55,6 +55,7 @@ import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { Lines, Loading, LoadingText } from './Skeleton.tsx'
 import { t } from './strings.ts'
+import { revealForm } from './revealForm.ts'
 
 /** One row of the pool, as the page reads it. */
 type InstanceProfile = {
@@ -746,7 +747,8 @@ function CreateForm({
   // The focus moves to Name when the form opens (26.4, as 17b.1).
   useEffect(() => {
     document.getElementById(nameId)?.focus()
-  }, [nameId])
+    revealForm(document.getElementById(titleId)?.closest('form') ?? null)
+  }, [nameId, titleId])
 
   // The carry candidates of the chosen source (brief 82 section 8): its row's
   // models in the file's order, the picker shown only when the copy radio is
@@ -1010,6 +1012,7 @@ function CreateForm({
   return (
     <>
       <form
+        className="form-in-place"
         aria-labelledby={titleId}
         onSubmit={(e) => {
           e.preventDefault()

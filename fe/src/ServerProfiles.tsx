@@ -53,6 +53,7 @@ import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { Lines, Loading, LoadingText } from './Skeleton.tsx'
 import { t } from './strings.ts'
+import { revealForm } from './revealForm.ts'
 
 /** One row of the pool, as the page reads it. */
 type ServerProfile = {
@@ -622,7 +623,8 @@ function CreateForm({
   // The focus moves to Name when the form opens (17b.1).
   useEffect(() => {
     document.getElementById(nameId)?.focus()
-  }, [nameId])
+    revealForm(document.getElementById(titleId)?.closest('form') ?? null)
+  }, [nameId, titleId])
 
   /** The create, the client checks first (17b.3): an empty Name answers under
    * its field, after its error rendered. */
@@ -758,6 +760,7 @@ function CreateForm({
   return (
     <>
       <form
+        className="form-in-place"
         aria-labelledby={titleId}
         onSubmit={(e) => {
           e.preventDefault()

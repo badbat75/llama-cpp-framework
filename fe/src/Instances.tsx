@@ -60,6 +60,7 @@ import {
   type Failure,
   type RunGate,
 } from './InstanceFailure.tsx'
+import { revealForm } from './revealForm.ts'
 
 /**
  * An instance (fe/briefs/12-instance-tags.md): the id, the engine and the
@@ -1310,6 +1311,13 @@ function CreateForm({
       live = false
     }
   }, [idField])
+  // The form grows when the pool answers, so it is revealed once the read has
+  // settled, the pool or its failure (brief 117, FV117.2).
+  const settled = pool !== undefined
+  useEffect(() => {
+    if (settled)
+      revealForm(document.getElementById(titleId)?.closest('form') ?? null)
+  }, [settled, titleId])
 
   /** Every instance profile with a name, in the pool's order (26.15: no "free"
    * rule). A profile whose name could not be read is not offered (28 V2b.3). */
@@ -1475,6 +1483,7 @@ function CreateForm({
   return (
     <>
       <form
+        className="form-in-place"
         aria-labelledby={titleId}
         onSubmit={(e) => {
           e.preventDefault()

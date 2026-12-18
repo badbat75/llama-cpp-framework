@@ -73,6 +73,7 @@ import { suggestShadowName } from './shadowNames.ts'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
+import { revealForm } from './revealForm.ts'
 
 /** One model entry of the profile: its id, how many placement keys it has
  *  (26.7's Placement column), and their values when the reply gives them (86.1). */
@@ -1414,9 +1415,9 @@ function ModelSection({
     })
     // The form opens below the fold on a long page: bring it into view, the
     // focus staying on the + (brief 115, CT115.6).
-    document
-      .querySelector(`form[aria-labelledby="${fieldId}-add-title"]`)
-      ?.scrollIntoView?.({ block: 'nearest' })
+    revealForm(
+      document.querySelector(`form[aria-labelledby="${fieldId}-add-title"]`),
+    )
   }
 
   /** The add's Cancel, and Escape: the form goes with its choice and its
@@ -2185,6 +2186,7 @@ function ModelSection({
       </button>
       {adding && (
         <form
+          className="form-in-place"
           aria-labelledby={`${fieldId}-add-title`}
           onSubmit={(e) => {
             e.preventDefault()

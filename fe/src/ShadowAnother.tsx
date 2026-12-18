@@ -6,6 +6,7 @@
 import { useEffect } from 'react'
 import { FieldError, Hint } from './Field.tsx'
 import { t } from './strings.ts'
+import { revealForm } from './revealForm.ts'
 
 /** The form a row's Add another Shadow opens after the row (88.13): its heading
  *  names the model the row serves, the name field is prefilled and focused with
@@ -53,11 +54,13 @@ export function AnotherRow({
     const field = document.getElementById(nameId) as HTMLInputElement | null
     field?.focus()
     field?.select()
-  }, [nameId])
+    revealForm(document.getElementById(titleId)?.closest('form') ?? null)
+  }, [nameId, titleId])
   return (
     <tr className="confirm-row">
       <td colSpan={5}>
         <form
+          className="form-in-place"
           aria-labelledby={titleId}
           onSubmit={(e) => {
             e.preventDefault()
