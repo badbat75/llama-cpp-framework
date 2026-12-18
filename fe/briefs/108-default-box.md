@@ -283,6 +283,89 @@ rows.
 
 Table: section 4.
 
+### 108e: the rest of the ticked defaults, words that fit, words as the value (review of 108d, 2026-12-18)
+
+The 108d review found 27 rows still blank while ticked although their hint states a default, default
+words cut at 320 px ("the engine d", "from free R") and drawn in the monospace of a typed value, and
+words held as a placeholder, which screen readers announce as a hint, not as the value. Checked
+against llama.cpp **v1.2.0** (`~/.cache/private-ai/build-linux/llama.cpp`, `git describe`: v1.2.0).
+
+- **DB108e.1 Every boxed row shows its default while ticked.** The table, one row per key, is what
+  the disabled input shows (numbers as the hint writes them; words by key). "Agrees" means the hint's
+  default line and the source say the same.
+
+  | Page | Row (key) | Ticked shows | Source (v1.2.0) | Hint vs source |
+  |---|---|---|---|---|
+  | configuration | Parallel slots (`parallel`) | `field-default-words-parallel` | `arg.cpp` 1394 (-1, auto, server), `server.cpp` 153-156 (auto = 4 slots, unified KV) | agrees |
+  | configuration | MoE CPU layers (`n-cpu-moe`) | `0` | `arg.cpp` 2754 (no flag, no override) | agrees |
+  | configuration | MoE cache (`moe-cache-mib`) | `0` | `common.h` 625 | agrees |
+  | configuration | Dense FFN CPU layers (`n-cpu-ffn`) | `0` | `arg.cpp` 2785 (no flag, no override) | agrees (the hint says it in words) |
+  | configuration | Draft GPU layers (`n-gpu-layers-draft`) | `field-default-words-llama` "llama.cpp chooses" | `common.h` 366 (-1), `arg.cpp` 4350 ("default: auto") | **disagrees**: the hint says "all draft layers on the GPU"; DB108e.5 fixes it |
+  | configuration | Per-slot context (`kv-unified-per-slot`) | `field-default-words-no-limit` | `common.h` 668 (0 = unset) | agrees |
+  | configuration | Draft n-ubatch (`spec-draft-n-ubatch`) | `0` | `common.h` 368 (0 = the target's U-Batch) | agrees |
+  | model profile | Cache reuse (`cache-reuse`) | `0` | `common.h` 664 | agrees |
+  | model profile | Thinking budget (`reasoning-budget`) | `field-default-words-no-limit` | `common.h` 302 (-1 = disabled) | agrees (hint: -1) |
+  | model profile | Max output (`n-predict`) | `field-default-words-no-limit` | `common.h` 483 (-1 = no limit) | agrees (hint: -1) |
+  | model profile | Temperature (`temp`) | `field-default-words-model-else` filled `0.80` | `common.h` 248; `common.cpp` ~1131 reads `general.sampling.temp` from the model first | **disagrees**: the model file's value wins when it has one; DB108e.5 |
+  | model profile | Top-K (`top-k`) | same, `40` | `common.h` 242; `common.cpp` ~1126 | **disagrees**, as Temperature |
+  | model profile | Top-P (`top-p`) | same, `0.95` | `common.h` 243; `common.cpp` ~1127 | **disagrees**, as Temperature |
+  | model profile | Min-P (`min-p`) | same, `0.05` | `common.h` 244; `common.cpp` ~1128 | **disagrees**, as Temperature |
+  | model profile | Repeat penalty (`repeat-penalty`) | same, `1.0` | `common.h` 252; `common.cpp` ~1133 | **disagrees**, as Temperature |
+  | model profile | Presence penalty (`presence-penalty`) | `0.0` | `common.h` 254 (not read from the model) | agrees |
+  | model profile | Min image tokens (`image-min-tokens`) | `field-default-words-model` | `common.h` 636 (-1), `arg.cpp` 2626 ("read from model") | agrees |
+  | model profile | Max image tokens (`image-max-tokens`) | `field-default-words-model` | `common.h` 637 | agrees |
+  | model profile | Draft n-max (`spec-draft-n-max`) | `3` | `common.h` 351 | agrees |
+  | model profile | Draft p-min (`spec-draft-p-min`) | `0` | `common.h` 355 | agrees |
+  | model profile | Draft n-min (`spec-draft-n-min`) | `0` | `common.h` 352 | agrees |
+  | model profile | Match length (`spec-ngram-mod-n-match`) | `24` | `common.h` 382 | agrees |
+  | model profile | Min draft (`spec-ngram-mod-n-min`) | `48` | `common.h` 385 | agrees |
+  | model profile | Max draft (`spec-ngram-mod-n-max`) | `64` | `common.h` 384 | agrees |
+  | model profile | Lookup n-gram, each of the three n-gram types (`spec-ngram-*-size-n`) | `12` | `common.h` 389 | agrees |
+  | model profile | Draft m-gram, each of the three (`spec-ngram-*-size-m`) | `48` | `common.h` 390 | agrees |
+  | model profile | Min hits (`spec-ngram-map-k4v-min-hits`) | `1` | `common.h` 391 | agrees |
+
+  The model profile rows render on the configuration page too (the shared row renderer), with the
+  same values. A test pins, per row, the disabled input's value while ticked.
+- **DB108e.2 New words** (`en_US.json`):
+  ```
+  "field-default-words-parallel": "auto: 4 slots, one shared cache",
+  "field-default-words-no-limit": "no limit",
+  "field-default-words-model": "read from the model",
+  "field-default-words-model-else": "the model's, else {0}"
+  ```
+  `{0}` is the number of the table, filled by the page (numbers stay out of the strings).
+- **DB108e.3 Words are the disabled input's value**, not its placeholder: while ticked, `value` holds
+  the words and `placeholder` is empty, so a screen reader announces them as the control's value
+  ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)). Display only: Save sends what it sends at
+  `absent` today (`null`, or the key left out), never the words; unticking starts the input empty and
+  marks the field changed (DB108a.9); Discard and a read again restore the ticked words. Applies to
+  every `field-default-words-*` key, the 108d ones included.
+- **DB108e.4 Words fit and read as words.** While a ticked input holds words: its font is the body
+  font, not the monospace of a path or a number (numbers keep theirs); its width follows its words
+  (`size` = the words' length, `max-width: 100%`), so nothing is cut: at 320 px words that do not fit
+  beside the box drop under it with the rest of the row, as a long field does
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). Pinned in jsdom by the `size` attribute (at least
+  the words' length) and the class that carries the body font; in the UX check by the probe below.
+- **DB108e.5 Hints corrected where the source disagrees** (the coder edits the default line in place):
+  - `model-profile-draft-gpu-layers-hint`: "Default: all draft layers on the GPU." becomes
+    "Default: auto, llama.cpp chooses (llama.cpp's own)."
+  - `model-profile-temperature-hint`, `-top-k-hint`, `-top-p-hint`, `-min-p-hint`,
+    `-repeat-penalty-hint`: "Default: <n> (llama.cpp's own)." becomes "Default: the model file's own
+    value when it states one, else <n> (llama.cpp's own)." with the same `<n>` (0.80, 40, 0.95, 0.05,
+    1.0; Repeat penalty keeps ", off" after 1.0).
+- **DB108e.6 Out of scope:** Load mode (its empty option stays, DB108d.3), the GPU list, the radio and
+  check lists.
+
+UX check: a probe `default-words-fit`, registered beside `default-box`, returns a finding for any
+disabled `input[type=text]` in a fieldset whose `default` box is checked, whose `scrollWidth` exceeds
+its `clientWidth` by more than 1 px, or whose `placeholder` is not empty. Run it on
+`strata-configuration-entry`, `server-profile-strata-default-box-108` and `instance-profile-entry`
+(cards opened), at both widths.
+
+`fe/DESIGN.md`, under the Default box (one line, once 108e is reviewed): "Ticked, the control shows the
+default as its value, never sent: a number as llama.cpp or the engine writes it, else short words in
+the body font, the input sized to them; blank only where no source states a default."
+
 ## 3. UX check (`fe/ux/check.js`)
 
 A probe `default-box` (registered beside `strata-note-geometry`) returns a finding for: (1) any `main
