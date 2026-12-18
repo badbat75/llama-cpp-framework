@@ -2299,9 +2299,13 @@ const STATES = [
     // Brief 91 (91.6): a saved rename (ename=ok) says Saved and the h1 holds the
     // new name.
     name: 'instance-profile-entry-name-saved',
+    // Brief 110 (RR110.1): nothing runs `coder`, so the save is plain: no group.
     set: 'session=admin&ename=ok',
     hash: ENTRY_NAME_HASH,
-    expect: [{ selector: '#page-heading', text: 'Qwen3-27B_cp01' }],
+    expect: [
+      { selector: '#page-heading', text: 'Qwen3-27B_cp01' },
+      { selector: 'main .confirm-group', absent: true, message: 'no question when nothing runs the profile (RR110.1)' },
+    ],
     opens: [
       { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B_cp02', then: 'main .save-bar' },
       {
@@ -2309,6 +2313,89 @@ const STATES = [
         then: `main [role="status"]:has-text("${S['save-saved']}")`,
       },
       { wait: 'h1:has-text("Qwen3-27B_cp02")' },
+    ],
+  },
+  {
+    // Brief 110 (RR110.2, RR110.10): the default instance runs the profile of the
+    // entry (iprofile=coder), a 40-character name asks in the Save bar; the probe
+    // reads the group and its buttons inside the viewport, no sideways scroll.
+    name: 'instance-profile-entry-rename-ask',
+    set: 'session=admin&iprofile=coder',
+    hash: ENTRY_NAME_HASH,
+    expect: [{ selector: '#page-heading', text: 'Qwen3-27B_cp01' }],
+    probe: 'instance-profile-entry-rename-ask',
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B_cp02-name-of-forty-charactersx', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .confirm-group #instance-profile-entry-rename-question',
+      },
+      { wait: '#instance-profile-entry-rename-confirm' },
+    ],
+  },
+  {
+    // Brief 110 (RR110.5): OK saves, then the restart goes: the offer's sent
+    // paragraph shows and no Restart button is left. The check reads after the
+    // chain: it waits for the sent words first.
+    name: 'instance-profile-entry-rename-restarted',
+    set: 'session=admin&iprofile=coder&ename=running',
+    hash: ENTRY_NAME_HASH,
+    expect: [
+      { selector: 'main .restart-offer-buttons button', absent: true, message: 'no Restart button once the restart went (RR110.5)' },
+    ],
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B_cp02', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: '#instance-profile-entry-rename-confirm',
+      },
+      {
+        click: '#instance-profile-entry-rename-confirm',
+        then: `main .restart-offer p:has-text("${S['restart-offer-sent']?.split('{0}')[1]?.trim()}")`,
+      },
+    ],
+  },
+  {
+    // Brief 110 (RR110.5, a Strata configuration): the same, the Strata instance
+    // 0f902a3d active (strataactive=1) on the profile strata-ip.
+    name: 'instance-profile-entry-rename-restarted-strata',
+    set: 'session=admin&engines=two&stratacfg=one&list=strata&strataactive=1&iprofile=strata-ip&ename=running',
+    hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
+    expect: [
+      { selector: 'main .restart-offer-buttons button', absent: true, message: 'no Restart button once the restart went (RR110.5)' },
+    ],
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen-fast-2', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: '#instance-profile-entry-rename-confirm',
+      },
+      {
+        click: '#instance-profile-entry-rename-confirm',
+        then: `main .restart-offer p:has-text("${S['restart-offer-sent']?.split('{0}')[1]?.trim()}")`,
+      },
+    ],
+  },
+  {
+    // Brief 110 (RR110.6): the restart is answered 502 (rfail=1): the offer's
+    // alert, the Restart button and the bar's not-restarted line show. The chain
+    // waits for each of them before the check reads.
+    name: 'instance-profile-entry-rename-restart-failed',
+    set: 'session=admin&iprofile=coder&ename=running&rfail=1',
+    hash: ENTRY_NAME_HASH,
+    expect: [],
+    opens: [
+      { fill: ENTRY_NAME_FIELD, value: 'Qwen3-27B_cp02', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: '#instance-profile-entry-rename-confirm',
+      },
+      {
+        click: '#instance-profile-entry-rename-confirm',
+        then: 'main .restart-offer [role="alert"]',
+      },
+      { wait: `main .restart-offer-buttons button:has-text("${DEFAULT_NAME}")` },
+      { wait: `main [role="status"]:has-text("${S['instance-profile-entry-rename-not-restarted']?.split('{1}')[1]?.trim()}")` },
     ],
   },
   {
@@ -5211,6 +5298,8 @@ const STATES = [
       { selector: '#settings-gateway-client-url', text: 'http://127.0.0.1:23600/v1' },
       { selector: '#settings-gateway-client-url-copy', count: 1 },
       { selector: '#settings-gateway-note', absent: true },
+      { selector: '#gateway-routes-message', text: S['gateway-routes-off'] },
+      { selector: '#gateway-routes ul.gateway-routes', absent: true },
       { selector: 'main h2', text: S['gateway-keys-title'], count: 1 },
       { selector: '#gateway-keys table.gateway-keys tbody tr', count: 2 },
       { selector: '#gateway-keys tbody td', text: 'ID 3f2a9c01' },
@@ -5226,6 +5315,89 @@ const STATES = [
     probe: 'gateway-keys-table',
     opens: [{ wait: 'table.gateway-keys tbody tr >> nth=1' }],
     expect: [{ selector: '#gateway-keys-title', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-routes',
+    // 111 GS111.1, GS111.4 to GS111.7: two models, both Available, one instance each.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=two',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#gateway-routes-title', text: S['gateway-routes-title'], count: 1 },
+      { selector: '#gateway-routes h3', text: '/v1', count: 1 },
+      { selector: '#gateway-routes .gateway-routes-endpoints code', count: 6 },
+      { selector: '#gateway-routes ul.gateway-routes > li', count: 2 },
+      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-available'], count: 2 },
+      { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 1 },
+      { selector: '#gateway-routes .gateway-routes-reason', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-down',
+    // 111 GS111.2, GS111.6: Swift's instance failed: Not available, Failed, no reason line.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=down',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 1 },
+      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-available'], count: 1 },
+      { selector: '#gateway-routes ul.gateway-routes', text: S['instance-state-failed'] },
+      { selector: '#gateway-routes .gateway-routes-reason', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-multi',
+    // 111 GS111.7, GS111.8: two instances on the embedder (the spare labelled and stopped), Swift running but not listed (the rename case), a third model.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=multi',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#gateway-routes ul.gateway-routes > li', count: 3 },
+      { selector: '#gateway-routes a[href="#/instances/5b1e09aa"]', text: 'Embedder spare', count: 1 },
+      { selector: '#gateway-routes .gateway-routes-reason', text: S['gateway-routes-not-listed'], count: 2 },
+      { selector: '#gateway-routes .gateway-routes-available', text: S['gateway-routes-unavailable'], count: 2 },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-empty',
+    // 111 GS111.9: a path with no model: the sentence and the link to the instance profiles.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=empty',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes-message' }],
+    expect: [
+      { selector: '#gateway-routes-message', text: S['gateway-routes-empty'] },
+      { selector: '#gateway-routes a[href="#/profiles/instance"]', text: S['nav-instance-profiles'], count: 1 },
+      { selector: '#gateway-routes ul.gateway-routes', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-unreachable',
+    // 111 GS111.10: 503 gateway-unreachable: one sentence, no list, no button.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=unreachable',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes-message' }],
+    expect: [
+      { selector: '#gateway-routes-message', text: S['api-gateway-unreachable'] },
+      { selector: '#gateway-routes ul.gateway-routes', absent: true },
+      { selector: '#gateway-routes button', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-routes-long',
+    // 111 GS111.11: a 64-character model name and a 48-character label wrap inside the box.
+    set: 'session=admin&settings=gwactive&gwkeys=empty&gwroutes=long',
+    hash: '#/settings/gateway',
+    probe: 'gateway-routes',
+    opens: [{ wait: '#gateway-routes ul.gateway-routes > li' }],
+    expect: [
+      { selector: '#gateway-routes ul.gateway-routes > li', count: 1 },
+      { selector: '#gateway-routes a[href="#/instances/0f902a3d"]', count: 1 },
+    ],
   },
   {
     name: 'settings-gateway-keys-empty',
@@ -8479,6 +8651,38 @@ async function gatewayClientUrlRow(page, width) {
  *  an open confirm row spanning the table with its question wrapping inside
  *  the box. At 1280 px: the columns shown, the created line hidden, the date
  *  and the account name each on one line. */
+async function gatewayRoutes(page) {
+  return page.evaluate(() => {
+    const found = []
+    // 111 GS111.11 (pitfall 86c): the list box and the section never scroll sideways.
+    const section = document.querySelector('#gateway-routes')
+    if (section === null) return ['gateway-routes: no section#gateway-routes']
+    for (const box of section.querySelectorAll('ul.gateway-routes')) {
+      if (box.scrollWidth > box.clientWidth)
+        found.push(`gateway-routes: the list is ${box.scrollWidth} px, its box ${box.clientWidth} px (111 GS111.11)`)
+    }
+    if (section.scrollWidth > section.clientWidth)
+      found.push(`gateway-routes: the section is ${section.scrollWidth} px, its box ${section.clientWidth} px (111 GS111.11)`)
+    for (const head of section.querySelectorAll('.gateway-routes-head')) {
+      const name = head.querySelector('.mono')
+      const word = head.querySelector('.gateway-routes-available')
+      if (name === null || word === null) continue
+      const a = name.getBoundingClientRect()
+      const b = word.getBoundingClientRect()
+      const oneLine = b.top < a.bottom && a.top < b.bottom
+      if (oneLine && Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) > 1)
+        found.push('gateway-routes: the name and the word are not centred on their line (111 GS111.11)')
+    }
+    // 111 GS111.7: each instance link is at least 24 by 24 px (2.5.8).
+    for (const a of section.querySelectorAll('ul.gateway-routes a')) {
+      const r = a.getBoundingClientRect()
+      if (r.height < 24 || r.width < 24)
+        found.push(`gateway-routes: a link is ${Math.round(r.width)} x ${Math.round(r.height)} px (111 GS111.7)`)
+    }
+    return found
+  })
+}
+
 async function gatewayKeysTable(page, width) {
   return page.evaluate((w) => {
     const found = []
@@ -9128,6 +9332,29 @@ async function instanceProfileEntryNameField(page, width) {
   )
 }
 
+/** Brief 110 (RR110.10): the rename question's group and its two buttons lie inside the
+ *  viewport and no sideways scroll; each button is at least 40 px tall. */
+async function instanceProfileEntryRenameAsk(page) {
+  return page.evaluate(() => {
+    const found = []
+    const vw = document.documentElement.clientWidth
+    const vh = document.documentElement.clientHeight
+    const group = document.querySelector('main .confirm-group')
+    if (group === null) return ['rename ask: no confirm group']
+    for (const [what, el] of [
+      ['the group', group],
+      ...[...group.querySelectorAll('button')].map((b) => [`the button "${(b.textContent ?? '').trim()}"`, b]),
+    ]) {
+      const r = el.getBoundingClientRect()
+      if (r.left < 0 || r.right > vw + 1) found.push(`rename ask: ${what} sits outside the width (${Math.round(r.left)} to ${Math.round(r.right)} of ${vw})`)
+      if (r.top < 0 || r.bottom > vh + 1) found.push(`rename ask: ${what} sits outside the height (${Math.round(r.top)} to ${Math.round(r.bottom)} of ${vh})`)
+      if (what.startsWith('the button') && r.height < 40) found.push(`rename ask: ${what} is ${Math.round(r.height)} px tall`)
+    }
+    if (document.documentElement.scrollWidth > vw + 1) found.push('rename ask: the page scrolls sideways')
+    return found
+  })
+}
+
 /** Brief 103 (103.2, 103.10, 103.11): the `ple` textarea grows with its text, from two rows
  *  up to eight and then scrolls inside itself; it never scrolls sideways; Browse sits beside
  *  it at 1280 px, its top edge level with the textarea's, and under it at 320 px, as wide as
@@ -9301,6 +9528,7 @@ const PROBES = {
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,
   'instance-profile-entry-name-field': instanceProfileEntryNameField,
+  'instance-profile-entry-rename-ask': instanceProfileEntryRenameAsk,
   'instance-profile-switch': instanceProfileSwitch,
   'instance-profile-server-open': instanceProfileServerOpen,
   'instance-profile-server-none': instanceProfileServerNone,
@@ -9318,6 +9546,7 @@ const PROBES = {
   'field-control-room': fieldControlRoom,
   'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
+  'gateway-routes': gatewayRoutes,
   'draft-rows': draftRows,
   'ngram': ngramCard,
   'draft-quants': draftQuants,
@@ -9397,7 +9626,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&scan=ready&discard=ok&copy=none&sharedfile=none&stratamodels=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -505,7 +505,17 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-name-hint':
     "Clients ask for this configuration by this name. Letters, digits, '.', '-' and '_'; no other configuration of this instance profile may have the same name, whatever the letter case.",
   'instance-profile-entry-name-warning':
-    'Clients that ask for {0} must be changed to {1}. A running instance keeps serving {0} until it is restarted.',
+    'Clients that ask for {0} must be changed to {1}.',
+  // Brief 110 (RR110.2, RR110.5, RR110.6): a rename of a configuration an
+  // active instance serves asks once, saves and restarts.
+  'instance-profile-entry-rename-question':
+    'Save the name {0} and restart {1} now?',
+  'instance-profile-entry-rename-effects':
+    'Until the restart, the gateway cannot reach this configuration by either name. The restart cuts the requests in progress and loads the models again.',
+  'instance-profile-entry-rename-confirm': 'Save and restart',
+  'instance-profile-entry-renamed': 'Saved as {0}.',
+  'instance-profile-entry-rename-not-restarted':
+    'Saved as {0}; {1} did not restart, so the gateway cannot reach it yet.',
   // 85a (85.3): the paragraph that replaces the model profile link.
   'instance-profile-entry-split':
     "This page sets this configuration's context, GPUs, layers, batch and cache. Its file, sampling, chat template and speculation are in the model profile {0}, shared by every configuration of it.",
@@ -1817,6 +1827,28 @@ export const EN: Record<string, string> = {
   'settings-web-intro':
     'Where this web UI listens (Bind and Port in the [Bff] section of bff.ini).',
   'settings-gateway-title': 'Gateway',
+  // Brief 111 (GS111a): the synopsis of paths, models and instances.
+  'gateway-routes-title': 'Models offered',
+  'gateway-routes-intro':
+    'What clients reach at each path of the client base URL, and which instance serves each model.',
+  'gateway-routes-loading': 'Loading the models the gateway offers…',
+  'gateway-routes-endpoints': 'Endpoints',
+  'gateway-routes-available': 'Available',
+  'gateway-routes-unavailable': 'Not available',
+  'gateway-routes-served-by': 'Served by',
+  'gateway-routes-checking': 'Not checked by the gateway yet.',
+  'gateway-routes-not-answering': 'Not answering the gateway.',
+  'gateway-routes-not-listed':
+    'Does not offer this name yet: restart the instance to apply it.',
+  'gateway-routes-empty':
+    'No model is offered yet: no instance serves a configuration.',
+  'gateway-routes-off': 'The gateway is not running, so it offers no model.',
+  'gateway-routes-starting':
+    'The gateway is starting: its models show once it answers.',
+  'gateway-routes-read-failed':
+    'Could not read the models the gateway offers. The page keeps trying.',
+  'api-gateway-unreachable':
+    'The gateway did not answer: it may be starting or stopped.',
   'settings-gateway-not-installed':
     'The gateway is not installed on this node, so it has no address.',
   'settings-instances-title': 'Instances',
@@ -4060,6 +4092,12 @@ export type BffOptions = {
    */
   gatewayKeys?: Answer
   /**
+   * GET /api/gateway/routes (brief 111 GS111a): the reply to every read, or a
+   * function of the request's init. Where it names none the route rejects as an
+   * unknown one does, so the section shows its read-failed line.
+   */
+  gatewayRoutes?: Answer
+  /**
    * DELETE /api/gateway/keys/{id} (brief 61 GK.4, 61a): the reply to every
    * delete, or a function of the request's init. Where it names none the route
    * rejects as an unknown one does.
@@ -4726,6 +4764,12 @@ export function fakeBff(options: BffOptions = {}) {
       if (k === undefined)
         return Promise.reject(new TypeError(`unexpected ${route}`))
       return answer(k, init)
+    }
+    if (route === 'GET /api/gateway/routes') {
+      const r = options.gatewayRoutes
+      if (r === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      return answer(r, init)
     }
     if (route === 'POST /api/gateway/keys') {
       const c = options.gatewayKeyCreate

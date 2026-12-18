@@ -75,6 +75,8 @@ export function RestartOffer({
   onChanged,
   onSent,
   onSignIn,
+  chain,
+  onChain,
 }: {
   /** The write's ids, in its order: one button each while it waits. */
   ids: readonly string[]
@@ -89,6 +91,11 @@ export function RestartOffer({
   /** The alert's Sign in, opening the page's dialog for `controlId`: the id of
    *  the button whose restart failed, so the page gives it the focus back. */
   onSignIn: (controlId: string) => void
+  /** Brief 110: the ids the offer restarts itself, one after the other in this
+   * order, once; their buttons stay away while they wait. */
+  chain?: readonly string[]
+  /** The chain is over: the ids that did not restart (RR110.6). */
+  onChain?: (failed: string[]) => void
 }) {
   const uid = useId()
   // The instance whose restart is in flight: every button of the offer is
@@ -110,6 +117,9 @@ export function RestartOffer({
   // The paragraph the offer leaves once every button has gone (56 RO.3).
   const left = useRef<HTMLParagraphElement>(null)
   const mounted = useRef(true)
+  // The chain's ids still to send or in flight: they show no button (RR110.5).
+  const [queued, setQueued] = useState<readonly string[]>(chain ?? [])
+  const started = useRef<readonly string[] | undefined>(undefined)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -117,14 +127,14 @@ export function RestartOffer({
     }
   }, [])
 
-  const restart = async (id: string) => {
+  const restart = async (id: string, keepAlert = false): Promise<string> => {
     used.current = `${uid}-restart-${id}`
     setRunning(id)
     setStatus(t('restart-offer-running', nameOf(id)))
-    setAlert(null)
+    if (!keepAlert) setAlert(null)
     const name = nameOf(id)
     const result = await sendAction(id, 'restart')
-    if (!mounted.current) return
+    if (!mounted.current) return result
     // 56 RO.6: the focus moves only when it is still on the button that goes:
     // the user may have moved it elsewhere while the restart ran.
     const hadFocus =
@@ -137,7 +147,7 @@ export function RestartOffer({
       setStatus(t('restart-offer-sent', name))
       onSent(id)
       onChanged()
-      return
+      return result
     }
     // A restart that timed out leaves the instance's state unknown: the list is
     // read again (16 17d.2a, 17f.10).
@@ -148,7 +158,37 @@ export function RestartOffer({
       signIn: result === 'signed-out' || result === 'revoked',
       at: renewals,
     })
+    return result
   }
+
+  // Brief 110: the restarts a rename's OK asked for, one after the other. One
+  // that fails leaves its button and the next goes on; a session's refusal stops
+  // the chain, and every id not sent keeps its button.
+  useEffect(() => {
+    if (chain === undefined || chain.length === 0 || started.current === chain)
+      return
+    started.current = chain
+    void (async () => {
+      const failed: string[] = []
+      for (let at = 0; at < chain.length; at++) {
+        const id = chain[at]!
+        const result = await restart(id, failed.length > 0)
+        if (!mounted.current) return
+        setQueued((q) => q.filter((x) => x !== id))
+        if (result !== 'ok') failed.push(id)
+        if (
+          result === 'signed-out' ||
+          result === 'revoked' ||
+          result === 'client-not-authorized'
+        ) {
+          failed.push(...chain.slice(at + 1))
+          setQueued([])
+          break
+        }
+      }
+      onChain?.(failed)
+    })()
+  })
 
   // 56 RO.6: after the re-render the focused button is gone: the focus moves to
   // the next remaining button in the offer's order, else the previous one, else
@@ -175,45 +215,58 @@ export function RestartOffer({
   // was, plain text with no live role, naming the instances it restarted, in
   // its own order, and the focus takes it when the last focused button went.
   const pending = ids.filter((id) => !sent.includes(id))
-  if (pending.length === 0) {
-    const names = ids.map((id) => nameOf(id)).join(', ')
-    return (
-      <div className="restart-offer">
-        <p ref={left} tabIndex={-1} className="restart-offer-status">
-          {ids.length > 1
-            ? t('restart-offer-sent-many', names)
-            : t('restart-offer-sent', names)}
-        </p>
-      </div>
-    )
-  }
+  const ended = pending.length === 0
+  const names = ids.map((id) => nameOf(id)).join(', ')
+  const sentText =
+    ids.length > 1
+      ? t('restart-offer-sent-many', names)
+      : t('restart-offer-sent', names)
+  // RR110.5, RR110.11: a chain's one live status stays the same node from the
+  // restarting words to the sent words, hidden once the paragraph shows them (the
+  // last restart moves no focus, so the words are said here as well).
+  const chained = chain !== undefined && chain.length > 0
   return (
     <div className="restart-offer">
-      {/* The row carries the run row's class beside its own (17d review D1):
-          the run row's rules lay each verb's icon beside the words it says, and
-          the offer's verbs are the same verbs. */}
-      <div className="restart-offer-buttons run-actions">
-        {pending.map((id) => (
-          <button
-            key={id}
-            id={`${uid}-restart-${id}`}
-            type="button"
-            className="secondary"
-            aria-disabled={running !== null ? 'true' : undefined}
-            onClick={() => {
-              // A switched-off button sends nothing (16 17c.6a).
-              if (running !== null) return
-              void restart(id)
-            }}
-          >
-            <Icon name="rotate-cw" />
-            {t('restart-offer-button', nameOf(id))}
-          </button>
-        ))}
-      </div>
-      <p role="status" className="restart-offer-status">
-        {status}
-      </p>
+      {ended ? null : (
+        <div className="restart-offer-buttons run-actions">
+          {/* The row carries the run row's class beside its own (17d review
+              D1): the run row's rules lay each verb's icon beside the words it
+              says, and the offer's verbs are the same verbs. */}
+          {pending
+            .filter((id) => !queued.includes(id))
+            .map((id) => (
+              <button
+                key={id}
+                id={`${uid}-restart-${id}`}
+                type="button"
+                className="secondary"
+                aria-disabled={running !== null ? 'true' : undefined}
+                onClick={() => {
+                  // A switched-off button sends nothing (16 17c.6a).
+                  if (running !== null) return
+                  void restart(id)
+                }}
+              >
+                <Icon name="rotate-cw" />
+                {t('restart-offer-button', nameOf(id))}
+              </button>
+            ))}
+        </div>
+      )}
+      {ended ? (
+        <p ref={left} tabIndex={-1} className="restart-offer-status">
+          {sentText}
+        </p>
+      ) : null}
+      {ended && !chained ? null : (
+        <p
+          key="status"
+          role="status"
+          className={ended ? 'visually-hidden' : 'restart-offer-status'}
+        >
+          {ended ? sentText : status}
+        </p>
+      )}
       {shown !== null && (
         <p role="alert" className="restart-offer-alert">
           {shown.text}

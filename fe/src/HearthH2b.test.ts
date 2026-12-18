@@ -492,6 +492,8 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
       '.signin-panel',
       '.tile',
       '.table-scroll',
+      // Brief 111 (GS111.5): the models offered list.
+      'ul.gateway-routes',
     ].sort(),
   )
   // A container carries no state look: H2 adds no hover, active, focus,

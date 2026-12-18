@@ -277,6 +277,8 @@ export function SaveBar({
   deleteHint,
   deleteReasonId,
   restartNames,
+  statusText,
+  discardDisabled,
   children,
 }: {
   bar: RefObject<HTMLDivElement | null>
@@ -305,6 +307,10 @@ export function SaveBar({
   deleteReasonId?: string
   /** The instances `saved-restart-ids` names, as the page joins them. */
   restartNames?: string
+  /** The page's own words for the status line, in place of the status's. */
+  statusText?: string
+  /** Discard is held while the page asks a question under the bar (110). */
+  discardDisabled?: boolean
   children?: ReactNode
 }) {
   const disabled = !dirty || saving || undefined
@@ -363,7 +369,7 @@ export function SaveBar({
               : 'save-status'
           }
         >
-          {statusLine(status, restartNames ?? '')}
+          {statusText ?? statusLine(status, restartNames ?? '')}
         </p>
         {alert !== null && (
           <p
@@ -411,7 +417,7 @@ export function SaveBar({
         <button
           type="button"
           className="secondary"
-          aria-disabled={disabled}
+          aria-disabled={disabled ?? (discardDisabled || undefined)}
           onClick={onDiscard}
         >
           {t('save-discard')}

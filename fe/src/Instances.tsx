@@ -113,7 +113,9 @@ export type Instance = {
  * when the port is above 0, else `instance-unnamed` (28 V2c.1). Every place
  * that shows an instance uses this, and none shows the id.
  */
-export function instanceName(item: Instance): string {
+export function instanceName(
+  item: Pick<Instance, 'label' | 'port' | 'engine'>,
+): string {
   return item.label !== null
     ? item.label
     : item.port > 0

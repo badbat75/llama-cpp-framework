@@ -1204,6 +1204,7 @@ function Page({
         onRenewed={onRenewed}
         onDirty={onDirty}
         onInstances={onInstances}
+        store={store}
       />
     )
   }

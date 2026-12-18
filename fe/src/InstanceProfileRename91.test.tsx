@@ -830,7 +830,7 @@ const WORDS: Array<[string, string]> = [
   ],
   [
     'instance-profile-entry-name-warning',
-    'Clients that ask for {0} must be changed to {1}. A running instance keeps serving {0} until it is restarted.',
+    'Clients that ask for {0} must be changed to {1}.',
   ],
   [
     'instance-profile-shadow-name-hint',

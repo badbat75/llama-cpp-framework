@@ -165,8 +165,12 @@ test('58 GS.1 (amended by 61 GK.1, 63 SL.1): under the h1: the intro, the Switch
   expect(rest[3]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
-    'the Address and limits section, then the keys card title (68 GQ.1)',
-  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
+    'the Address and limits section, then the keys card title (68 GQ.1) (111 GS111.1: Models offered first)',
+  ).toEqual([
+    en('gateway-routes-title'),
+    en('settings-gateway-settings-title'),
+    en('gateway-keys-title'),
+  ])
 })
 
 test('58 GS.1: the status line is in the DOM, a role status, and empty while nothing changes', async () => {

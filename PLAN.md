@@ -220,11 +220,9 @@ render within its 5 s pull).
   (`affected_of(pass, running_listing(model))`, service.rs ~3700) can still list running instances now that a
   model profile rename moves no served name; if so the answer is wrong (the page drops the restart offer, 91).
 
-- 34f (user, 2026-12-17, requirement change): renaming a configuration that a running instance serves takes the
-  model off the gateway until the restart (the gateway follows the new name), so the save no longer offers a
-  restart for later: the page asks once, and its OK saves the rename and restarts every running instance that
-  serves the configuration, at once; both engines. A Strata entry save offered no restart at all on the node: the
-  tester is finding the level. Designer brief first (the confirm's wording and states, a refused or failed restart).
+- 34f left (designer, brief 110 review): the restart offer's "is restarting" sentence names the instance as a
+  link to its page; a new save during a running restart chain leaves the ids not yet sent without a button
+  (reviewer, rare).
 
 Done when a configuration renamed on its page is served under the new name right after its confirm, the running
 instances restarted by it, and every refusal names the field.
@@ -249,6 +247,11 @@ on that path, and which instance serves each model (engine, instance name or `<e
 brief first; the architect only if the gateway exposes no read of its routing table the bff can use.
 
 - Done when: the page shows the live table, the UX check passes, and a model whose instance is down shows as such.
+- Built: GS111g1, g2, b1 (the gateway's admin socket, `GET /api/gateway/routes`) and GS111a (the section, brief 111,
+  read once per change to active). Left: GS111b, the live part (brief 111b, GS111.12 to 21, with 13a and 13b from the
+  GS111a review); then the designer's advice from that review, decided by the coordinator (2026-12-18): a Restart
+  button on an instance line whose model it does not offer yet, the endpoints relative to the path heading in small
+  muted text, the "Served by" line dropped for an accessible list name, and the empty state's link with a verb.
 
 ### 13e. Default TCP ports, what is left (user, 2026-12-03)
 

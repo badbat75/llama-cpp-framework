@@ -4026,6 +4026,13 @@ html:has(.save-bar) {
   }
 }
 
+/* The question a bar asks (a Confirm in place) opens under the buttons, so its
+   buttons keep the margin of an ordinary control: the negative one above would
+   leave a focused Cancel below the viewport (brief 110, D1). */
+.save-bar .confirm-group button {
+  scroll-margin-bottom: 0;
+}
+
 .save-messages {
   display: flex;
   flex: 1 1 16rem;
@@ -5676,4 +5683,80 @@ div.field > div > p.muted {
 /* The done row's configuration name wraps anywhere (107.14, 1.4.10). */
 .download-panel a {
   overflow-wrap: anywhere;
+}
+
+/* The Models offered section of Settings > Gateway (brief 111 GS111.5 to
+   GS111.7, GS111.11): the list box takes the table box's lift; the head wraps
+   so at 320 px the availability drops under the name; names, endpoints and
+   reasons break instead of scrolling sideways. */
+ul.gateway-routes {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  background: var(--bg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow);
+  border: 1px solid transparent;
+}
+
+ul.gateway-routes > li {
+  padding: var(--space-3) var(--space-4);
+}
+
+ul.gateway-routes > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.gateway-routes-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.gateway-routes-head .mono {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.gateway-routes-by {
+  margin: var(--space-2) 0 0;
+}
+
+.gateway-routes-by + ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.gateway-routes-by + ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.gateway-routes-by + ul > li + li {
+  margin-top: var(--space-1);
+}
+
+.gateway-routes-by + ul a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.gateway-routes-endpoints .muted {
+  color: var(--muted);
+}
+
+.gateway-routes-endpoints code {
+  overflow-wrap: anywhere;
+}
+
+.gateway-routes-reason {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }

@@ -730,8 +730,12 @@ test("36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6, 68 GQ.
   expect(main.querySelectorAll('dl').length, 'one dl').toBe(1)
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.textContent?.trim()),
-    'the section, then the card title (61 GK.1)',
-  ).toEqual([en('settings-gateway-settings-title'), en('gateway-keys-title')])
+    'the section, then the card title (61 GK.1) (111 GS111.1: Models offered first)',
+  ).toEqual([
+    en('gateway-routes-title'),
+    en('settings-gateway-settings-title'),
+    en('gateway-keys-title'),
+  ])
   const stops = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   )

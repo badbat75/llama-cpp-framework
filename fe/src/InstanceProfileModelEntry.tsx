@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -97,6 +98,7 @@ import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { FieldError, FieldsOff, Hint } from './Field.tsx'
 import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
+import type { Instance, InstancesStore } from './Instances.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { rowsOf, type NotConvergedRow } from './unfit.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -473,6 +475,7 @@ export default function InstanceProfileModelEntry({
   onRenewed,
   onDirty,
   onInstances,
+  store,
 }: {
   /** The instance profile and the model profile of the address. */
   id: string
@@ -486,7 +489,19 @@ export default function InstanceProfileModelEntry({
   onDirty: (dirty: boolean) => void
   /** The app's instance list read again (16 17d.2a). */
   onInstances: () => void
+  /** The app's one read of the instance list: a rename asks which instances run
+   * the profile (brief 110, RR110.1). */
+  store: InstancesStore
 }) {
+  // The last list the store answered, null while none has (RR110.1).
+  const rows = useRef<Instance[] | null>(null)
+  useEffect(() => {
+    const unwatch = store.watch((a) => {
+      if (Array.isArray(a)) rows.current = a
+    })
+    void store.read()
+    return unwatch
+  }, [store])
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
   // The names come from the store alone (28 V2b.3): the instance profile's name
@@ -692,9 +707,65 @@ export default function InstanceProfileModelEntry({
           onRenewed={renewed}
           onRenamed={renamed}
           onInstances={onInstances}
+          rows={rows}
         />
       )}
     </>
+  )
+}
+
+/** The question of a rename that restarts (RR110.2): a Confirm in place under
+ * the bar's buttons, Cancel focused on mount, Escape closing it. */
+function RenameConfirm({
+  name,
+  instances,
+  onConfirm,
+  onCancel,
+}: {
+  name: string
+  instances: string
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const cancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    cancel.current?.focus()
+  }, [])
+  return (
+    <div
+      role="group"
+      className="confirm-group"
+      aria-labelledby="instance-profile-entry-rename-question"
+      aria-describedby="instance-profile-entry-rename-effects"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onCancel()
+      }}
+    >
+      <p id="instance-profile-entry-rename-question">
+        {t('instance-profile-entry-rename-question', name, instances)}
+      </p>
+      <p id="instance-profile-entry-rename-effects">
+        {t('instance-profile-entry-rename-effects')}
+      </p>
+      <div className="save-actions">
+        <button
+          id="instance-profile-entry-rename-confirm"
+          type="button"
+          className="primary"
+          onClick={onConfirm}
+        >
+          {t('instance-profile-entry-rename-confirm')}
+        </button>
+        <button
+          ref={cancel}
+          type="button"
+          className="secondary"
+          onClick={onCancel}
+        >
+          {t('confirm-cancel')}
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -1144,6 +1215,7 @@ function Content({
   onRenewed,
   onRenamed,
   onInstances,
+  rows,
 }: {
   profile: string
   /** The instance profile's name, as the sentence says it ('' while none is read). */
@@ -1164,6 +1236,8 @@ function Content({
   /** A save took the name the page now shows (91.6). */
   onRenamed: (name: string) => void
   onInstances: () => void
+  /** The app's instance list as last read (RR110.1). */
+  rows: RefObject<Instance[] | null>
 }) {
   const fid = useId()
   // A Strata configuration draws its own cards (98d); the save, the name and the
@@ -1195,6 +1269,18 @@ function Content({
   // its offer has already sent (56 RO.1): the context the bar's offer and its
   // sentence read.
   const offer = useRestartOffer()
+  // Brief 110: the question a rename asks before it saves (the instances it
+  // restarts, and the edits it was asked at), the restarts the offer then sends,
+  // and what the bar says of them.
+  const [asking, setAsking] = useState<{ ids: string[]; key: string } | null>(
+    null,
+  )
+  const [chain, setChain] = useState<string[]>([])
+  const [renameDone, setRenameDone] = useState<{
+    name: string
+    extras: string[]
+    failed: string[] | null
+  } | null>(null)
   // The rows the last save left unapplied (30 N2.1): shown while the phase is a
   // saved one, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
@@ -1300,6 +1386,17 @@ function Content({
 
   const changes = changed()
   const dirty = Object.keys(changes).length > 0 || nameDirtyNow
+  // RR110.3: what the question was asked at; an edit makes it describe another
+  // value, so it closes without a word (derived in the render, as the others).
+  const editKey = JSON.stringify([
+    nameDraft,
+    draft,
+    boxed,
+    weights,
+    otRows,
+    otText,
+  ])
+  if (asking !== null && asking.key !== editKey) setAsking(null)
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
   // 80.3's marked-fields condition for the bar's alert: the row fields' marks
@@ -1332,6 +1429,41 @@ function Content({
             ? 'saved-restart-ids'
             : 'idle'
           : phase
+
+  // RR110.5, RR110.6, RR110.8: what the bar says while a rename's restarts go
+  // and once they are over.
+  const renameText =
+    renameDone === null || dirty || rebasing || phase === 'saving'
+      ? undefined
+      : renameDone.failed === null ||
+          (renameDone.failed.length === 0 && renameDone.extras.length === 0)
+        ? t('instance-profile-entry-renamed', renameDone.name)
+        : renameDone.failed.length > 0
+          ? t(
+              'instance-profile-entry-rename-not-restarted',
+              renameDone.name,
+              renameDone.failed.map((id) => nameOf(id)).join(', '),
+            )
+          : t(
+              'save-saved-restart-ids',
+              renameDone.extras.map((id) => nameOf(id)).join(', '),
+            )
+
+  /** The question's verb (RR110.4): the group closes, the focus goes to Save
+   * changes, and the save is sent with the instances it asked about. */
+  function confirmRename() {
+    if (asking === null) return
+    const ids = asking.ids
+    flushSync(() => setAsking(null))
+    document.getElementById(saveId)?.focus()
+    void save(ids)
+  }
+
+  /** Cancel or Escape (RR110.3): nothing is sent, the edits stay. */
+  function cancelRename() {
+    flushSync(() => setAsking(null))
+    document.getElementById(saveId)?.focus()
+  }
 
   // 23 K.18: the cards fold, all open on a first arrival, and the last layout
   // is remembered for the page kind; a save keeps it as it is.
@@ -1794,9 +1926,12 @@ function Content({
   const shownValues = { ...draft, ...fromModel }
   const loadedValues = { ...loaded.values, ...fromModel }
 
-  /** Save changes (26.11). */
-  async function save() {
+  /** Save changes (26.11). `confirmed` is the instances a rename's question named
+   * and the user agreed to restart (brief 110, RR110.4). */
+  async function save(confirmed?: string[]) {
     if (saving.current) return
+    // The question under the bar holds Save, the page's own rule too.
+    if (asking !== null && confirmed === undefined) return
     // 157, 166, 185: every enabled number field whose box is unticked, every
     // text field with a text that is not empty, and every editable checkbox
     // holding a value the engine refuses, is checked, changed or not. A field a
@@ -1872,6 +2007,20 @@ function Content({
       return
     }
     if (!dirty) return
+    // RR110.1: a changed name asks first when an active instance runs the
+    // profile; no list read yet asks nothing.
+    if (confirmed === undefined && nameDirtyNow) {
+      const running = (rows.current ?? [])
+        .filter(
+          (row) => row.instanceProfile === profile && row.state === 'active',
+        )
+        .map((row) => row.id)
+      if (running.length > 0) {
+        setAsking({ ids: running, key: editKey })
+        return
+      }
+    }
+    const asked = confirmed ?? []
     const sent = draft
     const sentBoxed = boxed
     const sentDraft = nameDraft
@@ -1892,6 +2041,8 @@ function Content({
     // 56 RO.5: a new save clears the restart offer's context, as the phase
     // move does today; the answer sets a fresh one.
     offer.answer([])
+    setChain([])
+    setRenameDone(null)
     const answer = await sendEntrySave(profile, model, loaded.revision, values)
     saving.current = false
     if (answer.kind === 'saved') {
@@ -1910,7 +2061,17 @@ function Content({
       setDraft((d) => (d === sent ? next.values : d))
       setBoxed((b) => (b === sentBoxed ? boxedOf(next.values, strata) : b))
       setClashes({})
-      offer.answer(answer.restart)
+      // RR110.5, RR110.8: the asked instances the answer names restart with the
+      // OK; any other the answer names keeps the offer's button.
+      const toRestart = asked.filter((id) => answer.restart.includes(id))
+      const extras = answer.restart.filter((id) => !asked.includes(id))
+      offer.answer(
+        toRestart.length > 0 ? [...toRestart, ...extras] : answer.restart,
+      )
+      if (toRestart.length > 0 && sentName !== undefined) {
+        setChain(toRestart)
+        setRenameDone({ name: sentName, extras, failed: null })
+      }
       setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
@@ -2007,7 +2168,7 @@ function Content({
   /** Discard: the controls back to the loaded state, the field marks and the
    * status cleared, focus untouched (136). */
   function discard() {
-    if (saving.current || !dirty) return
+    if (saving.current || !dirty || asking !== null) return
     setDraft(loaded.values)
     setNameDraft(loaded.name)
     setBoxed(boxedOf(loaded.values, strata))
@@ -2571,7 +2732,10 @@ function Content({
               }
               saveId={saveId}
               onDiscard={discard}
-              onSave={save}
+              onSave={() => void save()}
+              saveDisabled={asking !== null}
+              discardDisabled={asking !== null}
+              statusText={renameText}
               restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
             >
               {/* 26.12: the restart the save left to make, a row of the bar under
@@ -2582,7 +2746,15 @@ function Content({
               {phase.startsWith('saved') && (
                 <NotConvergedBar rows={unfit} nameOf={nameOf} />
               )}
-              {!dirty && offer.ids.length > 0 && (
+              {asking !== null && (
+                <RenameConfirm
+                  name={nameTrimmed}
+                  instances={asking.ids.map((id) => nameOf(id)).join(', ')}
+                  onConfirm={confirmRename}
+                  onCancel={cancelRename}
+                />
+              )}
+              {(!dirty || chain.length > 0) && offer.ids.length > 0 && (
                 <RestartOffer
                   ids={offer.ids}
                   sent={offer.sent}
@@ -2594,6 +2766,10 @@ function Content({
                     offerControl.current = control
                     askSignIn.open()
                   }}
+                  chain={chain}
+                  onChain={(failed) =>
+                    setRenameDone((r) => (r === null ? r : { ...r, failed }))
+                  }
                 />
               )}
             </SaveBar>

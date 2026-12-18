@@ -1,6 +1,6 @@
 # Brief 111b: the gateway synopsis, live (user, 2026-12-18; plan step 39, sub-slice GS111b)
 
-Criteria **GS111.12** to **GS111.21**; test names cite them so. No em-dashes. Read first section 2 (the
+Criteria **GS111.12** to **GS111.21**, with GS111.13a and GS111.13b from the GS111a review; test names cite them so. No em-dashes. Read first section 2 (the
 data) and section 3 (the layout) of `fe/briefs/111-gateway-synopsis.md`; GS111a is built before this.
 
 User, 2026-12-18: the synopsis must be **near real time**.
@@ -45,6 +45,22 @@ flight. While the page's own action runs (the Switch write's follow-up, the sect
 write) no read is sent; one at once when it ends. The unit going from any other state to `active` (in
 any read of the unit): one read at once. Fixture: answers at 0 s, 5 s, 10 s; an answer that takes
 2 s moves the next read to 2 s + 5 s.
+
+**GS111.13a Back to active starts fresh** (GS111a review, reviewer note 1). When the unit shown leaves
+`active`, the section forgets its last answer: the list, the baseline of GS111.19 and the Updated time.
+When it returns to `active`, the section shows the loading of GS111.3 (the visually hidden status at
+once, the Skeleton after 300 ms) until the new read lands, never the list of the earlier run: that list
+may name instances that changed while the gateway was off. Fixture: active with list, inactive (off
+Message), active again with the read held: no `ul.gateway-routes` and the loading status shown; the
+read lands: the new list.
+
+**GS111.13b One id per page** (reviewer note 2). `id="gateway-routes-message"` is given to at most one
+element. Each Message the section shows in place of the whole list (off, starting, first-read error,
+`paths` empty) keeps the id; a path whose `models` is empty shows the empty Message inside its path's
+block with the class `gateway-routes-empty` and **no id** (several empty paths would otherwise repeat
+it: a duplicate id breaks any `aria-*` reference to it and every test that selects by it). This changes
+the 111a code (`fe/src/GatewayRoutes.tsx` `Empty`). The empty-path Message keeps its link to `#/profiles/instance`. The
+UX state `settings-gateway-routes-empty` waits for `.gateway-routes-empty` instead.
 
 **GS111.14 Switch Off and On.** Off: no read is sent from then on (a read in flight lands and is shown);
 the Updated line keeps its time; the Stale state line does not appear while Off (the page is not

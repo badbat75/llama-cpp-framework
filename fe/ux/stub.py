@@ -292,6 +292,13 @@ STATE = {
     # entry's save with `display-name` answers ok (renames the Shadow, the default),
     # taken (409 profile-name-taken, field name) or invalid (422, field name).
     "ename": "ok",
+    # Brief 110 (the states `instance-profile-entry-rename-*` of check.js):
+    # `ename=running` answers the entry save with `running: ["default"]`, and
+    # `rfail=1` answers a restart POST with 502 client-service-failed.
+    "rfail": "0",
+    # `strataactive=1` makes the Strata instance 0f902a3d of `list=strata` active,
+    # and `ename=running` then answers the entry save with it (not `default`).
+    "strataactive": "0",
     # Brief 22 slice IP5 review (the state `model-profiles-narrow` of check.js):
     # `usedby=long` lists each model by the widest instance profile ids the pool
     # takes, so the check reads the Used by cell where an id has to break.
@@ -416,6 +423,13 @@ STATE = {
     # of 77 characters and the list then holds it. Every /__set carrying it
     # forgets the deletions and the creates.
     "gwkeys": "two",
+    # Brief 111 section 6: GET /api/gateway/routes as `two` (the embedder and
+    # Swift, both Available), `down` (Swift's instance failed, not Available),
+    # `multi` (a second embedder instance, Swift not listed under its new name,
+    # a second Swift name not available), `empty` (the path with no model),
+    # `unreachable` (503 gateway-unreachable) or `long` (a 64-character model
+    # name served by an instance labelled with 48 characters).
+    "gwroutes": "two",
     # Brief 68 section 8.2: `gwopen=` sets the gateway's `open` word in
     # GET /api/settings and in the GET and the PUT 200 of
     # /api/gateway/enabled: `no`, `loopback` or `network` (68 NK2). `gwrow=set`
@@ -478,9 +492,45 @@ GW_KEYS_DELETED = set()
 GW_KEY_MADE = {"id": "5c0ffee1", "name": "", "created": 1765465200, "createdBy": "admin"}
 GW_KEYS_ADDED = []
 
+# Brief 111 section 6: the routes of `gwroutes=`, shaped as the committed route
+# answers (fe/briefs/api-contract.md): paths, endpoints, models, instances.
+GW_ENDPOINTS = ["/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/v1/rerank", "/v1/models"]
+
+
+def gw_inst(iid, engine, port, label=None, state="active", health="up", listed=True, routed=True):
+    return {"id": iid, "engine": engine, "label": label, "port": port, "state": state,
+            "health": health, "listed": listed, "routed": routed}
+
+
+def gw_routes(mode):
+    swift = "Swift-Qwen4-35B-A3B-Q8_K_XL"
+    embed = "Qwen3-Embedding-0.6B-Q8_0"
+    models = [
+        {"name": embed, "available": True, "instances": [gw_inst("39740683", "llama.cpp", 23621)]},
+        {"name": swift, "available": True, "instances": [gw_inst("0f902a3d", "strata", 23622)]},
+    ]
+    if mode == "down":
+        models[1] = {"name": swift, "available": False, "instances": [
+            gw_inst("0f902a3d", "strata", 23622, state="failed", health="down", listed=False, routed=False)]}
+    elif mode == "multi":
+        models[0]["instances"].append(gw_inst(
+            "5b1e09aa", "llama.cpp", 23623, label="Embedder spare", state="inactive",
+            health="down", listed=False, routed=False))
+        models[1] = {"name": swift, "available": False, "instances": [
+            gw_inst("0f902a3d", "strata", 23622, listed=False, routed=False)]}
+        models.append({"name": swift + "-long-context-64k", "available": False, "instances": [
+            gw_inst("0f902a3d", "strata", 23622, listed=False, routed=False)]})
+    elif mode == "empty":
+        models = []
+    elif mode == "long":
+        models = [{"name": "Swift-Qwen4-35B-A3B-Q8_K_XL-" + "x" * 36, "available": True, "instances": [
+            gw_inst("0f902a3d", "strata", 23622, label="L" * 48)]}]
+    return {"paths": [{"path": "/v1", "endpoints": GW_ENDPOINTS, "models": models}]}
+
+
 # Brief 63: the routes `stale=on` breaks after their first read, and the reads
 # of each since the last /__set of stale.
-STALE_ROUTES = ("/api/gateway/enabled", "/api/instances", "/api/downloads", "/api/hf/account")
+STALE_ROUTES = ("/api/gateway/enabled", "/api/gateway/routes", "/api/instances", "/api/downloads", "/api/hf/account")
 STALE_READS = {}
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
@@ -1961,6 +2011,11 @@ class Handler(SimpleHTTPRequestHandler):
             base = GW_KEYS[:1] if STATE["gwkeys"] == "one" else GW_KEYS
             listed = base + GW_KEYS_ADDED
             return self.json(200, {"keys": [k for k in listed if k["id"] not in GW_KEYS_DELETED]})
+        # Brief 111: the Models offered section's read, shaped by `gwroutes=`.
+        if p == "/api/gateway/routes":
+            if STATE["gwroutes"] == "unreachable":
+                return self.json(503, {"key": "gateway-unreachable", "args": []})
+            return self.json(200, gw_routes(STATE["gwroutes"]))
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
             mode = STATE["settings"]
@@ -2074,7 +2129,7 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["list"] == "strata":
                 return self.json(200, [
                     {"id": "default", "engine": "llama.cpp", "state": "active", "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": False},
-                    {"id": "0f902a3d", "engine": "strata", "state": "inactive", "port": 8580, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": None, "removable": True},
+                    {"id": "0f902a3d", "engine": "strata", "state": "active" if STATE["strataactive"] == "1" else "inactive", "port": 8580, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": STATE["iprofile"], "tags": [], "instanceTags": [], "boot": False, "serverProfile": None, "label": None, "removable": True},
                 ])
             if STATE["list"] == "many":
                 return self.json(200, INSTANCES_MANY)
@@ -2867,7 +2922,8 @@ class Handler(SimpleHTTPRequestHandler):
                 shadow = shadow_of(pid, model)
                 if shadow is not None:
                     shadow["name"] = sent["display-name"]
-            return self.json(200, {"revision": "rev-entry-saved", "running": [], "notConverged": []})
+            running = (["0f902a3d"] if STATE["strataactive"] == "1" else ["default"]) if STATE["ename"] == "running" and "display-name" in sent else []
+            return self.json(200, {"revision": "rev-entry-saved", "running": running, "notConverged": []})
         # Brief 16 slice 17f, as its 17f2 moves the form to the heading (17f2.10,
         # the state `instance-name-edit` of check.js): the display name form
         # saves the label here, and the bff's reply is 204. The check opens the
@@ -3007,6 +3063,8 @@ class Handler(SimpleHTTPRequestHandler):
             key = "pai_5c0ffee1_" + hashlib.sha256(b"gk2b").hexdigest()
             return self.json(201, {"id": "5c0ffee1", "key": key})
         if p.startswith("/api/instances/") and p.endswith("/restart"):
+            if STATE["rfail"] == "1":
+                return self.json(502, {"key": "client-service-failed", "args": []})
             self.send_response(204)
             self.end_headers()
             return

@@ -39,6 +39,7 @@ import {
   type Landed,
 } from './GatewayBindSection.tsx'
 import GatewayKeys from './GatewayKeys.tsx'
+import GatewayRoutes from './GatewayRoutes.tsx'
 import { Icon } from './Icon.tsx'
 import { loopback, settingIn, SettingsPage, type Setting } from './Settings.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
@@ -1131,6 +1132,11 @@ function GatewayBody({
           </>
         )}
       </dl>
+      <GatewayRoutes
+        state={unit.state}
+        onSignedOut={onSignedOut}
+        onNotInstalled={() => void goneNow()}
+      />
       {/* The Address and limits section (brief 68 GQ.1): the Bind choice and
           the Port of brief 66a and the five limits, one Save. The Value list
           keeps Source and Client base URL; the section's reach line says the

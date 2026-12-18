@@ -58,7 +58,9 @@ describe('91: the UX check states of a configuration name', () => {
   })
 
   test('91.6: the check resets ename to ok, so a refusal of one state is not left for the next', () => {
-    expect(checkJs).toMatch(/shadows=none&ename=ok&copygone=0&/)
+    expect(checkJs).toMatch(
+      /shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&/,
+    )
   })
 
   test('91.1 and 91.8: no UX state waits for a retired key or the rename warning', () => {
