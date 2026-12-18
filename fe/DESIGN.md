@@ -1179,7 +1179,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   `scrollIntoView({ block: 'nearest' })`; New instance only once its pool read settles, the form growing then), and
   carries `.form-in-place` (`scroll-margin-bottom: var(--space-5)`), so a form that fits stops 24 px above the
   window's edge and a taller one meets its top; nothing scrolls at a close or when the form grows later (briefs 115,
-  117). A create that succeeds reads the names, then goes to the new thing's page
+  117). A failed read the form needs (New instance's pool) shows its words, a `role="status"` paragraph on its own
+  row, with a `.secondary` Read again under them in the field; not for a 401, which has Sign in, nor a revoked
+  session. The focus stays on the button until the read answers, then goes to the control that replaces it (brief
+  119). A create that succeeds reads the names, then goes to the new thing's page
   (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
   A create whose answer is a secret (an API key, brief 61) does not go to a page: its 201 opens
   **Shown once** in the form's place, and every other answer but a sign-out reads the list again.

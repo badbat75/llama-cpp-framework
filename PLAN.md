@@ -106,12 +106,6 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
-### 37. The New instance form after a failed pool read (designer, brief 117 review, 2026-12-18)
-
-When the instance profiles cannot be read, the New instance form says so but offers no Read again near the sentence,
-and Create stays disabled; seen in the stub (`list=many`). Check whether the real page reaches that state; if so, a
-Read again inside the form (a small brief).
-
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles

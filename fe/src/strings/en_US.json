@@ -214,7 +214,7 @@
   "instances-new-title": "New instance",
   "profile-name-label": "Name",
   "instance-new-name-hint": "Optional, 1 to 64 characters. Left empty, it is shown by its engine and port.",
-  "instance-new-loading": "Loading the server profiles…",
+  "instance-new-loading": "Loading the instance profiles…",
   "instance-new-instance-profile": "Instance profile",
   "instance-new-instance-profile-hint": "The instance profile it runs: its server profile and its models. Several instances may run the same one.",
   "instance-new-instance-profile-choose": "Choose an instance profile",

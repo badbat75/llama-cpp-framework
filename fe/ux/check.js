@@ -1483,7 +1483,25 @@ const STATES = [
     ],
     open: {
       click: 'main button:has(svg path[d="M12 5v14"])',
-      then: 'main form',
+      then: 'main form select:has(option)',
+    },
+  },
+  {
+    // Brief 119 (NR119.1, NR119.5): the New instance form with the instance profile read
+    // down (stub `listread=down`, 503 client-unavailable): the words and, after them in the
+    // same field, a Read again. The form is still revealed (brief 117).
+    name: 'instances-new-pool-down',
+    set: 'session=admin&listread=down',
+    hash: '#/',
+    probe: ['form-in-view', 'read-again-in-field'],
+    view: { form: 'main form', focus: 'first' },
+    expect: [
+      { selector: '#page-heading', text: S['overview-title'] },
+      { selector: 'main button:has(svg path[d="M12 5v14"])', message: 'the opener of the create form: the button with the plus' },
+    ],
+    open: {
+      click: 'main button:has(svg path[d="M12 5v14"])',
+      then: `main form:has-text("${S['api-client-unavailable']}"):has(button:text-is("${S['read-again']}"))`,
     },
   },
   {
@@ -10284,11 +10302,36 @@ async function restartSentLinks(page, width, state) {
   }, [width, state.sentLinks])
 }
 
+/** Brief 119 (NR119.1, NR119.5): the New instance form's Read again sits in the Instance profile
+ *  field after the failure words, 40 px high, at the words' left edge, and nothing scrolls
+ *  sideways. */
+async function readAgainInField(page, width) {
+  return page.evaluate(([w, words, again]) => {
+    const found = []
+    const form = document.querySelector('main form')
+    if (form === null) return ['no form (NR119.1)']
+    const para = [...form.querySelectorAll('p[role="status"]')].find((p) => p.textContent.trim() === words)
+    const button = [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === again)
+    if (!para) return [`the failure words "${words}" are not in a status paragraph (NR119.4)`]
+    if (!button) return ['no Read again in the form (NR119.1)']
+    if (para.parentElement !== button.parentElement) found.push('the Read again is not in the words\' field (NR119.1)')
+    const p = para.getBoundingClientRect()
+    const b = button.getBoundingClientRect()
+    if (b.top < p.bottom - 1) found.push(`the Read again is not under the words at ${w} px (NR119.5)`)
+    if (Math.abs(b.height - 40) > 1) found.push(`the Read again is ${b.height.toFixed(1)} px high, wanted 40 (NR119.5)`)
+    if (Math.abs(b.left - p.left) > 1) found.push(`the Read again's left is ${b.left.toFixed(1)}, the words' ${p.left.toFixed(1)} (NR119.5)`)
+    if (!button.classList.contains('secondary')) found.push('the Read again is not .secondary (NR119.5)')
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (NR119.5)`)
+    return found
+  }, [width, S['api-client-unavailable'], S['read-again']])
+}
+
 const PROBES = {
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
   'form-in-view': formInView,
+  'read-again-in-field': readAgainInField,
   'restart-sent-links': restartSentLinks,
   'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,

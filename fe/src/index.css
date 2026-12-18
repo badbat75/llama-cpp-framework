@@ -2229,6 +2229,12 @@ fieldset.field > .notice + .section-save {
   min-height: 24px;
 }
 
+/* The words of a failed read in the New instance form (brief 119): on a line of
+   their own, so the Read again or Sign in after them starts the next line. */
+.field-control > p[role='status'][id$='-pool-words'] {
+  flex-basis: 100%;
+}
+
 /* The Copy address button beside it (24 A4c, R6): the `.ot-add` margin that
    spaces a list's + from the rows above it would lift the button off the
    link's line, so inside a field's row it has none. */

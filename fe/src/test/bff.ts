@@ -649,7 +649,7 @@ export const EN: Record<string, string> = {
   // the create form's hint needs a key of its own.
   'instances-new': 'New instance',
   'instances-new-title': 'New instance',
-  'instance-new-loading': 'Loading the server profiles…',
+  'instance-new-loading': 'Loading the instance profiles…',
   // Brief 26, 26.15: the create form chooses an instance profile, and every
   // one is listed, so no "free" rule.
   'instance-new-instance-profile': 'Instance profile',

@@ -1107,16 +1107,22 @@ export type ProfileIds =
       /** Each profile's engine, the engine of its server profile (98.B3). */
       engines: Record<string, string>
     }
-  | { failed: string; signIn: boolean }
+  | {
+      failed: string
+      signIn: boolean
+      /** A Read again can help: not for a session that ended or was revoked
+       * (brief 119, NR119.1). */
+      retry: boolean
+    }
 
 /** `GET /api/profiles/instance` as a list of ids. */
 export async function readInstanceProfileIds(): Promise<ProfileIds> {
   try {
     const reply = await call('/api/profiles/instance')
     if (reply.status === 401)
-      return { failed: t('session-ended-retry'), signIn: true }
+      return { failed: t('session-ended-retry'), signIn: true, retry: false }
     if (sessionRevoked(reply))
-      return { failed: t('session-revoked'), signIn: false }
+      return { failed: t('session-revoked'), signIn: false, retry: false }
     const body = reply.body
     if (
       !reply.ok ||
@@ -1130,6 +1136,7 @@ export async function readInstanceProfileIds(): Promise<ProfileIds> {
             ? t('api-client-unavailable')
             : t('instance-profiles-failed'),
         signIn: false,
+        retry: true,
       }
     const ids: string[] = []
     const names: Record<string, string> = {}
@@ -1150,7 +1157,7 @@ export async function readInstanceProfileIds(): Promise<ProfileIds> {
     }
     return { ids, names, engines }
   } catch {
-    return { failed: t('instance-profiles-failed'), signIn: false }
+    return { failed: t('instance-profiles-failed'), signIn: false, retry: true }
   }
 }
 
@@ -1349,6 +1356,34 @@ function CreateForm({
     void readInstanceProfileIds().then(setPool)
   }
 
+  // Brief 119: the field's Read again. The button keeps the focus and is held
+  // while the read runs; the answer then moves the focus to what replaces it.
+  const [again, setAgain] = useState(false)
+  const againRef = useRef(false)
+  const refocus = useRef(false)
+  const wordsId = `${uid}-pool-words`
+  const poolSignInId = `${uid}-pool-sign-in`
+  function pressReadAgain() {
+    if (againRef.current) return
+    againRef.current = true
+    refocus.current = true
+    setAgain(true)
+    void readInstanceProfileIds().then((p) => {
+      againRef.current = false
+      setAgain(false)
+      setPool(p)
+    })
+  }
+  useEffect(() => {
+    if (!refocus.current || pool === undefined) return
+    refocus.current = false
+    if ('failed' in pool) {
+      if (pool.signIn) document.getElementById(poolSignInId)?.focus()
+      else if (!pool.retry) document.getElementById(wordsId)?.focus()
+    } else if (pickable) document.getElementById(profileField)?.focus()
+    else if (!unreadable) document.getElementById(wordsId)?.focus()
+  }, [pool, pickable, unreadable, profileField, poolSignInId, wordsId])
+
   /** Create, the client checks first (17c.3): an empty option answers under its
    * field, and nothing is sent. The Name is the bff's word (28 V2c.3). */
   function create() {
@@ -1480,6 +1515,17 @@ function CreateForm({
     document.getElementById(profileField)?.focus()
   }
 
+  const readAgainButton = (
+    <button
+      type="button"
+      className="secondary"
+      aria-disabled={again ? 'true' : undefined}
+      onClick={pressReadAgain}
+    >
+      {t('read-again')}
+    </button>
+  )
+
   return (
     <>
       <form
@@ -1526,11 +1572,18 @@ function CreateForm({
         >
           {pool === undefined ? (
             <p role="status">{t('instance-new-loading')}</p>
-          ) : 'failed' in pool ? (
+          ) : 'failed' in pool || unreadable ? (
             <>
-              <p>{pool.failed}</p>
-              {pool.signIn && (
+              <p id={wordsId} role="status" tabIndex={-1}>
+                {again
+                  ? t('instance-new-loading')
+                  : 'failed' in pool
+                    ? pool.failed
+                    : t('instance-profiles-failed')}
+              </p>
+              {'failed' in pool && pool.signIn && (
                 <button
+                  id={poolSignInId}
                   type="button"
                   className="secondary"
                   onClick={() => setAsking(true)}
@@ -1538,9 +1591,8 @@ function CreateForm({
                   {t('session-sign-in')}
                 </button>
               )}
+              {('failed' in pool ? pool.retry : true) && readAgainButton}
             </>
-          ) : unreadable ? (
-            <p>{t('instance-profiles-failed')}</p>
           ) : (
             <>
               {pickable && (
@@ -1573,7 +1625,9 @@ function CreateForm({
               )}
               {!pickable && (
                 <>
-                  <p>{t('instance-new-no-instance-profile')}</p>
+                  <p id={wordsId} tabIndex={-1}>
+                    {t('instance-new-no-instance-profile')}
+                  </p>
                   <p>
                     <a href="#/profiles/instance">
                       {t('instance-new-profiles-link')}

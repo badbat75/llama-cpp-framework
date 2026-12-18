@@ -356,7 +356,9 @@ STATE = {
     "instuse": "free",
     # Brief 24 (24 A9, the states `list-empty` and `list-read-failed` of
     # check.js): `listread=empty` answers the instance profile list with no row,
-    # `listread=failed` answers the model profile list's read with a 500.
+    # `listread=failed` answers the model profile list's read with a 500,
+    # `listread=down` answers the instance profile list with 503 client-unavailable
+    # (brief 119, the state `instances-new-pool-down` of check.js).
     "listread": "ok",
     # Brief 24 (24 A4.1, the state `instance-address-line` of check.js):
     # `addr=ipv6` gives the instance the widest host the line takes, a
@@ -850,6 +852,11 @@ INSTANCE_PROFILES = [
     {"id": "coder", "server": "coder", "models": ["Qwen3.6-35B-A3B-UD-Q4_K_XL", "Qwen3-27B", "Swift-Flash-Next-Draft"], "usedBy": []},
     {"id": "office", "server": "default", "models": [], "usedBy": []},
 ]
+# The bff's GET /api/profiles/instance names every row (the id when it has no name,
+# crates/bff/README.md): a row with no name would put the New instance form on its
+# unreadable branch (28 V2c.3).
+for _row in INSTANCE_PROFILES:
+    _row.setdefault("name", _row["id"])
 
 
 # Brief 98 (the Strata states of check.js): with `engines=two` or `gone` a Strata
@@ -2289,6 +2296,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/instance":
             if STATE["listread"] == "empty":
                 return self.json(200, {"rows": []})
+            if STATE["listread"] == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
             return self.json(
                 200,
                 {"rows": [instance_profile_row(r) for r in pool_rows(instance_profiles())]},

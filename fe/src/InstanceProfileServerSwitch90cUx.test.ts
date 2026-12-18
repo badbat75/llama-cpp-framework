@@ -107,6 +107,12 @@ describe('90.5, 90.21: the instance-profile-server-switch-done state', () => {
 })
 
 describe('90.22: the instance-profile-server-one state (a pool of one)', () => {
+  function helperBlock(): string {
+    const start = checkJs.indexOf('async function switchBoxesMatchSeveral(')
+    if (start < 0) return ''
+    return checkJs.slice(start, checkJs.indexOf('\n}\n', start))
+  }
+
   function probeBlock(name: string): string {
     const start = checkJs.indexOf(`async function ${name}(`)
     if (start < 0) return ''
@@ -143,12 +149,26 @@ describe('90.22: the instance-profile-server-one state (a pool of one)', () => {
     )
   })
 
-  test('90.22: the probe counts one option and reads the 40 px boxes', () => {
+  test('90.22: the probe counts one option and reads the several-profile boxes', () => {
     const probe = probeBlock('instanceProfileServerOne')
     expect(probe, 'the probe is in check.js').not.toBe('')
     expect(probe, 'one option').toMatch(/options\.length\s*!==\s*1/)
-    expect(probe, 'the select and the button are 40 px high').toMatch(
-      /getBoundingClientRect\(\)\.height\)\s*!==\s*40/,
+    // The boxes are compared with the several-profile page (90.29).
+    expect(probe, 'the several-profile comparison').toMatch(
+      /switchBoxesMatchSeveral\(/,
     )
+    const helper = helperBlock()
+    expect(helper, 'the helper is in check.js').not.toBe('')
+    expect(helper, 'flips the pool to several profiles').toMatch(
+      /\/__set\?pool=/,
+    )
+    expect(helper, 'one option before the flip').toMatch(
+      /one\.options\s*!==\s*1/,
+    )
+    expect(helper, 'more than one after it').toMatch(
+      /several\.options\s*<=\s*1/,
+    )
+    expect(helper, 'compared within 1 px').toMatch(/>\s*1\b/)
+    expect(helper, 'no constant 40 px').not.toMatch(/!==\s*40\b/)
   })
 })

@@ -27,6 +27,12 @@ function probeBlock(name: string): string {
   return checkJs.slice(start, checkJs.indexOf('\n}\n', start))
 }
 
+function helperBlock(): string {
+  const start = checkJs.indexOf('async function switchBoxesMatchSeveral(')
+  if (start < 0) return ''
+  return checkJs.slice(start, checkJs.indexOf('\n}\n', start))
+}
+
 describe('90.8: the instance page states', () => {
   test('90.8: the instance-page state keeps its heading expect, the section named by S[instance-profile-title]', () => {
     const state = stateBlock('instance-page')
@@ -172,16 +178,30 @@ describe('90.22: the instance-profile-switch-one state (a pool of one)', () => {
     )
   })
 
-  test('90.22: the probe counts one option, reads the button off, the 40 px boxes and the 320 px scroll', () => {
+  test('90.22: the probe counts one option, reads the button off, the several-profile boxes and the 320 px scroll', () => {
     const probe = probeBlock('instanceProfileSwitchOne')
     expect(probe, 'the probe is in check.js').not.toBe('')
     expect(probe, 'one option').toMatch(/options\.length\s*!==\s*1/)
     expect(probe, 'the button is off').toMatch(
       /aria-disabled[\s\S]{0,40}?'true'/,
     )
-    expect(probe, 'the select and the button are 40 px high').toMatch(
-      /getBoundingClientRect\(\)\.height\)\s*!==\s*40/,
+    // The boxes are compared with the several-profile page (90.29).
+    expect(probe, 'the several-profile comparison').toMatch(
+      /switchBoxesMatchSeveral\(/,
     )
+    const helper = helperBlock()
+    expect(helper, 'the helper is in check.js').not.toBe('')
+    expect(helper, 'flips the pool to several profiles').toMatch(
+      /\/__set\?pool=/,
+    )
+    expect(helper, 'one option before the flip').toMatch(
+      /one\.options\s*!==\s*1/,
+    )
+    expect(helper, 'more than one after it').toMatch(
+      /several\.options\s*<=\s*1/,
+    )
+    expect(helper, 'compared within 1 px').toMatch(/>\s*1\b/)
+    expect(helper, 'no constant 40 px').not.toMatch(/!==\s*40\b/)
     expect(probe).toMatch(/scrollWidth/)
     expect(probe).toMatch(/clientWidth/)
   })
