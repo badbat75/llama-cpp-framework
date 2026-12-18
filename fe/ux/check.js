@@ -1327,6 +1327,8 @@ const STATES = [
     // stub answers each with 204): the buttons are gone and the one paragraph
     // that names both instances, the long label among them, wraps in the bar.
     name: 'server-profile-restart-offer-cleared',
+    probe: 'restart-sent-links',
+    sentLinks: ['#/instances/default', '#/instances/ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890123'],
     set: 'session=admin&key=shown&list=many&unfitname=long&restart2=1',
     hash: '#/profiles/server/default',
     expect: [{ selector: '#page-heading', text: 'default' }],
@@ -2596,6 +2598,8 @@ const STATES = [
     // paragraph shows and no Restart button is left. The check reads after the
     // chain: it waits for the sent words first.
     name: 'instance-profile-entry-rename-restarted',
+    probe: 'restart-sent-links',
+    sentLinks: ['#/instances/default'],
     set: 'session=admin&iprofile=coder&ename=running',
     hash: ENTRY_NAME_HASH,
     expect: [
@@ -2617,6 +2621,8 @@ const STATES = [
     // Brief 110 (RR110.5, a Strata configuration): the same, the Strata instance
     // 0f902a3d active (strataactive=1) on the profile strata-ip.
     name: 'instance-profile-entry-rename-restarted-strata',
+    probe: 'restart-sent-links',
+    sentLinks: ['#/instances/0f902a3d'],
     set: 'session=admin&engines=two&stratacfg=one&list=strata&strataactive=1&iprofile=strata-ip&ename=running',
     hash: '#/profiles/instance/strata-ip/models/a1b2c3d4',
     expect: [
@@ -10206,11 +10212,33 @@ async function formInView(page, width, state) {
   }, [width, view])
 }
 
+/** Brief 118 (RC118.1, RC118.2): the offer's ended paragraph names each restarted instance as a
+ *  link to its page, inside the paragraph's box, with no sideways scroll. The state names the
+ *  hrefs in order (`sentLinks`). */
+async function restartSentLinks(page, width, state) {
+  return page.evaluate(([w, want]) => {
+    const found = []
+    const p = document.querySelector('main .restart-offer p.restart-offer-status:not([role])')
+    if (p === null) return ['no ended paragraph (RC118.1)']
+    const links = [...p.querySelectorAll('a')]
+    const hrefs = links.map((a) => a.getAttribute('href'))
+    if (JSON.stringify(hrefs) !== JSON.stringify(want)) found.push(`the paragraph's links are ${JSON.stringify(hrefs)}, wanted ${JSON.stringify(want)} (RC118.1)`)
+    const box = p.getBoundingClientRect()
+    for (const a of links) {
+      if (a.textContent.trim() === '') found.push('a link has no text (RC118.1)')
+      for (const r of a.getClientRects()) if (r.right > box.right + 1 || r.left < box.left - 1) found.push(`a link sticks out of the paragraph at ${w} px (RC118.2)`)
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (RC118.2)`)
+    return found
+  }, [width, state.sentLinks])
+}
+
 const PROBES = {
   'default-box': defaultBox,
   'configurations-actions-stacked': configurationsActionsStacked,
   'strata-tile-mark': strataTileMark,
   'form-in-view': formInView,
+  'restart-sent-links': restartSentLinks,
   'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,

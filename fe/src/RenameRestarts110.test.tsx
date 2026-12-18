@@ -505,6 +505,21 @@ test.each(ENGINES)(
         [...main.querySelectorAll('.restart-offer p')].map(text),
       ).toContain(sent),
     )
+    const para = main.querySelector('.restart-offer p.restart-offer-status')
+    expect(
+      [...(para?.querySelectorAll('a') ?? [])].map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]),
+      'the paragraph links each name to its page, in order (118 RC118.1)',
+    ).toEqual([
+      ['Alpha rig', '#/instances/alpha'],
+      ['Beta rig', '#/instances/beta'],
+    ])
+    expect(
+      main.querySelectorAll('.restart-offer p.visually-hidden a'),
+      'the hidden status holds no link (118 RC118.1)',
+    ).toHaveLength(0)
     expect(
       [...main.querySelectorAll('[role="status"]')].filter(
         (el) => text(el) === sent,

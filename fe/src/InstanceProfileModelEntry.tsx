@@ -1330,6 +1330,10 @@ function Content({
     extras: string[]
     failed: string[] | null
   } | null>(null)
+  // RC118.4: the restarts a rename's OK asked for are a write in progress, from
+  // the OK until the offer reports the chain over: Save and Discard wait.
+  const chainRunning =
+    chain.length > 0 && renameDone !== null && renameDone.failed === null
   // The rows the last save left unapplied (30 N2.1): shown while the phase is a
   // saved one, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
@@ -1988,6 +1992,7 @@ function Content({
     if (saving.current) return
     // The question under the bar holds Save, the page's own rule too.
     if (asking !== null && confirmed === undefined) return
+    if (chainRunning) return
     // 157, 166, 185: every enabled number field whose box is unticked, every
     // text field with a text that is not empty, and every editable checkbox
     // holding a value the engine refuses, is checked, changed or not. A field a
@@ -2249,7 +2254,7 @@ function Content({
   /** Discard: the controls back to the loaded state, the field marks and the
    * status cleared, focus untouched (136). */
   function discard() {
-    if (saving.current || !dirty || asking !== null) return
+    if (saving.current || !dirty || asking !== null || chainRunning) return
     setDraft(loaded.values)
     setNameDraft(loaded.name)
     setBoxed(boxedOf(loaded.values, strata))
@@ -2826,8 +2831,8 @@ function Content({
               saveId={saveId}
               onDiscard={discard}
               onSave={() => void save()}
-              saveDisabled={asking !== null}
-              discardDisabled={asking !== null}
+              saveDisabled={asking !== null || chainRunning}
+              discardDisabled={asking !== null || chainRunning}
               statusText={renameText}
               restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
             >

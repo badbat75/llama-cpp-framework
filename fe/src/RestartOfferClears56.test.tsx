@@ -123,7 +123,33 @@ function saveButton(main: HTMLElement): HTMLButtonElement {
 
 /** The paragraph the offer leaves (RO.3), by its text. */
 function leftParagraph(main: HTMLElement, wanted: string): HTMLElement {
-  return within(main).getByText(wanted, { selector: 'p:not([role])' })
+  const [p] = wholeAll(main, wanted, 'p:not([role])')
+  if (p === undefined) throw new Error(`no paragraph says: ${wanted}`)
+  return p
+}
+
+/** The elements of `root` whose whole text is `wanted`, the deepest ones: a name
+ *  inside a link splits the sentence over text nodes, so a text query no longer
+ *  finds it (118 RC118.3). */
+function wholeAll(
+  root: HTMLElement,
+  wanted: string,
+  selector = '*',
+): HTMLElement[] {
+  const norm = (el: Element) =>
+    (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) =>
+      norm(el) === wanted && ![...el.children].some((c) => norm(c) === wanted),
+  )
+}
+
+/** The links of an element: their text and href, in order. */
+function linksOf(el: Element): [string, string | null][] {
+  return [...el.querySelectorAll('a')].map((a) => [
+    a.textContent ?? '',
+    a.getAttribute('href'),
+  ])
 }
 
 /** The rename's outcome line: the status that starts with its words. */
@@ -349,7 +375,7 @@ test('56 RO.3: the last instance restarted removes the offer’s buttons, emptie
   press(offerButton(main, 'Alpha rig'))
   await waitFor(() =>
     expect(
-      within(main).queryByText(words('restart-offer-sent', 'Alpha rig')),
+      wholeAll(main, words('restart-offer-sent', 'Alpha rig'))[0] ?? null,
     ).not.toBeNull(),
   )
   expect(offerButtons(main), 'no button left').toEqual([])
@@ -363,6 +389,10 @@ test('56 RO.3: the last instance restarted removes the offer’s buttons, emptie
       leftParagraph(main, words('restart-offer-sent', 'Alpha rig')),
     ),
   ).toBe(true)
+  expect(
+    linksOf(leftParagraph(main, words('restart-offer-sent', 'Alpha rig'))),
+    'the name is a link to the instance page (118 RC118.1)',
+  ).toEqual([['Alpha rig', '#/instances/alpha']])
 })
 
 test('56 RO.3: the last paragraph is not a live region: no status or alert holds it (RO.7)', async () => {
@@ -419,6 +449,18 @@ test('56 RO.3: with the last two restarted, the paragraph says restart-offer-sen
       ),
     ).toBeTruthy(),
   )
+  expect(
+    linksOf(
+      leftParagraph(
+        main,
+        words('restart-offer-sent-many', 'Alpha rig, Beta rig'),
+      ),
+    ),
+    'two links in the offer’s order (118 RC118.1)',
+  ).toEqual([
+    ['Alpha rig', '#/instances/alpha'],
+    ['Beta rig', '#/instances/beta'],
+  ])
 })
 
 test('56 RO.4: after the last restart the Save bar stays, and its Save button stays aria-disabled while the form is clean', async () => {
@@ -449,7 +491,7 @@ test('56 RO.5: after the last restart an edit removes the paragraph', async () =
   type(within(main).getByRole('textbox', { name: 'Batch threads' }), '18')
   await waitFor(() =>
     expect(
-      within(main).queryByText(words('restart-offer-sent', 'Alpha rig')),
+      wholeAll(main, words('restart-offer-sent', 'Alpha rig'))[0] ?? null,
     ).toBeNull(),
   )
 })
@@ -471,7 +513,7 @@ test('56 RO.5: after the last restart an edit then an undo brings back neither t
   expect(offerButtons(main), 'no button').toEqual([])
   expect(barStatus(main), 'no sentence').not.toContain('restart')
   expect(
-    within(main).queryByText(words('restart-offer-sent', 'Alpha rig')),
+    wholeAll(main, words('restart-offer-sent', 'Alpha rig'))[0] ?? null,
     'no paragraph',
   ).toBeNull()
 })

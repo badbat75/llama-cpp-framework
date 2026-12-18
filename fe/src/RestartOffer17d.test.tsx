@@ -124,10 +124,35 @@ function offerButtons(root: HTMLElement): HTMLButtonElement[] {
   }) as HTMLButtonElement[]
 }
 
+/** The elements of `root` whose whole text is `wanted`, the deepest ones: a name
+ *  inside a link splits the sentence over text nodes, so a text query no longer
+ *  finds it (118 RC118.3). */
+function wholeAll(
+  root: HTMLElement,
+  wanted: string,
+  selector = '*',
+): HTMLElement[] {
+  const norm = (el: Element) =>
+    (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) =>
+      norm(el) === wanted && ![...el.children].some((c) => norm(c) === wanted),
+  )
+}
+
+/** The links of an element: their text and href, in order. */
+function linksOf(el: Element): [string, string | null][] {
+  return [...el.querySelectorAll('a')].map((a) => [
+    a.textContent ?? '',
+    a.getAttribute('href'),
+  ])
+}
+
 /** The `role="status"` line holding `text`. */
 function statusOf(root: HTMLElement, text: string): HTMLElement {
-  const el = within(root).getByText(text)
-  const line = el.closest('[role="status"]')
+  const el = wholeAll(root, text)[0]
+  expect(el, `${text}: found by its whole text`).toBeTruthy()
+  const line = el!.closest('[role="status"]')
   expect(line, `${text}: in a role="status" line`).not.toBeNull()
   return line as HTMLElement
 }
@@ -385,6 +410,10 @@ test('16 17d.2, 17d.1a: a click sends POST restart for that id, every button of 
       'the sent line',
     ).toBe(en('restart-offer-sent', NAME.default)),
   )
+  expect(
+    linksOf(statusOf(main, en('restart-offer-sent', NAME.default))),
+    'the sent line names the instance as a link (118 RC118.1)',
+  ).toEqual([[NAME.default, '#/instances/default']])
   expect(
     offerButtons(main).map((b) => text(b)),
     'the sent instance’s button goes, the other stays (56 RO.1)',

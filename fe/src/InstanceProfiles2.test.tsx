@@ -344,10 +344,35 @@ function offerButtons(root: HTMLElement): HTMLButtonElement[] {
   }) as HTMLButtonElement[]
 }
 
+/** The elements of `root` whose whole text is `wanted`, the deepest ones: a name
+ *  inside a link splits the sentence over text nodes, so a text query no longer
+ *  finds it (118 RC118.3). */
+function wholeAll(
+  root: HTMLElement,
+  wanted: string,
+  selector = '*',
+): HTMLElement[] {
+  const norm = (el: Element) =>
+    (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) =>
+      norm(el) === wanted && ![...el.children].some((c) => norm(c) === wanted),
+  )
+}
+
+/** The links of an element: their text and href, in order. */
+function linksOf(el: Element): [string, string | null][] {
+  return [...el.querySelectorAll('a')].map((a) => [
+    a.textContent ?? '',
+    a.getAttribute('href'),
+  ])
+}
+
 /** The status line holding `wanted`, anywhere in `root`. */
 function statusOf(root: HTMLElement, wanted: string): HTMLElement {
-  const el = within(root).getByText(wanted)
-  const status = el.closest('[role="status"]')
+  const el = wholeAll(root, wanted)[0]
+  expect(el, `${wanted}: found by its whole text`).toBeTruthy()
+  const status = el!.closest('[role="status"]')
   expect(status, `${wanted}: in a status line`).not.toBeNull()
   return status as HTMLElement
 }
@@ -633,12 +658,11 @@ test('26.12: the offer says its own lines: restart-offer-running with the name w
   gate.resolve(reply(204))
   await flushTasks(6)
   expect(offerButtons(main), 'the only button goes (56 RO.3)').toEqual([])
-  expect(
-    within(main).getByText(en('restart-offer-sent', 'default'), {
-      selector: 'p',
-    }),
-    'the paragraph gives the answer (56 RO.3)',
-  ).toBeTruthy()
+  const para = wholeAll(main, en('restart-offer-sent', 'default'), 'p')[0]
+  expect(para, 'the paragraph gives the answer (56 RO.3)').toBeTruthy()
+  expect(linksOf(para!), 'the name links to its page (118 RC118.1)').toEqual([
+    ['default', '#/instances/default'],
+  ])
 })
 
 test('26.6: a 422 no-server-profile-named with field server says the file words in the section, marks the select aria-invalid, describes it by them, and moves the focus there once they are rendered', async () => {

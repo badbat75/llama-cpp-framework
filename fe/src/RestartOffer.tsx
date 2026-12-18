@@ -16,8 +16,9 @@
 // refuses says so with a Sign in: the sign-in the page keeps takes that alert
 // away, and the page gives the focus back to the button whose restart was
 // refused (17d review D1). The text is in strings/en_US.json.
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { Icon } from './Icon.tsx'
+import { instanceHref } from './route.ts'
 import { failureText, sendAction } from './run.ts'
 import { t } from './strings.ts'
 
@@ -102,6 +103,8 @@ export function RestartOffer({
   // switched off while it runs (17d.2).
   const [running, setRunning] = useState<string | null>(null)
   const [status, setStatus] = useState('')
+  // The instance the status line says was sent: its name is a link (brief 118).
+  const [statusSent, setStatusSent] = useState<string | null>(null)
   // The alert and the sign-in count it was raised at: a sign-in the page kept
   // raises that count, and the alert goes with it (17d review D1).
   const [alert, setAlert] = useState<{
@@ -129,9 +132,14 @@ export function RestartOffer({
 
   const restart = async (id: string, keepAlert = false): Promise<string> => {
     used.current = `${uid}-restart-${id}`
-    setRunning(id)
-    setStatus(t('restart-offer-running', nameOf(id)))
-    if (!keepAlert) setAlert(null)
+    // A chain goes on after the offer is gone; only its state updates stop
+    // (brief 118, RC118.5).
+    if (mounted.current) {
+      setRunning(id)
+      setStatus(t('restart-offer-running', nameOf(id)))
+      setStatusSent(null)
+      if (!keepAlert) setAlert(null)
+    }
     const name = nameOf(id)
     const result = await sendAction(id, 'restart')
     if (!mounted.current) return result
@@ -145,6 +153,7 @@ export function RestartOffer({
       // name; the focus plan is spent after the re-render.
       moved.current = hadFocus ? id : null
       setStatus(t('restart-offer-sent', name))
+      setStatusSent(id)
       onSent(id)
       onChanged()
       return result
@@ -153,6 +162,7 @@ export function RestartOffer({
     // read again (16 17d.2a, 17f.10).
     if (result === 'client-timeout') onChanged()
     setStatus('')
+    setStatusSent(null)
     setAlert({
       text: failureText(name, result),
       signIn: result === 'signed-out' || result === 'revoked',
@@ -173,8 +183,7 @@ export function RestartOffer({
       for (let at = 0; at < chain.length; at++) {
         const id = chain[at]!
         const result = await restart(id, failed.length > 0)
-        if (!mounted.current) return
-        setQueued((q) => q.filter((x) => x !== id))
+        if (mounted.current) setQueued((q) => q.filter((x) => x !== id))
         if (result !== 'ok') failed.push(id)
         if (
           result === 'signed-out' ||
@@ -182,11 +191,11 @@ export function RestartOffer({
           result === 'client-not-authorized'
         ) {
           failed.push(...chain.slice(at + 1))
-          setQueued([])
+          if (mounted.current) setQueued([])
           break
         }
       }
-      onChain?.(failed)
+      if (mounted.current) onChain?.(failed)
     })()
   })
 
@@ -225,6 +234,27 @@ export function RestartOffer({
   // restarting words to the sent words, hidden once the paragraph shows them (the
   // last restart moves no focus, so the words are said here as well).
   const chained = chain !== undefined && chain.length > 0
+  // RC118.1: each name of a visible sentence is a link to the instance's page;
+  // the words around it are the string's, split at its {0}.
+  const linked = (many: boolean, linkIds: readonly string[]) => {
+    const [before = '', after = ''] = (
+      many
+        ? t('restart-offer-sent-many', '{0}')
+        : t('restart-offer-sent', '{0}')
+    ).split('{0}')
+    return (
+      <>
+        {before}
+        {linkIds.map((id, i) => (
+          <Fragment key={id}>
+            {i > 0 && ', '}
+            <a href={instanceHref(id)}>{nameOf(id)}</a>
+          </Fragment>
+        ))}
+        {after}
+      </>
+    )
+  }
   return (
     <div className="restart-offer">
       {ended ? null : (
@@ -255,7 +285,7 @@ export function RestartOffer({
       )}
       {ended ? (
         <p ref={left} tabIndex={-1} className="restart-offer-status">
-          {sentText}
+          {linked(ids.length > 1, ids)}
         </p>
       ) : null}
       {ended && !chained ? null : (
@@ -264,7 +294,11 @@ export function RestartOffer({
           role="status"
           className={ended ? 'visually-hidden' : 'restart-offer-status'}
         >
-          {ended ? sentText : status}
+          {ended
+            ? sentText
+            : statusSent !== null && status !== ''
+              ? linked(false, [statusSent])
+              : status}
         </p>
       )}
       {shown !== null && (

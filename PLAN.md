@@ -149,25 +149,6 @@ name (muted or drop the folded line, only if users find it confusing); a fixed M
 names keep to two lines at 700-1024 px; keep the Placement line's last two parts together at 320 px.
 Done when: the three slices pass the Definition of Done and the designer's review against the brief.
 
-### 34. Rename a configuration (user, 2026-12-16)
-
-The user's ruling of 2026-12-16 reverses the earlier "locked" name: a configuration's (Shadow's) `display-name`
-can be renamed after creation; `same-as` never changes. Design: ARCHITECTURE.md "Renaming a Shadow" (option A:
-the existing entry save `SetInstanceProfileModel` carries `display-name`; absent keeps the name; checks as at
-creation, unique case-insensitively against the profile's other entries; right `tune`; PROTOCOL unchanged; a
-running instance serves the new name after its restart, like any entry save; the gateway's list follows the
-render within its 5 s pull).
-
-- 34b and 34e done (see the commit): checked, the code was right; both pinned.
-- 34d docs done (see the commit); ARCHITECTURE.md "Renaming a Shadow" aligned with the code (a second `display-name` refused on both engines, 2026-12-18).
-
-- 34f left (designer, brief 110 review): the restart offer's "is restarting" sentence names the instance as a
-  link to its page; a new save during a running restart chain leaves the ids not yet sent without a button
-  (reviewer, rare).
-
-Done when a configuration renamed on its page is served under the new name right after its confirm, the running
-instances restarted by it, and every refusal names the field.
-
 ### 32. Engine-neutral model profiles (user, 2026-12-15)
 
 The model's own settings in a model profile (sampling, chat template, speculation; not the hardware keys, which

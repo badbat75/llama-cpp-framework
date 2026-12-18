@@ -345,6 +345,30 @@ function sentSave(
   return calls[n - 1]!.body as Record<string, unknown>
 }
 
+/** The elements of `root` whose whole text is `wanted`, the deepest ones: a name
+ *  inside a link splits the sentence over text nodes, so a text query no longer
+ *  finds it (118 RC118.3). */
+function wholeAll(
+  root: HTMLElement,
+  wanted: string,
+  selector = '*',
+): HTMLElement[] {
+  const norm = (el: Element) =>
+    (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(
+    (el) =>
+      norm(el) === wanted && ![...el.children].some((c) => norm(c) === wanted),
+  )
+}
+
+/** The links of an element: their text and href, in order. */
+function linksOf(el: Element): [string, string | null][] {
+  return [...el.querySelectorAll('a')].map((a) => [
+    a.textContent ?? '',
+    a.getAttribute('href'),
+  ])
+}
+
 /** The bar's restart offer buttons, in order. */
 function offerButtons(root: HTMLElement): HTMLButtonElement[] {
   return within(root).queryAllByRole('button', {
@@ -353,8 +377,9 @@ function offerButtons(root: HTMLElement): HTMLButtonElement[] {
 }
 
 function statusOf(root: HTMLElement, wanted: string): HTMLElement {
-  const el = within(root).getByText(wanted)
-  const status = el.closest('[role="status"]')
+  const el = wholeAll(root, wanted)[0]
+  expect(el, `${wanted}: found by its whole text`).toBeTruthy()
+  const status = el!.closest('[role="status"]')
   expect(status, `${wanted}: in a status line`).not.toBeNull()
   return status as HTMLElement
 }
@@ -1006,6 +1031,10 @@ test('26.11, 26.12: a save answering running leaves the restart offer in the bar
       'the answer',
     ).toBe(words('restart-offer-sent', 'coder')),
   )
+  expect(
+    linksOf(statusOf(bar(main), words('restart-offer-sent', 'coder'))),
+    'the name links to its page (118 RC118.1)',
+  ).toEqual([['coder', '#/instances/coder']])
 })
 
 test('26.11, 26.12: a save answering an empty running list leaves no restart offer in the bar', async () => {
