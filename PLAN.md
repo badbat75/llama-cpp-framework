@@ -99,14 +99,16 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   optional pins added. Swift-Qwen4-35B-A3B-Q8_K_XL's origin row was added by hand (coordinator, 2026-12-17, commit taken
   from the Hub's `main`).
 - Brief 112 (SA112.6-9) done: a scan of a build outside Strata's catalog says why it cannot start. The catalog names
-  live in the strings file (`prepare-outside-catalog`) and go stale when Strata's catalog grows: a bff field serving
-  the catalog as data is the alternative (the user's call).
+  live in the strings file (`prepare-outside-catalog`) and go stale when Strata's catalog grows. The user ruled
+  (2026-12-18): the bff serves the catalog as data, read from the installed Strata, and the notice names it; the
+  fixed list in the strings file goes. Open, a slice (architect checks where Strata publishes its catalog).
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 
-(1) and (2) done by brief 112 (coordinator's overnight ruling, 2026-12-18). Left, waiting the user's ruling: (3) at
-320 px each Placement GPU id takes its own line and the configurations' name column is narrow; (4) a Strata tile
-mark besides the engine word on the Overview.
+(1) and (2) done by brief 112 (coordinator's overnight ruling, 2026-12-18). The user ruled both left items in
+(2026-12-18), with step 31's "Add form under the table", one brief: (3) at 320 px a configuration's Placement GPU
+ids keep to one line and the configurations' name column is wider; (4) a Strata mark beside the engine word on the
+Overview's Strata instance tiles; (5) on long pages the "Add a model profile" form opens right under the table.
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
@@ -117,21 +119,11 @@ planned with the download job). (2) and (3) done by brief 112 (SA112.13-16: the 
 and the web lists them); decided to keep: two profiles of the same name show as one holder (`linked_files::users`
 dedups by name) and only the first shared asked file is named. Done when (1) is built and pinned.
 
-### 27. The S25 designer's advice, waiting the user's ruling (designer, 2026-12-15)
-
-Pre-empting the duplicate add at choice time: the S25 design review proposes showing a short
-"already listed" note under the add form's select when a listed option is chosen, as guidance
-before pressing Add; the 409 itself stays reachable per the ruling of record (step 25 keeps it).
-It changes a pinned text and the form's behaviour, so it waits the user's ruling before a brief.
-
 ### 31. Shadows, what is left (user, 2026-12-15)
 
 Built and deployed (step 31 commit): every instance profile entry is a Shadow of a model profile. Left:
 - The UX check's Shadow states and the stub's default name are exercised only by the UX run. No UX state holds
   the names unread on a configuration page (only `profiles-names-failed`, on the server profiles list).
-- Design question (reviewer, 2026-12-16): the start's Shadow migration drops an entry whose model is not in a
-  non-empty models.ini (ARCHITECTURE.md "Shadows" calls it intended); confirm with the user.
-- Designer advice not taken: open the "Add a model profile" form right under the table (long pages).
 - Overnight choices for the user to review (2026-12-16): listed in the step 31 commit message.
 
 ### 31b. A load-flaky web UI test (tester, 2026-12-18)
