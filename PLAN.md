@@ -200,7 +200,7 @@ today's `models.ini`.
 
 - Done when: the design is accepted and built, today's profiles migrate with an unchanged llama-server render.
 
-### 39. The gateway page's synopsis (user, 2026-12-18)
+### 39. The gateway page's synopsis (user, 2026-12-18; after step 32, the user's order)
 
 Settings > Gateway shows a synopsis, near real-time (user, 2026-12-18): each path the gateway offers (its routes, e.g. `/v1`), the models available
 on that path, and which instance serves each model (engine, instance name or `<engine> :<port>`, state). Designer
