@@ -151,7 +151,7 @@ pub fn core_texts(version: &str) -> Vec<(String, String)> {
         ),
         (
             "usr/lib/tmpfiles.d/strata.conf".into(),
-            "# Strata's state directory, created at boot: /etc/strata holds the instances' render.\n\
+            "# Strata's config folder, created at boot: it holds the server and model profiles, the instance profiles and the instance record.\n\
              d /etc/strata 0755 root root -\n"
                 .into(),
         ),

@@ -712,17 +712,9 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
     configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
     offers only the shape's keys, which closes it for the web UI.
 
-- DM1 done (see the commit). The contradictions it found with ARCHITECTURE.md, each a small slice (coordinator,
-  overnight: the code follows the design and the user's rulings):
-  - DM2 done (see the commit); its reviewer's notes left: fe/src/PrepareDone.tsx's fallback label reads the
-    entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`
-    `place_of` not checked against Shadows with their own ids.
-  - DM3 done the other way (see the commit): the rename keeps refusing a clashing id (s6c_25c), recorded as
-    the exception to "llama.cpp's folder wins".
-  - DM4 done (see the commit).
-  - DM5 done (see the commit).
-  - DM6: the record now names the code's `strata-placed-path-refused` (done); left: the tmpfiles comment in
-    `xtask/src/common/strata_package.rs` still says /etc/strata holds the render (it is `/run/strata-<id>/`).
+- DM notes left (DM1 to DM6 done, see the commits): fe/src/PrepareDone.tsx's fallback label reads a Shadow's
+  entry id as a model id (dead while a done row carries `shadow_name`); `crates/app/src/bench/sweep.rs`
+  `place_of` not checked against Shadows with their own ids (DM2's reviewer).
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
