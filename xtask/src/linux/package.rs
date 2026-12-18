@@ -915,6 +915,15 @@ pub fn run(
         std::fs::write(&dest, text)?;
     }
 
+    // The architectures the engine supports, in the engine's share folder, where
+    // `pai_core::paths::llama_architectures_file_in` reads them (LA1).
+    if present.contains(&Component::Llama) {
+        crate::common::architectures::stage(
+            &components::root(&roots, Component::Llama).join(share("llama.cpp")),
+            &llama,
+        )?;
+    }
+
     // ── Licences ────────────────────────────────────────────────────────
     let mut licence_fields = Vec::new();
     for c in &present {

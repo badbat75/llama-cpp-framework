@@ -974,3 +974,28 @@ async fn a_prepare_with_an_invalid_name_is_422_on_the_name_field() {
             "name",
         );
 }
+
+/// CA2: the scan reply carries the catalog titles in order, an empty list when there are none.
+#[tokio::test]
+async fn ca2_the_scan_reply_carries_the_catalog_titles() {
+    for (catalog, want) in [
+        (
+            vec!["Qwen4-35B-A3B", "Gemma-4"],
+            json!(["Qwen4-35B-A3B", "Gemma-4"]),
+        ),
+        (vec![], json!([])),
+    ] {
+        let app = app_for(Fixture {
+            scan: Ok(ScanAnswer {
+                catalog: catalog.iter().map(|t| t.to_string()).collect(),
+                ..one_build_missing_a_shard()
+            }),
+            ..Fixture::default()
+        });
+        let cookie = app.sign_in().await;
+        let reply = app.send(Method::GET, SCAN, Some(&cookie), None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert_eq!(reply.json()["catalog"], want, "{}", reply.body);
+        assert_eq!(reply.json()["builds"][0]["model"], "Qwen4-35B-A3B-Q8_0");
+    }
+}

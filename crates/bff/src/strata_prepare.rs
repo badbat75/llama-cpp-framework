@@ -210,11 +210,11 @@ fn prepare_request(body: &Value) -> Option<PrepareRequest> {
     })
 }
 
-/// The scan as the bff answers it: the manager's builds and problems, each field under its name in core's
+/// The scan as the bff answers it: the manager's builds, problems and the catalog's titles, each field under its name in core's
 /// `ScanAnswer`, the multi-word ones in camelCase (`canStart`, `optionalMissing`).
 fn scan_json(scan: &ScanAnswer) -> Value {
     let builds: Vec<Value> = scan.builds.iter().map(build_json).collect();
-    json!({ "builds": builds, "problems": scan.problems })
+    json!({ "builds": builds, "problems": scan.problems, "catalog": scan.catalog })
 }
 
 fn build_json(build: &ScanBuild) -> Value {

@@ -107,17 +107,17 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   changes), in slices:
   - Strata: it publishes no catalog (Python tables only), so its agent was asked (user's go-ahead, 2026-12-18) for
     a `catalog` field in `strata scan --output json`; the scan's JSON crosses the manager as text, so no protocol
-    change. CA1 done (2026-12-18: pai-core `ScanAnswer.catalog`, blank titles dropped, malformed: empty); CA2 bff
-    forwards `catalog` on the scan reply (README routes table); CA3 web UI (designer brief): the notice names the
+    change. CA1 done (2026-12-18: pai-core `ScanAnswer.catalog`, blank titles dropped, malformed: empty); CA2 done
+    (2026-12-18: the bff's scan reply carries `catalog`); CA3 web UI (designer brief): the notice names the
     served titles, generic with an empty list; the fixed list leaves `prepare-outside-catalog(-next)`.
-  - llama.cpp: the installed engine cannot list its architectures, so LA1 `xtask package llama.cpp` writes
-    `architectures.txt` (one name per line, from the clone's `src/llama-arch.cpp`, the parser `build.rs` uses)
-    into the engine's packages on every OS (Linux `/usr/share/private-ai/llama.cpp/architectures.txt`, elsewhere
+  - llama.cpp: the installed engine cannot list its architectures, so LA1 (done 2026-12-18, LLAMA_CPP_REVISION 4)
+    `xtask package llama.cpp` writes `architectures.txt` (one name per line, `LLM_ARCH_NAMES` of the clone's
+    `src/llama-arch.cpp` in file order, `(unknown)` dropped) into the engine's packages on every OS (Linux `/usr/share/private-ai/llama.cpp/architectures.txt`, elsewhere
     `<engine install dir>/share/architectures.txt`), with its DATA-MODEL.md row; LA2 done (2026-12-18: the path
     helpers and `architecture_known`); LA3 (an absent architecture is null, never an empty name) manager `ModelInfo` gains `architecture` and
     `architectureKnown` (PROTOCOL 26, both transports; missing or unreadable list: null); LA4 bff model-info relays
-    them; LA5 web UI (designer brief) warns only on `false`. LA1 needs a llama.cpp repackage (+pai4): the user
-    approved building it (2026-12-18) and is asked again before it is installed on this node (instances restart).
+    them; LA5 web UI (designer brief) warns only on `false`. The llama.cpp +pai4 package: the user approved building it
+    (2026-12-18) and is asked again before it is installed on this node (instances restart).
 
 ### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
 

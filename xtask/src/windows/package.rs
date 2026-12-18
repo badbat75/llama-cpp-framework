@@ -608,6 +608,14 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
                 std::fs::write(defaults.join(name), text)?;
             }
 
+            // The architectures the engine supports, in share\architectures.txt
+            // (the MSI harvests share\**), where `llama_architectures_file_in`
+            // reads them (LA1).
+            crate::common::architectures::stage(
+                &stage.join("share"),
+                Path::new(&cfg.llama_cpp_dir),
+            )?;
+
             // The installed versions, one file per engine and bundled runtime
             // in share\versions\, named as the Linux package: the web service
             // reads that folder (`pai_core::bff_cfg::versions_dir`,

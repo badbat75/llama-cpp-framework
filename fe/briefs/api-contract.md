@@ -853,14 +853,14 @@ Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; 
 ### `GET /api/strata/scan?profile=<id>`
 
 The manager's scan of the llama.cpp model profile `<id>` (8 lowercase hex digits), as the signed-in user
-(S8d5). **200** `{"builds": [Build…], "problems": [string]}`, the manager's answer as core's `ScanAnswer`
+(S8d5). **200** `{"builds": [Build…], "problems": [string], "catalog": [string]}`, the manager's answer as core's `ScanAnswer`
 names its fields (camelCase for the multi-word ones), where each Build is
 
     {"family", "model", "title", "custom": bool, "canStart": bool,
      "files": [{"role", "name", "path", "bytes"}], "missing": [Missing…], "optionalMissing": [Missing…],
      "prepared": [{"what", "name", "bytes"}]}
 
-and each Missing is `{"name", "role", "bytes": <n> | null}`. Errors, each `{"key", "args"}`: with no session 401 `session-required`, checked before the query is read;
+and each Missing is `{"name", "role", "bytes": <n> | null}`. `catalog` is the titles of the builds Strata can prepare, in its order (CA2); `[]` when its scan lists none (an older Strata). Errors, each `{"key", "args"}`: with no session 401 `session-required`, checked before the query is read;
 then 400 `model-profiles-malformed` for a missing or malformed `profile` (the manager not asked); 422
 `no-model-profile-named` for a profile the pool does not hold, and 422 with the manager's keyed refusal, its key
 kept and `args` as the manager gave them (`strata-profile-no-model`, `strata-backend-ambiguous`); 503

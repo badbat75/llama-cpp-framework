@@ -104,6 +104,7 @@ it refuses, as on Linux and Windows, a llama.cpp clone not on a `vX.Y.Z` release
 | --- | --- | --- |
 | `/opt/llama.cpp/bin/` | The engine | llama.cpp's executables, libraries and backends, without `test-*` |
 | `/opt/llama.cpp/lib/` | Vulkan | The Vulkan loader and MoltenVK (`libMoltenVK.dylib`) |
+| `/opt/llama.cpp/share/architectures.txt` | The engine | The architectures llama.cpp knows, one per line (written by `xtask package llama.cpp`; see [Packaging](build-packaging.md#the-deb-and-rpm-linux)) |
 | `/opt/llama.cpp/share/licenses/llama/`, `vulkan/` | Each its own | The licence texts, with the MoltenVK and Vulkan loader ones in `vulkan/`; see [Packaging](build-packaging.md#packaging) |
 | `/usr/local/share/vulkan/icd.d/llama.cpp-MoltenVK_icd.json` | Vulkan | The driver manifest, with an absolute `library_path` to `/opt/llama.cpp/lib/libMoltenVK.dylib` |
 | `/opt/private-ai/bin/` | `cli` | `pai`, the framework's only executable |

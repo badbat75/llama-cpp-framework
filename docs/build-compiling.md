@@ -428,6 +428,8 @@ disagree until the next configure.
 `crates/app/build.rs`, with `crates/app/arch_tables.rs`, reads `src/llama-arch.cpp` and writes the recurrent, hybrid and
 tensor-split deny lists to `OUT_DIR`, from `llm_arch_is_recurrent`, `llm_arch_is_hybrid` and
 `llm_arch_supports_sm_tensor`. llama.cpp compiles them in and exposes them through no public API by name.
+`xtask package llama.cpp` reads the same file a second time, for the architecture list it ships as
+`architectures.txt` ([packaging](build-packaging.md#the-deb-and-rpm-linux)).
 
 - There is no fallback list, since a wrong one would be silent. No clone, or a source of another
   shape, stops the build. A new shape means updating `arch_tables.rs` for that release.

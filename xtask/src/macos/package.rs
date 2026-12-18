@@ -184,6 +184,10 @@ pub fn run(product: Option<Product>, keep_staging: bool) -> Result<()> {
         crate::common::bench_share::stage(&framework_tree.join("share/benchmarks"))?;
         crate::common::strings_share::stage(&framework_tree.join("share/strings"))?;
     }
+    if engine {
+        // The architectures the engine supports, where `llama_architectures_file_in` reads them (LA1).
+        crate::common::architectures::stage(&engine_tree.join("share"), &llama)?;
+    }
 
     ui::head("Staging binaries...");
     // The build's bin/ (executables, the backend dylibs and pai-config and

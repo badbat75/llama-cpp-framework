@@ -139,7 +139,8 @@ release: the framework's MSI records that release as the oldest engine it instal
 `share\versions\` (`versions_share::stage`: `llama.cpp` and one `llama.cpp-<sdk>` per runtime the
 staging took a library from, each holding its version on one line, empty for an SDK outside the dist
 layout; the web service reads that folder,
-[crates/bff/README.md](../crates/bff/README.md#the-node)). The framework's gets
+[crates/bff/README.md](../crates/bff/README.md#the-node)) and `share\architectures.txt`, the llama.cpp
+architectures the build knows (`common/architectures.rs`)). The framework's gets
 `pai.exe`, `pai-manager.exe` and `pai-bff.exe` from cargo's release output
 (`msi::CARGO_EXES`) and `share\benchmarks\` and `share\strings\`. Both get `llama.ico` in `bin\`, and
 a missing icon is regenerated here. Filtering happens in staging and not in the `.wxs`, which harvests
@@ -373,6 +374,7 @@ been run for real.
 | `/usr/share/private-ai/strings/` | `core` | `cli.toml`, the text every program prints |
 | `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the server file and the pool only while the record is missing) |
 | `/usr/share/private-ai/llama.cpp/versions/` | Each its own: `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm`, `llama.cpp-vulkan` | `versions/<package>`: one file per package, named after it, holding that package's version on one line (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
+| `/usr/share/private-ai/llama.cpp/architectures.txt` | `llama.cpp` | The architectures the engine knows, one `general.architecture` name per line in the file order of `LLM_ARCH_NAMES` in the clone's `src/llama-arch.cpp`, `(unknown)` dropped, `clip` kept (an mmproj GGUF reports it). Written by `xtask package llama.cpp` (`common/architectures.rs`); the reason for the `+pai4` engine revision. Nothing reads it yet: the manager's reader is planned (`PLAN.md` step 35, LA3). Windows: `share\architectures.txt` under llama.cpp's `InstallDir`; macOS: `/opt/llama.cpp/share/architectures.txt` |
 | `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` |
 | `/usr/share/` | each package | `doc/<package>/copyright`, the copyright file |
 | `/usr/lib/systemd/system/`, `/usr/lib/sysusers.d/`, `/usr/share/dbus-1/system.d/`, `/usr/share/polkit-1/actions/`, `/usr/share/polkit-1/rules.d/`, `/etc/pam.d/` | `core`; `llama.cpp@.service`, `llama.cpp.target` and its `multi-user.target.wants/` symlink in `llama.cpp`; `private-ai-bff.service` and `private-ai-bff.conf` in `bff` | The services' system files, below |
