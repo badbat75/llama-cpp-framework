@@ -719,8 +719,8 @@ test('26.6: the refusals go in the section alert by their own words, and the sec
           name: en('instance-profile-server-open'),
         })
         .getAttribute('href'),
-      `${sentence}: the link stays on the server profile it runs`,
-    ).toBe('#/profiles/server/default')
+      `${sentence}: 114 S114.6: the link follows the shown choice`,
+    ).toBe('#/profiles/server/fast')
     cleanup()
   }
   const signed = await loaded({

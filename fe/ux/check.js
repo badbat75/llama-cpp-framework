@@ -2134,6 +2134,30 @@ const STATES = [
     ],
   },
   {
+    // Brief 114 (S114.6): the select is set to `fast` (the prototype's value setter and a bubbling
+    // change), nothing is pressed: the Open link leads to the shown choice.
+    name: 'instance-profile-server-chosen',
+    set: 'session=admin',
+    hash: '#/profiles/instance/default',
+    probe: 'instance-profile-server-chosen',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: `main h2:has-text("${S['instance-profile-server-title']}")` },
+    ],
+    opens: [
+      { wait: `main section label:has-text("${S['instance-profile-server-switch-label']}")` },
+      {
+        script: () => {
+          const sel = document.querySelector('main section select')
+          const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set
+          set.call(sel, 'fast')
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        },
+      },
+      { wait: `main section a[href="#/profiles/server/fast"]` },
+    ],
+  },
+  {
     // Brief 86 (86.12, 86b): the Placement cell of a row built from the stub's
     // values. The stub's `coder` profile lists Qwen3-27B with three keys:
     // ctx-size 4096, device CUDA0,ROCm0 and one more, so its cell reads the
@@ -7603,6 +7627,22 @@ async function serverSectionProbe(page, width, want, opts) {
       }
       if (linkWanted && !link) found.push('server profile: no Open link to the profile in use')
       if (!linkWanted && link) found.push('server profile: an Open link is drawn where it must not be (90.19)')
+      // 114 S114.5: the link is in the control row, centred on the button's line at 1280 px; the select is 12rem or more.
+      if (link && btn) {
+        if (link.closest('.field-control') !== sel.closest('.field-control')) found.push('server profile: the Open link is not in the control row (S114.5)')
+        const lb = link.getBoundingClientRect()
+        const bb = btn.getBoundingClientRect()
+        if (!narrow && Math.abs(lb.top + lb.height / 2 - (bb.top + bb.height / 2)) > 1) found.push('server profile: the Open link is not centred on the button (S114.5)')
+        if (lb.height < 24) found.push('server profile: the Open link box is under 24 px tall (S114.5)')
+      }
+      if (sel.getBoundingClientRect().width < 191) found.push(`server profile: the select is ${sel.getBoundingClientRect().width.toFixed(0)} px, under 192 (S114.5)`)
+      // 114 S114.7: after a switch the status is inside the field, its left edge the select's.
+      if (switched) {
+        const status = section.querySelector('[role="status"]')
+        const field = sel.closest('.field')
+        if (!status || !field || !field.contains(status)) found.push('server profile: the status line is not inside the field (S114.7)')
+        else if ((status.textContent ?? '').trim() !== '' && Math.abs(status.getBoundingClientRect().left - sel.getBoundingClientRect().left) > 1) found.push('server profile: the status left edge is not the select\'s (S114.7)')
+      }
       const loneLink = [...section.querySelectorAll('p')].some(
         (p) => p.querySelector('a') !== null && p.closest('.field') === null,
       )
@@ -7630,6 +7670,14 @@ async function serverSectionProbe(page, width, want, opts) {
 
 async function instanceProfileServerOpen(page, width) {
   return serverSectionProbe(page, width, 'default', { link: true })
+}
+
+async function instanceProfileServerChosen(page) {
+  return page.evaluate((open) => {
+    const link = [...document.querySelectorAll('main section a')].find((a) => (a.textContent ?? '').trim() === open)
+    if (!link) return ['server profile: no Open link after a choice (S114.6)']
+    return link.getAttribute('href') === '#/profiles/server/fast' ? [] : [`server profile: the Open link leads to ${link.getAttribute('href')}, not the shown fast (S114.6)`]
+  }, S['instance-profile-server-open'])
 }
 
 async function instanceProfileServerNone(page, width) {
@@ -7673,6 +7721,15 @@ async function instanceProfileSwitch(page, width) {
         (p) => p.querySelector('a') !== null && p.closest('.field') === null,
       )
       if (loneLink) found.push('instance profile: a p above the field holds only a link')
+      // 114 S114.5: the link is in the control row, centred on the button's line at 1280 px; the select is 12rem or more.
+      if (link && btn) {
+        if (link.closest('.field-control') !== sel.closest('.field-control')) found.push('instance profile: the open link is not in the control row (S114.5)')
+        const lb = link.getBoundingClientRect()
+        const bb = btn.getBoundingClientRect()
+        if (!narrow && Math.abs(lb.top + lb.height / 2 - (bb.top + bb.height / 2)) > 1) found.push('instance profile: the open link is not centred on the button (S114.5)')
+        if (lb.height < 24) found.push('instance profile: the open link box is under 24 px tall (S114.5)')
+      }
+      if (sel.getBoundingClientRect().width < 191) found.push(`instance profile: the select is ${sel.getBoundingClientRect().width.toFixed(0)} px, under 192 (S114.5)`)
       if (narrow && section.scrollWidth > section.clientWidth) {
         found.push('instance profile: the section scrolls sideways at 320 px')
       }
@@ -9433,8 +9490,26 @@ function placementLong(page, width) {
 // section's clientWidth. The Instance profile column is hidden and each
 // configuration's line shows its profile's link instead.
 async function modelProfileUsedByNarrow(page, width) {
-  if (width >= 640) return []
-  return page.evaluate(() => {
+  const wide = await page.evaluate((w) => {
+    const out = []
+    const table = document.querySelector('main table.used-by')
+    if (table === null) return ['no Used by table (93.2)']
+    const tb = table.getBoundingClientRect()
+    // 114 S114.4: 24 px or more under the table to the next element; at 1280 px its right edge is the first card's.
+    const next = table.nextElementSibling
+    if (next !== null && next.getBoundingClientRect().top - tb.bottom < 23) out.push(`${(next.getBoundingClientRect().top - tb.bottom).toFixed(1)} px under the Used by table, wanted 24 or more (S114.4)`)
+    if (w >= 1280) {
+      const card = document.querySelector('main section.card, main details.card, main .card')
+      if (card !== null && Math.abs(card.getBoundingClientRect().right - tb.right) > 1) out.push(`the Used by table's right edge is ${tb.right.toFixed(0)} px, the first card's ${card.getBoundingClientRect().right.toFixed(0)} px (S114.4)`)
+    }
+    if (w <= 320) {
+      const box = table.parentElement
+      if (box !== null && Math.abs(tb.width - box.clientWidth) > 1) out.push(`the Used by table is ${tb.width.toFixed(0)} px, the column ${box.clientWidth} px (S114.4)`)
+    }
+    return out
+  }, width)
+  if (width >= 640) return wide
+  return wide.concat(await page.evaluate(() => {
     const out = []
     const table = document.querySelector('main table.used-by')
     if (table === null) return ['no Used by table (93.2)']
@@ -9452,7 +9527,7 @@ async function modelProfileUsedByNarrow(page, width) {
       out.push('the Instance profile line is hidden below 640 px (93.6)')
     }
     return out
-  })
+  }))
 }
 
 /** Brief 90, slice 90b (90.16): the fold of the Models table at 639, 640 and 480
@@ -9891,6 +9966,7 @@ const PROBES = {
   'instance-profile-entry-rename-ask': instanceProfileEntryRenameAsk,
   'instance-profile-switch': instanceProfileSwitch,
   'instance-profile-server-open': instanceProfileServerOpen,
+  'instance-profile-server-chosen': instanceProfileServerChosen,
   'instance-profile-server-none': instanceProfileServerNone,
   'instance-profile-server-one': instanceProfileServerOne,
   'instance-profile-server-switch-done': instanceProfileServerSwitchDone,

@@ -656,7 +656,8 @@ export default function InstanceProfilePage({
   const modelUnread = (m: Entry) =>
     m.shadowOf === undefined
       ? names.nameOf('model', m.id) === null
-      : !m.shadowOf.name && names.nameOf('model', m.shadowOf.id) === null
+      : !m.name ||
+        (!m.shadowOf.name && names.nameOf('model', m.shadowOf.id) === null)
   const refUnread =
     typeof answer === 'object' &&
     names.names !== null &&
@@ -1069,6 +1070,29 @@ function ServerSection({
     setBusy(false)
   }
 
+  // Beside the switch when its field is drawn, else after the section's rows.
+  const fieldDrawn = failed === null && showSelect
+  const statusLine = (
+    <p role="status" className="save-status">
+      {statusWithNames(status, sectionUnread, names.reading)}
+    </p>
+  )
+  const alertLines = (
+    <>
+      {alert !== null && <p role="alert">{alert.text}</p>}
+      {alert?.signIn && (
+        <button
+          type="button"
+          id={`${fieldId}-sign-in`}
+          className="secondary"
+          onClick={() => signIn.ask(`${fieldId}-sign-in`)}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
+    </>
+  )
+
   return (
     <section>
       <h2>{t('instance-profile-server-title')}</h2>
@@ -1147,6 +1171,11 @@ function ServerSection({
             >
               {t('instance-profile-server-switch')}
             </button>
+            {runsListed && shownChoice !== '' && (
+              <a href={serverProfileHref(shownChoice)}>
+                {t('instance-profile-server-open')}
+              </a>
+            )}
           </div>
           <Hint
             id={`${fieldId}-hint`}
@@ -1156,13 +1185,8 @@ function ServerSection({
           {error !== '' && (
             <FieldError id={`${fieldId}-error`} text={error} alert />
           )}
-          {runsListed && (
-            <p>
-              <a href={serverProfileHref(runs)}>
-                {t('instance-profile-server-open')}
-              </a>
-            </p>
-          )}
+          {statusLine}
+          {alertLines}
         </div>
       )}
       {/* Always mounted, so its effect moves the focus once the names are read
@@ -1171,21 +1195,9 @@ function ServerSection({
       <NamesFailed unread={sectionUnread} />
       {/* The section's one status line, and its alert, with the Sign in the
           session's end asks for after it (26.6). */}
-      <p role="status" className="save-status">
-        {statusWithNames(status, sectionUnread, names.reading)}
-      </p>
+      {!fieldDrawn && statusLine}
       <NotConvergedRows rows={unfit} nameOf={nameOf} />
-      {alert !== null && <p role="alert">{alert.text}</p>}
-      {alert?.signIn && (
-        <button
-          type="button"
-          id={`${fieldId}-sign-in`}
-          className="secondary"
-          onClick={() => signIn.ask(`${fieldId}-sign-in`)}
-        >
-          {t('session-sign-in')}
-        </button>
-      )}
+      {!fieldDrawn && alertLines}
       <RestartOffer
         ids={offer.ids}
         sent={offer.sent}
@@ -1349,8 +1361,13 @@ function ModelSection({
     'instance-profile-model-inline',
     '{0}',
   ).split('{0}')
-  /** A row's name: the Shadow's own, else the original's (a reply with no name). */
-  const rowName = (entry: Entry) => entry.name ?? nameOfModel(entry.id)
+  /** A row's name: its own; a Shadow with none reads name-unread, any other row the original's (a reply with no name). */
+  const rowName = (entry: Entry) =>
+    entry.name
+      ? entry.name
+      : entry.shadowOf !== undefined
+        ? t('name-unread')
+        : nameOfModel(entry.id)
   /** The name of the row `id` names, in the words that name a row. */
   const labelOf = (id: string) => {
     const entry = models.find((one) => one.id === id)

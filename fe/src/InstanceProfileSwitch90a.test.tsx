@@ -241,7 +241,7 @@ test('90.1: no option shows an id, and no link to the profile by its name stands
   ).toBeNull()
 })
 
-test('90.1: the order is the label, the select, the button, the hint the select describes, then the open link', async () => {
+test('90.1 (amended by 114 S114.5): the order is the label, the select, the button, the open link in the control row, the hint the select describes, then the status', async () => {
   const { main } = openPage()
   const s = await switchReady(main)
   const sel = select(s)
@@ -254,6 +254,24 @@ test('90.1: the order is the label, the select, the button, the hint the select 
   expect(
     before(btn, link as HTMLElement),
     'the open link is after the button',
+  ).toBe(true)
+  expect(
+    link!.closest('.field-control'),
+    'the link is in the control row',
+  ).toBe(sel.closest('.field-control'))
+  expect(
+    before(
+      link as HTMLElement,
+      within(s).getByText(en('instance-profile-switch-hint')),
+    ),
+    'the hint follows the row, link included',
+  ).toBe(true)
+  expect(
+    before(
+      within(s).getByText(en('instance-profile-switch-hint')),
+      within(s).getByRole('status'),
+    ),
+    'the status follows the hint',
   ).toBe(true)
   expect(
     sel.getAttribute('aria-describedby'),
@@ -902,3 +920,53 @@ async function flushTasks(n = 3) {
 function before(a: Node, b: Node): boolean {
   return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 }
+
+// ── 114: the link joins the row, follows the shown choice, and the status moves into the field ──
+
+const fieldOf = (s: HTMLElement) => select(s).closest('.field') as HTMLElement
+
+test('114 S114.5: the open link is the last child of the control row, beside the button, in no p', async () => {
+  const { main } = openPage()
+  const s = await switchReady(main)
+  const link = openLink(s)!
+  const row = select(s).closest('.field-control') as HTMLElement
+  expect(row.lastElementChild, 'the link ends the row').toBe(link)
+  expect(link.closest('p'), 'no p holds the link').toBeNull()
+})
+
+test('114 S114.6: while the select shows another profile the open link leads to the shown one, and back to the one in use when it is put back', async () => {
+  const { main } = openPage()
+  const s = await switchReady(main)
+  choose(select(s), 'coder')
+  expect(openLink(s)?.getAttribute('href')).toBe('#/profiles/instance/coder')
+  choose(select(s), 'default')
+  expect(openLink(s)?.getAttribute('href')).toBe('#/profiles/instance/default')
+})
+
+test('114 S114.7: the status line sits in the .field after the hint, mounted empty', async () => {
+  const { main } = openPage()
+  const s = await switchReady(main)
+  const status = within(s).getByRole('status')
+  expect(status.textContent).toBe('')
+  expect(status.parentElement, 'a child of the field').toBe(fieldOf(s))
+  const hint = within(s).getByText(en('instance-profile-switch-hint'))
+  expect(before(hint, status)).toBe(true)
+})
+
+test('114 S114.7: a refusal puts the alert and its Sign in in the .field, after the status, in that order', async () => {
+  const { bff, main } = openPage({
+    instanceProfileSwitch: () =>
+      reply(401, { key: 'session-required', args: [] }),
+  })
+  const s = await switchReady(main)
+  choose(select(s), 'coder')
+  press(button(s))
+  await waitFor(() => expect(sentPuts(bff)).toHaveLength(1))
+  const alert = alertOf(s, en('session-ended-retry'))
+  const signIn = within(s).getByRole('button', { name: en('session-sign-in') })
+  const field = fieldOf(s)
+  expect(alert.parentElement, 'the alert is a child of the field').toBe(field)
+  expect(signIn.parentElement, 'Sign in is a child of the field').toBe(field)
+  expect(before(within(s).getByRole('status'), alert)).toBe(true)
+  expect(before(alert, signIn)).toBe(true)
+})

@@ -571,8 +571,8 @@ test('26.13: the refusals go in the section alert by their own words and the sec
       within(s)
         .getByRole('link', { name: words('instance-profile-open') })
         .getAttribute('href'),
-      `${sentence}: the section keeps the profile it runs (its open link)`,
-    ).toBe('#/profiles/instance/default')
+      `${sentence}: 114 S114.6: the open link follows the shown choice`,
+    ).toBe('#/profiles/instance/coder')
     cleanup()
   }
   const signed = await instanceLoaded({

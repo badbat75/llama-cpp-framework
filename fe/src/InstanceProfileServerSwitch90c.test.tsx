@@ -347,8 +347,15 @@ test('90.19 (a): the field is one row, the label, the select and the button in o
   ).toBe(true)
   expect(before(select, button), 'the button follows the select').toBe(true)
   const hint = within(s).getByText(en('instance-profile-server-switch-hint'))
-  expect(before(button, hint), 'the hint follows the row').toBe(true)
-  expect(before(hint, link), 'the Open link follows the hint').toBe(true)
+  expect(
+    link.closest('.field-control'),
+    '114 S114.5: the Open link is in the control row',
+  ).toBe(select.closest('.field-control'))
+  expect(before(button, link), 'the link follows the button').toBe(true)
+  expect(before(link, hint), 'the hint follows the row, link included').toBe(
+    true,
+  )
+  expect(link.closest('p'), 'no p holds the link').toBeNull()
   const described = (select.getAttribute('aria-describedby') ?? '')
     .split(/\s+/)
     .filter(Boolean)
@@ -867,4 +874,64 @@ test('90.20 (stand-in, lag): a re-read that still answers the old server keeps t
   ).toBe('fast')
   expect(off(switchButton(s)), 'the button is off').toBe(true)
   expect(openLink(s)?.getAttribute('href')).toBe(serverProfileHref('fast'))
+})
+
+// ── 114: the link follows the shown choice, the status moves into the field ──
+
+test('114 S114.6: while the select shows another server profile the Open link leads to the shown one, and back to the one in use when put back', async () => {
+  const { main } = await loaded()
+  const s = await selectReady(main)
+  choose(switchSelect(s), 'fast')
+  expect(openLink(s)?.getAttribute('href')).toBe(serverProfileHref('fast'))
+  choose(switchSelect(s), 'default')
+  expect(openLink(s)?.getAttribute('href')).toBe(serverProfileHref('default'))
+})
+
+test('114 S114.7: the status line sits in the .field after the hint; a refusal puts the alert after it, in the field', async () => {
+  const { bff, main } = await loaded({
+    instanceProfileServerSet: () => reply(500),
+  })
+  const s = await selectReady(main)
+  const field = switchSelect(s).closest('.field') as HTMLElement
+  const status = within(s).getByRole('status')
+  expect(status.parentElement, 'the status is a child of the field').toBe(field)
+  const hint = within(s).getByText(en('instance-profile-server-switch-hint'))
+  expect(before(hint, status), 'the status follows the hint').toBe(true)
+  choose(switchSelect(s), 'fast')
+  press(switchButton(s))
+  await waitFor(() => expect(sent(bff)).toHaveLength(1))
+  const alert = await within(s).findByRole('alert')
+  expect(alert.parentElement, 'the alert is a child of the field').toBe(field)
+  expect(before(status, alert), 'the alert follows the status').toBe(true)
+})
+
+test('114 S114.7: a refusal naming the field puts the alert after the hint and the field error, in the field', async () => {
+  const { bff, main } = await loaded({
+    instanceProfileServerSet: () =>
+      reply(422, {
+        key: 'no-server-profile-named',
+        args: ['fast'],
+        field: 'server',
+      }),
+  })
+  const s = await selectReady(main)
+  const field = switchSelect(s).closest('.field') as HTMLElement
+  choose(switchSelect(s), 'fast')
+  press(switchButton(s))
+  await waitFor(() => expect(sent(bff)).toHaveLength(1))
+  const error = await within(s).findByText(
+    en('api-no-server-profile-named', 'fast'),
+  )
+  const status = within(s).getByRole('status')
+  expect(status.parentElement).toBe(field)
+  expect(before(error, status), 'the status follows the field error').toBe(true)
+})
+
+test('114 S114.7 (guard): when the pool failed and no field is drawn the status stays in the section, in no .field', async () => {
+  const { main } = await loaded({
+    serverProfiles: reply(503, { key: 'client-unavailable', args: [] }),
+  })
+  const s = await serverSection(main)
+  await within(s).findByText(en('api-client-unavailable'))
+  expect(within(s).getByRole('status').closest('.field')).toBeNull()
 })

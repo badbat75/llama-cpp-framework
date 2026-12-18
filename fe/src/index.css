@@ -1222,6 +1222,12 @@ tr:last-child td {
   overflow-wrap: anywhere;
 }
 
+/* Brief 114 (S114.4): room under the table, and the width of the cards below. */
+table.used-by {
+  margin-bottom: var(--space-5);
+  max-width: 42rem;
+}
+
 .used-by a {
   display: inline-block;
   min-height: 24px;
@@ -1273,6 +1279,7 @@ tr:last-child td {
 
 .placement-inline,
 .model-inline {
+  display: none;
   color: var(--muted);
 }
 
@@ -1287,13 +1294,6 @@ tr:last-child td {
    Placement text does, so a long name cannot widen the cell. */
 .model-inline {
   overflow-wrap: anywhere;
-}
-
-@media (min-width: 640px) {
-  .placement-inline,
-  .model-inline {
-    display: none;
-  }
 }
 
 @media (max-width: 639.98px) {
@@ -2199,6 +2199,22 @@ fieldset.field > .notice + .section-save {
 .field-control a {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Brief 114 (S114.5): the switch fields' select keeps a readable width, and
+   their Open link is a 24 px box in the row, after the button. */
+.field-control > select:has(+ button[id$='-switch']) {
+  min-width: min(12rem, 100%);
+  max-width: 100%;
+}
+
+.field > p[role='status']:empty {
+  margin: 0;
+}
+
+.field-control > button[id$='-switch'] ~ a {
+  display: inline-block;
+  min-height: 24px;
 }
 
 /* The Copy address button beside it (24 A4c, R6): the `.ot-add` margin that

@@ -862,6 +862,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // the icon at 320 px (the LO2b review measured it).
     '.confirm-group > .notice:has(> code) > span: min-width: 0',
     '.field-control a: min-width: 0',
+    // Brief 114 (S114.5): the switch fields' select keeps 12rem, the Open link beside the button 24 px.
+    ".field-control > select:has(+ button[id$='-switch']): min-width: min(12rem, 100%)",
+    ".field-control > button[id$='-switch'] ~ a: min-height: 24px",
     '.full-value: min-width: 0',
     // Brief 107 (107.17): the Strata note is a flex item of the Engine control row and shrinks below its content.
     '.field-control > .field-hint: min-width: 0',

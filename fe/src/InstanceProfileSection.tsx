@@ -280,6 +280,36 @@ export function InstanceProfileSection({
     setBusy(false)
   }
 
+  // Beside the switch when its field is drawn, else after the section's rows.
+  const statusLine = (
+    <p role="status" className="instance-server-switch-status">
+      {statusWithNames(
+        ended ? '' : status,
+        currentUnread || unnamedLeft,
+        names.reading,
+      )}
+    </p>
+  )
+  const alertLines = (
+    <>
+      {alert !== null && (
+        <p role="alert" className="instance-server-switch-alert">
+          {alert.text}
+        </p>
+      )}
+      {alert?.signIn && (
+        <button
+          id={`${fieldId}-sign-in`}
+          type="button"
+          className="secondary"
+          onClick={() => onSignIn(`${fieldId}-switch`)}
+        >
+          {t('session-sign-in')}
+        </button>
+      )}
+    </>
+  )
+
   return (
     <section className="instance-server-switch">
       <h2>{t('instance-profile-title')}</h2>
@@ -329,45 +359,25 @@ export function InstanceProfileSection({
             >
               {t('instance-profile-switch')}
             </button>
+            {running !== null && runsListed && shownChoice !== '' && (
+              <a href={instanceProfileHref(shownChoice)}>
+                {t('instance-profile-open')}
+              </a>
+            )}
           </div>
           <Hint
             id={`${fieldId}-hint`}
             text={t('instance-profile-switch-hint')}
             open
           />
-          {running !== null && runsListed && (
-            <p>
-              <a href={instanceProfileHref(running)}>
-                {t('instance-profile-open')}
-              </a>
-            </p>
-          )}
+          {statusLine}
+          {alertLines}
         </div>
       )}
       <NamesFailed unread={currentUnread || unnamedLeft} />
-      <p role="status" className="instance-server-switch-status">
-        {statusWithNames(
-          ended ? '' : status,
-          currentUnread || unnamedLeft,
-          names.reading,
-        )}
-      </p>
+      {!showSwitch && statusLine}
       <NotConvergedRows rows={unfit} nameOf={appNameOf} />
-      {alert !== null && (
-        <p role="alert" className="instance-server-switch-alert">
-          {alert.text}
-        </p>
-      )}
-      {alert?.signIn && (
-        <button
-          id={`${fieldId}-sign-in`}
-          type="button"
-          className="secondary"
-          onClick={() => onSignIn(`${fieldId}-switch`)}
-        >
-          {t('session-sign-in')}
-        </button>
-      )}
+      {!showSwitch && alertLines}
     </section>
   )
 }

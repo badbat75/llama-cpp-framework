@@ -208,3 +208,14 @@ test('93.10: a rule gives the table links a height of 24 px or more (2.5.8), as 
     'one rule sets min-height (or height) of at least 24px on a table link',
   ).toBeGreaterThan(0)
 })
+
+test('114 S114.4: table.used-by has margin-bottom var(--space-5) and max-width 42rem', () => {
+  const base = RULES.filter(
+    (r) =>
+      r.depth === 0 && sel(r).some((s) => s === 'table.used-by' || s === TABLE),
+  )
+  const decl = (name: string) =>
+    base.map((r) => norm(prop(r.body, name))).filter((v) => v !== '')
+  expect(decl('margin-bottom')).toContain('var(--space-5)')
+  expect(decl('max-width')).toContain('42rem')
+})

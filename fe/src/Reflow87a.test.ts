@@ -81,15 +81,18 @@ const MIN_640 = '(min-width: 640px)'
 const MAX_639 = '(max-width: 639.98px)'
 const TABLE = '.instance-profile-models'
 
-test('87.5 (amended by 90.12): from 640 px the in-cell copy is display none, and no rule hides the Placement column there', () => {
-  const copy = RULES_IN(MIN_640).filter((r) =>
-    sel(r).includes('.placement-inline'),
+test('87.5 (amended by 90.12 and 114 S114.3): the base rule hides the in-cell copy, no (min-width: 640px) block names it, and no rule hides the Placement column from 640 px', () => {
+  const base = RULES.filter(
+    (r) => r.depth === 0 && sel(r).includes('.placement-inline'),
   )
   expect(
-    copy.length,
-    'one rule inside @media (min-width: 640px) selects .placement-inline (brief 87.5 as 90.12 moves it: from 640 px the column is the one copy)',
-  ).toBe(1)
-  expect(norm(prop(copy[0].body, 'display'))).toBe('none')
+    base.map((r) => norm(prop(r.body, 'display'))).filter((d) => d !== ''),
+    'the base rule hides .placement-inline at every width',
+  ).toEqual(['none'])
+  expect(
+    RULES_IN(MIN_640).filter((r) => sel(r).includes('.placement-inline')),
+    'no (min-width: 640px) block selects .placement-inline',
+  ).toEqual([])
   const hides = RULES.filter(
     (r) =>
       sel(r).some(

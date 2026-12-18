@@ -1306,6 +1306,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   every width, the Per-layer table textarea included (brief 112, SA112.10), and the create
   form's Hugging Face choice **Search Hugging Face** after Show quants, each opening a wide Dialog; a
   choice there fills the field as the manual path would, with no second request.
+- **Switch field** (the instance's Profile in use and the instance profile's Server profile in use: briefs 90,
+  114): one control row `[select][Switch ...][Open this ...]`, the select at least `min(12rem, 100%)` wide (a
+  bare `12rem` beats `max-width: 100%` and scrolls sideways at 320 px and 200 % text), the button off until the
+  choice differs, the Open link leading to the shown choice; then the hint, then the status line, the alert
+  and Sign in inside the field, in the control column. The row wraps at 320 px.
 - **Section save** (one setting written on its own, outside a Save bar: the instance page's Address, the
   Network page's sections, brief 55): the section's field is a Field (a Default box where an empty line
   means the default the API gives); after its control, inside the field so the field grid puts them in

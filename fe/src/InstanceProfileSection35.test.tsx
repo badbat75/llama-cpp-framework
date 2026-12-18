@@ -177,8 +177,8 @@ async function expectSwitchRefused(
     within(s)
       .getByRole('link', { name: en('instance-profile-open') })
       .getAttribute('href'),
-    'the section keeps the profile it runs: its open link leads to it',
-  ).toBe('#/profiles/instance/default')
+    '114 S114.6: the select keeps the choice, so the open link leads to the shown profile',
+  ).toBe('#/profiles/instance/coder')
 }
 
 // ── 35 P.6: the instance profile switch's port refusals ──────────────────

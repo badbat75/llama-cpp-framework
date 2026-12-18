@@ -105,9 +105,20 @@ test('90.12: below 640 px the Model line shows, as a block in the first cell; fr
   const below = RULES_IN(MAX_FOLD).find((r) => sel(r).includes('.model-inline'))
   expect(below, 'a rule below 640 px selects .model-inline').toBeDefined()
   expect(norm(prop(below!.body, 'display'))).toBe('block')
-  const from = RULES_IN(MIN_640).find((r) => sel(r).includes('.model-inline'))
-  expect(from, 'a rule from 640 px selects .model-inline').toBeDefined()
-  expect(norm(prop(from!.body, 'display'))).toBe('none')
+  // 114 S114.3: the base rule hides the line, so exactly one of the two shows at every width.
+  const base = RULES.filter(
+    (r) => r.depth === 0 && sel(r).includes('.model-inline'),
+  )
+  expect(
+    base.map((r) => norm(prop(r.body, 'display'))).filter((d) => d !== ''),
+    'the base rule hides .model-inline (114 S114.3)',
+  ).toEqual(['none'])
+  expect(
+    RULES_IN(MIN_640).filter((r) =>
+      sel(r).some((s) => s.includes('.model-inline')),
+    ),
+    'no (min-width: 640px) block names .model-inline',
+  ).toEqual([])
 })
 
 test('90.12: below 640 px the Model and Placement th and td are display none, the Configuration column stays', () => {
@@ -154,11 +165,20 @@ test('90.12: the in-cell placement copy is shown below 640 px and hidden from it
   )
   expect(below, 'a rule below 640 px selects .placement-inline').toBeDefined()
   expect(norm(prop(below!.body, 'display'))).toBe('block')
-  const from = RULES_IN(MIN_640).find((r) =>
-    sel(r).includes('.placement-inline'),
+  // 114 S114.3: the base rule hides the line; no (min-width: 640px) block names it.
+  const base = RULES.filter(
+    (r) => r.depth === 0 && sel(r).includes('.placement-inline'),
   )
-  expect(from, 'a rule from 640 px selects .placement-inline').toBeDefined()
-  expect(norm(prop(from!.body, 'display'))).toBe('none')
+  expect(
+    base.map((r) => norm(prop(r.body, 'display'))).filter((d) => d !== ''),
+    'the base rule hides .placement-inline (114 S114.3)',
+  ).toEqual(['none'])
+  expect(
+    RULES_IN(MIN_640).filter((r) =>
+      sel(r).some((s) => s.includes('.placement-inline')),
+    ),
+    'no (min-width: 640px) block names .placement-inline',
+  ).toEqual([])
 })
 
 test('90.12: no rule of the Models table or its in-cell lines names 480 px any more (the fold moved to 640 px)', () => {

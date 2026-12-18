@@ -150,26 +150,14 @@ no longer fails under load (a longer bound, or a wait on the condition that prec
 ### 33. The instance page and the configurations table (user, 2026-12-16)
 
 Brief `fe/briefs/90-instance-page-and-configurations.md`, three slices in order:
-- 90f left (reviewer, 2026-12-16, low): a configuration whose own name is '' or missing while its original
-  is named shows a blank or name-unread row label with no names-failed line (`modelUnread` checks the
-  original only; the bff always sends the name and the add form refuses an empty one). Fix: treat a missing
-  own name as unread, with a pin. The 90.29 probe compares a constant 40 px, not the several-profile boxes.
-- Left after 93 (2026-12-16), minor: the pool read once and parsed once per model page is done (2026-12-18).
-  The 90.12 fold pair in fe/src/index.css (min-width 640 / max-width 639.98) leaves a
-  sub-pixel gap where both the column and the inline line show; 93 fixed its own pair by hiding the line in the
-  base rule (reviewer). Designer's advice: a bottom margin under `table.used-by` (the Expand all row hugs it),
-  and a narrower table at 1280 px (`width: auto` or a max width).
+- Done (2026-12-18): 90f (brief 114), the 90.12 fold pair, the Used by table's margin and width, and the pool read
+  once per model page. Left: the 90.29 probe compares a constant 40 px, not the several-profile boxes.
 - Known gap (reviewer, 90c, 2026-12-16): the stand-in's "current profile" refs (`serverNow` in
   InstanceProfilePage.tsx ServerSection, `runsNow` in InstanceProfileSection.tsx) are written in `useEffect`; a
   switch's 2xx landing between a commit and its passive flush would record the old profile. Narrow and not
   reproducible in jsdom; `useLayoutEffect` would close it. Take it with a test that can drive the window, or
   leave it.
-- 90e (designer, 90c review, coordinator's call): on the instance profile page, while a different server
-  profile is chosen, "Open this server profile" follows the chosen one; the switch's status line sits in the field
-  column; the Open link on the select's row after the button at wide widths (wraps at 320 px).
-- 90d (designer, 90a review, coordinator's call): on the instance page the status line after a switch sits
-  inside the field's column, under the hint and above the "Open" link; the select gets a minimum width
-  (about 12rem, keeping max-width 100%); a smaller gap between the hint and the link.
+- 90d and 90e done by brief 114 (2026-12-18).
 Later (designer, not planned yet): 90.22-90.25 (the server profile and count beside the select, section
 order, "Show log" on the state line, the "Save address" button under its controls).
 Later (designer, brief 89 review): at 320 px each instance profiles list row is three lines (name, server,
