@@ -3652,7 +3652,7 @@ killed when it runs over. The manager's lib suite went from 7 min 39 s to 4.1 s.
 A phase that fails intermittently alone is a timing defect of that phase, to be fixed in its own right.
 Isolation removes only the interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; GW6 to GW10 designed, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): GW1 to GW5 and GW4m built (bf02f17b to f3f33e59, 2026-12-03 to 12), enabled and running on this node since 2026-12-10; GQ1 to GQ5 and GQ7 built; the routing synopsis GS111 built 2026-12-18; GW6 to GW10 designed, not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -4283,7 +4283,7 @@ the instances. Rejected: no key on the loopback (any local account, and a proxy 
 - Token counts (`usage`'s and the `timings`' `_n` fields) are read only as JSON integers: a count written otherwise (`5.0`, `-3`, `1e30`) is absent, from the log as from the counters (decided 2026-12-12). Only the `*_ms` timings are read as floats, and one that is negative or not finite moves no counter (a counter only grows; a lying backend must not make one fall or print `inf`).
 - `/metrics` follows the order of the checks as every route: 503 before the first answer, then the key. `backend_up` has a series per `running` backend of the installed answer; `in_flight` one per backend that ever held a place, gone ones kept until the restart as the other series.
 
-### The routing synopsis for the web UI (GS111, `PLAN.md` step 39, user 2026-12-18): designed, not built
+### The routing synopsis for the web UI (GS111, `PLAN.md` step 39, user 2026-12-18): built 2026-12-18 (GS111g1 and GS111g2 9c45c537, GS111b1 f75b74a9, GS111a 45a73599, GS111b 2b924a35)
 
 The user (2026-12-18): Settings > Gateway shows each path the gateway offers, the models on it and the instances that
 serve them, "in near real time" (`fe/briefs/111-gateway-synopsis.md`, `111b-gateway-synopsis-live.md`). The user was
@@ -4389,7 +4389,7 @@ compromised bff learns nothing the manager's open reads do not give it. A compro
 synopsis, which is less than the misrouting it can already do. The gateway down, stopping or not yet answered:
 503, the page keeps the last list and its stale line (GS111.18).
 
-**Slices (each test first, in order).**
+**Slices (each test first, in order): all built 2026-12-18, the commits in the heading.**
 - **GS111g1, the table's synopsis** (`pai-core`, `pai-gateway`, `pai-manager` for the prefix move): `row_name` and
   `row_of`; `Shared::synopsis()` answering the JSON above. Done when unit tests show: `not-ready` before the first
   answer; a running row up and listing the name is `listed` and `routed` and the name is `available`; the same row up
@@ -4419,7 +4419,7 @@ synopsis, which is less than the misrouting it can already do. The gateway down,
 | Gateway to a backend | The address the source gave | A lying server sees prompts, never a key; on another node's wire, prompts in clear until step 14 decides | 502 |
 | Gateway to the manager | Its OS account (`is_gateway`) | A compromised gateway: read hashes, addresses, prompts in flight; ask for marked instances, decided by the manager; no administrator right, no other call | `NotAuthorized`; no first answer: 503 |
 | Gateway to the director (step 14) | mTLS, the gateway's own certificate | The same; the director can send clients' prompts anywhere, as it governs the nodes | handshake refused |
-| bff to the gateway's admin socket (GS111, designed) | `SO_PEERCRED`: the peer's uid is `private-ai-bff`'s, not root | Another local account: a connect closed with no frame. A compromised bff: the names, states and health the instance list already shows. A compromised gateway: a false synopsis (it can misroute anyway) | the peer closed; an unknown bff uid refuses every peer; no answer from the source yet is `not-ready` |
+| bff to the gateway's admin socket (GS111) | `SO_PEERCRED`: the peer's uid is `private-ai-bff`'s, not root | Another local account: a connect closed with no frame. A compromised bff: the names, states and health the instance list already shows. A compromised gateway: a false synopsis (it can misroute anyway) | the peer closed; an unknown bff uid refuses every peer; no answer from the source yet is `not-ready` |
 | Administrator to keys | The session or polkit / the pipe token, group `pai` | Create keys, recorded with their name | refused, recorded |
 | Client to an instance's own port | **Nobody** (the user's decision) | Everything: the gateway is a gate only for instances on `127.0.0.1`, or behind a firewall for other nodes | no |
 
@@ -5946,7 +5946,7 @@ five checks and the locked-read race (4); `configure`, no new permission (5). If
 instance" rather than "listed by another profile", the mark's data source would change (the instances' running state);
 the 2026-12-15 ruling leaves the listing reading untouched (the marks stay, only the flag goes).
 
-## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit); the rename of a Shadow (user, 2026-12-16) designed, not built; switching a Shadow off (user, 2026-12-16) designed, not built
+## Shadows: a model profile is a template, each instance profile entry is a Shadow of it (user, 2026-12-15): built (afe791fd, 2026-12-16; all five slices in one commit; the start's guard after a failed step, 3454f411); the rename of a Shadow (user, 2026-12-16) built (34a 789b6612, 34b 9b13ab90, 34c f6a39c00); switching a Shadow off (user, 2026-12-16) built (35a to 35d, PROTOCOL 16)
 
 This record REPLACES the earlier "Variants" design of the same day (the `[<p>/<m>#<v>]` key, `AddInstanceProfileVariant`, the
 default entry that stayed `[<p>/<m>]`). The user's second ruling (2026-12-15), not to reopen: a model profile holds the
@@ -6012,7 +6012,7 @@ OTHER entries: "Renaming a Shadow" below): the model id charset (`checks::model_
 `checks.rs:749`, what a client may type; refusal `invalid-model-profile-id`, an empty name included), and unique, ignoring
 case, among the names THIS instance profile already answers to (`profile_ids::check_names_unique`, key `profile-name-taken`):
 as built, the `display-name` of every entry, every entry id and every original (`same-as`) the profile holds
-(`profile_shadow_names`, `crates/manager/src/manager/service.rs:9901`, build decision 2026-12-16), so a name never collides
+(`profile_shadow_names`, `crates/manager/src/manager/service.rs:11486`, build decision 2026-12-16), so a name never collides
 with an argument the entry resolution below also accepts. One instance profile is rendered by every instance that runs it, so
 uniqueness per instance profile is exactly uniqueness within one render, which is the only place a collision matters to
 llama-server (two `[name]` sections in one `models@<id>.ini`). Across instance profiles a name may repeat: two instances already
@@ -6029,15 +6029,15 @@ refuses an unknown key; an entry with no `same-as` serves nothing, whatever the 
 
 **Resolving a Shadow, one place.** `pai_core::instance_profiles` gains `Entry.same_as: Option<String>` and `Entry.name:
 Option<String>` read by `parse`, and one function `shadows_of(profiles_text, original) -> Vec<(profile, id)>`; the manager's
-delete refusal is built on the same reading (`shadows_of_model` and `shadow_holders`, `service.rs:9925`, `:8642`).
+delete refusal is built on the same reading (`shadows_of_model` and `shadow_holders`, `service.rs:11516`, `:9933`).
 **An entry argument** (build decision 2026-12-16) resolves by one function, `instance_profiles::resolve_entry`
-(`crates/core/src/instance_profiles.rs:74`): first an entry id of the profile (the Shadow id, any letter case); else every
+(`crates/core/src/instance_profiles.rs:80`): first an entry id of the profile (the Shadow id, any letter case); else every
 entry whose `display-name` or whose `same-as` equals the argument, taken together; one hit is that entry, several are the
 keyed refusal `instance-profile-model-several` (args: the Shadow ids, file order; 409 in the bff), none is
 `no-instance-profile-model`. Where it runs: in the manager for `RemoveInstanceProfileModel` and for the add's source entry
-(`service.rs:4613`, `:4536`); in the bff for the entry page and its save (`entry_id_of`, `crates/bff/src/instance_pool.rs:425`,
-the save then calls the manager with the resolved id); in `pai` for remove and placement (`crates/cli/src/cli.rs:3053`,
-`:3100`); in bench (`crates/app/src/bench/sweep.rs:1351`). `SetInstanceProfileModel` and the copy's carry list take exact
+(`service.rs:5210`, `:5132`); in the bff for the entry page and its save (`entry_id_of`, `crates/bff/src/instance_pool.rs:517`,
+the save then calls the manager with the resolved id); in `pai` for remove and placement (`crates/cli/src/cli.rs:3252`,
+`:3299`); in bench (`crates/app/src/bench/sweep.rs:1351`). `SetInstanceProfileModel` and the copy's carry list take exact
 entry ids in the manager (`service.rs:4706`, `:4115`), so a client that sends a name there gets
 `no-instance-profile-model`, never another entry's write. The gateway's map (`served_profiles`, `gateway.rs:264`) is built
 from the instance profile's entries (served name to `same-as`) instead of the pool's names, since a Shadow's name is in no pool
@@ -6084,27 +6084,32 @@ unknown fields, so the bump is for the record: local skew needs a broken install
 `model-profile-assigned`, now judged on Shadows: `entry_profile_owners` (`service.rs:8598`, rebuilt on `shadows_of`) lists the
 instance profiles holding an entry whose `same-as` is the id, and any one refuses the delete with `args` naming them; nothing
 is written. As built the args are `[<model profile label>, "<holder>, <holder>"]`, each holder
-`<instance profile label> (<Shadow name>)` in the pool's order (`shadow_holders`, `service.rs:8642`, used at `:3370`). To delete the original the user first removes every Shadow, that is removes each
+`<instance profile label> (<Shadow name>)` in the pool's order, the label alone for a hand-edited Shadow with no name
+(`shadow_holders`, `service.rs:9933`, used at `:3643`). To delete the original the user first removes every Shadow, that is removes each
 entry that cites it from its instance profile (`RemoveInstanceProfileModel`, unchanged: removing the entry IS deleting the Shadow,
 no second step, no orphan); once the last is gone the delete is allowed and removes the pool section only, one write. A running
 instance does not matter to the delete (the Shadows are gone by then; removing an entry while its instance runs is allowed today and
 answers the running list). The delete with files (`DeleteModelProfileWithFilesAs`) has the same refusal and deletes no file when it
 refuses. `GET /api/profiles/model/{id}` gains `shadows: [{profile, profileName, id, name}]` (additive; as built the field is
-absent when the model has no Shadow, `crates/bff/src/model_profiles.rs:1004`), so the page can say why delete is refused and
+absent when the model has no Shadow, `crates/bff/src/model_profiles.rs:1130`), so the page can say why delete is refused and
 link to each instance profile; no confirmation lists running instances.
 
 **The bff.** The routes stay keyed by a model id, which for an entry is the Shadow's: `GET|PUT|DELETE
-/api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:224`) unchanged in path, `{m}` the Shadow id (or
-any argument `resolve_entry` takes, above). As built (2026-12-16): `POST .../{p}/models` takes `{model, name?, fromProfile?,
-fromModel?}` (`model` the original; the source pair both or neither, a one-sided or non-string one 400
-`instance-profile-malformed`, `crates/bff/src/instance_pool.rs:760`) and answers 201 `{id, name, running, notConverged}`
-(`id` the Shadow's id, `name` the name it took). A missing `name` is NOT 400: it defaults to the original's served name with
-every character outside the model id charset replaced by `-` (`instance_profiles::default_shadow_name`,
-`crates/core/src/instance_profiles.rs:127`), then the first free of `<base>`, `<base>_cp01` to `<base>_cp99`, found by
-retrying the add on `profile-name-taken` (`pai_core::client::add_shadow_first_free`, `crates/core/src/client.rs:1732`):
-each try is one judged manager write, so a race is still decided by the manager. A present but blank name is 422. The entry
-page and the rows of `GET .../instance/{p}` gain `name` and `shadowOf: {id, name}`, `name` the original's served name read on
-the same connect (additive; the fe's guards ignore extras). `GET /api/profiles/instance` row `models` stays a list of ORIGINAL ids, each once
+/api/profiles/instance/{p}/models/{m}` (`crates/bff/src/instance_pool.rs:260`) unchanged in path, `{m}` the Shadow id (or
+any argument `resolve_entry` takes, above). As built (2026-12-16, read again 2026-12-18): `POST .../{p}/models` takes
+`{model, name?, fromProfile?, fromModel?}` (`model` the original; the source pair both or neither, a one-sided or
+non-string one 400 `instance-profile-malformed`, as is a `name` that is not a string; `add_model`,
+`crates/bff/src/instance_pool.rs:852`) and answers 201 `{id, name, running, notConverged}` (`id` the Shadow's id, `name`
+the name it took), plus `enabled` since 98d.B1 (a Strata configuration added while another is on arrives off; always
+`true` for llama.cpp). A missing `name` is NOT 400: it defaults to the original's served name with
+every character outside the model id charset replaced by `-` (`instance_profiles::default_shadow_name_of` and
+`default_shadow_name`, `crates/core/src/instance_profiles.rs:149`, `:133`), then the first free of `<base>`, `<base>_cp01`
+to `<base>_cp99`, found by retrying the add on `profile-name-taken` (`pai_core::client::add_shadow_first_free`,
+`crates/core/src/client.rs:1844`): each try is one judged manager write, so a race is still decided by the manager. A
+present but blank name is the manager's 422. The entry page and the rows of `GET .../instance/{p}` gain `name` and
+`shadowOf: {id, name}` (`shadow_fields`, `instance_pool.rs:530`), `shadowOf.name` the ORIGINAL's served name (its
+`display-name`, else its id: `profile_ids::display_name` through the manager's `ProfileNames`), read on the same connect
+(`put_original_name`, `:553`; `null` when that read gave no answer) (additive; the fe's guards ignore extras). `GET /api/profiles/instance` row `models` stays a list of ORIGINAL ids, each once
 (additive consumers keep their meaning). Keyed refusals on the existing `{key, args}` shape: `profile-name-taken` (409, field
 `name`), `invalid-model-profile-id` (422, field `name`), `no-model-profile-named` (404), `no-instance-profile-model`,
 `instance-profile-model-several` (409, args the Shadow ids). The model profile routes, list and tags do not change: no Shadow
@@ -6146,7 +6151,9 @@ order with `same-as` and the name keys left out (`assign.rs:252`); the gateway m
 transports under `Action::Tune` (`service.rs:4500`, `pipe.rs:535`, `dbus.rs:1947`), the two old adds gone, PROTOCOL 15
 (`pipe.rs:95`); the name judged against the charset before it reaches `set_key`, so no caller text builds a line unjudged.
 
-Not met, and it matters (data, fail-closed): the start step converts and PRUNES even when the steps it must follow failed.
+Not met at afe791fd, fixed in 3454f411 (2026-12-16: the step runs only after a clean `migrate_model` and re-key, and
+writes nothing for a `models.ini` with no section, `migrate_shadows`, `service.rs:7335`, `:7360`), and it mattered (data,
+fail-closed): the start step converted and PRUNED even when the steps it must follow failed.
 `migrate_shadows` (`service.rs:6297`, `:6318`) runs whatever `migrate_model` reported and whatever `rekey_profiles` answered;
 only the render after it is gated (`:6305`). The design put it after those steps "so `same-as` takes final ids", and its
 prune assumes the pool is final. Two cases drop entries for good: `models.ini` absent (`read_models_pool` reads NotFound as
@@ -6191,7 +6198,7 @@ harmless: the render and the gateway map serve a Shadow with no `display-name` u
 4. **web UI** (designer's brief first, replacing briefs 82, 84 and 85's parts). Check: the brief's tests and the UX check.
 5. **docs.** The contract, README, guides, the Duplicate text. Check: docs build.
 
-### Renaming a Shadow (user, 2026-12-16): designed, not built
+### Renaming a Shadow (user, 2026-12-16): built (34a 789b6612 manager, 34b 9b13ab90 bff, 34c f6a39c00 web UI; the rename's confirm restarting the instances that serve it, brief 110, 45a73599)
 
 The user's ruling (2026-12-16, replacing "locked afterwards, no rename" of 2026-12-15): a Shadow's name (`display-name` in its
 entry `[<p>/<s>]`) can be changed after creation; its `same-as` stays fixed. What stands today (read in the code on
@@ -6437,7 +6444,7 @@ first free `_cpNN`; a new name may equal no entry id, original id or display nam
 by `resolve_entry` (Shadow id, then display-name and `same-as` matches together, several refused); `shadowOf` is `{id, name}`,
 `shadows` absent when none.
 
-## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day, not built
+## Strata as the second engine (`PLAN.md` steps 13c and 11, R8 and R12; user 2026-11-17, 2026-11-24, 2026-12-16): designed 2026-12-16, four choices decided by the user the same day; S0 to S9 built on Linux 2026-12-16 and 17 (S1 163913b2 to S8c b6b4b1dc, the :8580 switch S9 closed in 6f5a20fc), OOM1 4e0f5684; S10 (Windows) and S11 (the archive) not built, `PLAN.md` step 38
 
 The user's ask (2026-12-16): "start working to bring in the Strata engine: build, services, packages and configuration
 management". Already decided by the user, not reopened here (`PLAN.md` 13c): the manager writes and launches Strata's own run
@@ -6503,7 +6510,7 @@ it serves :8580 with a key, through a `PROFILE` run config that names a `q4_lite
  strata@<id>.service: pai-manager run-instance strata <id>   (as private-ai: renders /run/strata-<id>/run@<id>.json, then)
      └─ exec /opt/strata/<backend>/bin/strata serve --profile /run/strata-<id>/run@<id>.json --host <h> --port <p>
              --offline --shutdown-timeout <s>
-            └─ the engine process (exe from the render: engine/strata or shapes/<shape>/engine/<package>/strata)
+            └─ the engine process (exe from the render: engine/strata or shapes/<shape>/engine/<package>/<shape's engine file>)
 ```
 
 ### (1) The engine in the manager: a closed enum, not a plug-in
@@ -6601,8 +6608,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
 - **The render** `run@<id>.json`: the server profile's keys, the record's address, then the one Shadow switched on with its
   original's keys, mapped to the run config: flags into `args` in a fixed order, the rest into their JSON keys; `model_name`
   the Shadow's `display-name`; `exe` resolved to `/opt/strata/<backend>/engine/strata` or, for a shape, the one
-  `shapes/<shape>/engine/<package>/strata` of the installed backend package (none or several found: a keyed refusal at the
-  render); `cwd` to the package's `terminal/current` resolved to its version folder at render time; `backend` the server
+  `shapes/<shape>/engine/<package>/<engine file>` of the installed backend package (none or several found: a keyed refusal at the
+  render; the engine file per shape: "The shape engines" below); `cwd` to the package's `terminal/current` resolved to its version folder at render time; `backend` the server
   profile's; `log` the instance's engine log (below); no `api_key`. **Its bytes never depend on a JSON map's key order**
   (`serde_json`'s `preserve_order` differs per build here): the render writes the keys in one fixed order, pinned by a golden
   test. An instance profile with no Shadow switched on renders nothing and the launch refuses with `instance-no-model-profiles`, as today.
@@ -6639,7 +6646,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
      `gpu` (comma list of card indices) -> the number list `gpu` plus `gpus_asked: true`; `layer-split` -> the string
      `layer_split`; `Parallel` and `replicas` -> numbers.
   5. **Tokenizer**: the model profile's `tokenizer`, else `<pack>/tokenizer` (strata-start `build`); `pack` and `native` are
-     required, as strata-start's `PACK` and `GGUF`.
+     required, as strata-start's `PACK` and `GGUF` (since SH2a `pack` only for `default` and `q4_lite`: "The shape
+     engines" below).
   6. **Value refusals** (each `Refusal` key, its values): a key with a fixed word set, `not-one-of` (key, value, the set):
      `Backend` (hip, cuda), `shape` (default, q4_lite, hy4, inkling2), `vision` (off, cpu, gpu), `AnswerRoom` and
      `ReasoningCloseRetry` (on, off), `mmap-experts` (true, false); `split-engine` `auto` or `on`:
@@ -6661,6 +6669,38 @@ package ships no default instance: a Strata instance needs a model, which no pac
      command line as `--shutdown-timeout`, never in the render (a `serve` flag, `server.py:9942`; the run config has no
      such key); the unit's `TimeoutStopSec=330` still covers the 300 maximum. `open_browser: false` always (strata-start;
      the server opens a browser only with `--open`, which `run-instance` never passes, `server.py:10566`).
+- **The shape engines** (SH1 9658154c, SH2a 2696c041, 2026-12-18; `crates/core/src/strata_cfg.rs`). Each shape runs its
+  own program, which takes its own flags; the flag lists below were read from each program's usage text (`strings -n 6`
+  of the 0.1.83 hip package under `/opt/strata/hip/shapes/<shape>/engine/<package>/`, 2026-12-18), not from a start.
+
+  | `shape` | Engine file (`engine_file`) | Folder (`engine_folder`) | Engine-flag keys (`shape_flags`) | `kv` values (`shape_kv`) | Required model keys |
+  | --- | --- | --- | --- | --- | --- |
+  | `default` | `strata` | `<backend>/engine/` | all of `FLAGS`, `FLAGS_AFTER`, `FLAGS_LAST`, `--mmap-experts`, `--vision` | `fp16`, `int8`, `q4_0`, `k8v4` | `pack`, `native` |
+  | `q4_lite` | `strata` | `shapes/q4_lite/engine/<package>/` | as `default` | as `default`, plus `fp8` | `pack`, `native` |
+  | `hy4` | `strata-hy4` | `shapes/hy4/engine/<package>/` | `native`, `max-context`, `kv` | `fp16`, `q8`, `auto` | `native`, `tokenizer` |
+  | `inkling2` | `strata-inkling` | `shapes/inkling2/engine/<package>/` | `native`, `max-context`, `kv`, `vram-reserve-mib` | `auto`, `fp16`, `fp8` | `native`, `tokenizer` |
+
+  - **Folder.** A shape's folder is the ONE subfolder of `shapes/<shape>/engine/` that holds the shape's engine file; none or
+    several is `strata-shape-engine` (shape, backend). Before SH1 the rule looked for `strata` in every shape, so `hy4` and
+    `inkling2` were always refused. The same names are xtask's `shape_exe` and `strata_prepare`'s component ids.
+  - **Flags.** Only a key that would emit an engine flag is judged against the shape's list (`emits_flag`: `mmap-experts`
+    only when `true`, `expert-profile-learn` only when `on`, `vision` only when not `off`), so a switched-off form is
+    accepted; sampling, `arch`, `tokenizer`, `mmproj`, `reasoning-effort` and the run config keys (`gpu`, `layer-split`,
+    `replicas`) are not engine flags and are not judged by shape. A key the shape does not take is
+    `strata-shape-key` (key, shape); a `kv` value it does not take, `strata-kv-value` (value, shape). Refused, never dropped
+    silently (coordinator's call overnight 2026-12-18, for the user to review).
+  - **Where it is judged.** At a Strata model profile's create (`judge_strata_model_profile`,
+    `crates/manager/src/manager/service.rs:4622`, `check_model_profile` at `:4640`), at every write of Strata's pool for the
+    sections that changed (`models_file`, `strata_cfg.rs:897`), and at the render over the model profile and the Shadow
+    together (`render_run`, `strata_cfg.rs:638`). A configuration's save (`entry_values`, `strata_cfg.rs:917`) does not
+    know the model's shape, so a Shadow key or `kv` the shape does not take is refused at the start, not at the save
+    (known limit, `PLAN.md` 13c, SH2c).
+  - **Render.** `pack` is not sent when the shape has its own list (`hy4`, `inkling2`), which then needs `tokenizer`
+    (`strata-model-key-missing`); `q4_lite` with no `arch` writes `arch = qwen4exp_q4_lite` into the run config (serve
+    treats a q4_lite native as Flash-Next otherwise, `PLAN.md` 13c SH2). `vision` is refused on `hy4` and `inkling2`
+    (not in their lists) until SH2b gives them `--vision <shard>.strata` from `mmproj`.
+  - Unverified until a start of either shape: which tokenizer serve reads for `hy4` and `inkling2`, and whether `hy4`
+    needs `--engram` (`PLAN.md` 13c).
 - **Model files.** A Strata model is a pack, an MTP runtime and an expert profile beside its GGUF files, which Strata's own
   setup prepares (`strata scan`, `strata downloads`, `strata install`); the framework's Hugging Face download does not. In
   the first milestone the administrator prepares them in the node's models folder (a subfolder per model, written as a `pai`
@@ -6976,7 +7016,9 @@ strata-framework builds none).
   The switch (S9, the user's go-ahead): import its conf into the manager's files (S8), stop and disable `strata.service`,
   enable and start the instance on :8580; rollback: stop the instance, start `strata.service`. Removing `strata-framework-hip`
   and the hand-written unit comes after, again on the user's word. Both engines on one node's GPUs at once is the user's
-  placement choice, as today (VRAM, strata-framework findings), not a rule of this design.
+  placement choice, as today (VRAM, strata-framework findings), not a rule of this design. Done 2026-12-17 (6f5a20fc): the
+  import made instance `0f902a3d` (localhost, a drawn port), enabled at boot, and :8580 reaches it; `strata.service` and
+  `strata-framework-hip` are still installed until S11.
 - **The strata-framework repo is archived whole, and its findings move into this repo** (user, 2026-12-16, against the
   recommendation to keep the repo for its findings). What it holds (`git ls-files`, read 2026-12-16): the 00 to 04 scripts,
   `common.*`, `installer/`, bats tests, `package_engine_wrap.py`, `docs/architecture.md` (498 lines), `docs/findings.md` (1568)
@@ -7004,7 +7046,7 @@ strata-framework builds none).
     README pointing here) waits for the switch (S9): until then the live `strata-framework-hip` is upgraded only by that
     repo's 03 and 04 scripts, the one path that keeps the running service's `strata-start`.
 
-### (7) Strata's model files: scan, prepare, download (S8d; user 2026-12-16, designed 2026-12-16; S8d1 and S8d2 built, 2949daf8; S8d3 to S8d8 not built)
+### (7) Strata's model files: scan, prepare, download (S8d; user 2026-12-16, designed 2026-12-16; S8d1 to S8d6 and S8d8 built 2026-12-17, 6b2e429d to 75b8e528; S8d7, the real prepare on the node, not run)
 
 The user's ask (2026-12-16): the framework fetches and prepares what a Strata model needs, before the :8580 switch (S9),
 with progress in the web UI like llama.cpp's downloads; and, the same day, "maybe these steps should run when you assign a
@@ -7343,7 +7385,7 @@ nothing. Strata's own `strata downloads` queue is never used, so no Strata downl
 3. **Download source**: Hugging Face only (the coordinator): decision 5.
 4. **Proxy**: none; the node reaches `huggingface.co` directly (the coordinator): decision 10.
 
-### (8) The manager writes Strata's pools (S7m; designed 2026-12-16, not built)
+### (8) The manager writes Strata's pools (S7m; designed 2026-12-16, built 2026-12-16 and 17: S7m1 29de1b26 to S7m6 b450bfd0)
 
 The ask: the web UI briefs 98b to 98d (2e2a3343) and S8d3 need the manager to read and write Strata's server profiles,
 model profile pool, instance profiles and Shadows ("configurations") with S5's checks, and `PLAN.md` puts it before
@@ -7561,7 +7603,7 @@ binary (`/opt/strata/hip/engine/strata`, `BUILD.json` version 0.1.83, package `s
   (`serve/server.py:4190`). The brief's hint holds; add "0 turns it off." to the size and "default = 4." to the slots.
 - **`split-engine` left out of the form**: agreed (decision 7): one value, nothing to choose; the key stays in S5's list.
 
-### (9) Import of a `strata.conf` (S8; designed 2026-12-17, not built)
+### (9) Import of a `strata.conf` (S8; designed 2026-12-17, built 2026-12-17: S8a 5bb64f4f, S8b b0df7edb, S8c b6b4b1dc; run on this node at the S9 switch)
 
 The ask (slice 8): `pai strata import <conf>` turns the conf of the hand-made Strata and the `PROFILE` run config it names
 into a Strata server profile, model profile, instance profile with its one Shadow, and instance, so S9 (the switch, a
@@ -7857,7 +7899,7 @@ stopped one does not).
   13f applied-address rule yet" goes. With it, optionally, the `O_NOFOLLOW` read for both engines: an `applied` that is
   a symbolic link answers the record's address.
 
-### (11) Brief 109 decisions: a Strata entry's model facts and card numbers (designed 2026-12-18, not built)
+### (11) Brief 109 decisions: a Strata entry's model facts and card numbers (designed 2026-12-18, built 2026-12-18: SG1 5afdc1ec, SG2 2b924a35)
 
 Brief 109 (`fe/briefs/109-strata-gpu-split.md`, user 2026-12-17) turns a Strata Shadow's `gpu`, `layer-split` and
 `expert-cache` into checkboxes and sliders. The page needs two things the backend does not give today; the user asked us
@@ -7988,9 +8030,13 @@ and this node's real Strata model profile `5e1a6831` (its `native` header only).
    repo for its findings): section (6), slices S0 and S11.
 
 systemd-oomd is decided (2026-12-17, section (3): `ManagedOOMPreference=avoid` on both engines' instance units, slice
-OOM1). Still open: the switch of :8580 (S9, the user decides when).
+OOM1). The switch of :8580 (S9) was made on the user's go-ahead of 2026-12-17.
 
 ### Slices (each test first, each leaves a working install; S0 to S8 run nothing on the GPUs)
+
+State (2026-12-18): S0 to S9 built and the switch made (the commits in this part's heading and its sections' headings);
+S8d7 not run; S10 and S11 moved to `PLAN.md` step 38. The shape engines' follow-ups SH1 and SH2a are built (section (2),
+"The shape engines"); SH2b and SH2c are open in `PLAN.md` 13c.
 
 0. **S0 the findings move in** (independent of every other slice). First the `engine` page type in `tools/site/` (its
    required sections, the front matter `engine: strata`; tester then coder, `cargo run -p docs-site -- --check`), then the
@@ -8053,7 +8099,7 @@ OOM1). Still open: the switch of :8580 (S9, the user decides when).
 
 1. systemd-oomd: decided by the architect 2026-12-17 (section (3), slice OOM1): `avoid` on both engines' instance units
    only. The user may still choose `omit` or the framework's services too.
-2. The switch of :8580: when (S9). Through the import (S8, section (9)), decided by the user's 2026-12-17 brief.
+2. The switch of :8580 (S9): done 2026-12-17 through the import (S8, section (9)), on the user's go-ahead.
 3. (S8d's four questions were answered on 2026-12-16: section (7), "Decided (S8d, 2026-12-16)".)
 4. Section (8), decided overnight 2026-12-16, for review: (a) a Strata configuration added while another is on arrives
    switched off, one added with none on arrives on, the prepare job included (recommended; the alternative refuses the

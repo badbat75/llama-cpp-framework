@@ -156,10 +156,6 @@ It changes a pinned text and the form's behaviour, so it waits the user's ruling
 ### 31. Shadows, what is left (user, 2026-12-15)
 
 Built and deployed (step 31 commit): every instance profile entry is a Shadow of a model profile. Left:
-- ARCHITECTURE.md "Shadows": mark built, and align with the code: the POST body is `{model, name?,
-  fromProfile?, fromModel?}` answering 201 `{id, name, running, notConverged}`; the delete refusal names
-  `<instance profile label> (<Shadow name>)`; a Shadow name may equal no entry id, no original id and no
-  other display name of its profile; `shadowOf.name` is the original's served name (architect).
 - Stale text: the `delete_model_profile` doc comment (service.rs ~3326); the dead key
   `instance-profile-model-listed` (cli.toml, checks.rs); `model-profile-assigned` says "instances" where
   its args are instance profiles with Shadow names.
@@ -711,9 +707,15 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   - SH2c (web UI, brief first): the configuration and model profile pages offer only the shape's keys and its `kv`
     values (on HIP inkling2's launcher allows fp16 and fp8 only).
   - Unverified until a start: which tokenizer serve reads for hy4 and inkling2; whether hy4 needs `--engram`.
+  - SH2d: `strata import` (`strata_import.rs` `shape_of_exe` ~196-202) accepts a path `exe` only ending in
+    `.../shapes/<shape>/engine/<package>/strata`, so a conf naming `strata-hy4` or `strata-inkling` is refused with
+    `strata-import-exe` (architect, 2026-12-18); follow `engine_file`.
   - Known limit of SH2a: a configuration's save (`strata_cfg.rs` `entry_values`) cannot see the model's shape, so a
     configuration key or `kv` the shape does not take is refused at the start (render), not at the save; SH2c's page
     offers only the shape's keys, which closes it for the web UI.
+
+- DM1 (architect, 2026-12-18): DATA-MODEL.md describes the code at 3454f411; a pass for the Strata files, ids and
+  job folders of S6 to S9, S7m, S8d and SH (architect slice).
 
 **13d. Hardware monitoring, metrics and log consultation** (user, 2026-11-21): the live view and history
 chart of the node's hardware and the log screen are built in part (the node page, the node history, the
