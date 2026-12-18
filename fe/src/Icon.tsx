@@ -12,6 +12,7 @@ import { type ReactNode } from 'react'
 export type IconName =
   | 'house'
   | 'layers'
+  | 'mountain'
   | 'menu'
   | 'moon'
   | 'log-out'
@@ -86,6 +87,7 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
     </>
   ),
+  mountain: <path d="m8 3 4 8 5-5 5 15H2L8 3z" />,
   menu: (
     <>
       <path d="M4 5h16" />

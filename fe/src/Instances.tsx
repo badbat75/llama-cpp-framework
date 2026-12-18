@@ -26,7 +26,13 @@ import { Icon } from './Icon.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { reasonOf, type Reason } from './unfit.ts'
 import { instanceHref } from './route.ts'
-import { engineLabel, engineName, LLAMA, useEngines } from './engines.ts'
+import {
+  engineLabel,
+  engineName,
+  LLAMA,
+  STRATA,
+  useEngines,
+} from './engines.ts'
 import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import {
@@ -894,6 +900,7 @@ function Tile({
       )}
       {engines && (
         <p className="tile-engine">
+          {engine === STRATA && <Icon name="mountain" />}
           {t('instance-engine', engineName(engine))}
         </p>
       )}

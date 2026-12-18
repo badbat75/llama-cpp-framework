@@ -196,6 +196,8 @@ test('90.12: no rule of the Models table or its in-cell lines names 480 px any m
   expect(at480.map((r) => r.flat)).toEqual([
     // The first column's anywhere below 480 px (85.12) is not part of the fold.
     `${TABLE} th:first-child, ${TABLE} td:first-child`,
+    // The stacked row buttons below 480 px (115 CT115.1) are not part of the fold.
+    `${TABLE} td:last-child > button.ot-another`,
   ])
 })
 

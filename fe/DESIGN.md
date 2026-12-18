@@ -329,7 +329,8 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
   text, at `--space-2` from them. In the shell: Menu (`menu`), the theme button (`moon`, kept at
   1.25rem by `.theme-switch svg`), Sign in (`log-in`), Sign out (`log-out`), the nav's Overview
   (`house`), Model profiles (`layers`), Logs (`scroll-text`, brief 71), About (`info`, brief 13), the host's link
-  (`computer`, brief 34) and every instance link (`box`, brief 20). The icon
+  (`computer`, brief 34) and every instance link (`box`, brief 20); on the Overview a Strata instance's tile starts its
+  engine line with `mountain`, before the words "Strata instance" (brief 115). The icon
   hosts are `.menu-button` (a class: an id would outweigh the wide screen's hide rule) and
   `.session button` as `inline-flex`; a nav entry with an icon wraps its label whole under the icon
   rather than mid-word (`:has(> .icon)`, brief 08 H8a.5). Measured 2026-11-19: 21.3 px beside the
@@ -858,6 +859,8 @@ Each is one React component, reused by every page.
     so the one way to grow the list reads as a control even after an empty-list line.
   - The focus ring is the shared one. Under forced colours the icon is `ButtonText` and the outline
     `ButtonBorder`.
+  - Below 480 px a table row's two icon buttons stack in their cell (the copy above the minus,
+    `--space-2` apart, right-aligned, Tab order unchanged), so the name column gets the width (brief 115).
   - Icon buttons (`.ot-add`: a list's add, a row's delete, the tensor rule add, the name pencil)
     are round (`--radius-pill`), 2.5rem (40 px, so the icon stays inside at 200 % text, brief 28 V2f.6), outlined `--control` on `--bg`, `--surface` on hover
     (brief 22, 22 D4.21).
@@ -1170,7 +1173,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   `form` named by its heading: the fields, Create (primary) and Cancel, a status line and the alert
   place. Opening moves the focus to the first field; Cancel or the opener closes it, clears it and puts
   the focus on the opener. An in-place form that Escape closes shows a visible Cancel in every state,
-  a Cancel-only `.save-actions` row where it has nothing else to do (brief 112, SA112.1). A create that succeeds reads the names, then goes to the new thing's page
+  a Cancel-only `.save-actions` row where it has nothing else to do (brief 112, SA112.1). A form that opens
+  below the fold is scrolled into view (`scrollIntoView({ block: 'nearest' })`, once, at the open), the focus
+  staying where its pattern puts it (brief 115: the instance profile's Add a model profile, its focus on the `+`). A create that succeeds reads the names, then goes to the new thing's page
   (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
   A create whose answer is a secret (an API key, brief 61) does not go to a page: its 201 opens
   **Shown once** in the form's place, and every other answer but a sign-out reads the list again.

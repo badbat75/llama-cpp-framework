@@ -1630,6 +1630,13 @@ table.used-by {
   font-size: var(--fs-md);
 }
 
+/* The Strata mark beside the engine words (brief 115, CT115.5). */
+.tile-engine:has(> .icon) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* The reason a failed instance gives (brief 67 SF.3, SF.11): right under the
    head row, in the body colour. The engine's line is data with no break
    point, so it breaks anywhere and keeps the tile's width at 0, with no
@@ -3533,11 +3540,20 @@ ul.plain {
 }
 
 /* Add another Shadow of a row (brief 88, 88.12): the box beside the − in the
-   actions cell, `--space-2` apart, with no list margin above it, so the pair stays
-   on one line at 320 px as the cell is nowrap. */
+   actions cell, `--space-2` apart, with no list margin above it, so the pair sits
+   side by side from 480 px as the cell is nowrap. Below 480 px (brief 115,
+   CT115.1) the copy button is a block and the pair stacks, right-aligned, which
+   gives the name column the width. The block sits after the base rule. */
 .instance-profile-models .ot-add.ot-another {
   margin-top: 0;
   margin-inline-end: var(--space-2);
+}
+
+@media (max-width: 479px) {
+  .instance-profile-models td:last-child > button.ot-another {
+    display: flex;
+    margin: 0 0 var(--space-2) auto;
+  }
 }
 
 /* The heading of the Add another Shadow form (brief 88, 88.17): the same wrap

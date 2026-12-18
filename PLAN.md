@@ -106,16 +106,15 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
-### 37. The designer's advice from briefs 102 to 104, what is left (designer, 2026-12-17)
+### 37. Forms opened in place scroll into view (user, 2026-12-18)
 
-(1) and (2) done by brief 112 (coordinator's overnight ruling, 2026-12-18). The user ruled both left items in
-(2026-12-18), with step 31's "Add form under the table", one brief: (3) at 320 px a configuration's Placement GPU
-ids keep to one line and the configurations' name column is wider; (4) a Strata mark beside the engine word on the
-Overview's Strata instance tiles; (5) on long pages the "Add a model profile" form opens right under the table.
-Brief 115 (fe/briefs/115-small-layout.md) builds them; the designer found (5) already under the table but opened
-out of view, so it scrolls the form into view. Then (user, 2026-12-18) the same for every form that opens in
-place at the end of a long page: New server profile, New instance profile, New model profile, the row's Add
-another Shadow; focus stays on the button that opened it (83.1), a small brief of its own after 115.
+The designer's advice from briefs 102 to 104 is built (briefs 112 and 115). Left: every form that opens in place at
+the end of a long page scrolls into view at its open, as brief 115 does for the configuration's "Add a model
+profile" form (user, 2026-12-18): New server profile, New instance profile, New model profile, the row's Add
+another Shadow; focus stays on the button that opened it (83.1); `scroll-margin-bottom: var(--space-5)` so the
+buttons do not sit on the window's edge (designer, brief 115 review); one shared helper instead of a copied
+selector (reviewer, brief 115). A small brief of its own; fe/DESIGN.md "Create form in place" then drops its
+"for now".
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 

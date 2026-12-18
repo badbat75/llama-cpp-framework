@@ -2209,7 +2209,7 @@ const STATES = [
     name: 'instance-profile-placement-long',
     set: 'session=admin&placement=long',
     hash: '#/profiles/instance/coder',
-    probe: ['instance-profile-models-narrow', 'placement-stacked', 'placement-long'],
+    probe: ['instance-profile-models-narrow', 'placement-stacked', 'placement-long', 'configurations-actions-stacked'],
     expect: [
       {
         selector: 'main table.instance-profile-models tbody tr td:first-child',
@@ -2250,6 +2250,19 @@ const STATES = [
         click: 'main form button.primary',
         then: `main form:has-text("${S['field-error-choose']}")`,
       },
+    ],
+  },
+  {
+    // Brief 115 (CT115.6): the + of a long Configurations table opens its form in view.
+    name: 'instance-profile-add-long',
+    set: 'session=admin&placement=long',
+    hash: '#/profiles/instance/coder',
+    probe: 'add-form-in-view',
+    expect: [
+      { selector: IP_ADD, message: 'the section has its add (CT115.6)' },
+    ],
+    opens: [
+      { click: IP_ADD, then: 'main form select' },
     ],
   },
   {
@@ -4412,6 +4425,7 @@ const STATES = [
     // Brief 102 (section 7.3 state 3): the tiles of the list with the Strata row
     // last: four tiles, Strata named in the fourth, llama.cpp in the first.
     name: 'instances-strata-tiles',
+    probe: 'strata-tile-mark',
     set: 'session=admin&engines=two&list=many',
     hash: '#/',
     expect: [
@@ -4424,6 +4438,7 @@ const STATES = [
     // Brief 102 (section 7.3 state 4): a realistic pair, llama.cpp default and
     // the Strata row 0f902a3d at :8580 (stub list=strata): two tiles, Strata second.
     name: 'instances-strata-pair',
+    probe: 'strata-tile-mark',
     set: 'session=admin&engines=two&list=strata',
     hash: '#/',
     expect: [
@@ -10031,8 +10046,135 @@ async function defaultWordsFit(page, width) {
   }, [width, S['field-default'], words])
 }
 
+/** Brief 115 (CT115.1 to CT115.3): the actions cell of the Configurations table. Below 480 px
+ *  the copy button sits above the minus, 8 px apart, right edges within 1 px, the first column
+ *  at least 166 px and no GPU id split across lines; from 480 px the two share a top. */
+async function configurationsActionsStacked(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const table = document.querySelector('main table.instance-profile-models')
+    if (table === null) return ['no Configurations table (CT115.1)']
+    const rows = [...table.tBodies[0].rows]
+    for (const row of rows) {
+      const cell = row.cells[row.cells.length - 1]
+      const copy = cell.querySelector('button.ot-another')
+      const minus = cell.querySelector('button[id$="-minus"]')
+      if (copy === null || minus === null) {
+        found.push('a row has no copy or no minus button (CT115.1)')
+        continue
+      }
+      const c = copy.getBoundingClientRect()
+      const m = minus.getBoundingClientRect()
+      if (w < 480) {
+        if (Math.abs(m.top - c.bottom - 8) > 1) found.push(`the minus starts ${(m.top - c.bottom).toFixed(1)} px under the copy button at ${w} px, wanted 8 (CT115.1)`)
+        if (Math.abs(c.right - m.right) > 1) found.push(`the buttons' right edges differ: ${c.right.toFixed(1)} against ${m.right.toFixed(1)} at ${w} px (CT115.1)`)
+        if (Math.abs(c.width - 40) > 1 || Math.abs(c.height - 40) > 1 || Math.abs(m.width - 40) > 1 || Math.abs(m.height - 40) > 1) found.push(`a button is not 40 by 40 px at ${w} px (CT115.1)`)
+      } else if (Math.abs(c.top - m.top) > 1) {
+        found.push(`the two buttons do not share a top at ${w} px: ${c.top.toFixed(1)} against ${m.top.toFixed(1)} (CT115.1)`)
+      }
+    }
+    if (w < 480) {
+      const first = rows[0].cells[0].getBoundingClientRect().width
+      if (first < 166) found.push(`the first column is ${first.toFixed(0)} px at ${w} px, wanted at least 166 (CT115.2)`)
+      const oneLine = (host) => {
+        const out = []
+        const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+          for (const m of n.data.matchAll(/[A-Za-z]+\d+/g)) {
+            const r = document.createRange()
+            r.setStart(n, m.index)
+            r.setEnd(n, m.index + m[0].length)
+            if (r.getClientRects().length > 1) out.push(m[0])
+          }
+        }
+        return out
+      }
+      for (const part of table.querySelectorAll('.placement-inline .placement-part')) {
+        if (part.getClientRects().length === 0) continue
+        for (const id of oneLine(part)) found.push(`the id ${id} is split across lines at ${w} px (CT115.2)`)
+      }
+      const second = rows.find((r) => r.cells[0].textContent.includes('Qwen3-27B'))
+      const gpus = second === undefined ? null : [...second.cells[0].querySelectorAll('.placement-part')].find((p) => /CUDA0, ROCm0/.test(p.textContent))
+      if (gpus === null || gpus === undefined) found.push('no Qwen3-27B two-id part (CT115.2)')
+      else {
+        // Only the ids' own text: the visually-hidden ", " and the decorative dot add boxes a pixel apart.
+        const tops = []
+        const walker = document.createTreeWalker(gpus, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+          if (n.parentElement.closest('.visually-hidden, [aria-hidden="true"]') !== null) continue
+          for (const m of n.data.matchAll(/[A-Za-z]+\d+/g)) {
+            const r = document.createRange()
+            r.setStart(n, m.index)
+            r.setEnd(n, m.index + m[0].length)
+            for (const q of r.getClientRects()) if (!tops.some((t) => Math.abs(t - q.top) < 4)) tops.push(q.top)
+          }
+        }
+        if (tops.length !== 1) found.push(`the two-id part of Qwen3-27B takes ${tops.length} lines at ${w} px, wanted 1 (CT115.2)`)
+      }
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (CT115.2)`)
+    return found
+  }, width)
+}
+
+/** Brief 115 (CT115.4, CT115.5): the Strata mark of an Overview tile. The Strata line starts
+ *  with an aria-hidden icon, no llama.cpp line has one, the lines are as high as each other
+ *  and the icon is centred on the text. */
+async function strataTileMark(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const lines = [...document.querySelectorAll('li.tile .tile-engine')]
+    const strata = lines.filter((l) => l.textContent.trim() === 'Strata instance')
+    const llama = lines.filter((l) => l.textContent.trim() === 'llama.cpp instance')
+    if (strata.length === 0) return ['no Strata tile line (CT115.4)']
+    for (const l of llama) {
+      if (l.querySelector('svg.icon') !== null) found.push('a llama.cpp tile line has an icon (CT115.4)')
+    }
+    for (const l of strata) {
+      const icon = l.firstElementChild
+      if (icon === null || !icon.matches('svg.icon[aria-hidden="true"]')) {
+        found.push(`the Strata line's first element child is not an aria-hidden svg.icon at ${w} px (CT115.4)`)
+        continue
+      }
+      const ib = icon.getBoundingClientRect()
+      const range = document.createRange()
+      const text = [...l.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.trim() !== '')
+      if (text === undefined) {
+        found.push('the Strata line holds no words (CT115.4)')
+        continue
+      }
+      range.selectNodeContents(text)
+      const tb = range.getBoundingClientRect()
+      if (Math.abs((ib.top + ib.bottom) / 2 - (tb.top + tb.bottom) / 2) > 1) found.push(`the icon's centre is off the text's centre by more than 1 px at ${w} px (CT115.5)`)
+      if (llama.length > 0 && Math.abs(l.getBoundingClientRect().height - llama[0].getBoundingClientRect().height) > 1) found.push(`the Strata line is ${l.getBoundingClientRect().height.toFixed(1)} px high, a llama.cpp line ${llama[0].getBoundingClientRect().height.toFixed(1)} px (CT115.5)`)
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (CT115.5)`)
+    return found
+  }, width)
+}
+
+/** Brief 115 (CT115.6, CT115.7): after the + opens the add form, the form is in view (or its top
+ *  meets the viewport's top when it does not fit), and the focus stays on the +. */
+async function addFormInView(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const form = document.querySelector('main form[aria-labelledby$="-add-title"]')
+    if (form === null) return ['no add form (CT115.6)']
+    const r = form.getBoundingClientRect()
+    if (r.height <= window.innerHeight) {
+      if (r.top < -1 || r.bottom > window.innerHeight + 1) found.push(`the add form is not in view at ${w} px: top ${r.top.toFixed(1)}, bottom ${r.bottom.toFixed(1)}, window ${window.innerHeight} (CT115.6)`)
+    } else if (Math.abs(r.top) > 1) found.push(`the add form is taller than the window and its top is ${r.top.toFixed(1)} px, wanted 0 (CT115.6)`)
+    if (document.activeElement === null || document.activeElement.id !== 'instance-profile-models-add') found.push('the focus left the + (83.1, CT115.6)')
+    if (document.documentElement.scrollWidth > window.innerWidth) found.push(`sideways scroll at ${w} px (CT115.6)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
   'default-box': defaultBox,
+  'configurations-actions-stacked': configurationsActionsStacked,
+  'strata-tile-mark': strataTileMark,
+  'add-form-in-view': addFormInView,
   'default-words-fit': defaultWordsFit,
   'strata-note-geometry': strataNoteGeometry,
   'prepare-card-geometry': prepareCardGeometry,

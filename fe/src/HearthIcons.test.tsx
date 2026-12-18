@@ -91,6 +91,9 @@ const SHAPES: Record<string, Shape[]> = {
       },
     ],
   ],
+  // Brief 115 (CT115.4): the Strata mark of an Overview tile. lucide-static
+  // 1.74.0 icons/mountain.svg.
+  mountain: [['path', { d: 'm8 3 4 8 5-5 5 15H2L8 3z' }]],
   menu: [
     ['path', { d: 'M4 5h16' }],
     ['path', { d: 'M4 12h16' }],

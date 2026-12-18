@@ -1412,6 +1412,11 @@ function ModelSection({
       setAdding(true)
       resetAdd()
     })
+    // The form opens below the fold on a long page: bring it into view, the
+    // focus staying on the + (brief 115, CT115.6).
+    document
+      .querySelector(`form[aria-labelledby="${fieldId}-add-title"]`)
+      ?.scrollIntoView?.({ block: 'nearest' })
   }
 
   /** The add's Cancel, and Escape: the form goes with its choice and its
