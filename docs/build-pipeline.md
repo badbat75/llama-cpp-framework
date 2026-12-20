@@ -1,7 +1,7 @@
 ---
 title: Build pipeline
 type: reference
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 
 # Build pipeline
@@ -45,7 +45,7 @@ CI, with a minimal engine and no GPU backend.
 | Bootstrap script | Installs Rust and the system packages. On Windows, also the GPU dists, sccache and WiX. | System packages; Windows dists under the dist root |
 | `xtask prereq` | Linux, macOS: installs sccache and the newest GPU dists. On Windows it refuses: the script does this. | Dists under the dist root |
 | `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root and the build dir. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
-| `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai`, `pai-manager` and `pai-bff`. With `strata --backend hip\|cuda` (Linux) it builds Strata alone: the newest Strata release, its own llama.cpp clone at the commit Strata pins, the engine and the Terminal. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/`; for Strata `<root>/strata/` |
+| `xtask build` | Checks out the newest llama.cpp release (`--revision <ref>` builds a ref you name instead, [Compiling](build-compiling.md#release-tag-and-patches)), applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai`, `pai-manager` and `pai-bff`. With `strata --backend hip\|cuda` (Linux) it builds Strata alone: the newest Strata release, its own llama.cpp clone at the commit Strata pins, the engine and the Terminal. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/`; for Strata `<root>/strata/` |
 | `xtask package` | Stages the binaries and GPU runtimes, then builds the packages. With `strata --backend hip\|cuda` (Linux) it builds that backend's two packages (`strata`, `strata-<backend>`) from the last Strata build. | `dist/` |
 | `xtask test` | The full suite, on main before installing: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe/`, stopping at the first failure. On Windows it refuses without the generated `.cargo/config.toml`, naming `xtask configure`. | `<root>/cargo-target/`, `fe/node_modules/` |
 | `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI then the framework's: first install, upgrade, reinstall or downgrade. `install strata --backend hip\|cuda` installs Strata's two packages on Linux, and only those. | The machine |
@@ -54,7 +54,7 @@ CI, with a minimal engine and no GPU backend.
 | --- | --- |
 | `prereq` | `--dist-root <path>`, `--skip <steps>` |
 | `configure` | `--dist-root <path>`, `--llama-cpp-dir <path>` (default `llama.cpp` under the build root), `--build-dir <path>` (Linux, Windows: records the dir the whole build lives in, default `build/<os>`; macOS refuses it, [the build dir](build-compiling.md#configure-phase)); Windows and macOS `--minimal`, a build without the GPU SDKs for CI, never a release ([the minimal build](build-compiling.md#the-minimal-build)) |
-| `build` | `llama.cpp` (alias `llama`: llama.cpp), `pai` (alias `framework`: the web UI and the four cargo binaries) or `strata` (Linux) for one product (default: `llama.cpp` and `pai`, in that order); `--backend hip\|cuda`, required with `strata` and refused without it |
+| `build` | `llama.cpp` (alias `llama`: llama.cpp), `pai` (alias `framework`: the web UI and the four cargo binaries) or `strata` (Linux) for one product (default: `llama.cpp` and `pai`, in that order); `--backend hip\|cuda`, required with `strata` and refused without it; `--revision <ref>`, llama.cpp only: build the ref it names (a tag, branch, commit, a `bNNNN` nightly) instead of the newest release, refused with the other two products |
 | `package` | `--keep-staging`; `llama.cpp`, `pai` or `strata` (with `--backend`) for one product's packages (default: `llama.cpp` and `pai`; the other product's files in `dist/` are left as they are); Linux `--deb`, `--rpm`; Windows `--wix <wix.exe>` |
 | `install` | `--dry-run`, a package file (Linux and macOS: any number, and only those install; Windows: at most one of each product, llama.cpp's first), or a bare product name (`llama.cpp`, `pai`, `strata`: that product's newest packages); Linux `--deb`, `--rpm`; Linux and macOS `--force`; `--backend hip\|cuda` with `strata` |
 | `test` | None |
@@ -138,7 +138,7 @@ the release build too.
 | Path | What it holds |
 | --- | --- |
 | `build/<os>/config-build.psd1` or `.toml` | The machine-derived half of the build, written by `xtask configure`; stays in the repo's `build/<os>`, and is what names `<root>` |
-| `<root>/llama.cpp/` | The llama.cpp clone, detached on a release tag |
+| `<root>/llama.cpp/` | The llama.cpp clone, detached on a release tag (or on the `--revision` ref) |
 | `<root>/llama.cpp-cmake/` | The CMake build directory; the binaries are in `bin/` |
 | `<root>/strata/source/`, `<root>/strata/llama.cpp/` | Strata's clone (at its newest release tag) and the llama.cpp clone at the commit Strata pins (Linux) |
 | `<root>/strata/<backend>/` | Strata's build of one backend (Linux): `engine/`, `kpack/` (hip), `terminal/`, `engine.log` and `build-info.sh`, which the package phase reads |

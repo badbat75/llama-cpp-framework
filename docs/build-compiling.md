@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the framework
 type: reference
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 
 # Compiling llama.cpp and the framework
@@ -81,9 +81,10 @@ both branches have run in CI, green: Windows last in run 43654217880, macOS in r
 
 ## Release tag and patches
 
-**`xtask build` checks out the newest llama.cpp release tag, never master and never a nightly.**
-Upstream tags every master merge with a lightweight `bNNNN` and each release also with an annotated
-`vX.Y.Z`. Nightlies are ignored even when newer.
+**By default `xtask build` checks out the newest llama.cpp release tag, never master and never a
+nightly; `--revision <ref>` builds a ref you name instead.** Upstream tags every master merge with a
+lightweight `bNNNN` and each release also with an annotated `vX.Y.Z`. Nightlies are ignored even when
+newer, on that default path.
 
 - `git describe --abbrev=0` would return the nearest nightly, so xtask lists the `v[0-9]*` tags
   merged into `origin/master` and takes the highest by version.
@@ -91,6 +92,15 @@ Upstream tags every master merge with a lightweight `bNNNN` and each release als
 - Comparison is numeric, so v0.10.0 outranks v0.2.0.
 - No reachable release tag is a hard failure.
 - A missing clone is cloned first.
+
+**`--revision <ref>` is llama.cpp only** (refused with strata, which keeps its own pin, and with the
+framework): the checkout resolves the ref with `git rev-parse <ref>^{commit}` and detaches onto it,
+so a tag, a branch, a commit or a `bNNNN` nightly all work; fetch, the patches and the re-run
+behaviour are the default path's. On Linux the engine package built from a `bNNNN` HEAD carries the
+ref after the pai counter, `1:<ver>+pai<N>+<ref>` (e.g. `1:1.2.0+pai4+b13550`; the `.rpm` writes it
+into its Release), at the newest release reachable from the tag as its base:
+[packaging](build-packaging.md) states the version rule in full. Caveat: nightlies move, a ref build
+is for testing a build number, not for a frozen artifact.
 
 **Patches are provisional.** `patches/llama.cpp/*.patch` apply onto the fresh release tag (v1.1.0 at the last
 refresh, 2026-11-26). Four are carried: `0001` (FastMTP sidecars on `qwen35`), `0005` and `0006` (draft
@@ -136,7 +146,7 @@ and each entry's full reason sits beside it in the file. `linux.toml` holds one 
 | `GGML_CUDA`, `GGML_VULKAN`, `GGML_HIP` `=ON` | The three GPU backends |
 | `GGML_CUDA_FA_QUANTS=q4_0-q4_0,q8_0-q8_0,q5_0-q5_0,q5_1-q5_1,bf16-bf16,f8_e4m3-f8_e4m3` | Adds the q5 pairs to the native FlashAttention kernels; upstream's set carries f8_e4m3, see below |
 | `GGML_LTO=ON` | See [LTO and `-march`](#lto-and--march) |
-| `LLAMA_BUILD_IS_DEV=OFF` | Only release tags are checked out, so a `-dev` suffix in `--version` would be false |
+| `LLAMA_BUILD_IS_DEV=OFF` | The default checkout is a release tag, so a `-dev` suffix in `--version` would be false; `--revision` may check out a nightly, the flag stays OFF |
 | `LLAMA_BUILD_UI=ON` | Builds the UI from the same tag as the server, see below |
 | `LLAMA_USE_PREBUILT_UI=ON` | If the npm build fails, fetches the prebuilt UI of this build number. `OFF` makes the guard fail the build |
 | `CMAKE_C_FLAGS=-w -Wno-error=incompatible-pointer-types` | See [LTO and `-march`](#lto-and--march) for the flag; `-w` because upstream's warnings bury the output that matters |

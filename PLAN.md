@@ -117,27 +117,6 @@ note, the estimate of the download without the download. The estimate's two know
 IK2; the budget ignores what runs, the skill corrects it).
 - Done when: the verb prints the keys a downloaded profile would have got for the same file, pinned by a test.
 
-### 41. The llama.cpp build at a build-number ref (user, 2026-12-20: "nella build llama.cpp si può puntare ad un ramo git che sia un numero di build invece che una versione?")
-
-`xtask build llama.cpp` checks out the newest release tag reachable from origin/master, never a `bNNNN`
-nightly (docs/build-compiling.md). The user wants to build at a ref of their own, a nightly tag (`bNNNN`), a
-branch or a commit: `xtask build` gains `--revision <ref>`, which when given resolves that ref
-(`git rev-parse <ref>^{commit}`) instead of `newest_release_tag`; the rest of the checkout stays as it is
-(the patch revert and reapply is ref-agnostic already, FATAL in neither direction kept), and without the
-flag the behaviour is today's. Strata's pin (`llama_commit_pin`) is untouched. The docs name the flag and
-keep the release-tag policy as the default, with the reproducibility caveat (nightlies move).
-- Version suffix (user, 2026-12-20: "vorrei buildare la b13550 ... no fare +b13550+pai4", then "ok va bene mettilo dopo"): with `--revision <ref>`
-  the package version carries the ref after the pai counter: `1:<ver>+pai<N>+<ref>`
-  (e.g. `1:1.2.0+pai4+b13550`, which ranks above the plain `+pai4`); without the flag it stays `1:<ver>+pai<N>`.
-  The suffix is the engine package's alone: `llama_cpp_min` keeps `+pai<N>`, so a framework built against a
-  ref engine would ask for a version no package carries; engine-only installs are unaffected. The package
-  side accepts a `bNNNN` HEAD: the base stays the newest release tag reachable from it and the package phase
-  must stop refusing it (reviewer D1, 2026-12-20). Linux first: the Windows MSI version takes no `+`
-  (WiX), so the ref rides the `.deb` alone until a Windows need shows.
-- Done when: `--revision <ref>` checks out that ref and the no-flag path is unchanged, the version carries
-  `+pai<N>+<ref>` only with the flag, each pinned by a test (the ref selection helper, the flag parse and the
-  version string), and the docs say so.
-
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles

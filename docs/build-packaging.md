@@ -1,7 +1,7 @@
 ---
 title: Packaging and install
 type: reference
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 
 # Packaging and install
@@ -46,9 +46,13 @@ file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release 
 - `<framework>` is the `[workspace.package]` version of the root `Cargo.toml`, one for the
   `pai-*` crates: every framework binary is versioned together.
 - `<release>` is `git describe --tags` of the clone, which prefers the annotated release tag over
-  the nightly on the same commit. On every OS `xtask package` refuses a clone that is not on an
-  exact `vX.Y.Z` release (on Windows also one beyond an MSI ProductVersion, 255.255.65535).
-- `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs` (3), raised
+  the nightly on the same commit. Windows and macOS refuse a clone not on an exact `vX.Y.Z` release
+  (Windows also one beyond an MSI ProductVersion, 255.255.65535). Linux accepts a clone at an exact
+  `bNNNN` build number too: the base stays the newest release reachable from it, and the engine's
+  name and version carry the ref after the counter, `llama.cpp-v<release>+pai<N>+<ref>-amd64.deb`,
+  `1:<release>+pai<N>+<ref>` (e.g. `1:1.2.0+pai4+b13550`). A clone past a release with no exact tag
+  is refused on every OS.
+- `<N>` is our build revision of that release, `LLAMA_CPP_REVISION` in `components.rs`, raised
   for any change that is not llama.cpp's code on the same release (the patches, the build options,
   the package's scripts or files) and back to 1 at every new llama.cpp release (user, 2026-11-14).
 - `<sdk version>` is the version of the SDK in the dist layout. An SDK outside the layout takes the
@@ -274,8 +278,9 @@ checks first what the product needs and refuses without it: the engine `llama-se
 `llama.cpp-cmake/bin/`, the framework `pai`, `pai-manager` and `pai-bff` in
 `cargo-target/release/`. It also refuses, for the framework, a built `pai --version` that
 differs from the root `Cargo.toml`'s (a bump without a rebuild), and, for either, a llama.cpp clone not
-on a `vX.Y.Z` release tag: the framework needs the clone only for that tag, the minimum engine version
-it requires.
+on an exact tag: not a `vX.Y.Z` release, and on Linux not a `bNNNN` build number either (at one, the
+base is the newest release reachable from it, and the engine package carries the ref, above): the
+framework needs the clone only for that tag, the minimum engine version it requires.
 
 **The framework's executables are staged from `cargo-target/release/`, only stripped.** They link
 nothing of llama.cpp, so they get no RUNPATH and no library closure; the copy of `pai`
@@ -309,13 +314,15 @@ user `private-ai-manager` and a privileged helper `pai-manager helper` with its 
 `1:<release>+pai<N>`: the epoch `1:` because Ubuntu 26.04 ships its own `llama.cpp` at `8681+dfsg-1`,
 which apt would otherwise rank above `1.0.0` (the epoch is compared first), and `+pai<N>` our build
 revision (`components::LLAMA_CPP_REVISION`, raised when anything but llama.cpp's code changes on the
-same release, back to 1 at every new release). The `.rpm` spells it Epoch `1`, Version `<release>`,
-Release `pai<N>`; every other `.rpm` has Release `1` and no epoch. The engine's version is at the
-same time the minimum the framework packages accept (`components::llama_cpp_version` is
-`llama_cpp_min`), so the framework pins its build revision: a newer llama.cpp release installs
-without a framework rebuild, an engine of an earlier revision of the same release is refused, it
-lacks what the framework was built against. `xtask install` compares the epochs and reads an rpm's
-version with `%{EVR}`.
+same release, back to 1 at every new release), plus `+<ref>` after the counter when the clone's HEAD
+is an exact `bNNNN` tag (`components::llama_cpp_version` is `llama_cpp_min` plus the ref; Linux only,
+the MSI version takes no `+`). The `.rpm` spells it Epoch `1`, Version `<release>`, Release `pai<N>`,
+the ref riding the Release (`pai<N>+<ref>`); every other `.rpm` has Release `1` and no epoch. The
+engine's version is at the same time the minimum the framework packages accept (`llama_cpp_min`,
+which never carries the ref and ranks below the ref version in both formats), so the framework pins
+its build revision: a newer llama.cpp release installs without a framework rebuild, an engine of an
+earlier revision of the same release is refused, it lacks what the framework was built against.
+`xtask install` compares the epochs and reads an rpm's version with `%{EVR}`.
 
 **A runtime package holds only the external SDK's libraries, so it changes only with the SDK.** A new
 llama.cpp on the same SDKs leaves the three as they are. Each is optional: a backend whose runtime is
