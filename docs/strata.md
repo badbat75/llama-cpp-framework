@@ -5,7 +5,7 @@ status: draft
 engine: strata
 gpus: [AMD Radeon AI PRO R9700]
 platforms: [linux, windows]
-updated: 2026-12-16
+updated: 2026-12-20
 ---
 
 # Strata: configuration reference (draft)
@@ -31,8 +31,7 @@ on the second and third of them (2026-11-10), and a median of 93 tok/s over a da
   NVIDIA. Its CMake refuses both in one build, and it has no Vulkan engine. On Linux, `xtask build strata --backend hip|cuda`
   and `xtask package strata --backend hip|cuda` do it ([build-compiling.md](build-compiling.md#strata-engine-build),
   [build-packaging.md](build-packaging.md#the-strata-packages-linux)); the hip build has run, the cuda one has not.
-- **Versions.** 0.2.7 (2026-10-29) to 0.2.31 (2026-12-15, installed on the Linux machine that day). Each row names its
-  release.
+- **Versions.** 0.2.7 (2026-10-29) to 0.2.33 (installed on the Linux machine 2026-12-16). Each row names its release.
 - **Server.** OpenAI-compatible, on the `PORT` and `HOST` of the conf: `/v1/chat/completions`, `/v1/models`,
   `/v1/messages` (Anthropic), `/health`, `/props`, `/slots`, `/models`, `/metrics` (2026-10-29, 0.2.7). `MODEL_NAME` is
   the id clients see.
@@ -58,6 +57,15 @@ on the second and third of them (2026-11-10), and a median of 93 tok/s over a da
 - **Conversation cache.** A finished conversation is kept in RAM so its next turn re-reads only the new tokens. Parking
   is skipped when free RAM is under the snapshot plus `--conversation-cache-min-free-mib` (the floor; 2,560 MiB by default
   in the source, and the 2026-11-10 Linux conf sets 1,024). Under load a snapshot that does not fit is skipped and the conversation is re-read from zero (2026-11-09).
+- **Conversation snapshot fault.** Copying a conversation snapshot failed with `an illegal memory access was encountered`
+  on Qwen4-35B-A3B: once on 2026-10-30 (UD-Q4_K_XL, after a park and a manual stop, not clear which) and twice on
+  2026-12-20 (Swift-Qwen4-35B-A3B-Q8_K_XL, `q4_lite`, Strata 0.2.33, at 13:51:51 and 14:05:16), both with no stop around
+  the error. The kernel log in the same second showed a GPU `[gfxhub] page fault` (SDMA client) in the `strata` process;
+  the 14:05:16 fault matched the 2026-11-23 signature (SDMA0, `GCVM_L2_PROTECTION_FAULT_STATUS:0x00A01A31`) and
+  `ENV_GLIBC_TUNABLES` was not set (the Strata configuration has no `ENV` lines). After the 14:05:16 error the engine
+  exited (exit code 1) while the unit stayed active; a request at 14:30:05 restarted the engine, and a manual restart at
+  14:30:43 was ready at 14:30:54 (context 262144), with no further page fault in the kernel log (service journal and
+  kernel log, read 2026-12-20; not in bench.db).
 - **Other engines (shapes).** Hy4-Flash (`strata-hy4`), Inkling-2-Mini (`strata-inkling`) and Qwen4-35B-A3B
   (`strata-q4-lite`, the `q4_lite` shape) are separate engines, found by the Terminal in the service user's component
   folder. The `q4_lite` shape runs from `strata.conf` with the `ENGINE` and `ARCH` keys (2026-12-09) or from a `PROFILE`
@@ -95,7 +103,7 @@ comparison; what it means follows each table.
 | `ENV_STRATA_RESIDENT_PIN` | `1` | with `0`, expert RAM was swapped under memory pressure and decoded at a median of about 38 tok/s (2026-11-24) |
 | `ENV_GPU_PINNED_MIN_XFER_SIZE` | `1000000` | per-request queue evictions stopped; decode median 63.5 became 77 to 95 tok/s (production traffic, 2026-11-24) |
 | `ENV_HSA_USERPTR_FOR_PAGED_MEM`, `ENV_HSA_SVM_FOR_PAGED_MEM` | `0` and `0` | 0 evictions from 2026-11-24 20:41 through two Playwright (browser) runs, against about 4.4 a minute with the pin alone |
-| `ENV_GLIBC_TUNABLES` | not set | `glibc.malloc.hugetlb=1` caused `illegal memory access` crash loops (2026-11-18 to 11-23) |
+| `ENV_GLIBC_TUNABLES` | not set | `glibc.malloc.hugetlb=1` caused `illegal memory access` crash loops (2026-11-18 to 11-23); the 2026-12-20 snapshot faults happened with it unset |
 | `KV`, `MAX_CONTEXT` | `int8`, `262144` | 1.87 GiB per slot per card at 262,144 tokens (late Oct 2026, undated in the source) |
 | `VISION`, `MMPROJ` | `gpu` with the Swift mmproj, only when pictures are needed | the reader holds 1.3 GB of the first card, the expert cache falls from 12,570 to 11,822 slots (Strata 0.2.7.1, late Oct 2026, undated) |
 | `ENV_STRATA_PIPED_READ_PIECE` | `16384` | another conversation decoded about 1,075 tokens during a 77k cold read, against 210; the read took 88 s, against 56 s (2026-10-30) |
@@ -248,5 +256,5 @@ runs; record the Strata and engine versions and the conf without its keys. Resul
 | Inkling: a finished 262k conversation resumed by its prefix | no cache hit on the follow-up | why (capacity, or no parking in the launch path) | TBD: upstream question |
 | Inkling, two streams at 144k | not finished in 590 s | decode per stream at that length (streamed, not one response) | TBD |
 | HSA pair and XFER, quiet-box A/B | production traffic only | speed with and without the pair | TBD |
-| illegal memory access at a conversation snapshot (UD-Q4_K_XL, 2026-10-30) | once, after a park and a manual stop, not clear which | does it come back without a stop around it? | TBD |
+| illegal memory access at a conversation snapshot (Qwen4, 2026-10-30 and 2026-12-20) | once on 2026-10-30 and twice on 2026-12-20, also with no stop around it; GPU page fault in the kernel log | cause, an upstream fix or a workaround | TBD |
 | `rocprofv3` on the engine | not run | does the profiler trace the engine as a child of the server | TBD: the first run |

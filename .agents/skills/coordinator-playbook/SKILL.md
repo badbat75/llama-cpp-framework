@@ -142,6 +142,9 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Never block the work on a question: a questionnaire waits for the user and stops the turn. Launch the
   next slices first, then ask; a go-ahead that only gates an optional check goes in the slice's message
   as a note, not as a blocking question, and the work carries on without it.
+- A forwarded incident summary can flatten two occurrences into one: read each occurrence's own journal
+  and kernel line before briefing or writing (2026-12-20: 13:51:51 had no `restoring parked conversation:`
+  prefix and a SDMA1 / `0x00941C51` fault on another PCI slot; 14:05:16 was SDMA0 / `0x00A01A31`).
 
 ## Pitfalls
 - Services active and web 200 after a deploy do not show the bff sees the installed engines: Strata was invisible on the node for days (2026-12-17); after a deploy that touches engines, also open a Strata page in the web UI or read the bff's engines through a test, not only the unit states.
