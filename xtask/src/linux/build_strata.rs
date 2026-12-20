@@ -554,17 +554,8 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
         &q4,
         &q4.join("stage/strata"),
     )?;
-    ensure!(
-        util::is_executable(&q4.join("stage/strata-q4-lite")),
-        "no strata-q4-lite binary in {}",
-        q4.join("stage").display()
-    );
-    for exe in [
-        "strata",
-        "strata-vision",
-        "strata-vision-hip",
-        "strata-q4-lite",
-    ] {
+    // No standalone `strata-q4-lite` in the stage: the script's SHAPE=q4_lite comment.
+    for exe in ["strata", "strata-vision", "strata-vision-hip"] {
         patchelf(&q4.join("stage").join(exe))?;
     }
     for dir in q4_lite_package_dirs(layout) {
