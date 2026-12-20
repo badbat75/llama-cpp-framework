@@ -9,7 +9,6 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ### Briefing a local agent
 
-- Write a long brief to a file (quoted heredoc, `<<'EOF'`) and name its path in the agent's prompt, telling it to read that file first.
 - Start every brief with the hard limits: which files it may edit, and "do not read or write fe/" (and
   any other folder outside the slice).
 - Brief long runs to write their file early, in steps.
@@ -18,12 +17,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `npm --prefix fe run build` does not type-check the test files.
 - Every designer brief says: stop the stubs you started, no background job to
   wait on.
-- Say what you expect from a real run before it starts; when the result differs, say so plainly and find out why: an unexpected result is often the most useful finding.
-- Ask the user for real runs one at a time, with the exact command and the expected result.
+- Ask the user for real runs one at a time, with the exact command and the expected result; say what you expect before it starts, and when the result differs say so plainly and find out why: an unexpected result is often the most useful finding.
 - Read each report's "Lesson for the playbook:" line: add it to that role's playbook as one line, merged with what is
   there, or drop it; prune a playbook past about 200 lines first. Only you edit the skills (AGENTS.md "Skills").
 - Check results by the output in the agents' reports, not their summary, and read the end of the log before trusting a run.
-- The harness rule (user, 2026-12-15): harness K calls harness K through the `subagent` tool, and harness K calls harness J through the shell. The role agents (tester, coder, designer, reviewer, architect, docs) are K's agents here: they launch through the `subagent` tool, which runs in the background and whose completion is the notification; `opencode run` via shell is only for a harness J agent, never for a K one (harness on harness, and the superseded owner rules of 2026-11-25 and 2026-12-12 said otherwise). A long brief goes in a file whose path the prompt names; the prompt is all the context the agent gets, so it carries the goal, the files and what is ruled out.
+- The harness rule (user, 2026-12-15): harness K calls harness K through the `subagent` tool, and harness K calls harness J through the shell. The role agents (tester, coder, designer, reviewer, architect, docs) are K's agents here: they launch through the `subagent` tool, which runs in the background and whose completion is the notification; `opencode run` via shell is only for a harness J agent, never for a K one (harness on harness, and the superseded owner rules of 2026-11-25 and 2026-12-12 said otherwise). A long brief goes in a file (quoted heredoc, `<<'EOF'`) whose path the prompt names, telling the agent to read it first; the prompt is all the context the agent gets, so it carries the goal, the files and what is ruled out.
 - The role agents run on the session's model (the haiku/sonnet/opus names are the old provider's): pass `model` explicitly when the session's provider is rate-limited and another is approved (user, 2026-12-20: the Z.AI quota blocked every subagent, the local provider's model was approved for them). A subagent does not inherit the repo's `.claude/settings.local.json` env: `CARGO_TARGET_DIR` arrives unset, so every cargo brief says `export CARGO_TARGET_DIR=/home/emiliano/.cache/private-ai/cargo-target` (NC1, 2026-12-20).
 - After each run check `git status` for paths outside the allowed list before reading the report.
 - Give the coder one test file or one criterion group per run, tell it to run the tests and read only
@@ -67,11 +65,10 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `strings /usr/lib/private-ai/libllama.so.1 | grep -o 'inkling[a-z0-9_]*' | sort -u` (the arch key, e.g.
   `inkling2_loop`) and the same in `libmtmd.so.1` for a vision projector (`inkling2v`); `llama-server`
   itself carries no arch names.
-- Reading a GGUF header by hand: string lengths are **u64** (the engine's reader, `ggml/src/gguf.cpp`,
-  and the repo's `crates/core/src/gguf_shape.rs` both read u64 at v3, whatever the spec says), the
-  counts are `n_tensors` then `n_kv`, and metadata arrays of numbers are skipped with one seek, so
-  `tokenizer.ggml.merges` (424 413 strings) costs nothing. A u32 reader desyncs on the first key and
-  reports wild counts.
+- A model's tensors and sizes: the manager's `ModelInfo` over D-Bus (the profile id; the answer's
+  second element holds `(name, bytes)` pairs), no header to parse. By hand instead: string lengths
+  are **u64** (the engine's reader and `crates/core/src/gguf_shape.rs` read u64 at v3, whatever the
+  spec says), counts `n_tensors` then `n_kv`, and a string array (`tokenizer.ggml.merges`) seeks per string.
 - `~/.config/opencode/opencode.json` has no writer today (`pai` only keeps `OpencodeBaseUrl` and
   `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
   hand-added entry under the existing provider (it inherits that provider's `baseURL`, no endpoint of
@@ -97,6 +94,12 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   run are built on. When a trial misbehaves, read its journal before the instance's, `sudo journalctl -u
   private-ai-gateway`: one JSON line per request (status, outcome `done`, `refused` or `client-closed`,
   the backend, user agent, `first_byte_ms`) tells a 400 from a client that gave up in a long prefill.
+- A served model that feels slow, or `sched_graph_realloc: graph reallocation` lines in its journal
+  (INFO, they cost nothing): measure first (optimize-preset section 4, "First look"); on 2026-12-20
+  the CPU expert layers were why and the mmproj held two layers' VRAM. `mmproj`, `model-draft` and
+  `spec-type` are the model profile's own keys: the web form saves them through `UpdateModelProfile`
+  over D-Bus with python-dbus (`ssa(ss)a(ss)s`: profile, engine, the record's neutral values, every
+  key of the section, one left out being dropped, and the revision, the section's raw text in the pool file).
 - After a review, `ps -eo pid,etime,cmd | grep stub.py` and stop the orphan stubs by pid; `TaskStop` an
   agent whose task is still "waiting on its own background work".
 - After a crash, a resume or a compaction, run `ListAgents` for a second copy of your own session before
@@ -117,12 +120,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   perdi"): count the live OpenCode runs and Claude agents, then launch the next independent slices of
   `PLAN.md` (tests, coders up to 4, a designer's brief, an architect's design), avoiding crates or fe/
   files another chain is editing. A deploy is never a pause.
-- When a slice starts, mark it "In progress" on its PLAN.md item and move its card to the roadmap's Now
-  in the same turn, then commit and publish; when it closes, the commit removes the mark and the card
-  moves to Just closed.
 - The roadmap page (user, 2026-11-21): https://claude.ai/artifact/9UmGaM7x8X9R34PKZKiK1P (private).
-  After each slice commit, move its card to "Just closed" with the commit hash, put the next ones in
-  "Now", redo the dates from the pace so far and change the "Status as of" line. A new session reads the
+  When a slice starts, mark it "In progress" on its PLAN.md item and move its card to "Now" in the same
+  turn, then commit and publish. After each slice commit, remove the mark and move its card to "Just
+  closed" with the commit hash, put the next ones in "Now", redo the dates from the pace so far and
+  change the "Status as of" line. A new session reads the
   page with the Artifact tool's `read` (its source is in the old session's scratchpad) and republishes to
   the same `url`.
 - Sections mean status (user, 2026-11-21): "Just closed" only done cards, newest first; "Now" only what
@@ -190,13 +192,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - The liveness check sees only OpenCode runs and stubs in the shell; a Claude subagent (designer, architect, reviewer) is invisible to `ps` and to TaskList. Its notification "is waiting on its own background work" means a command of its own still runs: note the time and, at the next check, stop it with TaskStop if it has not reported within 30 minutes (2026-11-24: a designer sat 11 h 50 min on a hung command, unnoticed).
 - Swapping an engine patch (e.g. testing an upstream PR for one of ours): the build clone carries every patch as uncommitted changes, so its `git status` is never empty; the check is per-file (the swapped patch's file clean), the old patch must leave `patches/llama.cpp/` entirely (a patch applying in neither direction is FATAL in `common/llama.rs`), and it must be reverted in the clone by hand before `xtask build` (HEAD on the same tag means xtask reverts nothing). A ref build (`--revision bNNNN`) whose patch no longer applies there: 3-way-merge it in the clone by hand (`git apply --3way`), park the patch file out of `patches/` for the build and restore it right after, and save the refreshed diff (`git diff HEAD`) for a future refresh; pipe the build through `tee <log>`, not `tail`, or the "Applied patch" lines are lost.
 - Brief an OpenCode run from a file (`"$(cat $B/<name>.txt)"`), never backticks or `<...>` in a double-quoted argument (run as command substitution, the run dies before it starts). Give the local tester on the manager's huge test files an exact checklist of file, line and expected value.
-- Exit code 0 does not mean the agent finished: now and then the local model writes a tool call as plain
-  text (`<tool_call><function=bash>...`), OpenCode takes it for the final answer and ends the run,
-  leaving the work half done in the tree. Rerun the same brief, telling the agent to read the
-  uncommitted diff first and finish it.
-- OpenCode agents on the local model wander out of their brief when their context fills (one rewrote two
-  `fe/` tests before dying at compaction), and a run can lose its task at a compaction and write an
-  unrelated file at the repo root.
+- Exit code 0 does not mean the agent finished, and an agent whose context fills wanders: the local
+  model may write a tool call as plain text (`<tool_call><function=bash>...`), taken for the final
+  answer with the work half done in the tree (rerun the same brief, telling it to read the uncommitted
+  diff first), rewrite files outside the brief (two `fe/` tests, once) or, at a compaction, lose the
+  task and write an unrelated file at the repo root.
 - A rewrite of a skill by the local model invents facts (names of files and functions that never existed,
   a false lesson about the tree): have an independent agent grep every named path and identifier before
   committing it, and give the correction to a Claude agent.

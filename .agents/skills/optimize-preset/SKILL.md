@@ -172,7 +172,10 @@ apply.
    depends on the model (~0.5 MiB per ubatch token per device on the dense 27B, ~1.0 to
    1.15 on Flash-Next): take it from the `compute buffer size` lines of the last load,
    not from a constant. On MoE with experts in RAM a larger ubatch is paid in experts
-   moved off the GPU: usually not worth it (`docs/qwen3.8_flash_next.md` section 8).
+   moved off the GPU: usually not worth it (`docs/qwen3.8_flash_next.md` section 8), unless VRAM
+   was freed elsewhere: the mmproj and the draft hold whole expert layers' worth on their card
+   (`ModelInfo` over D-Bus lists each tensor's bytes), so a text-only use that drops the projector
+   brings expert layers back and pays for the ubatch.
 4. **Speculator.** `draft-mtp` if the GGUF has MTP heads or a separate MTP head file
    exists (`model-draft`); otherwise `ngram-map-k` (size-m 64, size-n 12 measured best).
    Sweep `spec-draft-n-max`. Read per-rep numbers: a speculator changes the output path.
@@ -325,6 +328,15 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   does not quote an element with spaces, so wrap the `--question` text in literal double quotes.
   A sweep started twice runs both at once and wrecks both: before starting one, check
   `Get-CimInstance Win32_Process` for a running `bench run`.
+- First look, on the live instance (Linux): `perf record -F 499 -p <pid>` on the instance's
+  llama-server (the child of the unit's `MainPID`; `pgrep llama-server` finds the embedding
+  instance first) during one `/completion` request that names the `model` (router mode refuses
+  one without it) with `cache_prompt: false`, then `perf report --no-children --sort dso,symbol`:
+  the experts' CPU dot kernel on top (`ggml_vec_dot_mxfp4_q8_0` for mxfp4) means the CPU expert
+  layers bound the prefill; `kmp_flag::wait` is OpenMP idling, not work, so a thread's CPU% proves
+  nothing; no `sched` or `gallocr` symbol means the journal's `sched_graph_realloc: graph
+  reallocation` lines (INFO) cost nothing. Each card's busy share: `rocm-smi --showuse --csv`
+  sampled during the request. The tracing below comes after, for the GPU side.
 - Where a prefill step goes (when a lever's effect needs explaining, not for every
   run): stop the server, start a standalone llama-server with the child's argument list
   from the router's log (`spawning server instance ... with args`, without
