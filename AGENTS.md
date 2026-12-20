@@ -148,6 +148,7 @@ Each role has a skill in `.agents\skills\` in the standard `SKILL.md` format; `.
   ~52k and ~37k tokens, loaded by every run). Another agent proposes a lesson in one line at the end of its report, under
   "Lesson for the playbook:"; the coordinator adds it as one line, merged with what is there, or drops it. A role
   playbook stays under about 200 lines: one that grows past it is pruned before the next line goes in.
+- A skill names tools that move. A slice that changes a command, key, flag, path or behaviour a skill names updates that skill in the same commit (user, 2026-12-20): the agent that made the change proposes the line under "Lesson for the playbook:", or the coordinator writes it from the diff; a slice that leaves a skill it invalidated is not closed (PLAN.md, Definition of Done 7).
 - Keep them short, and remove what stops being true. Say why in the commit, like any other change.
 
 ## Roles

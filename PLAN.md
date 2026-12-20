@@ -69,8 +69,8 @@ as not checked, and the step stays open.
    above is updated.
 6. **Language rules hold.** Everything is in English, with no em-dashes, and displayed text is in its
    strings file.
-7. **Docs are true.** README, the `AGENTS.md` files and `docs/` match what now exists. Facts have a
-   source, and guesses are marked as guesses.
+7. **Docs are true.** README, the `AGENTS.md` files, `docs/` and the skills that name what the step
+   changed match what now exists. Facts have a source, and guesses are marked as guesses.
 8. **Plan and history.** The step is removed from this file, in the commit with the work, whose message
    says what was closed and how it was checked.
 

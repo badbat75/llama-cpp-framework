@@ -93,3 +93,14 @@ context, the budget of step 2. Say in the report that the numbers are hand-compu
 - Touch only this task's entry: no other instance's profile, no server profile's
   `Devices`.
 - Tuning once measurements exist is `optimize-preset`, not this skill.
+
+## Keeping this skill true
+
+It names: the `pai` verbs of the procedure (`instance list`, `instance-profile
+list/add/show/placement`, `model-profile list/download`, the download's `--list`,
+`--draft`, `--no-mmproj`, `--instance-profile`), the fit's estimate (`pai-app`
+`hf_fit`: its constants, the placement it returns, the download's profile), the
+manager's render and its memory check at the render, the key validity of `pai-core`
+`checks.rs` and the override grammar of `tensor_override.rs`, and the budget reads
+of `optimize-preset` section 3. A change to any of them changes this skill in the
+same commit (AGENTS.md, "Skills").
