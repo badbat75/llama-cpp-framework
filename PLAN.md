@@ -126,8 +126,13 @@ branch or a commit: `xtask build` gains `--revision <ref>`, which when given res
 (the patch revert and reapply is ref-agnostic already, FATAL in neither direction kept), and without the
 flag the behaviour is today's. Strata's pin (`llama_commit_pin`) is untouched. The docs name the flag and
 keep the release-tag policy as the default, with the reproducibility caveat (nightlies move).
-- Done when: `--revision <ref>` checks out that ref and the no-flag path is unchanged, each pinned by a test
-  (the ref selection helper and the flag parse), and the docs say so.
+- Version suffix (user, 2026-12-20: "vorrei buildare la b13550 ... no fare +b13550+pai4"): with `--revision <ref>`
+  the package version carries the ref between the upstream version and the pai counter: `1:<ver>+<ref>+pai<N>`
+  (e.g. `1:1.2.0+b13550+pai4`); without the flag it stays `1:<ver>+pai<N>`. dpkg sorts `+b13550+pai4` before the
+  installed `+pai4` (b < p): a knowingly lower-sorted ref build, installed anyway.
+- Done when: `--revision <ref>` checks out that ref and the no-flag path is unchanged, the version carries
+  `+<ref>+pai<N>` only with the flag, each pinned by a test (the ref selection helper, the flag parse and the
+  version string), and the docs say so.
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
