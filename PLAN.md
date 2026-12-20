@@ -636,7 +636,13 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - **NC, NemoChonk in the Strata build** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"):
   `xtask build strata --backend hip` also builds Strata's engine for Mistral 5 NemoChonk-Nano-95B-A7B, the `.strata` pack
-  runtime upstream ships as `strata-nemochonk` (`tools/packaging/nemochonk/build.py --backend hip`, target `ncx`): it runs
+  runtime upstream ships as `strata-nemochonk`: xtask drives the engine's own HIP tree `engine/src/nemochonk/hip` directly
+  (cmake `-DNC_HIP_ARCH`, target `ncx`, whose `OUTPUT_NAME` is `strata-nemochonk`, hip/CMakeLists.txt), then the repo's
+  `collect_libs.py`, `package_engine.py --shape nemochonk --entrypoint strata-nemochonk` and `verify_pkg.py`. Not
+  `tools/packaging/nemochonk/build.py --backend hip`: at v0.2.35 its hip branch configures the root tree, whose `ncx`
+  section links `CUDA::cudart`/`cublas` unconditionally (CMakeLists.txt:238, :285), so cmake generate fails under a
+  HIP-only dist (the 2026-12-20 build r3, engine/nemochonk.log); no flag or option redirects it to the hip tree
+  (`engine_source` hardcodes the root for hip), and the root `ncx` target includes the CUDA-only `ncx_peer.cu`. It runs
   the four official packs and a GGUF of the person's own, which the Terminal's `setup.py --prepare-pack` turns into a pack
   (the unsloth UD-Q8_K_XL on the node, two shards, is such a file). The PR engine that reads a GGUF directly is not what
   ships. First in Strata v0.2.35 (engine 0.1.85); `v0.2.33`, installed until this build, has none. A fourth shape beside
