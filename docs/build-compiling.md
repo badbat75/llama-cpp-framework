@@ -600,9 +600,18 @@ else of the framework; its packages are [Strata's packages](build-packaging.md#t
 `xtask/src/linux/build_strata.rs` (pure parts in `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
 checks out the llama.cpp commit Strata pins (its `terminal/setup.py`) in `<root>/strata/llama.cpp`, a clone apart from the
 framework's `<root>/llama.cpp`, and builds in `<root>/strata/<backend>/`: `engine/stage` (the engine), `engine/shapes`
-(the hip shapes `hy4`, `inkling2` and `q4_lite`), `kpack` (RCCL's archives, hip), `terminal/` (the Terminal archive), and
-`build-info.sh`, which the package phase reads. The engine is accepted on its `STAGE-DONE` line alone, as the script does;
-the exit code is recorded in the message only. The log is `<root>/strata/<backend>/engine.log`.
+(the hip shapes `hy4`, `inkling2` and `q4_lite`, and the NemoChonk engine, shape `nemochonk`), `kpack` (RCCL's archives,
+hip), `terminal/` (the Terminal archive), and `build-info.sh`, which the package phase reads. The engine is accepted on
+its `STAGE-DONE` line alone, as the script does; the exit code is recorded in the message only. The log is
+`<root>/strata/<backend>/engine.log`.
+
+The NemoChonk engine (hip only) is built by Strata's own `tools/packaging/nemochonk/build.py`, which builds the `.strata`
+pack runtime and packages it as `strata-nemochonk` in one run, into the same shapes folder. The step runs after the
+shapes folder's wipe, which would delete a package written before it, and wipes its own build folder first, a CMake cache
+keeping an old flag across reconfigures ([build findings](#build-findings)). The phase accepts it only with an executable
+`strata-nemochonk` and an `engine-component.json` in the package folder
+(`engine/shapes/nemochonk/engine/<engine version>-linux-x86_64-hip`); its log is
+`<root>/strata/hip/engine/nemochonk.log`.
 
 ```sh
 cargo run -p xtask -- configure
@@ -631,8 +640,8 @@ loader finds by SONAME.
 
 **What has run.** S2, checked 2026-12-16: `build strata --backend hip` completed on this machine, Strata v0.2.33,
 engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
-`build-info.sh`. The `cuda` build has not run. The packages of the hip build are in
-[build-packaging.md](build-packaging.md#the-strata-packages-linux).
+`build-info.sh`. The `cuda` build has not run, and neither has a build with the NemoChonk engine. The packages of the
+hip build are in [build-packaging.md](build-packaging.md#the-strata-packages-linux).
 
 ### Build findings
 

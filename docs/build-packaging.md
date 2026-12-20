@@ -622,7 +622,7 @@ and the packaging's number: `+pai1` is the first packaging of a tag).
 | Package | Holds | Relations |
 | --- | --- | --- |
 | `strata` | The core: `strata@.service` (`ExecStart=pai-manager run-instance strata %i`, `ManagedOOMPreference=avoid`, `Restart=on-abnormal`; the run is not built until S6), `strata.target` with its `multi-user.target.wants/` link, the tmpfiles line that creates `/etc/strata` (0755 root), the version file `/usr/share/private-ai/strata/versions/strata` | No dependency. `Breaks: private-ai-framework-core (<< 2.99.6)` (the `.rpm` `Conflicts`): the framework release that first knows Strata, 2.99.6 in the run below (an open choice in `PLAN.md`) |
-| `strata-hip` | `/opt/strata/hip/`: `engine/` (the engine, RCCL and its licences, `engine/licenses/`), `shapes/` (`hy4`, `inkling2`, `q4_lite`), `.kpack/`, `terminal/<version>` with a `current` link, `bin/strata` (a link into the Terminal), the version file `strata-hip`, the licences under `/usr/share/private-ai/licenses/strata-hip/` | `strata (= same version)` (`.rpm`: `Requires strata = <version>-pai<N>`), then the libraries of the ELF files |
+| `strata-hip` | `/opt/strata/hip/`: `engine/` (the engine, RCCL and its licences, `engine/licenses/`), `shapes/` (`hy4`, `inkling2`, `q4_lite`, `nemochonk`), `.kpack/`, `terminal/<version>` with a `current` link, `bin/strata` (a link into the Terminal), the version file `strata-hip`, the licences under `/usr/share/private-ai/licenses/strata-hip/` | `strata (= same version)` (`.rpm`: `Requires strata = <version>-pai<N>`), then the libraries of the ELF files |
 | `strata-cuda` | `/opt/strata/cuda/`: the engine (cuBLAS), `terminal/`, `bin/strata`, its version file and licences | As `strata-hip`. **Not built**: `--backend cuda` has not run |
 
 The `strata-hip` `.deb` depends on `libc6, libstdc++6, libgcc-s1` beside the core. The Terminal is a vendored Python
@@ -636,8 +636,8 @@ instance is started by hand, through the manager, once its run exists (S6).
 **What has run.** `xtask package strata --backend hip` on this machine (2026-12-16, S3) wrote `strata-v0.2.33+pai1` (`.deb`
 1.8 KiB, `.rpm` 8.2 KiB) and `strata-hip-v0.2.33+pai1` (`.deb` 1564 MiB, `.rpm` 1805 MiB, sizes rounded up as `xtask package`
 prints them). The `.rpm` requires `strata = 0.2.33-pai1` and conflicts with an older framework core. The `.deb`'s
-links resolve (`dpkg-deb -c`). Nothing has been
-installed on this machine; the instance runs only after Strata's launch slice (S6, [PLAN.md](../PLAN.md)).
+links resolve (`dpkg-deb -c`). Both `.deb`s are installed on this machine (2026-12-16, `dpkg -l`: `strata` and
+`strata-hip` 0.2.33+pai1); the instance runs only after Strata's launch slice (S6, [PLAN.md](../PLAN.md)).
 
 ```sh
 cargo run -p xtask -- package strata --backend hip        # both formats
