@@ -219,6 +219,12 @@ the background sampler of section 4: `nvidia-smi --query-gpu=memory.free` for th
 card and `Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage'` for the AMD ones (one
 instance per adapter LUID; free = the card's total minus it).
 
+What the buffer lines leave out: the ROCm runtime of each `llama-server` process holds about
+1,000 MiB more per card it opens, beside every ggml buffer. Read it on this node (2026-12-20,
+embedding instance: `/sys/class/kfd/kfd/proc/<pid>/vram_<gpu id>` 1,509 and 1,445 MiB for 949 MiB
+of buffers) and budget it per card, with what the other instances hold (`mem_info_vram_used`
+before the load). A budget from the buffer sizes alone puts too many layers on the cards.
+
 Margins to keep (free memory after the prefill):
 - R9700 / ROCm: >= ~500 MB. Below ~50 MB hipBLASLt runs out and the child hangs (kill -9).
 - RTX 4070 SUPER / CUDA: >= ~300 MiB `memory.free` is comfortable; ~30 MiB has worked
