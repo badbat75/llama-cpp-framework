@@ -646,6 +646,13 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   exporting the variable. Done when: the
   node's `strata-hip` holds `shapes/nemochonk/engine/<version>-linux-x86_64-hip/strata-nemochonk`, `--version` names the
   engine version, and the docs say so.
+- **QL, the q4_lite step against Strata 0.2.34+** (defect found on the node 2026-12-20, the first build
+  with lto on): the script's comment says the hip q4_lite package holds no `strata-q4-lite` since 0.2.34 (the
+  standalone host is gone, `package_engine.py` refuses it) and the stage carries the engine built at the
+  q4_lite geometry as `strata`; xtask still ensured `stage/strata-q4-lite` and patched it, so the build failed
+  there on v0.2.35 (`/tmp/opencode/strata-build-20261220-r2.log`). Fix: drop the ensure and the patchelf entry;
+  `run_engine` already checks `stage/strata`. No unit test can pin a removal; the real build re-run is the
+  check. Done when: the build passes the q4_lite step and writes the q4_lite package under `shapes/`.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.
