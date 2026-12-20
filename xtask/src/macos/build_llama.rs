@@ -22,14 +22,14 @@ pub fn load_build_env() -> Result<(BuildConfig, Dists)> {
     Ok((cfg, dists))
 }
 
-pub fn run() -> Result<()> {
+pub fn run(revision: Option<&str>) -> Result<()> {
     let (cfg, dists) = load_build_env()?;
     let llama = PathBuf::from(&cfg.llama_cpp_dir);
 
     ui::say("");
     ui::warn("  === llama.cpp (CMake) ===");
 
-    checkout(&llama)?;
+    checkout(&llama, revision)?;
 
     let build_dir = util::build_root().join("llama.cpp-cmake");
     let cache = build_dir.join("CMakeCache.txt");

@@ -43,9 +43,18 @@ fn patch_name(p: &Path) -> String {
         .into_owned()
 }
 
-/// Clone or fetch, check out the newest release tag (vX.Y.Z), never master
-/// HEAD and never a bNNNN nightly, and apply patches/llama.cpp/*.patch.
-pub fn checkout(dir: &Path) -> Result<()> {
+pub fn selected_ref(newest: Option<&str>, requested: Option<&str>) -> Result<String> {
+    requested
+        .or(newest)
+        .map(str::to_owned)
+        .context("no requested llama.cpp ref and no newest release tag")
+}
+
+/// Clone or fetch, check out `revision` when given (a tag, a branch or a
+/// commit, a `bNNNN` nightly included), else the newest release tag
+/// (vX.Y.Z): never master HEAD and never a nightly on that path, and apply
+/// patches/llama.cpp/*.patch.
+pub fn checkout(dir: &Path, revision: Option<&str>) -> Result<()> {
     if !dir.join("CMakeLists.txt").is_file() {
         ui::warn(format!(
             "llama.cpp not found at {}, cloning...",
@@ -76,12 +85,17 @@ pub fn checkout(dir: &Path) -> Result<()> {
         .unwrap_or_default();
     patches.sort();
 
-    let tag = util::newest_release_tag(dir).with_context(|| {
-        format!(
-            "could not resolve a llama.cpp release tag (vX.Y.Z) reachable from origin/master in {}",
-            dir.display()
-        )
-    })?;
+    let newest = if revision.is_none() {
+        Some(util::newest_release_tag(dir).with_context(|| {
+            format!(
+                "could not resolve a llama.cpp release tag (vX.Y.Z) reachable from origin/master in {}",
+                dir.display()
+            )
+        })?)
+    } else {
+        None
+    };
+    let tag = selected_ref(newest.as_deref(), revision)?;
 
     // Clean the tree only when the checkout actually moves HEAD, or when a
     // patch applies in neither direction (the clone holds an older revision
@@ -504,5 +518,30 @@ mod tests {
                 "a dist at the pre-v1.1.0 path does not count (src tree: {src})"
             );
         }
+    }
+
+    // R41: `xtask build --revision <ref>`: the ref the llama.cpp checkout
+    // resolves instead of the newest release tag. `checkout()` will use
+    // `selected_ref`; the resolution of the ref itself is not tested here.
+
+    /// The requested ref wins over the newest release tag.
+    #[test]
+    fn r41_selected_ref_prefers_the_requested_ref() {
+        assert_eq!(
+            selected_ref(Some("v0.1.0"), Some("b7092")).unwrap(),
+            "b7092"
+        );
+    }
+
+    /// With no request the newest release tag stands.
+    #[test]
+    fn r41_selected_ref_without_a_request_is_the_newest() {
+        assert_eq!(selected_ref(Some("v0.1.0"), None).unwrap(), "v0.1.0");
+    }
+
+    /// With neither a request nor a newest tag there is no ref to build.
+    #[test]
+    fn r41_selected_ref_without_either_is_an_error() {
+        assert!(selected_ref(None, None).is_err());
     }
 }

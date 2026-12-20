@@ -38,7 +38,10 @@ mod names_lint;
 #[cfg(windows)]
 mod windows;
 
-use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use clap::{
+    error::ErrorKind, ArgMatches, CommandFactory, Error, FromArgMatches, Parser, Subcommand,
+    ValueEnum,
+};
 use common::ui;
 use std::path::PathBuf;
 
@@ -69,6 +72,19 @@ impl CommandFactory for Cli {
 impl FromArgMatches for Cli {
     fn from_arg_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
         let mut phase = Root::from_arg_matches(matches)?.phase;
+        if let Phase::Build {
+            module: Some(module),
+            revision: Some(_),
+            ..
+        } = &phase
+        {
+            if *module != Module::LlamaCpp {
+                return Err(Error::raw(
+                    ErrorKind::InvalidValue,
+                    "--revision is for llama.cpp only",
+                ));
+            }
+        }
         if let Phase::Install { product, files, .. } = &mut phase {
             if let [file] = files.as_slice() {
                 if let Ok(named) = Module::from_str(&file.to_string_lossy(), false) {
@@ -131,6 +147,10 @@ enum Phase {
         /// with anything else).
         #[arg(long, value_enum)]
         backend: Option<Backend>,
+        /// The ref of llama.cpp to build: a tag, branch or commit (default:
+        /// the newest release tag).
+        #[arg(long)]
+        revision: Option<String>,
     },
     /// Package the build in ./dist/: the .deb and .rpm packages on Linux, an
     /// MSI per product on Windows, the .pkg packages on macOS.
@@ -310,11 +330,14 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Phase::Build {
             module: Some(Module::Strata),
             backend: Some(backend),
+            ..
         } => linux::build_strata::run(backend),
-        Phase::Build { module, .. } => {
+        Phase::Build {
+            module, revision, ..
+        } => {
             let product = products_of(module)?;
             if product != Some(Product::Framework) {
-                linux::build_llama::run()?;
+                linux::build_llama::run(revision.as_deref())?;
             }
             if product != Some(Product::Llama) {
                 linux::build_config()?;
@@ -401,10 +424,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             minimal,
             build_dir,
         } => windows::configure::run(llama_cpp_dir, dist_root, minimal, build_dir),
-        Phase::Build { module, .. } => {
+        Phase::Build {
+            module, revision, ..
+        } => {
             let product = products_of(module)?;
             if product != Some(Product::Framework) {
-                windows::build_llama::run()?;
+                windows::build_llama::run(revision.as_deref())?;
             }
             if product != Some(Product::Llama) {
                 windows::build_config()?;
@@ -465,10 +490,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             macos::configure::run(llama_cpp_dir, dist_root, minimal)
         }
-        Phase::Build { module, .. } => {
+        Phase::Build {
+            module, revision, ..
+        } => {
             let product = products_of(module)?;
             if product != Some(Product::Framework) {
-                macos::build_llama::run()?;
+                macos::build_llama::run(revision.as_deref())?;
             }
             if product != Some(Product::Llama) {
                 macos::build_config()?;
@@ -964,5 +991,39 @@ mod cli_tests {
                 "no Phase::Test arm for #[cfg({cfg})]'s run()"
             );
         }
+    }
+
+    /// R41: `xtask build llama.cpp --revision b7092` parses; the Build
+    /// phase carries the requested ref.
+    #[test]
+    fn r41_build_takes_a_revision() {
+        let cli = parse(&["build", "llama.cpp", "--revision", "b7092"])
+            .unwrap_or_else(|e| panic!("build llama.cpp --revision b7092: {e}"));
+        match cli.phase {
+            Phase::Build {
+                revision: Some(r), ..
+            } => assert_eq!(r, "b7092"),
+            _ => panic!("build llama.cpp --revision b7092 carries no revision"),
+        }
+    }
+
+    /// R41: `--revision` with an explicit product other than llama.cpp is
+    /// refused (the flag is llama.cpp's, as --backend is strata's).
+    #[test]
+    fn r41_revision_is_refused_for_another_product() {
+        let text = refusal_of(&["build", "strata", "--revision", "b1"]);
+        assert!(
+            text.contains("revision"),
+            "the refusal does not name the revision flag: {text}"
+        );
+    }
+
+    /// R41: with no product `xtask build` takes `--revision` (the
+    /// llama.cpp half of the build gets the ref).
+    #[test]
+    fn r41_revision_is_taken_without_a_product() {
+        let cli = parse(&["build", "--revision", "b7092"])
+            .unwrap_or_else(|e| panic!("build --revision b7092: {e}"));
+        assert!(matches!(cli.phase, Phase::Build { module: None, .. }));
     }
 }
