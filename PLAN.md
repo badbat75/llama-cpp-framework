@@ -130,7 +130,10 @@ keep the release-tag policy as the default, with the reproducibility caveat (nig
   the package version carries the ref after the pai counter: `1:<ver>+pai<N>+<ref>`
   (e.g. `1:1.2.0+pai4+b13550`, which ranks above the plain `+pai4`); without the flag it stays `1:<ver>+pai<N>`.
   The suffix is the engine package's alone: `llama_cpp_min` keeps `+pai<N>`, so a framework built against a
-  ref engine would ask for a version no package carries; engine-only installs are unaffected.
+  ref engine would ask for a version no package carries; engine-only installs are unaffected. The package
+  side accepts a `bNNNN` HEAD: the base stays the newest release tag reachable from it and the package phase
+  must stop refusing it (reviewer D1, 2026-12-20). Linux first: the Windows MSI version takes no `+`
+  (WiX), so the ref rides the `.deb` alone until a Windows need shows.
 - Done when: `--revision <ref>` checks out that ref and the no-flag path is unchanged, the version carries
   `+pai<N>+<ref>` only with the flag, each pinned by a test (the ref selection helper, the flag parse and the
   version string), and the docs say so.
