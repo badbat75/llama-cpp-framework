@@ -52,8 +52,9 @@
 //! against (`components::llama_cpp_min`). The core's upgrade relations name
 //! the configurator's package of 2.99.0 and earlier, which no release builds
 //! any more, and take it out (`OLD_CONFIG`). The engine carries its
-//! own version, `1:<release>+pai<N>` (`components::llama_cpp_version`), and
-//! requires nothing of the framework. A runtime carries its
+//! own version, `1:<release>+pai<N>`, plus `+<ref>` after the counter when
+//! the clone's HEAD sits at a build-number tag (`components::llama_cpp_version`),
+//! and requires nothing of the framework. A runtime carries its
 //! SDK's version and is optional: llama.cpp recommends the one it was built
 //! against and refuses any other, because a backend that cannot resolve a symbol
 //! is skipped at start with nothing but a log line.
@@ -485,7 +486,7 @@ pub fn run(
 
     // ── Resolve versions ────────────────────────────────────────────────
     let fw_version = version::framework()?;
-    let llama_build = version::llama_build(&llama)?;
+    let (llama_build, build_ref) = version::llama_build_and_ref(&llama)?;
     if !util::is_release_tag(&llama_build) {
         bail!("llama.cpp {llama_build} is not a release (vX.Y.Z): packages are built from release tags only. Run cargo run -p xtask -- build to check out the latest release.");
     }
@@ -500,7 +501,7 @@ pub fn run(
     // The framework's packages carry the framework's version, the engine its
     // own; the framework accepts any engine from the release it was built
     // against on.
-    let engine_version = components::llama_cpp_version(&llama_build);
+    let engine_version = components::llama_cpp_version(&llama_build, build_ref.as_deref());
     let engine_min = components::llama_cpp_min(&llama_build);
 
     ui::head(format!("Framework version: {fw_version}"));

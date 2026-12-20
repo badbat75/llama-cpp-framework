@@ -1912,8 +1912,43 @@ fn the_package_phase_stages_pai_bff_and_versions_the_engine_apart() {
 /// satisfy.
 #[test]
 fn the_engine_version_fixtures_are_the_derived_ones() {
-    assert_eq!(ENGINE, components::llama_cpp_version("v1.0.0"));
+    assert_eq!(ENGINE, components::llama_cpp_version("v1.0.0", None));
     assert_eq!(ENGINE_MIN, components::llama_cpp_min("v1.0.0"));
+}
+
+/// The engine's stamped version takes the ref when the clone's HEAD is a
+/// build-number tag: `1:<release>+pai<N>+b<NNNN>`, the ref after the pai
+/// counter. Without a ref the stamped version stays the plain
+/// `1:<release>+pai<N>` the fixtures pin.
+#[test]
+fn the_engine_version_takes_the_ref_of_a_build_tag_clone() {
+    assert_eq!(
+        components::llama_cpp_version("v1.0.0", Some("b13550")),
+        "1:1.0.0+pai4+b13550"
+    );
+}
+
+/// The package run() derives the engine's base and its ref from the clone
+/// in one step (`version::llama_build_and_ref`), so a `bNNNN` HEAD reaches
+/// the ref path instead of being refused as "not a release", and stamps
+/// the engine version with the ref it derived. Read from the code, as the
+/// phase itself needs a build.
+#[test]
+fn the_package_phase_derives_the_engine_version_and_ref_from_the_clone() {
+    let src = include_str!("package.rs");
+    let code = src.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+    assert!(
+        code.contains("llama_build_and_ref("),
+        "run() does not derive the build and its ref from the clone"
+    );
+    assert!(
+        !code.contains("version::llama_build(&"),
+        "run() still asks llama_build alone, which refuses a bNNNN HEAD"
+    );
+    assert!(
+        code.contains("llama_cpp_version(&llama_build, build_ref.as_deref())"),
+        "run() does not stamp the engine version with the ref it derived"
+    );
 }
 
 // ── The framework's core and the engine ─────────────────────────────
@@ -2302,12 +2337,13 @@ fn the_package_phase_uses_the_runtime_copyright_and_homepage() {
 }
 
 /// The engine's version is built from a llama.cpp release
-/// (`1:<release>+pai<N>`), so `run()` refuses a build that is not on a
-/// release tag (a `bNNNN` nightly, an `-rc`; `version::llama_build`
-/// already refuses one) before it stages or builds any package:
-/// the check, a `bail!` on `util::is_release_tag(&llama_build)`, comes
-/// right after the release is read and before the staging, `build_deb`
-/// and `build_rpm`. Read from the code before the tests.
+/// (`1:<release>+pai<N>`, the ref after it for a `bNNNN` HEAD), so
+/// `run()` refuses a base that is not on a release tag (an `-rc`; an
+/// untagged HEAD is refused by the read itself,
+/// `version::llama_build_and_ref`) before it stages or builds any
+/// package: the check, a `bail!` on `util::is_release_tag(&llama_build)`,
+/// comes right after the release is read and before the staging,
+/// `build_deb` and `build_rpm`. Read from the code before the tests.
 #[test]
 fn a_build_that_is_not_a_release_is_refused_before_any_package() {
     for tag in ["b0-1a2b3c4", "b10566", "v1.0.0-rc1", "v1.0", ""] {
@@ -2325,7 +2361,7 @@ fn a_build_that_is_not_a_release_is_refused_before_any_package() {
         .find("if !util::is_release_tag(&llama_build) {\n        bail!(")
         .expect("run() does not bail on a llama.cpp build that is not a release");
     assert!(
-        run.find("version::llama_build(") < Some(check),
+        run.find("version::llama_build_and_ref(") < Some(check),
         "the release is checked before it is read"
     );
     for later in ["util::remove_all(&stage)", "build_deb(", "build_rpm("] {

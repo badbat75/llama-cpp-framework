@@ -1,6 +1,8 @@
 //! What a package is named after, the same on every OS: the framework
 //! version and the bundled llama.cpp release.
 
+#[cfg(unix)]
+use crate::common::components;
 use crate::common::util::{self, cmd, output};
 use anyhow::{bail, Context, Result};
 use std::path::Path;
@@ -28,7 +30,9 @@ pub fn framework() -> Result<String> {
 /// The bundled llama.cpp: its release tag (the build detaches onto it, and
 /// `git describe` prefers the annotated vX.Y.Z over the lightweight bNNNN on
 /// the same commit). Anything else (a hand-moved HEAD) is refused: packages
-/// are built from release tags only.
+/// are built from release tags only. The macOS and Windows package phases
+/// read it; Linux reads `llama_build_and_ref`.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub fn llama_build(llama: &Path) -> Result<String> {
     if !llama.join(".git").exists() {
         bail!(
@@ -46,6 +50,50 @@ pub fn llama_build(llama: &Path) -> Result<String> {
         );
     }
     Ok(tag)
+}
+
+/// The bundled llama.cpp as the base and the build ref of one clone: a HEAD
+/// at an exact `bNNNN` tag takes the newest release tag reachable from it
+/// as its base and the tag itself as the ref; a HEAD at a release tag takes
+/// the tag with no ref. Anything else (an untagged HEAD) is refused:
+/// packages are built from release tags only. The Linux package phase
+/// reads it; `components` is unix-only, so this is too.
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn llama_build_and_ref(llama: &Path) -> Result<(String, Option<String>)> {
+    if !llama.join(".git").exists() {
+        bail!(
+            "no llama.cpp clone at {}. Run cargo run -p xtask -- build first.",
+            llama.display()
+        );
+    }
+    let exact = output(cmd("git").arg("-C").arg(llama).args([
+        "describe",
+        "--tags",
+        "--exact-match",
+        "HEAD",
+    ]))
+    .unwrap_or_default();
+    if util::is_release_tag(&exact) {
+        return Ok((exact, None));
+    }
+    if components::llama_cpp_build_ref(&exact).is_some() {
+        let base = output(cmd("git").arg("-C").arg(llama).args([
+            "describe",
+            "--tags",
+            "--abbrev=0",
+            "--match",
+            "v[0-9]*",
+        ]))
+        .unwrap_or_default();
+        if util::is_release_tag(&base) {
+            return Ok((base, Some(exact)));
+        }
+    }
+    bail!(
+        "the llama.cpp clone at {} is not on a release tag (vX.Y.Z): packages are built from release tags only. Run cargo run -p xtask -- build to check out the latest release.",
+        llama.display()
+    );
 }
 
 #[cfg(test)]
@@ -128,6 +176,52 @@ mod tests {
                 clone.0.display()
             );
         }
+    }
+
+    /// A clone at a build-number tag (an exact `bNNNN` at HEAD): the base
+    /// the engine version is stamped from is the newest release tag
+    /// reachable from HEAD, the ref the tag itself (`1:{base}+pai{N}+{ref}`,
+    /// e.g. clone at b13550 over v1.2.0: `1:1.2.0+pai4+b13550`).
+    #[cfg(unix)]
+    #[test]
+    fn a_clone_at_a_build_tag_builds_from_the_newest_release_behind_it() {
+        let clone = Clone::new("build-ref");
+        clone.git(&["tag", "-a", "v1.1.0", "-m", "v1.1.0"]);
+        clone.git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        clone.git(&["tag", "-a", "v1.2.0", "-m", "v1.2.0"]);
+        clone.git(&["commit", "-q", "--allow-empty", "-m", "three"]);
+        clone.git(&["tag", "b13550"]);
+        let (base, build_ref) = llama_build_and_ref(&clone.0).unwrap();
+        assert_eq!(base, "v1.2.0");
+        assert_eq!(build_ref.as_deref(), Some("b13550"));
+    }
+
+    /// A clone on a release tag keeps today's behaviour: the tag is the
+    /// base and there is no ref. A day-one guard: the ref path must not
+    /// touch it once it lands.
+    #[cfg(unix)]
+    #[test]
+    fn a_clone_on_a_release_tag_builds_without_a_ref() {
+        let clone = Clone::new("release-ref");
+        clone.git(&["tag", "-a", "v1.2.3", "-m", "v1.2.3"]);
+        let (base, build_ref) = llama_build_and_ref(&clone.0).unwrap();
+        assert_eq!(base, "v1.2.3");
+        assert_eq!(build_ref, None);
+    }
+
+    /// A clone past a release without an exact tag keeps today's refusal:
+    /// the package run() refuses it, it does not stamp a version.
+    #[cfg(unix)]
+    #[test]
+    fn a_clone_past_a_release_without_an_exact_tag_is_still_refused() {
+        let clone = Clone::new("untagged-ref");
+        clone.git(&["tag", "-a", "v1.2.3", "-m", "v1.2.3"]);
+        clone.git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+        let err = match llama_build_and_ref(&clone.0) {
+            Ok(pair) => panic!("named {pair:?}, not refused"),
+            Err(e) => format!("{e:#}"),
+        };
+        assert!(err.contains("release"), "{err}");
     }
 
     /// No clone at all is refused as before.

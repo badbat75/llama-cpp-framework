@@ -310,10 +310,25 @@ pub fn of_product(product: Option<Product>) -> Vec<Component> {
 pub const LLAMA_CPP_REVISION: u32 = 4;
 
 /// The version of the llama.cpp package built from release `llama_build`
-/// (`v1.1.0`): `1:1.1.0+pai<LLAMA_CPP_REVISION>`. The package we ship is at
-/// our own build revision, so its version is the minimum we accept.
-pub fn llama_cpp_version(llama_build: &str) -> String {
-    llama_cpp_min(llama_build)
+/// (`v1.1.0`): `1:1.1.0+pai<LLAMA_CPP_REVISION>`, with `+<ref>` after the
+/// counter when the clone's HEAD sits at a build-number tag (`b13550`).
+/// The package we ship is at our own build revision, so its version is the
+/// minimum we accept.
+pub fn llama_cpp_version(llama_build: &str, build_ref: Option<&str>) -> String {
+    let version = llama_cpp_min(llama_build);
+    match build_ref {
+        Some(r) => format!("{version}+{r}"),
+        None => version,
+    }
+}
+
+/// The build ref of a tag, the one after the pai counter in the package
+/// version: `Some(tag)` only for an exact `bNNNN` tag (a build number at the
+/// clone's HEAD), `None` for a release tag (`vX.Y.Z`) or anything else.
+pub fn llama_cpp_build_ref(tag: &str) -> Option<&str> {
+    tag.strip_prefix('b')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(tag)
 }
 
 /// The lowest llama.cpp package version a framework package built against

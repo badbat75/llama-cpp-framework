@@ -234,10 +234,43 @@ fn packages_carry_the_project_or_the_engine_name() {
 #[test]
 fn the_engine_version_carries_the_epoch_and_the_build_revision() {
     assert_eq!(LLAMA_CPP_REVISION, 4);
-    assert_eq!(llama_cpp_version("v1.0.0"), "1:1.0.0+pai4");
-    assert_eq!(llama_cpp_version("v1.2.10"), "1:1.2.10+pai4");
+    assert_eq!(llama_cpp_version("v1.0.0", None), "1:1.0.0+pai4");
+    assert_eq!(llama_cpp_version("v1.2.10", None), "1:1.2.10+pai4");
     assert_eq!(llama_cpp_min("v1.0.0"), "1:1.0.0+pai4");
     assert_eq!(llama_cpp_min("v1.2.10"), "1:1.2.10+pai4");
+}
+
+/// A clone built from a build-number ref (HEAD at a `bNNNN` tag, e.g.
+/// b13550) stamps the ref after the pai counter:
+/// `1:<release>+pai<N>+b<NNNN>`. With no ref (a release tag at HEAD, the
+/// default, no `--revision`) the version is the release plus `+pai<N>`,
+/// as before. The minimum the framework accepts never carries a ref,
+/// pinned here so that rule does not change silently.
+#[test]
+fn the_engine_version_carries_a_build_tag_ref() {
+    assert_eq!(llama_cpp_version("v1.2.0", None), "1:1.2.0+pai4");
+    assert_eq!(
+        llama_cpp_version("v1.2.0", Some("b13550")),
+        "1:1.2.0+pai4+b13550"
+    );
+    assert_eq!(
+        llama_cpp_min("v1.2.0"),
+        "1:1.2.0+pai4",
+        "the minimum never carries the ref"
+    );
+}
+
+/// The ref the package stamps comes from the clone's HEAD: `Some(tag)`
+/// when HEAD carries the exact `bNNNN` tag, `None` for a release tag
+/// (`vX.Y.Z`) or an untagged HEAD, the package stamps no ref then.
+#[test]
+fn only_an_exact_bnnnn_tag_at_the_head_is_a_build_ref() {
+    assert_eq!(llama_cpp_build_ref("b13550"), Some("b13550"));
+    assert_eq!(llama_cpp_build_ref("v1.2.0"), None);
+    assert_eq!(llama_cpp_build_ref(""), None);
+    // A `b` with no digits or with non-digits is no build ref.
+    assert_eq!(llama_cpp_build_ref("ba1"), None);
+    assert_eq!(llama_cpp_build_ref("b"), None);
 }
 
 /// M5f: the engine patch that lets an `hf_oauth_` token through the
