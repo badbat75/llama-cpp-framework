@@ -76,12 +76,21 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   reports wild counts.
 - `~/.config/opencode/opencode.json` has no writer today (`pai` only keeps `OpencodeBaseUrl` and
   `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
-  hand-added entry whose key is the model profile's section name, with `limit.context` the per-slot
-  context (`ctx-size` / `parallel`). I was one writer once: a json.dump rewrite adding a model variant
-  (xhigh, 2026-12-20) broke model resolution for every session until the user reverted it. The procedure
-  since (user, 2026-12-20): copy the file to a temp JSON, apply the change there, check it (parse, the
-  diff is only the intended keys, the shape against the docs), and only then touch the real file and
-  check the catalog still resolves the model.
+  hand-added entry under the existing provider (it inherits that provider's `baseURL`, no endpoint of
+  its own) whose key is the model's SERVED name, what the gateway lists on `/v1/models` (the
+  placement's display-name), not the section id; `limit.context` the per-slot context
+  (`ctx-size` / `parallel`). Ask the gateway for its list first: on this node it listens on :8580,
+  `Bind = all` (`/etc/private-ai/gateway.ini`), not 23600. I was one writer once: a json.dump rewrite
+  adding a model variant (xhigh, 2026-12-20) broke model resolution for every session until the user
+  reverted it. The procedure since (user, 2026-12-20): copy the file to a temp JSON, apply the change
+  there, check it (parse, the diff is only the intended keys, the shape against the docs), and only
+  then touch the real file and check the catalog still resolves the model (`opencode models`).
+- Switching the model an instance serves (llama.cpp): `pai instance-profile placement` refuses
+  `enabled` (it is the model's own); the toggle is the D-Bus verb the web UI's checkbox uses,
+  `busctl call --system org.privateai.Manager1 /org/privateai/Manager1 org.privateai.Manager1
+  SetInstanceProfileShadowEnabled ssb <profile> <entry> <true|false>` (permission `configure`), one
+  call per entry (the old model off, the new one on), then `pai --instance <id> control start`, which
+  regenerates `models@<id>.ini` from the enabled entries and loads on the first request (router mode).
 - `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai`: read them with `sudo` and grep out
   `Key|Token|Secret`. `strata.service` (enabled) is the twin of instance `inkling`: both want :8580 and
   both R9700s, and OpenCode's own provider URL `https://ai.badbat75.com/llm/v1` is that :8580, so
