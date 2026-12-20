@@ -117,6 +117,18 @@ note, the estimate of the download without the download. The estimate's two know
 IK2; the budget ignores what runs, the skill corrects it).
 - Done when: the verb prints the keys a downloaded profile would have got for the same file, pinned by a test.
 
+### 41. The llama.cpp build at a build-number ref (user, 2026-12-20: "nella build llama.cpp si può puntare ad un ramo git che sia un numero di build invece che una versione?")
+
+`xtask build llama.cpp` checks out the newest release tag reachable from origin/master, never a `bNNNN`
+nightly (docs/build-compiling.md). The user wants to build at a ref of their own, a nightly tag (`bNNNN`), a
+branch or a commit: `xtask build` gains `--revision <ref>`, which when given resolves that ref
+(`git rev-parse <ref>^{commit}`) instead of `newest_release_tag`; the rest of the checkout stays as it is
+(the patch revert and reapply is ref-agnostic already, FATAL in neither direction kept), and without the
+flag the behaviour is today's. Strata's pin (`llama_commit_pin`) is untouched. The docs name the flag and
+keep the release-tag policy as the default, with the reproducibility caveat (nightlies move).
+- Done when: `--revision <ref>` checks out that ref and the no-flag path is unchanged, each pinned by a test
+  (the ref selection helper and the flag parse), and the docs say so.
+
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
