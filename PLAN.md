@@ -602,6 +602,21 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
+- **NC, NemoChonk in the Strata build** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"):
+  `xtask build strata --backend hip` also builds Strata's engine for Mistral 5 NemoChonk-Nano-95B-A7B, the `.strata` pack
+  runtime upstream ships as `strata-nemochonk` (`tools/packaging/nemochonk/build.py --backend hip`, target `ncx`): it runs
+  the four official packs and a GGUF of the person's own, which the Terminal's `setup.py --prepare-pack` turns into a pack
+  (the unsloth UD-Q8_K_XL on the node, two shards, is such a file). The PR engine that reads a GGUF directly is not what
+  ships. First in Strata v0.2.35 (engine 0.1.85); `v0.2.33`, installed until this build, has none. A fourth shape beside
+  `hy4`, `inkling2` and `q4_lite`, shipped by `xtask package strata` with the `shapes` payload. On this node `lto = true`
+  in `[strata]` (the user's choice, 2026-12-20; the ThinLTO crash loop in docs/build-compiling.md is open: the rollback is
+  `lto = false` and a rebuild). Slice NC1 (xtask, in progress 2026-12-20): the command, its folder, the package folder
+  checked after the build, the `libomp` licence rule; then the real build, package and install on the node (the user's
+  go-ahead, 2026-12-20). Not in it: a NemoChonk instance through the manager and the web UI (the shape's keys and render
+  under SH2's rule, the scan, the estimate), a step of its own. Asked of the user: what "parallel" names (NemoChonk's
+  Terminal caps requests at 1 in 0.2.35, `nemochonk_family.PARALLEL_MAX`: the engine has no slot flag). Done when: the
+  node's `strata-hip` holds `shapes/nemochonk/engine/<version>-linux-x86_64-hip/strata-nemochonk`, `--version` names the
+  engine version, and the docs say so.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.
