@@ -117,6 +117,20 @@ note, the estimate of the download without the download. The estimate's two know
 IK2; the budget ignores what runs, the skill corrects it).
 - Done when: the verb prints the keys a downloaded profile would have got for the same file, pinned by a test.
 
+### 41. NemoChonk text-only on the two R9700s: the placement in the R9700 guide (user, 2026-12-20)
+
+Since 2026-12-20 the node's `GeneralLLM` instance serves NemoChonk-Nano-95B-A7B text-only, the user's decision after a measured trial
+("tieni questa configurazione", "usa none"): no `mmproj` in the model profile, the experts of blk 36 and 37 back on ROCm1 (18, 19 and
+20 stay on CPU), `ubatch-size = 512`, `load-mode = none`. What brought it there: a slow prefill, its cause found with `perf` on the
+live instance (optimize-preset section 4, "First look"): the CPU expert layers, with the projector holding two layers' worth of VRAM
+on ROCm1; the `sched_graph_realloc: graph reallocation` lines of the journal (they cost nothing) were what the user saw. Ad-hoc
+`/completion` probes of 9503 tokens with `cache_prompt: false`, not a bench.db campaign: prefill 528 to 833 tok/s, the first request
+after a restart 28.6 s to 19.6 s, decode not compared in a controlled way. The costs: no vision for this model, 0.95 GiB free on
+GPU0, 7 GiB more resident RAM.
+- Done when: a `pai bench run` campaign (the GPUs: the user's go-ahead) is in `benchmarks/bench.db` and confirms or corrects the
+  numbers; `docs/amd_ai_pro_r9700.md` gains the model's section with the placement, its costs and the mmap alternative, read as one
+  review by the `docs` agent; the fit-config and optimize-preset skills point to that section instead of their 2026-12-20 notes.
+
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles

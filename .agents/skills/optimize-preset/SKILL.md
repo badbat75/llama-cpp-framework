@@ -198,7 +198,9 @@ apply.
    remove `model-draft` too: with `spec-type` unset llama.cpp reads the type from the draft
    GGUF's header and turns the drafter back on.
 5. **MoE extras.** `no-host = true` with `op-offload false` (+9% prefill), `load-mode`
-   per the guides, `moe-cache-mib` off.
+   per the guides, `moe-cache-mib` off. With experts on CPU the loader advises `load-mode = none`:
+   it left prefill and decode unchanged and halved the load after a restart (NemoChonk on two
+   R9700, ad-hoc probes, 2026-12-20), at the CPU tensors' size in resident RAM.
 6. **Server-wide** (`server set`, affects every preset; ask first): `Threads` =
    `ThreadsBatch` = physical cores.
 
