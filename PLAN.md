@@ -106,6 +106,17 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
   brief. Dropped: the Found list behind a disclosure for a build outside the catalog (a preference that reopens
   CL116.9).
 
+### 40. The fit from a local file (came up 2026-12-20 with the fit-config skill)
+
+The fit (`pai-app` `hf_fit`: GGUF headers against the machine's budget, the placement keys of `hf::model_profile_from_download`)
+has one entry point, `pai model-profile download`: a repo on Hugging Face. A model whose file is local and whose repo is not,
+or the network down, has no command: the fit-config skill's fallback hand-computes it, the expensive path (the NemoChonk
+placement of 2026-12-20 needed a full manual analysis). Add the verb: `pai model-profile fit <path>` (or `download --list`
+with a local path), reading the local headers (`pai_core::gguf_shape::read_shards`) and printing the placement keys and the
+note, the estimate of the download without the download. The estimate's two known gaps stay (the looped architectures, step 16
+IK2; the budget ignores what runs, the skill corrects it).
+- Done when: the verb prints the keys a downloaded profile would have got for the same file, pinned by a test.
+
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
 CM9 is built on Linux: under the manager `pai model-profile delete --delete-files` calls DeleteModelProfileWithFiles
