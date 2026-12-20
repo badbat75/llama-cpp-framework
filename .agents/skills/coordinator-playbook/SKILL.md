@@ -48,14 +48,12 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 
 ### Concurrency
 
-- The local model server, Strata on :8580: up to 4 agents at once (user, 2026-12-09); count the live ones before launching. A tester or docs brief names what it may write (tests and marked stubs only; docs only). If a brief's stub instruction would green the slice's own red list by the stub, brief the error-return stub shape instead and let the tester name the deviation (S17d, 2026-12-14).
+- The local model server, behind the gateway on :8580: up to 4 agents at once (user, 2026-12-09); count the live ones before launching. A tester or docs brief names what it may write (tests and marked stubs only; docs only). If a brief's stub instruction would green the slice's own red list by the stub, brief the error-return stub shape instead and let the tester name the deviation (S17d, 2026-12-14).
 - For a harness J run (`opencode run`), if one is ever wanted: never `--standalone` (its private server writes the same `~/.local/share/opencode/opencode.db` as the background service `opencode serve --service` and the two collide, `database is locked`), and a killed client leaves its session RUNNING in the service and editing files: interrupt FIRST (`opencode api session.active` for the ids, `session.get --param sessionID=<id>` for the title, `session.interrupt --param sessionID=<id> --param resume=false`), kill the client, and only then restore files (bb-auth, 2026-11-24; again 2026-12-15: a tester's test files rewritten after their restore). The service log stamps time in UTC; Service log: `~/.local/share/opencode/log/opencode.log`.
-- RAM is the other limit: one cargo build at a time, and one npm user in `fe/`, so pair a crate run with
-  an `fe/` run or a docs run, not two crate builds. Never the designer's browsers (the UX check) and a
-  Vitest run together.
+- RAM is the other limit: up to three local agents at once, one cargo build, one `fe/` user (pair a
+  crate run with an `fe/` or a docs run, not two cargo builds) and a third that builds nothing (a
+  review, docs, a brief); never the designer's browsers (the UX check) and a Vitest run together.
 - Every commit that touches `fe/` waits for the FULL UX check, green apart from the failures PLAN records as pre-existing (user, 2026-12-17: not a filtered run; 309 states in 3 browsers x `UX_SHARDS` workers): start it in the background as soon as the coder is green and keep the next slice's tester, coder and reviewer going meanwhile (no Vitest run beside it). While a slice iterates, the designer checks only the states it touches with `UX_STATES` (user, 2026-12-17). Brief it as `UX_SHARDS=16 node check.js` from `fe/ux/` under `timeout --foreground --kill-after=30 3300`, not the npm script (a timeout orphans npm's node).
-- Run up to three local agents at once: one Rust build, one `fe/` user, and a third that builds nothing
-  (a review, docs, a brief).
 
 ### The tree and the services
 
@@ -78,23 +76,27 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
   hand-added entry under the existing provider (it inherits that provider's `baseURL`, no endpoint of
   its own) whose key is the model's SERVED name, what the gateway lists on `/v1/models` (the
-  placement's display-name), not the section id; `limit.context` the per-slot context
-  (`ctx-size` / `parallel`). Ask the gateway for its list first: on this node it listens on :8580,
-  `Bind = all` (`/etc/private-ai/gateway.ini`), not 23600. I was one writer once: a json.dump rewrite
-  adding a model variant (xhigh, 2026-12-20) broke model resolution for every session until the user
-  reverted it. The procedure since (user, 2026-12-20): copy the file to a temp JSON, apply the change
-  there, check it (parse, the diff is only the intended keys, the shape against the docs), and only
-  then touch the real file and check the catalog still resolves the model (`opencode models`).
+  placement's display-name), not the section id; `limit.context` is the per-slot context
+  (`ctx-size` / `parallel`); a reasoning model's entry also declares the levels its chat template
+  accepts (`capabilities.reasoning.effort`) and a default among them (`settings.reasoningEffort`, the
+  Swift entry's pattern): unasked, OpenCode sent `medium` and llama.cpp answered 400 `reasoning_effort
+  "medium" is not supported by the chat template` (NemoChonk accepts low, high, max; 2026-12-20).
+  Edit it only on a temp copy (parse, the diff holds the intended keys alone, the shape against the
+  docs), then replace the real file and check `opencode models` still lists the model (user,
+  2026-12-20: a json.dump rewrite adding a model variant, xhigh, had broken model resolution for every
+  session).
 - Switching the model an instance serves (llama.cpp): `pai instance-profile placement` refuses
   `enabled` (it is the model's own); the toggle is the D-Bus verb the web UI's checkbox uses,
   `busctl call --system org.privateai.Manager1 /org/privateai/Manager1 org.privateai.Manager1
   SetInstanceProfileShadowEnabled ssb <profile> <entry> <true|false>` (permission `configure`), one
   call per entry (the old model off, the new one on), then `pai --instance <id> control start`, which
   regenerates `models@<id>.ini` from the enabled entries and loads on the first request (router mode).
-- `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai`: read them with `sudo` and grep out
-  `Key|Token|Secret`. `strata.service` (enabled) is the twin of instance `inkling`: both want :8580 and
-  both R9700s, and OpenCode's own provider URL `https://ai.badbat75.com/llm/v1` is that :8580, so
-  stopping strata stops the model this session and every `opencode run` are built on.
+- :8580 is the gateway (`pai-gateway`, `Bind = all`, `/etc/private-ai/gateway.ini`), not an engine: it
+  fronts whichever engine serves each model (Strata or llama.cpp), OpenCode's provider URL
+  `https://ai.badbat75.com/llm/v1` is that :8580, so what it serves is what this session and every agent
+  run are built on. When a trial misbehaves, read its journal before the instance's, `sudo journalctl -u
+  private-ai-gateway`: one JSON line per request (status, outcome `done`, `refused` or `client-closed`,
+  the backend, user agent, `first_byte_ms`) tells a 400 from a client that gave up in a long prefill.
 - After a review, `ps -eo pid,etime,cmd | grep stub.py` and stop the orphan stubs by pid; `TaskStop` an
   agent whose task is still "waiting on its own background work".
 - After a crash, a resume or a compaction, run `ListAgents` for a second copy of your own session before
@@ -109,7 +111,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `.deb` files as arguments (a bare `xtask install` reinstalls llama.cpp too, whose prerm stops every
   running instance: user, 2026-11-24, "the running instances should not be touched"), then check
   `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :23601, a
-  CSS rule or route the slice added, and that Strata on :8580 still answers. Report it in the slice's
+  CSS rule or route the slice added, and that the gateway on :8580 still answers. Report it in the slice's
   message.
 - At every commit and every deploy, before reporting, fill the free slots (user, 2026-12-11: "è lì che ti
   perdi"): count the live OpenCode runs and Claude agents, then launch the next independent slices of
@@ -176,16 +178,14 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   Done when, and list in the brief every call site of a changed verb or refusal (grep them first), or the coder fixes only the ones it finds.
 - Before dictating an order of manager calls in a brief, read the manager's refusals for each call: IP7f's "entries before models.ini" was refused by add_instance_profile_model (no-model-profile-named), and a fake that accepts what the manager refuses hides it (2026-11-29).
 - `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
-- A growing log is not progress. Every 30 minutes also check that the agent's Write and Edit calls land in the repository (`grep -oE "(Write|Edit) [^ ]+" <log>` plus `git status`). IP6c's coder made 91 reads in 85 minutes, wrote nothing but a package.json in a private /tmp copy, and its log kept growing. For a front-end coder on a large module, brief it to work in the repository, start writing within 10 tool calls, and read only the line ranges it needs (2026-11-28).
-- Vitality check (user, 2026-12-13): from time to time check a live agent produced anything at all (its brief's files moving in `git status`, mtimes growing). One that produced anything is left alone. One that reaches its SECOND compaction having produced NOTHING (its brief's files unmoving) has lost the task: stop it and split the slice into smaller tasks (one file or one criterion group per brief), relaunching fresh.
+- A growing log is not progress; the vitality check (user, 2026-12-13) is on files: from 30 minutes on, check that a live agent's Write and Edit calls land in the repository (`grep -oE "(Write|Edit) [^ ]+" <log>`, `git status`, `git diff --stat` of the files its brief names). One that produced anything is left alone (IP6c's coder made 91 reads in 85 minutes and wrote only a package.json in a private /tmp copy; 22D4's read for 1 h 40 min and only added strings, looping on the same brief section after a context compaction). One that reaches its SECOND compaction with NOTHING produced has lost the task: stop it and split the slice (one file or one criterion group per brief), relaunching fresh with exact paths and lines and a first step "run these red tests, then edit this file". Brief a front-end coder on a large module to work in the repository, to start writing within 10 tool calls and to read only the line ranges it needs (2026-11-28).
 - An agent's `python3 - <<EOF` rewrite script can outlive its opencode run, spinning at 100% CPU with no reader (regex backtracking): the liveness check lists `ps -eo pid,etime,pcpu,cmd | grep 'python3 -$'` too, and kills such orphans by PID once their run has ended.
 - An interrupted `xtask install` of llama.cpp leaves dpkg half-configured and `apt-get` then refuses on the `Breaks:` between the engine and its runtimes; `sudo dpkg -i` of the engine, rocm and cuda debs together repairs it (2026-11-26). Before installing a new engine, check `ldd /usr/bin/llama-server` and the ggml libraries for "not found" in the staged tree.
 - An OpenCode run that ends its report and then prints `waiting for 1 background job` never exits (2026-11-25, twice): read its report from the log, kill the run by PID and start the next agent of the chain by hand (the `&&` chain stops on the kill). Briefs say: every command in the foreground. And `opencode run` with no `--agent` is the coordinator's own role: it delegates to a subagent and waits on it (2026-12-14, two tester runs lost that way, killed at exit 143): always pass `--agent <role>`.
 - A designer review that names a CSS fix as a guess ("try X", "about 7rem"): ask the designer to measure it first by injecting it with `page.addStyleTag` in its three browsers, then brief the tester with the measured CSS (2026-11-24: 22D4 D5 to D8 took four tester-coder rounds, D7's untried `contain: inline-size` broke the text).
 - A slice that adds a server or model profile key: before briefing, list every surface a user sets it from (the web UI form, `pai`) and queue each one missing in PLAN (2026-11-24: GT1 built `RocmHostMemoryGtt` without the Server page field; the user had to ask).
-- `server@<id>.ini` can hold `OpencodeApiKey`: read it with `grep -vE "Key|Token|Secret"` (or key-scoped), never whole (2026-11-24: a full read showed the key in the session output).
-- A local-model coder can loop reading (the same brief section and greps again and again after a context compaction) while its log keeps growing: at each liveness check past 30 minutes look at `git diff --stat` of the production files it was given; unchanged means stuck, so stop it and relaunch on a narrower brief (one area of files, exact paths and lines, first step "run these red tests, then edit this file"). 2026-11-24: 22D4's coder read for 1 h 40 min and only added strings.
-- Trouble with the local model (Strata :8580 stalls, out-of-memory, cut OpenCode runs) goes as a message, facts only, to the Claude agent working in `/mnt/data/git/strata-framework` (ListAgents), never a restart of Strata without the user (user, 2026-11-24).
+- `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai`, and the first can hold `OpencodeApiKey` (so can `~/.config/opencode/opencode.json`, a provider's `apiKey`): read them with `sudo` and `grep -vE "Key|Token|Secret"` (or key-scoped), never whole (2026-11-24: a full read showed the key in the session output).
+- Trouble with the local model (the engine behind :8580 stalls, out-of-memory, cut OpenCode runs) goes as a message, facts only, to the Claude agent working in `/mnt/data/git/strata-framework` (ListAgents), never a restart of Strata without the user (user, 2026-11-24).
 - A layout request ("a minus beside the status") can be read two ways; before briefing the tester, show the user the designer's layout as an ASCII preview in AskUserQuestion and build only on a yes (2026-11-24: 22D2 put the minus on the profile page, the user meant the list rows, a whole slice redone as 22D4).
 - The liveness check sees only OpenCode runs and stubs in the shell; a Claude subagent (designer, architect, reviewer) is invisible to `ps` and to TaskList. Its notification "is waiting on its own background work" means a command of its own still runs: note the time and, at the next check, stop it with TaskStop if it has not reported within 30 minutes (2026-11-24: a designer sat 11 h 50 min on a hung command, unnoticed).
 - Swapping an engine patch (e.g. testing an upstream PR for one of ours): the build clone carries every patch as uncommitted changes, so its `git status` is never empty; the check is per-file (the swapped patch's file clean), the old patch must leave `patches/llama.cpp/` entirely (a patch applying in neither direction is FATAL in `common/llama.rs`), and it must be reverted in the clone by hand before `xtask build` (HEAD on the same tag means xtask reverts nothing). A ref build (`--revision bNNNN`) whose patch no longer applies there: 3-way-merge it in the clone by hand (`git apply --3way`), park the patch file out of `patches/` for the build and restore it right after, and save the refreshed diff (`git diff HEAD`) for a future refresh; pipe the build through `tee <log>`, not `tail`, or the "Applied patch" lines are lost.
