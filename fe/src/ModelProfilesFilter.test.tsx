@@ -480,7 +480,7 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
     en('model-profiles-filter-label'),
     en('model-profiles-filter-clear'),
     en('model-profiles-column-name'),
-    en('model-profiles-column-engine'),
+    en('model-profiles-column-engines'),
     'Qwen3-27B',
     en('model-profiles-delete-row', 'Qwen3-27B'),
     // 22 C.1: the list's + ("New model profile"), the last stop, after the

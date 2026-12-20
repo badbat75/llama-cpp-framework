@@ -119,7 +119,7 @@ test('IP5.1: the list names its columns Model profile, Engine, Used by and Actio
     'IP5.1: four columns, the Actions column carrying its word for a reader only. The Status column leaves with the switch',
   ).toEqual([
     en('model-profiles-column-name'),
-    en('model-profiles-column-engine'),
+    en('model-profiles-column-engines'),
     en('model-profiles-column-used-by'),
     en('profiles-column-actions'),
   ])

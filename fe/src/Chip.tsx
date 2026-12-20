@@ -62,6 +62,7 @@ function ChipFull({ tag }: { tag: string }) {
 export function Chip({
   tag,
   focusable,
+  muted,
   children,
 }: {
   tag: string
@@ -70,6 +71,9 @@ export function Chip({
    *  chip takes none: the tile's id link leads to the page that shows every tag
    *  whole (17b.1). */
   focusable?: boolean
+  /** The chip reads in the muted colour: an engine the node does not run
+   *  (brief 121 MP121.2). */
+  muted?: boolean
   children?: ReactNode
 }) {
   // Only a chip whose text the ellipsis cut opens the pill, and the cut is read
@@ -100,7 +104,7 @@ export function Chip({
 
   return (
     <li
-      className="chip"
+      className={muted === true ? 'chip muted' : 'chip'}
       tabIndex={focusable === undefined ? undefined : 0}
       onMouseEnter={show}
       onMouseLeave={hide}

@@ -77,7 +77,7 @@ const CODER = 'Old-Coder'
 const LIST: ModelProfile[] = [
   modelProfile(SWIFT, 'llama.cpp', true),
   modelProfile(QWEN36, 'llama.cpp', true),
-  modelProfile(QWEN27, 'Strata', true),
+  modelProfile(QWEN27, 'strata', true),
   modelProfile(CODER, 'llama.cpp', false),
 ]
 
@@ -94,7 +94,7 @@ const ENGINE_DESC = [QWEN27, SWIFT, QWEN36, CODER]
 
 /** The three column names, as the strings file writes them. */
 const NAME = en('model-profiles-column-name')
-const ENGINE = en('model-profiles-column-engine')
+const ENGINE = en('model-profiles-column-engines')
 // 22 IP5.1 took the Status column (the row switch) out; 22 IP5.2 put Used by in
 // its place, and neither the new column nor the Actions one sorts.
 const USEDBY = en('model-profiles-column-used-by')

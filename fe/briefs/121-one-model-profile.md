@@ -70,13 +70,18 @@ What each part of the new page replaces:
   available)") in `--muted`. A row with `engines: []` shows `model-profiles-no-engine` "No engine" in `--muted`, no
   list. The list is named by the column header (`aria-labelledby` the `th`'s id), so a screen reader hears "Engines,
   list, 2 items, llama.cpp, Strata" ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)).
-- **MP121.3** Below 640 px the Engines cell moves under the name as today's engine line does (the existing narrow
-  rule), the chips wrapping on their own line, `--space-2` between chips; no sideways scroll at 320 px
+- **MP121.3** Below 480 px (today's fold rule, `fe/src/index.css` `@media (max-width: 479.98px)`) the Engines column
+  folds as today's Engine column does, and the name cell's second line says the forms as **muted text**, the engine
+  words of MP121.2 joined by ", " (`llama.cpp, Strata`, `Strata (not available)`), wrapping at its spaces, or "No
+  engine": not chips. Measured in the NB8a review (2026-12-18): chips there keep their full width ("Strata (not
+  available)" 180 px), widen the name column from 134 to 196 px and push the delete buttons 26 px past the table's box
+  in all three engines. No sideways scroll at 320 px, the delete buttons inside the table's box
   ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
 - **MP121.4** The row's minus keeps its rules (disabled with its tip while `usedBy` names one); for a row with two
   engines its confirm question is `model-profiles-delete-question-both` (it says both forms go).
-- **MP121.5** Every other reader of the list uses `engines` (`Instances.tsx`, `InstanceProfiles.tsx`,
-  `InstanceProfilePage.tsx`): a picker of an engine lists the profiles whose `engines` holds that engine; the Strata
+- **MP121.5** The instance profile page's Add picker (`InstanceProfilePage.tsx`, the one model profile picker filtered
+  by engine; `Instances.tsx` and `InstanceProfiles.tsx` read no model profile engine) uses `engines`: it lists the
+  profiles whose `engines` holds the instance profile's engine, so a profile with `engines: []` is in no picker; the Strata
   instance profile's Add form lists, in its second `optgroup` (the prepare, brief 99), only llama.cpp profiles with no
   Strata form (one with a Strata form is already in the first group).
 
@@ -126,8 +131,8 @@ What each part of the new page replaces:
   /api/strata/prepare` has no `name`. A done job re-reads the document (the existing `onReread`), so the Strata part
   appears and the button goes; focus stays where the Download panel leaves it today.
 - **MP121.14** In each engine part, when both forms exist, the `h2` row holds **Remove from <engine>**
-  (`model-profile-remove-form`, `.secondary`, `minus` icon, text visible), at the row's right end from 640 px, wrapping under
-  the heading below it, vertically centred on the `h2` within 1 px. It is `aria-disabled="true"` with its reason as a
+  (`model-profile-remove-form`, `.secondary`, `minus` icon, text visible), at the row's right end (a wrapping flex row), dropping
+  under the heading only when the row has no room for both, vertically centred on the `h2` within 1 px when on one line. It is `aria-disabled="true"` with its reason as a
   Hint tip (brief 92) when the document's `shadows` hold one of that engine (`model-profile-remove-form-in-use`, the
   configurations' instance profiles named) or the page has unsaved edits (`model-profile-remove-form-unsaved`).
 - **MP121.15** Pressing it opens the Confirm in place (DESIGN 5.2) under the row: question
@@ -142,7 +147,8 @@ What each part of the new page replaces:
   engine>` and read the model's `mmproj` and draft from `forms["llama.cpp"].values` of the document.
 - **MP121.17** NB8 retires, in the bff and the fe together: `GET` and `PUT /api/profiles/model/{id}` (the per-engine
   document and save), the list rows' `engine`, `engineAvailable` and `enabled`, and `name` in the prepare's body (400
-  `downloads-malformed` from then on); the retired fe strings of section 6 leave `en_US.json`.
+  `downloads-malformed` from then on); the retired fe strings of section 6 leave `en_US.json`. The fe's row check (`isModelProfile`)
+  stops requiring `engine` and `engineAvailable` in the same slice, or the list reads as failed once the bff drops them.
 
 ## 5. Keyboard, focus order, screen reader
 
@@ -218,8 +224,8 @@ unchanged in their expects but for the Sampling card's new place.
 
 | State | Set | Expect and probe |
 | --- | --- | --- |
-| `model-profiles-engines` | `engines=two&twoforms=one` | `#/profiles/model`: one row `Swift-Qwen4` whose Engines list holds `llama.cpp` and `Strata` (MP121.1, .2); probe: no `th` with the text "Engine"; chips' centres within 1 px; at 320 the chips under the name, `scrollWidth` = viewport |
-| `model-profiles-engines-one` | (default) | llama.cpp-only rows: each Engines cell one chip `llama.cpp`; the installed `strata-a` row reads `Strata`, never `strata` (MP121.2) |
+| `model-profiles-engines` | `engines=two&twoforms=one` | `#/profiles/model`: one row `Swift-Qwen4` whose Engines list holds `llama.cpp` and `Strata` (MP121.1, .2); probe: no `th` with the text "Engine"; chips' centres within 1 px; at 320 the name cell's muted line reads `llama.cpp, Strata` and every delete button's right edge is inside the table's scroll box (`.table-scroll` `scrollWidth` = `clientWidth`). Selectors read a chip's text through its span (`li:has(> span:text-is("Strata"))`): `li:text-is` never matches |
+| `model-profiles-engines-one` | `engines=two&stratamodels=one` | llama.cpp-only rows: each Engines cell one chip `llama.cpp`; the installed `strata-a` row reads `Strata`, never `strata` (MP121.2) |
 | `model-profile-two-forms` | `engines=two&twoforms=one` | `#/profiles/model/5e1a6831`: `h2` Every engine, llama.cpp, Strata in that order; card Sampling and reasoning in Every engine; no card "Sampling overrides"; buttons "Remove from llama.cpp" and "Remove from Strata" (MP121.6 to .9, .14); probe: each Remove's centre y within 1 px of its `h2`'s at 1280, its right edge at the part's right edge within 1 px |
 | `model-profile-engines-row` | `engines=two` | `#/profiles/model/Qwen3-27B`: label Engines, one chip llama.cpp, button Add to Strata; no Remove button; no `h2` Strata (MP121.12, .14); probe: label, chip and button centres within 1 px; gap chip to button 16 px (`--space-3`) |
 | `model-profile-one-engine` | (default, one engine) | `#/profiles/model/Qwen3-27B`: no label Engines, no `h2` Every engine; the second card is Sampling and reasoning (MP121.6, D2) |

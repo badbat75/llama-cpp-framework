@@ -48,7 +48,7 @@ import {
   type PoolRow,
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
-import { LLAMA, STRATA, useEngines } from './engines.ts'
+import { LLAMA, STRATA, engineEntries, useEngines } from './engines.ts'
 import DownloadPanel from './DownloadPanel.tsx'
 import StrataPrepare, {
   offerPrepared,
@@ -110,8 +110,9 @@ type Answer =
 type Pool =
   | {
       ids: string[]
-      /** Each model profile's engine (98.8: the picker lists its engine's). */
-      engines: Record<string, string>
+      /** Each model profile's engines (98.8: the picker lists its engine's;
+       *  NB7, brief 121 MP121.5: one per form). */
+      engines: Record<string, string[]>
     }
   | { failed: string; signIn: boolean }
 
@@ -476,7 +477,7 @@ async function readModelPool(): Promise<Pool> {
       engines: Object.fromEntries(
         reply.body.flatMap((row) =>
           isRecord(row) && typeof row.id === 'string'
-            ? [[row.id, typeof row.engine === 'string' ? row.engine : LLAMA]]
+            ? [[row.id, (engineEntries(row) ?? []).map((e) => e.id)]]
             : [],
         ),
       ),
@@ -1340,7 +1341,7 @@ function ModelSection({
       ? pool.ids.filter(
           (id) =>
             names.nameOf('model', id) !== null &&
-            (engine === undefined || pool.engines[id] === engine),
+            (engine === undefined || pool.engines[id]?.includes(engine)),
         )
       : []
   // The add says names-failed when a pool entry is unnamed (28 V2b.3, 88a D1).
@@ -1350,11 +1351,16 @@ function ModelSection({
     names.names !== null &&
     pool.ids.some((id) => names.nameOf('model', id) === null)
   const nameOfModel = (id: string) => refName(names, 'model', id)
-  // The second group of a Strata add (99.1): the llama.cpp model profiles, offered
-  // to prepare for Strata; only on a node that runs two engines (98.11).
+  // The second group of a Strata add (99.1): the llama.cpp model profiles with no
+  // Strata form, offered to prepare for Strata (MP121.5); only on a node that
+  // runs two engines (98.11).
   const prepareIds =
     strata && engines.ids.length >= 2 && pool !== null && 'ids' in pool
-      ? pool.ids.filter((id) => pool.engines[id] === LLAMA)
+      ? pool.ids.filter(
+          (id) =>
+            pool.engines[id]?.includes(LLAMA) &&
+            !pool.engines[id]?.includes(STRATA),
+        )
       : []
   const choosingPrepare = prepareIds.includes(chosen)
   // 90.12: the Model line's words, split on the link they hold.

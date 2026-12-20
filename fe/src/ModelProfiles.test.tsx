@@ -124,7 +124,9 @@ function rows(t: HTMLElement): string[][] {
 function cellText(cell: HTMLElement, nameCell = false): string {
   const clone = cell.cloneNode(true) as HTMLElement
   for (const b of clone.querySelectorAll('button')) b.remove()
-  if (nameCell) for (const m of clone.querySelectorAll('.muted')) m.remove()
+  // 121 MP121.3: the chips copied under the name are left out with the line.
+  if (nameCell)
+    for (const m of clone.querySelectorAll('.muted, ul.chips')) m.remove()
   return (clone.textContent ?? '').trim()
 }
 
@@ -659,7 +661,7 @@ test('2a.8: the Engine column shows even when every model profile has the same e
   const t = await table(main)
   expect(
     within(t).getByRole('columnheader', {
-      name: en('model-profiles-column-engine'),
+      name: en('model-profiles-column-engines'),
     }),
   ).toBeTruthy()
   expect(rows(t).map((r) => r[1])).toEqual([
@@ -797,7 +799,7 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('nav-about'),
     en('model-profiles-filter-label'),
     en('model-profiles-column-name'),
-    en('model-profiles-column-engine'),
+    en('model-profiles-column-engines'),
     'Qwen3.6-35B-A3B-UD-Q4_K_XL',
     // 22 D4.1: the row's minus, named by its id.
     en('model-profiles-delete-row', 'Qwen3.6-35B-A3B-UD-Q4_K_XL'),

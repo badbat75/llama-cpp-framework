@@ -1048,7 +1048,12 @@ export const EN: Record<string, string> = {
   'model-profiles-intro':
     "Each model profile is one model with its settings. Every instance of the profile's engine can serve it.",
   'model-profiles-column-name': 'Model profile',
-  'model-profiles-column-engine': 'Engine',
+  // Brief 121 (MP121.1, .2, .4): the list's Engines column, its chips' empty case
+  // and the confirm question of a profile on both engines.
+  'model-profiles-column-engines': 'Engines',
+  'model-profiles-no-engine': 'No engine',
+  'model-profiles-delete-question-both':
+    'Delete the model profile {0}? It is on llama.cpp and Strata: its shared settings and the settings of both engines are removed. This cannot be undone.',
   // Slice IP5 (fe/briefs/22-model-sources.md, IP5.1, IP5.2, IP5.3): the plain
   // Models list. `model-profiles-column-status` and the row switch are gone with
   // the switch (IP5.1); `Used by` says who lists the model, and is the reason a
@@ -3131,6 +3136,10 @@ export type ModelProfile = {
   model: string
   /** The model profile's tags (31, MT2); absent reads as none. */
   tags?: string[]
+  /** One entry per form, llama.cpp first (NB7, brief 121 MP121.1). A row that
+   *  leaves it out is given `[{id: engine, available: engineAvailable}]` by the
+   *  list route, as the deployed bff sends both until NB8c. */
+  engines?: Array<{ id: string; available: boolean }>
 }
 
 /**
@@ -4242,6 +4251,9 @@ export type BffOptions = {
   instances?: Instance[] | Answer
   /** GET /api/profiles/model: the model profiles, or the reply. Default MODEL_PROFILES. */
   modelProfiles?: ModelProfile[] | Answer
+  /** Send the `modelProfiles` rows as given, with no `engines` filled in: a bff
+   *  from before NB7 (brief 121, the NB8a review). */
+  modelProfilesRaw?: boolean
   /**
    * GET /api/node/model-files (brief 22, 22 P.4): the rows to answer 200 with,
    * or the reply. Default MODEL_FILES (the fixture of 22 P.5a), so a form that
@@ -4935,7 +4947,26 @@ export function fakeBff(options: BffOptions = {}) {
     }
     if (route === 'GET /api/profiles/model') {
       const p = options.modelProfiles ?? MODEL_PROFILES
-      if (Array.isArray(p)) return Promise.resolve(reply(200, p))
+      // NB7: every row carries `engines`; a fixture row of the older shape gets
+      // the one entry its `engine` and `engineAvailable` name (brief 121).
+      if (Array.isArray(p))
+        return Promise.resolve(
+          reply(
+            200,
+            p.map((row) =>
+              options.modelProfilesRaw === true ||
+              row.engines !== undefined ||
+              typeof row.engine !== 'string'
+                ? row
+                : {
+                    ...row,
+                    engines: [
+                      { id: row.engine, available: row.engineAvailable },
+                    ],
+                  },
+            ),
+          ),
+        )
       return track(answered, 'model', answer(p, init), 'list')
     }
     // Brief 48, CM6: a Hugging Face download starts as a job (202), and the
@@ -5766,7 +5797,9 @@ export function shownText(root: Node): string {
  */
 export function rowName(cell: Element): string {
   const copy = cell.cloneNode(true) as HTMLElement
-  for (const el of Array.from(copy.querySelectorAll('.muted'))) el.remove()
+  // 121 MP121.3: the forms' chips copied under the name are not the name either.
+  for (const el of Array.from(copy.querySelectorAll('.muted, ul.chips')))
+    el.remove()
   return shownText(copy)
 }
 
@@ -5781,9 +5814,17 @@ export function rowName(cell: Element): string {
  * that button names itself with its one full label and the two readings agree.)
  */
 export function accName(el: Element): string {
-  return (el.getAttribute('aria-label') ?? el.textContent ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  // `aria-labelledby` comes first, as in the accessible name computation: the
+  // texts of the elements it names, in its order (brief 121 MP121.2).
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)
+  const named = ids
+    .map((id) => (id === '' ? null : el.ownerDocument.getElementById(id)))
+    .filter((n): n is HTMLElement => n !== null)
+  const text =
+    named.length > 0
+      ? named.map((n) => n.textContent ?? '').join(' ')
+      : (el.getAttribute('aria-label') ?? el.textContent ?? '')
+  return text.replace(/\s+/g, ' ').trim()
 }
 
 /**

@@ -331,6 +331,11 @@ STATE = {
     "usedby": "short",
     # Brief 106c (106.23): `stratamodels=one` adds one Strata row (`strata-a`) to GET /api/profiles/model.
     "stratamodels": "none",
+    # Brief 121 (the states `model-profiles-engines` and `model-profile-*` of check.js):
+    # `twoforms=one` adds the profile `5e1a6831` (Swift-Qwen4) on both engines to GET
+    # /api/profiles/model, `used` the same with a Strata instance profile using it,
+    # `none` the same profile with no form (`engines: []`); `off` adds nothing.
+    "twoforms": "off",
     # Brief 120 FU120.4: `strbuilds=two` makes the Strata server document list two installed builds.
     "strbuilds": "one",
     # Brief 16 slice 17c (17c.6a, the state `instance-remove` of check.js):
@@ -859,6 +864,26 @@ INSTANCE_PROFILES = [
 # unreadable branch (28 V2c.3).
 for _row in INSTANCE_PROFILES:
     _row.setdefault("name", _row["id"])
+
+
+# Brief 121 (stub `twoforms=`): one model profile on both engines (MP121.1, .2).
+TWO_FORMS_ID = "5e1a6831"
+TWO_FORMS_NAME = "Swift-Qwen4"
+
+
+def two_forms_row():
+    forms = {
+        "none": [],
+    }.get(STATE["twoforms"], [{"id": "llama.cpp", "available": True}, {"id": "strata", "available": strata_on() and engine_available()}])
+    return {
+        "id": TWO_FORMS_ID,
+        "name": TWO_FORMS_NAME,
+        "engine": "llama.cpp",
+        "engineAvailable": True,
+        "usedBy": ["strata-ip"] if STATE["twoforms"] == "used" else [],
+        "model": "/m/swift/Swift-Qwen4-Q8_0.gguf",
+        "engines": forms,
+    }
 
 
 # Brief 98 (the Strata states of check.js): with `engines=two` or `gone` a Strata
@@ -2274,6 +2299,8 @@ class Handler(SimpleHTTPRequestHandler):
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
             models = {r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES}
+            if STATE["twoforms"] != "off":
+                models[TWO_FORMS_ID] = TWO_FORMS_NAME
             if STATE["placement"] == "long":
                 models[LONG_LABEL] = PLACEMENT_LONG_NAME
             if strata_on():
@@ -2601,11 +2628,23 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["modelpool"] == "empty":
                 return self.json(200, [])
             if STATE["modelpool"] == "unnamed":
-                return self.json(200, [{"id": "0badc0de", "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": "/m/0badc0de.gguf", "tags": []}])
+                return self.json(200, [{"id": "0badc0de", "engine": "llama.cpp", "engineAvailable": True, "usedBy": [], "model": "/m/0badc0de.gguf", "tags": [], "engines": [{"id": "llama.cpp", "available": True}]}])
             if STATE["stratamodels"] == "one":
                 rows = rows + [{"id": "strata-a", "engine": "strata", "engineAvailable": True, "usedBy": [], "model": ""}]
+            if STATE["twoforms"] != "off":
+                rows = rows + [two_forms_row()]
+            # NB7 (brief 121 MP121.1): every row carries `engines`, one entry per form,
+            # beside the old `engine` and `engineAvailable` the bff keeps until NB8c.
             return self.json(
-                200, [dict(row, tags=model_tags(row["id"])) for row in rows]
+                200,
+                [
+                    dict(
+                        row,
+                        tags=model_tags(row["id"]),
+                        engines=row.get("engines", [{"id": row["engine"].lower(), "available": row["engineAvailable"]}]),
+                    )
+                    for row in rows
+                ],
             )
         # Brief 22 slice 22C1 (22 C.10a, the state `model-profiles-new` of
         # check.js): the folder the Model file picker reads.

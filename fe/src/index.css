@@ -727,6 +727,15 @@ main > * {
     display: block;
   }
 
+  /* The forms' chips under the name (brief 121 MP121.3), shown the same way;
+     a muted chip is a chip, not the block the rule above makes of `.muted`. */
+  .model-profiles tbody td:first-child .chips {
+    display: flex;
+  }
+  .model-profiles tbody td:first-child .chip {
+    display: inline-flex;
+  }
+
   /* The count is the muted line's second line (brief 89.4): a block of its own,
      with `normal` overflow-wrap so "configurations" stays whole in the name
      cell's content box at 320 px (no `white-space: nowrap`: the table would
@@ -1056,6 +1065,7 @@ tr:last-child td {
    The Instance profiles list carries the server profile and the model count in
    its line the same way, and hides it at the wide widths (brief 26, 26.2). */
 .model-profiles td:first-child .muted,
+.model-profiles td:first-child .chips,
 .instance-profiles td:first-child .muted {
   display: none;
 }
@@ -4757,6 +4767,12 @@ form > ul.check-list + .save-actions {
    content, cut with the ellipsis when it is longer than the pill left for it.
    No title attribute is set on it, and the chip sets none: the ellipsis says
    "cut", the pill beside the chip shows the whole label (R5). */
+/* A chip of an engine the node does not run (brief 121 MP121.2): the muted
+   colour, written after `.chip`, whose own colour it overrides. */
+.chip.muted {
+  color: var(--muted);
+}
+
 .chip > span {
   min-width: 0;
   overflow: hidden;
@@ -4806,8 +4822,10 @@ form > ul.check-list + .save-actions {
 /* The profile's chip: no x, told from an own chip by that, by its own row and
    by its fill, never by colour alone (WCAG 1.4.1). The transparent border is
    the edge forced colours shows. R5.5: it shrinks below its content, so a
-   profile tag of 32 characters stays inside the 320 px row. */
-.chips-profile .chip {
+   profile tag of 32 characters stays inside the 320 px row. The Model
+   profiles list's engine chips are the same fixed chips (brief 121 MP121.2). */
+.chips-profile .chip,
+.model-profiles .chip {
   flex: 0 1 auto;
   background: var(--surface);
   border: var(--border-w) solid transparent;
@@ -4862,6 +4880,13 @@ form > ul.check-list + .save-actions {
    raised surface with the control's border (R5). R7: likewise the child
    selector, 0,3,0, so it outranks `.chip > span` there too. */
 .chips-profile .chip > .chip-full {
+  inset-inline-end: 0;
+  background: var(--surface);
+}
+
+/* The engine chips of the Model profiles list draw their pill the same way
+   (brief 121 MP121.2): fixed chips, no x. */
+.model-profiles .chip > .chip-full {
   inset-inline-end: 0;
   background: var(--surface);
 }

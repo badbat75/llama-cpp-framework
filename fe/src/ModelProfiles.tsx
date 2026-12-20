@@ -18,6 +18,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import { Chip, ChipList } from './Chip.tsx'
 import {
   DeleteFilesBlock,
   removedFiles,
@@ -26,6 +27,7 @@ import {
 } from './DeleteFiles.tsx'
 import Dialog from './Dialog.tsx'
 import DownloadPanel from './DownloadPanel.tsx'
+import { engineEntries, engineName, type EngineEntry } from './engines.ts'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import { fileSize } from './ModelSource.tsx'
@@ -66,6 +68,21 @@ export type ModelProfile = {
   model: string
   /** The row's tags (31 MT3); a list that is not all strings reads as none. */
   tags?: unknown
+  /** One entry per form, llama.cpp first (NB7, brief 121 MP121.1). */
+  engines?: EngineEntry[]
+}
+
+/** The row's forms (NB7); the read let through only rows whose forms parse. */
+function profileEngines(p: ModelProfile): EngineEntry[] {
+  return engineEntries(p) ?? []
+}
+
+/** The words of one form (MP121.2): the engine's display name, with the
+ *  not-available words when the node does not run it. */
+function engineWords(e: EngineEntry): string {
+  return e.available
+    ? engineName(e.id)
+    : t('model-profiles-engine-not-available', engineName(e.id))
 }
 
 /** The tags a row carries: none when the list is missing or not all strings. */
@@ -100,7 +117,7 @@ function nextSort(sort: Sort | null, column: Column): Sort | null {
 function columnLabel(column: Column): string {
   return column === 'name'
     ? t('model-profiles-column-name')
-    : t('model-profiles-column-engine')
+    : t('model-profiles-column-engines')
 }
 
 /** The words of a sort, said on the filter's own status line (U17c). */
@@ -137,7 +154,8 @@ function isModelProfile(value: unknown): value is ModelProfile {
     typeof value.id === 'string' &&
     typeof value.engine === 'string' &&
     typeof value.engineAvailable === 'boolean' &&
-    typeof value.model === 'string'
+    typeof value.model === 'string' &&
+    engineEntries(value) !== null
   )
 }
 
@@ -429,7 +447,7 @@ function Filtered({
     const key = (p: ModelProfile) =>
       sort.column === 'name'
         ? (p.name ?? names.nameOf('model', p.id) ?? '')
-        : p.engine
+        : profileEngines(p).map(engineWords).join(', ')
     return listed.sort(
       (a, b) => compare(key(a.p), key(b.p), sort.dir) || a.i - b.i,
     )
@@ -734,10 +752,11 @@ const Table = memo(function Table({
   confirmAlert: { text: string; signIn: boolean } | null
 }) {
   /** One sortable header cell: the column's text in a button, its arrow. */
-  const header = (column: Column, label: string) => {
+  const header = (column: Column, label: string, id?: string) => {
     const dir = sort !== null && sort.column === column ? sort.dir : null
     return (
       <th
+        id={id}
         scope="col"
         aria-sort={
           dir === null ? undefined : dir === 'asc' ? 'ascending' : 'descending'
@@ -765,7 +784,7 @@ const Table = memo(function Table({
         <thead>
           <tr>
             {header('name', columnLabel('name'))}
-            {header('engine', columnLabel('engine'))}
+            {header('engine', columnLabel('engine'), `${uid}-engines`)}
             <th scope="col">{t('model-profiles-column-used-by')}</th>
             {/* The column of the row's actions (22 D4.23): its word is for a
                 reader, so the column is announced; the eye sees no heading over
@@ -779,14 +798,25 @@ const Table = memo(function Table({
         </thead>
         <tbody>
           {rows.map(({ p, i }) => {
-            // The engine as the name cell's second line (22 D4.35): the sheet
-            // hides the Engine column below 480 px, where this line is what
-            // says what runs the profile. It stands beside the span that names
-            // the row's link and delete (2d.60, the designer's ruling of
-            // 2026-11-27).
-            const engine = p.engineAvailable
-              ? p.engine
-              : t('model-profiles-engine-not-available', p.engine)
+            // The forms as fixed chips (MP121.2), named by the Engines header;
+            // a profile with none says so, muted. The name cell carries a copy
+            // under the name (22 D4.35, MP121.3): the sheet hides the Engines
+            // column below 480 px, where the copy is what says what runs the
+            // profile. It stands beside the span that names the row's
+            // link and delete (2d.60, the designer's ruling of 2026-11-27).
+            const forms = profileEngines(p)
+            const chips =
+              forms.length === 0 ? null : (
+                <ChipList labelledBy={`${uid}-engines`}>
+                  {forms.map((e) => (
+                    <Chip
+                      key={e.id}
+                      tag={engineWords(e)}
+                      muted={!e.available}
+                    />
+                  ))}
+                </ChipList>
+              )
             // The instance profiles that list this model (IP5.2): each is a
             // link named by its id alone, the D4.37 rule.
             const usedBy = p.usedBy ?? []
@@ -804,7 +834,11 @@ const Table = memo(function Table({
                         </a>
                       )}
                     </span>
-                    <span className="muted">{engine}</span>
+                    {chips ?? (
+                      <span className="muted">
+                        {t('model-profiles-no-engine')}
+                      </span>
+                    )}
                     {rowTags(p).length > 0 && (
                       <span className="profile-tags">
                         <span className="visually-hidden">
@@ -814,7 +848,13 @@ const Table = memo(function Table({
                       </span>
                     )}
                   </td>
-                  <td>{engine}</td>
+                  <td>
+                    {chips ?? (
+                      <span className="muted">
+                        {t('model-profiles-no-engine')}
+                      </span>
+                    )}
+                  </td>
                   <td>
                     {usedBy.length === 0 ? (
                       <span className="muted">
@@ -855,10 +895,17 @@ const Table = memo(function Table({
                 {confirming === p.id && (
                   <ConfirmRow
                     columns={4}
-                    question={t(
-                      'model-profiles-delete-question',
-                      name ?? t('name-unread'),
-                    )}
+                    question={
+                      forms.length >= 2
+                        ? t(
+                            'model-profiles-delete-question-both',
+                            name ?? t('name-unread'),
+                          )
+                        : t(
+                            'model-profiles-delete-question',
+                            name ?? t('name-unread'),
+                          )
+                    }
                     files={<DeleteFilesBlock files={deleteFiles} />}
                     status={confirmStatus}
                     alert={confirmAlert}

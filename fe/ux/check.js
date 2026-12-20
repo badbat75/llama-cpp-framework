@@ -2887,6 +2887,55 @@ const STATES = [
     probe: 'model-profiles-narrow',
   },
   {
+    // Brief 121 (MP121.1, .2, .3): the Models list with the profile Swift-Qwen4 on
+    // both engines (stub.py `twoforms=one`): one row, its Engines cell a list of
+    // two fixed chips. The probe reads the header, the chips' line and look, and
+    // the copy under the name at 320 px.
+    name: 'model-profiles-engines',
+    set: 'session=admin&engines=two&twoforms=one',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main table.model-profiles thead th:nth-child(2)',
+        text: 'Engines',
+      },
+      {
+        selector:
+          'main table.model-profiles tbody tr:has(td:first-child :text-is("Swift-Qwen4")) td:nth-child(2) ul.chips[role="list"]:has(li:text-is("llama.cpp")):has(li:text-is("Strata"))',
+        message: 'the Engines list of Swift-Qwen4 (MP121.2)',
+      },
+    ],
+    probe: 'model-profiles-engines',
+  },
+  {
+    // Brief 121 (MP121.2): llama.cpp-only rows read one chip llama.cpp, and the
+    // installed Strata row `strata-a` (stub.py `stratamodels=one`, which needs
+    // `engines=two` to be installed and named) reads Strata, never the id; the
+    // Strata row the stub lists as not available reads it muted (the probe).
+    name: 'model-profiles-engines-one',
+    set: 'session=admin&engines=two&stratamodels=one',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector:
+          'main table.model-profiles tbody tr:has(td:first-child :text-is("Qwen3-27B")) td:nth-child(2) ul.chips li:text-is("llama.cpp")',
+        message: 'the llama.cpp chip of Qwen3-27B (MP121.2)',
+      },
+      {
+        selector:
+          'main table.model-profiles tbody tr:has(td:first-child :text-is("strata-a")) td:nth-child(2) ul.chips li:text-is("Strata")',
+        message: 'the Strata chip of strata-a, not the id (MP121.2)',
+      },
+      {
+        selector: 'main table.model-profiles td:nth-child(2) li:text-is("strata")',
+        absent: true,
+      },
+    ],
+    probe: 'model-profiles-engines',
+  },
+  {
     // Brief 31, slice B (31 B.6): the Models list with the tags of its rows
     // (stub.py `tags=long`: the Qwen3-27B row carries the 8 tags of 32
     // characters). The tags are muted text under the name at every width, so
@@ -7200,10 +7249,12 @@ async function modelsListNarrow(page, width) {
       (tr) => !tr.classList.contains('confirm-row'),
     )
     const cells = (tr) => [...tr.children].filter((c) => c.tagName === 'TD')
-    // A3: the engine line of each row.
+    // A3: the engine line of each row (brief 121 MP121.3: the chips' copy, when
+    // the name cell holds one).
     for (const tr of rows) {
       const td = cells(tr)
-      const line = td[0]?.querySelector('.muted')
+      const line =
+        td[0]?.querySelector('ul.chips') ?? td[0]?.querySelector('.muted')
       if (line === null || line === undefined) {
         found.push(`engine line: the name cell of "${word(td[0])}" holds none`)
         continue
@@ -7269,6 +7320,81 @@ async function modelsListNarrow(page, width) {
     }
     return found
   })
+}
+
+/** Brief 121 (MP121.1, .2, .3): the Models list's Engines column.
+ *  - MP121.1: no header reads "Engine"; the second reads "Engines".
+ *  - MP121.2: each chip of an Engines list is a fixed chip (DESIGN 5.2): no
+ *    button, the `--surface` fill, a transparent border; a "(not available)"
+ *    chip in `--muted`, the others not; at 1280 px a row's chips share one centre
+ *    line within 1 px, `--space-2` (8 px) apart.
+ *  - MP121.3: below the 480 px fold the Engines column is folded away and the
+ *    name cell's copy of the chips is visible under the name link. */
+async function modelsListEngines(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const table = document.querySelector('table.model-profiles')
+    if (table === null) return ['engines: no table.model-profiles']
+    const word = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const heads = [...table.querySelectorAll('thead th')].map(word)
+    if (heads.includes('Engine'))
+      found.push('engines: a header still reads "Engine" (MP121.1)')
+    if (heads[1] !== 'Engines')
+      found.push(`engines: the second header reads "${heads[1]}" (MP121.1)`)
+    const probe = document.createElement('div')
+    probe.style.cssText =
+      'position:absolute;visibility:hidden;color:var(--muted);background:var(--surface)'
+    document.body.appendChild(probe)
+    const mutedColour = getComputedStyle(probe).color
+    const surface = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    const shown = (el) => el.getClientRects().length > 0
+    const rows = [...table.querySelectorAll('tbody tr')].filter(
+      (tr) => !tr.classList.contains('confirm-row'),
+    )
+    for (const tr of rows) {
+      const tds = [...tr.children].filter((c) => c.tagName === 'TD')
+      const name = word(tds[0]?.querySelector('a') ?? tds[0])
+      const list = tds[1]?.querySelector('ul.chips')
+      if (list === null || list === undefined) continue
+      const chips = [...list.querySelectorAll(':scope > li')]
+      for (const li of chips) {
+        const s = getComputedStyle(li)
+        if (li.querySelector('button') !== null)
+          found.push(`engines: a chip of "${name}" holds a button (MP121.2)`)
+        if (s.backgroundColor !== surface)
+          found.push(`engines: chip "${word(li)}" of "${name}" fill ${s.backgroundColor}, not --surface ${surface} (MP121.2)`)
+        if (s.borderTopColor !== 'rgba(0, 0, 0, 0)' && s.borderTopStyle !== 'none')
+          found.push(`engines: chip "${word(li)}" of "${name}" border ${s.borderTopColor}, not transparent (MP121.2)`)
+        const notThere = word(li).endsWith('(not available)')
+        if (notThere !== (s.color === mutedColour))
+          found.push(`engines: chip "${word(li)}" of "${name}" colour ${s.color}, ${notThere ? 'not' : 'yet'} --muted (MP121.2)`)
+      }
+      if (w === 1280 && chips.length > 1) {
+        const boxes = chips.map((li) => li.getBoundingClientRect())
+        const centres = boxes.map((r) => r.top + r.height / 2)
+        if (Math.max(...centres) - Math.min(...centres) > 1)
+          found.push(`engines: the chips of "${name}" are not on one line (MP121.2)`)
+        for (let i = 1; i < boxes.length; i++) {
+          const gap = boxes[i].left - boxes[i - 1].right
+          if (Math.abs(gap - 8) > 1)
+            found.push(`engines: ${gap.toFixed(1)} px between the chips of "${name}", not --space-2 8 px (MP121.2)`)
+        }
+      }
+      if (w <= 480) {
+        const copy = tds[0]?.querySelector('ul.chips')
+        const link = tds[0]?.querySelector('a')
+        if (copy === null || copy === undefined || !shown(copy)) {
+          found.push(`engines: no visible chips under the name of "${name}" at ${w} px (MP121.3)`)
+        } else if (link && copy.getBoundingClientRect().top < link.getBoundingClientRect().bottom - 1) {
+          found.push(`engines: the chips of "${name}" are not under the name at ${w} px (MP121.3)`)
+        }
+        if (shown(list) && list.getBoundingClientRect().width > 1)
+          found.push(`engines: the Engines column of "${name}" still shows at ${w} px (MP121.3)`)
+      }
+    }
+    return found
+  }, width)
 }
 
 /** The nav column at the wide widths (brief 26, the IP6a review R1): the
@@ -10571,6 +10697,7 @@ const PROBES = {
   'path-whole': pathWhole,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
+  'model-profiles-engines': modelsListEngines,
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
@@ -10641,7 +10768,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&edevice=keep&failure=none&settings=ok&settingsput=none&ifaces=ok&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&ple=0&mtp=0&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&ifname=none&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwroutes=two&gwlive=none&stale=off&gwopen=no&gwrow=default&ram=ok&metrics=live&gqput=none&logs=lines&history=ok&shadows=none&ename=ok&rfail=0&strataactive=0&copygone=0&inst=active&iprofile=default&key=withheld&pool=short&placement=default&removable=0&unfit=0&disabled=none&enable=ok&engines=one&instengine=llama.cpp&strpack=set&stratacfg=none&stratasplit=none&stratashape=none&scan=ready&arch=known&modelpool=rows&discard=ok&copy=none&sharedfile=none&stratamodels=none&strbuilds=one&twoforms=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

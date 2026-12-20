@@ -172,7 +172,7 @@ test('98 98.7: the server profiles list names each row’s engine in its name ce
   const table = await screen.findByRole('table')
   expect(
     within(table).queryByRole('columnheader', {
-      name: en('model-profiles-column-engine'),
+      name: en('model-profiles-column-engines'),
     }),
     'no Engine column',
   ).toBeNull()

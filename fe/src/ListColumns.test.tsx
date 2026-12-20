@@ -133,7 +133,7 @@ const MODELS: List = {
   valueKey: 'model-profiles-column-used-by',
   columns: [
     'model-profiles-column-name',
-    'model-profiles-column-engine',
+    'model-profiles-column-engines',
     'model-profiles-column-used-by',
     'profiles-column-actions',
   ],

@@ -125,7 +125,7 @@ const cells = (row: HTMLElement): HTMLElement[] =>
   within(row).getAllByRole('cell')
 const engineHeader = (table: HTMLElement): HTMLElement =>
   within(table).getByRole('columnheader', {
-    name: new RegExp(en('model-profiles-column-engine')),
+    name: new RegExp(en('model-profiles-column-engines')),
   })
 
 beforeEach(() => {
@@ -181,7 +181,7 @@ test('22 L2 D4.33: the filter describes itself with the one short hint, standing
 
 // ── Item 9: 22 D4.35, the Engine under the name ───────────────────────────
 
-test('22 L2 D4.35: each row carries its engine inside its first cell, under the name, as a muted second line', async () => {
+test('22 L2 D4.35: each row carries its engine inside its first cell, under the name (121 MP121.3: as the chips, so muted only when not available)', async () => {
   const table = await modelsList()
   const row = rowOf(table, 'gemma-3-12b-it')
   const [nameCell, engineCell] = cells(row)
@@ -193,27 +193,23 @@ test('22 L2 D4.35: each row carries its engine inside its first cell, under the 
     before(nameCell, engineCell),
     'the name cell is the row first cell, the engine copy sits under the name',
   ).toBe(true)
-  expect(
-    styled(
-      within(nameCell).getByText('llama.cpp'),
-      'color',
-      'var(--muted)',
-      nameCell,
-    ),
-    'the second line is muted (D4.35)',
-  ).toBe(true)
 })
 
-test('22 L2 D4.35: an engine the node has not got is spelled out under the name too', async () => {
+test('22 L2 D4.35: an engine the node has not got is spelled out under the name too, muted, by its display name (121 MP121.2)', async () => {
   const table = await modelsList()
   const row = rowOf(table, 'qwen3-235b')
   const [nameCell] = cells(row)
+  const words = within(nameCell).getByText(
+    en('model-profiles-engine-not-available', en('engine-name-strata')),
+  )
   expect(
-    within(nameCell).getByText(
-      en('model-profiles-engine-not-available', 'strata'),
-    ),
+    words,
     'the not-available words follow the name, as the column says them',
   ).toBeDefined()
+  expect(
+    styled(words, 'color', 'var(--muted)', nameCell),
+    'they are muted (D4.35, MP121.2)',
+  ).toBe(true)
 })
 
 test('22 L2 D4.35: the Engine column keeps its words in its own cell, and its header keeps the sort', async () => {
@@ -256,8 +252,11 @@ test('22 L2 D4.35, 22 IP5.1: the row keeps naming itself by the id alone: the en
     const [nameCell] = cells(row)
     const engine = within(nameCell).getByText(
       p.engineAvailable
-        ? p.engine
-        : en('model-profiles-engine-not-available', p.engine),
+        ? en(`engine-name-${p.engine}`)
+        : en(
+            'model-profiles-engine-not-available',
+            en(`engine-name-${p.engine}`),
+          ),
     )
     if (!p.engineAvailable) {
       // An engine that is not there is the muted line only: no link, so no

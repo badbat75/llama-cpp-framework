@@ -532,6 +532,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // RowDelete.tsx for every list (the Server page's model list, which showed
   // the On/Off word, left with brief 26.13).
   const removed = [
+    // 121 MP121.1: the list's Engine column is now Engines.
+    'model-profiles-column-engine',
     // 29 F3c: the Models folder field leaves the server form (the folder is the node's).
     'server-models-folder',
     // 72 BI72.11: the Bootstrap interface has no placeholder.
