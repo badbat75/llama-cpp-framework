@@ -1,5 +1,6 @@
-//! S2 tests of the Linux Strata build's own helpers (build_strata.rs): the config's [strata] part read
-//! back, the build-info.sh the package phase reads, and the CUDA engine folder. Nothing runs a build.
+//! S2 and NC1 tests of the Linux Strata build's own helpers (build_strata.rs): the config's [strata]
+//! part read back, the build-info.sh the package phase reads, the CUDA engine folder, and the cmake
+//! extra of the NemoChonk build (NC1, PLAN.md 13c "NC"). Nothing runs a build.
 
 use super::*;
 use crate::common::strata::{section_toml, StrataSection};
@@ -180,4 +181,22 @@ fn s2_rendered_config_without_strata_has_no_strata_table() {
     );
     let back: BuildConfig = toml::from_str(&text).expect("the rendered config parses");
     assert_eq!(back.strata, None);
+}
+
+// ── NC1: the cmake extra of the NemoChonk build (PLAN.md 13c "NC") ──
+
+#[test]
+fn nc1_nemochonk_extra_appends_the_rocm_flags_to_the_engine_extra() {
+    assert_eq!(
+        nemochonk_extra("A B", Path::new("/dist/hip")),
+        "A B -DCMAKE_HIP_COMPILER=/dist/hip/llvm/bin/clang++ -DCMAKE_HIP_COMPILER_ROCM_ROOT=/dist/hip"
+    );
+}
+
+#[test]
+fn nc1_nemochonk_extra_with_no_engine_extra_is_the_flags_alone() {
+    assert_eq!(
+        nemochonk_extra("", Path::new("/dist/hip")),
+        "-DCMAKE_HIP_COMPILER=/dist/hip/llvm/bin/clang++ -DCMAKE_HIP_COMPILER_ROCM_ROOT=/dist/hip"
+    );
 }

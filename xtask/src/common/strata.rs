@@ -223,7 +223,7 @@ pub fn layout(build_root: &Path, backend: Backend) -> StrataLayout {
 }
 
 impl StrataLayout {
-    /// `<backend>/engine`: the engine's build folders (stage, shapes, b, split, q4_lite).
+    /// `<backend>/engine`: the engine's build folders (stage, shapes, b, split, q4_lite, nemochonk).
     pub fn engine_out(&self) -> PathBuf {
         self.backend_root.join("engine")
     }
@@ -258,6 +258,10 @@ impl StrataLayout {
     /// `engine/split`: the split engines' build (build_split_hip.sh).
     pub fn split_out(&self) -> PathBuf {
         self.engine_out().join("split")
+    }
+    /// `engine/nemochonk`: the NemoChonk pack runtime's build folder (its CMake tree is `b/`).
+    pub fn nemochonk_out(&self) -> PathBuf {
+        self.engine_out().join("nemochonk")
     }
     /// `engine/pkg`: the CUDA engine's package.
     pub fn cuda_pkg(&self) -> PathBuf {
@@ -478,6 +482,47 @@ pub fn collect_libs_command(
         c.arg("--search").arg(s);
     }
     c.arg("--out").arg(out);
+    c
+}
+
+/// The package folder of the NemoChonk engine: the shape's engine folder with the engine version, the
+/// platform and the backend (`<version>-linux-x86_64-hip`, the name package_engine.py gives it).
+pub fn nemochonk_package_dir(layout: &StrataLayout, version: &str) -> PathBuf {
+    layout
+        .shape_engine("nemochonk")
+        .join(format!("{version}-linux-x86_64-hip"))
+}
+
+/// The HIP compiler and the ROCm root of a dist, as build_hip_linux.sh passes them (its HIPDEFS):
+/// the dist's clang++ and the dist itself.
+pub fn hip_rocm_flags(hip: &Path) -> String {
+    format!(
+        "-DCMAKE_HIP_COMPILER={} -DCMAKE_HIP_COMPILER_ROCM_ROOT={}",
+        hip.join("llvm/bin/clang++").display(),
+        hip.display()
+    )
+}
+
+/// tools/packaging/nemochonk/build.py for the hip backend: the NemoChonk engine built and packaged
+/// in one run, into the shape's engine folder (`--out`). No environment variable and no working
+/// directory: build.py reads the dist from `--rocm`. The cmake extra is ONE argument: build.py
+/// splits it itself.
+pub fn nemochonk_command(b: &EngineBuild, hip: &Path, extra: &str) -> Command {
+    let mut c = Command::new("python3");
+    c.arg(b.strata.join("tools/packaging/nemochonk/build.py"))
+        .args(["--backend", "hip"])
+        .arg("--rocm")
+        .arg(hip)
+        .arg("--hip-archs")
+        .arg(b.archs)
+        .arg("--build-dir")
+        .arg(b.layout.nemochonk_out().join("b"))
+        .arg("--out")
+        .arg(b.layout.shape_engine("nemochonk"))
+        .arg("--jobs")
+        .arg(b.jobs.to_string())
+        .arg("--extra-cmake")
+        .arg(extra);
     c
 }
 

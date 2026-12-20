@@ -7,11 +7,11 @@ use crate::common::dists::dist_version;
 use crate::common::llama::SccacheDaemon;
 use crate::common::strata::{
     check_section, collect_libs_command, cuda_engine_command, engine_ok, engine_version,
-    hip_engine_command, hip_variant, layout, llama_commit_pin, lto_flags, newest_release_tag,
-    offload_flags, q4_lite_command, q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names,
-    rccl_libs_to_copy, rccl_licences, shape_package_command, shapes_build_command,
-    split_engine_command, split_toolchain, terminal_command, EngineBuild, StrataLayout,
-    StrataSection, LLAMA_CPP_REPO, STRATA_REPO,
+    hip_engine_command, hip_rocm_flags, hip_variant, layout, llama_commit_pin, lto_flags,
+    nemochonk_command, nemochonk_package_dir, newest_release_tag, offload_flags, q4_lite_command,
+    q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names, rccl_libs_to_copy, rccl_licences,
+    shape_package_command, shapes_build_command, split_engine_command, split_toolchain,
+    terminal_command, EngineBuild, StrataLayout, StrataSection, LLAMA_CPP_REPO, STRATA_REPO,
 };
 use crate::common::ui;
 use crate::common::util::{self, cmd, run as run_cmd};
@@ -277,6 +277,14 @@ fn push_arg(args: &mut String, arg: &str) {
     args.push_str(arg);
 }
 
+/// The cmake extra of the NemoChonk build: the backend's whole cmake extra with the dist's HIP
+/// compiler and ROCm root appended (build.py's configure line names neither).
+pub fn nemochonk_extra(extra: &str, hip: &Path) -> String {
+    let mut out = extra.to_string();
+    push_arg(&mut out, &hip_rocm_flags(hip));
+    out
+}
+
 /// Runs a command with stdout and stderr in `log` (appended when `append`, else replaced); a failure
 /// names the log, where the output is.
 fn run_log(c: &mut Command, log: &Path, append: bool) -> Result<()> {
@@ -417,7 +425,7 @@ fn stage_rccl(strata: &Path, hip: &Path, stage: &Path, kpack: &Path, archs: &str
 }
 
 /// The HIP engine (02-build.sh, hip): the split engines, the engine, RCCL, the shape engines hy4 and
-/// inkling2, and the q4_lite shape.
+/// inkling2, the q4_lite shape, and the NemoChonk engine.
 fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     let hip = i.hip.as_path();
     let layout = &i.layout;
@@ -569,6 +577,33 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     )
     .context("package_engine.py failed for q4_lite")?;
     ui::say(format!("Shape engines: {}", layout.shapes().display()));
+
+    // The NemoChonk engine: build.py builds the pack runtime and packages it in one run, as the shape
+    // `nemochonk` of the shapes folder. It runs after the shapes folder's wipe above, which would
+    // delete a package written before it. The build folder is wiped first: a CMake cache keeps an
+    // old flag across reconfigures (docs/build-compiling.md, "Build findings").
+    util::remove_all(&layout.nemochonk_out())?;
+    let nemochonk_log = engine_out.join("nemochonk.log");
+    ui::dim(format!("NemoChonk engine: {}", nemochonk_log.display()));
+    run_log(
+        &mut nemochonk_command(&i.build(&extra), hip, &nemochonk_extra(&extra, hip)),
+        &nemochonk_log,
+        false,
+    )?;
+    let pkg = nemochonk_package_dir(&i.layout, &i.version);
+    ensure!(
+        util::is_executable(&pkg.join("strata-nemochonk")),
+        "no strata-nemochonk program in {}: see {}",
+        pkg.display(),
+        nemochonk_log.display()
+    );
+    ensure!(
+        pkg.join("engine-component.json").is_file(),
+        "no engine-component.json in {}: see {}",
+        pkg.display(),
+        nemochonk_log.display()
+    );
+    ui::ok(format!("NemoChonk engine: {}", pkg.display()));
 
     Ok(Engine {
         engine_dir: stage,

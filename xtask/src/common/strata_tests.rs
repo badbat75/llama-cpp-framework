@@ -1,5 +1,6 @@
-//! S2 tests (ARCHITECTURE.md "Strata as the second engine"): the pure parts of Strata's configure
-//! and build, ported from strata-framework's tests/01-configure.bats, 02-build.bats and common.bats.
+//! S2 and NC1 tests (ARCHITECTURE.md "Strata as the second engine"; NC1, PLAN.md 13c "NC", is the
+//! NemoChonk engine): the pure parts of Strata's configure and build, ported from strata-framework's
+//! tests/01-configure.bats, 02-build.bats and common.bats.
 //! Nothing here runs a command or reads a file: the command builders are inspected as data.
 
 use super::*;
@@ -926,4 +927,97 @@ fn s2_engine_gate_refuses_a_zero_exit_without_stage_done() {
 fn s2_q4_lite_package_folder_is_created_before_the_package() {
     let l = layout(Path::new(ROOT), Backend::Hip);
     assert_eq!(q4_lite_package_dirs(&l), vec![l.shape_engine("q4_lite")]);
+}
+
+// ── NC1: NemoChonk in the Strata build (PLAN.md 13c "NC"; build.py, as data) ──
+
+#[test]
+fn nc1_layout_nemochonk_build_sits_in_the_engine_folder() {
+    let l = layout(Path::new(ROOT), Backend::Hip);
+    assert_eq!(
+        l.nemochonk_out(),
+        PathBuf::from("/build-root/strata/hip/engine/nemochonk")
+    );
+}
+
+#[test]
+fn nc1_nemochonk_package_dir_is_the_shape_package_of_the_engine_version() {
+    let l = layout(Path::new(ROOT), Backend::Hip);
+    let shapes = PathBuf::from("/build-root/strata/hip/engine/shapes/nemochonk/engine");
+    assert_eq!(
+        nemochonk_package_dir(&l, "0.1.85"),
+        shapes.join("0.1.85-linux-x86_64-hip")
+    );
+    assert_eq!(
+        nemochonk_package_dir(&l, "0.2.35"),
+        shapes.join("0.2.35-linux-x86_64-hip")
+    );
+}
+
+#[test]
+fn nc1_hip_rocm_flags_name_the_dist_clang_and_its_rocm_root() {
+    assert_eq!(
+        hip_rocm_flags(Path::new("/dist/TheRock/10.2.0/linux")),
+        "-DCMAKE_HIP_COMPILER=/dist/TheRock/10.2.0/linux/llvm/bin/clang++ -DCMAKE_HIP_COMPILER_ROCM_ROOT=/dist/TheRock/10.2.0/linux"
+    );
+}
+
+/// The command is build.py with its arguments, nothing more: build.py's main reads the dist
+/// from `--rocm`, so the command sets no environment variable and no working directory.
+#[test]
+fn nc1_nemochonk_command_runs_build_py_for_hip() {
+    let i = inputs(Backend::Hip);
+    let extra = "-DCMAKE_HIP_COMPILER_LAUNCHER=/usr/bin/sccache";
+    let script = i.strata.join("tools/packaging/nemochonk/build.py");
+    let build_dir = i.layout.engine_out().join("nemochonk/b");
+    let c = nemochonk_command(&build_of(&i), &i.hip, extra);
+    assert_eq!(program(&c), "python3");
+    assert_eq!(
+        args(&c),
+        [
+            script.display().to_string(),
+            "--backend".to_string(),
+            "hip".to_string(),
+            "--rocm".to_string(),
+            i.hip.display().to_string(),
+            "--hip-archs".to_string(),
+            i.archs.clone(),
+            "--build-dir".to_string(),
+            build_dir.display().to_string(),
+            "--out".to_string(),
+            i.layout.shape_engine("nemochonk").display().to_string(),
+            "--jobs".to_string(),
+            i.jobs.to_string(),
+            "--extra-cmake".to_string(),
+            extra.to_string(),
+        ]
+    );
+    assert!(
+        c.get_envs().next().is_none(),
+        "the command sets an environment variable"
+    );
+    assert_eq!(
+        c.get_current_dir(),
+        None,
+        "the command sets a working directory"
+    );
+}
+
+/// build.py's main splits the value of `--extra-cmake` itself, so it must arrive as ONE
+/// argument, blanks included.
+#[test]
+fn nc1_nemochonk_command_hands_the_extra_as_one_argument() {
+    let i = inputs(Backend::Hip);
+    let extra = "-DA=1 -DB=2";
+    let c = nemochonk_command(&build_of(&i), &i.hip, extra);
+    assert_eq!(
+        value_of(&c, "--extra-cmake").as_deref(),
+        Some(extra),
+        "the extra must arrive whole, as one argument"
+    );
+    assert_eq!(
+        args(&c).last().map(String::as_str),
+        Some(extra),
+        "the extra is followed by more arguments"
+    );
 }
