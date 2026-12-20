@@ -13,7 +13,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
 | `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
-| `0008-hip-staged-upload-single-row` | Uses the HIP staged upload only for single-row copies, so a split-mode tensor load does not hang | Fixes upstream PR #33482 (commit `7c51d8cd0`), not published |
+| `0008-hip-staged-upload-multirow-pr35322` | Groups the HIP staged upload's small rows into ~1 MiB chunks, so a split-mode tensor load does not hang | Upstream PR #35322, in review |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -132,24 +132,32 @@ A bad token is never logged: the warning names no value.
 
 **Drop it** when upstream's `is_valid_hf_token` accepts OAuth tokens.
 
-## `0008-hip-staged-upload-single-row`
+## `0008-hip-staged-upload-multirow-pr35322`
 
-sha256 `524d0ec7270b4c9ae2b79dac54d6444dfe8aa7f20119f459acb17382a2f6ba41`. Applies as is on `v1.2.0`
-(2026-12-16) after `0001` to `0007`: `ggml_backend_cuda_buffer_set_tensor_2d` in
-`ggml/src/ggml-cuda/ggml-cuda.cu` still takes the staged path for any size times row count.
+sha256 `4d2d67049dcae006c094fe48717e8197be5334a80702693a21ca654f057d1b71`. [PR #35322](https://github.com/ggml-org/llama.cpp/pull/35322)
+as its `.diff`, verbatim; applies as is on `v1.2.0` (2026-12-20). It replaces our own
+`0008-hip-staged-upload-single-row` (kept out of the tree at
+`/tmp/opencode/0008-backup.patch` while testing, then deleted), which routed multi-row 2D
+uploads around the staged path entirely.
 
-**What it does.** Upstream PR #33482 (commit `7c51d8cd0`, "HIP: staged uploads for mmapped weights")
-copies a 2D upload through `memcpy_host_to_device_staged`: one host function and one copy per row
-chunk. The patch takes that path only when `n_copies` is 1, so the other 2D uploads go to
-`cudaMemcpy2DAsync` as they did before the commit. The single-row `set_tensor` is unchanged.
+**What it does.** Upstream PR #33482 (commit `7c51d8cd0`, "HIP: staged uploads for mmapped
+weights") copies a 2D upload through `memcpy_host_to_device_staged`: one host function and one
+copy per row chunk. Under split-mode tensor the weights are 2D copies with very many small
+rows, so the load issues tens of thousands of host functions and never finishes; the hang is
+reported upstream as https://github.com/ggml-org/llama.cpp/issues/34919. PR #35322 keeps the
+staged path but packs the small rows into chunks of at most `staged_memcpy_chunk_size`
+(~1 MiB), so a tensor-split load issues a few hundred host functions instead of tens of
+thousands.
 
-**Why.** Under split-mode tensor the weights are uploaded as 2D copies with very many small rows. On
-HIP the staged path then never finishes: the loader spins in `hipLaunchHostFunc` (`sched_yield`) and
-the HSA events thread runs at full load, so the model never loads. The hang is reported upstream as
-https://github.com/ggml-org/llama.cpp/issues/34919. On this node, with llama.cpp v1.1.1 on the same
-instance, a build without that commit loaded the same model (observed).
+**Measured** (2x R9700, this node, 2026-12-20): instance `e3c2f44b`,
+Swift-Qwen4-35B-A3B-Q8_K_XL (2 split GGUFs), `--split-mode tensor --tensor-split 1,1
+--load-mode none`, 42/42 layers offloaded: the model loaded and listened in about 10.7 s
+(journal 20:10:28 to 20:10:38), the same as the pre-#33482 baseline, and served requests.
+Without any fix the load never finished (the issue).
 
-**Confirming it is live.** A load under split-mode tensor on HIP finishes, and a `gdb` backtrace of
-`llama-server` no longer shows `memcpy_host_to_device_staged` under `load_all_data`.
+**Confirming it is live.** A load under split-mode tensor on HIP finishes in seconds, and a
+`gdb` backtrace of `llama-server` no longer shows `memcpy_host_to_device_staged` spinning
+under `load_all_data`.
 
-**Drop it** when issue #34919 is fixed upstream, or when upstream limits the staged path to single-row copies.
+**Drop it** when upstream merges #35322 (in review at the swap date), or when a newer bundled
+release fixes #34919 another way.
