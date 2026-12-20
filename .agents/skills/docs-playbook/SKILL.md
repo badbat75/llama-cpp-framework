@@ -186,7 +186,7 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - A later ruling in a brief reverses an earlier item: look for "Superseded:", and check layout claims in the component and `fe/src/index.css`.
 - A brief's JSON may be shortened and its "not built" line outdated; the fe can call a route the bff lacks (bare 404, no JSON body).
 - A fe mirror of a Rust list has a shorter name (`MODEL_PROFILE_STAY_KEYS` is `STAY_KEYS`): grep before naming it.
-- Absolute sentences ("No config file is shipped", "the only write that") break with the next package or route.
+- Absolute sentences ("No config file is shipped", "the only write that") and volatile numbers or identity claims ("(3)", "X is Y") break with the next package, route or rule: point at the code and grep both forms whenever a value changes (the `LLAMA_CPP_REVISION` count, `llama_cpp_version` = `llama_cpp_min`, docs 2026-12-20).
 - A 504 means only an unknown write outcome; a write that landed is 200 even when the read back times out.
 - `session-not-administrator` (403) ends a signed-in user's session; `client-not-authorized` (502) is the bff's own account refused.
 - The server file is named after the server profile, equal to the instance id only by the shipped default.
