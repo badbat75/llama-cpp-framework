@@ -613,8 +613,14 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   `lto = false` and a rebuild). Slice NC1 (xtask, in progress 2026-12-20): the command, its folder, the package folder
   checked after the build, the `libomp` licence rule; then the real build, package and install on the node (the user's
   go-ahead, 2026-12-20). Not in it: a NemoChonk instance through the manager and the web UI (the shape's keys and render
-  under SH2's rule, the scan, the estimate), a step of its own. Asked of the user: what "parallel" names (NemoChonk's
-  Terminal caps requests at 1 in 0.2.35, `nemochonk_family.PARALLEL_MAX`: the engine has no slot flag). Done when: the
+  under SH2's rule, the scan, the estimate), a step of its own. "parallel" is the split engines on the two R9700 under
+  the LTO route (the user, 2026-12-20): `build_split_hip.sh` already builds them with the engine's cmake arguments as a
+  toolchain file, so `lto = true` reaches them and the package already ships `strata-split-2-amd`; nothing to add. Before
+  the first start of a NemoChonk instance: this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack
+  archives, `ncx` sets no `ROCM_KPACK_PATH` and its package sits two folders deeper than the engine's, out of the
+  libraries' `../.kpack` lookup (the same is unchecked for `hy4` and `inkling2`, never started); the server profile's
+  `ENV_ROCM_KPACK_PATH` naming `/opt/strata-hip/.kpack/*.kpack`, or the package carrying `kpack/` with the launcher
+  exporting the variable. Done when: the
   node's `strata-hip` holds `shapes/nemochonk/engine/<version>-linux-x86_64-hip/strata-nemochonk`, `--version` names the
   engine version, and the docs say so.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
