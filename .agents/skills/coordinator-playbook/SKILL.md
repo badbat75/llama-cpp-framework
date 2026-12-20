@@ -77,7 +77,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - `~/.config/opencode/opencode.json` has no writer today (`pai` only keeps `OpencodeBaseUrl` and
   `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
   hand-added entry whose key is the model profile's section name, with `limit.context` the per-slot
-  context (`ctx-size` / `parallel`).
+  context (`ctx-size` / `parallel`). I was one writer once: a json.dump rewrite adding a model variant
+  (xhigh, 2026-12-20) broke model resolution for every session until the user reverted it. The procedure
+  since (user, 2026-12-20): copy the file to a temp JSON, apply the change there, check it (parse, the
+  diff is only the intended keys, the shape against the docs), and only then touch the real file and
+  check the catalog still resolves the model.
 - `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai`: read them with `sudo` and grep out
   `Key|Token|Secret`. `strata.service` (enabled) is the twin of instance `inkling`: both want :8580 and
   both R9700s, and OpenCode's own provider URL `https://ai.badbat75.com/llm/v1` is that :8580, so
