@@ -25,6 +25,7 @@ use std::process::Command;
 /// The framework's copies of strata-framework's packaging helpers, in the repo.
 const HIP_LTO: &str = "xtask/strata/hip-lto.cmake";
 const HIP_OFFLOAD: &str = "xtask/strata/hip-offload.cmake";
+const VERIFY_WRAP: &str = "xtask/strata/verify_pkg_wrap.py";
 
 pub fn run(backend: Backend) -> Result<()> {
     let cfg = config::load()?;
@@ -662,9 +663,12 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     )
     .context("package_engine.py failed for nemochonk")?;
     let pkg = nemochonk_package_dir(&i.layout, &i.version);
+    // The licence-notice rule for libomp.so, as at packaging time: verify_pkg.py's licence check
+    // calls lib_notices.missing, which refuses a bundled library with no rule.
     run_log(
         Command::new("python3")
-            .arg(i.strata.join("tools/packaging/nemochonk/verify_pkg.py"))
+            .arg(repo.join(VERIFY_WRAP))
+            .arg(&i.strata)
             .arg(&pkg),
         &nemochonk_log,
         true,
