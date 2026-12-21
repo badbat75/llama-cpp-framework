@@ -638,7 +638,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   vision gpu in 15.2 s, answers and the gateway lists it; the kpack loader question is closed: the engine started
   and served with the manager's `ROCM_KPACK_PATH`; the two instances do not fit the two R9700's VRAM together:
   Swift held 33.4 of 34.2 GiB per card, leaving 1.32 GiB against the engine's 5.87 GiB plan, and with the GPUs
-  free the engine uses 28.56 GiB of budget 28.93 plus 1.68 GiB vision): the web UI support of the nemochonk shape
+  free the engine printed its own `PLAN ... = 28.56 GiB of budget 28.93 GiB` (the listed components sum to
+  26.29: the engine's total, not ours) and `READY: GPU used 29.58 GiB of 31.86 GiB (plan 28.56 GiB, delta
+  1043 MiB); load 15.2s`, vision encoder 1.68 GiB on GPU, KV `plain allocation` (the Q8_0 then Q4_0
+  auto-selections at 128K are the failed `vision cpu` attempt's log)): the web UI support of the nemochonk shape
   under SH2's rule (design in ARCHITECTURE.md "The shape engines", NM4: the key lists, the kv hint, the form rows,
   the UX check). Deferred: DMTP5 (`nemochonk_dmtp5` to `mtp`), `nemochonk_vision_ram_gib`, `--vision-mode auto`;
   scan and the fit estimate stay out. Done when: a nemochonk model profile and its Shadow edit in the web UI,

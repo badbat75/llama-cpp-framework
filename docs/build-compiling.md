@@ -662,9 +662,10 @@ loader finds by SONAME.
 engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
 `build-info.sh`. Checked again 2026-12-21: Strata v0.2.36.1, engine 0.1.88, the first build with the NemoChonk engine;
 its package carries `shapes/nemochonk/engine/0.1.88-linux-x86_64-hip/strata-nemochonk`, whose `--version` names
-0.1.88. The `strata@0f902a3d` instance runs that engine and serves Swift through the gateway; a NemoChonk instance has
-never started, and the kpack/`ROCM_KPACK_PATH` question stays open ([PLAN.md](../PLAN.md)). The `cuda` build has not
-run. The packages of the hip build are in [build-packaging.md](build-packaging.md#the-strata-packages-linux).
+0.1.88. The `strata@0f902a3d` instance served Swift through the gateway during the 2026-12-21 check. The NemoChonk instance
+`609b1812` also started and answered requests on this node (2026-12-21). The managed launch's `ROCM_KPACK_PATH` export
+verifies that launch path; the loader's finer search semantics remain unverified. The start, packages and remaining 13c NM
+work: [build-packaging.md](build-packaging.md#the-strata-packages-linux) and [PLAN.md](../PLAN.md) step 13c. The `cuda` build has not run.
 
 ### Build findings
 

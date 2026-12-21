@@ -652,8 +652,33 @@ prints them). The `.rpm` requires `strata = 0.2.33-pai1` and conflicts with an o
 links resolve (`dpkg-deb -c`). Both `.deb`s are installed on this machine (2026-12-16, `dpkg -l`: `strata` and
 `strata-hip` 0.2.33+pai1). Checked again 2026-12-21: `strata` and `strata-hip` v0.2.36.1+pai1, built and installed
 on this machine with `xtask install` and the two `.deb`s, the upgrade over 0.2.33+pai1; the `strata@0f902a3d`
-instance runs the 0.1.88 engine and serves Swift through the gateway. A NemoChonk instance has never started: the
-kpack/`ROCM_KPACK_PATH` question stays open ([PLAN.md](../PLAN.md), 13c NM).
+instance served Swift through the gateway during the 2026-12-21 check.
+
+**NemoChonk on this node** (2026-12-21, read by hand from the engine log, the journal and the live Strata configuration, not in bench.db). `pai strata import`
+created instance `609b1812` (`:23623`) from the local Ultra and Vision packs and the separate `tokenizer/` directory. The live model profile records
+`temperature = 1.0`, `top-p = 1.0` and `min-p = 0.005`; it has no `reasoning-effort` key, while the start journal reports reasoning effort `high` for requests that
+name none. The instance profile has `max-context = 131072`, `gpu = 0,1` and `vision = gpu`. The live server profile has `Parallel = 4`,
+`AnswerRoom = on` and `ReasoningCloseRetry = on`.
+
+The manager's Strata launch sets `ROCM_KPACK_PATH` with `install.join(&server.backend)` (`crates/manager/src/manager.rs`,
+`strata_instance_launch`), naming the backend install root on this node. The successful start used that managed launch. The engine log has no kpack
+line, so this verifies the launch path only; the loader's finer search semantics remain unverified.
+
+With Swift stopped, the engine was ready in 15.2 s and printed `PLAN: context 0.78 + trunk 4.33 + state 1.29 (kv_max 1.25) + scratch 0.57 + experts 19.32 (pool 6206) = 28.56 GiB of budget 28.93 GiB`.
+The printed total is quoted verbatim; the displayed components add to 26.29 GiB, not 28.56 GiB, so no recomputed sum is claimed. The vision
+encoder used 1.68 GiB on GPU. Experts POOL had 6176 hot slots (19.56 GiB VRAM, 42.17 GiB pinned RAM), and GPU use was 29.58 GiB of 31.86 GiB.
+The journal records `done: 63 tokens in 1 s (68.7 tok/s)`; the gateway on `:8580` recorded successful NemoChonk completions
+through `strata-609b1812`.
+
+**The two instances do not fit the two R9700s together.** With Swift running (the earlier check recorded 33.4 of 34.2 GiB VRAM per card), `vision gpu`
+failed `vision load: CUDA: out of memory at cudaMalloc(p, bytes)`; `vision cpu` planned 5.87 GiB against the 1.32 GiB budget and failed
+`cudaMalloc 768.00 MiB`. The Q8_0 then Q4_0 auto-selection lines at 128K are in that failed `vision cpu` log; the successful log says
+`KV cache: plain allocation`. Both instance records remain. At the unit check on 2026-12-21, NemoChonk was `failed`, Swift was `inactive`, and the
+gateway was `active`.
+
+Still open under 13c NM: NM4 web UI support of the shape; NM6, to leave host RAM for parked conversations rather than pin
+it for experts; deferred DMTP5, `nemochonk_vision_ram_gib` and `--vision-mode auto`; scan and the fit estimate are out of
+this slice ([PLAN.md](../PLAN.md), 13c).
 
 ```sh
 cargo run -p xtask -- package strata --backend hip        # both formats

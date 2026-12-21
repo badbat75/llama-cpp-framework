@@ -39,6 +39,8 @@ pai model-profile download "<words>" [--search] [--limit N]
 pai model-profile download <org/repo[:QUANT]|URL> [--list] [--quant Q] [--no-mmproj] [--draft mtp|dflash|dspark] [--id ID]
                                   → list a Hugging Face repo's GGUFs, download one, create its model profile
                                     (--list adds each quant's placement on this machine and a recommended one)
+pai model-profile fit <path>      → print the placement keys and note a downloaded profile would have got
+                                    for that local GGUF file, offline; saves nothing, asks the manager nothing
 pai strata import <conf>     → import a Strata configuration into the manager without starting it (Linux)
 pai key create <name>        → make a gateway API key: its text is printed once, on stdout (Linux, Windows; GW2c)
 pai key list                 → the gateway keys: id, name, creation time (UTC), creator (never the text)
@@ -82,8 +84,13 @@ For vision, `nemochonk_vision` names the separate local `Vision.strata` pack and
 two run-config keys when vision is on and omits both when it is off. DMTP5 is not supported:
 import refuses `nemochonk_dmtp5`.
 
-The NM1-NM3 tests cover validation, import and render. They do not start a NemoChonk instance
-or verify that the managed runtime loads the packs or answers requests.
+The NM1-NM3 tests cover validation, import and render, not a managed start. The first successful managed start ran on this node (2026-12-21):
+instance `609b1812`, imported from the local Ultra and Vision packs and tokenizer directory, loaded and answered requests
+through the manager's Strata launch. That launch sets `ROCM_KPACK_PATH` with `install.join(&server.backend)`
+(`crates/manager/src/manager.rs` `strata_instance_launch`). This verifies that managed launch path only; the engine log
+has no kpack line, so the loader's finer search semantics remain unverified. The hand-read record and remaining 13c NM
+work: [docs/build-packaging.md](../docs/build-packaging.md#the-strata-packages-linux), with the open items in
+[PLAN.md](../PLAN.md) step 13c.
 
 ## Config files
 
@@ -323,5 +330,3 @@ Run it as a bare `cargo test` from anywhere in the repo: `xtask configure` gener
 `cargo test` runs the per-module round-trip **unit** tests (inline `#[cfg(test)] mod tests` in each file) plus the cross-cutting **end-to-end** phases: `pai-core`, `pai-app` and `pai-cli` keep theirs in their own `src\tests\mod.rs` (since TS2c, 2c064a52, **one `#[test]` per phase**: `cargo test -p pai-app`, `-p pai-cli`, `-p pai-core`), `pai-manager` in files beside the modules they cover (TS1, defd8abf: `manager\src\manager\service_tests.rs`, `dbus_tests.rs`, `pipe_tests.rs`) and in `manager\src\tests\` for the phases, there the same **one `#[test]` per phase** (TS2b, 0d890104: `cargo test -p pai-manager`). Every one of those phases runs through `pai_core::isolated::isolated` (the `test-support` feature), which spawns this test binary again in a child of its own, the child redirecting the data root to a temp dir of its own, so the phases run in parallel, each alone in its process, and one failing phase reports alone. The parent waits for its child no longer than a bound, then kills it and fails naming the test and the bound: 120 s when the phase names none (`DEFAULT_BOUND` in `core\src\isolated.rs`), or what the test sets in `PAI_TEST_ISOLATED_BOUND_MS`, in milliseconds, read by the parent alone so a test of the bound hands it to the child it spawns. The child leads a process group of its own, so on Unix that kill takes with it any process the child started, and the parent's two pipe reads are bounded too: nothing the child leaves behind holds the call open (TS2a2, ba5311ca). The child's dir is made inside a base dir the parent makes and names in `PAI_TEST_ISOLATED_ROOT` and removes when the call returns, a killed child running no destructor. `pai-app`'s phases are those of its modules (the login entry, the 2.4 migration, start and stop and the configuration files through the manager seam, the sweep's restore value, the config import), `pai-cli`'s the command line's (the `control` commands, `server set`, `model-profile delete|disable|enable` and `--delete-files` on disk, `config import`). Their test helpers come from `pai-core`'s `test-support` feature, and those of `pai-cli` also from `pai-app`'s. `pai` is also run as a user runs it, with its own data root and no system bus: `cli\tests\pai_binary.rs` runs commands that reach neither the tree nor the manager. Unit tests stay next to the code they cover; a phase that spans modules lives in the crate's `src\tests\` tree (an internal `#[cfg(test)]` module tree, so it reaches `crate::…` directly, private items included; a top-level `tests\` dir would compile as a separate crate that sees only the library's `pub` items).
 
 The gateway's tests are `cargo test -p pai-gateway` (the `gw3_*` and `gw3b_*` phases under `gateway\tests\`, one file each, beside the library's unit tests), and the manager's `GatewayConfig` is `cargo test -p pai-manager gw2d_` (`manager\src\tests\gw2d_gateway_config.rs`). Neither needs the llama.cpp clone.
-pai model-profile fit <path>      → print the placement keys and note a downloaded profile would have got
-                                    for that local GGUF file, offline; saves nothing, asks the manager nothing
