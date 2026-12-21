@@ -130,6 +130,10 @@ GPU0, 7 GiB more resident RAM.
 - Done when: a `pai bench run` campaign (the GPUs: the user's go-ahead) is in `benchmarks/bench.db` and confirms or corrects the
   numbers; `docs/amd_ai_pro_r9700.md` gains the model's section with the placement, its costs and the mmap alternative, read as one
   review by the `docs` agent; the fit-config and optimize-preset skills point to that section instead of their 2026-12-20 notes.
+- Q4 trial (user, 2026-12-21): download a text-only Q4 GGUF separately, leaving `GeneralLLM` unchanged.
+  At the agreed context and slot count, fit it across both R9700s with no experts on the CPU and at least
+  500 MiB free per card after a long prefill. With the user's go-ahead for GPU runs, compare prefill and decode
+  against the current preset before deciding whether to switch.
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
