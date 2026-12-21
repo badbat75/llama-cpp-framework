@@ -788,6 +788,15 @@ pub enum ModelProfileCmd {
     /// the quantizations it offers, and exits; run it again with the chosen
     /// `org/repo`.
     Download(Box<ModelProfileDownload>),
+    /// Fit a local GGUF file on this machine: read its headers and print the
+    /// placement the download's estimate would give it (the device list, the
+    /// tensor split, the context, and the note saying they are an estimate to
+    /// tune). Nothing is saved; the advice goes into an instance profile's
+    /// entry with `pai instance-profile placement`.
+    Fit {
+        /// The GGUF file to fit: the first shard, for a split model.
+        path: std::path::PathBuf,
+    },
 }
 
 /// Which linked files `model-profile delete --delete-files` takes (`linked_files::Role`).
@@ -2300,6 +2309,7 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
         ModelProfileCmd::Enable { id } => set_model_profile_enabled(&id, true),
         ModelProfileCmd::Disable { id } => set_model_profile_enabled(&id, false),
         ModelProfileCmd::Download(a) => run_model_profile_download(*a),
+        ModelProfileCmd::Fit { path } => run_model_profile_fit(&path),
     }
 }
 
@@ -2856,6 +2866,37 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     Ok(())
 }
 
+/// `model-profile fit <path>`: read a local file's GGUF headers and print the
+/// placement the download's estimate would give it on this machine. It makes
+/// no manager call and saves nothing: the profile is derived, printed and
+/// dropped, the pool and the instance profiles are left alone.
+fn run_model_profile_fit(path: &std::path::Path) -> Result<()> {
+    // The file IS the input: one the header reader cannot parse (junk, or no
+    // file at all) ends the command naming the path. A download tolerates an
+    // unreadable header (the placement is then left out and the profile comes
+    // from the download flow); here there is nothing to derive from, so the
+    // pure header read gates the verb. The engine's own FFI read
+    // (`gguf::read_model_info`, inside the derive) is no gate: without the
+    // engine lib it answers None and the fit tolerates that, as the download
+    // does.
+    pai_core::gguf_shape::local_shape(path).map_err(|e| {
+        anyhow::anyhow!(strings::fill("fit-file-unreadable", &[&path.display(), &e]))
+    })?;
+    let d = crate::hf::Downloaded {
+        repo: String::new(),
+        project_url: String::new(),
+        model: path.to_path_buf(),
+        mmproj: None,
+        draft: None,
+    };
+    let budget = crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total());
+    let model_profile = crate::hf::model_profile_from_download(&d, &[], budget.as_ref());
+    for line in fit_lines(&model_profile) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 /// The placement keys and the note of a derived model profile (pure):
 /// `None` when the download left the placement to the fit, so there is
 /// nothing to say. `placement_line` prints them, the entry's line names the
@@ -2889,6 +2930,77 @@ fn placement_parts(p: &model_profiles::ModelProfile) -> Option<(String, String)>
 fn placement_line(p: &model_profiles::ModelProfile) -> Option<String> {
     let (keys, note) = placement_parts(p)?;
     Some(strings::fill("placement-line", &[&keys, &note]))
+}
+
+/// `model-profile fit`'s print (pure): one `key = value` line per placement
+/// key the profile carries (`checks::PLACEMENT_KEYS`, read in the profile's
+/// fields; unset keys print no line), then the note's line. Without a
+/// placement (no GPU budget) the one line the download prints, the estimate
+/// being unavailable.
+fn fit_lines(p: &model_profiles::ModelProfile) -> Vec<String> {
+    if p.placement_note.is_empty() {
+        return vec![strings::fill(
+            "placement-estimate-unavailable",
+            &[&crate::hf_fit::no_gpu()],
+        )];
+    }
+    let text = |v: &str| (!v.is_empty()).then(|| v.to_string());
+    let num = |v: Option<i32>| v.map(|v| v.to_string());
+    let flag = |v: Option<bool>| v.map(|v| v.to_string());
+    let mut out: Vec<String> = Vec::new();
+    for key in pai_core::checks::PLACEMENT_KEYS {
+        let v = match *key {
+            "device" => text(&p.device),
+            "split-mode" => text(&p.split_mode),
+            "tensor-split" => text(&p.tensor_split),
+            "override-tensor" => text(&p.override_tensor),
+            "n-gpu-layers" => num(p.n_gpu_layers),
+            "n-cpu-moe" => num(p.n_cpu_moe),
+            "n-cpu-ffn" => num(p.n_cpu_ffn),
+            "moe-cache-mib" => num(p.moe_cache_mib),
+            "moe-cache-cpu-share" => p.moe_cache_cpu_share.map(|v| v.to_string()),
+            "op-offload" => flag(p.op_offload),
+            "repack" => flag(p.repack),
+            "no-host" => p.no_host.then(|| "true".to_string()),
+            "lazy-mode" => text(&p.lazy_mode),
+            "load-mode" => text(&p.load_mode),
+            "fit" => p.fit.then(|| "true".to_string()),
+            "fit-ctx" => num(p.fit_ctx),
+            "fit-target" => text(&p.fit_target),
+            "device-draft" => text(&p.device_draft),
+            "n-gpu-layers-draft" => num(p.n_gpu_layers_draft),
+            "mmproj-device" => text(&p.mmproj_device),
+            // `false` alone says the encoder was counted on the CPU; the key
+            // does nothing without a projector, so a profile without one
+            // prints no line (the download's own rule, `placement_parts`).
+            "mmproj-offload" => (p.mmproj_offload == Some(false) && !p.mmproj.is_empty())
+                .then(|| "false".to_string()),
+            "ctx-size" => num(p.ctx_size),
+            "parallel" => num(p.parallel),
+            "kv-unified" => flag(p.kv_unified),
+            "kv-unified-per-slot" => num(p.kv_unified_per_slot),
+            "batch-size" => num(p.batch_size),
+            "ubatch-size" => num(p.ubatch_size),
+            "cache-type-k" => text(&p.cache_type_k),
+            "cache-type-v" => text(&p.cache_type_v),
+            "flash-attn" => flag(p.flash_attn),
+            "cache-ram" => num(p.cache_ram),
+            "ctx-checkpoints" => num(p.ctx_checkpoints),
+            "checkpoint-min-step" => num(p.checkpoint_min_step),
+            "spec-draft-n-ubatch" => num(p.spec_draft_n_ubatch),
+            "spec-draft-type-k" => text(&p.spec_draft_type_k),
+            "spec-draft-type-v" => text(&p.spec_draft_type_v),
+            "load-on-startup" => p.load_on_startup.then(|| "true".to_string()),
+            // The keys a fit's own derived profile never sets: the estimate
+            // fills the nine arms above alone.
+            _ => None,
+        };
+        if let Some(v) = v {
+            out.push(format!("{key} = {v}"));
+        }
+    }
+    out.push(p.placement_note.clone());
+    out
 }
 
 /// The listing as `model-profile download` prints it (pure): `repo @ commit`, then

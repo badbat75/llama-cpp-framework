@@ -1080,3 +1080,5 @@ model-profile-engine-key = "The key {0} is not a neutral model profile key"
 model-profile-neutral-name = "The key {0} is now called {1}"
 # A prepare for Strata from a model profile that already has a Strata form: {0} is the profile.
 strata-form-exists = "The model profile {0} already has a Strata form"
+# `model-profile fit`: the local file's headers cannot be read, so there is nothing to fit: {0} is the path, {1} the header reader's reason.
+fit-file-unreadable = "the model file {0} cannot be read: {1}"

@@ -954,6 +954,105 @@ fn without_a_gpu_estimate_the_download_keeps_the_defaults() {
         .is_empty());
 }
 
+// ── the fit of a local file (step 40): the verb's own call ──────────────────────
+
+/// `pai model-profile fit <path>` derives the model profile through the same
+/// call the download does, over a LOCAL `Downloaded`: the model path alone,
+/// no repo, no mmproj, no draft. The placement it gets must be the one a
+/// downloaded profile gets for the same file: same keys, same note. The
+/// placement is derived at all is the positive control (a mutant that skips
+/// it would make the equality vacuous); the values are pinned so the pin
+/// cuts, not only matches.
+#[test]
+fn a_local_file_places_like_a_downloaded_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let (d, b) = placed_download(dir.path(), false);
+    let local = Downloaded {
+        repo: String::new(),
+        project_url: String::new(),
+        model: d.model.clone(),
+        mmproj: None,
+        draft: None,
+    };
+    let p = model_profile_from_download(&local, &[], Some(&b));
+    // Block 0's experts in RAM; blocks 0-2 on the R9700, block 3 and the
+    // output head on the 4070: the same split the download pin pins, without
+    // the extras the download would have fetched.
+    assert_eq!(
+        (
+            p.device.as_str(),
+            p.tensor_split.as_str(),
+            p.n_cpu_moe,
+            p.n_gpu_layers,
+            p.ctx_size
+        ),
+        ("ROCm1,CUDA0", "3,2", Some(1), None, Some(4096))
+    );
+    assert!(
+        p.placement_note
+            .starts_with("estimated at download for a 4k context"),
+        "{}",
+        p.placement_note
+    );
+    // The SAME placement a downloaded profile gets for the same file: every
+    // placement field equal, the empty repo and URL of a local fit changing
+    // none of them.
+    let downloaded = model_profile_from_download(&d, &[], Some(&b));
+    assert_eq!(
+        (
+            p.device.as_str(),
+            p.tensor_split.as_str(),
+            p.n_cpu_moe,
+            p.n_gpu_layers,
+            p.ctx_size,
+            p.device_draft.as_str(),
+            p.mmproj_device.as_str(),
+            p.mmproj_offload,
+            p.placement_note.as_str(),
+        ),
+        (
+            downloaded.device.as_str(),
+            downloaded.tensor_split.as_str(),
+            downloaded.n_cpu_moe,
+            downloaded.n_gpu_layers,
+            downloaded.ctx_size,
+            downloaded.device_draft.as_str(),
+            downloaded.mmproj_device.as_str(),
+            downloaded.mmproj_offload,
+            downloaded.placement_note.as_str(),
+        ),
+        "the local fit's placement must be the download's, for the same file"
+    );
+}
+
+/// Without a GPU estimate the fit leaves the placement out, as the download's
+/// is: the profile still derives, every placement key at its default, the fit
+/// left on to size context and placement at load.
+#[test]
+fn a_local_file_without_a_gpu_estimate_keeps_the_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let (d, _) = placed_download(dir.path(), false);
+    let local = Downloaded {
+        repo: String::new(),
+        project_url: String::new(),
+        model: d.model.clone(),
+        mmproj: None,
+        draft: None,
+    };
+    let p = model_profile_from_download(&local, &[], None);
+    assert_eq!(
+        (
+            p.device.as_str(),
+            p.tensor_split.as_str(),
+            p.n_cpu_moe,
+            p.n_gpu_layers,
+            p.ctx_size
+        ),
+        ("", "", None, None, None)
+    );
+    assert!(p.fit && p.placement_note.is_empty());
+}
+
 #[test]
 fn sidecar_names_round_trip_and_sizes_format() {
     for s in Sidecar::ALL {

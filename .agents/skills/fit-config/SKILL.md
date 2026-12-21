@@ -11,14 +11,15 @@ as asked, and the rendered `models@<instance>.ini` shows them.
 
 The fit does the arithmetic: `pai model-profile download --list` reads every quantization's
 GGUF headers against this machine's GPUs and prints the placement keys and the
-recommendation. The agent's job is to run it, correct its budget, write the keys, check the
+recommendation, and `pai model-profile fit <path>` does the same for one local file's own
+header, offline (step 40). The agent's job is to run it, correct its budget, write the keys, check the
 render. Do not redo its arithmetic.
 
 ## Token rules
 
 - Never parse a GGUF header yourself (no Python, no reading tensors): one `download --list`
-  answers every quantization of a repo. A local file's path names its repo
-  (`<models>/<org>/<repo>/<file>`), so the same command answers for it.
+  answers every quantization of a repo; a local file takes `pai model-profile fit <path>`,
+  no network and no repo needed.
 - Do not read `docs/`, `crates/` or the web during the task. The only exceptions: the
   fallback below, and a refusal naming a rule you do not know.
 - One `pai instance-profile placement` call writes every key (all `KEY=VALUE` at once);
@@ -76,8 +77,11 @@ estimate does not model (PLAN step 16); an engine too old for the architecture (
 `llama-server --version` against the model's requirement: the keys write, the load waits
 for the engine).
 
-## Fallback: a file with no repo on HF
+## Fallback: the fit verb's answer is not enough
 
+Run `pai model-profile fit <path>` first (step 40): it is the same estimate a download
+gets, for the file's own header. Hand-compute only when that answer is not enough (its
+known gaps: the looped architectures, PLAN step 16 IK2; the budget ignores what runs).
 The expensive path, last resort. Read only the sources of the formulas:
 `crates/app/src/hf_fit.rs`'s module header (what the estimate assumes, its constants),
 `crates/core/src/gguf_shape.rs` (`shape_of`, `kv_per_token`, `full_gpu_bytes`), and
@@ -97,7 +101,7 @@ context, the budget of step 2. Say in the report that the numbers are hand-compu
 ## Keeping this skill true
 
 It names: the `pai` verbs of the procedure (`instance list`, `instance-profile
-list/add/show/placement`, `model-profile list/download`, the download's `--list`,
+list/add/show/placement`, `model-profile list/download/fit`, the download's `--list`,
 `--draft`, `--no-mmproj`, `--instance-profile`), the fit's estimate (`pai-app`
 `hf_fit`: its constants, the placement it returns, the download's profile), the
 manager's render and its memory check at the render, the key validity of `pai-core`

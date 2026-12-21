@@ -460,6 +460,163 @@ fn model_profile_download_takes_the_instance_profile_flag() {
     assert_eq!(a.instance_profile, None);
 }
 
+// ── the fit of a local file (step 40) ───────────────────────────────────────
+
+/// `model-profile fit` takes the file's path positionally and nothing else:
+/// it reads the local file's headers, prints the placement estimate, and
+/// saves nothing.
+#[test]
+fn model_profile_fit_parses_its_path() {
+    let cli = Cli::try_parse_from(["pai", "model-profile", "fit", "/x/m.gguf"])
+        .expect("the fit of a path parses");
+    let Command::ModelProfile(ModelProfileCmd::Fit { path }) = cli.command else {
+        panic!("not a preset fit");
+    };
+    assert_eq!(path, std::path::Path::new("/x/m.gguf"));
+    assert!(
+        Cli::try_parse_from(["pai", "model-profile", "fit"]).is_err(),
+        "the path is required"
+    );
+}
+
+/// The verb is on the model-profile help, named `fit`.
+#[test]
+fn model_profile_fit_is_named_in_the_help() {
+    let h = Cli::try_parse_from(["pai", "model-profile", "--help"])
+        .expect_err("step 40: --help stops the parse")
+        .to_string();
+    assert!(
+        h.lines()
+            .any(|l| l.trim_start().split(' ').next() == Some("fit")),
+        "the model-profile help must name the fit subcommand:\n{h}"
+    );
+}
+
+/// `model-profile fit`'s print: the placement keys the profile carries, one
+/// line each, then the note's line; without a placement (no GPU budget) the
+/// one line that says so, the download's own estimate line with the same
+/// reason. Pure, so the pin needs no stdout capture; the verb prints exactly
+/// these lines. A local fit carries no mmproj and no drafter, so no mmproj or
+/// draft key ever prints, and an unset key (`n-gpu-layers` here) prints none.
+#[test]
+fn fit_lines_print_the_placement_keys_and_the_note() {
+    let mut p = model_profiles::ModelProfile::new_default("m".into(), "m.gguf".into());
+    p.device = "ROCm1,CUDA0".into();
+    p.tensor_split = "3,2".into();
+    p.n_cpu_moe = Some(1);
+    p.ctx_size = Some(4096);
+    p.placement_note = "estimated at download for a 4k context".into();
+    assert_eq!(
+        fit_lines(&p),
+        [
+            "device = ROCm1,CUDA0",
+            "tensor-split = 3,2",
+            "n-cpu-moe = 1",
+            "ctx-size = 4096",
+            "estimated at download for a 4k context",
+        ]
+    );
+    // Without a GPU budget the profile carries no placement, and the print
+    // says so. The frame is the download's line (literal here, so a missing
+    // key or a new sentence goes red); the reason is the strings file's.
+    let blind = model_profiles::ModelProfile::new_default("m".into(), "m.gguf".into());
+    assert_eq!(
+        fit_lines(&blind),
+        [format!(
+            "Placement estimate unavailable: {}.",
+            strings::t("no-gpu-reported")
+        )]
+    );
+}
+
+/// The fit's input IS the file: one the GGUF header reader cannot read (junk
+/// with no magic, or no file at all) ends the verb with an error naming the
+/// path, where a download would leave the placement out and derive the
+/// profile anyway. Run on the scoped fake manager: the refusal is the file's,
+/// the manager is never asked.
+#[test]
+fn model_profile_fit_of_an_unreadable_file_names_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let junk = dir.path().join("junk.gguf");
+    std::fs::write(&junk, b"gguf").unwrap();
+    let missing = dir.path().join("missing.gguf");
+    for f in [&junk, &missing] {
+        let e = ip7a_run(
+            Ip7aServerRefused::new(Default::default()),
+            &["model-profile", "fit", &f.to_string_lossy()],
+        )
+        .expect_err("an unreadable file must end the fit");
+        let msg = format!("{e:#}");
+        assert!(
+            msg.contains(&f.display().to_string()),
+            "the error must name the path: {msg}"
+        );
+    }
+}
+
+/// The fit saves nothing: on a readable file the verb answers Ok, the
+/// manager's file map gains nothing, and the redirected data root holds no
+/// model profile pool file. Isolated, because the root redirect is
+/// process-wide. In the test process no llama-server sits beside the test
+/// binary (`paths::llama_bin` walks up from it), so the machine's budget is
+/// None: the run the verb must survive, with the placement left out.
+#[test]
+fn model_profile_fit_saves_nothing_anywhere() {
+    pai_core::isolated::isolated(
+        "cli::tests::model_profile_fit_saves_nothing_anywhere",
+        fit_saves_nothing_phase,
+    );
+}
+
+fn fit_saves_nothing_phase() {
+    use crate::hf_fit::tests::{gguf, write_sparse, W};
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("m-Q4_K_M.gguf");
+    // A minimal GGUF the header reader reads: the architecture alone, no
+    // tensors. Nothing more of the file is needed without a GPU budget.
+    let (h, size) = gguf(&[("general.architecture", W::Str("qwen3moe"))], &[]);
+    write_sparse(&model, &h, size);
+    let files: Ip7aFiles = Default::default();
+    ip7a_run(
+        Ip7aServerRefused::new(files.clone()),
+        &["model-profile", "fit", &model.to_string_lossy()],
+    )
+    .expect("the fit of a readable file runs");
+    assert!(
+        files.lock().unwrap().is_empty(),
+        "the fit wrote to the manager's files: {:?}",
+        files.lock().unwrap().keys().collect::<Vec<_>>()
+    );
+    // No pool file anywhere in the redirected tree: models.ini, nor its
+    // parked twin.
+    let root = std::env::var("PRIVATE_AI_DATA_ROOT")
+        .expect("the isolated phase runs with the data root redirected");
+    let mut found = Vec::new();
+    walk_files(std::path::Path::new(&root), &mut found);
+    assert!(
+        !found.iter().any(|f| {
+            let n = f.file_name().and_then(|n| n.to_str());
+            n == Some("models.ini") || n == Some("models.ini.disabled")
+        }),
+        "the fit left a model profile pool file behind: {found:?}"
+    );
+}
+
+/// Every file under `root`, depth first.
+fn walk_files(root: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            walk_files(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
 /// The search rows: aligned repo column, downloads, quant tags, sidecars,
 /// access; a hint to go on, or one line when nothing matched.
 #[test]
