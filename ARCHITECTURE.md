@@ -104,6 +104,10 @@ Windows `configure` is a token in `pai` or the local system account, and an Admi
 outside `pai` gets `control` only (`allowed` in `crates/manager/src/manager/windows.rs`). The web UI
 is for administrators only: a sign-in succeeds only for a `pai` member.
 
+The accepted Linux change is recorded below in "Headless `configure` and `tune` for `pai`".
+The installed rule still challenges `pai` on `configure`, and on `tune` unless the caller
+also qualifies for the automation grant.
+
 The web sign-in: `Authenticate(user, password) -> (ok, can_configure)` in the manager, answered only
 to the bff's account (`Authority::is_bff`: the bus name's uid on Linux, the service SID on Windows),
 the password checked through PAM service `private-ai` (`crates/manager/src/manager/accounts.rs`) or
@@ -5041,6 +5045,92 @@ CI run before Windows is called done for SSH.
 
 **No lease** (user, 2026-12-06). A lease (`pai automation allow --for <hours>`, `[Automation] Until` in `manager.ini`) would make the
 go-ahead expire on its own, at the cost of the user acting before each run. Not built; additive to A if wanted later.
+
+## Headless `configure` and `tune` for `pai` (`PLAN.md`, accepted 2026-12-13, prioritized 2026-12-21): designed, not built
+
+This amends "Who is an administrator" and the Linux grants in "Unattended clients": only the
+password challenge for `pai` on `configure` and `tune` is removed. The earlier rejection of
+option E still applies to its separate proposal to widen `control`.
+
+**What exists.** The installed `/usr/share/polkit-1/rules.d/50-private-ai.rules` matches
+`polkit_rules()` in `xtask/src/linux/system_files.rs`: `pai-automation` gets `YES` on `control`
+and `tune` first, then `pai` gets `AUTH_SELF_KEEP` on `configure` and `tune`, with `NO` for
+other subjects on those two actions. The reported SSH session was `Remote=yes`, `Type=tty`,
+`Active=yes`, with the user in `pai`; the non-interactive `pkcheck` returned exit 2 on
+`configure`, and `StartDownload` was refused without an agent. `Active=yes` is not proof of
+a local seat or an agent. `Manager::begin_download` asks `configure` before validating the
+request or registering a job (`crates/manager/src/manager/download.rs`). The manager checks
+the system-bus sender, not a username from the request, and only an affirmative polkit
+answer passes (`PolkitAuthority::check`, `crates/manager/src/manager/dbus.rs`).
+
+**Decision.** Replace the callbacks in the existing core package's rule, not with a second
+file. Use one decision per exact action, with the reserved `private-ai` service account's
+denial ahead of either group grant for the three manager actions. Match the OS-resolved
+`subject.user` (`private-ai`, the account declared in `sysusers()`), not a process name, UID
+literal, session property, or the absence of an interactive shell. This node's group
+database lists `private-ai` in `pai`; the design does not rely on an administrator removing
+that membership or on the service account never being added to `pai-automation`.
+
+| Linux polkit subject | `configure` | `tune` | `control` |
+| --- | --- | --- | --- |
+| `private-ai`, even in either or both groups | `NO` | `NO` | `NO` |
+| `pai` only | `YES` | `YES` | Not handled |
+| `pai-automation` only | `NO` | `YES` | `YES` |
+| In both groups | `YES` | `YES` | `YES` |
+| Neither (including `sudo`, `wheel` or `adm` alone) | `NO` | `NO` | Not handled |
+
+Other action IDs are not handled, including for `private-ai`. Neither `local` nor `active`
+enters these decisions. Keep the `.policy` defaults unchanged: `configure` and `tune` fail
+closed if no rule handles them, while `control` keeps its default path for all callers
+except the explicit service-account denial and the existing automation grant. `control`
+for a `pai`-only caller can therefore still require authentication over SSH; this decision
+does not promise that every CLI verb is prompt-free. Do not change the D-Bus policy, action
+IDs, manager verb gates, group provisioning, Windows, or macOS.
+
+The package replaces the existing file at upgrade; no data migration or new credential.
+[polkit(8), "Authorization Rules"](https://polkit.pages.freedesktop.org/polkit/polkit.8.html)
+documents the reload and first definitive answer, in basename order with `/etc` first on
+a tie. One callback avoids a shipped grant preceding the service denial and avoids an
+automation grant depending on another callback's fall-through. Site rules can still
+decide first: if the installed result differs, inspect administrator-managed and vendor
+rules in that order of evaluation, not by adding another framework override.
+
+**Alternatives and risk.** Keeping `AUTH_SELF_KEEP` and using a text agent preserves the
+password check but adds an interactive prerequisite to SSH and does not satisfy unattended
+calls. A per-host override adds upgrade drift and precedence checks on each node.
+Changing only the shipped rule gives one package-level regression matrix and no new
+runtime dependency. The trade-off accepted on 2026-12-13 is that any process of a `pai`
+administrator, including one running with a compromised login, can use both rights
+without confirming the account password again. This also applies to quiet `configure`
+checks, such as unwithholding the instance API key after the separate `control` read gate
+has passed. `pai-automation` alone still cannot configure. The web boundary is unchanged:
+only the authenticated bff service identity can call `Authenticate` (PAM/password and
+`pai` membership for sign-in); guarded `As` calls still require that sender and a current
+`pai` principal, with no polkit fallback (`authenticate`, `authorize_as` and
+`check_principal` in `crates/manager/src/manager/service.rs`).
+
+**Checks, in order (not run):**
+
+1. Test first in `xtask`: evaluate the generated JS with the existing rules harness.
+   Give the stub a distinct `subject.user` independent of its group list. Pin the table
+   for a local active session, a remote active session and an inactive/no-seat subject.
+   In particular, give `private-ai` both groups and expect all three denials, and give
+   the automation-only subject no `configure`. Unrelated actions must be unhandled and
+   all three `.policy` defaults for each of `configure` and `tune` must remain `no`.
+   Keep the existing manager/BFF authentication and principal regression checks.
+2. After an authorized package install on a disposable Linux node, use a fresh SSH login
+   with no desktop or text agent, no cached authorization, and no `sudo` for the probes.
+   Use a `pai`-only account so automation cannot mask a broken `tune` grant. Check
+   `configure` and `tune` with [pkcheck(1)](https://polkit.pages.freedesktop.org/polkit/pkcheck.1.html)
+   against that login's subject (use `--system-bus-name` for a live connection or the
+   `--process` PID/start-time/UID form); omit both interaction and internal-agent flags.
+   Expect exit 0 for each, not exit 2; a non-member should get exit 1 for both and an
+   automation-only account should get exit 1 for `configure`. A process actually
+   running as `private-ai` should get exit 1 on all three manager actions. Then exercise a guarded
+   `tune` read (`InstanceProfiles`) and a `StartDownload` request with an invalid profile
+   name: the `pai` caller should reach name validation, not `NotAuthorized`, without
+   creating a job, downloading anything or starting an engine. The non-member must
+   still be refused at the gate. This checks the manager path as well as policy evaluation.
 
 ## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): built (DW1 ea9c5aee to DW7 93687fb7, DW6b 4ca56e57, DW6c 0957d233), then retired by CM8 (CM8a 6bed1b97, CM8b 00a033c0): history
 
