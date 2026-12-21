@@ -83,6 +83,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - The views live in `docs/architecture/{infrastructure,system}.html`: update them when a component, account, port or route group changes; they always draw the TARGET architecture (no "today" labels inside an SVG, dashed only for proposed designs), what runs now goes in the "Built today" note and the tables' status column.
 
 ## Pitfalls
+- The edit tool can reject a long `oldString` copied verbatim from a backtick-heavy line; retry with the smallest unique fragment that matches (2026-12-21).
+- A run config rendered for strata's `serve` has two arg lists, and a flag whose sizing serve owns (`--ram-gib` in `memory_args`) must go into `user_args`, never `args`: grep the installed Terminal's serve sources for who owns a flag before designing where the render writes it (2026-12-21).
 - Before designing work in a service's start, check its start timeout and type, and what the packages recreate when a file is missing.
 - An MSI SDDL cannot safely name a group the same MSI creates: use `util:PermissionEx`, applied after `InstallServices`.
 - Before removing a config key, check what rebuilds the file from a key list (the bff's `FIELDS`) and what digests its render (`launch@<id>.ini`).

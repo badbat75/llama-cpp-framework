@@ -649,12 +649,18 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 - **NM6, NemoChonk's RAM for parked conversations** (user, 2026-12-21: "non possiamo usare la ram per gli esperti,
   ci serve per parcheggiare le conversazioni"; measured on the first start: the engine pinned 42.17 GiB of expert
   slabs in host RAM, because `strata serve` sizes `--ram-gib` from all free RAM at every start, and the conversation
-  cache was off; Swift instead keeps `mmap-experts = true`, 7 slots and 16384 MiB): design first (ARCHITECTURE.md
-  "The shape engines": the nemochonk shape's key list takes `conversation-cache-slots`/`conversation-cache-mib` and
-  a cap or zero for the pinned expert RAM, the render writes them so `strata serve` keeps the cap, and NM4's web
-  lists follow), then the core lists, the render and tests. The expert speed when read from the pack (`PACK` tier)
-  is to measure on a start. Done when: a nemochonk start logs the conversation cache with 7 slots and 16384 MiB,
-  pins no expert RAM or the cap the user chooses, and answers.
+  cache was off; Swift instead keeps `mmap-experts = true`, 7 slots and 16384 MiB): designed 2026-12-21
+  (ARCHITECTURE.md "The shape engines", NM6 record): a new Shadow key `ram-gib` (whole GiB, `INT_NON_NEGATIVE`,
+  default 0 always rendered) written into the run config's `user_args` as `["--ram-gib", "<n>"]`, the only place
+  `strata serve` does not recompute, refused `strata-shape-key` on every other shape; the nemochonk render also
+  writes `--conversation-cache-mib` then `--conversation-cache-slots` (the two Shadow keys, shape-judged) after
+  `--kv`; import maps `user_args` and `--ram-gib` back. Slices: NM6a the core lists, NM6b the render goldens,
+  NM6c the import, NM4 the web UI after them, NM6d the start on the node (the user's go-ahead, Swift stopped
+  first; it must show the cache ON 7/16384, pinned RAM 0 or the cap, the pack tier, an answer, prefill and
+  decode against the 6-7 GiB/s PCIe slab baseline; if the engine reads `--ram-gib 0` as unset and pins free RAM
+  less 20 GiB anyway, the fallback cap is the user's to choose). The expert speed read from the pack (`PACK`
+  tier) is that start's measurement. Done when: a nemochonk start logs the conversation cache with 7 slots and
+  16384 MiB, pins no expert RAM or the cap the user chooses, and answers.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.
