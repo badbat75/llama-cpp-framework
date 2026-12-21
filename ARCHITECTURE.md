@@ -5109,7 +5109,9 @@ only the authenticated bff service identity can call `Authenticate` (PAM/passwor
 `pai` principal, with no polkit fallback (`authenticate`, `authorize_as` and
 `check_principal` in `crates/manager/src/manager/service.rs`).
 
-**Checks:** The generated rule matrix passes. Installed SSH acceptance remains open in `PLAN.md`.
+**Checks:** The generated rule matrix passes. Installed on this node from 74c24808 on 2026-12-21; an active
+SSH TTY of a `pai` member without an agent gets `pkcheck` exit 0 on both actions and `StartDownload` reaches
+validation. The `pai`-only and non-member probes remain unrun (`PLAN.md`).
 
 1. Test first in `xtask`: evaluate the generated JS with the existing rules harness.
    Give the stub a distinct `subject.user` independent of its group list. Pin the table

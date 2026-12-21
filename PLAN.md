@@ -956,7 +956,11 @@ there any more, with the owner's open choices and findings 13c lists under "Carr
   Prioritized by the user on 2026-12-21: the model download was refused from an active SSH TTY with `pai`
   membership and `pkcheck` returned `auth_self_keep` (exit 2). Verify `configure` and `tune` without a desktop
   or authentication agent, including `StartDownload`, and preserve the denials for unauthorized identities.
-  The rule and regression matrix are implemented. The installed SSH and package checks are still open.
+  The rule and regression matrix are implemented (74c24808) and installed on this node from 74c24808,
+  not from main's tip. On 2026-12-21 an active SSH TTY (`Remote=yes`, `Type=tty`) of a `pai` member without an
+  agent got `pkcheck` exit 0 on `configure` and `tune`, and `StartDownload` reached validation
+  (`invalid-model-profile-id`) instead of `NotAuthorized`. The `pai`-only and non-member probes wait for accounts
+  or sessions to run them in.
 - **The web UI on macOS** (user, 2026-11-29: the icon is for every OS, and what was the GUI is now the web
   UI): `pai-bff` ships on macOS as a launchd service beside a manager-less backend (pai runs llama-server
   itself there), with an app bundle "Private AI Framework" that runs `pai web`. The architect designs it (the
