@@ -4554,8 +4554,11 @@ every enrolled host").
   agree after any save.
 - **`SetGatewayEnabled(b on)`** and **`SetGatewayEnabledAs(s principal, b on)`**: on is `ResetFailedUnit`, `EnableUnitFiles`, `Reload`,
   `StartUnit` (a unit `failed` by the start limit after a bad file starts again); off is `StopUnit`, `DisableUnitFiles`, `Reload`
-  (systemd's D-Bus API). Not installed (`LoadState` `not-found`): `gateway-not-installed`. The answer is the new state; a start that fails
-  is the unit's `failed`, which the page shows with the journal's name.
+  (systemd's D-Bus API). Not installed (`LoadState` `not-found`): `gateway-not-installed`. systemd answers `NoSuchUnit`
+  (`Unit ... not loaded.`) for a unit it has unloaded, where the switch's reset has nothing to reset, and such a step answers ok;
+  the stop needs no such exception (`StopUnit` loads the unit from its file; its `NoSuchUnit` is the not-installed case the state
+  refusal catches first), and every other step error still ends the sequence. The answer is the new state;
+  a start that fails is the unit's `failed`, which the page shows with the journal's name.
 - **Gate**: `configure`, as every write: polkit `org.privateai.manager.configure` for a desktop caller (`pai` members, `auth_self_keep`),
   the `pai` token on Windows, and for `As` the bff's account vouching for a current `pai` member ("Acting for a signed-in user"). Every
   call, done or refused, is an action record (`set_node_setting`, the setting's name as target; `set_gateway_enabled`), never the value of

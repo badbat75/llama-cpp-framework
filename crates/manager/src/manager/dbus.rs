@@ -3029,11 +3029,16 @@ impl SystemdService {
 
     /// NS7a: `ResetFailedUnit` on `unit`, the failed state cleared so a unit
     /// that failed can start again (`systemctl reset-failed`,
-    /// org.freedesktop.systemd1(5)).
+    /// org.freedesktop.systemd1(5)). A unit systemd has unloaded has no
+    /// failed state to reset: its not-loaded answer is no failure here.
     fn reset_failed(&self, unit: &str) -> Result<(), ServiceError> {
-        self.manager()?
+        match self
+            .manager()?
             .call::<_, _, ()>("ResetFailedUnit", &(unit,))
-            .map_err(service_error)
+        {
+            Err(e) if not_loaded(&e) => Ok(()),
+            other => other.map_err(service_error),
+        }
     }
 
     /// NS7a: `EnableUnitFiles` on `unit`, runtime and force false, as
@@ -3099,6 +3104,21 @@ pub(crate) fn unit_state_of(active: &str, job: Option<&str>) -> UnitState {
 fn service_error(e: zbus::Error) -> ServiceError {
     ServiceError(e.to_string())
 }
+
+/// systemd's answer for a unit it has not loaded: the unit is not in
+/// systemd's memory, where the failed state lives, so the switch's
+/// `ResetFailedUnit` has nothing to reset (a unit running or failed is
+/// always loaded). The switch answers such a reset ok; every other error
+/// keeps ending the sequence (NS7a). `StopUnit` never needs this: it loads
+/// the unit from its file first, and its own `NoSuchUnit` is the
+/// not-installed case the switch's state refusal catches first. The
+/// instance start's reset ignores the whole answer for the same reason
+/// (BLs2).
+fn not_loaded(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, _, _) if name.as_str() == NO_SUCH_UNIT)
+}
+
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 
 impl ServiceControl for SystemdService {
     /// BLs2: the failed state cleared first (`ResetFailedUnit`, as the

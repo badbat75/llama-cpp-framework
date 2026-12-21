@@ -3982,17 +3982,53 @@ type Log = Arc<std::sync::Mutex<Vec<String>>>;
 /// systemd's list of changes: (type, symlink, destination).
 type Changes = Vec<(String, String, String)>;
 
+/// The stand-in's answers in systemd's own error namespace: `NoSuchUnit` is
+/// what real systemd answers for a unit it has not loaded (step 42), and
+/// `UnitMasked` (D1 review S1) its answer for a unit whose file is masked
+/// (`bus_unit_validate_load_state`'s `UNIT_MASKED` branch, its message
+/// `Unit <unit> is masked.`). The `Other` variant carries every answer that
+/// names itself in its own namespace (the fdo denial the `refuse` knobs
+/// answer).
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.freedesktop.systemd1")]
+enum FakeSystemdError {
+    NoSuchUnit(String),
+    /// D1 review S1: systemd's answer for a unit whose file is masked, a
+    /// second name in its own namespace, for the exactness pin.
+    UnitMasked(String),
+    /// Any other answer, replied with the name of the error it carries.
+    #[zbus(error)]
+    Other(zbus::Error),
+}
+
 /// `org.freedesktop.systemd1.Manager` as far as the start at boot needs
 /// it (org.freedesktop.systemd1(5)): `GetUnitFileState` answers `state`,
 /// `EnableUnitFiles` and `DisableUnitFiles` record their arguments (or
 /// fail with `refuse`, as systemd refuses a caller without the right),
 /// `Reload` is recorded, and `ResetFailedUnit` is recorded (or fails with
-/// `refuse_reset`, as systemd answers a unit it does not have).
+/// `refuse_reset`, as systemd answers a unit it does not have). Step 42:
+/// `not_loaded` makes `ResetFailedUnit` and `StopUnit` answer `NoSuchUnit`
+/// (D1 review: that models the RESET's answer only, systemd's no-op for a
+/// unit it has unloaded; the OFF path keeps the stop's answer strict), and
+/// `refuse_stop` makes `StopUnit` answer a refusal, so a test can pin what
+/// the switch tolerates. D1 review S1: `masked_reset` makes
+/// `ResetFailedUnit` answer `UnitMasked`, a second name in systemd's own
+/// namespace.
 struct FakeSystemd {
     log: Log,
     state: String,
     refuse: Option<String>,
     refuse_reset: Option<String>,
+    /// Step 42: the unit is not loaded, `NoSuchUnit` for its reset and
+    /// stop. D1 review: on real systemd that is the RESET's answer for a
+    /// unit it has unloaded (nothing to reset); the stop's is a unit file
+    /// gone mid-call, which the OFF path keeps strict.
+    not_loaded: bool,
+    /// Step 42: a refusal of `StopUnit` that is not the not-loaded answer.
+    refuse_stop: Option<String>,
+    /// D1 review S1: the unit's file is masked, `ResetFailedUnit` answering
+    /// `UnitMasked`, a second name in systemd's own namespace.
+    masked_reset: bool,
 }
 
 /// BLs2: the unit object of the stand-in, at [`UNIT_PATH`] whatever the unit
@@ -4106,13 +4142,29 @@ impl FakeSystemd {
         self.log.lock().unwrap().push("Reload".into());
     }
 
-    fn reset_failed_unit(&self, name: String) -> zbus::fdo::Result<()> {
+    /// Step 42: answers `NoSuchUnit` for a unit not loaded, where the real
+    /// systemd answers the same for a unit it has unloaded. D1 review S1:
+    /// `masked_reset` answers `UnitMasked` instead, systemd's answer for a
+    /// unit whose file is masked.
+    fn reset_failed_unit(&self, name: String) -> Result<(), FakeSystemdError> {
         self.log
             .lock()
             .unwrap()
             .push(format!("ResetFailedUnit {name}"));
+        if self.not_loaded {
+            return Err(FakeSystemdError::NoSuchUnit(format!(
+                "Unit {name} not loaded."
+            )));
+        }
+        if self.masked_reset {
+            return Err(FakeSystemdError::UnitMasked(format!(
+                "Unit {name} is masked."
+            )));
+        }
         if let Some(m) = &self.refuse_reset {
-            return Err(zbus::fdo::Error::AccessDenied(m.clone()));
+            return Err(FakeSystemdError::Other(zbus::Error::FDO(Box::new(
+                zbus::fdo::Error::AccessDenied(m.clone()),
+            ))));
         }
         Ok(())
     }
@@ -4142,12 +4194,25 @@ impl FakeSystemd {
         Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
     }
 
-    /// NS7a: recorded for the gateway's `stop`.
-    fn stop_unit(&self, name: String, mode: String) -> zbus::fdo::Result<OwnedObjectPath> {
+    /// NS7a: recorded for the gateway's `stop`. Step 42: answers `NoSuchUnit`
+    /// for a unit not loaded (D1 review: on real systemd that answer means a
+    /// unit file gone mid-call, which the OFF path keeps strict), and
+    /// `refuse_stop`'s denial otherwise.
+    fn stop_unit(&self, name: String, mode: String) -> Result<OwnedObjectPath, FakeSystemdError> {
         self.log
             .lock()
             .unwrap()
             .push(format!("StopUnit {name} {mode}"));
+        if self.not_loaded {
+            return Err(FakeSystemdError::NoSuchUnit(format!(
+                "Unit {name} not loaded."
+            )));
+        }
+        if let Some(m) = &self.refuse_stop {
+            return Err(FakeSystemdError::Other(zbus::Error::FDO(Box::new(
+                zbus::fdo::Error::AccessDenied(m.clone()),
+            ))));
+        }
         Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
     }
 }
@@ -4279,6 +4344,9 @@ fn systemd_serving(
         state: state.to_string(),
         refuse: refuse.map(str::to_string),
         refuse_reset: refuse_reset.map(str::to_string),
+        not_loaded: false,
+        refuse_stop: None,
+        masked_reset: false,
     };
     let unit = FakeUnit {
         active: active.to_string(),
@@ -4498,8 +4566,27 @@ fn states_are_systemd_active_state_names() {
 
 /// A [`SystemdComponents`] over a peer-to-peer connection to a
 /// [`FakeSystemd`] (never the system bus), the server connection to keep
-/// alive, and the log. Every call has a deadline.
-fn components() -> (Connection, SystemdComponents, Log) {
+/// alive, and the log. Every call has a deadline. `not_loaded` makes
+/// `ResetFailedUnit` and `StopUnit` answer systemd's own `NoSuchUnit` (step
+/// 42). The stand-in serves the gateway's one unit, so a manager built over
+/// the same connection reads its state.
+fn components(not_loaded: bool) -> (Connection, SystemdComponents, Log) {
+    let (server, _client, components, log) = components_knobs(not_loaded, None, None, false);
+    (server, components, log)
+}
+
+/// The same, with the client connection handed back too (the manager of
+/// NS7a_10 and NS7a_11 builds its own [`SystemdService`] over the same
+/// connection), `ResetFailedUnit` answering `refuse_reset`, `StopUnit`
+/// answering `refuse_stop` (refusals other than the not-loaded answer), and
+/// `ResetFailedUnit` answering `UnitMasked` when `masked_reset` (D1 review
+/// S1).
+fn components_knobs(
+    not_loaded: bool,
+    refuse_reset: Option<&str>,
+    refuse_stop: Option<&str>,
+    masked_reset: bool,
+) -> (Connection, Connection, SystemdComponents, Log) {
     use std::os::unix::net::UnixStream;
     use zbus::blocking::connection::Builder;
     let log = Log::default();
@@ -4507,7 +4594,17 @@ fn components() -> (Connection, SystemdComponents, Log) {
         log: log.clone(),
         state: "enabled".to_string(),
         refuse: None,
-        refuse_reset: None,
+        refuse_reset: refuse_reset.map(str::to_string),
+        not_loaded,
+        refuse_stop: refuse_stop.map(str::to_string),
+        masked_reset,
+    };
+    let unit = FakeUnit {
+        active: "inactive".to_string(),
+        job: None,
+        invocation: Vec::new(),
+        job_path: JOB_PATH.to_string(),
+        gate: None,
     };
     let (s0, s1) = UnixStream::pair().expect("socket pair");
     let server = std::thread::spawn(move || {
@@ -4517,6 +4614,8 @@ fn components() -> (Connection, SystemdComponents, Log) {
             .p2p()
             .serve_at("/org/freedesktop/systemd1", fake)
             .expect("serve_at")
+            .serve_at(UNIT_PATH, unit)
+            .expect("serve unit")
             .build()
             .expect("server connection")
     });
@@ -4527,6 +4626,7 @@ fn components() -> (Connection, SystemdComponents, Log) {
         .expect("client connection");
     (
         server.join().expect("server thread"),
+        client.clone(),
         SystemdComponents::new(client),
         log,
     )
@@ -4539,7 +4639,7 @@ fn components() -> (Connection, SystemdComponents, Log) {
 #[test]
 fn a_component_restart_is_a_job_on_the_components_own_unit() {
     use super::super::service::{Component, ComponentControl};
-    let (_server, components, log) = components();
+    let (_server, components, log) = components(false);
     assert_eq!(components.restart(Component::Bff), Ok(()));
     assert_eq!(components.try_restart(Component::Gateway), Ok(()));
     assert_eq!(
@@ -4563,7 +4663,7 @@ fn a_component_restart_is_a_job_on_the_components_own_unit() {
 #[test]
 fn ns7a_8_the_gateways_on_steps_are_its_own_unit_calls_in_order() {
     use super::super::service::{Component, ComponentControl};
-    let (_server, components, log) = components();
+    let (_server, components, log) = components(false);
     let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
     assert_eq!(components.reset_failed(Component::Gateway), Ok(()));
     assert_eq!(components.enable(Component::Gateway), Ok(()));
@@ -4586,7 +4686,7 @@ fn ns7a_8_the_gateways_on_steps_are_its_own_unit_calls_in_order() {
 #[test]
 fn ns7a_9_the_gateways_off_steps_are_its_own_unit_calls_in_order() {
     use super::super::service::{Component, ComponentControl};
-    let (_server, components, log) = components();
+    let (_server, components, log) = components(false);
     let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
     assert_eq!(components.stop(Component::Gateway), Ok(()));
     assert_eq!(components.disable(Component::Gateway), Ok(()));
@@ -4601,8 +4701,124 @@ fn ns7a_9_the_gateways_off_steps_are_its_own_unit_calls_in_order() {
     );
 }
 
-// ── Authenticate over D-Bus ─────────────────────────────────────────
+/// NS7a: the switch's verb over the real seam: a manager whose service
+/// control and whose components are the real systemd face over one
+/// connection to the stand-in (the server connection to keep alive, the log
+/// the fake's), the manager's own parts the fakes. `not_loaded` makes the
+/// stand-in answer systemd's own `NoSuchUnit` for `ResetFailedUnit` and
+/// `StopUnit` (step 42).
+fn gateway_switch_manager(
+    not_loaded: bool,
+) -> (
+    Connection,
+    Manager<
+        SystemdService,
+        super::super::service::fakes::FakeAuthority,
+        super::super::service::fakes::FakeResolver,
+    >,
+    Log,
+) {
+    use super::super::service::fakes::{FakeAuthority, FakeGroup, FakeResolver};
+    let (server, client, components, log) = components_knobs(not_loaded, None, None, false);
+    let manager = Manager::new(
+        SystemdService::new(client),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+    .with_components(components);
+    (server, manager, log)
+}
 
+/// NS7a: the switch's `on` survives systemd's not-loaded answer: a unit the
+/// manager has unloaded makes `ResetFailedUnit` answer `NoSuchUnit`, the
+/// step is no failure, and the three steps after it still run whole (step
+/// 42).
+#[test]
+fn ns7a_10_the_on_survives_systemds_not_loaded_reset() {
+    let (_server, m, log) = gateway_switch_manager(true);
+    let caller = Caller(":1.42".into());
+    let answer = m.set_gateway_enabled(&caller, true);
+    assert!(
+        matches!(answer, Ok(())),
+        "the on answers ok past the not-loaded reset, got {answer:?}"
+    );
+    let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
+    assert_eq!(
+        logged(&log),
+        [
+            format!("ResetFailedUnit {unit}"),
+            format!(r#"EnableUnitFiles ["{unit}"] runtime=false force=false"#),
+            "Reload".to_string(),
+            format!("StartUnit {unit} replace"),
+        ],
+        "nothing skipped: the whole on sequence ran"
+    );
+}
+
+/// NS7a (D1 review): the OFF path keeps systemd's answer strict: `StopUnit`
+/// loads the unit from its file (v259 `method_stop_unit` ->
+/// `manager_load_unit`), so a `NoSuchUnit` stop answer means a unit file
+/// gone mid-call, surfaced, never swallowed. The switch answers the service
+/// manager's error with systemd's own name in the message, and the sequence
+/// ends at the stop, nothing after it (step 42).
+#[test]
+fn ns7a_11_the_off_keeps_systemds_not_loaded_stop_strict() {
+    let (_server, m, log) = gateway_switch_manager(true);
+    let caller = Caller(":1.42".into());
+    let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
+    match m.set_gateway_enabled(&caller, false) {
+        Err(ManagerError::Service(ServiceError(msg))) => assert!(
+            msg.contains("org.freedesktop.systemd1.NoSuchUnit"),
+            "systemd's own answer travels in the failure: {msg:?}"
+        ),
+        other => panic!(
+            "the stop's not-loaded answer is no ok: {other:?}, log {:?}",
+            logged(&log)
+        ),
+    }
+    assert_eq!(
+        logged(&log),
+        [format!("StopUnit {unit} replace")],
+        "the sequence ended at the stop, nothing after it"
+    );
+}
+
+/// NS7a: only the not-loaded answer is tolerated: a refusal of
+/// `ResetFailedUnit` and one of `StopUnit` stay the service manager's own
+/// failure, their message kept (step 42).
+#[test]
+fn the_components_switch_keeps_systemds_other_failures() {
+    use super::super::service::{Component, ComponentControl};
+    let denied = "Access denied";
+    let (_server, _client, components, _log) = components_knobs(false, Some(denied), None, false);
+    match components.reset_failed(Component::Gateway) {
+        Err(ServiceError(m)) => assert!(m.contains(denied), "{m:?}"),
+        other => panic!("{other:?}"),
+    }
+    let (_server, _client, components, _log) = components_knobs(false, None, Some(denied), false);
+    match components.stop(Component::Gateway) {
+        Err(ServiceError(m)) => assert!(m.contains(denied), "{m:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// NS7a (D1 review S1): only `NoSuchUnit` is tolerated, by its exact name:
+/// any other error in systemd's own namespace ends the sequence. The
+/// stand-in's reset answering `UnitMasked` (systemd's answer for a masked
+/// unit, `bus_unit_validate_load_state`'s `UNIT_MASKED` branch, its message
+/// `Unit <unit> is masked.`) is the components' failure, message kept.
+#[test]
+fn the_components_switch_tolerates_only_systemds_no_such_unit() {
+    use super::super::service::{Component, ComponentControl};
+    let (_server, _client, components, _log) = components_knobs(false, None, None, true);
+    match components.reset_failed(Component::Gateway) {
+        Err(ServiceError(m)) => assert!(m.contains("masked"), "{m:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+// ── Authenticate over D-Bus ─────────────────────────────────────────
 type AuthCore = Manager<
     super::super::service::fakes::FakeService,
     super::super::service::fakes::FakeAuthority,

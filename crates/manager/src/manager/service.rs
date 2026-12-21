@@ -2615,8 +2615,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// On: the failed state reset, the unit enabled, the manager reloaded,
     /// the unit started; off: the unit stopped, disabled, the manager
     /// reloaded. A failing step ends the sequence with the service
-    /// manager's error. Every call, done or refused, is one record of the
-    /// action log, never a value. The `writing` lock, taken as
+    /// manager's error; the one exception is systemd's `NoSuchUnit` for a
+    /// unit it has unloaded (the reset then has nothing to reset), answered
+    /// ok. Every call, done or refused, is one
+    /// record of the action log, never a value. The `writing` lock, taken as
     /// [`Self::set_node_setting`] takes it, keeps an on and an off from
     /// interleaving their steps.
     pub fn set_gateway_enabled<W: AsRequester>(
