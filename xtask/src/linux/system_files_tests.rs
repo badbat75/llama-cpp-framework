@@ -968,20 +968,14 @@ fn defaults(text: &str, id: &str) -> (String, String, String) {
     (get("allow_any"), get("allow_inactive"), get("allow_active"))
 }
 
-/// The two actions the manager checks (`Action::id`): start, stop and
-/// restart for the active local session without a password, an
-/// administrator otherwise (polkit(8) "DECLARING ACTIONS": the doctype,
-/// the defaults and their values). Config writes are decided by the
-/// rules file ([`polkit_rules`]); the defaults are only what polkit
-/// falls back to when no rule returns a value (polkit's duktape
-/// authority: "no match, use implicit authorizations"), such as a
-/// polkit that reads no rules: `no` everywhere, failing closed. The file
-/// is named after the namespace.
+/// The implicit defaults when no rule decides: active local `control`
+/// needs no password, and `configure` and `tune` fail closed.
 #[test]
-fn polkit_lets_the_active_session_control_and_refuses_configure_where_no_rule_decides() {
+fn polkit_headless_preserves_policy_defaults() {
     for id in [
         r#"Action::Control => "org.privateai.manager.control""#,
         r#"Action::Configure => "org.privateai.manager.configure""#,
+        r#"Action::Tune => "org.privateai.manager.tune""#,
     ] {
         assert!(
             SERVICE_RS.contains(id),
@@ -1009,33 +1003,31 @@ fn polkit_lets_the_active_session_control_and_refuses_configure_where_no_rule_de
         defaults(&text, "org.privateai.manager.configure"),
         ("no".into(), "no".into(), "no".into())
     );
+    assert_eq!(
+        defaults(&text, "org.privateai.manager.tune"),
+        ("no".into(), "no".into(), "no".into())
+    );
 }
 
-/// What the rules file answers, run by node (a prerequisite of the
-/// build, `configure.rs`) against a stand-in `polkit` object with
-/// polkit(8)'s `polkit.Result` values: for each (action id, the
-/// subject's groups), the value of the first rule that returns one, or
-/// `null` when none does (`NOT_HANDLED`, so polkit falls back to the
-/// action's defaults).
-fn rules_answer(rules: &str, cases: &[(&str, &[&str])]) -> Vec<String> {
-    let in_session: Vec<(&str, &[&str], bool, bool)> = cases
-        .iter()
-        .map(|(id, groups)| (*id, *groups, true, true))
-        .collect();
-    rules_answer_in(rules, &in_session)
-}
-
-/// [`rules_answer`] for a caller in a given session: `local` is polkit's
-/// `subject.local`, `active` its `subject.active`.
-fn rules_answer_in(rules: &str, cases: &[(&str, &[&str], bool, bool)]) -> Vec<String> {
+/// Run the shipped JS in Node against a stand-in polkit, taking the
+/// first definitive answer, or `null` when all rules leave it unhandled.
+fn assert_rules_answer(user: &str, groups: &[&str], expected: [&str; 4]) {
     use std::io::Write;
-    let cases_js: Vec<String> = cases
-        .iter()
-        .map(|(id, groups, local, active)| {
-            let g: Vec<String> = groups.iter().map(|g| format!("{g:?}")).collect();
-            format!("[{id:?}, [{}], {local}, {active}]", g.join(", "))
-        })
-        .collect();
+
+    let rules = polkit_rules();
+    let actions = [
+        "org.privateai.manager.configure",
+        "org.privateai.manager.tune",
+        "org.privateai.manager.control",
+        "org.freedesktop.systemd1.manage-units",
+    ];
+    let sessions = [(true, true), (false, true), (true, false), (false, false)];
+    let mut cases_js = Vec::new();
+    for (local, active) in sessions {
+        for id in actions {
+            cases_js.push(format!("[{id:?}, {local}, {active}]"));
+        }
+    }
     let script = format!(
         "var rules = [];\n\
              var polkit = {{\n\
@@ -1046,11 +1038,12 @@ fn rules_answer_in(rules: &str, cases: &[(&str, &[&str], bool, bool)]) -> Vec<St
                log: function (m) {{}}\n\
              }};\n\
              {rules}\n\
+             var groups = {groups:?};\n\
              var cases = [{}];\n\
              cases.forEach(function (c) {{\n\
                var action = {{ id: c[0], lookup: function (k) {{ return undefined; }} }};\n\
-               var subject = {{ user: 'someone', local: c[2], active: c[3],\n\
-                 isInGroup: function (g) {{ return c[1].indexOf(g) >= 0; }},\n\
+               var subject = {{ user: {user:?}, local: c[1], active: c[2],\n\
+                 isInGroup: function (g) {{ return groups.indexOf(g) >= 0; }},\n\
                  isInNetGroup: function (g) {{ return false; }} }};\n\
                var r = null;\n\
                for (var i = 0; i < rules.length && r === null; i++) {{\n\
@@ -1080,49 +1073,18 @@ fn rules_answer_in(rules: &str, cases: &[(&str, &[&str], bool, bool)]) -> Vec<St
         "the rules do not run:\n{}\n{rules}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8(out.stdout)
-        .unwrap()
-        .lines()
-        .map(str::to_string)
-        .collect()
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let answers: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        answers,
+        expected.repeat(sessions.len()),
+        "user {user:?}, groups {groups:?}: configure, tune, control, unrelated for each (local, active) in {sessions:?}"
+    );
 }
 
-/// The decision of 2026-11-15 (PLAN.md step 10): `configure` is for the
-/// members of `pai` only, each with their own password, kept for a
-/// while (polkit(8): `AUTH_SELF_KEEP`), and refused to everyone else
-/// (`NO`), members of sudo, wheel or adm included; `control` and any
-/// other action are left to the defaults (no value returned). polkit
-/// runs the rules in ECMAScript 5 (polkit(8)): no `let`, `const` or
-/// arrow function. The file names the core package in its header.
 #[test]
-fn polkit_rules_let_only_pai_members_configure_with_their_own_password() {
+fn polkit_headless_rule_keeps_es5_and_the_package_header() {
     let rules = polkit_rules();
-    let configure = "org.privateai.manager.configure";
-    let control = "org.privateai.manager.control";
-    let cases: [(&str, &[&str]); 7] = [
-        (configure, &["pai"]),
-        (configure, &["alice", "adm", "pai", "plugdev"]),
-        (configure, &["sudo", "wheel", "adm"]),
-        (configure, &[]),
-        (control, &["pai"]),
-        (control, &["users"]),
-        ("org.freedesktop.systemd1.manage-units", &["pai"]),
-    ];
-    assert_eq!(
-        rules_answer(&rules, &cases),
-        [
-            "auth_self_keep",
-            "auth_self_keep",
-            "no",
-            "no",
-            "null",
-            "null",
-            "null"
-        ],
-        "{rules}"
-    );
-    assert!(rules.contains("polkit.Result.AUTH_SELF_KEEP"), "{rules}");
-    assert!(rules.contains("polkit.Result.NO"), "{rules}");
     for es6 in ["=>", "let ", "const "] {
         assert!(!rules.contains(es6), "not ECMAScript 5: {es6}\n{rules}");
     }
@@ -1132,100 +1094,46 @@ fn polkit_rules_let_only_pai_members_configure_with_their_own_password() {
     );
 }
 
-// ── AU2: the group pai-automation and the right tune ────────────────
-
-/// `tune` is the third polkit action, `org.privateai.manager.tune`
-/// (ARCHITECTURE.md "Unattended clients", "The right: `tune`"): shipped
-/// with the defaults `no` `no` `no`, like `configure`, so a polkit that
-/// reads no rule refuses it. The design gives no description or message
-/// text for it: [`defaults`] pins only that both are non-empty.
+/// ARCHITECTURE.md "Headless `configure` and `tune` for `pai`".
 #[test]
-fn au2_the_policy_ships_tune_with_no_defaults() {
-    let text = polkit_policy();
-    assert_eq!(
-        defaults(&text, "org.privateai.manager.tune"),
-        ("no".into(), "no".into(), "no".into()),
-        "{text}"
-    );
-}
-
-/// A member of `pai-automation` holds `control` and `tune` from any
-/// session, active or not, with no password (ARCHITECTURE.md, "Who gets
-/// `tune`" and "`control`"): the rule answers `yes` for a local active,
-/// a local inactive and a remote caller alike.
-#[test]
-fn au2_a_pai_automation_member_holds_control_and_tune_from_any_session() {
-    let rules = polkit_rules();
-    let automation: &[&str] = &["pai-automation"];
-    let sessions = [(true, true), (true, false), (false, true), (false, false)];
-    let mut cases: Vec<(&str, &[&str], bool, bool)> = Vec::new();
-    for id in [
-        "org.privateai.manager.control",
-        "org.privateai.manager.tune",
+fn polkit_headless_denies_private_ai_even_with_either_or_both_groups() {
+    for groups in [
+        &["pai", "pai-automation"][..],
+        &["pai"][..],
+        &["pai-automation"][..],
+        &[][..],
     ] {
-        for (local, active) in sessions {
-            cases.push((id, automation, local, active));
-        }
+        assert_rules_answer("private-ai", groups, ["no", "no", "no", "null"]);
     }
-    assert_eq!(
-        rules_answer_in(&rules, &cases),
-        vec!["yes"; cases.len()],
-        "{rules}"
+}
+
+#[test]
+fn polkit_headless_neither_group_cannot_configure_or_tune() {
+    for groups in [&[][..], &["sudo"][..], &["wheel"][..], &["adm"][..]] {
+        assert_rules_answer("someone", groups, ["no", "no", "null", "null"]);
+    }
+}
+
+#[test]
+fn polkit_headless_automation_only_cannot_configure_but_can_tune_and_control() {
+    assert_rules_answer("someone", &["pai-automation"], ["no", "yes", "yes", "null"]);
+}
+
+#[test]
+fn polkit_headless_pai_only_can_configure_and_tune_without_widening_control() {
+    assert_rules_answer("someone", &["pai"], ["yes", "yes", "null", "null"]);
+}
+
+#[test]
+fn polkit_headless_members_of_both_groups_can_configure_tune_and_control() {
+    assert_rules_answer(
+        "someone",
+        &["pai", "pai-automation"],
+        ["yes", "yes", "yes", "null"],
     );
 }
 
-/// The automation rule covers `control` and `tune` and no other action:
-/// a member gets no `configure` (it stays refused to everyone outside
-/// `pai`), and another action is left to the defaults (no value).
-#[test]
-fn au2_the_automation_rule_covers_control_and_tune_and_no_other_action() {
-    let rules = polkit_rules();
-    let cases: [(&str, &[&str]); 2] = [
-        ("org.privateai.manager.configure", &["pai-automation"]),
-        ("org.freedesktop.systemd1.manage-units", &["pai-automation"]),
-    ];
-    assert_eq!(rules_answer(&rules, &cases), ["no", "null"], "{rules}");
-}
-
-/// `tune` for a `pai` member asks for its own password and is kept, as
-/// `configure` is (`AUTH_SELF_KEEP`); every other caller is refused
-/// (`NO`), members of sudo, wheel or adm included.
-#[test]
-fn au2_tune_asks_a_pai_member_for_its_own_password_and_refuses_everyone_else() {
-    let rules = polkit_rules();
-    let tune = "org.privateai.manager.tune";
-    let cases: [(&str, &[&str]); 4] = [
-        (tune, &["pai"]),
-        (tune, &["alice", "adm", "pai", "plugdev"]),
-        (tune, &["sudo", "wheel", "adm"]),
-        (tune, &[]),
-    ];
-    assert_eq!(
-        rules_answer(&rules, &cases),
-        ["auth_self_keep", "auth_self_keep", "no", "no"],
-        "{rules}"
-    );
-}
-
-/// The `pai-automation` test comes before the `pai` one (ARCHITECTURE.md:
-/// "checked first, so a member of both groups ... gets no prompt"): a
-/// member of both holds `tune` and `control` with no prompt, while
-/// `configure` still asks its `pai` member for the password.
-#[test]
-fn au2_a_member_of_pai_and_pai_automation_gets_no_prompt_for_tune_and_control() {
-    let rules = polkit_rules();
-    let both: &[&str] = &["pai", "pai-automation"];
-    let cases: [(&str, &[&str]); 3] = [
-        ("org.privateai.manager.tune", both),
-        ("org.privateai.manager.control", both),
-        ("org.privateai.manager.configure", both),
-    ];
-    assert_eq!(
-        rules_answer(&rules, &cases),
-        ["yes", "yes", "auth_self_keep"],
-        "{rules}"
-    );
-}
+// ── AU2: the group pai-automation and the right tune ────────────────
 
 /// The group `pai-automation` is created empty: a sysusers.d group line
 /// after the group `pai` (the design says only "adds"; the position is

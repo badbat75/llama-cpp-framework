@@ -600,35 +600,36 @@ pub fn bff_sysusers() -> String {
     )
 }
 
-/// The polkit rules of the manager's actions: a member of the automation
-/// group holds `control` and `tune` with no password, from any session
-/// (checked first, so a member of both groups is not prompted); `configure`
-/// for the members of the administrators' group with their own password and
-/// `tune` the same, refused to everyone else; any other action left to its
-/// defaults. ECMAScript 5, which polkit runs (polkit(8) "AUTHORIZATION
-/// RULES").
+/// Deny the service user before granting any of the manager's three actions.
+/// Administrators get `configure` and `tune`; automation gets `control` and
+/// `tune`, regardless of session. Leave other `control` checks and unrelated
+/// actions unhandled. See ARCHITECTURE.md "Headless `configure` and `tune` for `pai`".
 pub fn polkit_rules() -> String {
     format!(
         "{}\n\
          polkit.addRule(function (action, subject) {{\n    \
-             if ((action.id == \"org.privateai.manager.control\"\n            \
-                     || action.id == \"org.privateai.manager.tune\")\n        \
-                 && subject.isInGroup(\"{AUTOMATION_GROUP}\")) {{\n        \
+             var configure = action.id == \"org.privateai.manager.configure\";\n    \
+             var tune = action.id == \"org.privateai.manager.tune\";\n    \
+             var control = action.id == \"org.privateai.manager.control\";\n    \
+             if (!configure && !tune && !control) {{\n        \
+                 return;\n    \
+             }}\n    \
+             if (subject.user == \"private-ai\") {{\n        \
+                 return polkit.Result.NO;\n    \
+             }}\n    \
+             if (configure) {{\n        \
+                 return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
+                     ? polkit.Result.YES\n            \
+                     : polkit.Result.NO;\n    \
+             }}\n    \
+             if (tune) {{\n        \
+                 return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
+                     || subject.isInGroup(\"{AUTOMATION_GROUP}\")\n            \
+                     ? polkit.Result.YES\n            \
+                     : polkit.Result.NO;\n    \
+             }}\n    \
+             if (subject.isInGroup(\"{AUTOMATION_GROUP}\")) {{\n        \
                  return polkit.Result.YES;\n    \
-             }}\n\
-         }});\n\
-         polkit.addRule(function (action, subject) {{\n    \
-             if (action.id == \"org.privateai.manager.configure\") {{\n        \
-                 return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
-                     ? polkit.Result.AUTH_SELF_KEEP\n            \
-                     : polkit.Result.NO;\n    \
-             }}\n\
-         }});\n\
-         polkit.addRule(function (action, subject) {{\n    \
-             if (action.id == \"org.privateai.manager.tune\") {{\n        \
-                 return subject.isInGroup(\"{ADMIN_GROUP}\")\n            \
-                     ? polkit.Result.AUTH_SELF_KEEP\n            \
-                     : polkit.Result.NO;\n    \
              }}\n\
          }});\n",
         header("//")

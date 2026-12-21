@@ -941,6 +941,10 @@ there any more, with the owner's open choices and findings 13c lists under "Carr
   `xtask/src/linux/system_files.rs`. For the architect: the trade-off is the lost password second factor for
   these two writes (`pai` is admin-gated and `pai-automation` already works this way), and the group `pai`
   also holds the `private-ai` service user, which must keep reaching no changing call.
+  Prioritized by the user on 2026-12-21: the model download was refused from an active SSH TTY with `pai`
+  membership and `pkcheck` returned `auth_self_keep` (exit 2). Verify `configure` and `tune` without a desktop
+  or authentication agent, including `StartDownload`, and preserve the denials for unauthorized identities.
+  The rule and regression matrix are implemented. The installed SSH and package checks are still open.
 - **The web UI on macOS** (user, 2026-11-29: the icon is for every OS, and what was the GUI is now the web
   UI): `pai-bff` ships on macOS as a launchd service beside a manager-less backend (pai runs llama-server
   itself there), with an app bundle "Private AI Framework" that runs `pai web`. The architect designs it (the
@@ -952,9 +956,6 @@ there any more, with the owner's open choices and findings 13c lists under "Carr
   administrators and polkit inside the container, models and config as volumes. Decide after step 15's
   install image.
 - **TypeScript 7 for the web UI:** `fe/` stays on TypeScript 6.0.x (user, 2026-11-14) because
-  Prioritized by the user on 2026-12-21: the model download was refused from an active SSH TTY with `pai`
-  membership and `pkcheck` returned `auth_self_keep` (exit 2). Verify `configure` and `tune` without a desktop
-  or authentication agent, including `StartDownload`, and preserve the denials for unauthorized identities.
   typescript-eslint supports `>=4.8.4 <6.1.0` and TS 7.0 has no API for external tools (expected with 7.1:
   typescript-eslint issue #12518, Microsoft's TS 7.0 announcement). Move to 7 only when every tool of the
   `fe/` stack supports it, checked in each tool's own docs.

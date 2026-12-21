@@ -5046,13 +5046,13 @@ CI run before Windows is called done for SSH.
 **No lease** (user, 2026-12-06). A lease (`pai automation allow --for <hours>`, `[Automation] Until` in `manager.ini`) would make the
 go-ahead expire on its own, at the cost of the user acting before each run. Not built; additive to A if wanted later.
 
-## Headless `configure` and `tune` for `pai` (`PLAN.md`, accepted 2026-12-13, prioritized 2026-12-21): designed, not built
+## Headless `configure` and `tune` for `pai` (accepted 2026-12-13, prioritized 2026-12-21)
 
 This amends "Who is an administrator" and the Linux grants in "Unattended clients": only the
 password challenge for `pai` on `configure` and `tune` is removed. The earlier rejection of
 option E still applies to its separate proposal to widen `control`.
 
-**What exists.** The installed `/usr/share/polkit-1/rules.d/50-private-ai.rules` matches
+**Before this change.** The previously installed `/usr/share/polkit-1/rules.d/50-private-ai.rules` matched
 `polkit_rules()` in `xtask/src/linux/system_files.rs`: `pai-automation` gets `YES` on `control`
 and `tune` first, then `pai` gets `AUTH_SELF_KEEP` on `configure` and `tune`, with `NO` for
 other subjects on those two actions. The reported SSH session was `Remote=yes`, `Type=tty`,
@@ -5109,7 +5109,7 @@ only the authenticated bff service identity can call `Authenticate` (PAM/passwor
 `pai` principal, with no polkit fallback (`authenticate`, `authorize_as` and
 `check_principal` in `crates/manager/src/manager/service.rs`).
 
-**Checks, in order (not run):**
+**Checks:** The generated rule matrix passes. Installed SSH acceptance remains open in `PLAN.md`.
 
 1. Test first in `xtask`: evaluate the generated JS with the existing rules harness.
    Give the stub a distinct `subject.user` independent of its group list. Pin the table

@@ -293,7 +293,7 @@ RUNPATH described below.
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user; a first install writes `/etc/private-ai/bff.ini` with `127.0.0.1:23601` (a removal keeps it, `dpkg --purge` removes it, the `.rpm` keeps it on erase) | `<framework>` | not measured |
 | `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
-| `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the observer's `private-ai-observer.socket`, `private-ai-observer.service` and sysusers entry `private-ai-observer.conf`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
+| `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry for `private-ai`, `pai` and `pai-automation`, the observer's `private-ai-observer.socket`, `private-ai-observer.service` and sysusers entry `private-ai-observer.conf`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
 | `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai4` | not measured |
 | `llama.cpp-rocm` | The ROCm libraries with RCCL, and the kernel stores | The SDK's, `10.1.0` | 831 / 922 MiB |
 | `llama.cpp-cuda` | The CUDA libraries and NCCL | `<cuda>+nccl.<nccl>`, `13.5.0+nccl.2.32.3` | 655 / 675 MiB |
@@ -487,10 +487,10 @@ installed 0644, overwritten on every upgrade, the PAM service apart; local chang
 | `/usr/lib/systemd/system/private-ai-manager.service` | `pai-manager serve` as root, `Type=dbus` on `org.privateai.Manager1`, `HOME=/var/lib/private-ai` so a blank `ModelsDir` means the same as for the instances, `ConfigurationDirectory=private-ai llama.cpp` (mode 0755), `Restart=on-failure`, enabled for `multi-user.target` |
 | `/usr/lib/systemd/system/llama.cpp@.service` | `pai-manager run-instance %i` as user `private-ai` (supplementary groups `render`, `video`), `StateDirectory=` for the data root under its home `/var/lib/private-ai` (the home is the core's tmpfiles.d line), `Restart=on-abnormal`, `ConditionFileIsExecutable=/usr/libexec/private-ai/pai-manager` (without the framework it does not run: the engine does not require it), `Before=llama.cpp.target` (below), `ExecStartPost=/usr/libexec/private-ai/pai-manager wait-ready %i`: the start job ends only when that command exits, and systemd counts it for the `Before=`/`After=` ordering (systemd.service(5)), so the instance goes `active`, and a unit ordered after it starts, only once its router answers `GET /health` with 200. The command re-reads `$MAINPID`'s command line every 2 s, asks nothing while the main process is still `run-instance` (the unit is `Type=exec`), then polls that launch's `--host` (loopback for a `0.0.0.0` or `::` bind) and `--port` (llama-server's default when the launch left it out); it exits 0 on the first 200 and non-zero at its 10-minute deadline, which fails the start, `TimeoutStartSec=11min` being the backstop behind it (a systemd start timeout is abnormal, and `Restart=on-abnormal` would restart a load that is only slow). `systemctl status` reads `activating (start-post)` while the router loads. Ready is the router listening, not its models loaded: the router answers before its children hold their VRAM, the trade-off accepted (`ARCHITECTURE.md` "An instance is started once its router answers"). The command has no `-` prefix, so a core with no `wait-ready` is kept out by the package's `Breaks:`/`Conflicts:` (above); `[Install] WantedBy=multi-user.target`, so an instance starts at boot once enabled, which no package does (the web UI's "start llama-server when the system starts" switch and `pai server boot on`, through the manager's `SetBootEnabled`); its output goes to journald |
 | `/usr/lib/systemd/system/llama.cpp.target` (`llama.cpp`) | The one name every instance is ordered `Before=`, for another unit to order itself after the servers (`After=` takes no globs). Static: no `[Install]`, it is pulled into the boot transaction by the `usr/lib/systemd/system/multi-user.target.wants/llama.cpp.target` symlink the package ships, the way systemd's own static units are, so nothing enables it and it starts nothing; no `PartOf=`, so stopping or restarting the target leaves the instances, which the manager starts and stops one by one |
-| `/usr/share/dbus-1/system.d/org.privateai.Manager1.conf` | Only root owns the name; anyone may call it, and polkit decides in each call |
-| `/usr/share/polkit-1/actions/org.privateai.manager.policy` | `org.privateai.manager.control` (start, stop, restart): `yes` in the active session, `auth_admin` otherwise; `org.privateai.manager.configure` (writing a file, start at boot): `no` everywhere, so a polkit that reads no rules refuses it |
-| `/usr/share/polkit-1/rules.d/50-private-ai.rules` | `org.privateai.manager.configure` asks a member of the group `pai` for their own password and keeps it for a while (`auth_self_keep`), and refuses everyone else, members of `sudo`, `wheel` or `adm` included; no other action is touched |
-| `/usr/lib/sysusers.d/private-ai.conf` | The system user `private-ai`, home `/var/lib/private-ai`, in `render` and `video`; the group `pai`, created empty |
+| `/usr/share/dbus-1/system.d/org.privateai.Manager1.conf` | Only root owns the name; anyone may call it. The manager checks permissions on guarded calls |
+| `/usr/share/polkit-1/actions/org.privateai.manager.policy` | For `org.privateai.manager.control`: `yes` in active local sessions, `auth_admin` otherwise. For `org.privateai.manager.configure` and `org.privateai.manager.tune`: `no` in all sessions unless a rule grants access |
+| `/usr/share/polkit-1/rules.d/50-private-ai.rules` | Grants direct manager actions by group without regard to session, with an explicit denial for the `private-ai` service account (see below) |
+| `/usr/lib/sysusers.d/private-ai.conf` | The system user `private-ai`, home `/var/lib/private-ai`, in `render` and `video`; the groups `pai` and `pai-automation`, created empty |
 | `/usr/lib/systemd/system/private-ai-observer.socket` | `/run/private-ai-observer.sock`, owner `private-ai-observer`, group `private-ai-bff`, mode 0660: only root and the bff connect; enabled for `sockets.target` |
 | `/usr/lib/systemd/system/private-ai-observer.service` | `pai-manager observer` (the log reader and usage sampler, [crates/README.md](../crates/README.md#the-observer-pai-manager-observer-linux)), `Type=exec`, as the static user `private-ai-observer` with the supplementary group `systemd-journal`, hardened (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `PrivateNetwork=yes`, only `AF_UNIX`, `NoNewPrivileges=yes`, `MemoryMax=256M`, `TasksMax=64`), its store in `StateDirectory=private-ai-observer` (0700); `Restart=always`, `RestartSec=2`, `StartLimitIntervalSec=0`: it always runs, whatever the manager does; enabled for `multi-user.target` |
 | `/usr/lib/sysusers.d/private-ai-observer.conf` | The system user `private-ai-observer`, with no home, no shell and no group but its own; also the group `private-ai-bff`, so the socket has its group on a core installed before or without the bff |
@@ -511,19 +511,25 @@ transaction. Checked on this machine 2026-11-25 (reported by the user, commit `a
 and its target are pinned by xtask's tests only (`rs2_*` in `xtask/src/linux/package.rs` and
 `system_files.rs`).
 
-**An administrator is a member of `pai`** (the user's decision of 2026-11-15, `PLAN.md` step 10): only
-a member saves the server and model profile files or changes start at boot, from `pai` or
-the web UI (the bff calls the manager as the signed-in user). The packages create the group empty; add a user with
+**The Linux package rule grants `pai` members `configure` and `tune` without a polkit agent or
+an extra password.** `configure` covers server profile writes and changes to start at boot; `tune`
+covers model profile writes and selected instance profile operations. `pai-automation` grants
+`control` and `tune`, not `configure`. The rule denies the `private-ai` service account all three
+direct actions even if it is in both groups. For other callers without `pai-automation`, `control`
+falls through to the unchanged defaults and can still require authentication over SSH. The rule
+does not handle unrelated action IDs.
+
+Add a user to `pai` with
 
     sudo usermod -aG pai <user>
 
 (`-a` appends to the supplementary groups, `-G` names them; without `-a` the user leaves every group
 not listed: usermod(8)), then log in again so the user's processes carry the group (`id` shows it).
-polkit(8) describes `subject.groups` as the groups the user belongs to, so whether polkit needs the new
-login has not been checked. By `PLAN.md`, root configures whatever the rules say (polkit authorizes
-uid 0) and a polkit that reads no JavaScript rules (0.105) leaves only root; neither was checked on a
-running system. The rules file's answers are checked under node in xtask's tests
-(`system_files.rs`); packages with it, the group and the PAM service have not been installed yet.
+The web UI still requires a PAM password and `pai` membership to sign in. The manager accepts
+guarded `As` calls only from the bff service account for a current `pai` member, with no polkit
+fallback. See [the manager contract](../crates/README.md#through-the-manager-linux-windows).
+The rule above is from `polkit_rules()` in `xtask/src/linux/system_files.rs`; it does not report a
+deployment or an SSH validation.
 
 **The bff runs as a static user, not a `DynamicUser=`:** it calls the manager on the system bus, and
 dbus-daemon drops a dynamic user's connection at `Hello`. On Ubuntu 26.04 (dbus-daemon 1.16.2) a
