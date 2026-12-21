@@ -479,6 +479,8 @@ fn s2_collect_libs_gets_the_binary_the_searches_and_an_out_outside_the_stage() {
         &[lib.as_path(), sys.as_path()],
         "librccl.so.1",
         &scratch,
+        &i.hip,
+        &i.archs,
     );
     assert!(runs(&c, "collect_libs.py"), "{:?}", args(&c));
     assert_eq!(
@@ -499,6 +501,31 @@ fn s2_collect_libs_gets_the_binary_the_searches_and_an_out_outside_the_stage() {
     assert_eq!(
         searches,
         [lib.display().to_string(), sys.display().to_string()]
+    );
+    // The NC2 fix (build_hip_linux.sh:101, build.py:529-531): collect_libs.py keeps the kernel
+    // data files whose names carry a wanted gfx arch plus the nameless ones, so the command names
+    // the dist's rocblas and hipblaslt libraries and the configured archs as a comma list (the
+    // fixture's archs, `gfx1100;gfx1201`, joined).
+    let data: Vec<String> = args(&c)
+        .windows(2)
+        .filter(|w| w[0] == "--data")
+        .map(|w| w[1].clone())
+        .collect();
+    assert_eq!(
+        data,
+        [
+            format!("{}=rocblas/library", lib.join("rocblas/library").display()),
+            format!(
+                "{}=hipblaslt/library",
+                lib.join("hipblaslt/library").display()
+            ),
+        ],
+        "the --data sources are not the dist's rocblas and hipblaslt libraries"
+    );
+    assert_eq!(
+        value_of(&c, "--data-arch").as_deref(),
+        Some("gfx1100,gfx1201"),
+        "--data-arch is not the fixture archs as a comma list"
     );
 }
 
@@ -1107,6 +1134,9 @@ fn nc2_nemochonk_package_command_is_the_nemochonk_shape_without_a_variant() {
             "strata-nemochonk",
             "--include",
             "licenses/*",
+            // collect_libs stages the rocblas/ and hipblaslt/ data folders and package_engine.py's
+            // select() drops non-top-level files without --tree (build.py's hip branch pairs them).
+            "--tree",
             "--build-id",
             build_id.as_str(),
         ]

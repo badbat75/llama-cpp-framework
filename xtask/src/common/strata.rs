@@ -464,13 +464,17 @@ fn package_engine_wrap() -> PathBuf {
     util::repo_root().join("xtask/strata/package_engine_wrap.py")
 }
 
-/// collect_libs.py: the libraries a binary loads from `searches`, `also` and the closure, into `out`.
+/// collect_libs.py: the libraries a binary loads from `searches`, `also` and the closure, into `out`,
+/// plus the kernel data of `dist`'s rocblas and hipblaslt libraries for `archs` (build_hip_linux.sh's
+/// DATA array, build.py's hip branch).
 pub fn collect_libs_command(
     strata: &Path,
     binary: &Path,
     searches: &[&Path],
     also: &str,
     out: &Path,
+    dist: &Path,
+    archs: &str,
 ) -> Command {
     let mut c = Command::new("python3");
     c.arg(strata.join("tools/packaging/collect_libs.py"))
@@ -481,7 +485,20 @@ pub fn collect_libs_command(
     for s in searches {
         c.arg("--search").arg(s);
     }
-    c.arg("--out").arg(out);
+    c.arg("--out")
+        .arg(out)
+        .arg("--data")
+        .arg(format!(
+            "{}=rocblas/library",
+            dist.join("lib/rocblas/library").display()
+        ))
+        .arg("--data")
+        .arg(format!(
+            "{}=hipblaslt/library",
+            dist.join("lib/hipblaslt/library").display()
+        ))
+        .arg("--data-arch")
+        .arg(archs.replace(';', ","));
     c
 }
 
@@ -570,6 +587,7 @@ pub fn nemochonk_package_command(b: &EngineBuild) -> Command {
         "--include",
         "licenses/*",
     ])
+    .arg("--tree")
     .arg("--build-id")
     .arg(format!("{}+rocm-x86_64", &b.commit[..12]));
     c

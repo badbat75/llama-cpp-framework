@@ -371,6 +371,8 @@ fn stage_rccl(strata: &Path, hip: &Path, stage: &Path, kpack: &Path, archs: &str
             &[lib.as_path(), sysdeps.as_path()],
             "librccl.so.1",
             &scratch,
+            hip,
+            archs,
         ),
         &log,
         false,
@@ -534,6 +536,8 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
                 &[stage.as_path()],
                 "libamd_comgr.so*",
                 &src,
+                hip,
+                &i.archs,
             ),
             &shapes_log,
             true,
@@ -624,11 +628,33 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
             &[hip.join("lib").as_path()],
             "",
             &src,
+            hip,
+            &i.archs,
         ),
         &nemochonk_log,
         true,
     )
     .context("collect_libs.py failed for nemochonk")?;
+    // The elf check refuses a RUNPATH naming the build machine's dirs; build.py's hip branch answers
+    // it with $ORIGIN on the staged program and every staged library.
+    let mut staged = vec![src.join("strata-nemochonk")];
+    for entry in fs::read_dir(&src)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|t| t.is_file())
+            && (name.ends_with(".so") || name.contains(".so."))
+        {
+            staged.push(entry.path());
+        }
+    }
+    for file in &staged {
+        run_log(
+            cmd("patchelf").args(["--set-rpath", "$ORIGIN"]).arg(file),
+            &nemochonk_log,
+            true,
+        )
+        .with_context(|| format!("patchelf failed for {}", file.display()))?;
+    }
     run_log(
         &mut nemochonk_package_command(&i.build(&extra)),
         &nemochonk_log,
