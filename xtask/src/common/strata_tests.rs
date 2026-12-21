@@ -1,6 +1,6 @@
-//! S2 and NC1 tests (ARCHITECTURE.md "Strata as the second engine"; NC1, PLAN.md 13c "NC", is the
-//! NemoChonk engine): the pure parts of Strata's configure and build, ported from strata-framework's
-//! tests/01-configure.bats, 02-build.bats and common.bats.
+//! S2 and NC1/NC2 tests (ARCHITECTURE.md "Strata as the second engine"; NC1 and NC2, PLAN.md 13c
+//! "NC", are the NemoChonk engine): the pure parts of Strata's configure and build, ported from
+//! strata-framework's tests/01-configure.bats, 02-build.bats and common.bats.
 //! Nothing here runs a command or reads a file: the command builders are inspected as data.
 
 use super::*;
@@ -929,7 +929,7 @@ fn s2_q4_lite_package_folder_is_created_before_the_package() {
     assert_eq!(q4_lite_package_dirs(&l), vec![l.shape_engine("q4_lite")]);
 }
 
-// ── NC1: NemoChonk in the Strata build (PLAN.md 13c "NC"; build.py, as data) ──
+// ── NC1: NemoChonk in the Strata build (PLAN.md 13c "NC"; the layout and folder pieces NC2 reuses) ──
 
 #[test]
 fn nc1_layout_nemochonk_build_sits_in_the_engine_folder() {
@@ -962,62 +962,157 @@ fn nc1_hip_rocm_flags_name_the_dist_clang_and_its_rocm_root() {
     );
 }
 
-/// The command is build.py with its arguments, nothing more: build.py's main reads the dist
-/// from `--rocm`, so the command sets no environment variable and no working directory.
+// ── NC2: the reworked NemoChonk hip step (PLAN.md 13c "NC"): xtask drives the engine's own hip
+// tree (engine/src/nemochonk/hip) directly, not tools/packaging/nemochonk/build.py ──
+
+/// The engine's cmake extra as the step composes it for this build (nemochonk_extra appends the
+/// hip compiler and the ROCm root to it): sccache, LTO, the dist's clang and its root.
+const NC2_EXTRA: &str = "-DCMAKE_C_COMPILER_LAUNCHER=/usr/bin/sccache -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -DCMAKE_HIP_COMPILER=/dist/TheRock/10.2.0/linux/llvm/bin/clang++ -DCMAKE_HIP_COMPILER_ROCM_ROOT=/dist/TheRock/10.2.0/linux";
+
+/// Criterion 1: cmake configures the STANDALONE hip tree (engine/src/nemochonk/hip, whose
+/// CMakeLists.txt reads NC_HIP_ARCH into CMAKE_HIP_ARCHITECTURES), not the nemochonk root
+/// (build.py's hip branch, which fails generate under a HIP-only dist). The dist is the prefix
+/// path and the HIP_PATH/ROCM_PATH environment (build.py's execute(), hip branch).
 #[test]
-fn nc1_nemochonk_command_runs_build_py_for_hip() {
-    let i = inputs(Backend::Hip);
-    let extra = "-DCMAKE_HIP_COMPILER_LAUNCHER=/usr/bin/sccache";
-    let script = i.strata.join("tools/packaging/nemochonk/build.py");
-    let build_dir = i.layout.engine_out().join("nemochonk/b");
-    let c = nemochonk_command(&build_of(&i), &i.hip, extra);
-    assert_eq!(program(&c), "python3");
+fn nc2_nemochonk_hip_configure_command_drives_the_standalone_hip_tree() {
+    let mut i = inputs(Backend::Hip);
+    i.extra = NC2_EXTRA.into();
+    let c = nemochonk_hip_configure_command(&build_of(&i));
+    let a = args(&c);
+    assert_eq!(program(&c), "cmake");
+    assert_eq!(value_of(&c, "-G").as_deref(), Some("Ninja"));
     assert_eq!(
-        args(&c),
-        [
-            script.display().to_string(),
-            "--backend".to_string(),
-            "hip".to_string(),
-            "--rocm".to_string(),
-            i.hip.display().to_string(),
-            "--hip-archs".to_string(),
-            i.archs.clone(),
-            "--build-dir".to_string(),
-            build_dir.display().to_string(),
-            "--out".to_string(),
-            i.layout.shape_engine("nemochonk").display().to_string(),
-            "--jobs".to_string(),
-            i.jobs.to_string(),
-            "--extra-cmake".to_string(),
-            extra.to_string(),
-        ]
+        value_of(&c, "-S").as_deref(),
+        Some(
+            i.strata
+                .join("engine/src/nemochonk/hip")
+                .display()
+                .to_string()
+                .as_str()
+        ),
+        "the source is not the standalone hip tree: {a:?}"
     );
+    assert_eq!(
+        value_of(&c, "-B").as_deref(),
+        Some(
+            i.layout
+                .nemochonk_out()
+                .join("b")
+                .display()
+                .to_string()
+                .as_str()
+        )
+    );
+    for want in [
+        format!("-DNC_HIP_ARCH={}", i.archs),
+        format!("-DCMAKE_HIP_ARCHITECTURES={}", i.archs),
+        format!("-DCMAKE_PREFIX_PATH={}", i.hip.display()),
+    ] {
+        assert!(a.contains(&want), "missing {want}: {a:?}");
+    }
+    // The extra arrives split, one argument per -D: cmake parses each argv element, so one
+    // argument with blanks inside would bind the wrong value (build.py split --extra-cmake
+    // itself; here the builder does).
+    for token in NC2_EXTRA.split_whitespace() {
+        assert!(
+            a.iter().any(|x| x == token),
+            "the extra lost {token}: {a:?}"
+        );
+    }
     assert!(
-        c.get_envs().next().is_none(),
-        "the command sets an environment variable"
+        a.iter().all(|x| !x.contains(' ')),
+        "an argument carries blanks, the extra did not arrive split: {a:?}"
     );
     assert_eq!(
-        c.get_current_dir(),
-        None,
-        "the command sets a working directory"
+        env(&c, "HIP_PATH").as_deref(),
+        Some(i.hip.display().to_string().as_str())
+    );
+    assert_eq!(
+        env(&c, "ROCM_PATH").as_deref(),
+        Some(i.hip.display().to_string().as_str())
     );
 }
 
-/// build.py's main splits the value of `--extra-cmake` itself, so it must arrive as ONE
-/// argument, blanks included.
+/// package_engine.py refuses a package whose ELF carries a RUNPATH that is not $ORIGIN based
+/// (elf_check.bad_entries); its refusal names the two cmake arguments, as build.py's
+/// release_flags passes them. Without them the staged binary keeps the build tree's RPATH.
 #[test]
-fn nc1_nemochonk_command_hands_the_extra_as_one_argument() {
+fn nc2_nemochonk_hip_configure_sets_the_origin_rpath_the_packager_requires() {
     let i = inputs(Backend::Hip);
-    let extra = "-DA=1 -DB=2";
-    let c = nemochonk_command(&build_of(&i), &i.hip, extra);
+    let c = nemochonk_hip_configure_command(&build_of(&i));
+    let a = args(&c);
+    for want in [
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+        "-DCMAKE_INSTALL_RPATH=$ORIGIN",
+    ] {
+        assert!(a.iter().any(|x| x == want), "missing {want}: {a:?}");
+    }
+}
+
+/// Criterion 2: the build names the hip tree's `ncx` target (its OUTPUT_NAME is
+/// strata-nemochonk, the file the stage copies) and the configured jobs.
+#[test]
+fn nc2_nemochonk_build_command_targets_ncx_with_the_jobs() {
+    let i = inputs(Backend::Hip);
+    let c = nemochonk_build_command(&build_of(&i));
+    assert_eq!(program(&c), "cmake");
     assert_eq!(
-        value_of(&c, "--extra-cmake").as_deref(),
-        Some(extra),
-        "the extra must arrive whole, as one argument"
+        args(&c),
+        [
+            "--build",
+            "/build-root/strata/hip/engine/nemochonk/b",
+            "--target",
+            "ncx",
+            "-j",
+            "18",
+        ]
     );
+}
+
+/// Criterion 3: the package command of the nemochonk shape. No --variant (the framework shapes'
+/// flag: a variant would name the package folder `<version>-linux-x86_64-hip-<variant>`, and
+/// nemochonk_package_dir has no variant part); --out is the folder package_engine.py writes
+/// nemochonk_package_dir into (it appends `<version>-<platform>-<backend>` itself).
+#[test]
+fn nc2_nemochonk_package_command_is_the_nemochonk_shape_without_a_variant() {
+    let i = inputs(Backend::Hip);
+    let c = nemochonk_package_command(&build_of(&i));
+    assert_eq!(program(&c), "python3");
+    // verify_pkg.py requires --build-id for every platform, and linux-x86_64's must end in
+    // -x86_64: the first 12 chars of the commit plus the backend tag, not the full 40-hex rev.
+    let build_id = format!("{}+rocm-x86_64", &i.commit[..12]);
     assert_eq!(
-        args(&c).last().map(String::as_str),
-        Some(extra),
-        "the extra is followed by more arguments"
+        args(&c),
+        [
+            package_engine_wrap().display().to_string().as_str(),
+            i.strata.display().to_string().as_str(),
+            "--src",
+            "/build-root/strata/hip/engine/shape-src/nemochonk",
+            "--backend",
+            "hip",
+            "--version",
+            "0.2.31",
+            "--out",
+            "/build-root/strata/hip/engine/shapes/nemochonk/engine",
+            "--arch",
+            "gfx1100",
+            "--arch",
+            "gfx1201",
+            "--platform",
+            "linux-x86_64",
+            "--shape",
+            "nemochonk",
+            "--entrypoint",
+            "strata-nemochonk",
+            "--include",
+            "licenses/*",
+            "--build-id",
+            build_id.as_str(),
+        ]
+    );
+    assert!(
+        !args(&c).iter().any(|a| a == "--variant"),
+        "the nemochonk package carries the framework shapes' variant flag"
     );
 }

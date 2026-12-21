@@ -8,7 +8,8 @@ use crate::common::llama::SccacheDaemon;
 use crate::common::strata::{
     check_section, collect_libs_command, cuda_engine_command, engine_ok, engine_version,
     hip_engine_command, hip_rocm_flags, hip_variant, layout, llama_commit_pin, lto_flags,
-    nemochonk_command, nemochonk_package_dir, newest_release_tag, offload_flags, q4_lite_command,
+    nemochonk_build_command, nemochonk_hip_configure_command, nemochonk_package_command,
+    nemochonk_package_dir, newest_release_tag, offload_flags, q4_lite_command,
     q4_lite_package_dirs, rccl_collect_scratch, rccl_kpack_names, rccl_libs_to_copy, rccl_licences,
     shape_package_command, shapes_build_command, split_engine_command, split_toolchain,
     terminal_command, EngineBuild, StrataLayout, StrataSection, LLAMA_CPP_REPO, STRATA_REPO,
@@ -569,19 +570,80 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     .context("package_engine.py failed for q4_lite")?;
     ui::say(format!("Shape engines: {}", layout.shapes().display()));
 
-    // The NemoChonk engine: build.py builds the pack runtime and packages it in one run, as the shape
-    // `nemochonk` of the shapes folder. It runs after the shapes folder's wipe above, which would
-    // delete a package written before it. The build folder is wiped first: a CMake cache keeps an
-    // old flag across reconfigures (docs/build-compiling.md, "Build findings").
+    // The NemoChonk engine: the engine's standalone HIP tree (engine/src/nemochonk/hip), configured
+    // and built on its own (build.py's hip branch configures the root tree, which links CUDA), then
+    // staged, packaged and verified as the shape `nemochonk` of the shapes folder. It runs after the
+    // shapes folder's wipe above, which would delete a package written before it. The build folder
+    // is wiped first: a CMake cache keeps an old flag across reconfigures
+    // (docs/build-compiling.md, "Build findings").
     util::remove_all(&layout.nemochonk_out())?;
     let nemochonk_log = engine_out.join("nemochonk.log");
     ui::dim(format!("NemoChonk engine: {}", nemochonk_log.display()));
+    let nemochonk_cmake = nemochonk_extra(&extra, hip);
     run_log(
-        &mut nemochonk_command(&i.build(&extra), hip, &nemochonk_extra(&extra, hip)),
+        &mut nemochonk_hip_configure_command(&i.build(&nemochonk_cmake)),
         &nemochonk_log,
         false,
     )?;
+    run_log(
+        &mut nemochonk_build_command(&i.build(&nemochonk_cmake)),
+        &nemochonk_log,
+        true,
+    )?;
+    let built = layout.nemochonk_out().join("b").join("strata-nemochonk");
+    ensure!(
+        built.is_file(),
+        "no strata-nemochonk built into {}: see {}",
+        built.display(),
+        nemochonk_log.display()
+    );
+    let src = layout.shape_src("nemochonk");
+    util::remove_all(&src)?;
+    fs::create_dir_all(src.join("licenses"))?;
+    fs::copy(&built, src.join("strata-nemochonk"))
+        .with_context(|| format!("copying {}", built.display()))?;
+    fs::copy(
+        repo.join("LICENSE"),
+        src.join("licenses/LICENSE-strata.txt"),
+    )
+    .context("copying the repo LICENSE into the NemoChonk stage")?;
+    let notice = i
+        .strata
+        .join("tools/packaging/nemochonk/NOTICE-nemochonk.txt");
+    ensure!(
+        notice.is_file(),
+        "licence notice missing: {}",
+        notice.display()
+    );
+    fs::copy(&notice, src.join("licenses/NOTICE-nemochonk.txt"))
+        .with_context(|| format!("copying {}", notice.display()))?;
+    run_log(
+        &mut collect_libs_command(
+            &i.strata,
+            &src.join("strata-nemochonk"),
+            &[hip.join("lib").as_path()],
+            "",
+            &src,
+        ),
+        &nemochonk_log,
+        true,
+    )
+    .context("collect_libs.py failed for nemochonk")?;
+    run_log(
+        &mut nemochonk_package_command(&i.build(&extra)),
+        &nemochonk_log,
+        true,
+    )
+    .context("package_engine.py failed for nemochonk")?;
     let pkg = nemochonk_package_dir(&i.layout, &i.version);
+    run_log(
+        Command::new("python3")
+            .arg(i.strata.join("tools/packaging/nemochonk/verify_pkg.py"))
+            .arg(&pkg),
+        &nemochonk_log,
+        true,
+    )
+    .context("verify_pkg.py failed for nemochonk")?;
     ensure!(
         util::is_executable(&pkg.join("strata-nemochonk")),
         "no strata-nemochonk program in {}: see {}",

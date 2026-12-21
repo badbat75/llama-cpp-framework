@@ -641,9 +641,10 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   ships. First in Strata v0.2.35 (engine 0.1.85); `v0.2.33`, installed until this build, has none. A fourth shape beside
   `hy4`, `inkling2` and `q4_lite`, shipped by `xtask package strata` with the `shapes` payload. On this node `lto = true`
   in `[strata]` (the user's choice, 2026-12-20; the ThinLTO crash loop in docs/build-compiling.md is open: the rollback is
-  `lto = false` and a rebuild). Slice NC1 (xtask, in progress 2026-12-20): the command, its folder, the package folder
-  checked after the build, the `libomp` licence rule; then the real build, package and install on the node (the user's
-  go-ahead, 2026-12-20). Not in it: a NemoChonk instance through the manager and the web UI (the shape's keys and render
+  `lto = false` and a rebuild). Slice NC2 (xtask, committed 2026-12-21): the command, its folder, the package folder
+  checked after the build, the `libomp` licence rule, the `--build-id` verify_pkg.py requires; then the real build,
+  package and install on the node (the user's go-ahead, 2026-12-20; before restarting the instance, a dry run of the
+  new engine binary on a temporary port, the user, 2026-12-21). Not in it: a NemoChonk instance through the manager and the web UI (the shape's keys and render
   under SH2's rule, the scan, the estimate), a step of its own. "parallel" is the split engines on the two R9700 under
   the LTO route (the user, 2026-12-20): `build_split_hip.sh` already builds them with the engine's cmake arguments as a
   toolchain file, so `lto = true` reaches them and the package already ships `strata-split-2-amd`; nothing to add. Before

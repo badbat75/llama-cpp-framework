@@ -503,26 +503,75 @@ pub fn hip_rocm_flags(hip: &Path) -> String {
     )
 }
 
-/// tools/packaging/nemochonk/build.py for the hip backend: the NemoChonk engine built and packaged
-/// in one run, into the shape's engine folder (`--out`). No environment variable and no working
-/// directory: build.py reads the dist from `--rocm`. The cmake extra is ONE argument: build.py
-/// splits it itself.
-pub fn nemochonk_command(b: &EngineBuild, hip: &Path, extra: &str) -> Command {
-    let mut c = Command::new("python3");
-    c.arg(b.strata.join("tools/packaging/nemochonk/build.py"))
-        .args(["--backend", "hip"])
-        .arg("--rocm")
-        .arg(hip)
-        .arg("--hip-archs")
-        .arg(b.archs)
-        .arg("--build-dir")
+/// cmake configure of the engine's standalone HIP tree (engine/src/nemochonk/hip, whose
+/// CMakeLists.txt reads NC_HIP_ARCH into CMAKE_HIP_ARCHITECTURES) for the hip backend: the dist is
+/// the prefix path and the HIP_PATH/ROCM_PATH environment (build.py's execute(), hip branch), and
+/// the RPATH pair is what package_engine.py requires of a release package. `b.extra` arrives split,
+/// one argument per -D, as build.py split --extra-cmake itself.
+pub fn nemochonk_hip_configure_command(b: &EngineBuild) -> Command {
+    let mut c = Command::new("cmake");
+    c.arg("-G")
+        .arg("Ninja")
+        .arg("-S")
+        .arg(b.strata.join("engine/src/nemochonk/hip"))
+        .arg("-B")
         .arg(b.layout.nemochonk_out().join("b"))
+        .arg(format!("-DNC_HIP_ARCH={}", b.archs))
+        .arg(format!("-DCMAKE_HIP_ARCHITECTURES={}", b.archs))
+        .arg("-DCMAKE_BUILD_TYPE=Release");
+    for arg in b.extra.split_whitespace() {
+        c.arg(arg);
+    }
+    c.arg(format!("-DCMAKE_PREFIX_PATH={}", b.hip.display()))
+        .arg("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON")
+        .arg("-DCMAKE_INSTALL_RPATH=$ORIGIN")
+        .env("HIP_PATH", b.hip)
+        .env("ROCM_PATH", b.hip);
+    c
+}
+
+/// `cmake --build <nemochonk>/b --target ncx -j <jobs>`: the ncx target's OUTPUT_NAME is
+/// strata-nemochonk, the file the stage copies.
+pub fn nemochonk_build_command(b: &EngineBuild) -> Command {
+    let mut c = Command::new("cmake");
+    c.arg("--build")
+        .arg(b.layout.nemochonk_out().join("b"))
+        .arg("--target")
+        .arg("ncx")
+        .arg("-j")
+        .arg(b.jobs.to_string());
+    c
+}
+
+/// The nemochonk shape's package through the packaging wrapper: `--out` is the parent folder
+/// (package_engine.py appends `<version>-<platform>-<backend>` itself), and no --variant, which
+/// only the framework shapes carry.
+pub fn nemochonk_package_command(b: &EngineBuild) -> Command {
+    let mut c = Command::new("python3");
+    c.arg(package_engine_wrap())
+        .arg(b.strata)
+        .arg("--src")
+        .arg(b.layout.shape_src("nemochonk"))
+        .args(["--backend", "hip"])
+        .arg("--version")
+        .arg(b.version)
         .arg("--out")
-        .arg(b.layout.shape_engine("nemochonk"))
-        .arg("--jobs")
-        .arg(b.jobs.to_string())
-        .arg("--extra-cmake")
-        .arg(extra);
+        .arg(b.layout.shape_engine("nemochonk"));
+    for arch in b.archs.split(';').filter(|a| !a.is_empty()) {
+        c.arg("--arch").arg(arch);
+    }
+    c.args([
+        "--platform",
+        "linux-x86_64",
+        "--shape",
+        "nemochonk",
+        "--entrypoint",
+        "strata-nemochonk",
+        "--include",
+        "licenses/*",
+    ])
+    .arg("--build-id")
+    .arg(format!("{}+rocm-x86_64", &b.commit[..12]));
     c
 }
 
