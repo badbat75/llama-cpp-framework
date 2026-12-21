@@ -134,6 +134,32 @@ GPU0, 7 GiB more resident RAM.
   At the agreed context and slot count, fit it across both R9700s with no experts on the CPU and at least
   500 MiB free per card after a long prefill. With the user's go-ahead for GPU runs, compare prefill and decode
   against the current preset before deciding whether to switch.
+- Live state after the switch (2026-12-21, the user's decisions of that morning: Q4 in production, Q8 and the
+  trial removed): the entry `[8af019de/17bb7add]` runs model profile `[9c380961]` with `spec-type =
+  ngram-map-k4v,draft-mtp` (`spec-ngram-map-k4v-size-m = 32`), draft KV f16, `ubatch-size = 192`,
+  `batch-size = 256`, `tensor-split = 22,19`, draft on ROCm1. `ctx-size = 458752` with
+  `kv-unified-per-slot = 229376` (user, "preferisco ridurre il contesto di quel tanto che basta"): the
+  smallest of the two steps tried that keeps pipeline parallelism enabled at load; at 524288 the pipeline
+  reserve (1528 MiB on ROCm1, held a second time while ggml re-reserves for the speculative graphs) fails and
+  llama.cpp retries serial. Ad-hoc probes, not a campaign: prefill 1376.6 t/s with the pipeline against
+  1442.4 with the 524288 serial fallback (the pipeline costs 4.5% here, as it did at ubatch 128); decode 304
+  t/s on a code rewrite at 94 to 98% draft acceptance with the n-gram stage, 65.8 on prose (MTP alone); decode
+  of the second slot during a 7270-token prefill 8.4 t/s at batch 256 against ~4 at 2048. The campaign, the
+  guide section and the skill pointers above absorb these numbers when they run.
+
+### 42. `pai gateway on` after `off` can fail with `NoSuchUnit` (met 2026-12-21)
+
+After `pai gateway off` stops and disables the gateway's unit, `pai gateway on` fails once systemd has
+unloaded the stopped unit: `org.freedesktop.systemd1.NoSuchUnit: Unit private-ai-gateway.service not
+loaded`. The manager's component path calls `RestartUnit` (`crates/manager/src/manager/dbus.rs`,
+`restart_component` against `component_unit`); systemd answers RestartUnit with NoSuchUnit for an unloaded
+unit, where StartUnit would load and start it. Reproduced on this node (11:34-11:35, twice): `pai gateway
+on` errored after an `off`, and worked again after `systemctl start private-ai-gateway.service` (the
+following `pai gateway on` only did the enable half). The same flow had worked at 11:22 while the unit was
+still loaded from its stop minutes before. Windows is type-checked only here (SCM, "Through the manager").
+- Done when: `pai gateway on` starts an unloaded, inactive unit (StartUnit when inactive, or a
+  TryRestartUnit-then-Start fallback), pinned by a manager test at the systemd seam, and the bff's component
+  switch behaves the same; the plan's note here removed.
 
 ### 26. The model profile delete, what is left (user, 2026-12-15; CM9 built on Linux 2026-12-17)
 
