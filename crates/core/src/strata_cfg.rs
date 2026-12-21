@@ -354,6 +354,7 @@ fn shape_flags(shape: &str) -> Option<&'static [&'static str]> {
     match shape {
         "hy4" => Some(&["native", "max-context", "kv"]),
         "inkling2" => Some(&["native", "max-context", "kv", "vram-reserve-mib"]),
+        "nemochonk" => Some(&["pack", "max-context", "kv"]),
         _ => None,
     }
 }
@@ -364,6 +365,7 @@ fn shape_kv(shape: &str) -> &'static [&'static str] {
         "q4_lite" => &["fp16", "int8", "q4_0", "k8v4", "fp8"],
         "hy4" => &["fp16", "q8", "auto"],
         "inkling2" => &["auto", "fp16", "fp8"],
+        "nemochonk" => &["bf16", "q8_0", "q4_0"],
         _ => &["fp16", "int8", "q4_0", "k8v4"],
     }
 }
@@ -405,7 +407,11 @@ fn check_shape<'a>(
 /// The value of a model profile key is one the engine takes.
 pub fn check_model_value(key: &str, value: &str) -> Result<(), Refusal> {
     match key {
-        "shape" => checks::one_of(key, value, &["default", "q4_lite", "hy4", "inkling2"]),
+        "shape" => checks::one_of(
+            key,
+            value,
+            &["default", "q4_lite", "hy4", "inkling2", "nemochonk"],
+        ),
         "top-k" => checks::whole_number(key, value, &(1..=64)),
         "temperature" | "presence-penalty" => sampling_range(key, value, |v| v >= 0.0),
         "repetition-penalty" => sampling_range(key, value, |v| v > 0.0),
@@ -567,6 +573,7 @@ pub(crate) fn engine_file(shape: &str) -> &'static str {
     match shape {
         "hy4" => "strata-hy4",
         "inkling2" => "strata-inkling",
+        "nemochonk" => "strata-nemochonk",
         _ => "strata",
     }
 }
@@ -674,12 +681,19 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         get("expert-profile")
     };
     let own_flags = shape_flags(shape).is_some();
-    let pack = if own_flags {
+    // nemochonk's program is the ncx runtime: it takes the pack as `--model` and no native
+    // (ARCHITECTURE.md, "The shape engines", nemochonk's render).
+    let nemochonk = shape == "nemochonk";
+    let pack = if own_flags && !nemochonk {
         None
     } else {
         Some(required(profile, "pack")?)
     };
-    let native = required(profile, "native")?;
+    let native = if nemochonk {
+        None
+    } else {
+        Some(required(profile, "native")?)
+    };
     let vision = shadow.get("vision").map_or("off", String::as_str);
     if vision != "off" {
         required(profile, "mmproj")?;
@@ -707,40 +721,48 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     let exe = engine.join(engine_file(shape));
 
     let mut args: Vec<String> = Vec::new();
-    for (key, flag) in FLAGS.into_iter().chain(FLAGS_AFTER) {
-        let value = if key == "expert-profile" {
-            seed
-        } else {
-            get(key)
-        };
-        push_flag(&mut args, flag, value);
-    }
-    if get("mmap-experts") == Some("true") {
-        args.push("--mmap-experts".to_string());
-    }
-    if !learning {
-        if let Some(path) = get("expert-profile-save") {
-            check_save_path(path, inputs.models, inputs.state)?;
+    if nemochonk {
+        // nemochonk's own flag names, in the design's order; the vision goes through the run
+        // config's keys, never the args.
+        push_flag(&mut args, "--model", pack);
+        push_flag(&mut args, "--ctx", get("max-context"));
+        push_flag(&mut args, "--kv", get("kv"));
+    } else {
+        for (key, flag) in FLAGS.into_iter().chain(FLAGS_AFTER) {
+            let value = if key == "expert-profile" {
+                seed
+            } else {
+                get(key)
+            };
+            push_flag(&mut args, flag, value);
         }
-    }
-    for (key, flag) in FLAGS_LAST {
-        let value = if key == "expert-profile-save" && learning {
-            Some(learn_path.as_str())
-        } else {
-            get(key)
-        };
-        push_flag(&mut args, flag, value);
-    }
-    if vision != "off" {
-        args.push("--vision".to_string());
-        // A shape with its own program takes the picture reader's file, no run-config object.
-        if own_flags {
-            args.push(required(profile, "mmproj")?.to_string());
+        if get("mmap-experts") == Some("true") {
+            args.push("--mmap-experts".to_string());
         }
-    }
-    if vision == "gpu" && !own_flags && get("vram-reserve-mib").is_none() {
-        args.push("--vram-reserve-mib".to_string());
-        args.push("700".to_string());
+        if !learning {
+            if let Some(path) = get("expert-profile-save") {
+                check_save_path(path, inputs.models, inputs.state)?;
+            }
+        }
+        for (key, flag) in FLAGS_LAST {
+            let value = if key == "expert-profile-save" && learning {
+                Some(learn_path.as_str())
+            } else {
+                get(key)
+            };
+            push_flag(&mut args, flag, value);
+        }
+        if vision != "off" {
+            args.push("--vision".to_string());
+            // A shape with its own program takes the picture reader's file, no run-config object.
+            if own_flags {
+                args.push(required(profile, "mmproj")?.to_string());
+            }
+        }
+        if vision == "gpu" && !own_flags && get("vram-reserve-mib").is_none() {
+            args.push("--vram-reserve-mib".to_string());
+            args.push("700".to_string());
+        }
     }
 
     let gpu = match get("gpu") {
@@ -785,6 +807,8 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
         entries.push(("arch", js(arch.as_str())));
     } else if shape == "q4_lite" {
         entries.push(("arch", js("qwen4exp_q4_lite")));
+    } else if nemochonk {
+        entries.push(("arch", js("nemochonk")));
     }
     if let Some(gpu) = gpu {
         entries.push(("gpu", js(gpu)));
@@ -811,10 +835,17 @@ pub fn render_run(inputs: &RunInputs) -> Result<String, Refusal> {
     }
     if vision != "off" && !own_flags {
         let mmproj = required(profile, "mmproj")?;
+        let native = native.unwrap_or_default();
         entries.push((
             "vision",
             vision_object(vision, mmproj, native, &engine, backend),
         ));
+    }
+    if nemochonk && vision != "off" {
+        // strata's serve rebuilds the picture reader's flags from these run-config keys
+        // (nemochonk_kind.py `_pack_keys`); the args never carry them.
+        entries.push(("nemochonk_vision", js(required(profile, "mmproj")?)));
+        entries.push(("nemochonk_vision_device", js(vision)));
     }
     let model_name = shadow
         .get("display-name")

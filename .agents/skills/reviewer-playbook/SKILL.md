@@ -16,6 +16,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A validation rule mirrored at a second site (package_version vs release_version): diff the two predicates including any parse/overflow step, and pin the boundary (the five-part refusal) on both sides, not only the newly accepted case (S3, 2026-12-21).
 
 ## Pitfalls
+
+- Give an unknown Strata import flag a value in refusal tests; otherwise the missing-value check refuses it before the shape-specific mapping runs (NM3).
 - A new manager verb reached by the bff: list every refusal key it can return and check status and `field` in that route's mapper, per kind.
 - An error variant overloaded by two checks (one `NoInstanceProfile` for a missing target and a missing source): disambiguate on the name the producer echoes, never on the request's field, and pin with a test whose source name differs from the target's, so a request-side comparison goes red (S17c, 2026-12-14).
 

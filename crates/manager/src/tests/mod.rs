@@ -6516,6 +6516,15 @@ fn nb3_the_run_config_carries_the_records_sampling() {
 
 #[cfg(unix)]
 #[test]
+fn nm_kpack_launch_exports_the_archive_path() {
+    isolated(
+        "tests::nm_kpack_launch_exports_the_archive_path",
+        strata_launch_e2e::nm_kpack_launch_exports_the_archive_path_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn sa1_1_the_launch_records_its_digest_and_the_address_it_passes() {
     isolated(
         "tests::sa1_1_the_launch_records_its_digest_and_the_address_it_passes",

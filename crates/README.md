@@ -39,6 +39,7 @@ pai model-profile download "<words>" [--search] [--limit N]
 pai model-profile download <org/repo[:QUANT]|URL> [--list] [--quant Q] [--no-mmproj] [--draft mtp|dflash|dspark] [--id ID]
                                   → list a Hugging Face repo's GGUFs, download one, create its model profile
                                     (--list adds each quant's placement on this machine and a recommended one)
+pai strata import <conf>     → import a Strata configuration into the manager without starting it (Linux)
 pai key create <name>        → make a gateway API key: its text is printed once, on stdout (Linux, Windows; GW2c)
 pai key list                 → the gateway keys: id, name, creation time (UTC), creator (never the text)
 pai key delete <id>          → delete one gateway key; deleting the last one opens the gateway (no key asked, NK5)
@@ -60,6 +61,29 @@ pai node interfaces          → the machine's interfaces as the manager lists t
 `pai` runs the 2.4 migration before it parses its arguments, and always reads `cli.toml`. `pai server set` writes only after the checks every save runs ([Through the manager](#through-the-manager-linux-windows)): `--port 0`, a `--log-verbosity` past 5, a `--hostname` list mixing `0.0.0.0` with other addresses or `--threads`/`--threads-batch` above the CPU count are refused with nothing written; `--threads`/`--threads-batch` 0 or negative, a negative `--models-max` and a negative `--models-memory-margin` clear the key, and `--opencode-base-url` is stored without a trailing `/v1`. A file hand-edited to a value the checks refuse (`ModelsMax = -1`) makes every `pai server set` fail until it is fixed by hand, or cleared with `pai server set --models-max -1` (`PLAN.md` step 13).
 
 `pai --instance <id or name>` (a global flag, V3b: 3a7e32ac, d9f5bfce) names the instance `server`, `control` and `bench run` act on: an exact id, else the display name the record shows (ignoring case). Without the flag, the record's only instance, else `default`, else an error asks for `--instance` (after the re-key of M8 no instance keeps the id `default`, so with several `pai` asks). On macOS a given `--instance` is refused, since `pai` runs llama-server itself there. The bench and the conversation-snapshot save dial the instance's own record: its port and host (`reach()` in `app\src\server_control.rs`; `dial_host` maps a bind-everywhere or loopback host to 127.0.0.1, 985c6bce). Names (V4a to V4d: 33f4d2d0, 75d7e28f, e66728b4): `model-profile` list, show and delete, the `instance-profile` and `instance` commands, `config import` take a profile's name as well as its id, an exact id winning, and a download creates its profile under the name it is given (V4b, V4d). A sweep keeps the profile's id in its state; the requests to llama-server, the engine log match, bench.db and the messages use its name. `server show` prints a `Server profile:` line with the instance's server profile's name when it has one (75d7e28f).
+
+### Import a Strata configuration (Linux)
+
+`pai strata import <conf>` reads `strata.conf` and the run config at its absolute `PROFILE` path.
+It creates a server profile, a model profile, an instance profile with one enabled model entry
+(Shadow), and an instance that it does not start. It does not move or download model files.
+A managed Strata instance can have at most one enabled model entry.
+
+For NemoChonk, place the official model `.strata` pack and its separate `tokenizer/` directory
+locally where the service can read them. Import recognizes an `exe` path ending in
+`shapes/nemochonk/engine/<package>/strata-nemochonk` as `shape = nemochonk`. It maps `--model`
+to the model profile's `pack`, `--ctx` to the Shadow's `max-context`, and `--kv` to its `kv`
+(`bf16`, `q8_0`, or `q4_0`). The manager renders those settings back as `--model`, `--ctx`,
+and `--kv` for the packaged `strata-nemochonk` executable, omitting `--ctx` and `--kv` when
+unset. The model profile needs an explicit `tokenizer` path and does not accept `native`.
+
+For vision, `nemochonk_vision` names the separate local `Vision.strata` pack and maps to `mmproj`;
+`nemochonk_vision_device` maps to the Shadow's `vision` (`cpu` or `gpu`). The manager renders those
+two run-config keys when vision is on and omits both when it is off. DMTP5 is not supported:
+import refuses `nemochonk_dmtp5`.
+
+The NM1-NM3 tests cover validation, import and render. They do not start a NemoChonk instance
+or verify that the managed runtime loads the packs or answers requests.
 
 ## Config files
 

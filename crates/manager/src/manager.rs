@@ -970,6 +970,10 @@ pub fn strata_instance_launch(
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(strata_cfg::serve_args(&run, &host, port, &server));
+    // The ncx package's own runtime libraries look for their device-code archives by default
+    // beside themselves; the loader reads ROCM_KPACK_PATH (ARCHITECTURE.md, "The shape
+    // engines", kpack before the first start, option (c)).
+    cmd.env("ROCM_KPACK_PATH", install.join(&server.backend));
     Ok((exe, cmd))
 }
 

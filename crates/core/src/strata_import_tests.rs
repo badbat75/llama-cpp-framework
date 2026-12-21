@@ -844,6 +844,112 @@ fn sh2d_4_q4_lite_and_the_general_engine_are_unchanged() {
     );
 }
 
+/// SH2d.5: an exe named `strata-nemochonk` under `shapes/nemochonk/engine` gives the nemochonk
+/// shape (its engine file is its own, as hy4's and inkling2's are).
+#[test]
+fn sh2d_5_a_strata_nemochonk_exe_gives_the_nemochonk_shape() {
+    let imported =
+        import_with_exe(&shape_exe("nemochonk", "strata-nemochonk")).expect("nemochonk imports");
+    assert_eq!(
+        imported.model.get("shape").map(String::as_str),
+        Some("nemochonk")
+    );
+}
+
+// NM3 (ARCHITECTURE.md, "The shape engines", nemochonk's import; "Import" nemochonk additions):
+// the shape-gated arg branch and the nemochonk run-config keys.
+
+/// A nemochonk run config: the nemochonk exe and `args` in the engine's own vocabulary.
+fn nemochonk_run(args: &[&str]) -> Value {
+    let mut run = run_config();
+    run["exe"] = json!(shape_exe("nemochonk", "strata-nemochonk"));
+    run["args"] = Value::Array(args.iter().map(|a| json!(a)).collect());
+    run
+}
+
+/// NM3: on nemochonk, --model maps to pack, --ctx to max-context and --kv is accepted.
+#[test]
+fn nm3_model_and_ctx_map_on_nemochonk() {
+    let imported = import_ok(
+        &conf_text(),
+        &nemochonk_run(&["--model", "/m/n.strata", "--ctx", "262144", "--kv", "bf16"]),
+    );
+    assert_eq!(
+        imported.model.get("shape").map(String::as_str),
+        Some("nemochonk")
+    );
+    assert_eq!(
+        imported.model.get("pack").map(String::as_str),
+        Some("/m/n.strata")
+    );
+    assert_eq!(
+        imported.shadow.get("max-context").map(String::as_str),
+        Some("262144")
+    );
+    assert_eq!(imported.shadow.get("kv").map(String::as_str), Some("bf16"));
+}
+
+/// NM3: an engine flag nemochonk does not take (--ids) stays strata-import-flag. The flag carries
+/// a value, so the refusal can only come from the flag branch, not the missing-value check.
+#[test]
+fn nm3_an_unknown_flag_is_refused() {
+    let refusal = refused(&conf_text(), &nemochonk_run(&["--ids", "3"]));
+    assert_eq!(refusal.key, "strata-import-flag");
+}
+
+/// NM3 guard (green today): the branch is shape-gated, --model stays refused on another shape.
+#[test]
+fn nm3_model_is_refused_on_other_shapes() {
+    let mut run = run_config();
+    run["args"] = Value::Array(vec![json!("--model"), json!("/m/n.strata")]);
+    let refusal = refused(&conf_text(), &run);
+    assert_eq!(refusal.key, "strata-import-flag");
+}
+
+/// NM3 guard (green today): the run config key nemochonk_dmtp5 is refused (DMTP5 is skipped).
+#[test]
+fn nm3_nemochonk_dmtp5_is_refused() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["nemochonk_dmtp5"] = json!(true);
+    let refusal = refused(&conf_text(), &run);
+    assert_eq!(refusal.key, "strata-import-key");
+}
+
+/// NM3: the run config keys nemochonk_vision and nemochonk_vision_device map to M mmproj and E
+/// vision.
+#[test]
+fn nm3_vision_keys_map() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["nemochonk_vision"] = json!("/m/Vision.strata");
+    run["nemochonk_vision_device"] = json!("cpu");
+    let imported = import_ok(&conf_text(), &run);
+    assert_eq!(
+        imported.model.get("mmproj").map(String::as_str),
+        Some("/m/Vision.strata")
+    );
+    assert_eq!(
+        imported.shadow.get("vision").map(String::as_str),
+        Some("cpu")
+    );
+}
+
+/// NM3: a nemochonk_vision_device that is not cpu or gpu is strata-import-key naming the key.
+#[test]
+fn nm3_a_bad_vision_device_is_refused() {
+    let mut run = nemochonk_run(&["--model", "/m/n.strata"]);
+    run["nemochonk_vision"] = json!("/m/Vision.strata");
+    run["nemochonk_vision_device"] = json!("auto");
+    let refusal = refused(&conf_text(), &run);
+    assert_eq!(refusal.key, "strata-import-key");
+    assert!(
+        refusal
+            .values
+            .iter()
+            .any(|v| v.contains("nemochonk_vision_device")),
+        "{refusal:?}"
+    );
+}
+
 /// S8b.38: STRATA_PLE_AUTO_RAM=1 gives no ple-io (the engine's default policy).
 #[test]
 fn strata_import_38_ple_auto_ram_one_gives_no_ple_io() {

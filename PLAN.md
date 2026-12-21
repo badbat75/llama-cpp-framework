@@ -633,13 +633,25 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
 
 - **NM, the NemoChonk instance** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"; the build side
   closed 2026-12-21: v0.2.36.1, engine 0.1.88, built, packaged, installed, the instance running it after a dry run of
-  the new binaries, the user's go-aheads 2026-12-20 and 2026-12-18): before the first start of a NemoChonk instance,
-  this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack archives, `ncx` sets no
-  `ROCM_KPACK_PATH` and its package sits two folders deeper than the engine's, out of the libraries' `../.kpack`
-  lookup (the same is unchecked for `hy4` and `inkling2`, never started); the server profile's
-  `ENV_ROCM_KPACK_PATH` naming `/opt/strata-hip/.kpack/*.kpack`, or the package carrying `kpack/` with the launcher
-  exporting the variable. A NemoChonk instance through the manager and the web UI (the shape's keys and render under
-  SH2's rule, the scan, the estimate) is a step of its own. Done when: a NemoChonk instance loads its pack and answers.
+  the new binaries, the user's go-aheads 2026-12-20 and 2026-12-18; the packs on disk 2026-12-21, the official ones
+  from `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` under `/mnt/data/private-ai/models/strata-engine/`:
+  Ultra 50.7 GB and Vision 1.74 GB, sha256 verified against the card, with the repo's `tokenizer/` folder the pack
+  does not carry; the card's parameters: context 131072 default, sampling temperature 1.0, top_p 1.0, min_p 0.005,
+  reasoning effort high default): the design is in ARCHITECTURE.md "The shape engines" (architect, 2026-12-21: the
+  binary takes `--model`/`--ctx`/`--kv`/`--vision FILE`, no `--pack`/`--native`/sampling flags, sampling is a
+  run-config field; Vision travels as the run-config keys serve rebuilds, `nemochonk_vision` and
+  `nemochonk_vision_device`, with `mmproj` carrying the Vision pack). Slices: NM1 the core lists (`shape_flags`
+  pack/max-context/kv, `shape_kv` bf16/q8_0/q4_0, `engine_file` strata-nemochonk, the shape in the one_of), NM2 the
+  render's shape-conditional branch (the binary's flag names, `native` never required, the vision keys from the
+  Shadow, the other shapes byte-identical), NM3 the import's two branches (`--model`/`--ctx` mapped to the keys,
+  `nemochonk_dmtp5` refused), NM4 the web UI (a designer brief first), NM5 a start on this node after a dry run.
+  The user confirmed separate Swift and NemoChonk instances; leave the running Swift instance unchanged.
+  Before the first start: this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack archives and the ncx package sits
+  two folders deeper than the engine's, out of the libraries' `../.kpack` lookup (the same is unchecked for `hy4`
+  and `inkling2`, never started); the design's option (c), the manager's `run-instance strata` exporting
+  `ROCM_KPACK_PATH` at the archives under `/opt/strata/hip/` (not the old stack's `/opt/strata-hip/.kpack`), lands
+  with NM1-NM3 and NM5's start confirms the loader's semantics. Scan and the fit estimate stay out (catalog and
+  GGUF-header based; the pack is hand-placed). Done when: a NemoChonk instance loads its pack and answers.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.

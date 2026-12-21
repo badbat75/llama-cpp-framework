@@ -92,6 +92,8 @@ const RUN_KEYS: &[&str] = &[
     "args",
     "vision",
     "qwen4_mtp",
+    "nemochonk_vision",
+    "nemochonk_vision_device",
 ];
 
 /// A refusal of `key` with its values: key names, flags and positions, never a value of an unknown key.
@@ -335,6 +337,9 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
         let shape = shape_of_exe(&exe).ok_or_else(|| refusal("strata-import-exe", &[&"exe"]))?;
         model.insert("shape".to_string(), shape);
     }
+    // nemochonk's launcher and hand-written configs carry the engine's own flag vocabulary
+    // (`--model`, `--ctx`); on this shape alone they map to the framework's keys.
+    let nemochonk = model.get("shape").map(String::as_str) == Some("nemochonk");
     for (run_key, model_key) in [
         ("arch", "arch"),
         ("tokenizer", "tokenizer"),
@@ -448,9 +453,17 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
                         shadow.insert("ple-io".to_string(), value.clone());
                     }
                     _ => {
-                        let key = flag_key(name).ok_or_else(|| {
-                            refusal("strata-import-flag", &[&format!("--{name}")])
-                        })?;
+                        let key = if nemochonk {
+                            match name {
+                                "model" => Some("pack"),
+                                "ctx" => Some("max-context"),
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                        .or_else(|| flag_key(name))
+                        .ok_or_else(|| refusal("strata-import-flag", &[&format!("--{name}")]))?;
                         let target = if strata_cfg::check_model_key(key).is_ok() {
                             &mut model
                         } else {
@@ -473,6 +486,16 @@ pub fn import(conf: &str, run_config: &str) -> Result<Imported, Refusal> {
             return Err(refusal("strata-import-twice", &[&"mtp"]));
         }
         model.insert("mtp".to_string(), mtp);
+    }
+
+    if let Some(value) = text_at(&run, "nemochonk_vision")? {
+        model.insert("mmproj".to_string(), value);
+    }
+    if let Some(device) = text_at(&run, "nemochonk_vision_device")? {
+        if !matches!(device.as_str(), "cpu" | "gpu") {
+            return Err(refusal("strata-import-key", &[&"nemochonk_vision_device"]));
+        }
+        shadow.insert("vision".to_string(), device);
     }
 
     if let Some(vision) = vision {

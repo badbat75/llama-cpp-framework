@@ -3255,3 +3255,244 @@ fn nb2_the_run_config_from_the_split_pool_is_byte_identical() {
     };
     assert_eq!(render(&from_view), render(&profile));
 }
+
+// NM (ARCHITECTURE.md, "The shape engines", nemochonk): the nemochonk shape, designed 2026-12-21,
+// not built. NM1 the core lists, NM2 the render branch.
+
+/// NM1: the shape word set accepts nemochonk.
+#[test]
+fn nm1_shape_nemochonk_is_accepted() {
+    check_model_value("shape", "nemochonk").expect("nemochonk is a shape");
+}
+
+/// NM1: a nemochonk profile saves with exactly its own keys (pack, max-context, kv).
+#[test]
+fn nm1_save_takes_the_shapes_own_keys() {
+    let profile = map(&[
+        ("shape", "nemochonk"),
+        ("pack", "/m/n.strata"),
+        ("tokenizer", "/m/t"),
+        ("max-context", "4096"),
+        ("kv", "bf16"),
+    ]);
+    check_model_profile(&profile).expect("nemochonk's keys");
+}
+
+/// NM1: native, mtp and vram-reserve-mib are refused on nemochonk, never dropped.
+#[test]
+fn nm1_a_key_outside_the_shape_is_refused() {
+    for key in ["native", "mtp", "vram-reserve-mib"] {
+        let profile = map(&[("shape", "nemochonk"), (key, "x")]);
+        let refusal =
+            check_model_profile(&profile).expect_err("a key outside the shape is refused");
+        assert_eq!(refusal.key, "strata-shape-key");
+        assert_eq!(refusal.values, strs(&[key, "nemochonk"]));
+    }
+}
+
+/// NM1: at the render, a key outside the shape's list is refused on nemochonk, not dropped.
+#[test]
+fn nm1_a_key_outside_the_shape_is_refused_at_the_render() {
+    let refusal = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[
+            ("pack", "/m/n.strata"),
+            ("tokenizer", "/m/tok"),
+            ("native", "/m/n"),
+        ],
+        &[],
+    )
+    .expect_err("native is not nemochonk's");
+    assert_eq!(refusal.key, "strata-shape-key");
+    assert_eq!(refusal.values, strs(&["native", "nemochonk"]));
+}
+
+/// NM1: nemochonk's kv values are bf16, q8_0 and q4_0; fp8 is refused.
+#[test]
+fn nm1_kv_values() {
+    for kv in ["bf16", "q8_0", "q4_0"] {
+        kv_check("nemochonk", kv).unwrap_or_else(|r| panic!("{kv}: {r:?}"));
+    }
+    assert_kv_refused("nemochonk", "fp8");
+}
+
+/// NM1: the render finds the nemochonk engine in a fake install's package folder.
+#[test]
+fn nm1_engine_folder_finds_the_shapes_package() {
+    let out = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/t")],
+        &[],
+    );
+    let exe = json_of(&out.expect("the render"))["exe"]
+        .as_str()
+        .expect("exe")
+        .to_string();
+    assert!(
+        exe.ends_with("shapes/nemochonk/engine/0.1.83-linux-x86_64-hip-framework/strata-nemochonk"),
+        "{exe}"
+    );
+}
+
+/// NM2: the nemochonk golden (vision off): args are --model <pack>, --ctx <max-context>, --kv <kv>
+/// in that order, the tokenizer is the profile's, arch defaults to nemochonk, no native is needed,
+/// and no vision key is written.
+#[test]
+fn nm2_vision_off_renders_the_golden() {
+    let out = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("max-context", "65536"), ("kv", "q8_0"), ("vision", "off")],
+    );
+    let json = json_of(&out.expect("the render"));
+    let args: Vec<String> = json["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|a| a.as_str().expect("string arg").to_string())
+        .collect();
+    assert_eq!(
+        args,
+        strs(&["--model", "/m/n.strata", "--ctx", "65536", "--kv", "q8_0"])
+    );
+    assert_eq!(json["tokenizer"], "/m/tok");
+    assert_eq!(json["arch"], "nemochonk");
+    assert!(json.get("vision").is_none(), "{json}");
+    assert!(json.get("nemochonk_vision").is_none(), "{json}");
+    assert!(json.get("nemochonk_vision_device").is_none(), "{json}");
+}
+
+/// NM2: --ctx and --kv are written only when set; a bare nemochonk render is --model alone.
+#[test]
+fn nm2_ctx_and_kv_are_written_only_when_set() {
+    let args = sh2_args(sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[],
+    ));
+    assert_eq!(args, strs(&["--model", "/m/n.strata"]));
+}
+
+/// NM2: an arch the profile sets is kept, not overwritten by the nemochonk default.
+#[test]
+fn nm2_keeps_a_set_arch() {
+    let out = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[
+            ("pack", "/m/n.strata"),
+            ("tokenizer", "/m/tok"),
+            ("arch", "other"),
+        ],
+        &[],
+    );
+    assert_eq!(json_of(&out.expect("renders"))["arch"], "other");
+}
+
+/// NM2: vision cpu writes nemochonk_vision = <mmproj> and nemochonk_vision_device = cpu in the
+/// vision slot, in decision 4's key order (reasoning_effort before, model_name after), no vision
+/// object, and no --vision or --vision-mode in the args.
+#[test]
+fn nm2_vision_cpu_writes_the_keys() {
+    let out = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[
+            ("pack", "/m/n.strata"),
+            ("tokenizer", "/m/tok"),
+            ("mmproj", "/m/Vision.strata"),
+            ("reasoning-effort", "high"),
+        ],
+        &[("vision", "cpu")],
+    );
+    let text = out.expect("the render");
+    let json = json_of(&text);
+    assert_eq!(json["nemochonk_vision"], "/m/Vision.strata", "{json}");
+    assert_eq!(json["nemochonk_vision_device"], "cpu", "{json}");
+    assert!(json.get("vision").is_none(), "{json}");
+    // The order of S5 decision 4 (ARCHITECTURE.md, "The render"): the two keys sit in the vision
+    // object's slot, reasoning_effort before and model_name after.
+    position_order(
+        &text,
+        &[
+            "reasoning_effort",
+            "nemochonk_vision",
+            "nemochonk_vision_device",
+            "model_name",
+        ],
+    );
+    let args: Vec<String> = json["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .map(|a| a.as_str().expect("string arg").to_string())
+        .collect();
+    assert!(
+        !args.iter().any(|a| a == "--vision" || a == "--vision-mode"),
+        "{args:?}"
+    );
+}
+
+/// NM2: vision gpu writes nemochonk_vision_device = gpu (and nemochonk_vision = <mmproj>).
+#[test]
+fn nm2_vision_gpu_writes_the_device_key() {
+    let out = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[
+            ("pack", "/m/n.strata"),
+            ("tokenizer", "/m/tok"),
+            ("mmproj", "/m/Vision.strata"),
+        ],
+        &[("vision", "gpu")],
+    );
+    let json = json_of(&out.expect("the render"));
+    assert_eq!(json["nemochonk_vision"], "/m/Vision.strata", "{json}");
+    assert_eq!(json["nemochonk_vision_device"], "gpu", "{json}");
+}
+
+/// NM2: a nemochonk profile with no pack is refused (pack is required).
+#[test]
+fn nm2_pack_is_required() {
+    let refusal = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("tokenizer", "/m/tok")],
+        &[],
+    )
+    .expect_err("pack required");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, strs(&["pack"]));
+}
+
+/// NM2: a nemochonk profile with no tokenizer is refused (tokenizer is required).
+#[test]
+fn nm2_tokenizer_is_required() {
+    let refusal = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata")],
+        &[],
+    )
+    .expect_err("tokenizer required");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, strs(&["tokenizer"]));
+}
+
+/// NM2: vision on with no mmproj is refused, as for every shape.
+#[test]
+fn nm2_vision_without_mmproj_is_refused() {
+    let refusal = sh2_render(
+        "nemochonk",
+        "strata-nemochonk",
+        &[("pack", "/m/n.strata"), ("tokenizer", "/m/tok")],
+        &[("vision", "cpu")],
+    )
+    .expect_err("an mmproj is needed");
+    assert_eq!(refusal.key, "strata-model-key-missing");
+    assert_eq!(refusal.values, strs(&["mmproj"]));
+}

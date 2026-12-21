@@ -6570,7 +6570,7 @@ four.
 v0.2.31, installed `strata-framework-hip 0.1.0+strata.0.2.31`). One build per GPU backend, `hip` or `cuda` (Strata's CMake
 refuses both at once; no Vulkan engine). `/opt/strata-<backend>/` holds `engine/` (the engine, the picture readers, the ROCm or
 cuBLAS libraries; hip also RCCL and `.kpack/` archives), `shapes/<shape>/engine/<package>/` (hip: the shape engines `hy4`,
-`inkling2`, `q4_lite`), `terminal/<version>/` with `current` (the Python server and CLI with its own CPython), `bin/strata` and
+`inkling2`, `q4_lite`, `nemochonk`), `terminal/<version>/` with `current` (the Python server and CLI with its own CPython), `bin/strata` and
 `bin/strata-start`. `strata-start` turns `strata.conf` (`KEY=value`, holding the API key) into a JSON run config in
 `$XDG_RUNTIME_DIR/strata/strata.json` (mode 0600) and execs `python serve/server.py --engine strata --config <json> --port <p>`
 (`installer/strata-start`). Licence: MIT (`LICENSE` of the Strata clone, carried in `/usr/share/doc/strata-framework-hip/copyright`).
@@ -6681,8 +6681,8 @@ package ships no default instance: a Strata instance needs a model, which no pac
   300, default 30: S5 decisions below), `AllowedHosts`, `AnswerRoom`, `ReasoningCloseRetry`, `Tags`. Address and bind stay the instance
   record's (`Hostname`, `Port`, `Bind`), as for llama.cpp; Strata binds one `--host`, so a `Bind` choice that resolves to
   several literals is refused for a Strata instance (`strata-one-address`), the wildcard allowed.
-- **Model profile** (the model's own, in `models.ini`): `display-name`, `shape` (`default`, `q4_lite`, `hy4`, `inkling2`:
-  which engine program runs it), `arch`, the model's files `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`,
+- **Model profile** (the model's own, in `models.ini`): `display-name`, `shape` (`default`, `q4_lite`, `hy4`, `inkling2`,
+  `nemochonk`: which engine program runs it), `arch`, the model's files `pack`, `native`, `ple-gguf`, `native-dense-gguf`, `mtp`,
   `expert-profile`, `expert-profile-save`, `tokenizer`, `mmproj`, the speculation `spec`, `spec-min-p`, the sampling defaults (`temperature`,
   `top-p`, `top-k`, `min-p`, `presence-penalty`, `repetition-penalty`), `reasoning-effort`. Keys are the engine flag's long
   name without `--` where one exists, as llama.cpp's preset keys are.
@@ -6740,13 +6740,16 @@ package ships no default instance: a Strata instance needs a model, which no pac
      `true`), `--expert-profile-save`, `--adapt-every`, `--adapt-swaps`), then `--vision` when `vision` is not `off`.
      `vision` (`cpu`, `gpu`) needs `mmproj` and becomes strata-start's `vision` object (`mmproj`, `model` = `native`,
      `exe`, `cpu_exe` on hip, `gpu`, `max_tokens`, `threads` on cpu), `gpu` adding `--vram-reserve-mib 700` unless set.
+     For nemochonk the branch is its own (NM, "The shape engines" below): `args` are `--model`, `--ctx`, `--kv` in that
+     order, and `vision` (not `off`) writes the keys `nemochonk_vision` and `nemochonk_vision_device` in `vision`'s slot
+     instead of the object.
      `gpu` (comma list of card indices) -> the number list `gpu` plus `gpus_asked: true`; `layer-split` -> the string
      `layer_split`; `Parallel` and `replicas` -> numbers.
   5. **Tokenizer**: the model profile's `tokenizer`, else `<pack>/tokenizer` (strata-start `build`); `pack` and `native` are
      required, as strata-start's `PACK` and `GGUF` (since SH2a `pack` only for `default` and `q4_lite`: "The shape
      engines" below).
   6. **Value refusals** (each `Refusal` key, its values): a key with a fixed word set, `not-one-of` (key, value, the set):
-     `Backend` (hip, cuda), `shape` (default, q4_lite, hy4, inkling2), `vision` (off, cpu, gpu), `AnswerRoom` and
+     `Backend` (hip, cuda), `shape` (default, q4_lite, hy4, inkling2, nemochonk), `vision` (off, cpu, gpu), `AnswerRoom` and
      `ReasoningCloseRetry` (on, off), `mmap-experts` (true, false); `split-engine` `auto` or `on`:
      `strata-split-engine-off-only` (the value), other words `not-one-of`; a whole-number key outside its range,
      `not-whole-number-in-range` (key, value, low, high: `ShutdownTimeout` 0 to 300, `top-k` 1 to 64); a number key that
@@ -6776,14 +6779,17 @@ package ships no default instance: a Strata instance needs a model, which no pac
   | `q4_lite` | `strata` | `shapes/q4_lite/engine/<package>/` | as `default` | as `default`, plus `fp8` | `pack`, `native` |
   | `hy4` | `strata-hy4` | `shapes/hy4/engine/<package>/` | `native`, `max-context`, `kv` | `fp16`, `q8`, `auto` | `native`, `tokenizer` |
   | `inkling2` | `strata-inkling` | `shapes/inkling2/engine/<package>/` | `native`, `max-context`, `kv`, `vram-reserve-mib` | `auto`, `fp16`, `fp8` | `native`, `tokenizer` |
+  | `nemochonk` | `strata-nemochonk` | `shapes/nemochonk/engine/<package>/` | `pack` (rendered `--model`), `max-context` (rendered `--ctx`), `kv` | `bf16`, `q8_0`, `q4_0` | `pack`, `tokenizer` |
 
   - **Folder.** A shape's folder is the ONE subfolder of `shapes/<shape>/engine/` that holds the shape's engine file; none or
     several is `strata-shape-engine` (shape, backend). Before SH1 the rule looked for `strata` in every shape, so `hy4` and
     `inkling2` were always refused. The same names are xtask's `shape_exe` and `strata_prepare`'s component ids.
   - **Flags.** Only a key that would emit an engine flag is judged against the shape's list (`emits_flag`: `mmap-experts`
-    only when `true`, `expert-profile-learn` only when `on`, `vision` only when not `off`), so a switched-off form is
-    accepted; sampling, `arch`, `tokenizer`, `mmproj`, `reasoning-effort` and the run config keys (`gpu`, `layer-split`,
-    `replicas`) are not engine flags and are not judged by shape. A key the shape does not take is
+    only when `true`, `expert-profile-learn` only when `on`, the keys of `FLAGS`, `FLAGS_AFTER` and `FLAGS_LAST`), so a
+    switched-off form is accepted; sampling, `arch`, `tokenizer`, `mmproj`, `vision`, `reasoning-effort` and the run config
+    keys (`gpu`, `layer-split`, `replicas`) are not engine flags and are not judged by shape (`vision` is taken by every
+    shape; each renders it its own way: `--vision <mmproj>` in the args for hy4/inkling2, the run config's `vision` object
+    for the rest, the keys `nemochonk_vision`/`nemochonk_vision_device` for nemochonk). A key the shape does not take is
     `strata-shape-key` (key, shape); a `kv` value it does not take, `strata-kv-value` (value, shape). Refused, never dropped
     silently (coordinator's call overnight 2026-12-18, for the user to review).
   - **Where it is judged.** At a Strata model profile's create (`judge_strata_model_profile`,
@@ -6794,10 +6800,98 @@ package ships no default instance: a Strata instance needs a model, which no pac
     (known limit, `PLAN.md` 13c, SH2c).
   - **Render.** `pack` is not sent when the shape has its own list (`hy4`, `inkling2`), which then needs `tokenizer`
     (`strata-model-key-missing`); `q4_lite` with no `arch` writes `arch = qwen4exp_q4_lite` into the run config (serve
-    treats a q4_lite native as Flash-Next otherwise, `PLAN.md` 13c SH2). `vision` is refused on `hy4` and `inkling2`
-    (not in their lists) until SH2b gives them `--vision <shard>.strata` from `mmproj`.
+    treats a q4_lite native as Flash-Next otherwise, `PLAN.md` 13c SH2). `vision` on `hy4` and `inkling2` pushes
+    `--vision <mmproj>` into the args (SH2b, 4867e6df), the file form read from the shape programs' usage text,
+    unverified until a start (`PLAN.md` 13c).
   - Unverified until a start of either shape: which tokenizer serve reads for `hy4` and `inkling2`, and whether `hy4`
     needs `--engram` (`PLAN.md` 13c).
+  - **nemochonk** (NM, `PLAN.md` 13c; designed 2026-12-21; the core lists, the render branch, the import branches and
+    the manager's kpack export implemented and tested, NM1-NM3; the web UI and the real first start remain pending).
+    Its program is the ncx runtime, and the flags it
+    takes were read from the installed binary's usage text (`strings -n 6` of the 0.1.88 hip package's `strata-nemochonk`,
+    and the source it is built from, `engine/src/nemochonk/ncx/ncx_main.cu`), not from a start. They are a different
+    vocabulary from the base engine's and the other shapes': the model file as `--model FILE` (not `--pack`, not `--native`),
+    the context as `--ctx N` (not `--max-context`), the KV cache as `--kv`, which takes `bf16`, `q8_0` or `q4_0` (the family
+    module's `KV_FORMATS`, default `bf16`; the pack ABI's `fp8` and `k8v4` are not parsed by it), and the picture reader as
+    `--vision FILE` with `--vision-mode` (default `auto`). It takes no `--native`, no `--pack`, no `--max-context` and no
+    sampling flag: `temperature`, `top-p`, `top-k`, `min-p`, `reasoning-effort` and `gpu` are run-config fields for every
+    shape, not engine flags, and stay so. The binary's own context default is 8192; the model's card default is 131072
+    (max 1048576), so a profile sets `max-context`.
+  - **nemochonk's render.** The generic `FLAGS` loop does not fit (it requires `native` for every shape), so
+    `render_run` gives the shape one branch: it requires `pack` and `tokenizer` (`strata-model-key-missing`), never
+    `native`, and builds `args` in a fixed order `--model <pack>`, `--ctx <max-context>`, `--kv <kv>` (the last two
+    when set); `arch` defaults to `nemochonk` with none set, as `q4_lite` defaults its arch; the `tokenizer` field is
+    the profile's (the pack's `tokenizer/` folder; the `<pack>/tokenizer` fallback is not used). The framework key
+    `pack` names the model's `.strata` file for this shape (rendered as `--model`), not a pack folder.
+    `shape_flags` is nemochonk's own list (`pack`, `max-context`, `kv`) and `shape_kv` its three, so `native`, `mtp`
+    or any other flag key is `strata-shape-key` and a `kv` outside the three is `strata-kv-value`, refused, never
+    dropped (SH2). Touchpoints: `check_model_value`'s shape `one_of` list, `shape_flags`, `shape_kv` and
+    `engine_file` (`strata-nemochonk`); `engine_folder` is generic over `engine_file` and needs no change.
+  - **nemochonk's vision.** Not `--vision` in the args: strata's serve rebuilds the picture reader's flags from
+    run-config keys at every start and drops what the args carry (`terminal/serve/nemochonk_kind.py` `_pack_keys`:
+    a `--vision`/`--vision-mode` that is not the person's own is dropped, and `--vision <nemochonk_vision>
+    [--vision-mode <device>]` is made from the keys). The render therefore writes the run-config keys
+    `nemochonk_vision = <mmproj>` and `nemochonk_vision_device = cpu|gpu` from the Shadow `vision` (off: neither;
+    cpu or gpu: both), in the slot the `vision` object takes for other shapes; `mmproj` carries the `Vision.strata`
+    path and is required when `vision` is not off, as for every shape. `--vision-mode` is serve's to add from the
+    device key (the engine's own default `auto` reads on the GPU from a 22 GiB budget, `ncx_main.cu:4722`); the
+    framework never writes it, and `nemochonk_vision_ram_gib` stays unmapped (the engine's sizing; unverified until
+    a start). The Swift-style `vision` object, which needs a `native`, is not rendered for this shape.
+  - **nemochonk's import.** `pai strata import` takes the shape from the run config's `exe` (a path under
+    `shapes/nemochonk/engine/` whose file is `engine_file`: the existing `shape_of_exe` works once `engine_file`
+    names `strata-nemochonk`), and `arch`, `tokenizer`, `sampling` and `gpu` as for any shape. Two branches:
+    (1) the args. Strata's own launcher and hand-written configs write them in the engine's vocabulary
+    (`--model <pack> --ctx N`, `adopt.py:326`), so the choice is (a) refuse `--model`/`--ctx` (`strata-import-flag`)
+    and the user rewrites every config into the framework's flag names (`--pack`, `--max-context`, already mapped),
+    or (b) **recommended, taken and implemented**: when the shape is nemochonk, `--model` maps to `pack` and `--ctx` to `max-context`
+    (`--kv` is already mapped); any other engine flag (`--ids`, `--gen`, `--dmtp5`, ...) stays `strata-import-flag`,
+    and on other shapes `--model`/`--ctx` stay refused. (a) costs a rewrite of every config and breaks the round
+    trip (a run config the framework itself renders carries `--model`/`--ctx`); (b) costs a shape-gated branch in
+    the arg loop and its tests. The user took (b), since the user writes the run config. (2) The run-config keys
+    `nemochonk_vision` (a path) and `nemochonk_vision_device` (`cpu`/`gpu`), which strata's own configs use for the
+    picture reader: they map to M `mmproj` and E `vision`; another device value is `strata-import-key`
+    (`nemochonk_vision_device`); a `vision` object beside them is already refused (its `vision.model` must equal a
+    `native` nemochonk has none of), one vocabulary per config. `nemochonk_dmtp5` is refused for now (DMTP5 is
+    skipped, user 2026-12-21); mapping it to `mtp` is a later slice.
+  - **Slices** (test-first, in order; each done when): **NM1**, the core lists above: a profile with
+    `shape = nemochonk` saves with exactly those keys and values, `native`/`mtp`/`vram-reserve-mib` refused
+    `strata-shape-key`, `kv = fp8` refused `strata-kv-value` (strata_cfg_tests.rs), and `engine_folder` finds a fake
+    install's package folder. **NM2**, the render branch: a golden run config for nemochonk (vision off/cpu/gpu,
+    fixed key order) and the hy4/inkling2/q4_lite/default goldens byte-identical. **NM3**, the import branches:
+    strata_import_tests.rs pins the shape from the exe, the args per the user's pick, the two vision keys,
+    `nemochonk_dmtp5` refused, and the judge refusing before any object is made. **NM4**, the web UI (a designer
+    brief first): `fe/src/strataShape.ts`'s SHAPE_FLAGS/SHAPE_KV and `StrataModelForm.tsx`'s SHAPES gain
+    nemochonk, the mmproj row shows, the kv hint words the three values; the page offers nemochonk with its three
+    rows and the UX check is green. **NM5**, a start on this node (the user's go-ahead, a real effect): the profile
+    and instance are made, the instance starts, the pack loads and answers (PLAN.md 13c's done-when), and what only
+    a start verifies is recorded: which tokenizer serve reads, `--ctx`, the three kv values, the vision modes. **NM5 also
+    needs the kpack fix below first.**
+  - **kpack before the first start** (the NM precondition, `PLAN.md` 13c; facts read 2026-12-21). The ncx package carries
+    its own `librocblas.so.5`, `libhipblaslt.so.1` and `librocm_kpack.so.0` under
+    `shapes/nemochonk/engine/<package>/`; the device-code lookup those libraries do by default is `../.kpack` beside
+    themselves, which for the package is `shapes/nemochonk/engine/.kpack`, nothing there, while the base engine's same
+    libraries find `/opt/strata/<backend>/.kpack` (the `rccl_lib_*` archives) and the `blas_lib_*` archives sit in
+    `engine/kpack/`. The loader reads `ROCM_KPACK_PATH` and `ROCM_KPACK_PATH_PREFIX` and keeps a `kpack_search_paths`
+    list (`strings` of `librocm_kpack.so.0`). The plan's `/opt/strata-hip/.kpack` is the old stack's folder (only `bin`
+    and `terminal`); the archives are in `/opt/strata/hip/`. Options: (a) a typed server-profile key the launcher
+    exports: a new key through server profile, bff and `pai` for one value fixed by the install; (b) the package
+    carries `kpack/` and the launcher exports the variable: the package grows by the archives (this node's are 141 MB in
+    `.kpack` and 48 MB in `engine/kpack`) or symlinks them, packaging and launch both change; (c) **recommended, taken
+    and implemented**: the
+    manager's `run-instance strata` (the unit's `ExecStart`) exports `ROCM_KPACK_PATH` naming the install root's archive
+    folders, the backend the instance's
+    server profile names: one line in the launch path, every shape (hy4 and inkling2 sit at the same depth, never
+    started), no key, no packaging. The open fact is the loader's semantics (the path added to the default search or
+    replacing it, one folder or a list, `blas_lib_*` versus `rccl_lib_*`, a glob as the plan's value shows): NM5's start
+    confirms the value, and (a) or (b) is the fallback if the start shows (c) unsafe for the base engine, which finds
+    its archives today and must not regress.
+  - **Scan and the estimate are out of this slice**: the scan lists Strata's catalog titles and the files it finds
+    there (S8d1), and this pack was placed by hand (section (7)); the fit estimate reads GGUF headers, and a `.strata`
+    pack is not one. If NemoChonk should join the scan or the estimate, it is a step of its own.
+  - **Deferred, can wait**: DMTP5 (`nemochonk_dmtp5` to `mtp`), `nemochonk_vision_ram_gib`, `--vision-mode auto`
+    (the 22 GiB rule), the peer-device multi-GPU flags. Penalties and logprobs: serve refuses them at request time
+    for this shape (`nemochonk_kind.refuse`, logprobs, logit_bias, `repetition_penalty` not 1; server.py:1562-1563),
+    the framework shape-checks no sampling key, as for every shape.
 - **Model files.** A Strata model is a pack, an MTP runtime and an expert profile beside its GGUF files, which Strata's own
   setup prepares (`strata scan`, `strata downloads`, `strata install`); the framework's Hugging Face download does not. In
   the first milestone the administrator prepares them in the node's models folder (a subfolder per model, written as a `pai`
@@ -7041,7 +7135,8 @@ and pai only (Strata needs its backend).
 half later): the newest Strata release tag (never a nightly); llama.cpp at the commit Strata pins, in its own clone
 `<build root>/strata/llama.cpp` (never the framework's `<build root>/llama.cpp`, which follows the newest release tag); the
 engine through Strata's `build_hip_linux.sh` or `build_cuda_linux.sh` with `NO_PACKAGE=1`; the shape engines of hip (`hy4`,
-`inkling2`, `q4_lite`, each its own `OUT`, packaged through `package_engine_wrap.py`, which moves to `xtask/strata/`);
+`inkling2`, `q4_lite`, each its own `OUT`, packaged through `package_engine_wrap.py`, which moves to `xtask/strata/`) and
+the NemoChonk ncx engine (its own CMake tree `engine/src/nemochonk/hip`, target `ncx`, its own package folder);
 `stage_rccl` (RCCL's library closure through Strata's `collect_libs.py`, RUNPATH `$ORIGIN`, the `.kpack` archives of the
 configured architectures); the Terminal through `package_terminal.py`. Every design record of strata-framework's
 `docs/architecture.md` that shapes the build (build root on ext4, RCCL, the q4_lite shape) is carried as is; its install
@@ -7818,6 +7913,17 @@ the import needs all exist (S6c, S7m): `CreateServerProfileNamed`, `ReadFile`/`W
 | any other flag, or a value with no flag | refused | `strata-import-flag` (the flag, or the position) |
 | a conf model key beside `PROFILE` (`PACK`, `GGUF`, `ENGINE`, `GPUS`, `EXTRA_ARGS`, ...) | refused | `strata-import-key` (the key), as strata-start |
 | any other conf or run config key (`CORS_ORIGINS`, `before_load`, `mcp_servers`, `split_fallback`, ...) | refused | `strata-import-key` (the key) |
+
+**The nemochonk shape's additions** (NM, "The shape engines" above; designed 2026-12-21; the core lists, the render
+branch, the import branches and the manager's kpack export implemented and tested, NM1-NM3; the web UI and the real
+first start remain pending): the run config's `exe`
+under `shapes/nemochonk/engine/` gives the shape `nemochonk` (the existing `shape_of_exe`, once `engine_file` names
+`strata-nemochonk`). Two branches in the map: the args `--model`/`--ctx` map to `pack`/`max-context` when the shape is
+nemochonk and are `strata-import-flag` on every other shape (option (b), recommended, taken and implemented; "The shape engines");
+the run config keys `nemochonk_vision` (a path) and `nemochonk_vision_device` (`cpu`/`gpu`) map to M `mmproj` and E
+`vision`, another device value `strata-import-key` (`nemochonk_vision_device`). `nemochonk_dmtp5` is refused for now
+(`strata-import-key`, DMTP5 skipped); a `vision` object on a nemochonk config is already refused (its `vision.model` must
+equal a `native` nemochonk has none of). No new refusal key.
 
 **S5's lists gain two Shadow keys** (S8a): `ple-io` (`direct`, `mmap`, `ram`, `not-one-of`; flag `--ple-io`, in
 `FLAGS_AFTER` after `--conversation-cache-slots`) and `expert-profile-learn` (`on`, `off`). New refusal keys, each in

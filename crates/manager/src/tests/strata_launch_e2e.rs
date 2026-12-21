@@ -773,3 +773,33 @@ pub(crate) fn nb3_the_run_config_carries_the_records_sampling_phase() {
     assert_eq!(json["sampling"]["temperature"], 0.3, "{render}");
     assert_eq!(json["sampling"]["top_k"], 20, "{render}");
 }
+
+/// NM precondition (kpack, ARCHITECTURE.md "The shape engines", option (c)): the Strata launch's
+/// `Command` exports `ROCM_KPACK_PATH` naming the installed backend's kpack archives under the
+/// install root. The exact archive subfolder and list format are an open fact NM5's start confirms,
+/// so the pin is that the variable is set and names the backend's install folder.
+pub(crate) fn nm_kpack_launch_exports_the_archive_path_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    seed(dir.path(), &record("localhost", 23670), PROFILES);
+    let hip = crate::paths::strata_install_dir()
+        .expect("the install root")
+        .join("hip");
+    std::fs::create_dir_all(hip.join(".kpack")).expect("kpack folder");
+
+    let (_exe, cmd) = strata_instance_launch("default").expect("the Strata launch");
+    let mut kpack: Option<String> = None;
+    for (key, val) in cmd.get_envs() {
+        if key.to_str() == Some("ROCM_KPACK_PATH") {
+            kpack = val.map(|v| v.to_string_lossy().into_owned());
+        }
+    }
+    let value = kpack.unwrap_or_else(|| {
+        panic!("NM kpack: the launch exports ROCM_KPACK_PATH");
+    });
+    assert!(
+        value.contains(&hip.display().to_string()),
+        "NM kpack: the value names the backend's archive folder under {}: {value}",
+        hip.display()
+    );
+}
