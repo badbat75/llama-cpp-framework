@@ -120,32 +120,9 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   perdi"): count the live OpenCode runs and Claude agents, then launch the next independent slices of
   `PLAN.md` (tests, coders up to 4, a designer's brief, an architect's design), avoiding crates or fe/
   files another chain is editing. A deploy is never a pause.
-- The roadmap page (user, 2026-11-21): https://claude.ai/artifact/9UmGaM7x8X9R34PKZKiK1P (private).
-  When a slice starts, mark it "In progress" on its PLAN.md item and move its card to "Now" in the same
-  turn, then commit and publish. After each slice commit, remove the mark and move its card to "Just
-  closed" with the commit hash, put the next ones in "Now", redo the dates from the pace so far and
-  change the "Status as of" line. A new session reads the
-  page with the Artifact tool's `read` (its source is in the old session's scratchpad) and republishes to
-  the same `url`.
-- Sections mean status (user, 2026-11-21): "Just closed" only done cards, newest first; "Now" only what
-  an agent is working on; "Next" only work not started. When a card moves, update EVERY place that names
-  its state: the card's chip, the "Now" heading line and the slice's other cards. At each step close, or
-  when the user asks, audit the whole page against `PLAN.md` and `git log` (a read-only agent) and fix
-  every gap.
-- Documents kept current at every closed slice, beside the roadmap: `docs/flyer/product-sheet.html` (the
-  product vision for prospects: change it only when a capability is added or dropped, it keeps the
-  generic "in development" footnote) and `docs/architecture/infrastructure.html` and `system.html` (the
-  TARGET architecture: every accepted design drawn as the system, a short "Built today" note under each
-  figure, only proposed designs dashed; user, 2026-11-22). A new service, account, port, route, method,
-  package or file goes into the architecture pages (the `architect`, with `ARCHITECTURE.md`); a new
-  capability goes into the flyer (the `docs` agent). Say in the commit which of them changed, or none.
-- Their published previews (private), republished from the repo file after each change: flyer
-  https://claude.ai/artifact/YWeQJxnxL67EqBDb1jdnYp, infrastructure
-  https://claude.ai/artifact/3CoviYjx7ToXCnaAxACzm9, system
-  https://claude.ai/artifact/E964mpfjYWoU5jToTUprJ3 (from a new session: publish with `url`). These
-  previews are the only rendered copy the user reads (the docs site publishes only `docs/*.md`:
-  `architecture/*.html` is 404 there), so republish them in the same turn as the commit that changes the
-  file.
+- The roadmap page (user, 2026-11-21): https://claude.ai/artifact/9UmGaM7x8X9R34PKZKiK1P (private; a new session reads it with the Artifact tool's `read`, its source in the old session's scratchpad, and republishes to the same `url`). A slice start marks it "In progress" on its PLAN.md item and moves its card to "Now" in the same turn, then commits and publishes; a slice commit removes the mark, moves the card to "Just closed" with the hash, puts the next in "Now", redoes the dates from the pace and the "Status as of" line.
+- Sections mean status (user, 2026-11-21): "Just closed" only done cards, newest first; "Now" only what an agent is working on; "Next" only work not started. A card move updates EVERY place that names its state: the card's chip, the "Now" heading line and the slice's other cards. At each step close, or when the user asks, audit the whole page against `PLAN.md` and `git log` (a read-only agent) and fix every gap.
+- Documents kept current at every closed slice, beside the roadmap: `docs/flyer/product-sheet.html` (the product vision for prospects: change it only when a capability is added or dropped, it keeps the generic "in development" footnote) and `docs/architecture/infrastructure.html` and `system.html` (the TARGET architecture: every accepted design drawn as the system, a short "Built today" note under each figure, only proposed designs dashed; user, 2026-11-22). A new service, account, port, route, method, package or file goes into the architecture pages (the `architect`, with `ARCHITECTURE.md`); a new capability goes into the flyer (the `docs` agent). Say in the commit which of them changed, or none. Their published previews (private), republished from the repo file after each change and in the same turn as the commit that changes the file (the docs site publishes only `docs/*.md`, `architecture/*.html` is 404 there, so the previews are the only rendered copy the user reads): flyer https://claude.ai/artifact/YWeQJxnxL67EqBDb1jdnYp, infrastructure https://claude.ai/artifact/3CoviYjx7ToXCnaAxACzm9, system https://claude.ai/artifact/E964mpfjYWoU5jToTUprJ3 (from a new session: publish with `url`).
 - Every decision the architect writes or the user takes (a ruling inside a slice included) goes into
   `PLAN.md` (the step it changes, its order, its open questions) and is committed with `ARCHITECTURE.md`
   in the same turn; then the `docs` agent updates every page that describes the changed design
@@ -202,7 +179,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   committing it, and give the correction to a Claude agent.
 - A tester proving a flake fix may start CPU burners (16 `while :; do :; done` loops, its playbook's load harness) and leave them spinning beside Strata: say "no synthetic load" in follow-up briefs, and on a liveness check stop leftover burners by PID.
 - An `opencode run` whose log has not grown in 15 minutes and that has no child process (only its `opencode-pty` daemon) is waiting on a model request that never comes back, while Strata serves the other agents (seen twice on 2026-11-28; the request never reached Strata). Stop it by PID with its children, and restart it with a brief to finish from its partial edits.
-- A subagent that fails at once with `Model unavailable: <provider>/<model>` or an HTTP 502 from the provider: the model id it defaults to is stale (2026-12-14: the provider was renamed `llama.cpp` to `badbat75`, and the config's model list had drifted from what the endpoint serves). The models tool's `active` is not a reliable indicator; query the endpoint's `/v1/models` for the model it actually serves and relaunch passing that as the subagent's explicit `model`.
+- A subagent that fails at once with `Model unavailable: <provider>/<model>` or an HTTP 502 from the provider: the model id it defaults to is stale (2026-12-14: the provider was renamed `llama.cpp` to `badbat75`, and the config's model list had drifted from what the endpoint serves). The models tool's `active` is not a reliable indicator; query the endpoint's `/v1/models` for the model it actually serves and relaunch passing that as the subagent's explicit `model`. `no instance of this node serves this model` is a different failure: the local instance serving that model is down (`systemctl is-active strata@0f902a3d`): start it, wait until the engine serves the model, then launch (2026-12-21, two launches lost).
 - With several chains in one tree, one agent's `git checkout`/`restore`/`stash` of a shared file wipes another's uncommitted slice (IP6c lost its page on 2026-11-28, cause not traced). Every brief for a parallel chain says: never run `git checkout`, `git restore`, `git stash` or `git reset`.
 - A Claude subagent that put a run in the background can wait forever on a process already gone: on a liveness check, compare its output mtime with ps and tell it to run in the foreground, or stop it and give its files to a fresh one.
 - A slice that bumps LLAMA_CPP_REVISION stays on a branch until the engine's install go-ahead: the framework then requires that engine.
