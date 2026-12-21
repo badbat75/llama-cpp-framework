@@ -651,7 +651,12 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   and `inkling2`, never started); the design's option (c), the manager's `run-instance strata` exporting
   `ROCM_KPACK_PATH` at the archives under `/opt/strata/hip/` (not the old stack's `/opt/strata-hip/.kpack`), lands
   with NM1-NM3 and NM5's start confirms the loader's semantics. Scan and the fit estimate stay out (catalog and
-  GGUF-header based; the pack is hand-placed). Done when: a NemoChonk instance loads its pack and answers.
+  GGUF-header based; the pack is hand-placed). NM1-NM3 landed 2026-12-21 (8aa649bc) and the instance was created
+  through `pai strata import` (609b1812, port 23623; the profile carries Ultra, Vision, the tokenizer, context
+  131072 and the card's sampling); its first start fails beside Swift: with vision gpu the vision load dies at
+  cudaMalloc, with vision cpu the plan wants 5.87 GiB of VRAM budget against 1.32 GiB free (Swift holds 33.4 of
+  34.2 GiB on each R9700) and cudaMalloc 768 MiB fails; it needs the GPUs to itself (Swift stopped) or a decision
+  on the split, the user's. Done when: a NemoChonk instance loads its pack and answers.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.
