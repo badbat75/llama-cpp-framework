@@ -6885,11 +6885,12 @@ package ships no default instance: a Strata instance needs a model, which no pac
     flags of its own for this shape: what the run config's `args` carry is what the engine gets.
     - **Decision 1, the pinned-expert-RAM key: (a) taken, a new Shadow key `ram-gib`, rendered into the run config's
       `user_args` as `["--ram-gib", "<n>"]`; (b) refused, the run-config `env` reserve `STRATA_RAM_KEEP_GIB`.** (a)
-      is the engine's own flag in the only place serve keeps it, so the pinned amount is what the profile says at
-      every start; its default of 0 (`ram-gib` unset) renders `--ram-gib 0`: no pinned slabs, the experts read from
-      the pack, which is the requirement. (b) is a reserve, not a cap: serve computes free RAM less the keep at every
-      start (`person_ram_reserve_gib`, `nemochonk_kind.py:306`), so the pinned amount drifts with the node's state
-      (NM5: 42.17 of about 43 GiB free) and it cannot say "pin nothing" (a keep of 0 is read as no reserve at all,
+      is the engine's own flag in the only place serve keeps it. The default of 0 (`ram-gib` unset) renders
+      `--ram-gib 0`, and serve passes it to the engine without recomputing it. Zero pinned expert RAM and reads
+      from the pack are the intended engine behavior, unverified until NM6d. (b) is a reserve, not a cap: serve
+      computes free RAM less the keep at every start (`person_ram_reserve_gib`, `nemochonk_kind.py:306`), so the
+      pinned amount drifts with the node's state (NM5: 42.17 of about 43 GiB free) and it cannot say "pin nothing"
+      (a keep of 0 is read as no reserve at all,
       and serve still pins free RAM less the resource profile's own reserve: the failure the user rejected, at the
       mercy of whatever else runs). (a) costs: one Shadow key (list, value rule, web UI
       row), a new `user_args` entry in the render, the import mapping back, and NM2's nemochonk goldens; (b) costs
@@ -6922,16 +6923,19 @@ package ships no default instance: a Strata instance needs a model, which no pac
     - **Import.** `RUN_KEYS` gains `user_args`: an array imports flag by flag, only `--ram-gib <n>` known, to Shadow
       `ram-gib`; any other flag in it is `strata-import-flag`. In the args loop, nemochonk maps `--ram-gib <n>` to the
       Shadow key in the same shape-gated branch as `--model`/`--ctx`; on other shapes it stays `strata-import-flag`,
-      as do `--vram-gib`/`--vram-gib1`. A round trip holds: the framework's own nemochonk config carries `user_args`
-      (`--ram-gib 0` or the cap) and imports back to an explicit value. Known limit, not widened: `args_written` (a
-      config Strata's app stamped) is still `strata-import-key`; serve never stamps the file it runs (no `stamp()`
-      call in `serve/server.py` or `nemochonk_kind.py`), so no config of ours ever grows the key.
+      as do `--vram-gib`/`--vram-gib1`. On nemochonk, when both lists carry `--ram-gib`, `user_args` wins, matching
+      serve's merge. A repeated flag within either list is `strata-import-twice`. A round trip holds: the framework's
+      own nemochonk config carries `user_args` (`--ram-gib 0` or the cap) and imports back to an explicit value.
+      Known limit, not widened: `args_written` (a config Strata's app stamped) is still `strata-import-key`;
+      serve never stamps the file it runs (no `stamp()` call in `serve/server.py` or `nemochonk_kind.py`), so no
+      config of ours ever grows the key.
     - **What only the NM6 start verifies** (a real effect, the user's go-ahead, Swift stopped first: the two do not
       fit the two R9700s together, NM5): (1) the engine accepts `--ram-gib 0` and pins nothing. The failure mode to
       watch: a program may read 0 as unset and fall back to its own rule, which here is the free RAM less 20 GiB
       (the `memory_args` docstring's words for ncx's default); the log's `pinned RAM` figure decides, and if 0 is
-      read as unset the fallback (a small cap the user chooses) is a decision for the user. (2) serve keeps the
-      person's flag: the log's first line must show `--ram-gib 0` (or the cap) and no serve-sized `--ram-gib`.
+      read as unset the fallback (a small cap the user chooses) is a decision for the user. (2) the log's first
+      line confirms the argv established by the render and serve's source: `--ram-gib 0` (or the cap) and no
+      serve-sized `--ram-gib`.
       (3) the conversation cache is ON with the profile's two values (the wording is the engine's; first start with
       the cache, the framework pins the values, not the words). (4) the expert tier reads from the pack (`ssd_reads`
       in the stats). (5) it answers, and its prefill and decode are recorded against NM5's baseline (prefill streamed
@@ -6945,12 +6949,12 @@ package ships no default instance: a Strata instance needs a model, which no pac
       (`SHAPE_FLAGS` gains nemochonk with the six keys, `SHAPE_KV` its three), and `ram-gib` cannot ride `FLAG_KEYS`
       alone: `shapeTakes` answers true for every flag key on a shape with no `SHAPE_FLAGS` entry (default, q4_lite),
       while the Rust refuses `ram-gib` there, so the fe mirror needs its own nemochonk-only marker for the key. The
-      configuration page gains one row for it (hint: unset or 0, experts read from the pack; a whole-GiB cap
-      otherwise); the conversation-cache rows exist since S5 and only become effective on this shape; the model form
+      configuration page gains one row for it (hint: unset uses 0; a whole-GiB cap otherwise); the conversation-cache
+      rows exist since S5 and only become effective on this shape; the model form
       is unchanged (no new model key); the UX stub's nemochonk state carries the keys.
     - **Trust boundary, unchanged:** the key reaches the engine only through the same path as every Shadow key, the
       closed-list save (`entry_values`) and the manager's render into `/run/strata-<id>/run@<id>.json` (0700, the
-      unit's user); a `pai` member can set a cap that pins up to the node's free RAM or none, the same power
+      unit's user); a `pai` member can set a cap for pinned expert RAM, including requesting zero, the same power
       `vram-reserve-mib` has over VRAM today, and nothing new is writable by anyone the path did not already trust.
   - **Slices** (test-first, in order; each done when): **NM1**, the core lists above: a profile with
     `shape = nemochonk` saves with exactly those keys and values, `native`/`mtp`/`vram-reserve-mib` refused
@@ -6968,8 +6972,10 @@ package ships no default instance: a Strata instance needs a model, which no pac
     refusals are pinned at the render (the helper of the SH2a tests), not at the entry save: `entry_values` is
     shape-blind and keeps accepting a wrong shape's `ram-gib` until the start refuses it, the SH2c limit. **NM6c**, the
     import: `user_args` maps (`--ram-gib` to the Shadow key, another flag `strata-import-flag`), `--ram-gib` in
-    `args` maps on nemochonk and is refused elsewhere, `--vram-gib` refused, the round trip of the framework's own
-    config pinned (strata_import_tests.rs). **NM4**, the web UI (a designer
+    `args` maps on nemochonk and is refused elsewhere, and `--vram-gib` is refused. When both lists have `--ram-gib`,
+    `user_args` wins (0 there and 8 in `args` imports as 0); a repeated flag within either list is
+    `strata-import-twice`. The round trip of the framework's own config is pinned (strata_import_tests.rs).
+    **NM4**, the web UI (a designer
     brief first): `fe/src/strataShape.ts`'s SHAPE_FLAGS/SHAPE_KV and `StrataModelForm.tsx`'s SHAPES gain
     nemochonk, the mmproj row shows, the kv hint words the three values; the page offers nemochonk with its three
     rows and the UX check is green; NM4 is the slice left. **NM5**, a start on this node (the user's go-ahead, a real

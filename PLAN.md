@@ -654,7 +654,8 @@ manager runs and configures a Strata instance beside the llama.cpp ones.
   default 0 always rendered) written into the run config's `user_args` as `["--ram-gib", "<n>"]`, the only place
   `strata serve` does not recompute, refused `strata-shape-key` on every other shape; the nemochonk render also
   writes `--conversation-cache-mib` then `--conversation-cache-slots` (the two Shadow keys, shape-judged) after
-  `--kv`; import maps `user_args` and `--ram-gib` back. Slices: NM6a the core lists, NM6b the render goldens,
+  `--kv`; import maps `--ram-gib` back, with `user_args` overriding `args` and duplicates within either list
+  refused. Slices: NM6a the core lists, NM6b the render goldens,
   NM6c the import, NM4 the web UI after them, NM6d the start on the node (the user's go-ahead, Swift stopped
   first; it must show the cache ON 7/16384, pinned RAM 0 or the cap, the pack tier, an answer, prefill and
   decode against the 6-7 GiB/s PCIe slab baseline; if the engine reads `--ram-gib 0` as unset and pins free RAM
