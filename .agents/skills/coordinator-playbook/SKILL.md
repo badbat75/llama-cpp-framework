@@ -100,6 +100,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `spec-type` are the model profile's own keys: the web form saves them through `UpdateModelProfile`
   over D-Bus with python-dbus (`ssa(ss)a(ss)s`: profile, engine, the record's neutral values, every
   key of the section, one left out being dropped, and the revision, the section's raw text in the pool file).
+- Profiling the running engine's host side works with `sudo perf record -F 199 -p <pid> -o /tmp/opencode/<name>.data -- sleep 20` (kernel perf_event_paranoid = 4 blocks non-root; sudo is passwordless on this node; sampling is passive, under 2% for 20 s, no heavy callgraphs): OpenMP spin-wait (`kmp_flag_64::wait` + `__kmp_hardware_timestamp`) can be 85%+ of the thread samples without being on the critical path (2026-12-21, NemoChonk: 12 threads at 60% CPU during decode were all spin; the real critical path is the `rocr` signal-wait samples, i.e. the GPU). The manager's journalled llama-server timings shift by one awk field between `eval time =` (ms $20, tok $23, t/s $30) and `prompt eval time =` ($21, $24, $31): dump the raw rows and eyeball them before aggregating.
 - After a review, `ps -eo pid,etime,cmd | grep stub.py` and stop the orphan stubs by pid; `TaskStop` an
   agent whose task is still "waiting on its own background work".
 - After a crash, a resume or a compaction, run `ListAgents` for a second copy of your own session before
