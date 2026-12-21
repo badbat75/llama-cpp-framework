@@ -22,7 +22,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   there, or drop it; prune a playbook past about 200 lines first. Only you edit the skills (AGENTS.md "Skills").
 - Check results by the output in the agents' reports, not their summary, and read the end of the log before trusting a run.
 - The harness rule (user, 2026-12-15): harness K calls harness K through the `subagent` tool, and harness K calls harness J through the shell. The role agents (tester, coder, designer, reviewer, architect, docs) are K's agents here: they launch through the `subagent` tool, which runs in the background and whose completion is the notification; `opencode run` via shell is only for a harness J agent, never for a K one (harness on harness, and the superseded owner rules of 2026-11-25 and 2026-12-12 said otherwise). A long brief goes in a file (quoted heredoc, `<<'EOF'`) whose path the prompt names, telling the agent to read it first; the prompt is all the context the agent gets, so it carries the goal, the files and what is ruled out.
-- The role agents run on the session's model (the haiku/sonnet/opus names are the old provider's): pass `model` explicitly when the session's provider is rate-limited and another is approved (user, 2026-12-20: the Z.AI quota blocked every subagent, the local provider's model was approved for them). A subagent does not inherit the repo's `.claude/settings.local.json` env: `CARGO_TARGET_DIR` arrives unset, so every cargo brief says `export CARGO_TARGET_DIR=/home/emiliano/.cache/private-ai/cargo-target` (NC1, 2026-12-20).
+- The role agents run on the session's model (the haiku/sonnet/opus names are the old provider's): pass `model` explicitly when the session's provider is rate-limited and another is approved (user, 2026-12-20: the Z.AI quota blocked every subagent, the local provider's model was approved for them), or when the session's local model is stopped and another model the gateway serves is running (2026-12-21: Swift stopped for NemoChonk, the role agents took `badbat75/NemoChonk-Nano-95B-A7B`). A subagent does not inherit the repo's `.claude/settings.local.json` env: `CARGO_TARGET_DIR` arrives unset, so every cargo brief says `export CARGO_TARGET_DIR=/home/emiliano/.cache/private-ai/cargo-target` (NC1, 2026-12-20).
 - After each run check `git status` for paths outside the allowed list before reading the report.
 - Give the coder one test file or one criterion group per run, tell it to run the tests and read only
   failing assertions (a working run is never stopped: user, 2026-12-11).
@@ -112,7 +112,10 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Deploy (the standing go-ahead, `AGENTS.md` "Actions with real effects"): once no agent builds, run
   `xtask build framework`, `xtask package framework` and `xtask install` with the framework's four
   `.deb` files as arguments (a bare `xtask install` reinstalls llama.cpp too, whose prerm stops every
-  running instance: user, 2026-11-24, "the running instances should not be touched"), then check
+  running instance: user, 2026-11-24, "the running instances should not be touched"; name the
+  explicitly versioned newest four, not a `dist/private-ai-framework-*-*.deb` glob, which feeds older
+  versions in `dist/` too and lets the cli postinst fail with "reports '2.99.6', the package is
+  2.99.1", 2026-12-21), then check
   `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :23601, a
   CSS rule or route the slice added, and that the gateway on :8580 still answers. Report it in the slice's
   message. With another chain's uncommitted work in the main tree, deploy from a detached worktree of the
