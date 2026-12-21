@@ -999,8 +999,9 @@ const NC2_EXTRA: &str = "-DCMAKE_C_COMPILER_LAUNCHER=/usr/bin/sccache -DCMAKE_IN
 
 /// Criterion 1: cmake configures the STANDALONE hip tree (engine/src/nemochonk/hip, whose
 /// CMakeLists.txt reads NC_HIP_ARCH into CMAKE_HIP_ARCHITECTURES), not the nemochonk root
-/// (build.py's hip branch, which fails generate under a HIP-only dist). The dist is the prefix
-/// path and the HIP_PATH/ROCM_PATH environment (build.py's execute(), hip branch).
+/// (at v0.2.35 build.py's hip branch configured the root, whose generate fails under a HIP-only
+/// dist; upstream ef0557c5a (v0.2.36) routes the hip branch to the standalone tree). The dist is
+/// the prefix path and the HIP_PATH/ROCM_PATH environment (build.py's execute(), hip branch).
 #[test]
 fn nc2_nemochonk_hip_configure_command_drives_the_standalone_hip_tree() {
     let mut i = inputs(Backend::Hip);

@@ -12,6 +12,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Check that the packages install what the code names (a PAM service file, a polkit rule, a group): grep
   `xtask/` for the path the code uses.
 - A command chain reproduced from an upstream script: diff it flag-by-flag against the upstream plan line, then check it against every verifier the chain runs afterwards (the NC2 chain dropped build.py's `--build-id`, which verify_pkg.py checks unconditionally; builder-level test pins stay green on the gap) (2026-12-21).
+- A validation rule mirrored at a second site (package_version vs release_version): diff the two predicates including any parse/overflow step, and pin the boundary (the five-part refusal) on both sides, not only the newly accepted case (S3, 2026-12-21).
 
 ## Pitfalls
 - A new manager verb reached by the bff: list every refusal key it can return and check status and `field` in that route's mapper, per kind.

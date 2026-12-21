@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the framework
 type: reference
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Compiling llama.cpp and the framework
@@ -603,8 +603,8 @@ which `std::path` does not split on Linux. The code under test is not at fault.
 
 `xtask build strata --backend hip|cuda` builds [Strata](strata.md) on Linux. `--backend` is required: each backend is a full
 engine compile for all its architectures, and there is no default. Run `xtask configure` first; it writes the `[strata]`
-part below. The phase builds the newest stable Strata release tag (`vX.Y.Z`, never a pre-release or nightly) and nothing
-else of the framework; its packages are [Strata's packages](build-packaging.md#the-strata-packages-linux).
+part below. The phase builds the newest stable Strata release tag (`vX.Y.Z` or `vX.Y.Z.W`, never a pre-release or
+nightly) and nothing else of the framework; its packages are [Strata's packages](build-packaging.md#the-strata-packages-linux).
 
 **What it does.** The steps are those of strata-framework's `01-configure.sh`, `02-build.sh` and `common.sh`, ported into
 `xtask/src/linux/build_strata.rs` (pure parts in `xtask/src/common/strata.rs`). It clones Strata into `<root>/strata/source`,
@@ -615,11 +615,21 @@ hip), `terminal/` (the Terminal archive), and `build-info.sh`, which the package
 its `STAGE-DONE` line alone, as the script does; the exit code is recorded in the message only. The log is
 `<root>/strata/<backend>/engine.log`.
 
-The NemoChonk engine (hip only) is built by Strata's own `tools/packaging/nemochonk/build.py`, which builds the `.strata`
-pack runtime and packages it as `strata-nemochonk` in one run, into the same shapes folder. The step runs after the
-shapes folder's wipe, which would delete a package written before it, and wipes its own build folder first, a CMake cache
-keeping an old flag across reconfigures ([build findings](#build-findings)). The phase accepts it only with an executable
-`strata-nemochonk` and an `engine-component.json` in the package folder
+The NemoChonk engine (hip only) is built by xtask driving the engine's own HIP tree `engine/src/nemochonk/hip`
+directly: cmake configures that tree (`-DNC_HIP_ARCH`, which its CMakeLists reads into `CMAKE_HIP_ARCHITECTURES`, the
+dist's clang++ and root, and the `$ORIGIN` RPATH pair package_engine.py requires of a release package), and the build
+names the `ncx` target, whose OUTPUT_NAME is `strata-nemochonk`. Strata's own `tools/packaging/nemochonk/build.py` is
+not used: at v0.2.35 its hip branch configured the root tree, whose `ncx` links `CUDA::cudart` and `cublas`
+unconditionally, so cmake generate failed under a HIP-only dist. The stage takes the program, the repo's LICENSE and
+Strata's NemoChonk NOTICE, then `collect_libs.py` with `--data` for the dist's rocBLAS and hipBLASLt kernel folders
+and `--data-arch` for the archs, and `patchelf --set-rpath $ORIGIN` runs over the program and every staged library.
+`package_engine.py` runs through the repo's `package_engine_wrap.py` (`--shape nemochonk --entrypoint
+strata-nemochonk --tree --build-id <first 12 commit hex>+rocm-x86_64`), and `verify_pkg.py` through
+`verify_pkg_wrap.py`; both wrappers add the one licence rule upstream's `lib_notices.py` lacks, for the libomp the
+TheRock clang links under the LTO setting (the text `rocm-comgr-llvm.txt` carries). The step runs after the shapes
+folder's wipe, which would delete a package written before it, and wipes its own build folder first, a CMake cache
+keeping an old flag across reconfigures ([build findings](#build-findings)). The phase accepts it only with an
+executable `strata-nemochonk` and an `engine-component.json` in the package folder
 (`engine/shapes/nemochonk/engine/<engine version>-linux-x86_64-hip`); its log is
 `<root>/strata/hip/engine/nemochonk.log`.
 
@@ -650,8 +660,11 @@ loader finds by SONAME.
 
 **What has run.** S2, checked 2026-12-16: `build strata --backend hip` completed on this machine, Strata v0.2.33,
 engine 0.1.83. The coordinator checked its stage against what `02-build.sh` leaves; the values above are read back from
-`build-info.sh`. The `cuda` build has not run, and neither has a build with the NemoChonk engine. The packages of the
-hip build are in [build-packaging.md](build-packaging.md#the-strata-packages-linux).
+`build-info.sh`. Checked again 2026-12-21: Strata v0.2.36.1, engine 0.1.88, the first build with the NemoChonk engine;
+its package carries `shapes/nemochonk/engine/0.1.88-linux-x86_64-hip/strata-nemochonk`, whose `--version` names
+0.1.88. The `strata@0f902a3d` instance runs that engine and serves Swift through the gateway; a NemoChonk instance has
+never started, and the kpack/`ROCM_KPACK_PATH` question stays open ([PLAN.md](../PLAN.md)). The `cuda` build has not
+run. The packages of the hip build are in [build-packaging.md](build-packaging.md#the-strata-packages-linux).
 
 ### Build findings
 

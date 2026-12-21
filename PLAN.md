@@ -627,41 +627,15 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
-- **NC, NemoChonk in the Strata build** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"):
-  `xtask build strata --backend hip` also builds Strata's engine for Mistral 5 NemoChonk-Nano-95B-A7B, the `.strata` pack
-  runtime upstream ships as `strata-nemochonk`: xtask drives the engine's own HIP tree `engine/src/nemochonk/hip` directly
-  (cmake `-DNC_HIP_ARCH`, target `ncx`, whose `OUTPUT_NAME` is `strata-nemochonk`, hip/CMakeLists.txt), then the repo's
-  `collect_libs.py`, `package_engine.py --shape nemochonk --entrypoint strata-nemochonk` and `verify_pkg.py`. Not
-  `tools/packaging/nemochonk/build.py --backend hip`: at v0.2.35 its hip branch configures the root tree, whose `ncx`
-  section links `CUDA::cudart`/`cublas` unconditionally (CMakeLists.txt:238, :285), so cmake generate fails under a
-  HIP-only dist (the 2026-12-20 build r3, engine/nemochonk.log); no flag or option redirects it to the hip tree
-  (`engine_source` hardcodes the root for hip), and the root `ncx` target includes the CUDA-only `ncx_peer.cu`. It runs
-  the four official packs and a GGUF of the person's own, which the Terminal's `setup.py --prepare-pack` turns into a pack
-  (the unsloth UD-Q8_K_XL on the node, two shards, is such a file). The PR engine that reads a GGUF directly is not what
-  ships. First in Strata v0.2.35 (engine 0.1.85); `v0.2.33`, installed until this build, has none. A fourth shape beside
-  `hy4`, `inkling2` and `q4_lite`, shipped by `xtask package strata` with the `shapes` payload. On this node `lto = true`
-  in `[strata]` (the user's choice, 2026-12-20; the ThinLTO crash loop in docs/build-compiling.md is open: the rollback is
-  `lto = false` and a rebuild). Slice NC2 (xtask, committed 2026-12-21): the command, its folder, the package folder
-  checked after the build, the `libomp` licence rule, the `--build-id` verify_pkg.py requires; then the real build,
-  package and install on the node (the user's go-ahead, 2026-12-20; before restarting the instance, a dry run of the
-  new engine binary on a temporary port, the user, 2026-12-21). Not in it: a NemoChonk instance through the manager and the web UI (the shape's keys and render
-  under SH2's rule, the scan, the estimate), a step of its own. "parallel" is the split engines on the two R9700 under
-  the LTO route (the user, 2026-12-20): `build_split_hip.sh` already builds them with the engine's cmake arguments as a
-  toolchain file, so `lto = true` reaches them and the package already ships `strata-split-2-amd`; nothing to add. Before
-  the first start of a NemoChonk instance: this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack
-  archives, `ncx` sets no `ROCM_KPACK_PATH` and its package sits two folders deeper than the engine's, out of the
-  libraries' `../.kpack` lookup (the same is unchecked for `hy4` and `inkling2`, never started); the server profile's
+- **NM, the NemoChonk instance** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"; the build side
+  closed 2026-12-21: v0.2.36.1, engine 0.1.88, built, packaged, installed, the instance running it after a dry run of
+  the new binaries, the user's go-aheads 2026-12-20 and 2026-12-18): before the first start of a NemoChonk instance,
+  this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack archives, `ncx` sets no
+  `ROCM_KPACK_PATH` and its package sits two folders deeper than the engine's, out of the libraries' `../.kpack`
+  lookup (the same is unchecked for `hy4` and `inkling2`, never started); the server profile's
   `ENV_ROCM_KPACK_PATH` naming `/opt/strata-hip/.kpack/*.kpack`, or the package carrying `kpack/` with the launcher
-  exporting the variable. Done when: the
-  node's `strata-hip` holds `shapes/nemochonk/engine/<version>-linux-x86_64-hip/strata-nemochonk`, `--version` names the
-  engine version, and the docs say so.
-- **QL, the q4_lite step against Strata 0.2.34+** (defect found on the node 2026-12-20, the first build
-  with lto on): the script's comment says the hip q4_lite package holds no `strata-q4-lite` since 0.2.34 (the
-  standalone host is gone, `package_engine.py` refuses it) and the stage carries the engine built at the
-  q4_lite geometry as `strata`; xtask still ensured `stage/strata-q4-lite` and patched it, so the build failed
-  there on v0.2.35 (`/tmp/opencode/strata-build-20261220-r2.log`). Fix: drop the ensure and the patchelf entry;
-  `run_engine` already checks `stage/strata`. No unit test can pin a removal; the real build re-run is the
-  check. Done when: the build passes the q4_lite step and writes the q4_lite package under `shapes/`.
+  exporting the variable. A NemoChonk instance through the manager and the web UI (the shape's keys and render under
+  SH2's rule, the scan, the estimate) is a step of its own. Done when: a NemoChonk instance loads its pack and answers.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.

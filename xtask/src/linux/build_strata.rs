@@ -71,7 +71,7 @@ pub fn run(backend: Backend) -> Result<()> {
 
     ui::say("");
     ui::ok(format!(
-        "Build complete: Strata {}, {}. The package phase (S3) is not built yet.",
+        "Build complete: Strata {}, {}. The build does not package: run the package phase.",
         src.tag, engine.targets
     ));
     ui::say("");
@@ -580,11 +580,12 @@ fn hip_engine(i: &Inputs, section: &StrataSection) -> Result<Engine> {
     ui::say(format!("Shape engines: {}", layout.shapes().display()));
 
     // The NemoChonk engine: the engine's standalone HIP tree (engine/src/nemochonk/hip), configured
-    // and built on its own (build.py's hip branch configures the root tree, which links CUDA), then
-    // staged, packaged and verified as the shape `nemochonk` of the shapes folder. It runs after the
-    // shapes folder's wipe above, which would delete a package written before it. The build folder
-    // is wiped first: a CMake cache keeps an old flag across reconfigures
-    // (docs/build-compiling.md, "Build findings").
+    // and built on its own (at v0.2.35 build.py's hip branch configured the root tree, which links
+    // CUDA; upstream ef0557c5a (v0.2.36) added engine_source(), routing the hip branch to this
+    // tree, and xtask drives it either way), then staged, packaged and verified as the shape
+    // `nemochonk` of the shapes folder. It runs after the shapes folder's wipe above, which would
+    // delete a package written before it. The build folder is wiped first: a CMake cache keeps an
+    // old flag across reconfigures (docs/build-compiling.md, "Build findings").
     util::remove_all(&layout.nemochonk_out())?;
     let nemochonk_log = engine_out.join("nemochonk.log");
     ui::dim(format!("NemoChonk engine: {}", nemochonk_log.display()));
