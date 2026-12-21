@@ -631,32 +631,26 @@ pre-releases (Windows and macOS installers have run only in CI with a minimal en
 **13c. Strata as the second engine** (user, 2026-11-17; open, after the manager's instance slices): the
 manager runs and configures a Strata instance beside the llama.cpp ones.
 
-- **NM, the NemoChonk instance** (user, 2026-12-20: "attiva nemochonk con il pack, lto, parallel"; the build side
-  closed 2026-12-21: v0.2.36.1, engine 0.1.88, built, packaged, installed, the instance running it after a dry run of
-  the new binaries, the user's go-aheads 2026-12-20 and 2026-12-18; the packs on disk 2026-12-21, the official ones
-  from `strata-engine/NemoChonk-Nano-95B-A7B-Preview-Strata` under `/mnt/data/private-ai/models/strata-engine/`:
-  Ultra 50.7 GB and Vision 1.74 GB, sha256 verified against the card, with the repo's `tokenizer/` folder the pack
-  does not carry; the card's parameters: context 131072 default, sampling temperature 1.0, top_p 1.0, min_p 0.005,
-  reasoning effort high default): the design is in ARCHITECTURE.md "The shape engines" (architect, 2026-12-21: the
-  binary takes `--model`/`--ctx`/`--kv`/`--vision FILE`, no `--pack`/`--native`/sampling flags, sampling is a
-  run-config field; Vision travels as the run-config keys serve rebuilds, `nemochonk_vision` and
-  `nemochonk_vision_device`, with `mmproj` carrying the Vision pack). Slices: NM1 the core lists (`shape_flags`
-  pack/max-context/kv, `shape_kv` bf16/q8_0/q4_0, `engine_file` strata-nemochonk, the shape in the one_of), NM2 the
-  render's shape-conditional branch (the binary's flag names, `native` never required, the vision keys from the
-  Shadow, the other shapes byte-identical), NM3 the import's two branches (`--model`/`--ctx` mapped to the keys,
-  `nemochonk_dmtp5` refused), NM4 the web UI (a designer brief first), NM5 a start on this node after a dry run.
-  The user confirmed separate Swift and NemoChonk instances; leave the running Swift instance unchanged.
-  Before the first start: this ROCm 10.2 dist keeps the rocBLAS and hipBLASLt device code in kpack archives and the ncx package sits
-  two folders deeper than the engine's, out of the libraries' `../.kpack` lookup (the same is unchecked for `hy4`
-  and `inkling2`, never started); the design's option (c), the manager's `run-instance strata` exporting
-  `ROCM_KPACK_PATH` at the archives under `/opt/strata/hip/` (not the old stack's `/opt/strata-hip/.kpack`), lands
-  with NM1-NM3 and NM5's start confirms the loader's semantics. Scan and the fit estimate stay out (catalog and
-  GGUF-header based; the pack is hand-placed). NM1-NM3 landed 2026-12-21 (8aa649bc) and the instance was created
-  through `pai strata import` (609b1812, port 23623; the profile carries Ultra, Vision, the tokenizer, context
-  131072 and the card's sampling); its first start fails beside Swift: with vision gpu the vision load dies at
-  cudaMalloc, with vision cpu the plan wants 5.87 GiB of VRAM budget against 1.32 GiB free (Swift holds 33.4 of
-  34.2 GiB on each R9700) and cudaMalloc 768 MiB fails; it needs the GPUs to itself (Swift stopped) or a decision
-  on the split, the user's. Done when: a NemoChonk instance loads its pack and answers.
+- **NM, the NemoChonk web UI** (user, 2026-12-20; the build, the core, the import side and the first start closed
+  2026-12-21: v0.2.36.1, NM1-NM3 8aa649bc, the instance 609b1812 created by `pai strata import` from the official
+  Ultra and Vision packs with the card's parameters; the user asked Swift stopped, the instance loaded Ultra +
+  vision gpu in 15.2 s, answers and the gateway lists it; the kpack loader question is closed: the engine started
+  and served with the manager's `ROCM_KPACK_PATH`; the two instances do not fit the two R9700's VRAM together:
+  Swift held 33.4 of 34.2 GiB per card, leaving 1.32 GiB against the engine's 5.87 GiB plan, and with the GPUs
+  free the engine uses 28.56 GiB of budget 28.93 plus 1.68 GiB vision): the web UI support of the nemochonk shape
+  under SH2's rule (design in ARCHITECTURE.md "The shape engines", NM4: the key lists, the kv hint, the form rows,
+  the UX check). Deferred: DMTP5 (`nemochonk_dmtp5` to `mtp`), `nemochonk_vision_ram_gib`, `--vision-mode auto`;
+  scan and the fit estimate stay out. Done when: a nemochonk model profile and its Shadow edit in the web UI,
+  refusing keys outside its shape.
+- **NM6, NemoChonk's RAM for parked conversations** (user, 2026-12-21: "non possiamo usare la ram per gli esperti,
+  ci serve per parcheggiare le conversazioni"; measured on the first start: the engine pinned 42.17 GiB of expert
+  slabs in host RAM, because `strata serve` sizes `--ram-gib` from all free RAM at every start, and the conversation
+  cache was off; Swift instead keeps `mmap-experts = true`, 7 slots and 16384 MiB): design first (ARCHITECTURE.md
+  "The shape engines": the nemochonk shape's key list takes `conversation-cache-slots`/`conversation-cache-mib` and
+  a cap or zero for the pinned expert RAM, the render writes them so `strata serve` keeps the cap, and NM4's web
+  lists follow), then the core lists, the render and tests. The expert speed when read from the pack (`PACK` tier)
+  is to measure on a start. Done when: a nemochonk start logs the conversation cache with 7 slots and 16384 MiB,
+  pins no expert RAM or the cap the user chooses, and answers.
 - Brief 120 (`fe/briefs/120-folded-follow-ups.md`) folds the open web UI follow-ups; 120a and 120b closed
   (2026-12-18), 120c (the server profile and count under Profile in use) is left; the items the brief dropped, with
   their reasons, are in it.
