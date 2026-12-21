@@ -16,6 +16,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". Guid
   slice. Check a file is tracked (`git ls-files --error-unmatch`) before citing it.
 - Before the final pass, read the log and status again and re-check every "not built", "no page of its own",
   "open" claim against the new HEAD.
+- When Cargo is reserved by another agent and the generator is unchanged, check with the existing `docs-site`
+  binary and a scratch build, and say no rebuild ran (2026-12-21).
 
 ### Sourcing a fact
 

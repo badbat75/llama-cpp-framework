@@ -114,6 +114,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - zbus: an `a{sv}` reply is a `HashMap<String, Value>` (not `BTreeMap`); every variant value arrives wrapped as `Value::Value`, so unwrap before matching or rows come back blank; `OwnedValue::inner()` is private.
 - A zbus p2p server connection dropped (`let _ = served.join()`) makes every call `Broken pipe`.
 - `acting_for` shares the one stream: a bound acting handle keeps the pipe open past `hang_up`.
+- In `polkit_rules()`'s escaped Rust string, put the generated indentation between `\n` and the continuation backslash: source indentation on the next line is stripped (2026-12-21).
 - A manager phase on `FakeGpus` still runs the production GPU probe when the engine exe is missing: slow, not hung.
 - `start_up()` over a migrated record deletes `assignments.ini` and `models.ini.disabled` (backed up as `.2.99.0`).
 - jsdom fires no `focusin` for `focus()` on the already focused element; `fireEvent.click` and `change` move no focus.

@@ -115,7 +115,9 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   running instance: user, 2026-11-24, "the running instances should not be touched"), then check
   `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :23601, a
   CSS rule or route the slice added, and that the gateway on :8580 still answers. Report it in the slice's
-  message.
+  message. With another chain's uncommitted work in the main tree, deploy from a detached worktree of the
+  commit, copy `build/linux/config-build.toml` into it, and build there: it shares the build root (only
+  the workspace crates recompile) and never packages the dirty tree (2026-12-21).
 - At every commit and every deploy, before reporting, fill the free slots (user, 2026-12-11: "è lì che ti
   perdi"): count the live OpenCode runs and Claude agents, then launch the next independent slices of
   `PLAN.md` (tests, coders up to 4, a designer's brief, an architect's design), avoiding crates or fe/

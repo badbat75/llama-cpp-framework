@@ -94,4 +94,5 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `serde_json::Map` iterates in key order unless `preserve_order` is on, and that feature differs per build in this workspace: never let file bytes depend on a JSON object's key order, sort first.
 - A manager verb can be built on the service and the bus while the `pai-core` client still answers `()` or lacks it: read the client trait and both transports before calling a route "only bff work".
 - A package that copies a missing default into `/etc/llama.cpp` races the manager's migration: ship such files as a pair, copied only on a fresh install (IP8's pair rule).
+- The generated-JS polkit matrix is a regression check, not evidence that the installed rule wins on an SSH host: the installed probes stay open until run there (2026-12-21).
 - A "hide in use" picker filter must exclude the source's own listing by definition, or every candidate is "in use" and the form empties: pin the exclusion, not just the flag (2026-12-14).
